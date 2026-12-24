@@ -512,3 +512,10 @@ it("shows a hold on Overview, and says when pay lands in savings", async () => {
   expect(screen.getByText("Dec 4")).toBeTruthy();
   expect(screen.getByText("$2,100")).toBeTruthy();
 });
+
+it("opens the conversation to ask about a paycheck", async () => {
+  h.api.getFinancePayday?.mockResolvedValue({ ...payday, suggestedPaycheck });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: /^Ask about this/ }));
+  expect(h.router.navigate).toHaveBeenLastCalledWith("/finances/assistant?view=Conversation");
+});

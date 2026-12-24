@@ -22,6 +22,7 @@ import { z } from "zod";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { type FinanceMutationContext, requireFinanceMutation } from "./context.js";
+import { carryScheduleToNewCost } from "./schedule-cost.js";
 import { carrySchedule } from "./schedule-revision.js";
 
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -252,6 +253,8 @@ export function createFinancePlanningEvidenceService({
         },
         before.revision,
       );
+      if (source.expectedAmount !== before.expectedAmount)
+        await carryScheduleToNewCost(tx, context, before, source, input, now());
       return { source, evidence };
     },
     async confirmGoal({ tx, context, input: raw }: Mutation<ConfirmFinanceGoalEvidenceInput>) {

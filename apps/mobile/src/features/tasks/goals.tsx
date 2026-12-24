@@ -265,7 +265,7 @@ function useGoalLinks(goal: Goal, money: readonly FinanceGoal[]) {
             }
             onPress={() =>
               router.push({
-                pathname: "/task-browser",
+                pathname: hasPictures ? "/tasks/project" : "/task-browser",
                 params: { title: link.title, view: "all", kind: "task", projectId: link.targetId },
               })
             }

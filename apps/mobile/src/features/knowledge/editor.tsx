@@ -80,7 +80,7 @@ function Permissions({
   disabled,
 }: {
   value: PermissionDraft;
-  change: (value: PermissionDraft) => void;
+  change: (value: Partial<PermissionDraft>) => void;
   disabled: boolean;
 }) {
   return (
@@ -91,7 +91,7 @@ function Permissions({
           value={value.workspace ?? ""}
           choices={["", ...knowledgeWorkspaceSchema.options]}
           labels={{ "": "All workspaces" }}
-          onChange={(workspace) => change({ ...value, workspace: workspace || null })}
+          onChange={(workspace) => change({ workspace: workspace || null })}
           disabled={disabled}
         />
         <ToggleRow
@@ -102,7 +102,7 @@ function Permissions({
               : "Agents load it at the start of every session."
           }
           value={value.core}
-          onChange={(core) => change({ ...value, core })}
+          onChange={(core) => change({ core })}
           disabled={disabled || value.sensitivity === "sensitive"}
         />
       </Section>
@@ -114,7 +114,6 @@ function Permissions({
             value={value.purposes.includes(purpose)}
             onChange={(allowed) =>
               change({
-                ...value,
                 purposes: allowed
                   ? [...value.purposes, purpose]
                   : value.purposes.filter((item) => item !== purpose),
@@ -135,6 +134,7 @@ export function MemoryEditor({
   disabled,
   onDirty,
   onSave,
+  onReplace,
   onInvalid,
   layout,
   known = [],
@@ -147,6 +147,8 @@ export function MemoryEditor({
   onDirty: () => void;
   /** `replaces` is a memory the person chose to retire for the new one. */
   onSave: (input: KnowledgeLifecycleInput | KnowledgeMutationInput, replaces?: string) => void;
+  /** Reads the memory to replace, whose limits the new one keeps. Nothing when it can't be. */
+  onReplace?: (id: string) => Promise<KnowledgeRecord | undefined>;
   onInvalid: () => void;
   layout: (fields: React.ReactNode, save: React.ReactNode) => React.ReactNode;
   /** What nohmi already knows, to offer replacing the one a new sentence corrects. */
@@ -156,14 +158,16 @@ export function MemoryEditor({
   // Remembering something on iPhone is one sentence, what it is about and who may read it.
   const remember = hasPictures && mode === "add";
   const [about, setAbout] = useState<string | null>(null);
-  const [replaces, setReplaces] = useState<string | null>(null);
+  const [replaces, setReplaces] = useState<KnowledgeRecord>();
+  const [checking, setChecking] = useState(false);
   const original = record && memoryContent(record);
   const start = initial ?? original;
   const [kind, setKind] = useState<Kind>(start?.kind ?? "fact");
   // Most memories are one sentence. The typed forms agents use stay under More options.
   const [sentence, setSentence] = useState(!start || isSentence(start));
   const [draft, setDraft] = useState(() => fieldDraft(start));
-  const [permissions, setPermissions] = useState(emptyPermissions);
+  // Only what the person set here, so a replaced memory's limits fill in the rest.
+  const [chosen, setChosen] = useState<Partial<PermissionDraft>>({});
   const [replacementId, setReplacementId] = useState("");
   const [tagText, setTagText] = useState(record?.tags.join(", ") ?? "");
   const [dirty, setDirty] = useState(Boolean(initial));
@@ -201,6 +205,16 @@ export function MemoryEditor({
   const tagged = [tagText, about].filter((text) => text?.trim()).join(", ");
   const tags = tagsDraft(record || tagged ? tagged : standardTag, record);
   const older = remember && sentence ? correctedBy(draft.value ?? "", known) : undefined;
+  // A sentence changed since the choice may correct something else, or nothing.
+  const replacing = replaces && replaces.id === older?.id ? replaces : undefined;
+  // Agents that couldn't read the old memory must not read its replacement.
+  const heldPrivate = replacing?.sensitivity === "sensitive";
+  const permissions: PermissionDraft = {
+    ...emptyPermissions,
+    ...(replacing && { workspace: replacing.scope.workspace, purposes: replacing.purposes }),
+    ...chosen,
+    ...(heldPrivate && { sensitivity: "sensitive", core: false }),
+  };
   const claimUnchanged = parsed.success && JSON.stringify(parsed.data) === JSON.stringify(original);
   const unchanged = mode === "edit" && claimUnchanged && !tags.changed;
 
@@ -213,11 +227,23 @@ export function MemoryEditor({
 
   /** Sensitive memory never loads at session start, so it is never core. */
   function keepPrivate(on: boolean) {
-    setPermissions((now) => ({
+    setChosen((now) => ({
       ...now,
       sensitivity: on ? "sensitive" : "standard",
-      core: on ? false : now.core,
+      ...(on && { core: false }),
     }));
+  }
+
+  function chooseReplace(on: boolean) {
+    change(() => {
+      setReplaces(undefined);
+      if (!on || !older || !onReplace) return;
+      setChecking(true);
+      void onReplace(older.id).then((old) => {
+        setReplaces(old);
+        setChecking(false);
+      });
+    });
   }
 
   /** Settles a field both versions changed: the person's value, or the newer revision's. */
@@ -236,7 +262,7 @@ export function MemoryEditor({
   }
 
   function submit() {
-    if (disabled || !dirty || unchanged || choices.length) return;
+    if (disabled || checking || !dirty || unchanged || choices.length) return;
     const mutationKey = randomUUID();
     const identity = record
       ? { recordId: record.id, expectedRevision: record.revision, mutationKey }
@@ -257,8 +283,7 @@ export function MemoryEditor({
       return;
     }
     setInvalid(false);
-    // A sentence changed since the choice may correct something else, or nothing.
-    if (replaces && replaces === older?.id) onSave(input.data, replaces);
+    if (replacing) onSave(input.data, replacing.id);
     else onSave(input.data);
   }
 
@@ -309,9 +334,10 @@ export function MemoryEditor({
               isPrivate={permissions.sensitivity === "sensitive"}
               onPrivate={(on) => change(() => keepPrivate(on))}
               older={older}
-              replacing={!!older && replaces === older.id}
-              onReplace={(on) => change(() => setReplaces(on && older ? older.id : null))}
-              disabled={disabled}
+              heldPrivate={heldPrivate}
+              replacing={checking || !!replacing}
+              onReplace={chooseReplace}
+              disabled={disabled || checking}
             />
           )}
           {!(remember && sentence) && (
@@ -430,7 +456,7 @@ export function MemoryEditor({
             {mode === "add" && (
               <Permissions
                 value={permissions}
-                change={(value) => change(() => setPermissions(value))}
+                change={(value) => change(() => setChosen((now) => ({ ...now, ...value })))}
                 disabled={disabled}
               />
             )}
@@ -449,7 +475,7 @@ export function MemoryEditor({
             label="Remember"
             color={t.ink}
             ink={t.canvas}
-            disabled={disabled || !dirty || (sentence && !draft.value?.trim())}
+            disabled={disabled || checking || !dirty || (sentence && !draft.value?.trim())}
             onPress={submit}
           />
         </FootButtons>

@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { type PropsWithChildren, useState } from "react";
+import { type PropsWithChildren, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppToaster } from "../../components/app-toaster";
@@ -89,6 +89,8 @@ export function AmountDrag({
   onDone?: () => void;
 }>) {
   const [width, setWidth] = useState(0);
+  const touch = useRef({ x: 0, y: 0 });
+  const before = useRef(value);
   const move = (x: number) => {
     const next = amountAt(x, width, max, step);
     if (width && !disabled && next !== value) onChange(next);
@@ -107,8 +109,22 @@ export function AmountDrag({
       }}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       // Only a sideways move is a drag, so the page still scrolls under the finger.
-      onMoveShouldSetResponder={() => !disabled}
-      onResponderTerminationRequest={() => false}
+      onTouchStart={({ nativeEvent: { pageX, pageY } }) => {
+        touch.current = { x: pageX, y: pageY };
+      }}
+      onMoveShouldSetResponder={({ nativeEvent: { pageX, pageY } }) => {
+        const across = Math.abs(pageX - touch.current.x);
+        return !disabled && across > 8 && across > Math.abs(pageY - touch.current.y);
+      }}
+      onResponderGrant={() => {
+        before.current = value;
+      }}
+      onResponderTerminationRequest={() => true}
+      // The page took the finger to scroll, so nothing was chosen.
+      onResponderTerminate={() => {
+        if (value !== before.current) onChange(before.current);
+        onDone?.();
+      }}
       onResponderMove={({ nativeEvent }) => move(nativeEvent.locationX)}
       onResponderRelease={onDone}
       hitSlop={{ top: 8, bottom: 8 }}

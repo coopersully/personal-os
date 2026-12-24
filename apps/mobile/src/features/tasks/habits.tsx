@@ -239,24 +239,23 @@ function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
     accessibilityHint: "Opens the habit",
     onPress: open,
   };
-  return { t, look, color, detail, check, link, press, checked };
+  return { t, look, color, detail, check, link, press, checked, pending: entries.pending };
 }
 
 type HabitRowProps = { habit: TrackedHabit; timer?: string | undefined };
 
 /**
  * A habit on iPhone: one bead for each day planned, filled as days are logged, in any order.
- * Holding the card logs today; opening it logs any day of the week.
+ * Tapping the next empty bead logs today; opening the card logs any day of the week.
  */
 function HabitCard({ habit, timer }: HabitRowProps) {
-  const { t, look, detail, link, press, checked } = useHabitRow(habit, timer);
+  const { t, look, detail, link, press, checked, pending } = useHabitRow(habit, timer);
   const color = listTint(look.color, t.dark, t.tasks);
   return (
     <Pressable
       {...link}
-      onLongPress={press}
-      accessibilityActions={[{ name: "log", label: checked ? "Undo today" : "Log today" }]}
-      onAccessibilityAction={press}
+      // VoiceOver needs the bead as a control of its own, so the words are the card's control.
+      accessible={false}
       style={({ pressed }) => ({
         borderRadius: 22,
         borderCurve: "continuous",
@@ -267,7 +266,15 @@ function HabitCard({ habit, timer }: HabitRowProps) {
         opacity: pressed ? 0.6 : 1,
       })}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={link.accessibilityLabel}
+        accessibilityValue={link.accessibilityValue}
+        accessibilityHint={link.accessibilityHint}
+        onAccessibilityTap={link.onPress}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+      >
         <Patch round icon={lookIcon(look, habit.name, "refresh")} color={color} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{habit.name}</Text>
@@ -283,6 +290,32 @@ function HabitCard({ habit, timer }: HabitRowProps) {
         <View testID={`habit-progress-${habit.id}`} style={{ flexDirection: "row", gap: 7 }}>
           {habit.week.days.slice(0, habit.daysPerWeek).map(({ date }, index) => {
             const filled = index < habit.week.completed;
+            if (index === habit.week.completed && !checked)
+              return (
+                <Pressable
+                  key={date}
+                  testID="bead-open"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Log ${habit.name} today`}
+                  accessibilityState={{ disabled: pending }}
+                  disabled={pending}
+                  onPress={press}
+                  hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    height: 30,
+                    borderRadius: 15,
+                    borderWidth: 2,
+                    borderColor: withAlpha(color, 0.35),
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: pressed ? withAlpha(color, 0.35) : "transparent",
+                    opacity: pending ? 0.6 : 1,
+                  })}
+                >
+                  <Icon name="add" size={16} color={color} />
+                </Pressable>
+              );
             return (
               <View
                 key={date}

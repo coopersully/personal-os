@@ -51,3 +51,12 @@ it("remembers a shop whole or not at all", async () => {
     expect.objectContaining({ operation: "remove", ruleId: "first" }),
   );
 });
+
+it("forgets every other spelling when one can't be forgotten", async () => {
+  const rules = await saveShopRules(api, ["CAFE", "Cafe 12"], "Coffee");
+  manageFinanceRule.mockRejectedValueOnce(new Error("offline"));
+  await expect(rules.undo()).rejects.toThrow("offline");
+  expect(manageFinanceRule).toHaveBeenLastCalledWith(
+    expect.objectContaining({ operation: "remove", ruleId: "rule CAFE" }),
+  );
+});

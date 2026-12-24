@@ -164,75 +164,77 @@ export function GoToScreen() {
   // Go to gives way to the page it opens, so Back there returns to where the person was.
   const open = (path: Href) => router.replace(path);
   return (
-    <Screen edgeToEdge>
-      <View style={[styles.page, { paddingTop: insets.top + 10 }]}>
-        <View style={styles.top}>
-          <Text
-            accessibilityRole="header"
-            maxFontSizeMultiplier={1.4}
-            style={{ flex: 1, color: t.ink, fontSize: 20, fontWeight: "700" }}
-          >
-            Go to
-          </Text>
-          <HeaderCircle
-            icon="cancel"
-            label="Close"
-            tone={headerTone(t, null)}
-            onPress={() => leaveTo("/")}
-          />
-        </View>
-        {workspaces
-          .filter(({ id }) => access.includes(id))
-          .map(({ id, icon, label }) => (
-            <Card
-              key={id}
-              look={cards[id]}
-              icon={icon}
-              label={label}
-              status={statuses[id]}
-              onPress={() => openWorkspace(id)}
-            />
-          ))}
-        {places.length > 0 && (
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            {places.map((id) => (
+    <View style={{ flex: 1, backgroundColor: t.canvas, paddingTop: insets.top + 10 }}>
+      <View style={styles.top}>
+        <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={1.4}
+          style={{ flex: 1, color: t.ink, fontSize: 20, fontWeight: "700" }}
+        >
+          Go to
+        </Text>
+        <HeaderCircle
+          icon="cancel"
+          label="Close"
+          tone={headerTone(t, null)}
+          onPress={() => leaveTo("/")}
+        />
+      </View>
+      <Screen edgeToEdge refreshScope={["today", "settings"]}>
+        <View style={styles.page}>
+          {workspaces
+            .filter(({ id }) => access.includes(id))
+            .map(({ id, icon, label }) => (
               <Card
                 key={id}
-                half
                 look={cards[id]}
-                icon={headerPlaces[id].icon}
-                label={headerPlaces[id].label}
-                onPress={() => open(headerPlaces[id].path)}
+                icon={icon}
+                label={label}
+                status={statuses[id]}
+                onPress={() => openWorkspace(id)}
               />
             ))}
-          </View>
-        )}
-        <View style={[styles.group, { backgroundColor: t.surface }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${name}, Settings and account`}
-            onPress={() => open("/settings")}
-            style={({ pressed }) => [styles.row, pressed && { backgroundColor: t.pressed }]}
-          >
-            <View style={[styles.mark, styles.round, { backgroundColor: t.ink }]}>
-              <Text
-                maxFontSizeMultiplier={1.3}
-                style={{ color: t.canvas, fontSize: 13, fontWeight: "600" }}
-              >
-                {name.slice(0, 1).toUpperCase()}
-              </Text>
+          {places.length > 0 && (
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              {places.map((id) => (
+                <Card
+                  key={id}
+                  half
+                  look={cards[id]}
+                  icon={headerPlaces[id].icon}
+                  label={headerPlaces[id].label}
+                  onPress={() => open(headerPlaces[id].path)}
+                />
+              ))}
             </View>
-            <RowText title={name} detail="Settings and account" />
-          </Pressable>
-          <QuietRow />
+          )}
+          <View style={[styles.group, { backgroundColor: t.surface }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${name}, Settings and account`}
+              onPress={() => open("/settings")}
+              style={({ pressed }) => [styles.row, pressed && { backgroundColor: t.pressed }]}
+            >
+              <View style={[styles.mark, styles.round, { backgroundColor: t.ink }]}>
+                <Text
+                  maxFontSizeMultiplier={1.3}
+                  style={{ color: t.canvas, fontSize: 13, fontWeight: "600" }}
+                >
+                  {name.slice(0, 1).toUpperCase()}
+                </Text>
+              </View>
+              <RowText title={name} detail="Settings and account" />
+            </Pressable>
+            <QuietRow />
+          </View>
         </View>
-      </View>
-    </Screen>
+      </Screen>
+    </View>
   );
 }
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 18, paddingBottom: 18, gap: 12 },
-  top: { flexDirection: "row", alignItems: "center" },
+  page: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 18, gap: 12 },
+  top: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18 },
   card: {
     minHeight: 84,
     borderRadius: 24,

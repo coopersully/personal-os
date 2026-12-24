@@ -58,18 +58,31 @@ export function nextFlight(events: readonly CalendarEvent[], now: Date) {
     .sort((one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt))[0];
 }
 
-/** Events with a place that were set in home's time zone, until the next flight or for a week. */
-export function homeEvents(events: readonly CalendarEvent[], home: string, now: Date) {
-  const until = Date.parse(nextFlight(events, now)?.startsAt ?? "") || now.getTime() + 7 * day;
+/**
+ * Which events are hidden: the ones at `home` that start after `since`, until the flight at `until`
+ * or, without one, for the week ahead. A rule rather than a list, so events added later follow it.
+ */
+export type HomeRule = { home: string; since: string; until: string | null };
+
+/** The rule for what is at home from now on. */
+export const homeRule = (events: readonly CalendarEvent[], home: string, now: Date): HomeRule => ({
+  home,
+  since: now.toISOString(),
+  until: nextFlight(events, now)?.startsAt ?? null,
+});
+
+/** Events with a place, set in home's time zone, that the rule covers. */
+export function homeEvents(events: readonly CalendarEvent[], rule: HomeRule, now: Date) {
+  const until = rule.until ? Date.parse(rule.until) : now.getTime() + 7 * day;
   return events.filter(
     (event) =>
       !event.allDay &&
       event.status !== "cancelled" &&
-      event.timezone === home &&
+      event.timezone === rule.home &&
       !!eventPlace(event) &&
       !event.conferenceUrl &&
       !isFlight(event.title) &&
-      Date.parse(event.startsAt) > now.getTime() &&
+      Date.parse(event.startsAt) > Date.parse(rule.since) &&
       Date.parse(event.startsAt) < until,
   );
 }

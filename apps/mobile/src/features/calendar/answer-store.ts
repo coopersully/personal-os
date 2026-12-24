@@ -1,3 +1,4 @@
+import type { HomeRule } from "./away";
 import type { PairAnswer, PairAnswers } from "./same-event";
 import * as storage from "./template-storage";
 
@@ -10,24 +11,31 @@ export type CalendarAnswers = {
   /** Clash offers answered No. */
   declined: readonly string[];
   /** The answer for one trip; it ends when the phone leaves that time zone. */
-  away: { zone: string; hidden: readonly string[] } | null;
+  away: { zone: string; hide: HomeRule | null } | null;
 };
 export const noAnswers: CalendarAnswers = { pairs: {}, declined: [], away: null };
 
 const key = (owner: string) => `calendar-answers-v1.${encodeURIComponent(owner)}`;
 /** Secure storage is for small values, so the oldest answers make room. */
-const kept = { pairs: 60, declined: 10, hidden: 25 };
+const kept = { pairs: 60, declined: 10 };
 
 const texts = (value: unknown, limit: number) =>
   Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string").slice(-limit)
     : [];
 
+function homeRule(value: unknown): HomeRule | null {
+  const { home, since, until } = (value ?? {}) as Record<string, unknown>;
+  return typeof home === "string" && typeof since === "string"
+    ? { home, since, until: typeof until === "string" ? until : null }
+    : null;
+}
+
 function decode(raw: string | null): CalendarAnswers {
   if (!raw) return noAnswers;
   try {
     const data = JSON.parse(raw) as Record<string, unknown>;
-    const away = data.away as { zone?: unknown; hidden?: unknown } | null;
+    const away = data.away as { zone?: unknown; hide?: unknown } | null;
     return {
       pairs: Object.fromEntries(
         Object.entries((data.pairs ?? {}) as Record<string, unknown>)
@@ -38,8 +46,9 @@ function decode(raw: string | null): CalendarAnswers {
       ),
       declined: texts(data.declined, kept.declined),
       away:
-        typeof away?.zone === "string"
-          ? { zone: away.zone, hidden: texts(away.hidden, kept.hidden) }
+        // Without `hide` it is an older answer that can't be followed, so the question comes back.
+        typeof away?.zone === "string" && away.hide !== undefined
+          ? { zone: away.zone, hide: homeRule(away.hide) }
           : null,
     };
   } catch {

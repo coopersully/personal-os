@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { Keyboard, useWindowDimensions, View } from "react-native";
+import { Keyboard, Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme";
 import { GlassButton, glassButtonSize } from "../glass-button";
-import type { IconName } from "../icons";
+import { Icon, type IconName } from "../icons";
+import { roundButtonTone } from "../round-button";
 /** Space between the action and an open keyboard. */
 export const formSaveGap = 12;
 /**
  * Floating bottom-right form action. It says what it does in words; pass an icon only for a page's
- * own floating button, never for the button that saves a form.
+ * own floating button, never for the button that saves a form. On iPhone it is solid, in the
+ * workspace's color or ink; the browser keeps its glass.
  */
 export function FormSave({
   disabled,
@@ -16,35 +18,75 @@ export function FormSave({
   keyboardOffset,
   label = "Save changes",
   icon,
+  workspace = "",
 }: {
   label?: string;
   icon?: IconName;
   disabled: boolean;
   onPress: () => void;
-  /** @deprecated Primary actions are monochrome ink in every workspace; kept for callers. */
+  /** Whose color the iPhone button takes. */
   workspace?: string;
   keyboardOffset?: number;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const defaultKeyboardOffset = useFormKeyboardOffset(keyboardOffset === undefined);
+  const solid = Platform.OS === "ios";
+  const { fill, ink } = roundButtonTone(t, workspace);
+  // The home indicator is under an open keyboard, so the button sits just above the keys.
+  const marginBottom = defaultKeyboardOffset ? formSaveGap : Math.max(insets.bottom, 16);
   return (
     <View
       pointerEvents="box-none"
-      style={{ position: "absolute", bottom: keyboardOffset ?? defaultKeyboardOffset, right: 20 }}
+      style={{
+        position: "absolute",
+        bottom: keyboardOffset ?? defaultKeyboardOffset,
+        right: solid ? 18 : 20,
+      }}
     >
-      <GlassButton
-        size="floating"
-        label={label}
-        icon={icon}
-        tint={t.ink}
-        disabled={disabled}
-        onPress={onPress}
-        style={{
-          // The home indicator is under an open keyboard, so the button sits just above the keys.
-          marginBottom: defaultKeyboardOffset ? formSaveGap : Math.max(insets.bottom, 16),
-        }}
-      />
+      {solid ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={onPress}
+          style={({ pressed }) => ({
+            marginBottom,
+            height: glassButtonSize.floating,
+            minWidth: glassButtonSize.floating,
+            paddingHorizontal: icon ? 0 : 24,
+            borderRadius: glassButtonSize.floating / 2,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: fill,
+            opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+            ...(icon && { boxShadow: "0px 10px 24px -10px rgba(0,0,0,0.5)" }),
+          })}
+        >
+          {icon ? (
+            <Icon name={icon} size={24} color={ink} />
+          ) : (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
+              style={{ color: ink, fontSize: 17, fontWeight: "600" }}
+            >
+              {label}
+            </Text>
+          )}
+        </Pressable>
+      ) : (
+        <GlassButton
+          size="floating"
+          label={label}
+          icon={icon}
+          tint={t.ink}
+          disabled={disabled}
+          onPress={onPress}
+          style={{ marginBottom }}
+        />
+      )}
     </View>
   );
 }
@@ -95,11 +137,21 @@ export function FormSaveSpace({ always = false }: { always?: boolean }) {
 export function FloatingAdd({
   label,
   onPress,
+  workspace,
   disabled = false,
 }: {
   label: string;
   onPress: () => void;
+  workspace?: string;
   disabled?: boolean;
 }) {
-  return <FormSave label={label} icon="add" disabled={disabled} onPress={onPress} />;
+  return (
+    <FormSave
+      label={label}
+      icon="add"
+      disabled={disabled}
+      onPress={onPress}
+      {...(workspace && { workspace })}
+    />
+  );
 }

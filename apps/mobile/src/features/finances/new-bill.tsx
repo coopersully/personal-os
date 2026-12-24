@@ -1,3 +1,4 @@
+import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
   type FinanceAccount,
   type FinanceSetupAddBillCadence,
@@ -44,6 +45,32 @@ export function billMatches(items: readonly Charge[], synced: ReadonlySet<string
     else matches.set(key, { key, name: shopName(item.merchant), latest: item, charges: [item] });
   }
   return [...matches.values()];
+}
+
+/** Every charge a shop made since `from`. The search that found the shop reads only its first page. */
+async function everyCharge(
+  api: Pick<PersonalOsApiClient, "listFinanceTransactions">,
+  { key, latest }: BillMatch,
+  from: string,
+) {
+  const items: Charge[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await api.listFinanceTransactions({
+      accountId: latest.accountId,
+      // Without a known shop its other spellings can only be found among all the charges.
+      ...(latest.merchantId ? { merchantIds: [latest.merchantId] } : {}),
+      ...(cursor ? { cursor } : {}),
+      from,
+      limit: 200,
+    });
+    items.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return (
+    billMatches(items, new Set([latest.accountId])).find((match) => match.key === key)?.charges ??
+    []
+  );
 }
 
 /** The last six months a shop charged in, oldest first; a month without a charge stays empty. */
@@ -145,14 +172,15 @@ export function NewBill({
     const timer = setTimeout(() => setTerm(text.trim()), 300);
     return () => clearTimeout(timer);
   }, [text]);
+  const from = new Date(Date.parse(`${asOf}T00:00:00Z`) - 366 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   const search = useQuery({
     queryKey: ["finances", owner, "bill-search", term],
     queryFn: () =>
       api.listFinanceTransactions({
         ...(term ? { search: term } : {}),
-        from: new Date(Date.parse(`${asOf}T00:00:00Z`) - 366 * 86_400_000)
-          .toISOString()
-          .slice(0, 10),
+        from,
         limit: 200,
       }),
     enabled: !!owner,
@@ -163,12 +191,27 @@ export function NewBill({
     .sort((a, b) => Number(b.charges.length > 1) - Number(a.charges.length > 1))
     .slice(0, 6);
 
-  const charges = picked?.charges ?? [];
+  const history = useQuery({
+    queryKey: ["finances", owner, "bill-history", picked?.key, from],
+    queryFn: () => (picked ? everyCharge(api, picked, from) : []),
+    enabled: !!owner && !!picked,
+  });
+
+  const charges = history.data?.length ? history.data : (picked?.charges ?? []);
   const latest = picked?.latest;
   const amount = latest ? Math.abs(latest.amount) : null;
   const varies = new Set(charges.map((charge) => charge.amount)).size > 1;
   const chosenBasis = basis ?? (varies ? "variable" : "fixed");
   const next = latest ? financeSetupNextDateAfter(latest.date, cadence, asOf) : null;
+
+  // Counted from part of the year these would be wrong, so they wait for all of it.
+  const found = history.isPending
+    ? "Looking through its charges…"
+    : history.isError
+      ? "I couldn’t read its earlier charges."
+      : charges.length > 1
+        ? `Found ${charges.length} charges in the last year. The latest was on the ${ordinal(Number(charges[0]?.date.slice(8, 10)))}.`
+        : `Found one charge, on ${formatLocalDate(charges[0]?.date ?? asOf)}.`;
 
   /** Says whether the amount changes. True when nothing more had to be recorded. */
   async function recordBasis(
@@ -223,8 +266,12 @@ export function NewBill({
       const undo = async () => {
         const undoing = actionToast("Undoing…").loading();
         try {
+          // Saying how exact it is made a newer version of the bill.
+          const latestBill = (await api.listFinanceRecurringObligations()).find(
+            (item) => item.id === bill.id,
+          );
           const result = await api.updateFinanceRecurringObligation(bill.id, {
-            expectedRevision: bill.revision,
+            expectedRevision: latestBill?.revision ?? bill.revision,
             status: "cancelled",
           });
           if ("status" in result && !("id" in result) && result.status !== "applied")
@@ -271,7 +318,11 @@ export function NewBill({
     <MoneyCreatePage
       title="New bill"
       onClose={() => router.back()}
-      action={{ label: "Add bill", disabled: !picked || pending, onPress: () => void save() }}
+      action={{
+        label: "Add bill",
+        disabled: !picked || history.isPending || pending,
+        onPress: () => void save(),
+      }}
     >
       <BigInput
         label="Bill"
@@ -341,12 +392,8 @@ export function NewBill({
               leading={<IconTile icon="wallet" tone={moneyTone.green} />}
             />
           </SheetRows>
-          <BillBars months={billMonths(charges, asOf)} />
-          <SheetNote>
-            {charges.length > 1
-              ? `Found ${charges.length} charges in the last year. The latest was on the ${ordinal(Number(latest.date.slice(8, 10)))}.`
-              : `Found one charge, on ${formatLocalDate(latest.date)}.`}
-          </SheetNote>
+          {history.isSuccess && <BillBars months={billMonths(charges, asOf)} />}
+          <SheetNote>{found}</SheetNote>
         </>
       ) : (
         <>
@@ -356,7 +403,7 @@ export function NewBill({
                 key={match.key}
                 title={match.name}
                 detail={
-                  match.charges.length > 1
+                  match.charges.length > 1 && !search.data?.nextCursor
                     ? `${match.charges.length} charges, last on ${formatLocalDate(match.latest.date)}`
                     : formatLocalDate(match.latest.date)
                 }

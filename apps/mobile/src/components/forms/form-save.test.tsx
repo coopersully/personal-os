@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CSSProperties, PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FormSave, FormSaveSpace } from "./form-save";
+import { FloatingAdd, FormSave, FormSaveSpace } from "./form-save";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   listeners: new Map<string, Set<(event: Frame) => void>>(),
   subscribe: vi.fn(),
   bottomInset: 34,
+  platform: { OS: "ios" },
 }));
 vi.mock("react-native", () => {
   const PositionedView = ({
@@ -28,7 +29,8 @@ vi.mock("react-native", () => {
     View: PositionedView,
     Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
     KeyboardAvoidingView: PositionedView,
-    Platform: { OS: "ios" },
+    Platform: h.platform,
+    StyleSheet: { create: <T,>(value: T) => value },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
     Keyboard: {
       addListener: (name: string, callback: (event: Frame) => void) => {
@@ -44,12 +46,21 @@ vi.mock("react-native", () => {
       accessibilityLabel,
       disabled,
       onPress,
+      style,
     }: PropsWithChildren<{
       accessibilityLabel: string;
       disabled?: boolean;
       onPress: () => void;
+      style: (state: { pressed: boolean }) => CSSProperties;
     }>) => (
-      <button type="button" aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>
+      <button
+        type="button"
+        data-testid={h.platform.OS === "ios" ? "save-surface" : undefined}
+        style={style({ pressed: false })}
+        aria-label={accessibilityLabel}
+        disabled={disabled}
+        onClick={onPress}
+      >
         {children}
       </button>
     ),
@@ -58,7 +69,15 @@ vi.mock("react-native", () => {
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: h.bottomInset }),
 }));
-vi.mock("../../theme", () => ({ useTheme: () => ({ ink: "black" }) }));
+vi.mock("../../theme", () => ({
+  useTheme: () => ({
+    ink: "rgb(1, 1, 1)",
+    canvas: "rgb(2, 2, 2)",
+    white: "rgb(3, 3, 3)",
+    tasks: "rgb(4, 4, 4)",
+  }),
+  workspaceColor: () => "",
+}));
 vi.mock("../settings-accent", () => ({ useSettingsAccent: () => "blue" }));
 vi.mock("../icons", () => ({ Icon: () => null }));
 vi.mock("../glass-surface", () => ({
@@ -83,11 +102,12 @@ beforeEach(() => {
   h.listeners.clear();
   h.subscribe.mockClear();
   h.bottomInset = 34;
+  h.platform.OS = "ios";
 });
 it("keeps the actual Save above changing keyboard frames and returns to its safe-area position when hidden", () => {
   const save = vi.fn();
   render(<FormSave disabled={false} onPress={save} />);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "0px", right: "20px" });
+  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "0px", right: "18px" });
   expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "34px" });
   frame(510);
   expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "334px" });
@@ -154,4 +174,27 @@ it("ends a page above its floating button without a keyboard when asked", () => 
   expect(screen.getByTestId("form-save-space")).toHaveStyle({ height: "102px" });
   frame(510);
   expect(screen.getByTestId("form-save-space")).toHaveStyle({ height: "414px" });
+});
+
+it("is solid on iPhone, in the workspace's color or ink", () => {
+  const view = render(<FormSave disabled={false} onPress={vi.fn()} />);
+  const surface = () => screen.getByTestId("save-surface");
+  expect(surface()).toHaveStyle({ backgroundColor: "rgb(1, 1, 1)", height: "56px", opacity: 1 });
+  view.rerender(<FormSave disabled workspace="tasks" onPress={vi.fn()} />);
+  expect(surface()).toHaveStyle({ backgroundColor: "rgb(4, 4, 4)", opacity: 0.4 });
+  const add = vi.fn();
+  view.rerender(<FloatingAdd label="Add task" workspace="tasks" onPress={add} />);
+  expect(surface()).toHaveStyle({ backgroundColor: "rgb(4, 4, 4)", minWidth: "56px" });
+  expect(screen.queryByText("Add task")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+  expect(add).toHaveBeenCalledOnce();
+  view.rerender(<FloatingAdd label="Add goal" onPress={add} />);
+  expect(surface()).toHaveStyle({ backgroundColor: "rgb(1, 1, 1)" });
+});
+
+it("keeps the browser's glass", () => {
+  h.platform.OS = "web";
+  render(<FormSave disabled={false} onPress={vi.fn()} />);
+  expect(screen.getByTestId("save-position")).toHaveStyle({ right: "20px" });
+  expect(screen.getByTestId("save-surface").tagName).toBe("DIV");
 });

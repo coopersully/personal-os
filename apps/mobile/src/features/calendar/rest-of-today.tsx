@@ -26,16 +26,18 @@ import {
   SheetHeading,
 } from "./phone-parts";
 import { mergedRows } from "./same-event";
-import { durationLabel, freeTimeCaveats, hasCompleteAvailability } from "./today";
+import { dayNotes, durationLabel, freeTimeCaveats, hasCompleteAvailability } from "./today";
 import { CalendarEventNavigation, type CalendarsById } from "./ui";
 
 /** What is left of today after the event in the headline, with how much of it is free. */
 export function RestOfToday({
   today,
   lead,
+  now,
   calendars,
 }: {
   today: CalendarToday;
+  now: Date;
   lead: CalendarOccurrence | null;
   calendars: CalendarsById;
 }) {
@@ -52,6 +54,8 @@ export function RestOfToday({
   const complete = hasCompleteAvailability(today);
   const free = complete && today.freeTime.totalMinutes > 0;
   const caveats = freeTimeCaveats(today);
+  // A missed meal or a stretch without a break is only certain once free time is.
+  const notes = complete ? dayNotes(today.checks, timeZone, now) : [];
   const row = ({ key, items: [first, ...more] }: ReturnType<typeof foldRoutines>[number]) => {
     const item = first as CalendarOccurrence;
     return more.length ? (
@@ -76,13 +80,30 @@ export function RestOfToday({
   const after = items.filter((item) => !onDay(item));
   return (
     <>
-      {(rest.length > 0 || free || caveats.length > 0) && (
+      {(rest.length > 0 || notes.length > 0 || free || caveats.length > 0) && (
         <SheetHeading
           title="Rest of today"
           fact={free ? `${durationLabel(today.freeTime.totalMinutes)} free` : undefined}
         />
       )}
-      {rest.length > 0 && <RowGroup>{foldRoutines(rest).map(row)}</RowGroup>}
+      {rest.length + notes.length > 0 && (
+        <RowGroup>
+          {foldRoutines(rest).map(row)}
+          {notes.map((note) => (
+            <PageRow
+              key={note.key}
+              title={note.title}
+              detail={note.when.replace(" – ", " to ")}
+              leading={
+                <Patch
+                  icon={note.kind === "meal" ? "categoryDining" : "attention"}
+                  color={quietColor}
+                />
+              }
+            />
+          ))}
+        </RowGroup>
+      )}
       {!rest.length && free && <Quiet words="Nothing else on your calendars." />}
       {caveats.map((caveat) => (
         <Quiet key={caveat} words={caveat} />

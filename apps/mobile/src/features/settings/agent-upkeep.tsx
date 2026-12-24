@@ -13,8 +13,15 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { type Href, Redirect, router, Stack, useLocalSearchParams } from "expo-router";
-import { type ReactNode, useState } from "react";
+import {
+  type Href,
+  Redirect,
+  router,
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+} from "expo-router";
+import { type ReactNode, useCallback, useState } from "react";
 import { Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
@@ -121,8 +128,11 @@ function ranLine(value: string, now: Date) {
 export function AgentUpkeepScreen() {
   const { agent } = useLocalSearchParams<{ agent?: string }>();
   const { state, session } = useAuth();
+  const access = useWorkspaceAccess();
   const key = workspaceAgentKeys.find((value) => value === agent);
-  if (!key) return <Redirect href="/settings/agents" />;
+  // An account only opens the agents of its own workspaces.
+  const allowed = key && (key === "coordinator" ? access.full : access.includes(key));
+  if (!allowed) return <Redirect href="/settings/agents" />;
   return state.user ? (
     <Upkeep key={`${state.user.id}:${session.epoch()}:${key}`} agent={key} />
   ) : null;
@@ -309,6 +319,9 @@ function FinanceUpkeep({
   turnOn: ReactNode;
 }) {
   const steps = useSettingsResource("finance-agent-steps", (api) => api.getFinanceAgentSteps());
+  const { refetch } = steps;
+  // Built-in steps are edited on their own page, so coming back reads what was saved there.
+  useFocusEffect(useCallback(() => void refetch(), [refetch]));
   if (!steps.data)
     return (
       <PhonePage refreshScope={["settings"]}>
@@ -318,8 +331,6 @@ function FinanceUpkeep({
     );
   return (
     <FinanceSteps
-      // A save or an edit made elsewhere starts the draft again from what is saved.
-      key={steps.data.version}
       saved={steps.data}
       refetch={steps.refetch}
       agent={agent}
@@ -330,6 +341,27 @@ function FinanceUpkeep({
 }
 
 type AddedStep = FinanceAgentStepOverlay["added"][number];
+/**
+ * The draft on top of steps saved somewhere else since it began: what the person changed here
+ * stays, and everything they left alone follows what is saved.
+ */
+export function rebaseSteps(
+  base: readonly AddedStep[],
+  draft: readonly AddedStep[],
+  saved: readonly AddedStep[],
+): AddedStep[] {
+  const find = (steps: readonly AddedStep[], id: string) => steps.find((step) => step.id === id);
+  const same = (a: AddedStep | undefined, b: AddedStep | undefined) =>
+    JSON.stringify(a) === JSON.stringify(b);
+  const kept = saved.flatMap((step) => {
+    const mine = find(draft, step.id);
+    const before = find(base, step.id);
+    if (!mine) return before ? [] : [step];
+    return [same(mine, before) ? step : mine];
+  });
+  const missing = draft.filter((step) => !find(saved, step.id) && !same(step, find(base, step.id)));
+  return [...kept, ...missing];
+}
 const complete = (step: AddedStep) => !!step.title.trim() && !!step.text.trim();
 
 function FinanceSteps({
@@ -349,23 +381,31 @@ function FinanceSteps({
   const client = useQueryClient();
   const action = useSettingsAction();
   const [added, setAdded] = useState(saved.overlay.added);
+  const [base, setBase] = useState(saved);
+  if (base.version !== saved.version) {
+    setBase(saved);
+    setAdded(rebaseSteps(base.overlay.added, added, saved.overlay.added));
+  }
   const [open, setOpen] = useState<string | null>(null);
   const dirty = JSON.stringify(added) !== JSON.stringify(saved.overlay.added);
   useDirtyDismiss(dirty, action.pending);
   const change = (id: string, next: Partial<AddedStep>) =>
     setAdded((steps) => steps.map((step) => (step.id === id ? { ...step, ...next } : step)));
-  const save = () =>
+  const save = () => {
+    const next = added.map((step) => ({
+      ...step,
+      title: step.title.trim(),
+      text: step.text.trim(),
+    }));
+    // The draft becomes exactly what is sent, so nothing is left unsaved afterwards.
+    setAdded(next);
     void action.run(
       async (api) => {
         await api.updateFinanceAgentSteps({
           expectedVersion: saved.version,
           overlay: {
             defaults: saved.overlay.defaults,
-            added: added.map((step) => ({
-              ...step,
-              title: step.title.trim(),
-              text: step.text.trim(),
-            })),
+            added: next,
           },
         });
         await refetch();
@@ -375,6 +415,7 @@ function FinanceSteps({
       "Steps saved",
       "Saving…",
     );
+  };
   const yours = added.length > 0 || saved.steps.some((step) => step.reworded || !step.enabled);
   const cadence = cadenceLine(agent.trigger);
   return (

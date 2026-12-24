@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Switch, View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { LoadState, PhonePage } from "../settings/phone-page";
@@ -96,7 +97,7 @@ export function CalendarsPage() {
                 id: "close",
                 label: "Close",
                 icon: "cancel",
-                onPress: () => router.dismissTo("/calendar"),
+                onPress: () => leaveTo("/calendar"),
               },
             ],
             t,

@@ -72,8 +72,10 @@ function Activity() {
   const client = useQueryClient();
   const [filter, setFilter] = useState<Filter>("all");
   const [recapOpen, setRecapOpen] = useState(false);
-  const events = useSettingsResource("activity-changes", (api) =>
-    api.listActivityPage({ changes: true, limit: 100 }),
+  // Each side is asked for on its own: a busy agent can fill the newest hundred by itself.
+  const actor = filter === "all" ? undefined : filter === "you" ? "user" : "agent";
+  const events = useSettingsResource(`activity-changes-${filter}`, (api) =>
+    api.listActivityPage({ actor, changes: true, limit: 100 }),
   );
   const volume = useSettingsResource("activity-volume", (api) => api.getActivityVolume(1));
   const tasks = useSettingsResource(

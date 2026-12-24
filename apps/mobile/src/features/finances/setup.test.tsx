@@ -365,7 +365,7 @@ it("starts maintenance and shows its stage, headline and next action", async () 
   expect(h.api.maintainFinances).toHaveBeenLastCalledWith({ operation: "resume", runId: RUN });
   await screen.findByText("Maintenance complete with questions");
   press(/Answer in Review/);
-  expect(h.navigate).toHaveBeenCalledWith("/finances/assistant");
+  expect(h.navigate).toHaveBeenCalledWith("/finances/assistant?view=For+you");
   expectNoInlineResult();
 });
 

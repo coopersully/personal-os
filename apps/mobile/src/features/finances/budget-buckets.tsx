@@ -380,6 +380,7 @@ export function BudgetBucketEditor({ id, month }: { id?: string; month: string }
             <NewBucket
               buckets={buckets}
               categories={categories.data ?? []}
+              month={month}
               plan={plan.data?.data?.status === "active" ? plan.data.data : null}
             />
           )}

@@ -100,7 +100,12 @@ export function createAuditService(
     },
     async listPage(
       principal: Principal,
-      query: { changes?: "true" | undefined; cursor?: string | undefined; limit: number },
+      query: {
+        actor?: "agent" | "user" | undefined;
+        changes?: "true" | undefined;
+        cursor?: string | undefined;
+        limit: number;
+      },
     ) {
       const previous = query.cursor ? await resume(principal, query.cursor) : null;
       const cutoff = previous?.cutoff ?? (await activityWindow(db, 0, activityCutoff)).until;
@@ -115,9 +120,16 @@ export function createAuditService(
           resume: query.cursor ? previous : undefined,
         },
         async (tx, eligible, attemptId) => {
-          const predicate = query.changes
-            ? sql`${eligible} AND ${auditEvents.action} !~ ${routineActivityPattern}`
-            : eligible;
+          // `eligible` stays one operand, whatever it is made of.
+          const predicate = sql.join(
+            [
+              sql`(${eligible})`,
+              ...(query.changes ? [sql`${auditEvents.action} !~ ${routineActivityPattern}`] : []),
+              ...(query.actor === "user" ? [sql`${auditEvents.actorType} = 'user'`] : []),
+              ...(query.actor === "agent" ? [sql`${auditEvents.actorType} <> 'user'`] : []),
+            ],
+            sql` AND `,
+          );
           // A writer can commit an earlier timestamp after page one. Compare the
           // entire eligible population in the SAME statement as the selected page.
           // Only a fixed-size digest survives. Late commits invalidate the cursor.

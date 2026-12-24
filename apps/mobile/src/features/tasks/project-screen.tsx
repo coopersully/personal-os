@@ -1,10 +1,14 @@
 import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useWorkspaceHeader } from "../../components/header-page";
 import { PictureScreen } from "../../components/picture-screen";
 import { RoundButton } from "../../components/round-button";
+import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { containerLook } from "../appearance/record-icon";
@@ -44,11 +48,14 @@ export function ProjectScreen({
   projectId,
   listId,
   title,
+  docked = false,
   onArrange,
 }: {
   projectId: string;
   listId?: string | undefined;
   title: string;
+  /** Inside the Tasks workspace, under its header and above its bar. */
+  docked?: boolean;
   /** Opens the full list, where tasks are searched, selected, sorted and filtered. */
   onArrange: () => void;
 }) {
@@ -111,29 +118,34 @@ export function ProjectScreen({
     return id === me ? "You" : people.get(id)?.displayName.split(" ")[0];
   };
   const description = project?.why || project?.notes || shared?.notes;
+  const headerRight = (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {shared && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="People in this project"
+          onPress={share}
+        >
+          <AvatarStack people={shared.members} max={3} size={32} />
+        </Pressable>
+      )}
+      <RowActions
+        placement="header"
+        label={`Actions for ${name}`}
+        color={docked ? "#ffffff" : undefined}
+        actions={actions}
+      />
+    </View>
+  );
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen
-        options={{
-          title: "",
-          headerRight: () => (
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              {shared && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="People in this project"
-                  onPress={share}
-                >
-                  <AvatarStack people={shared.members} max={3} size={32} />
-                </Pressable>
-              )}
-              <RowActions placement="header" label={`Actions for ${name}`} actions={actions} />
-            </View>
-          ),
-        }}
-      />
+      {docked ? (
+        <DockedHeader menu={actions} trailing={shared && headerRight} />
+      ) : (
+        <Stack.Screen options={{ title: "", headerRight: () => headerRight }} />
+      )}
       <PictureScreen
-        tabBar={false}
+        tabBar={docked}
         refreshScope={["tasks"]}
         picture={{
           palette: { ...projectSky(look?.color, t.tasks), ink: "#ffffff", dark: true },
@@ -188,6 +200,8 @@ export function ProjectScreen({
             })}
           </RowGroup>
         )}
+        {/* The last task ends above the round button. The bar's own page already leaves that room. */}
+        {writable && !docked && <View testID="add-space" style={{ height: 72 }} />}
       </PictureScreen>
       {writable && (
         <RoundButton
@@ -204,4 +218,13 @@ export function ProjectScreen({
       )}
     </View>
   );
+}
+
+/** The workspace's header, turned into this project's: Back, and who it is shared with. */
+function DockedHeader({ menu, trailing }: { menu: RowAction[]; trailing: ReactNode }) {
+  useWorkspaceHeader({
+    menu,
+    detail: { title: "", onBack: () => leaveTo("/tasks/projects"), trailing },
+  });
+  return null;
 }

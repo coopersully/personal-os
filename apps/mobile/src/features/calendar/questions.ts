@@ -1,5 +1,5 @@
 import type { CalendarEvent } from "@personal-os/domain";
-import { homeEvents, homeName, nextFlight, shortZoneName } from "./away";
+import { type HomeRule, homeEvents, homeName, homeRule, shortZoneName } from "./away";
 import { type Clash, spanWords } from "./clash";
 import { shorten } from "./day-sky";
 import type { MaybeSame } from "./same-event";
@@ -18,7 +18,12 @@ type Words = {
   yes: string;
   no: string;
 };
-export type AwayQuestion = Words & { kind: "away"; zone: string; events: CalendarEvent[] };
+export type AwayQuestion = Words & {
+  kind: "away";
+  zone: string;
+  rule: HomeRule;
+  events: CalendarEvent[];
+};
 export type ClashQuestion = Words & { kind: "clash"; clash: Clash };
 export type PairQuestion = Words & { kind: "pair"; pair: MaybeSame };
 export type CalendarQuestion = AwayQuestion | ClashQuestion | PairQuestion;
@@ -33,18 +38,19 @@ export function awayQuestion(
   homeLabel: string | null | undefined,
   now: Date,
 ): AwayQuestion | null {
-  const atHome = homeEvents(events, away.home, now);
+  const rule = homeRule(events, away.home, now);
+  const atHome = homeEvents(events, rule, now);
   if (!atHome.length) return null;
   const zone = shortZoneName(away.timeZone, now);
   const home = homeName(homeLabel, away.home);
-  const flight = nextFlight(events, now);
   const count = atHome.length;
   return {
     kind: "away",
     key: `away-${away.timeZone}`,
     zone: away.timeZone,
+    rule,
     events: atHome,
-    title: `You’re on ${zone} time${flight ? ` until ${weekday(flight.startsAt, away.timeZone)}` : ""}`,
+    title: `You’re on ${zone} time${rule.until ? ` until ${weekday(rule.until, away.timeZone)}` : ""}`,
     detail: `Times now show in ${zone}. ${count} ${home} event${count === 1 ? " is" : "s are"} still on your calendar.`,
     question: `Hide ${home} events while you’re away?`,
     reason: "They come back when you’re home. Nobody is told.",

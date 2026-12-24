@@ -1352,26 +1352,15 @@ it("changes what a bill costs", async () => {
   type("How much", "1950.5");
   fireEvent.blur(screen.getByLabelText("How much"));
   expect(screen.getByLabelText("How much")).toHaveProperty("value", "$1,950.50");
-  expect(screen.getByText(/check its dates with the new cost/)).toBeTruthy();
   press("Save new cost");
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Cost changed", { id: "feedback" }));
   expect(h.api.manageFinanceRecurringItem).toHaveBeenCalledWith(
     expect.objectContaining({ expectedAmountCents: 180_000, newAmountCents: 195_050 }),
   );
-  expect(h.replace).toHaveBeenCalledWith({
-    pathname: "/finance-cashflow",
-    params: { view: "schedule", kind: "obligation", id: "ob-1", newCost: "1" },
-  });
+  // The server keeps the bill's dates, so there is nothing more to confirm.
+  expect(h.back).toHaveBeenCalledOnce();
+  expect(h.replace).not.toHaveBeenCalled();
   expectNoInlineResult();
-});
-
-it("starts the schedule after a new cost with the next bill", async () => {
-  open("schedule", { kind: "obligation", id: "ob-1", newCost: "1" });
-  await screen.findByRole("button", { name: "Save schedule" });
-  expect(screen.getByLabelText("Use this schedule from (ISO date/time)")).toHaveProperty(
-    "value",
-    rent.nextExpectedDate,
-  );
 });
 
 it("pads the cost form's own rows and ends the form above its button", async () => {

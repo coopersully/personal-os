@@ -7,7 +7,7 @@ import { TaskListScreen } from "../features/tasks/task-list";
 import { State } from "../features/tasks/ui";
 export default function Page() {
   const params = useLocalSearchParams();
-  const [arranging, setArranging] = useState(false);
+  const [arranging, setArranging] = useState(params.arrange === "1");
   const parsed = taskWorkspaceQuerySchema.safeParse(params);
   if (!parsed.success) return <State empty="This task link is invalid." />;
   const title = typeof params.title === "string" ? params.title : "Tasks";

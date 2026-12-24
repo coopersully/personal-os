@@ -22,6 +22,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
+  finger: [20, 0] as [number, number],
   back: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
@@ -38,6 +39,7 @@ const h = vi.hoisted(() => ({
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   type Touch = { nativeEvent: { locationX: number } };
+  type Point = { nativeEvent: { pageX: number; pageY: number } };
   return {
     ...native,
     Platform: { OS: "ios" },
@@ -48,12 +50,22 @@ vi.mock("react-native", async () => {
       onAccessibilityAction,
       onResponderMove,
       onResponderRelease,
+      onResponderGrant,
+      onResponderTerminate,
+      onResponderTerminationRequest,
+      onTouchStart,
+      onMoveShouldSetResponder,
       onLayout,
       ...props
     }: Parameters<typeof native.View>[0] & {
       onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
       onResponderMove?: (event: Touch) => void;
       onResponderRelease?: () => void;
+      onResponderGrant?: () => void;
+      onResponderTerminate?: () => void;
+      onResponderTerminationRequest?: () => boolean;
+      onTouchStart?: (event: Point) => void;
+      onMoveShouldSetResponder?: (event: Point) => boolean;
       onLayout?: (event: { nativeEvent: { layout: { width: number } } }) => void;
     }) => (
       <>
@@ -68,12 +80,28 @@ vi.mock("react-native", async () => {
             </button>
             <button
               type="button"
-              onClick={() => onResponderMove?.({ nativeEvent: { locationX: 75 } })}
+              // Where the finger went from its first touch; straight across unless a test says.
+              onClick={() => {
+                onTouchStart?.({ nativeEvent: { pageX: 100, pageY: 100 } });
+                const [x, y] = h.finger;
+                if (
+                  !onMoveShouldSetResponder?.({ nativeEvent: { pageX: 100 + x, pageY: 100 + y } })
+                )
+                  return;
+                onResponderGrant?.();
+                onResponderMove?.({ nativeEvent: { locationX: 75 } });
+              }}
             >
               {`Drag ${props.accessibilityLabel}`}
             </button>
             <button type="button" onClick={() => onResponderRelease?.()}>
               {`Let go of ${props.accessibilityLabel}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => onResponderTerminationRequest?.() && onResponderTerminate?.()}
+            >
+              {`Scroll away from ${props.accessibilityLabel}`}
             </button>
             {["increment", "decrement"].map((actionName) => (
               <button
@@ -193,6 +221,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-22T17:00:00Z"));
   h.params = {};
+  h.finger = [20, 0];
   h.api = {
     getFinanceBudget: vi.fn().mockResolvedValue({ data: plan }),
     reviseFinanceBudget: vi.fn((input: object) => proposal({ ...input, id: "v3", version: 3 })),
@@ -249,6 +278,7 @@ beforeEach(() => {
         nextDate: "2026-12-24",
       },
     }),
+    listFinanceRecurringObligations: vi.fn().mockResolvedValue([{ id: "bill", revision: 2 }]),
     listFinanceRecurringSchedules: vi.fn().mockResolvedValue([]),
     confirmFinanceRecurringSchedule: vi.fn().mockResolvedValue(completed({})),
     updateFinanceRecurringObligation: vi.fn().mockResolvedValue({ id: "bill" }),
@@ -457,6 +487,63 @@ it("makes a bucket, fills it and gives it money from the cushion", async () => {
   expect(h.success).toHaveBeenCalledWith("Eating out added", { id: "toast" });
 });
 
+it("changes this month's budget, never the one from a month that is over", async () => {
+  h.api.getFinanceBudget?.mockResolvedValue({ data: { ...plan, effectiveFrom: "2026-11" } });
+  openPlan("bucket");
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Eating out" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Dining" }));
+  await screen.findByRole("adjustable", { name: "A month" });
+  press("$10 more");
+  press("Add bucket");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.reviseFinanceBudget).toHaveBeenCalledWith(
+    expect.objectContaining({ effectiveFrom: "2026-12" }),
+  );
+});
+
+it("leaves the budget alone until an amount is chosen, and can choose nothing", async () => {
+  // All of it is spoken for, and the cents round apart.
+  const allocations = [{ ...plan.allocations[2], amount: 20.6 }];
+  h.api.getFinanceBudget?.mockResolvedValue({ data: { ...plan, allocations } });
+  const open = async () => {
+    openPlan("bucket");
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Eating out" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Dining" }));
+    await screen.findByRole("adjustable", { name: "A month" });
+  };
+  await open();
+  press("Add bucket");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Eating out added", { id: "toast" }));
+  expect(h.api.reviseFinanceBudget).not.toHaveBeenCalled();
+  cleanup();
+  h.success.mockClear();
+  await open();
+  press("$10 less");
+  press("$10 less");
+  press("Add bucket");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Eating out added", { id: "toast" }));
+  expect(lines()).toEqual([["Cushion", "buffer", 20.6]]);
+});
+
+it("lets the page scroll over a bar, and keeps the amount when a scroll takes the finger", async () => {
+  openPlan("edit");
+  await screen.findByRole("adjustable", { name: "Dining" });
+  press("Lay out Dining");
+  for (const finger of [
+    [12, 40],
+    [6, 0],
+  ] as [number, number][]) {
+    h.finger = finger;
+    press("Drag Dining");
+    expect(screen.getByText("$1,200")).toBeTruthy();
+  }
+  h.finger = [20, 5];
+  press("Drag Dining");
+  expect(screen.queryByText("$1,200")).toBeNull();
+  press("Scroll away from Dining");
+  expect(screen.getByText("$1,200")).toBeTruthy();
+});
+
 it("says which part of a new bucket was not saved", async () => {
   h.api.reviseFinanceBudget?.mockRejectedValue(new Error("offline"));
   openPlan("bucket");
@@ -617,6 +704,10 @@ const power = [
   charge("oct", "2026-10-24", 79),
   charge("cafe", "2026-12-20", 5, { merchant: "Corner Coffee" }),
 ];
+const addBill = async () => {
+  await screen.findByText(/^Found|^I couldn’t read its/);
+  press("Add bill");
+};
 const openBill = async () => {
   h.params = { view: "add-bill" };
   mount(<FinanceCashflowRoute />);
@@ -628,13 +719,13 @@ it("adds a bill from real charges and saves that its amount changes", async () =
   await openBill();
   expect(screen.getByText("$84")).toBeTruthy();
   expect(screen.getByText("on the 24th")).toBeTruthy();
+  await screen.findByText(/^Found 2 charges in the last year/);
   expect(screen.getByText("Checking")).toBeTruthy();
   expect(
     screen.getByRole("image", {
       name: "Jul nothing, Aug nothing, Sep nothing, Oct $79, Nov $84, Dec nothing",
     }),
   ).toBeTruthy();
-  expect(screen.getByText(/^Found 2 charges in the last year/)).toBeTruthy();
   press("Add bill");
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
   expect(h.api.addFinanceSetupBill).toHaveBeenCalledWith({
@@ -655,6 +746,49 @@ it("adds a bill from real charges and saves that its amount changes", async () =
   await waitFor(() =>
     expect(h.success).toHaveBeenLastCalledWith("Electric is no longer a bill", { id: "toast" }),
   );
+  // Saving how exact it is raised the bill's revision after it was added.
+  expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledWith("bill", {
+    expectedRevision: 2,
+    status: "cancelled",
+  });
+});
+
+it("counts every charge the shop made, not only the ones the search found first", async () => {
+  const old = charge("sep", "2026-09-24", 81);
+  h.api.listFinanceTransactions?.mockImplementation(
+    async ({ accountId, cursor }: { accountId?: string; cursor?: string }) =>
+      !accountId
+        ? { items: power, nextCursor: "more" }
+        : cursor
+          ? { items: [old], nextCursor: null }
+          : { items: power, nextCursor: "older" },
+  );
+  h.params = { view: "add-bill" };
+  mount(<FinanceCashflowRoute />);
+  // A count from part of the year isn't given.
+  fireEvent.click(await screen.findByRole("button", { name: /^City Electric.*Nov 24/ }));
+  expect(screen.getByText("Looking through its charges…")).toBeTruthy();
+  expect(screen.queryByRole("image")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add bill" })).toBeDisabled();
+  expect(await screen.findByText(/^Found 3 charges in the last year/)).toBeTruthy();
+  expect(screen.getByRole("image", { name: /Sep \$81, Oct \$79, Nov \$84/ })).toBeTruthy();
+});
+
+it("says when a shop's earlier charges can't be read, and finds a known shop by its id", async () => {
+  const known = power.slice(0, 2).map((item) => ({ ...item, merchantId: "shop" }));
+  h.api.listFinanceTransactions?.mockImplementation(
+    async ({ accountId }: { accountId?: string }) => {
+      if (accountId) throw new Error("offline");
+      return { items: known, nextCursor: null };
+    },
+  );
+  await openBill();
+  expect(await screen.findByText("I couldn’t read its earlier charges.")).toBeTruthy();
+  expect(screen.queryByRole("image")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add bill" })).toBeEnabled();
+  expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+    expect.objectContaining({ merchantIds: ["shop"], accountId: "checking" }),
+  );
 });
 
 it("lets the person change how often it repeats and how exact it is", async () => {
@@ -665,7 +799,7 @@ it("lets the person change how often it repeats and how exact it is", async () =
   press("Every 3 months");
   press("Exactly");
   expect(screen.getByText("$84")).toBeTruthy();
-  press("Add bill");
+  await addBill();
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
       "Added Electric. I couldn’t save that it’s exactly this much.",
@@ -681,7 +815,7 @@ it("retries an unconfirmed bill as the same request, and says why there is nothi
   h.api.listFinanceTransactions?.mockResolvedValue({ items: power, nextCursor: null });
   h.api.addFinanceSetupBill?.mockRejectedValue(new Error("offline"));
   await openBill();
-  press("Add bill");
+  await addBill();
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   press("Add bill");
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));

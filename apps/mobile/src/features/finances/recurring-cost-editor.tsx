@@ -7,20 +7,13 @@ import { MoreOptions } from "../../components/forms/more-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
-import {
-  until,
-  useFinanceWrite,
-  useRecurringItem,
-  useRecurringSchedules,
-  useSettled,
-} from "./cashflow-data";
+import { until, useFinanceWrite, useRecurringItem, useSettled } from "./cashflow-data";
 import { CashflowForm } from "./cashflow-form";
 import {
   cadenceLabel,
   costStatement,
   exactCents,
   isObligation,
-  latestSchedule,
   parseCents,
 } from "./cashflow-rules";
 import { useFinance } from "./data";
@@ -37,8 +30,6 @@ function CostForm(props: {
   item: FinanceRecurringObligation & { revision: number };
   account: { name: string; currencyCode: string | null } | undefined;
   today: string | null;
-  /** The bill's dates are set, and they carry an amount that a new cost replaces. */
-  scheduled: boolean;
   /** The item was paused or cancelled after this form opened. */
   closed: boolean;
 }) {
@@ -112,14 +103,7 @@ function CostForm(props: {
           "Couldn’t confirm this was saved. Your entries are still here. Check the bill before retrying.",
       },
     );
-    if (!saved) return;
-    // Upcoming bills leave this one out until its dates are confirmed with the new cost.
-    if (changed && props.scheduled)
-      router.replace({
-        pathname: "/finance-cashflow",
-        params: { view: "schedule", kind: "obligation", id: item.id, newCost: "1" },
-      });
-    else router.back();
+    if (saved) router.back();
   }
   return (
     <CashflowForm
@@ -217,7 +201,6 @@ function CostForm(props: {
       {!today && <Copy>Set your account timezone in Settings to choose the date.</Copy>}
       <Copy secondary>
         This tells nohmi what to expect. It doesn’t change anything with the company.
-        {changed && props.scheduled ? " Next, you’ll check its dates with the new cost." : ""}
       </Copy>
     </CashflowForm>
   );
@@ -227,7 +210,6 @@ function CostForm(props: {
 export function FinanceRecurringCost() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { query, accounts, item, account, today } = useRecurringItem("obligation", id);
-  const schedules = useRecurringSchedules();
   const settled = useSettled(query, accounts);
   const open =
     item &&
@@ -244,14 +226,7 @@ export function FinanceRecurringCost() {
       <Stack.Screen options={{ title: "Cost" }} />
       <ReadState query={accounts}>
         {opened.current ? (
-          <CostForm
-            {...opened.current}
-            today={today}
-            closed={!open}
-            scheduled={
-              !!latestSchedule(schedules.data, { kind: "obligation", id: opened.current.item.id })
-            }
-          />
+          <CostForm {...opened.current} today={today} closed={!open} />
         ) : (
           <FinanceScreen editor title="Cost">
             <Copy secondary>This recurring item is unavailable.</Copy>

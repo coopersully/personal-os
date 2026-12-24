@@ -29,7 +29,11 @@ export const workspacePages = {
   ],
 } as const satisfies Record<string, readonly WorkspacePageDefinition[]>;
 /** Pages reached from inside another page keep that page selected in the dock and sidebar. */
-const parentPages: Record<string, string> = { "tasks/habits": "views", "tasks/goals": "views" };
+const parentPages: Record<string, string> = {
+  "tasks/habits": "views",
+  "tasks/goals": "views",
+  "tasks/project": "projects",
+};
 /** The page to show as selected for a path such as "/tasks/habits". */
 export function selectedPage(path: string) {
   const [, owner, page] = path.split("/");

@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ToDo from "../app/(workspaces)/tasks/index";
 import Lists from "../app/(workspaces)/tasks/lists";
+import OpenedProject from "../app/(workspaces)/tasks/project";
 import Projects from "../app/(workspaces)/tasks/projects";
 import Browse from "../app/(workspaces)/tasks/views";
 import Reminders from "../app/reminders";
@@ -98,3 +99,12 @@ it("opens To-do on its own page and keeps projects/lists/browse separate", () =>
 });
 
 vi.mock("../features/auth/context", () => ({ useOptionalAuth: () => null }));
+
+it("sends an opened project to the task browser off iPhone, and refuses a link without one", () => {
+  h.params = { projectId: "11111111-1111-4111-8111-111111111111", title: "Move" };
+  const { rerender } = render(<OpenedProject />);
+  expect(h.redirect).toMatchObject({ pathname: "/task-browser", params: h.params });
+  h.params = {};
+  rerender(<OpenedProject />);
+  expect(screen.getByText("This task link is invalid.")).toBeVisible();
+});

@@ -42,6 +42,7 @@ vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));

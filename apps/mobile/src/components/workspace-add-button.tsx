@@ -24,7 +24,8 @@ export function WorkspaceAddButton({
   const noun = record ?? container ?? "task";
   // The browser task workspace owns capture in its active list or directory.
   if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
-  if (owner === "tasks" && page === "views") return null;
+  // An opened project adds to itself, and only when it takes new work.
+  if (owner === "tasks" && (page === "views" || page === "project")) return null;
   if (owner !== "tasks") return null;
   return (
     <RoundButton

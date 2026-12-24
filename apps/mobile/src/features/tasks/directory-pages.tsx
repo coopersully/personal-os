@@ -194,7 +194,13 @@ function ProjectCard({ project }: { project: TaskProject }) {
       accessibilityValue={{ text: [about, facts].filter(Boolean).join(", ") }}
       accessibilityHint={progress?.next ? `Next: ${progress.next}` : undefined}
       onPress={() =>
-        openTasks(project.name, containerScope({ kind: "project", record: project }, false))
+        router.push({
+          pathname: "/tasks/project",
+          params: {
+            title: project.name,
+            ...containerScope({ kind: "project", record: project }, false),
+          },
+        })
       }
       style={({ pressed }) => ({
         borderRadius: 24,

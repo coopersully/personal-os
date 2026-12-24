@@ -21,7 +21,11 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
-  page: { menu: [] } as { menu?: { label: string; onPress: () => void }[] },
+  page: { menu: [] } as {
+    menu?: { label: string; onPress: () => void }[];
+    detail?: { onBack?: () => void };
+  },
+  back: vi.fn(),
   listRituals: vi.fn(),
   updateTask: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
@@ -73,7 +77,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("expo-router", () => ({
-  router: { push: h.push, navigate: h.navigate },
+  router: { canGoBack: () => true, back: h.back, push: h.push, navigate: h.navigate },
   useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   Stack: {
     Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) =>
@@ -442,7 +446,7 @@ it("draws no mountain without a goal to climb", async () => {
   expect(await screen.findByRole("heading", { name: "Run a 10K" })).toBeVisible();
 });
 
-it("gives each planned day of a habit a bead, and logs today when it is held", async () => {
+it("gives each planned day of a habit a bead, and logs today from the next empty one", async () => {
   h.listHabits.mockResolvedValue({
     habits: [
       habit("walk", 0),
@@ -459,7 +463,7 @@ it("gives each planned day of a habit a bead, and logs today when it is held", a
     const row = screen.getByTestId(`habit-progress-${id}`);
     return [
       row.querySelectorAll('[data-testid="bead-filled"]').length,
-      row.querySelectorAll('[data-testid="bead-open"]').length,
+      row.querySelectorAll('[data-testid="bead-open"], button[aria-label^="Log "]').length,
     ];
   };
   expect([beads("walk"), beads("gym"), beads("read")]).toEqual([
@@ -469,9 +473,11 @@ it("gives each planned day of a habit a bead, and logs today when it is held", a
   ]);
   expect(screen.queryByTestId("habit-progress-rest")).toBeNull();
   expect(screen.getByText("After work")).toBeVisible();
-  fireEvent.contextMenu(screen.getByRole("button", { name: "Habit walk" }));
+  // One bead a habit is a button, and none once the week is full.
+  expect(screen.getAllByRole("button", { name: /^Log / })).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "Log Habit walk today" }));
   await waitFor(() => expect(h.checkInHabit).toHaveBeenCalledOnce());
-  fireEvent.click(screen.getByRole("button", { name: "Habit gym" }));
+  fireEvent.click(screen.getByText("Habit gym"));
   expect(h.push).toHaveBeenCalledWith({ pathname: "/task-habit", params: { id: "gym" } });
 });
 
@@ -511,7 +517,10 @@ it("says who a project is with or what it moves, and its date", async () => {
   expect(await screen.findByText("More light")).toBeVisible();
   expect(await screen.findByText("6 of 14 · Jan 30")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open Move apartments" }));
-  expect(h.push.mock.calls.at(-1)?.[0]).toMatchObject({ pathname: "/task-browser" });
+  expect(h.push.mock.calls.at(-1)?.[0]).toMatchObject({
+    pathname: "/tasks/project",
+    params: { title: "Move apartments", projectId: "move" },
+  });
   view.unmount();
   h.listGoals.mockResolvedValue([
     goal({
@@ -575,6 +584,8 @@ it("opens a project on its own road, with finished tasks struck through below", 
   expect(await screen.findByText("2 of 4 done. Finish by January 30, 2027.")).toBeVisible();
   expect(screen.getByText("More light")).toBeVisible();
   expect(await screen.findByText("Sam · due Jan 9")).toBeVisible();
+  // Room for the round button after the last task.
+  expect(await screen.findByTestId("add-space")).toBeInTheDocument();
   expect(screen.getByText("You")).toBeVisible();
   expect(screen.getByText("Tuesday")).toBeVisible();
   expect(screen.getByText("Dec 1")).toBeVisible();
@@ -608,6 +619,15 @@ it("opens a project on its own road, with finished tasks struck through below", 
   );
   view.unmount();
   h.listTaskWorkspace.mockResolvedValue(page([]));
+  // Inside Tasks the workspace's header has the same actions, and Back returns to Projects.
+  const inside = show(
+    <ProjectScreen docked projectId="move" title="Move apartments" onArrange={arrange} />,
+  );
+  await waitFor(() => expect(h.page.menu?.map(({ label }) => label)).toContain("Edit project"));
+  expect(screen.queryByTestId("add-space")).toBeNull();
+  h.page.detail?.onBack?.();
+  expect(h.back).toHaveBeenCalledOnce();
+  inside.unmount();
   show(<ProjectScreen projectId="move" title="Move apartments" onArrange={arrange} />);
   expect(await screen.findByText(/^No tasks yet\./)).toBeVisible();
   expect(screen.getByText("Add the first step, and the road starts here.")).toBeVisible();

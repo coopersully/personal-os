@@ -133,13 +133,14 @@ export function freeTimeCaveats(today: CalendarToday): string[] {
  */
 export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date) {
   const current = now.getTime();
-  const notes: { key: string; kind: "meal" | "overload"; text: string }[] = [];
+  const notes: { key: string; kind: "meal" | "overload"; title: string; when: string }[] = [];
   for (const meal of checks.meals) {
     if (meal.hasRoom || Date.parse(meal.window.endsAt) <= current) continue;
     notes.push({
       key: `meal-${meal.meal}`,
       kind: "meal",
-      text: `No room for ${meal.meal}, ${freeBlockLabel(meal.window, timeZone)}.`,
+      title: `No room for ${meal.meal}`,
+      when: freeBlockLabel(meal.window, timeZone),
     });
   }
   const { overload } = checks;
@@ -147,7 +148,8 @@ export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date)
     notes.push({
       key: "overload",
       kind: "overload",
-      text: `${durationLabel(overload.minutes)} with no break, ${freeBlockLabel(overload, timeZone)}.`,
+      title: `${durationLabel(overload.minutes)} with no break`,
+      when: freeBlockLabel(overload, timeZone),
     });
   return notes;
 }

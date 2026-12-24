@@ -22,6 +22,10 @@ const h = vi.hoisted(() => ({
   saved: null as string | null,
   workspaces: undefined as string[] | undefined,
   setup: null as string | null,
+  session: {},
+  shouldOpen: vi.fn(),
+  shouldOpenFinance: vi.fn(),
+  hasLeft: vi.fn(),
   setItem: vi.fn(async () => {}),
   alerts: vi.fn(),
   askAlerts: vi.fn(),
@@ -42,7 +46,14 @@ vi.mock("react-native", async () => ({
 }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
-    state: { user: { workspaces: h.workspaces, ...(h.setup && { setup: { status: h.setup } }) } },
+    session: h.session,
+    state: {
+      user: {
+        id: "owner",
+        workspaces: h.workspaces,
+        ...(h.setup && { setup: { status: h.setup } }),
+      },
+    },
   }),
 }));
 vi.mock("expo-router", () => ({
@@ -56,6 +67,11 @@ vi.mock("../auth/first-tour", () => ({
     h.tour(ready);
     return null;
   },
+}));
+vi.mock("../auth/first-setup-memory", () => ({
+  shouldOpenSetup: h.shouldOpen,
+  shouldOpenFinanceSetup: h.shouldOpenFinance,
+  hasLeftSetup: h.hasLeft,
 }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => h.saved,
@@ -93,6 +109,9 @@ beforeEach(() => {
   h.saved = null;
   h.workspaces = undefined;
   h.setup = null;
+  h.shouldOpen.mockResolvedValue(true);
+  h.shouldOpenFinance.mockResolvedValue(true);
+  h.hasLeft.mockReturnValue(false);
   h.router.canGoBack.mockReturnValue(true);
   alerts(0);
   place("undetermined");
@@ -354,9 +373,51 @@ it("opens first setup after permissions, and the tour only once setup is over", 
   expect(h.tour).toHaveBeenLastCalledWith(true);
 });
 
-it("leaves an account limited to its own workspace out of first setup", async () => {
+it("starts the tour for someone who left setup, though the account doesn't know yet", async () => {
+  h.setup = "not_started";
+  alerts(2);
+  place("denied");
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/first-setup");
+  await go(view, "first-setup");
+  h.hasLeft.mockReturnValue(true);
+  await go(view, "(workspaces)", "today");
+  expect(h.tour).toHaveBeenLastCalledWith(true);
+  expect(h.router.push).toHaveBeenCalledOnce();
+});
+
+it("keeps an account already in use out of setup, also when that can't be read", async () => {
+  h.setup = "not_started";
+  alerts(2);
+  place("denied");
+  h.shouldOpen.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error("offline"));
+  for (let launch = 0; launch < 2; launch++) {
+    await prompt();
+    expect(h.tour).toHaveBeenLastCalledWith(true);
+    cleanup();
+  }
+  expect(h.shouldOpen).toHaveBeenCalledTimes(2);
+  expect(h.router.push).not.toHaveBeenCalled();
+});
+
+it("gives a Finances-only account Finances' own setup, then the tour", async () => {
   h.setup = "not_started";
   h.workspaces = ["finances"];
+  alerts(2);
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/finance-setup");
+  expect(h.shouldOpen).not.toHaveBeenCalled();
+  await go(view, "finance-setup");
+  await go(view, "(workspaces)", "finances");
+  expect(h.tour).toHaveBeenLastCalledWith(true);
+  expect(h.router.push).toHaveBeenCalledOnce();
+});
+
+it("has no setup for an account with neither every workspace nor Finances", async () => {
+  h.setup = "not_started";
+  h.workspaces = ["mail"];
   alerts(2);
   await prompt();
   expect(h.router.push).not.toHaveBeenCalled();

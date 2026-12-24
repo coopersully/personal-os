@@ -1,6 +1,8 @@
 import {
+  type AccountSetupWorkspace,
   type AgentOverviewAgent,
   type AgentRun,
+  hasFullAccess,
   isRoutineActivity,
   type WorkspaceAgentKey,
   workspaceAgentKeys,
@@ -31,8 +33,16 @@ const actionOwners: ReadonlyArray<[RegExp, WorkspaceAgentKey]> = [
   [/^(today|coordinator|week_plan)/, "coordinator"],
 ];
 
+/** An account sees its own workspaces' agents; the coordinator reads them all, so it needs all. */
+export const visibleAgents = (workspaces: readonly AccountSetupWorkspace[]) =>
+  workspaceAgentKeys.filter((agent) =>
+    agent === "coordinator" ? hasFullAccess(workspaces) : workspaces.includes(agent),
+  );
+
+const ownerOf = (action: string) => actionOwners.find(([pattern]) => pattern.test(action))?.[1];
+
 function agentFor(activity: AgentActivity) {
-  const owner = actionOwners.find(([pattern]) => pattern.test(activity.action))?.[1];
+  const owner = ownerOf(activity.action);
   const connected = activity.connectionAgents;
   if (!connected) return owner;
   return connected.length > 1 && owner && connected.includes(owner) ? owner : connected[0];
@@ -40,11 +50,16 @@ function agentFor(activity: AgentActivity) {
 
 /** Turns saved history into runs. A change counts toward the run of that agent it follows. */
 export function summarizeAgentRuns(input: {
+  /** Nothing about any other agent, or done in another workspace, is counted. */
+  visible: readonly WorkspaceAgentKey[];
   loads: readonly AgentLoad[];
   maintenance: readonly AgentMaintenanceRun[];
   activity: readonly AgentActivity[];
 }) {
-  const runs = input.loads.map((load) => ({ ...load, changes: 0, failed: false }));
+  const seen = new Set(input.visible);
+  const runs = input.loads
+    .filter(({ agent }) => seen.has(agent))
+    .map((load) => ({ ...load, changes: 0, failed: false }));
   const latest = (agent: WorkspaceAgentKey, at: Date) =>
     runs
       .filter((run) => run.agent === agent && run.at <= at)
@@ -53,6 +68,7 @@ export function summarizeAgentRuns(input: {
         undefined,
       );
   for (const work of input.maintenance) {
+    if (!seen.has(work.agent)) continue;
     const load = latest(work.agent, work.at);
     if (load && work.at.getTime() - load.at.getTime() <= sameRunMs) load.failed ||= work.failed;
     else
@@ -62,7 +78,9 @@ export function summarizeAgentRuns(input: {
   for (const event of input.activity) {
     if (isRoutineActivity(event.action)) continue;
     const agent = agentFor(event);
-    if (!agent) continue;
+    if (!agent || !seen.has(agent)) continue;
+    // A limited account learns nothing from an agent's work outside its own workspaces.
+    if (seen.size < workspaceAgentKeys.length && ownerOf(event.action) !== agent) continue;
     const run = latest(agent, event.at);
     if (run) run.changes += 1;
     const counts = changes.get(agent) ?? new Map<string, number>();

@@ -40,6 +40,8 @@ export function readQuickTask(
     timeZone: string;
     lists: readonly Pick<TaskList, "id" | "name" | "availability" | "deletedAt">[];
     ignored: ReadonlySet<string>;
+    /** The day chosen by hand. A time without a deadline moves with it. */
+    day?: string | null | undefined;
   },
 ): QuickTask {
   const { now, timeZone, ignored } = context;
@@ -58,7 +60,9 @@ export function readQuickTask(
   let dueAt = deadline;
   if (clock) {
     const day =
-      workDay ?? (deadline ? localDateToIso(localDateAt(new Date(deadline), timeZone)) : undefined);
+      (deadline ? undefined : context.day) ??
+      workDay ??
+      (deadline ? localDateToIso(localDateAt(new Date(deadline), timeZone)) : undefined);
     let when = at(day ?? today, clock.minute);
     if (!day && when <= now) {
       // "9am" typed in the evening means tomorrow morning.

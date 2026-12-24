@@ -13,6 +13,7 @@ import { useBankLink } from "../finances/bank-link";
 import { canLinkBank } from "../finances/plaid-link";
 import { useAuth } from "./context";
 import { setupDue } from "./first-setup-due";
+import { leaveSetup } from "./first-setup-memory";
 import { FootButton } from "./setup-buttons";
 import { SetupPage, SetupRow, SetupRows } from "./setup-page";
 
@@ -30,7 +31,8 @@ const failure = (error: unknown) =>
 
 /**
  * First setup on iPhone: what to look after, what to connect, and an agent. Progress is saved to
- * the account after each page, so closing nohmi resumes here, and it ends at "You’re set up".
+ * the account after each page, so closing nohmi resumes here. No page waits for that save, so a
+ * failed one never keeps the person in setup. It ends at "You’re set up".
  */
 export function FirstSetupScreen() {
   const { state } = useAuth();
@@ -48,41 +50,45 @@ function FirstSetup({ user }: { user: User }) {
       ? user.setup.selectedWorkspaces
       : ["mail", "tasks", "calendar"],
   );
-  const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
-  /** One save at a time. The page only moves on once the account has it. */
-  const save = async (
-    input: Parameters<ReturnType<typeof session.api>["updateAccountSetup"]>[0],
-    next: () => void,
-  ) => {
-    if (busy.current) return;
-    busy.current = true;
-    setSaving(true);
+  // The account hears about each page in order, but no page waits for it: a save that fails is
+  // made up for by the next one, and by the next launch once the person has left.
+  const saves = useRef(Promise.resolve());
+  const unsaved = useRef(false);
+  const advance = (currentStep: AccountSetupStep, next: Page) => {
     const epoch = session.epoch();
-    try {
-      const saved = await session.api().updateAccountSetup(input);
-      if (session.acceptUserUpdate(saved, epoch)) next();
-    } catch (error) {
-      actionToast("Couldn’t save setup").error(failure(error));
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
-  };
-  const finish = () =>
-    save({ action: "complete" }, () => {
-      // These pages asked what Today's own first questions would, so it does not ask again.
-      void session
-        .api()
-        .recordTodaySetupStep("completed")
-        .catch(() => {});
-      router.replace("/today-set-up");
+    saves.current = saves.current.then(async () => {
+      unsaved.current = true;
+      try {
+        const saved = await session
+          .api()
+          .updateAccountSetup({
+            action: "progress",
+            currentStep,
+            selectedWorkspaces: [...selected],
+          });
+        unsaved.current = false;
+        session.acceptUserUpdate(saved, epoch);
+      } catch {
+        // Kept in `unsaved`.
+      }
     });
+    setPage(next);
+  };
+  const left = useRef(false);
+  const leave = (action: "dismiss" | "complete") => {
+    if (left.current) return;
+    left.current = true;
+    // On the phone at once, so closing nohmi while a save hangs does not bring setup back.
+    void leaveSetup(session, user.id, action, async () => {
+      await saves.current;
+      return action === "complete" && unsaved.current ? [...selected] : undefined;
+    });
+    router.replace(action === "complete" ? "/today-set-up" : "/");
+  };
   if (page === "workspaces")
     return (
       <PickWorkspaces
         selected={selected}
-        saving={saving}
         onToggle={(workspace) =>
           setSelected((now) =>
             now.includes(workspace)
@@ -90,13 +96,8 @@ function FirstSetup({ user }: { user: User }) {
               : [...now, workspace],
           )
         }
-        onSkip={() => void save({ action: "dismiss" }, () => router.replace("/"))}
-        onNext={() =>
-          void save(
-            { action: "progress", currentStep: "google", selectedWorkspaces: [...selected] },
-            () => setPage("connect"),
-          )
-        }
+        onSkip={() => leave("dismiss")}
+        onNext={() => advance("google", "connect")}
       />
     );
   if (page === "connect")
@@ -104,13 +105,11 @@ function FirstSetup({ user }: { user: User }) {
       <Connect
         user={user}
         selected={selected}
-        saving={saving}
-        onNext={() =>
-          void save({ action: "progress", currentStep: "ready" }, () => setPage("agent"))
-        }
+        onBack={() => setPage("workspaces")}
+        onNext={() => advance("ready", "agent")}
       />
     );
-  return <AddAgent saving={saving} onNext={() => void finish()} />;
+  return <AddAgent onBack={() => setPage("connect")} onNext={() => leave("complete")} />;
 }
 
 const cards: {
@@ -142,13 +141,11 @@ const cards: {
 
 function PickWorkspaces({
   selected,
-  saving,
   onToggle,
   onSkip,
   onNext,
 }: {
   selected: readonly AccountSetupWorkspace[];
-  saving: boolean;
   onToggle: (workspace: AccountSetupWorkspace) => void;
   onSkip: () => void;
   onNext: () => void;
@@ -160,13 +157,8 @@ function PickWorkspaces({
       detail="Pick any. Each works on its own."
       foot={
         <>
-          <FootButton label="Skip" disabled={saving} onPress={onSkip} />
-          <FootButton
-            primary
-            label="Continue"
-            disabled={saving || !selected.length}
-            onPress={onNext}
-          />
+          <FootButton label="Skip" onPress={onSkip} />
+          <FootButton primary label="Continue" disabled={!selected.length} onPress={onNext} />
         </>
       }
     >
@@ -178,8 +170,7 @@ function PickWorkspaces({
             key={workspace}
             accessibilityRole="checkbox"
             accessibilityLabel={`${label}. ${detail}`}
-            accessibilityState={{ checked: on, disabled: saving }}
-            disabled={saving}
+            accessibilityState={{ checked: on }}
             onPress={() => onToggle(workspace)}
             style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
           >
@@ -229,12 +220,12 @@ const day = 86_400_000;
 function Connect({
   user,
   selected,
-  saving,
+  onBack,
   onNext,
 }: {
   user: User;
   selected: readonly AccountSetupWorkspace[];
-  saving: boolean;
+  onBack: () => void;
   onNext: () => void;
 }) {
   const t = useTheme();
@@ -323,10 +314,11 @@ function Connect({
   return (
     <SetupPage
       title="Connect what you use"
+      onBack={onBack}
       foot={
         <>
-          <FootButton label="Later" disabled={saving} onPress={onNext} />
-          <FootButton primary label="Continue" disabled={saving} onPress={onNext} />
+          <FootButton label="Later" onPress={onNext} />
+          <FootButton primary label="Continue" onPress={onNext} />
         </>
       }
     >
@@ -432,19 +424,28 @@ const hosts = [
   },
 ] as const;
 
-function AddAgent({ saving, onNext }: { saving: boolean; onNext: () => void }) {
+function AddAgent({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { session } = useAuth();
   const [chosen, setChosen] = useState<(typeof hosts)[number]["id"]>("claude");
   const [sharing, setSharing] = useState(false);
   const host = hosts.find(({ id }) => id === chosen) ?? hosts[0];
+  // Going back while the message is being written must not finish setup from the page before.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   /** One message to paste into a new chat. nohmi never opens the agent's account itself. */
   const share = async () => {
     if (sharing) return;
     setSharing(true);
     try {
       const { bootstrap } = await session.api().getCoordinatorHostSetup();
+      if (!shown.current) return;
       const result = await Share.share({ message: bootstrap });
-      if (result.action !== Share.dismissedAction) onNext();
+      if (result.action !== Share.dismissedAction && shown.current) onNext();
     } catch (error) {
       actionToast("Couldn’t share the message").error(failure(error));
     } finally {
@@ -454,16 +455,12 @@ function AddAgent({ saving, onNext }: { saving: boolean; onNext: () => void }) {
   return (
     <SetupPage
       title="Add your agent"
+      onBack={onBack}
       detail="It works in your own Claude or Codex. Everything it does has undo."
       foot={
         <>
-          <FootButton label="Not now" disabled={saving || sharing} onPress={onNext} />
-          <FootButton
-            primary
-            label={host.button}
-            disabled={saving || sharing}
-            onPress={() => void share()}
-          />
+          <FootButton label="Not now" disabled={sharing} onPress={onNext} />
+          <FootButton primary label={host.button} disabled={sharing} onPress={() => void share()} />
         </>
       }
     >

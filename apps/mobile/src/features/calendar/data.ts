@@ -31,7 +31,7 @@ import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
 import { type CalendarAnswers, readAnswers, writeAnswers } from "./answer-store";
-import { awayTimeZone, deviceTimeZone } from "./away";
+import { awayTimeZone, deviceTimeZone, homeEvents } from "./away";
 import {
   type BlockTarget,
   blockModeLabels,
@@ -122,7 +122,10 @@ export function useAnsweredEvents(
   const zone = away?.timeZone;
   return useMemo(() => {
     const applied = applyAnswers(events ?? [], copies ?? [], answers?.pairs ?? {});
-    const hidden = new Set(zone && answers?.away?.zone === zone ? answers.away.hidden : []);
+    const rule = zone && answers?.away?.zone === zone ? answers.away.hide : null;
+    const hidden = new Set(
+      rule ? homeEvents(applied.events, rule, new Date()).map(({ id }) => id) : [],
+    );
     const shown = applied.events.filter((event) => !hidden.has(event.id));
     const left = new Set(shown.map((event) => event.id));
     return {

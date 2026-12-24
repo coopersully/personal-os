@@ -173,7 +173,7 @@ export function TodayPage({
       <>
         {segments}
         {notices}
-        <RestOfToday today={today} lead={headline.lead} calendars={calendars} />
+        <RestOfToday today={today} lead={headline.lead} now={now} calendars={calendars} />
         {missing.map((words) => (
           <Quiet key={words} words={words} />
         ))}

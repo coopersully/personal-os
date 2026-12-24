@@ -3,6 +3,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
+import { Keyboard } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TaskNew from "../../app/task-new";
 import { ContainerEditorScreen } from "./container-editor";
@@ -237,6 +238,27 @@ it("gives a word back when its chip is tapped, and hands everything to the full 
       title: expect.stringContaining("watch friday"),
     }),
   });
+});
+
+it("moves the reminder with the day, and puts the keyboard away for a picker", async () => {
+  const dismiss = vi.spyOn(Keyboard, "dismiss");
+  h.api.createTask.mockResolvedValue({ id: "new", revision: 1 });
+  show(<TaskNew />);
+  type("Task", "dentist 2pm");
+  expect(screen.getByRole("button", { name: "Today", pressed: true })).toBeVisible();
+  press("Tomorrow");
+  // The chip shows only a time when the reminder is on the chosen day.
+  expect(screen.getByRole("button", { name: "2:00 PM", pressed: true })).toBeVisible();
+  expect(dismiss).not.toHaveBeenCalled();
+  press("Pick a date");
+  expect(dismiss).toHaveBeenCalledOnce();
+  await ready("Add task");
+  press("Add task");
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ workDay: "2026-12-25", dueAt: "2026-12-25T19:00:00.000Z" }),
+    ),
+  );
 });
 
 it("opens the pickers, and closes without saving", () => {

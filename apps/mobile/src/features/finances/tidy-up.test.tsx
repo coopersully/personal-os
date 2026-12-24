@@ -105,6 +105,7 @@ beforeEach(() => {
       provenance: null,
     };
   });
+  h.undoFinanceReviewAnswer.mockReset();
   h.previewFinanceRule.mockResolvedValue({ prior: null, revision: "r" });
   h.manageFinanceRule.mockResolvedValue({ outcome: "completed", data: { id: "rule" } });
 });
@@ -237,6 +238,33 @@ it("keeps a charge with a note or still pending on its own", () => {
   ]);
   expect(shopEvidence(rows.slice(0, 2))).toBe("$9 since December 2025.");
   expect(shopEvidence(rows.slice(0, 1))).toBe("$4.50 on Dec 30.");
+});
+
+it("forgets the shop on Undo even when its charge can't be taken back, and says so", async () => {
+  h.getFinanceReviewHistoryItem.mockImplementation(async () => {
+    const [, input] = h.answerFinanceReview.mock.lastCall ?? [];
+    return {
+      status: "resolved",
+      revision: "2",
+      resolution: { ...input.resolution, answer: input.answer },
+      resolutionProvenance: {
+        actorType: "user",
+        undo: { until: new Date(Date.now() + 60_000).toISOString() },
+      },
+    };
+  });
+  h.undoFinanceReviewAnswer.mockRejectedValue(new Error("offline"));
+  open = [row("a", "SQ *CORNER COFFEE")];
+  mount();
+  await screen.findByText("Always Eating out?");
+  press(/^Yes/);
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());
+  act(() => h.toast.success.mock.calls[0]?.[1].action.onClick());
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  expect(h.toast.error.mock.lastCall?.[1].description).toMatch(/^Couldn’t confirm the undo/);
+  expect(h.manageFinanceRule).toHaveBeenLastCalledWith(
+    expect.objectContaining({ operation: "remove", ruleId: "rule" }),
+  );
 });
 
 it("takes back both the answers and the remembered shop on Undo", async () => {

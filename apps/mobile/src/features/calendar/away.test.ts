@@ -5,6 +5,7 @@ import {
   deviceTimeZone,
   homeEvents,
   homeName,
+  homeRule,
   nextFlight,
   shortZoneName,
   shownIn,
@@ -81,8 +82,14 @@ it("finds what is at home until the next flight", () => {
   });
   const events = [party, service, flight, after, call, there];
   expect(nextFlight(events, now)).toBe(flight);
-  expect(homeEvents(events, home, now)).toEqual([party, service]);
-  expect(homeEvents([party, after], home, now)).toEqual([party, after]);
+  const rule = homeRule(events, home, now);
+  expect(rule).toEqual({ home, since: now.toISOString(), until: flight.startsAt });
+  expect(homeEvents(events, rule, now)).toEqual([party, service]);
+  expect(homeEvents([party, after], homeRule([], home, now), now)).toEqual([party, after]);
+  // Days later the rule still covers what it hid, what was added since, and nothing past the flight.
+  const later = new Date("2026-12-27T18:00:00.000Z");
+  const added = event("added", "Supper", "2026-12-28T00:00:00.000Z");
+  expect(homeEvents([party, added, after], rule, later)).toEqual([party, added]);
 });
 
 it("reads today on the phone's clock", () => {

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FirstSetupScreen, setupPage } from "./first-setup";
+import { hasLeftSetup, shouldOpenSetup } from "./first-setup-memory";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -21,6 +22,8 @@ const h = vi.hoisted(() => ({
   active: undefined as ((state: string) => void) | undefined,
   bank: { pending: false, start: vi.fn() },
   push: vi.fn(),
+  session: {},
+  stored: new Map<string, string>(),
   replace: vi.fn(),
   accept: vi.fn(),
   openURL: vi.fn(),
@@ -60,6 +63,10 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("expo-linear-gradient", () => ({
   LinearGradient: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => h.stored.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => void h.stored.set(key, value),
+}));
 vi.mock("expo-router", () => ({
   router: { push: h.push, replace: h.replace },
   Redirect: ({ href }: { href: string }) => <span>Redirect {href}</span>,
@@ -83,18 +90,20 @@ vi.mock("./context", () => ({
         },
       },
     },
-    session: { epoch: () => 1, acceptUserUpdate: h.accept, api: () => h.api },
+    session: h.session,
   }),
 }));
+Object.assign(h.session, { epoch: () => 1, acceptUserUpdate: h.accept, api: () => h.api });
 beforeEach(() => {
   vi.clearAllMocks();
+  h.stored.clear();
   h.setup = {};
   h.verified = true;
   h.workspaces = undefined;
   h.accept.mockReturnValue(true);
   h.openURL.mockResolvedValue(true);
   h.share.mockResolvedValue({ action: "sharedAction" });
-  h.api.updateAccountSetup.mockResolvedValue({});
+  h.api.updateAccountSetup.mockReset().mockResolvedValue({});
   h.api.recordTodaySetupStep.mockResolvedValue({});
   h.api.listConnectors.mockResolvedValue([]);
   h.api.listEventCopies.mockResolvedValue([]);
@@ -126,19 +135,25 @@ it("saves what to look after, then connects, then adds an agent and finishes", a
   expect(screen.getByRole("checkbox", { name: /^Mail/ })).not.toBeChecked();
   await press("Continue");
   expect(await screen.findByRole("heading", { name: "Connect what you use" })).toBeVisible();
-  expect(h.api.updateAccountSetup).toHaveBeenLastCalledWith({
-    action: "progress",
-    currentStep: "google",
-    selectedWorkspaces: ["tasks", "calendar", "finances"],
-  });
+  await waitFor(() =>
+    expect(h.api.updateAccountSetup).toHaveBeenLastCalledWith({
+      action: "progress",
+      currentStep: "google",
+      selectedWorkspaces: ["tasks", "calendar", "finances"],
+    }),
+  );
   await press("Later");
   expect(await screen.findByRole("heading", { name: "Add your agent" })).toBeVisible();
   fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
   await press("Use Codex");
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/today-set-up"));
   expect(h.share).toHaveBeenCalledWith({ message: "Run nohmi hourly" });
-  expect(h.api.updateAccountSetup).toHaveBeenLastCalledWith({ action: "complete" });
-  expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("completed");
+  await waitFor(() => expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("completed"));
+  expect(h.api.updateAccountSetup.mock.calls.map(([input]) => input.action)).toEqual([
+    "progress",
+    "progress",
+    "complete",
+  ]);
 });
 
 it("needs one choice, and can be skipped", async () => {
@@ -148,17 +163,68 @@ it("needs one choice, and can be skipped", async () => {
   expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   await press("Skip");
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/"));
-  expect(h.api.updateAccountSetup).toHaveBeenCalledWith({ action: "dismiss" });
+  await waitFor(() => expect(h.api.updateAccountSetup).toHaveBeenCalledWith({ action: "dismiss" }));
 });
 
-it("stays on the page when it can't be saved", async () => {
+it("never keeps the person in setup when saving fails, and saves it all later", async () => {
   h.api.updateAccountSetup.mockRejectedValue(new Error("offline"));
   open();
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Mail/ }));
   await press("Continue");
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t save setup", { description: "offline" }),
-  );
-  expect(screen.getByRole("heading", { name: "What should nohmi look after?" })).toBeVisible();
+  await press("Later");
+  await press("Not now");
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/today-set-up");
+  expect(h.toast.error).not.toHaveBeenCalled();
+  const session = h.session as unknown as Parameters<typeof shouldOpenSetup>[0];
+  await waitFor(() => expect([...h.stored.values()].join()).toContain("selected"));
+  await act(async () => {});
+  // The next launch, online again.
+  h.api.updateAccountSetup.mockReset().mockResolvedValue({ id: "owner" });
+  expect(await shouldOpenSetup(session, "owner")).toBe(false);
+  await waitFor(() => expect(h.accept).toHaveBeenCalledWith({ id: "owner" }, 1));
+  expect(h.api.updateAccountSetup.mock.calls).toEqual([
+    [
+      {
+        action: "progress",
+        currentStep: "ready",
+        selectedWorkspaces: ["tasks", "calendar"],
+      },
+    ],
+    [{ action: "complete" }],
+  ]);
+});
+
+it("skips at once, even while the account doesn't answer", async () => {
+  h.api.updateAccountSetup.mockReturnValue(new Promise(() => {}));
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+  expect(h.replace).toHaveBeenCalledWith("/");
+  expect(hasLeftSetup("owner")).toBe(true);
+  await waitFor(() => expect([...h.stored.values()].join()).toContain("dismiss"));
+});
+
+it("goes back from the second page on, keeping what was chosen", async () => {
+  open();
+  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Mail/ }));
+  await press("Continue");
+  await press("Later");
+  await press("Back");
+  expect(screen.getByRole("heading", { name: "Connect what you use" })).toBeVisible();
+  await press("Back");
+  expect(screen.getByRole("checkbox", { name: /^Mail/ })).not.toBeChecked();
+});
+
+it("doesn't share or finish for a page the person went back from", async () => {
+  h.setup = { status: "in_progress", currentStep: "ready" };
+  let answer = (_: { bootstrap: string }) => {};
+  h.api.getCoordinatorHostSetup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  open();
+  await press("Use Claude");
+  await press("Back");
+  await act(async () => answer({ bootstrap: "Run nohmi hourly" }));
+  expect(h.share).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
 });
 
 it("opens Google in the browser and turns the row once the account is there", async () => {

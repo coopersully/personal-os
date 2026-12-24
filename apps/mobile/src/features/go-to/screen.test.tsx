@@ -42,7 +42,9 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: h.invalidate }),
 }));
 vi.mock("../../components/screen", () => ({
-  Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
+  Screen: ({ children, refreshScope }: PropsWithChildren<{ refreshScope?: string[] }>) => (
+    <main data-refresh={refreshScope?.join()}>{children}</main>
+  ),
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/workspace-bar", () => ({
@@ -107,6 +109,11 @@ it("lists every place with how it is doing, and opens each", () => {
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(h.router.back).toHaveBeenCalled();
   expect(screen.queryByRole("switch")).toBeNull();
+});
+
+it("rereads the statuses and quiet hours on a pull", () => {
+  render(<GoTo />);
+  expect(screen.getByRole("main").dataset.refresh).toBe("today,settings");
 });
 
 it("shows a Finances account only what it can open", () => {

@@ -181,7 +181,7 @@ it("gives a Finances account its own chat, and Today the whole Settings", () => 
   h.user = { workspaces: ["finances"] };
   const view = render(<WorkspaceBar sky={null} />);
   press("Agent chat");
-  expect(h.router.push).toHaveBeenLastCalledWith("/finances/chat");
+  expect(h.router.push).toHaveBeenLastCalledWith("/finances/assistant?view=Conversation");
   h.user = {};
   h.path = "/";
   view.rerender(<WorkspaceBar sky="light" />);

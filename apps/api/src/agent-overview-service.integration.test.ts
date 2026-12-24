@@ -145,5 +145,29 @@ describe.sequential("agent overview", () => {
     };
     const page = await audit.listPage(owner, { changes: "true", limit: 10 });
     expect(page.events.map(({ action }) => action)).toEqual(["mail.thread.updated"]);
+    // The person's own change is found however much the agents did after it.
+    await database.db.insert(auditEvents).values({
+      userId,
+      actorType: "user",
+      actorId: userId,
+      requestId: randomUUID(),
+      action: "task.completed",
+      entityType: "task",
+      entityId: randomUUID(),
+      createdAt: new Date("2026-07-13T09:00:00.000Z"),
+    });
+    const by = async (actor: "agent" | "user") =>
+      (await audit.listPage(owner, { actor, changes: "true", limit: 1 })).events.map(
+        ({ action }) => action,
+      );
+    expect(await by("user")).toEqual(["task.completed"]);
+    expect(await by("agent")).toEqual(["mail.thread.updated"]);
+  });
+
+  it("shows an account with only Finances nothing of the other agents", async () => {
+    await database.db.update(users).set({ workspaceGrants: ["finances"] });
+    const overview = await createAgentOverviewService(database.db, () => now).read(userId, since);
+    expect(overview.agents.map(({ agent }) => agent)).toEqual(["finances"]);
+    expect(overview.runs).toEqual([]);
   });
 });

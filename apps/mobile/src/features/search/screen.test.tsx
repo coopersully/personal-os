@@ -114,7 +114,7 @@ afterEach(() => {
 it("says what it can find, then closes", () => {
   render(<Search />);
   expect(
-    screen.getByText("Find anything in Tasks, Mail, Finances, Calendar and Memory."),
+    screen.getByText("Find anything in Tasks, Mail, Finances, Calendar, Memory and Settings."),
   ).toBeVisible();
   expect(h.memoryQuery.enabled).toBe(false);
   press("Close");
@@ -169,6 +169,32 @@ it("finds memories, and keeps a private one's words off the page", async () => {
   expect(screen.queryByText(/Secret/)).toBeNull();
   press(/Private memory/);
   expect(h.router.push).toHaveBeenLastCalledWith({ pathname: "/memory", params: { id: "k2" } });
+});
+
+it("finds settings pages, after records that match as well", () => {
+  h.params = { q: "notifications" };
+  h.search.groups = [group("tasks", [result("t1", "Task", "Notifications")])];
+  const view = render(<Search />);
+  expect(names().slice(1, 3)).toEqual(["Notifications", "Notifications, Settings · App"]);
+  press("Notifications, Settings · App");
+  expect(h.router.push).toHaveBeenLastCalledWith("/settings/notifications");
+  h.params = { q: "budgets" };
+  h.search.groups = [];
+  view.rerender(<Search key="keywords" />);
+  press("Finances settings, Settings · Workspaces");
+  expect(h.router.push).toHaveBeenLastCalledWith("/settings/finances");
+  h.params = { q: "s" };
+  view.rerender(<Search key="letter" />);
+  expect(screen.queryByText(/^Settings ·/)).toBeNull();
+});
+
+it("offers a Finances account only its own settings", () => {
+  h.user = { id: "owner", workspaces: ["finances"] };
+  h.params = { q: "workspaces" };
+  render(<Search />);
+  expect(names().filter((name) => name?.includes("Settings ·"))).toEqual([
+    "Finances settings, Settings · Workspaces",
+  ]);
 });
 
 it("adds a task that can be undone", async () => {

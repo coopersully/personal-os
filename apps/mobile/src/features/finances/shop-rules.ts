@@ -26,7 +26,13 @@ export async function saveShopRules(
 ): Promise<ShopRules> {
   const undos: (() => Promise<unknown>)[] = [];
   const undo = async () => {
-    for (const step of undos.reverse()) await step();
+    let failed: unknown;
+    // One way of writing the shop that can't be forgotten doesn't keep the others.
+    for (const step of [...undos].reverse())
+      await step().catch((error: unknown) => {
+        failed ??= error;
+      });
+    if (failed) throw failed;
   };
   try {
     for (const merchant of new Set(merchants)) {

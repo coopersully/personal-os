@@ -142,7 +142,7 @@ export function paycheckCards(
           }),
       yesLabel: "Yes, that’s it",
       noLabel: "No",
-      onAsk: () => router.navigate("/finances/chat"),
+      onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
       suggested,
     },
   ];

@@ -115,10 +115,13 @@ export function useQuestionAnswer() {
             }),
           );
     if (question.kind === "away") {
-      const hidden = yes ? question.events.map(({ id }) => id) : [];
+      const count = question.events.length;
       return remember(
-        yes ? `Hid ${hidden.length} event${hidden.length === 1 ? "" : "s"}` : "Kept them",
-        (answers) => ({ ...answers, away: { zone: question.zone, hidden } }),
+        yes ? `Hid ${count} event${count === 1 ? "" : "s"}` : "Kept them",
+        (answers) => ({
+          ...answers,
+          away: { zone: question.zone, hide: yes ? question.rule : null },
+        }),
         (answers) => ({ ...answers, away: null }),
       );
     }

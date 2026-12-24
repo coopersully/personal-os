@@ -497,6 +497,87 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     });
     expect(changed.occurrences.every((row) => row.source.id === f.obligation.id)).toBe(true);
   });
+  it.each([
+    ["the next bill", undefined, "2026-03-06", "2026-03-01", "2026-03-06"],
+    // A schedule can start on the very bill whose cost changes.
+    ["the day its schedule starts", undefined, "2026-02-01", undefined, "2026-02-01"],
+    ["the bill after the ones already paid", "paid", "2026-03-01", "2026-03-01", "2026-03-02"],
+  ])("keeps a bill's dates at its new cost from %s", async (_name, paid, next, last, first) => {
+    const f = await fixture(false, next);
+    if (paid) await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    const change = {
+      operation: "confirm_cost" as const,
+      itemType: "obligation" as const,
+      itemId: f.obligation.id,
+      expectedRevision: 2,
+      expectedAmountCents: f.obligation.expectedAmount,
+      newAmountCents: 12_345,
+      cadence: "weekly" as const,
+      accountId: f.account.id,
+      currencyCode: "USD",
+      fixedness: "variable" as const,
+      asOf: "2026-03-01",
+      idempotencyKey: randomUUID(),
+    };
+    await f.service.manageFinanceRecurringItem(change, f.context);
+    await f.service.manageFinanceRecurringItem(change, f.context);
+    const view = await f.service.listFinanceRecurringOccurrences(f.user.id, {
+      from: "2026-02-01",
+      to: "2026-03-31",
+    });
+    expect(view.unavailableSources).toEqual([]);
+    const rows = view.occurrences.filter((item) => item.source.id === f.obligation.id);
+    const changed = rows.filter((item) => item.expectedAmountCents === 12_345);
+    expect(changed.length).toBeGreaterThan(0);
+    expect(
+      changed.every((item) => item.localDate >= first && item.amountBasis === "variable"),
+    ).toBe(true);
+    // Every week is still there once: earlier ones at the old cost, later ones at the new.
+    expect(new Set(rows.map((item) => item.localDate)).size).toBe(rows.length);
+    expect(rows).toHaveLength(9);
+    if (last)
+      expect(rows.filter((item) => item.localDate <= last)).toEqual(
+        rows.filter((item) => item.expectedAmountCents === f.obligation.expectedAmount),
+      );
+    const schedules = (await f.service.listFinanceRecurringSchedules(f.user.id)).filter(
+      (item) => item.source.id === f.obligation.id,
+    );
+    expect(schedules).toEqual([
+      expect.objectContaining({
+        supersedesId: f.cost.data.id,
+        sourceRevision: 3,
+        effectiveFrom: first,
+        anchorLocalDate: "2026-02-01",
+        amountCents: 12_345,
+      }),
+    ]);
+  });
+  it("leaves a bill's dates to the person when its schedule had already stopped applying", async () => {
+    const f = await fixture();
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ revision: 5, nextExpectedDate: "2026-03-11" })
+      .where(eq(financeRecurringObligations.id, f.obligation.id));
+    await f.service.manageFinanceRecurringItem(
+      {
+        operation: "confirm_cost",
+        itemType: "obligation",
+        itemId: f.obligation.id,
+        expectedRevision: 5,
+        expectedAmountCents: f.obligation.expectedAmount,
+        newAmountCents: 12_345,
+        cadence: "weekly",
+        accountId: f.account.id,
+        currencyCode: "USD",
+        fixedness: "fixed",
+        asOf: "2026-03-01",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    const schedules = await f.service.listFinanceRecurringSchedules(f.user.id);
+    expect(schedules.find((item) => item.source.id === f.obligation.id)?.id).toBe(f.cost.data.id);
+  });
   async function statement(
     f: Awaited<ReturnType<typeof fixture>>,
     validUntil = "2026-05-01T00:00:00Z",

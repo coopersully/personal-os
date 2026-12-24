@@ -3786,7 +3786,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             200: {
               description:
-                "Each agent's state, steps, runs and changes since a moment at most two days ago; interactive user only",
+                "Each agent's state, steps, runs and changes since a moment at most two days ago, for the workspaces this account can open; interactive user only",
             },
           },
         },
@@ -3796,6 +3796,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           parameters: [
             ...paginationParameters,
+            {
+              description: "Only what the person did, or only what was done for them",
+              in: "query",
+              name: "actor",
+              schema: { type: "string", enum: ["agent", "user"] },
+            },
             {
               description: "Leave out routine syncs and check-ins",
               in: "query",

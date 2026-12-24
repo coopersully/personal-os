@@ -117,7 +117,7 @@ it("keeps both manager bookmarks distinct from the Finance specialist and shows 
   expect(screen.getByRole("region", { name: "Local sky" })).toHaveTextContent("Daily brief");
 });
 it.each([
-  [LegacyManage, "/finances/assistant"],
+  [LegacyManage, "/finances/assistant?view=For+you"],
   [LegacyMoney, "/finances/spending"],
   [LegacyPlanning, "/finances/plan"],
 ] as const)("preserves the destination for legacy finance links", (Route, path) => {

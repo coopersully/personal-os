@@ -51,6 +51,7 @@ vi.mock("sonner-native", () => ({
 vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
 vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
@@ -361,6 +362,13 @@ it("presents the Spending defaults as applying on iPhone too", () => {
   expect(
     screen.queryByRole("region", { name: "Finance layout on other devices" }),
   ).not.toBeInTheDocument();
+});
+it("offers no week for Spending on iPhone, where a saved week shows the month", () => {
+  h.domain = "finances";
+  render(<FinanceSettingsScreen />);
+  const period = screen.getByLabelText("Spending period");
+  expect(period).toHaveValue("month");
+  expect(within(period).queryByRole("option", { name: /week/i })).toBeNull();
 });
 it("autosaves budget rollover choices and the weekly check-in day", async () => {
   h.domain = "finances";

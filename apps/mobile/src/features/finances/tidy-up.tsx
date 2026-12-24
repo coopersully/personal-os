@@ -190,14 +190,15 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
       undo:
         undo &&
         (async () => {
-          const outcome = await undo();
-          if (outcome === "undone" && saved)
-            try {
-              await saved.undo();
-            } catch {
-              return "failed";
-            }
-          return outcome;
+          const outcome = await undo().catch(() => "failed" as const);
+          if (!saved) return outcome;
+          // Undo means the shop isn't remembered either, whatever became of its charges.
+          const forgotten = await saved.undo().then(
+            () => true,
+            () => false,
+          );
+          // The other outcomes say nothing was undone, which is no longer true.
+          return forgotten && outcome === "undone" ? outcome : "failed";
         }),
     };
   }

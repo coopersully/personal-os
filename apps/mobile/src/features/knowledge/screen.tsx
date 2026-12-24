@@ -314,7 +314,7 @@ function PrivateMemory({
           }}
         />
         <AddMemory
-          {...{ api, commands, revalidate, retain }}
+          {...{ api, access, commands, revalidate, retain }}
           known={overview.value?.memories ?? []}
           onDirty={() => setDirty(true)}
         />
@@ -389,15 +389,41 @@ async function retire(api: MemoryApi, id: string, replacementId: string) {
   }
 }
 
+/** The memory a new one will replace, or a word on why it can't be replaced from here. */
+async function readReplaced(api: MemoryApi, access: MemoryAccess, id: string) {
+  try {
+    const old = await readMemory(access, new AbortController().signal, () =>
+      api.getKnowledge({ id }),
+    );
+    if (!old) return undefined;
+    if ("state" in old || old.trashedAt || old.status === "superseded") {
+      actionToast("That memory is already gone.").info();
+      return undefined;
+    }
+    // A new memory is readable until it is blocked. Editing the old one never opens it.
+    if (old.agentAccess === "blocked") {
+      actionToast("That memory is hidden from agents.").info({
+        description: "Open it and choose Correct it, so it stays hidden.",
+      });
+      return undefined;
+    }
+    return old;
+  } catch {
+    actionToast("Couldn’t read the memory to replace.").error();
+    return undefined;
+  }
+}
+
 /** One Add session. It owns the mutation keys, so leaving the editor starts the next one fresh. */
 function AddMemory({
   api,
+  access,
   commands,
   revalidate,
   retain,
   onDirty,
   known,
-}: Pick<PrivateProps, "api" | "revalidate" | "retain"> & {
+}: Pick<PrivateProps, "api" | "access" | "revalidate" | "retain"> & {
   known: readonly KnowledgeOverviewMemory[];
   commands: ReturnType<typeof useMemoryCommands>;
   onDirty: () => void;
@@ -410,6 +436,7 @@ function AddMemory({
       disabled={commands.busy}
       onDirty={onDirty}
       onInvalid={() => actionToast("Check the memory fields and try again.").error()}
+      onReplace={(id) => readReplaced(api, access, id)}
       onSave={(input, replaces) => {
         if ("action" in input) return;
         const { mutationKey: _key, ...body } = input;

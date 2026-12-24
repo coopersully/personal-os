@@ -6,7 +6,7 @@ import type {
 } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { type ReactNode, useCallback, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { actionToast, type UndoOutcome } from "../../components/action-toast";
 import { rowTone } from "../../components/forms/row-look";
 import { useWorkspaceHeader } from "../../components/header-page";
@@ -140,6 +140,10 @@ export function MemorySky({
   const { value, failed } = overview;
   const clusters = value ? skyClusters(value) : [];
   const artHeight = skyArtHeight(clusters);
+  // On a 667-point-high phone a floating button would cover Yes, so it ends the page instead.
+  const { height } = useWindowDimensions();
+  const inPage = height < 700 && !!value?.questions.length;
+  const add = <RoundButton icon="add" workspace="index" label="Add memory" onPress={onAdd} />;
   const total = value?.total ?? 0;
   const newest = value?.memories.filter((memory) => !memory.sensitive).slice(0, 3) ?? [];
   return (
@@ -222,9 +226,9 @@ export function MemorySky({
           </>
         )}
         {/* The last row ends above the round button. */}
-        <View style={{ height: 72 }} />
+        <View style={{ height: 74, marginHorizontal: -18 }}>{inPage && add}</View>
       </PictureScreen>
-      <RoundButton icon="add" workspace="index" label="Add memory" onPress={onAdd} />
+      {!inPage && add}
     </View>
   );
 }

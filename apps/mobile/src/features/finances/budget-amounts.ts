@@ -34,7 +34,7 @@ export function withBucketAmount(
     categories.map(({ id }) => id),
   );
   const [first] = categories;
-  if (!first || amountCents <= 0 || amountCents > most) return null;
+  if (!first || amountCents < 0 || amountCents > most) return null;
   let left = amountCents;
   const own = plan.allocations.filter(mine);
   const lines: Line[] = own.length
@@ -42,7 +42,7 @@ export function withBucketAmount(
         const part =
           index === own.length - 1
             ? left
-            : Math.round((amountCents * cents(line.amount)) / planned);
+            : Math.round((amountCents * cents(line.amount)) / (planned || 1));
         left -= part;
         return { ...line, amount: part / 100 };
       })

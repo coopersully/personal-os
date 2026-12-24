@@ -4,6 +4,7 @@ import {
   financeGoals,
   financePlanningEvidence,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   users,
 } from "@personal-os/database";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -103,11 +104,13 @@ function fixture(
                           options.accountCurrency === undefined ? "EUR" : options.accountCurrency,
                       },
                     ]
-                : table === financePlanningEvidence
-                  ? (options.evidenceRows ?? [])
-                  : options.missingSource
-                    ? []
-                    : [options.source ?? (table === financeGoals ? goal : obligation)];
+                : table === financeRecurringScheduleVersions
+                  ? []
+                  : table === financePlanningEvidence
+                    ? (options.evidenceRows ?? [])
+                    : options.missingSource
+                      ? []
+                      : [options.source ?? (table === financeGoals ? goal : obligation)];
           return {
             limit: () => ({
               for: async (lock: string) => {
@@ -115,7 +118,7 @@ function fixture(
                 return rows;
               },
             }),
-            orderBy: async () => rows,
+            orderBy: () => Object.assign(Promise.resolve(rows), { limit: async () => rows }),
           };
         },
       }),
@@ -383,7 +386,7 @@ it("guards canonical confirmation before idempotency can read or replay a receip
   ).rejects.toMatchObject({ code: "forbidden" });
 });
 
-it("lets only the owner change what a bill costs, and stops its schedule carrying over", async () => {
+it("lets only the owner change what a bill costs, and never carries the old schedule terms", async () => {
   const change = { ...cost, newAmountCents: 15000 };
   const f = fixture();
   const result = await f.service.confirmObligation({ tx: f.tx, context, input: change });

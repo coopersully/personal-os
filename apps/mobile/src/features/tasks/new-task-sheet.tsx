@@ -8,8 +8,15 @@ import {
 } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { View } from "react-native";
+import { type ComponentRef, useRef, useState } from "react";
+import {
+  Keyboard,
+  type LayoutChangeEvent,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useFormKeyboardOffset } from "../../components/forms/form-save";
 import { useAuth } from "../auth/context";
 import { useSharedProject } from "../sharing/data";
 import { BigInput, ChipStrip, CreateButton, CreateHeader } from "./create-page";
@@ -42,6 +49,10 @@ export function NewTaskSheet() {
   // A save that may have reached the server is only ever sent again as it was.
   const [unsure, setUnsure] = useState<CreateTaskInput | null>(null);
 
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { height } = useWindowDimensions();
+  const keyboard = useFormKeyboardOffset();
+
   const now = new Date();
   const today = localDateAt(now, timeZone);
   const near = { today: localDateToIso(today), tomorrow: localDateToIso(addLocalDays(today, 1)) };
@@ -54,6 +65,7 @@ export function NewTaskSheet() {
     // A task in a project stays in that project's list.
     lists: params.projectId ? [] : active,
     ignored,
+    day,
   });
   // From To-do a task is for today until something says otherwise.
   const usual = params.projectId || params.listId || read.dueAt ? null : near.today;
@@ -140,105 +152,143 @@ export function NewTaskSheet() {
         ...(read.estimateMinutes ? { estimate: String(read.estimateMinutes) } : {}),
       },
     });
-  const show = (part: typeof open) => setOpen((current) => (current === part ? null : part));
+  const show = (part: typeof open) => {
+    // A calendar needs the room the keyboard takes.
+    Keyboard.dismiss();
+    setOpen((current) => (current === part ? null : part));
+  };
+  /** Around whatever is open: it scrolls to the top of the form, above the pinned button. */
+  const reveal = ({ nativeEvent }: LayoutChangeEvent) =>
+    scroll.current?.scrollTo({ y: nativeEvent.layout.y, animated: true });
   return (
-    <View style={{ paddingHorizontal: 18, paddingTop: 20, paddingBottom: 34, gap: 14 }}>
-      <CreateHeader title="New task" onClose={() => router.back()} />
-      <View style={{ gap: 14 }} pointerEvents={unsure || action.pending ? "none" : "auto"}>
-        <View style={{ flexDirection: "row" }}>
-          <BigInput
-            label="Task"
-            placeholder="Book dentist"
-            value={typed}
-            onChangeText={setTyped}
-            maxLength={240}
-            returnKeyType="done"
-          />
-        </View>
-        <View style={chipWrap}>
-          <PageChip label="Today" on={workDay === near.today} onPress={() => toggle(near.today)} />
-          <PageChip
-            label="Tomorrow"
-            on={workDay === near.tomorrow}
-            onPress={() => toggle(near.tomorrow)}
-          />
-          <PageChip
-            label={other ? dayWords(workDay) : "Pick a date"}
-            on={other}
-            onPress={() => (other && day === undefined ? toggle(workDay) : show("day"))}
-          />
-          {!!read.estimateMinutes && (
-            <PageChip
-              label={formatEstimate(read.estimateMinutes)}
-              on
-              onPress={() => ignore(read.keys.length)}
-            />
-          )}
-        </View>
-        {open === "day" && (
-          <DateField
-            dateOnly
-            open
-            label="Day"
-            value={workDay}
-            onChange={setDay}
-            onClose={() => setOpen(null)}
-          />
-        )}
-        <View style={chipWrap}>
-          {!params.projectId && (
-            <PageChip
-              label={list?.name ?? "Inbox"}
-              icon={!list || list.kind === "inbox" ? "inbox" : "views"}
-              onPress={() => show("list")}
-            />
-          )}
-          <PageChip
-            label={reminder ? timeWords(reminder) : "Reminder"}
-            icon="clock"
-            on={!!reminder}
-            onPress={() => {
-              if (!reminder) return show("time");
-              ignore(read.keys.time);
-              ignore(read.keys.deadline);
-              setDueAt(null);
-              setOpen(null);
-            }}
-          />
-          <PageChip label="More" icon="more" onPress={more} />
-        </View>
-        {open === "time" && (
-          <DateField
-            due
-            open
-            label="Remind me"
-            value={reminder}
-            onChange={setDueAt}
-            onClose={() => setOpen(null)}
-          />
-        )}
-        {open === "list" && (
-          <ChipStrip>
-            {active.map((row) => (
-              <PageChip
-                key={row.id}
-                label={row.name}
-                on={row.id === list?.id}
-                onPress={() => {
-                  ignore(read.keys.list);
-                  setListId(row.id);
-                  setOpen(null);
-                }}
-              />
-            ))}
-          </ChipStrip>
-        )}
+    <View
+      testID="new-task-sheet"
+      style={{
+        // The sheet is as tall as its content until that would reach the clock or the keyboard.
+        maxHeight: height - 60 - keyboard,
+        paddingTop: 20,
+        paddingBottom: keyboard ? 12 : 34,
+      }}
+    >
+      <View style={{ paddingHorizontal: 18 }}>
+        <CreateHeader title="New task" onClose={() => router.back()} />
       </View>
-      <CreateButton
-        label={unsure ? "Try again" : "Add task"}
-        disabled={!typed.trim() || !targetList || action.pending}
-        onPress={save}
-      />
+      <ScrollView
+        ref={scroll}
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+        style={{ flexGrow: 0, flexShrink: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18 }}
+      >
+        <View
+          style={{ gap: 14, paddingVertical: 14 }}
+          pointerEvents={unsure || action.pending ? "none" : "auto"}
+        >
+          <View style={{ flexDirection: "row" }}>
+            <BigInput
+              label="Task"
+              placeholder="Book dentist"
+              value={typed}
+              onChangeText={setTyped}
+              maxLength={240}
+              returnKeyType="done"
+            />
+          </View>
+          <View style={chipWrap}>
+            <PageChip
+              label="Today"
+              on={workDay === near.today}
+              onPress={() => toggle(near.today)}
+            />
+            <PageChip
+              label="Tomorrow"
+              on={workDay === near.tomorrow}
+              onPress={() => toggle(near.tomorrow)}
+            />
+            <PageChip
+              label={other ? dayWords(workDay) : "Pick a date"}
+              on={other}
+              onPress={() => (other && day === undefined ? toggle(workDay) : show("day"))}
+            />
+            {!!read.estimateMinutes && (
+              <PageChip
+                label={formatEstimate(read.estimateMinutes)}
+                on
+                onPress={() => ignore(read.keys.length)}
+              />
+            )}
+          </View>
+          <View style={chipWrap}>
+            {!params.projectId && (
+              <PageChip
+                label={list?.name ?? "Inbox"}
+                icon={!list || list.kind === "inbox" ? "inbox" : "views"}
+                onPress={() => show("list")}
+              />
+            )}
+            <PageChip
+              label={reminder ? timeWords(reminder) : "Reminder"}
+              icon="clock"
+              on={!!reminder}
+              onPress={() => {
+                if (!reminder) return show("time");
+                ignore(read.keys.time);
+                ignore(read.keys.deadline);
+                setDueAt(null);
+                setOpen(null);
+              }}
+            />
+            <PageChip label="More" icon="more" onPress={more} />
+          </View>
+          {open && (
+            <View key={open} onLayout={reveal}>
+              {open === "day" && (
+                <DateField
+                  dateOnly
+                  open
+                  label="Day"
+                  value={workDay}
+                  onChange={setDay}
+                  onClose={() => setOpen(null)}
+                />
+              )}
+              {open === "time" && (
+                <DateField
+                  due
+                  open
+                  label="Remind me"
+                  value={reminder}
+                  onChange={setDueAt}
+                  onClose={() => setOpen(null)}
+                />
+              )}
+              {open === "list" && (
+                <ChipStrip>
+                  {active.map((row) => (
+                    <PageChip
+                      key={row.id}
+                      label={row.name}
+                      on={row.id === list?.id}
+                      onPress={() => {
+                        ignore(read.keys.list);
+                        setListId(row.id);
+                        setOpen(null);
+                      }}
+                    />
+                  ))}
+                </ChipStrip>
+              )}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+      <View style={{ paddingHorizontal: 18 }}>
+        <CreateButton
+          label={unsure ? "Try again" : "Add task"}
+          disabled={!typed.trim() || !targetList || action.pending}
+          onPress={save}
+        />
+      </View>
     </View>
   );
 }

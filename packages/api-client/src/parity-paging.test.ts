@@ -25,11 +25,11 @@ it("pages activity to the oldest event", async () => {
     nextCursor: "older",
   });
   await client.listActivityPage();
-  await client.listActivityPage({ changes: true, limit: 5 });
+  await client.listActivityPage({ changes: true, actor: "user", limit: 5 });
   expect(calls().map(({ path, query }) => ({ path, query }))).toEqual([
     { path: "/v1/audit", query: { cursor: "start", limit: "10" } },
     { path: "/v1/audit", query: { limit: "50" } },
-    { path: "/v1/audit", query: { changes: "true", limit: "5" } },
+    { path: "/v1/audit", query: { actor: "user", changes: "true", limit: "5" } },
   ]);
 });
 

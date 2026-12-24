@@ -47,6 +47,20 @@ describe("a task typed in one line", () => {
       dueAt: "2026-12-25T14:00:00.000Z",
     });
   });
+  it("moves a time with the day chosen by hand, but never a deadline", () => {
+    const on = (typed: string, day: string | null) =>
+      readQuickTask(typed, {
+        now: new Date("2026-12-24T17:00:00Z"),
+        timeZone,
+        lists,
+        ignored: new Set(),
+        day,
+      }).dueAt;
+    expect(on("dentist 2pm", "2026-12-25")).toBe("2026-12-25T19:00:00.000Z");
+    expect(on("dentist friday 2pm", "2026-12-28")).toBe("2026-12-28T19:00:00.000Z");
+    expect(on("dentist 2pm", null)).toBe("2026-12-24T19:00:00.000Z");
+    expect(on("Send form by friday 2pm", "2026-12-24")).toBe("2026-12-25T19:00:00.000Z");
+  });
   it("gives words back to the title when the person says so", () => {
     const { keys } = read("dentist friday 2pm");
     expect(read("dentist friday 2pm", [keys.day as string])).toMatchObject({

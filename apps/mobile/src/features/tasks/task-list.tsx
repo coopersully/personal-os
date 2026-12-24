@@ -923,7 +923,7 @@ export function TaskListScreen({
         (inHeader ? (
           <RoundButton icon="add" workspace="tasks" label={addLabel} onPress={add} />
         ) : (
-          <FloatingAdd label={addLabel} onPress={add} />
+          <FloatingAdd workspace="tasks" label={addLabel} onPress={add} />
         ))}
     </View>
   );

@@ -80,7 +80,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   }, [active, live]);
 
   const { logout, signingOut } = useLogout();
-  const chat = access.full ? "/agent-chat" : "/finances/chat";
+  const chat = access.full ? "/agent-chat" : "/finances/assistant?view=Conversation";
   const settings =
     place || current.id === "index" ? "/settings" : workspaceSettingsPath(current.id);
   const usual = [

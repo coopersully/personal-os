@@ -200,7 +200,7 @@ export function TodayAnswer({
                 size={16}
                 color={t.secondary}
               />
-              <Copy>{note.text}</Copy>
+              <Copy>{`${note.title}, ${note.when}.`}</Copy>
             </View>
           ))}
           {caveats.map((caveat) => (

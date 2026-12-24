@@ -41,7 +41,13 @@ import {
 } from "./mail-rule-preview";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
 import { SettingsActionRow, SettingsDetailRow, SettingsRow } from "./settings-row";
-import { choiceLabels, choices, labels, preferenceIcons } from "./workspace-preference-options";
+import {
+  choiceLabels,
+  choices,
+  chosenOption,
+  labels,
+  preferenceIcons,
+} from "./workspace-preference-options";
 
 /** Preserve hidden policy fields and the version the human actually reviewed. */
 export function guidanceInput(
@@ -244,7 +250,7 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
           key={key}
           icon={preferenceIcons[key]}
           label={label}
-          value={String(value)}
+          value={chosenOption(key, String(value))}
           disabled={disabled || (key === "followSnapSensitivity" && !draft.snapToFollow)}
           options={choices[key].map((value) => ({
             value,
@@ -733,7 +739,11 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
       {workspace === "calendar" && !hasPictures && (
         <>
           <FormSaveSpace always />
-          <FloatingAdd label="Add calendar" onPress={() => router.push("/settings/calendar/new")} />
+          <FloatingAdd
+            workspace="calendar"
+            label="Add calendar"
+            onPress={() => router.push("/settings/calendar/new")}
+          />
         </>
       )}
     </View>

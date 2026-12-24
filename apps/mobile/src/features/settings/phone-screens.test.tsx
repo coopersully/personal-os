@@ -4,12 +4,12 @@ import type { AgentOverview, AgentOverviewAgent } from "@personal-os/domain";
 import { workspaceAgentKeys } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement, ReactNode } from "react";
+import { type PropsWithChildren, type ReactElement, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RowTiles } from "../../components/forms/row-look";
 import { failedRuns, PhoneActivityScreen } from "./activity-phone";
 import { ConnectAgentScreen, reachLine, workspacePower } from "./agent-connect";
-import { AgentUpkeepScreen, cadenceLine } from "./agent-upkeep";
+import { AgentUpkeepScreen, cadenceLine, rebaseSteps } from "./agent-upkeep";
 import { AgentsOverviewScreen } from "./agents-overview";
 import {
   accountRows,
@@ -38,6 +38,8 @@ const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   menu: [] as { id: string; label: string; onPress: () => void }[],
   title: "",
+  dirty: false,
+  focus: undefined as undefined | (() => void),
   router: { push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: vi.fn(() => true) },
   toast: {
     loading: vi.fn(() => "toast"),
@@ -66,6 +68,10 @@ vi.mock("react-native", async () => ({
 }));
 vi.mock("expo-router", () => ({
   router: h.router,
+  useFocusEffect: (effect: () => void) => {
+    h.focus = effect;
+    useEffect(effect, [effect]);
+  },
   useLocalSearchParams: () => h.params,
   Redirect: ({ href }: { href: string }) => <a href={href}>Elsewhere</a>,
   Stack: {
@@ -148,7 +154,11 @@ vi.mock("../../components/picture-screen", () => ({
     </main>
   ),
 }));
-vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: () => undefined }));
+vi.mock("../../components/forms/use-dirty-dismiss", () => ({
+  useDirtyDismiss: (dirty: boolean) => {
+    h.dirty = dirty;
+  },
+}));
 vi.mock("../../components/forms/details-body", () => ({
   DetailsBody: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
@@ -616,6 +626,79 @@ describe("One agent’s steps", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
+  it("keeps an unsaved step when a built-in one is saved on its own page", async () => {
+    h.params = { agent: "finances" };
+    show(<AgentUpkeepScreen />);
+    fireEvent.click(await row("Add step"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Log big purchases" },
+    });
+    // Leaving now asks first.
+    expect(h.dirty).toBe(true);
+    h.api.getFinanceAgentSteps?.mockResolvedValue({
+      ...financeSteps,
+      version: 4,
+      steps: financeSteps.steps.map((step) =>
+        step.id === "chat" ? { ...step, title: "Reply to you" } : step,
+      ),
+    });
+    act(() => h.focus?.());
+    expect(await row("Reply to you")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Log big purchases");
+    fireEvent.change(screen.getByRole("textbox", { name: "What to do" }), {
+      target: { value: "Over $200" },
+    });
+    fireEvent.click(await row("Save"));
+    await waitFor(() =>
+      expect(h.api.updateFinanceAgentSteps).toHaveBeenCalledWith(
+        expect.objectContaining({ expectedVersion: 4 }),
+      ),
+    );
+  });
+
+  it("has nothing unsaved after a save", async () => {
+    h.params = { agent: "finances" };
+    h.api.updateFinanceAgentSteps?.mockImplementation(async ({ overlay }) => {
+      h.api.getFinanceAgentSteps?.mockResolvedValue({ ...financeSteps, version: 4, overlay });
+      return {};
+    });
+    show(<AgentUpkeepScreen />);
+    fireEvent.click(await row("Add step"));
+    for (const [name, value] of [
+      ["Name", "Log big purchases "],
+      ["What to do", "Over $200"],
+    ] as const)
+      fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
+    fireEvent.click(await row("Save"));
+    await waitFor(() => expect(h.dirty).toBe(false));
+    expect(await row("Log big purchases")).toBeVisible();
+  });
+
+  it("puts a draft on top of what was saved elsewhere", () => {
+    const step = (id: string, title = id) => ({ id, title, text: "Do it", enabled: true });
+    const base = [step("a"), step("b"), step("c"), step("d")];
+    // Here: a renamed, b removed, one added. Elsewhere: b and c renamed, d removed, one added.
+    const draft = [step("a", "A"), step("c"), step("d"), step("mine")];
+    const saved = [step("a"), step("b", "B"), step("c", "C"), step("theirs")];
+    expect(rebaseSteps(base, draft, saved).map(({ title }) => title)).toEqual([
+      "A",
+      "C",
+      "theirs",
+      "mine",
+    ]);
+  });
+
+  it("opens no agent of a workspace the account doesn’t have", () => {
+    h.workspaces = ["finances"];
+    for (const agent of ["mail", "coordinator"]) {
+      h.params = { agent };
+      show(<AgentUpkeepScreen />);
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/agents");
+      cleanup();
+    }
+    expect(h.api.getManagedMailHostSetup).not.toHaveBeenCalled();
+  });
+
   it("sends Finances to its own page to turn on", async () => {
     h.params = { agent: "finances" };
     h.api.getAgentOverview?.mockResolvedValue(allOff());
@@ -772,6 +855,12 @@ describe("Activity", () => {
     show(<PhoneActivityScreen />);
     await row("2 charges sorted");
     fireEvent.click(await row("You"));
+    // The server looks for the person's own changes, however many an agent made since.
+    expect(h.api.listActivityPage).toHaveBeenLastCalledWith({
+      actor: "user",
+      changes: true,
+      limit: 100,
+    });
     expect(screen.queryByRole("button", { name: "2 charges sorted" })).toBeNull();
     expect(await row("You closed a task")).toBeVisible();
     expect(screen.queryByText("41 routine syncs")).toBeNull();
@@ -831,7 +920,7 @@ describe("Activity", () => {
     show(<PhoneActivityScreen />);
     expect(await screen.findByText("Nothing has changed lately.")).toBeVisible();
     fireEvent.click(await row("You"));
-    expect(screen.getByText("You haven’t changed anything lately.")).toBeVisible();
+    expect(await screen.findByText("You haven’t changed anything lately.")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
   });
 

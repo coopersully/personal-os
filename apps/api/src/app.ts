@@ -324,6 +324,8 @@ export type PersonalOsApp = Hono<AppEnv> & {
 const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
 const knowledgePurgeBatchSize = 100;
 const auditQuerySchema = z.object({
+  /** What the person did themselves, or everything done for them. */
+  actor: z.enum(["agent", "user"]).optional(),
   /** Leaves out routine syncs and check-ins, so a page holds only what changed. */
   changes: z.literal("true").optional(),
   cursor: z.string().min(1).max(512).optional(),
@@ -1634,6 +1636,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/motives", authenticate);
   app.use("/v1/agent-accounts", authenticate);
   app.use("/v1/agent-accounts/*", authenticate);
+  app.use("/v1/agents/*", authenticate);
   app.use("/v1/automation-hosts", authenticate);
   app.use("/v1/automation-hosts/*", authenticate);
   app.use("/v1/finances/*", authenticate);

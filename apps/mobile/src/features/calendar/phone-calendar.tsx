@@ -132,7 +132,7 @@ export function PhoneCalendar() {
             onPress: () =>
               void save((answers) => ({
                 ...answers,
-                away: answers.away && { ...answers.away, hidden: [] },
+                away: answers.away && { ...answers.away, hide: null },
               })),
           },
         ]

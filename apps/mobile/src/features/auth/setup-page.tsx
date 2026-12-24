@@ -2,6 +2,7 @@ import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RowTile } from "../../components/forms/row-look";
+import { HeaderCircle, headerTone } from "../../components/header-circle";
 import { Icon, type IconName } from "../../components/icons";
 import { useTheme, withAlpha } from "../../theme";
 
@@ -10,15 +11,32 @@ export function SetupPage({
   title,
   detail,
   foot,
+  onBack,
   children,
-}: PropsWithChildren<{ title: string; detail?: string; foot: ReactNode }>) {
+}: PropsWithChildren<{
+  title: string;
+  detail?: string;
+  foot: ReactNode;
+  onBack?: (() => void) | undefined;
+}>) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
+      {onBack && (
+        <View style={{ paddingTop: insets.top + 4, paddingLeft: 18 + insets.left }}>
+          <HeaderCircle
+            icon="chevron"
+            back
+            label="Back"
+            tone={headerTone(t, null)}
+            onPress={onBack}
+          />
+        </View>
+      )}
       <ScrollView
         contentContainerStyle={{
-          paddingTop: insets.top + 42,
+          paddingTop: onBack ? 14 : insets.top + 42,
           paddingBottom: 24,
           paddingLeft: 18 + insets.left,
           paddingRight: 18 + insets.right,
@@ -120,10 +138,7 @@ export function SetupRow({
     <>
       <RowTile icon={icon} color={color} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          maxFontSizeMultiplier={1.8}
-          style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}
-        >
+        <Text maxFontSizeMultiplier={1.8} style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}>
           {title}
         </Text>
         {!!detail && <Text style={{ color: t.secondary, fontSize: 13 }}>{detail}</Text>}

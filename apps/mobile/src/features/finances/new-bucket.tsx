@@ -130,11 +130,14 @@ export function NewBucket({
   buckets,
   categories,
   plan,
+  month,
 }: {
   buckets: readonly FinanceBudgetBucket[];
   categories: readonly FinanceCategory[];
   /** The approved budget. Without one there is no money to give a bucket. */
   plan: FinanceBudgetVersion | null;
+  /** This month, as in 2026-12. A plan from a month that is over is never the one that changes. */
+  month: string;
 }) {
   const t = useTheme();
   const { api, owner } = useFinance();
@@ -191,7 +194,7 @@ export function NewBucket({
       expectedVersion: plan.version,
       allocations: lines,
       assumptions: plan.assumptions,
-      effectiveFrom: plan.effectiveFrom,
+      effectiveFrom: plan.effectiveFrom > month ? plan.effectiveFrom : month,
       rationale: `${name.trim()} gets ${wholeMoney(dollars)} a month.`,
       resources: plan.resources,
       idempotencyKey: randomUUID(),
@@ -218,8 +221,12 @@ export function NewBucket({
       }
       if (result.outcome === "added") {
         await look.saveFor(result.bucket.id, { color });
+        // The budget changes only when the person chose an amount.
         const budgeted =
-          amount === null || amount === planned || (await budgetAmount(amount).catch(() => false));
+          chosen === null ||
+          amount === null ||
+          amount === planned ||
+          (await budgetAmount(amount).catch(() => false));
         if (!current()) return void dismissToast(id);
         if (!result.filled)
           actionToast("Bucket added, but not its categories. Open it to choose them.").error({

@@ -446,12 +446,18 @@ export function createApiClient(options: ClientOptions) {
 
     /** One page of activity, newest first; pass nextCursor back for older events. */
     listActivityPage(
-      query: { cursor?: string | undefined; limit?: number; changes?: boolean } = {},
+      query: {
+        cursor?: string | undefined;
+        limit?: number;
+        changes?: boolean;
+        actor?: "agent" | "user" | undefined;
+      } = {},
     ): Promise<{ events: AuditEvent[]; nextCursor: string | null }> {
       const params = new URLSearchParams({ limit: String(query.limit ?? 50) });
       if (query.cursor) params.set("cursor", query.cursor);
       // Only what changed; routine syncs and check-ins stay out.
       if (query.changes) params.set("changes", "true");
+      if (query.actor) params.set("actor", query.actor);
       return request(`/v1/audit?${params.toString()}`);
     },
 

@@ -31,7 +31,8 @@ const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   push: vi.fn(),
   back: vi.fn(),
-  dismissTo: vi.fn(),
+  replace: vi.fn(),
+  history: true,
   navigate: vi.fn(),
   openURL: vi.fn().mockResolvedValue(undefined),
   accept: vi.fn(() => true),
@@ -92,8 +93,8 @@ vi.mock("expo-router", () => ({
     push: h.push,
     back: h.back,
     navigate: h.navigate,
-    dismissTo: h.dismissTo,
-    canGoBack: () => true,
+    replace: h.replace,
+    canGoBack: () => h.history,
   },
   useLocalSearchParams: () => h.params,
   usePreventRemove: () => () => {},
@@ -294,6 +295,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.stored.clear();
   h.storageFails = false;
+  h.history = true;
   h.deviceZone = null;
   h.timezone = zone;
   h.params = {};
@@ -475,14 +477,75 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "maybe" } });
   await press(/^Hide 1:/);
   await waitFor(async () =>
-    expect((await saved()).away).toEqual({ zone: "America/Chicago", hidden: ["dinner"] }),
+    expect((await saved()).away).toEqual({
+      zone: "America/Chicago",
+      hide: { home: zone, since: today("15:00"), until: null },
+    }),
   );
   await waitFor(() => expect(screen.queryByText(/Dinner with Maya/)).toBeNull());
   expect(screen.getByText("Times show in Central, where your phone is.")).toBeVisible();
+  // Something added at home later is hidden too.
+  h.api.listEvents = vi
+    .fn()
+    .mockResolvedValue([
+      dinner,
+      maybe,
+      event("late", "Choir", "23:30", "23:40", { location: "Chapel" }),
+    ]);
+  await client.invalidateQueries({ queryKey: ["calendar"] });
+  await press("Agenda");
+  expect(await button(/^Coffee/)).toBeVisible();
+  expect(screen.queryByText("Choir")).toBeNull();
+  await press("Next");
   // Hiding stays reversible after the toast is gone.
   await press("Menu: Show what you hid while away");
-  await waitFor(async () => expect((await saved()).away?.hidden).toEqual([]));
+  await waitFor(async () => expect((await saved()).away?.hide).toBeNull());
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
+});
+
+it("hides every event it counted, however many there are", async () => {
+  h.deviceZone = "America/Chicago";
+  const many = Array.from({ length: 30 }, (_, index) => ({ ...dinner, id: `home-${index}` }));
+  h.api.listEvents = vi.fn().mockResolvedValue(many);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer(many));
+  mount(<CalendarRoute />);
+  await press(/^Hide 30:/);
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Hid 30 events", expect.anything()));
+  await waitFor(() => expect(screen.queryByText(/Dinner with Maya/)).toBeNull());
+});
+
+it("says when the day leaves no room for a meal or a break", async () => {
+  const meal = (name: string, from: string, to: string, hasRoom = false) => ({
+    meal: name,
+    window: { startsAt: today(from), endsAt: today(to) },
+    hasRoom,
+  });
+  const checks = {
+    ...answer().checks,
+    meals: [
+      meal("breakfast", "12:00", "14:00"),
+      meal("lunch", "16:30", "19:00"),
+      meal("dinner", "22:30", "23:30", true),
+    ],
+    overload: { startsAt: today("16:00"), endsAt: today("20:00"), minutes: 240 },
+  };
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([], { checks }));
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("No room for lunch")).toBeVisible();
+  expect(screen.getByText("11:30 AM to 2:00 PM")).toBeVisible();
+  expect(screen.getByText("4 hr with no break")).toBeVisible();
+  expect(screen.queryByText(/No room for (breakfast|dinner)/)).toBeNull();
+  cleanup();
+  const { freeTime } = answer();
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(
+    answer([], {
+      checks,
+      freeTime: { ...freeTime, coverage: { complete: false, reasons: ["stale"] } },
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText(/Free time is unconfirmed/)).toBeVisible();
+  expect(screen.queryByText("No room for lunch")).toBeNull();
 });
 
 it("folds a routine, and lists what was added from Mail with Undo", async () => {
@@ -573,6 +636,78 @@ it("shows a day as hours with free time named, and adds at the hour that is tapp
     pathname: "/calendar-event-edit",
     params: { day: "2026-12-09" },
   });
+});
+
+const due = (kind: "task" | "reminder", id: string, title: string) => ({
+  kind,
+  view: "upcoming",
+  readOnly: false,
+  deletedAt: null,
+  record: {
+    id,
+    title,
+    dueAt: today("21:00"),
+    scheduledAt: null,
+    status: "open",
+    priority: "none",
+    tags: [],
+    updatedAt: today("10:00"),
+  },
+});
+it.each([
+  [["task"], "1 task due today"],
+  [["reminder", "reminder"], "2 reminders due today"],
+  [["task", "reminder"], "2 tasks and reminders due today"],
+] as const)("opens what is due in place: %s", async (kinds, words) => {
+  h.api.listTaskWorkspace = vi.fn().mockResolvedValue({
+    items: kinds.map((kind, index) => due(kind, `due-${index}`, `Due ${index}`)),
+    nextCursor: null,
+  });
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(await screen.findByText(words)).toBeVisible();
+  expect(screen.queryByText("Due 0")).toBeNull();
+  await press("Show tasks and reminders");
+  expect(await screen.findByText("Due 0")).toBeVisible();
+  await press("Hide tasks and reminders");
+  expect(screen.queryByText("Due 0")).toBeNull();
+  await press("Agenda");
+  expect(await screen.findByText("Due 0")).toBeVisible();
+});
+
+it("keeps a crowded hour, a short event and a cancelled one readable and openable", async () => {
+  const at = (id: string, title: string, to: string, extra = {}) =>
+    event(id, title, "18:00", to, extra);
+  h.api.listEvents = vi.fn().mockResolvedValue([
+    at("one", "Rehearsal", "19:00"),
+    at("two", "Interview", "19:00", { status: "cancelled" }),
+    at("three", "Delivery", "18:10", { calendarId: "gone" }),
+    event("yesterday", "Night shift", "", "", {
+      startsAt: "2026-12-10T03:00:00.000Z",
+      endsAt: "2026-12-10T12:00:00.000Z",
+    }),
+  ]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  await press(/^Delivery, .*overlaps another event$/);
+  expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "three" } });
+  expect(await button(/^Interview/)).toBeVisible();
+  // The part of a night shift that is past midnight is on the next day, from its first hour.
+  await press(/^Thursday, December 10/);
+  expect(await button(/^Night shift/)).toHaveTextContent("Night shift");
+  expect(screen.queryByTestId("calendar-now-line")).toBeNull();
+});
+
+it("says a week is loading rather than empty", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValueOnce([dinner]).mockResolvedValueOnce([dinner]);
+  h.api.listEvents.mockReturnValue(new Promise(() => {}));
+  mount(<CalendarRoute />);
+  await press("Day");
+  await button(/^Dinner with Maya/);
+  await press("Menu: Week after");
+  await waitFor(() => expect(screen.getByLabelText("Loading calendar")).toBeInTheDocument());
+  await press("Agenda");
+  await waitFor(() => expect(screen.getByLabelText("Loading calendar")).toBeInTheDocument());
 });
 
 it("moves between days and weeks, from the week, the month and the menu", async () => {
@@ -832,7 +967,11 @@ it("lists calendars by account with a switch each, and what few people need belo
   await press("Close sets");
   expect(screen.queryByRole("button", { name: "Close sets" })).toBeNull();
   await press("Menu: Close");
-  expect(h.dismissTo).toHaveBeenCalledWith("/calendar");
+  // Back to Settings or Calendar, whichever opened it.
+  expect(h.back).toHaveBeenCalledOnce();
+  h.history = false;
+  await press("Menu: Close");
+  expect(h.replace).toHaveBeenCalledWith("/calendar");
 });
 
 it("says when there are no calendars, and offers another try when they can’t be read", async () => {

@@ -23,6 +23,7 @@ export function RememberFields({
   onAbout,
   isPrivate,
   onPrivate,
+  heldPrivate,
   older,
   replacing,
   onReplace,
@@ -35,6 +36,8 @@ export function RememberFields({
   onAbout: (tag: string | null) => void;
   isPrivate: boolean;
   onPrivate: (on: boolean) => void;
+  /** The memory being replaced is private, so this one stays private too. */
+  heldPrivate: boolean;
   /** A memory this one may correct. */
   older: KnowledgeOverviewMemory | undefined;
   replacing: boolean;
@@ -87,10 +90,12 @@ export function RememberFields({
           <ToggleRow
             icon="lock"
             label="Private"
-            detail="Agents only find it by searching"
+            detail={
+              heldPrivate ? "The memory it replaces is private" : "Agents only find it by searching"
+            }
             value={isPrivate}
             onChange={onPrivate}
-            disabled={disabled}
+            disabled={disabled || heldPrivate}
           />
           {older && (
             <ToggleRow

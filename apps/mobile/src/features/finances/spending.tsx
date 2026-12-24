@@ -499,7 +499,8 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           view: "list" as const,
         }
       : preferences.data;
-  // The iPhone page is about the month. "This week" is the setting nobody chose.
+  // The iPhone page is about the month. "This week" is the setting nobody chose, so Settings
+  // doesn't offer it there; the menu still opens this week.
   const period =
     chosen ?? (hasPictures && saved?.period === "week" ? "month" : (saved?.period ?? "week"));
   const view = chosenView ?? (saved ? viewLabels[saved.view] : "List");

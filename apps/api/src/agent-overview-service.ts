@@ -14,10 +14,10 @@ import {
   automationHostOwner,
   routineActivityPattern,
   type WorkspaceAgentKey,
-  workspaceAgentKeys,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, max, sql } from "drizzle-orm";
-import { summarizeAgentRuns } from "./agent-overview.js";
+import { getAccountEntitlements } from "./account-entitlements.js";
+import { summarizeAgentRuns, visibleAgents } from "./agent-overview.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { calendarAgentSteps } from "./calendar-agent-instructions.js";
 import { readFinanceAgentStepOverlay } from "./finance/agent-steps-service.js";
@@ -77,6 +77,8 @@ const stateOrder: AgentOverviewAgent["state"][] = ["on", "paused", "setup", "off
 export function createAgentOverviewService(db: Database, now: () => Date) {
   return {
     async read(userId: string, requestedSince: string): Promise<AgentOverview> {
+      // Only the agents of workspaces the account can open, as granted right now.
+      const visible = visibleAgents((await getAccountEntitlements(db, userId))?.workspaces ?? []);
       const asOf = now();
       const since = new Date(
         Math.max(asOf.getTime() - maxWindowMs, new Date(requestedSince).getTime()),
@@ -188,6 +190,7 @@ export function createAgentOverviewService(db: Database, now: () => Date) {
         actorId === userId || actorId?.endsWith("-steward");
 
       const { runs, changes } = summarizeAgentRuns({
+        visible,
         loads: [
           ...receipts.map((receipt) => ({ ...receipt, agent: "finances" as const })),
           ...activity.flatMap((event) => {
@@ -242,7 +245,7 @@ export function createAgentOverviewService(db: Database, now: () => Date) {
         since: since.toISOString(),
         asOf: asOf.toISOString(),
         runs,
-        agents: workspaceAgentKeys.map((agent) => {
+        agents: visible.map((agent) => {
           const own = owned.filter((host) => host.agent === agent);
           const [host] = own.toSorted(
             (a, b) =>

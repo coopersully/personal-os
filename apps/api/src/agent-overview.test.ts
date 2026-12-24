@@ -1,5 +1,6 @@
+import { workspaceAgentKeys } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
-import { summarizeAgentRuns } from "./agent-overview.js";
+import { summarizeAgentRuns, visibleAgents } from "./agent-overview.js";
 import { agentStepTitles } from "./agent-overview-service.js";
 import { coordinatorWorkflow } from "./coordinator-instructions.js";
 import { managedMailWorkflow } from "./mail-host-instructions.js";
@@ -9,6 +10,7 @@ const at = (time: string) => new Date(`2026-07-14T${time}:00.000Z`);
 describe("agent runs", () => {
   it("counts each change toward the run it follows and leaves routine work out", () => {
     const { runs, changes } = summarizeAgentRuns({
+      visible: workspaceAgentKeys,
       loads: [
         { id: "mail-2", agent: "mail", at: at("02:00") },
         { id: "mail-1", agent: "mail", at: at("01:00") },
@@ -37,6 +39,7 @@ describe("agent runs", () => {
 
   it("uses what changed to tell apart agents sharing one connection", () => {
     const { changes } = summarizeAgentRuns({
+      visible: workspaceAgentKeys,
       loads: [],
       maintenance: [],
       activity: [
@@ -48,8 +51,35 @@ describe("agent runs", () => {
     expect(changes.finances).toEqual([{ action: "mail.thread.updated", count: 1 }]);
   });
 
+  it("tells an account with one workspace nothing about the others", () => {
+    const visible = visibleAgents(["finances"]);
+    expect(visible).toEqual(["finances"]);
+    expect(visibleAgents(["finances", "mail", "tasks", "calendar"])).toEqual(workspaceAgentKeys);
+    const { runs, changes } = summarizeAgentRuns({
+      visible,
+      loads: [
+        { id: "money", agent: "finances", at: at("01:00") },
+        { id: "mail", agent: "mail", at: at("01:00") },
+      ],
+      maintenance: [{ id: "tasks", agent: "tasks", at: at("02:00"), failed: true }],
+      activity: [
+        { action: "finance.transaction_reviewed", at: at("01:01"), connectionAgents: ["finances"] },
+        // Even its own agent's work somewhere else stays out.
+        { action: "task.created", at: at("01:02"), connectionAgents: ["finances"] },
+        { action: "mail.thread.updated", at: at("01:03"), connectionAgents: ["mail"] },
+      ],
+    });
+    expect(runs).toMatchObject([{ id: "money", changes: 1 }]);
+    expect(changes).toMatchObject({
+      finances: [{ action: "finance.transaction_reviewed", count: 1 }],
+      mail: [],
+      tasks: [],
+    });
+  });
+
   it("marks a run failed when its upkeep failed, and shows upkeep nobody loaded for", () => {
     const { runs } = summarizeAgentRuns({
+      visible: workspaceAgentKeys,
       loads: [{ id: "load", agent: "finances", at: at("01:00") }],
       maintenance: [
         { id: "inside", agent: "finances", at: at("01:10"), failed: true },

@@ -63,6 +63,7 @@ vi.mock("sonner-native", () => ({
 vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
 vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));

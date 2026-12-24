@@ -13,7 +13,7 @@ vi.mock("./settings-row", () => ({
   SettingsActionRow: () => null,
   SettingsDetailRow: () => null,
 }));
-vi.mock("react-native", () => ({ Text: () => null, View: () => null }));
+vi.mock("react-native", () => ({ Platform: { OS: "ios" }, Text: () => null, View: () => null }));
 vi.mock("expo-router", () => ({ router: {}, Stack: {} }));
 vi.mock("../../components/editor-header", () => ({ editorDismissOptions: vi.fn() }));
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: vi.fn() }));

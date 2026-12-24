@@ -1,10 +1,11 @@
 import { router, useRootNavigationState, useSegments } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useOccupied } from "../../components/open-modals";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { setupDue } from "../auth/first-setup-due";
+import { hasLeftSetup, shouldOpenFinanceSetup, shouldOpenSetup } from "../auth/first-setup-memory";
 import { FirstTour } from "../auth/first-tour";
 import { type PendingPermissions, pendingPermissions } from "./device";
 
@@ -29,7 +30,7 @@ export function PermissionPrompt() {
   const ready = !!useRootNavigationState()?.key;
   const main = useSegments()[0] === "(workspaces)";
   const clear = !useOccupied() && main;
-  const today = useWorkspaceAccess().full;
+  const { full: today, includes } = useWorkspaceAccess();
   // `asking` lasts until the permissions page closes. `unknown` tries again at the next main page.
   const [step, setStep] = useState<"check" | "asking" | "unknown" | "settled">("check");
   const [left, setLeft] = useState(false);
@@ -60,13 +61,31 @@ export function PermissionPrompt() {
   }, [ready, clear, step, today]);
   const settled = step === "settled" || step === "unknown" || (step === "asking" && left);
   // Setup comes after permissions, and the tour after both.
-  const setup = setupDue(useAuth().state.user) && today;
-  const opened = useRef(false);
+  const { state, session } = useAuth();
+  const user = state.user;
+  const finances = !today && includes("finances");
+  const due = setupDue(user) && (today || finances);
+  const owner = user?.id;
   const open = ready && clear && settled;
+  // Whose setup was looked at in this run, and whether its page opened. It opens once at most.
+  const [setup, setSetup] = useState<{ owner: string; opened: boolean } | null>(null);
+  const looked = !!owner && setup?.owner === owner;
   useEffect(() => {
-    if (!open || !setup || opened.current) return;
-    opened.current = true;
-    router.push("/first-setup");
-  }, [open, setup]);
-  return <FirstTour ready={open && !setup} />;
+    if (!open || !due || looked || !owner) return;
+    let live = true;
+    const decide = (opened: boolean) => {
+      if (!live) return;
+      setSetup({ owner, opened });
+      if (opened) router.push(finances ? "/finance-setup" : "/first-setup");
+    };
+    (finances ? shouldOpenFinanceSetup : shouldOpenSetup)(session, owner).then(decide, () =>
+      // Offline: an existing account must not be sent into setup, so the next launch looks again.
+      decide(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, due, looked, finances, owner, session]);
+  const held = due && (!looked || (setup.opened && !finances && !hasLeftSetup(owner)));
+  return <FirstTour ready={open && !held} />;
 }

@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
   alerts: [] as Alert[],
   back: undefined as (() => void) | undefined,
   left: vi.fn(),
+  height: 844,
   title: "",
 }));
 vi.mock("../auth/context", () => ({
@@ -65,6 +66,7 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Platform: { OS: "ios" },
+  useWindowDimensions: () => ({ width: 375, height: h.height, fontScale: 1, scale: 2 }),
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Animated: {
     Value: class {
@@ -262,6 +264,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   h.owner = "owner";
+  h.height = 844;
   h.epoch = 1;
   h.params = {};
   h.alerts = [];
@@ -647,6 +650,31 @@ it("usage_is_honest_when_there_is_none_and_quiet_when_it_fails", async () => {
   expect(h.toast.error).not.toHaveBeenCalled();
 });
 
+it("on_a_short_phone_the_add_button_never_covers_an_answer", async () => {
+  h.height = 667;
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "Sam is your roommate?" });
+  // In the page, after everything else, instead of floating over it.
+  expect(button("Add memory").closest("main")).not.toBeNull();
+  expect(
+    button(/^Yes: /).compareDocumentPosition(button("Add memory")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  cleanup();
+  h.api.getKnowledgeOverview.mockResolvedValue(overview({ questions: [], questionCount: 0 }));
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "Newest" });
+  expect(button("Add memory").closest("main")).toBeNull();
+});
+
+async function replaceOlder() {
+  const older = () => screen.getByRole("switch", { name: /^Replace/ });
+  await waitFor(() => expect(older()).toHaveProperty("disabled", false));
+  fireEvent.click(older());
+  await waitFor(() => expect(older()).toHaveProperty("disabled", false));
+}
+const isOn = (name: RegExp) => screen.getByRole("switch", { name }).getAttribute("aria-checked");
+
 async function remember(text: string) {
   render(<MemoryScreen />);
   await screen.findByRole("heading", { name: "214 things nohmi knows about you" });
@@ -680,7 +708,7 @@ it("replaces_the_memory_it_corrects_only_when_asked", async () => {
   await remember("Sam is my roommate");
   press("A place");
   press("A place");
-  fireEvent.click(screen.getByRole("switch", { name: /Replace/ }));
+  await replaceOlder();
   press("Remember");
   await told("success", "Memory saved.");
   expect(h.api.saveKnowledge).toHaveBeenCalledWith(expect.objectContaining({ tags: ["personal"] }));
@@ -694,16 +722,68 @@ it("replaces_the_memory_it_corrects_only_when_asked", async () => {
   h.toast.info.mockClear();
   h.api.updateKnowledge.mockRejectedValueOnce(failure(409));
   await remember("Sam is my roommate");
-  fireEvent.click(screen.getByRole("switch", { name: /Replace/ }));
+  await replaceOlder();
   press("Remember");
   await told("info", "Memory saved.");
   cleanup();
   h.toast.success.mockClear();
   h.api.updateKnowledge.mockClear();
   // Already gone: there is nothing to replace.
-  h.api.getKnowledge.mockResolvedValue({ state: "purged" });
+  h.api.getKnowledge.mockResolvedValueOnce(record()).mockResolvedValue({ state: "purged" });
   await remember("Sam is my roommate");
-  fireEvent.click(screen.getByRole("switch", { name: /Replace/ }));
+  await replaceOlder();
+  press("Remember");
+  await told("success", "Memory saved.");
+  expect(h.api.updateKnowledge).not.toHaveBeenCalled();
+});
+
+it("a_replacement_keeps_the_limits_of_the_memory_it_replaces", async () => {
+  h.api.saveKnowledge.mockResolvedValue(receipt(record({ id: gym })));
+  h.api.getKnowledge.mockResolvedValue(
+    record({ sensitivity: "sensitive", purposes: ["bookkeeping"] }),
+  );
+  await remember("Sam is my roommate");
+  expect(isOn(/Private/)).toBe("false");
+  await replaceOlder();
+  expect(isOn(/Private/)).toBe("true");
+  expect(screen.getByRole("switch", { name: /Private/ })).toHaveProperty("disabled", true);
+  expect(screen.getByText("The memory it replaces is private")).toBeTruthy();
+  // Leaving it alone after all gives the person's own choices back.
+  await replaceOlder();
+  expect(isOn(/Private/)).toBe("false");
+  await replaceOlder();
+  press("Remember");
+  await told("success", "Memory saved.");
+  expect(h.api.saveKnowledge).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sensitivity: "sensitive",
+      core: false,
+      scope: { workspace: "finances" },
+      purposes: ["bookkeeping"],
+    }),
+  );
+});
+
+it("a_memory_that_cannot_be_replaced_safely_is_left_alone", async () => {
+  h.api.saveKnowledge.mockResolvedValue(receipt(record({ id: gym })));
+  await remember("Sam is my roommate");
+  h.api.getKnowledge.mockResolvedValueOnce(record({ agentAccess: "blocked" }));
+  await replaceOlder();
+  await told("info", "That memory is hidden from agents.");
+  expect(isOn(/^Replace/)).toBe("false");
+  h.api.getKnowledge.mockResolvedValueOnce({ state: "purged" });
+  await replaceOlder();
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenLastCalledWith("That memory is already gone."),
+  );
+  expect(screen.queryByText("That memory is already gone.")).toBeNull();
+  h.api.getKnowledge.mockRejectedValueOnce(failure(500));
+  await replaceOlder();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t read the memory to replace."),
+  );
+  expect(screen.queryByText("Couldn’t read the memory to replace.")).toBeNull();
+  expect(isOn(/^Replace/)).toBe("false");
   press("Remember");
   await told("success", "Memory saved.");
   expect(h.api.updateKnowledge).not.toHaveBeenCalled();

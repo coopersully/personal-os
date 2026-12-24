@@ -6,7 +6,7 @@ import {
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { router, useLocalSearchParams } from "expo-router";
+import { type Href, router, useLocalSearchParams } from "expo-router";
 import { Fragment, type ReactNode, useState } from "react";
 import {
   ActivityIndicator,
@@ -28,6 +28,12 @@ import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { managerDraft } from "../manager/conversation-draft";
+import {
+  opensSettings,
+  searchSettings,
+  settingsDestinations,
+  settingsPath,
+} from "../settings/navigation";
 import { useTaskAction, useTaskApi } from "../tasks/data";
 import { nameList, searchWorkspaces, useWorkspaceSearch } from "./data";
 import { searchResultIcon, searchResultLine, searchTitleRank } from "./destinations";
@@ -77,11 +83,11 @@ export function SearchScreen() {
   const action = useTaskAction();
   const close = () => leaveTo("/");
 
-  const found = search.groups
+  const ranked = search.groups
     .flatMap(({ workspace, items }) => items.map((item) => ({ workspace, item })))
     .map((match, order) => ({ ...match, order, rank: searchTitleRank(match.item.title, text) }))
     .sort((a, b) => b.rank - a.rank || a.order - b.order)
-    .map(({ workspace, item }) => resultRow(workspace, item));
+    .map(({ workspace, item, rank }) => ({ rank, row: resultRow(workspace, item) }));
   const remembered: Row[] = (text && memories.data ? memories.data.items : []).map((record) => {
     const { title, text: value } = knowledgeSummary(record.content);
     const isPrivate = record.sensitivity === "sensitive";
@@ -94,7 +100,14 @@ export function SearchScreen() {
       onPress: () => router.push({ pathname: "/memory", params: { id: record.id } }),
     };
   });
-  const [best, ...others] = [...found, ...remembered];
+  // A settings page follows the records that answer the words as well as it does.
+  const [best, ...others] = [
+    ...ranked,
+    ...remembered.map((row) => ({ rank: 0, row })),
+    ...settingsRows(text, access),
+  ]
+    .sort((a, b) => b.rank - a.rank)
+    .map(({ row }) => row);
   const answered = search.groups.filter((group) => group.status === "ready");
   const failed = search.groups.filter((group) => group.status === "failed");
 
@@ -200,7 +213,7 @@ export function SearchScreen() {
         {!text ? (
           <Text style={[styles.note, { color: t.secondary }]}>
             Find anything in{" "}
-            {nameList([...scope.map(titleCase), ...(access.full ? ["Memory"] : [])])}.
+            {nameList([...scope.map(titleCase), ...(access.full ? ["Memory"] : []), "Settings"])}.
           </Text>
         ) : (
           <>
@@ -257,6 +270,29 @@ export function SearchScreen() {
 }
 
 const titleCase = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** The settings pages this account has that are about the words. One letter is about them all. */
+function settingsRows(
+  text: string,
+  access: ReturnType<typeof useWorkspaceAccess>,
+): { rank: number; row: Row }[] {
+  if (text.length < 2) return [];
+  const available = settingsDestinations
+    .filter(({ id }) => opensSettings(access, id))
+    .map(({ id }) => id);
+  return searchSettings(text, available).map(({ id, label, group, icon }) => ({
+    rank: searchTitleRank(label, text),
+    row: {
+      key: `settings:${id}`,
+      workspace: null,
+      icon,
+      // "Mail" alone would read as the workspace.
+      title: group === "Workspaces" ? `${label} settings` : label,
+      detail: `Settings · ${group}`,
+      onPress: () => router.push(settingsPath(id) as Href),
+    },
+  }));
+}
 
 function resultRow(workspace: SearchableWorkspace, item: WorkspaceSearchResult): Row {
   const { detail, amount } = searchResultLine(item);

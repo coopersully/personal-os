@@ -760,11 +760,16 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
     expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-container", params: { kind } });
   }
   // Habits and Goals open from Browse, so that page stays selected.
+  expect(selectedPage("/tasks/project")).toBe("projects");
   expect(["/tasks/habits", "/tasks/goals", "/tasks"].map(selectedPage)).toEqual([
     "views",
     "views",
     "index",
   ]);
+  // An opened project draws its own add button.
+  h.path = "/tasks/project";
+  rerender(<Shell />);
+  expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
   h.path = "/tasks/habits";
   rerender(<Shell />);
   fireEvent.click(screen.getByRole("button", { name: "Add habit" }));

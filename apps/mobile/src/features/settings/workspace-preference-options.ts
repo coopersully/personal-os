@@ -1,4 +1,5 @@
 import { financeCheckInDaySchema } from "@personal-os/domain";
+import { Platform } from "react-native";
 import type { IconName } from "../../components/icons";
 export const labels: Record<string, string> = {
   includeArchivedInSearch: "Include archived in search",
@@ -79,7 +80,9 @@ export const choices: Record<string, readonly string[]> = {
   financeSpendingView: ["bubbles", "list", "trends", "rhythm"],
   financeSpendingGrouping: ["auto", "buckets", "categories"],
   financeSpendingBasis: ["personal_cost", "full_outflow"],
-  financeSpendingPeriod: ["today", "week", "month", "custom"],
+  // The iPhone page is about the month, and a saved week can't be told from the starting setting.
+  financeSpendingPeriod:
+    Platform.OS === "web" ? ["today", "week", "month", "custom"] : ["today", "month", "custom"],
   financeTransactionGroup: ["none", "date", "category", "merchant", "direction", "posting"],
   financeRolloverFlexible: ["reset", "carry_over"],
   financeRolloverGoals: ["carry_over", "reset"],
@@ -94,3 +97,6 @@ export const choiceLabels: Record<string, string> = {
   lowest_priority_first: "Lowest priority gives way",
   protect_goals: "Never touch goals",
 };
+/** The choice a stored value amounts to here: a saved week shows the month on iPhone. */
+export const chosenOption = (key: string, value: string) =>
+  key === "financeSpendingPeriod" && !choices[key]?.includes(value) ? "month" : value;

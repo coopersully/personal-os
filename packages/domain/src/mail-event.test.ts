@@ -97,6 +97,18 @@ describe("mail text helpers", () => {
     expect(mailEventTitle("Re: Fwd: You're invited to Game night")).toBe("Game night");
     expect(mailEventTitle("Re: ")).toBe("Event");
   });
+  it.each([
+    "Having trouble viewing this email? Click here",
+    "Can't see this email? View online.",
+    "View this email in your browser",
+    "View as a web page.",
+  ])("leaves out the line a mailing tool adds: %s", (line) => {
+    expect(mailOwnText(`${line}\nGame night is on`)).toBe("Game night is on");
+  });
+  it("keeps a real question about seeing something", () => {
+    const text = "Can you see this file?\nHaving trouble with the door, can you help?";
+    expect(mailOwnText(text)).toBe(text);
+  });
   it("keeps only what this message says", () => {
     expect(mailOwnText("Yes!\n> old\n\n-----Original Message-----\nolder")).toBe("Yes!");
     expect(mailOwnText("On Thu, Dec 24, 2026 Rosa wrote:\nMeet Saturday at 5 PM")).toBe("");

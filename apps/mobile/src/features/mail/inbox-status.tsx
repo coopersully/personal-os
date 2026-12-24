@@ -1,10 +1,11 @@
 import type { MailInboxStatus } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";

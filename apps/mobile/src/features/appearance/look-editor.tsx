@@ -5,12 +5,13 @@ import {
   suggestAppearanceIcon,
 } from "@personal-os/domain";
 import { useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { formRow, insetRow } from "../../components/forms/form-row";
 import { Field, FormBody, SearchField, Section } from "../../components/forms/form-rows";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme } from "../../theme";

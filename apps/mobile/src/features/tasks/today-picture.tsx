@@ -52,7 +52,7 @@ export function TodayArch({ done, total }: { done: number | null; total: number 
             {done.toLocaleString("en-US")}
           </Text>
           <Text x={195} y={172} textAnchor="middle" fontSize={14} fontWeight="500" fill="#ffffff">
-            {`of ${total.toLocaleString("en-US")} done`}
+            done
           </Text>
         </>
       )}

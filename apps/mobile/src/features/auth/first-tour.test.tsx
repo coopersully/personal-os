@@ -10,6 +10,7 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+type ModalProps = { visible: boolean; onShow: () => void };
 const h = vi.hoisted(() => ({
   user: { id: "owner" } as { id: string } | null,
   saved: new Map<string, string>(),
@@ -17,11 +18,14 @@ const h = vi.hoisted(() => ({
   set: vi.fn(),
   push: vi.fn(),
   toast: vi.fn(),
+  show: undefined as (() => void) | undefined,
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
-  Modal: ({ visible, children }: PropsWithChildren<{ visible: boolean }>) =>
-    visible ? <div role="dialog">{children}</div> : null,
+  Modal: ({ visible, onShow, children }: PropsWithChildren<ModalProps>) => {
+    h.show = onShow;
+    return visible ? <div role="dialog">{children}</div> : null;
+  },
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("expo-secure-store", () => ({ getItemAsync: h.get, setItemAsync: h.set }));
@@ -65,6 +69,8 @@ it("opens once for someone who just signed in, and never again", async () => {
   noteSignIn();
   await launch();
   expect(screen.getByRole("dialog")).toBeVisible();
+  expect(h.saved.get(key)).toBe("due");
+  h.show?.();
   expect(h.saved.get(key)).toBe("seen");
   fireEvent.click(screen.getByRole("button", { name: "Close tour" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -113,11 +119,15 @@ it.each(["a saved session", "a new sign-in on a phone that had the earlier tour"
 
 it("shows nothing when storage fails or nobody is signed in", async () => {
   noteSignIn();
-  h.get.mockRejectedValueOnce(new Error("Keychain unavailable"));
+  h.get.mockRejectedValue(new Error("Keychain unavailable"));
   await launch();
   quiet();
-  h.saved.set(key, "due");
-  h.set.mockRejectedValueOnce(new Error("Keychain unavailable"));
+  h.get.mockImplementation(async (name: string) => h.saved.get(name) ?? null);
+  h.set.mockRejectedValue(new Error("Keychain unavailable"));
+  await launch();
+  quiet();
+  // Nor the notice, which could otherwise return at every launch.
+  forgetSignIn();
   await launch();
   quiet();
   h.user = null;
@@ -126,18 +136,45 @@ it("shows nothing when storage fails or nobody is signed in", async () => {
 });
 
 it("drops an answer that arrives after the page was left", async () => {
-  h.saved.set(key, "due");
   let answer = (_: string) => {};
   h.get.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
   const read = await launch();
   read.unmount();
-  await act(async () => answer("due"));
+  await act(async () => answer(""));
   expect(h.set).not.toHaveBeenCalled();
   let saved = () => {};
   h.set.mockReturnValueOnce(new Promise<void>((resolve) => (saved = resolve)));
   const write = await launch();
   write.rerender(<FirstTour ready={false} />);
   await act(async () => saved());
+  quiet();
+});
+
+it("notes a new person at sign-in, so closing nohmi during permissions keeps the tour", async () => {
+  noteSignIn();
+  await launch(false);
+  expect(h.saved.get(key)).toBe("due");
+  // The next launch restores the session.
+  forgetSignIn();
+  await launch();
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(h.toast).not.toHaveBeenCalled();
+});
+
+it("stays due when iOS never showed it, and shows once a run when saving fails", async () => {
+  h.saved.set(key, "due");
+  const view = await launch();
+  view.rerender(<FirstTour ready={false} />);
+  expect(h.saved.get(key)).toBe("due");
+  view.rerender(<FirstTour ready />);
+  await wait();
+  expect(screen.getByRole("dialog")).toBeVisible();
+  h.set.mockRejectedValue(new Error("Keychain unavailable"));
+  h.show?.();
+  fireEvent.click(screen.getByRole("button", { name: "Close tour" }));
+  view.rerender(<FirstTour ready={false} />);
+  view.rerender(<FirstTour ready />);
+  await wait();
   quiet();
 });
 

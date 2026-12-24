@@ -21,17 +21,22 @@ export const forgetSignIn = () => {
 };
 
 /**
- * Rejects when the phone's storage does; the caller then shows nothing. A new person's tour is
- * noted as due, so closing nohmi during setup only moves it to the next launch.
+ * Notes that a new person's tour is due. Call it as soon as they are signed in: closing nohmi
+ * during setup, even on the permissions page, then only moves the tour to the next launch.
  */
-export async function planTour(userId: string): Promise<TourPlan> {
-  const saved = await SecureStore.getItemAsync(tourKey(userId));
-  if (saved === "seen") return "none";
-  if (saved === "due") return "open";
-  if (!signedInHere || (await SecureStore.getItemAsync(earlierKey)) === "seen") return "offer";
+export async function noteNewPerson(userId: string) {
+  if (!signedInHere) return;
+  if (await SecureStore.getItemAsync(tourKey(userId))) return;
+  if ((await SecureStore.getItemAsync(earlierKey)) === "seen") return;
   await SecureStore.setItemAsync(tourKey(userId), "due");
-  return "open";
 }
 
-/** Saved before anything is shown, so a failed save can never make the tour come back. */
+/** Rejects when the phone's storage does; the caller then shows nothing. */
+export async function planTour(userId: string): Promise<TourPlan> {
+  await noteNewPerson(userId);
+  const saved = await SecureStore.getItemAsync(tourKey(userId));
+  if (saved === "seen") return "none";
+  return saved === "due" ? "open" : "offer";
+}
+
 export const rememberTour = (userId: string) => SecureStore.setItemAsync(tourKey(userId), "seen");

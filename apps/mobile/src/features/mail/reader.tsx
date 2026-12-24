@@ -2,12 +2,13 @@ import type { MailAddress, MailDraft, MailThreadSummary } from "@personal-os/dom
 import { decodeHTMLStrict } from "entities";
 import { router } from "expo-router";
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import {
   PageRefreshIndicator,
   PageRefreshMark,

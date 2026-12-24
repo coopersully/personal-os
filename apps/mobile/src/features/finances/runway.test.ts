@@ -1,11 +1,13 @@
 import type {
   FinanceGlance,
+  FinanceIncomeStream,
   FinanceRecurringObligation,
   FinanceRecurringOccurrence,
 } from "@personal-os/domain";
 import { expect, it } from "vitest";
 import {
   buildRunway,
+  incomeBeforePayday,
   overviewWords,
   type RunwayBill,
   runwayBills,
@@ -115,7 +117,7 @@ it.each([
 ])("keeps every shape and label inside the drawing with %s", (_name, left, bills) => {
   const shape = runwayShape(run(left, bills));
   expect(shape.line).not.toMatch(/NaN|Infinity/);
-  expect(shape.short).toBe(left < 0);
+  expect(!!shape.keep).toBe(left < 0);
   let x = shape.start.x;
   let y = shape.start.y;
   for (const dot of shape.dots) {
@@ -125,13 +127,16 @@ it.each([
   }
   expect(x).toBeLessThan(shape.sun.x);
   // Above the ground means money is left; the page covers the bottom 26 points.
-  if (left < 0) expect(y).toBeGreaterThan(shape.ground);
-  else expect(y).toBeLessThanOrEqual(shape.ground);
+  if (shape.keep) expect(y).toBeGreaterThan(shape.keep.line);
+  // The hill never reaches under the ground, where the sun is.
+  expect(y).toBeLessThanOrEqual(shape.sun.y);
   expect(y).toBeLessThan(184);
   expect(shape.labels.length).toBeLessThanOrEqual(3);
-  const boxes = [...shape.labels, { ...shape.payday, x: 372 - shape.payday.text.length * 6.5 }].map(
-    (label) => ({ left: label.x, right: label.x + label.text.length * 6.5, y: label.y }),
-  );
+  const boxes = [
+    ...shape.labels,
+    ...(shape.keep ? [{ ...shape.keep, x: 372 - shape.keep.text.length * 6.5 }] : []),
+    { ...shape.payday, x: 372 - shape.payday.text.length * 6.5 },
+  ].map((label) => ({ left: label.x, right: label.x + label.text.length * 6.5, y: label.y }));
   for (const [index, box] of boxes.entries()) {
     expect(box.left).toBeGreaterThanOrEqual(0);
     expect(box.right).toBeLessThanOrEqual(390);
@@ -154,10 +159,10 @@ it("names all three bills when there is room", () => {
 it("says the drawing in words", () => {
   const words = { ...range, currency: "USD" };
   expect(runwayWords({ endCents: 162_599 }, three.slice(0, 1), words)).toBe(
-    "Your money from today to payday, Dec 31. Bills on the way: Electric $84 Thursday. It ends with $1,625 left.",
+    "Your money from today to payday, Dec 31. Bills on the way: Electric $84 Thursday. You have $1,625 left to spend.",
   );
   expect(runwayWords({ endCents: -5 }, many, words)).toMatch(
-    /, and 22 more\. It runs short before payday\.$/,
+    /, and 22 more\. It goes below what must stay in your accounts before payday\.$/,
   );
   expect(runwayWords({ endCents: 0 }, [], words)).toContain("No bills on the way.");
 });
@@ -224,4 +229,38 @@ it("says why it can’t tell and what it does know", () => {
     detail: "nohmi hasn’t found a regular payday yet. Your accounts last showed $1,948.00 in cash.",
   });
   expect(overviewWords({ ...fog, reason: null }, context).detail).toBe("");
+});
+
+it("doesn't draw money as gone when it only goes below the protected minimum", () => {
+  // $450 in checking with a $500 minimum: the server sends -$50 and never says which it is.
+  const shape = runwayShape(run(-5_000, []));
+  expect(shape.keep?.text).toBe("What must stay");
+  expect(shape.start.y).toBeGreaterThan(shape.keep?.line ?? 0);
+  expect(shape.start.y).toBeLessThan(shape.sun.y - 20);
+  expect(runwayWords({ endCents: -5_000 }, [], { ...range, currency: "USD" })).not.toMatch(
+    /short|zero|run/,
+  );
+});
+
+it("finds money that may arrive before payday", () => {
+  const pay = (values: Partial<FinanceRecurringOccurrence>) => ({
+    occurrences: [occurrence({ source: { kind: "income", id: "pay" }, ...values })],
+    unavailableSources: [],
+  });
+  expect(incomeBeforePayday(pay({}), undefined, range)).toBe(true);
+  expect(incomeBeforePayday(pay({ remainingExpectedCents: null }), undefined, range)).toBe(true);
+  expect(incomeBeforePayday(pay({ localDate: range.until }), undefined, range)).toBe(false);
+  expect(incomeBeforePayday(pay({ remainingExpectedCents: 0 }), undefined, range)).toBe(false);
+  const undated = (reason: "unconfirmed_schedule" | "irregular_cadence") => ({
+    occurrences: [],
+    unavailableSources: [{ source: { kind: "income" as const, id: "pay" }, reason }],
+  });
+  const stream = (nextExpectedDate: string | null) =>
+    [{ id: "pay", nextExpectedDate }] as FinanceIncomeStream[];
+  const open = undated("unconfirmed_schedule");
+  expect(incomeBeforePayday(open, undefined, range)).toBeNull();
+  expect(incomeBeforePayday(open, stream("2026-12-24"), range)).toBe(true);
+  expect(incomeBeforePayday(open, stream(null), range)).toBe(true);
+  expect(incomeBeforePayday(open, stream(range.until), range)).toBe(false);
+  expect(incomeBeforePayday(undated("irregular_cadence"), stream(range.until), range)).toBe(true);
 });

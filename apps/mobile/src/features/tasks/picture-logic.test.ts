@@ -91,7 +91,7 @@ describe("the words over today", () => {
       arch: { done: null, total: 3 },
     });
     expect(todayPicture({ open: 0, done: 0, failed: false })).toMatchObject({
-      title: "Nothing is due today",
+      title: "Nothing left today",
       sky: "fog",
     });
     expect(todayPicture({ open: 0, done: null, failed: false }).detail).toMatch(/couldn’t/);

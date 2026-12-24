@@ -22,6 +22,7 @@ import {
 } from "./presentation";
 import {
   buildRunway,
+  incomeBeforePayday,
   overviewWords,
   runwayBills,
   runwayHeight,
@@ -65,6 +66,11 @@ function useOverviewPicture(cash: string | null) {
     ({ source }) => source.kind === "obligation",
   );
   const obligations = useUpcomingCategories(undated);
+  const income = useFinanceRead(
+    ["income-streams"],
+    (api) => api.listFinanceIncomeStreams(),
+    !!upcoming.data?.unavailableSources.some(({ source }) => source.kind === "income"),
+  );
   // A payday that has passed belongs to an old answer; the next read replaces it.
   if (!glance.data || (left && until <= today))
     return {
@@ -76,8 +82,9 @@ function useOverviewPicture(cash: string | null) {
         artHeight: fogHeight,
       },
     };
+  const deposit = upcoming.data && incomeBeforePayday(upcoming.data, income.data, { today, until });
   const bills =
-    upcoming.data && !(undated && obligations.isPending)
+    upcoming.data && deposit === false && !(undated && obligations.isPending)
       ? runwayBills(upcoming.data, obligations.data, { today, until })
       : null;
   const { tone, ...words } = overviewWords(glance.data, { today, cash, payday, placed: bills });
@@ -106,7 +113,8 @@ function useOverviewPicture(cash: string | null) {
           : words.detail,
       palette: picturePalette[tone],
       art: runway && <RunwayPicture shape={runwayShape(runway)} tight={tone === "tight"} />,
-      artHeight: runwayHeight,
+      // No hill is coming, so the sky closes up.
+      artHeight: deposit || income.isError || upcoming.isError ? 60 : runwayHeight,
       artLabel:
         runway && bills ? runwayWords(runway, bills, { today, until, currency }) : undefined,
     },

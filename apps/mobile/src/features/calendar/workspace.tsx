@@ -186,7 +186,8 @@ export function CalendarScreen({
       <View style={{ flex: 1 }}>
         <TodayPage
           read={todayAnswer}
-          events={events.data}
+          // Events kept from another range can't say what has ended today.
+          events={events.isPlaceholderData ? undefined : events.data}
           eventsFailed={events.isError}
           calendars={calendarsById}
           shown={calendars.data && shown}

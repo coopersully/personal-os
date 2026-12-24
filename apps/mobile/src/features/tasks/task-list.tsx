@@ -6,10 +6,11 @@ import type {
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { FlatList, Modal, Platform, Text, View } from "react-native";
+import { FlatList, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { FloatingAdd } from "../../components/floating-add";
+import { Modal } from "../../components/modal";
 import {
   PageRefreshIndicator,
   PageRefreshMark,
@@ -621,7 +622,9 @@ export function TaskListScreen({
           artHeight={archHeight}
           art={day.arch && <TodayArch {...day.arch} />}
           artLabel={
-            day.arch?.done == null ? undefined : `${day.arch.done} of ${day.arch.total} done today`
+            day.arch?.done == null
+              ? undefined
+              : `${day.arch.done} done, ${day.arch.total - day.arch.done} left today`
           }
           inset={headerInset}
         />

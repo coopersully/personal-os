@@ -1,7 +1,6 @@
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import {
   Animated,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +11,7 @@ import {
 } from "react-native";
 import { motion, radius, spacing, useReduceMotion, useTheme, withAlpha } from "../theme";
 import { Icon } from "./icons";
+import { Modal } from "./modal";
 export function SecondaryItem({
   children,
   attention = false,

@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { formRow, Group } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";

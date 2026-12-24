@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Image, Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { radius, spacing, useTheme } from "../../theme";
 import { Icon } from "../icons";
+import { Modal } from "../modal";
 
 import { EnumChoiceLabel, type EnumChoiceProps } from "./enum-choice-label";
 

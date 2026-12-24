@@ -326,6 +326,46 @@ it("asks again once the day has changed", async () => {
   expect(await heading("Nothing else today")).toBeVisible();
 });
 
+it.each([
+  ["the read fails", () => Promise.reject(new Error("offline"))],
+  ["the server is still on yesterday", async () => answer({ generatedAt: String(Math.random()) })],
+])("asks once for the new day when %s", async (_name, reply) => {
+  mount(<CalendarRoute />);
+  await heading("Weekly 1:1 in 30 minutes");
+  h.api.getCalendarToday.mockClear().mockImplementation(reply);
+  vi.setSystemTime(new Date("2026-12-10T05:01:00.000Z"));
+  appState("active");
+  expect(await heading("Couldn’t load your day")).toBeVisible();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  expect(h.api.getCalendarToday).toHaveBeenCalledTimes(1);
+  h.api.getCalendarToday.mockResolvedValue(answer({ date: "2026-12-10", next: null, later: [] }));
+  press(/Retry loading/);
+  expect(await heading("Nothing else today")).toBeVisible();
+});
+
+it("says a finished repeating event may be missing, on the page and in the drawing's label", async () => {
+  const series = occurrence("Series", "", "", {
+    provider: "icloud",
+    startsAt: "2026-12-02T13:00:00.000Z",
+    endsAt: "2026-12-02T14:00:00.000Z",
+    recurrence: ["RRULE:FREQ=DAILY"],
+  }).event;
+  h.api.listEvents.mockResolvedValue([series]);
+  mount(<CalendarRoute />);
+  const line = "Repeating events that finished earlier today may be missing from the drawing.";
+  expect(await screen.findByText(line)).toBeVisible();
+  expect(screen.getByLabelText(new RegExp(line))).toBeInTheDocument();
+});
+
+it("keeps quiet about a failed refresh while the earlier events are still drawn", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByLabelText("Your day as a sky. Events: 2 still to come.");
+  h.api.listEvents.mockRejectedValue(new Error("offline"));
+  press("Pull to refresh");
+  await waitFor(() => expect(h.refreshFailed).toHaveBeenCalled());
+  expect(screen.queryByText("Events from earlier today couldn’t be loaded.")).toBeNull();
+});
+
 it("offers a retry on a plain sky, and says when earlier events are missing", async () => {
   h.api.listEvents.mockRejectedValue(new Error("offline"));
   h.api.getCalendarToday.mockRejectedValueOnce(new Error("offline"));

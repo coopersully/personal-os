@@ -1,6 +1,6 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
-import { type PropsWithChildren, type ReactNode, useEffect } from "react";
+import { type PropsWithChildren, type ReactNode, useEffect, useRef } from "react";
 import { Icon } from "../../components/icons";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
@@ -10,7 +10,14 @@ import { RecordRow } from "../../components/record-row";
 import { useTheme, workspaceColor } from "../../theme";
 import { AttendanceButtons } from "./attendance";
 import { type useCalendarToday, useNow } from "./data";
-import { daySky, daySkyLabel, finishedEvents, todayHeadline } from "./day-sky";
+import {
+  daySky,
+  daySkyLabel,
+  finishedEvents,
+  mayMissRepeating,
+  missingRepeating,
+  todayHeadline,
+} from "./day-sky";
 import { DaySkyPicture, daySkyHeight } from "./day-sky-picture";
 import { todayAt } from "./today";
 import { currentAnswer, TodayAnswer } from "./today-view";
@@ -45,12 +52,21 @@ export function TodayPage({
   const t = useTheme();
   const now = useNow(60_000, true);
   const { data, refetch } = read;
-  const current = !!data && data.date === localDateToIso(localDateAt(now, data.timeZone));
-  // Past midnight the answer is yesterday's; ask again instead of waiting for the next poll.
-  const outdated = data && !current ? data.generatedAt : null;
+  const localDate = data ? localDateToIso(localDateAt(now, data.timeZone)) : null;
+  const current = !!data && data.date === localDate;
+  // Past midnight the answer is yesterday's. Ask once for the new day; if that fails or the server
+  // is still on yesterday, the regular poll and Retry take over.
+  const outdated = data && !current ? localDate : null;
+  const asked = useRef<string | null>(null);
+  const ask = useRef(refetch);
   useEffect(() => {
-    if (outdated) void refetch();
-  }, [outdated, refetch]);
+    ask.current = refetch;
+  });
+  useEffect(() => {
+    if (!outdated || asked.current === outdated) return;
+    asked.current = outdated;
+    void ask.current();
+  }, [outdated]);
 
   let picture: PictureProps;
   let body: ReactNode = null;
@@ -63,6 +79,11 @@ export function TodayPage({
   } else if (data && current) {
     const today = todayAt(currentAnswer(data, read), now);
     const { title, detail, lead } = todayHeadline(today, now);
+    const earlier = !events
+      ? "unread"
+      : mayMissRepeating(events, today, calendars, now)
+        ? "repeating"
+        : "complete";
     const sky = daySky({
       today,
       finished: finishedEvents(events ?? [], calendars, now, today.timeZone),
@@ -76,12 +97,13 @@ export function TodayPage({
       actions: lead && <AttendanceButtons event={lead.event} />,
       art: <DaySkyPicture sky={sky} />,
       artHeight: daySkyHeight,
-      artLabel: daySkyLabel(sky),
+      artLabel: daySkyLabel(sky, earlier),
     };
     body = (
       <>
         <TodayAnswer today={today} now={now} calendars={calendars} lead={lead} />
-        {eventsFailed && <Copy>Events from earlier today couldn’t be loaded.</Copy>}
+        {!events && eventsFailed && <Copy>Events from earlier today couldn’t be loaded.</Copy>}
+        {earlier === "repeating" && <Copy>{missingRepeating}</Copy>}
       </>
     );
   } else if (read.isPending || (outdated && read.fetchStatus === "fetching")) {

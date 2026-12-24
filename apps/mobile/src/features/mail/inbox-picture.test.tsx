@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   scrollTo: vi.fn(),
   scroll: undefined as undefined | ((event: object) => void),
+  endReached: undefined as undefined | (() => void),
   refresh: undefined as undefined | (() => void),
   heights: [] as ((event: object) => void)[],
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
@@ -38,12 +39,14 @@ vi.mock("react-native", async () => {
   type ListProps = Parameters<typeof native.FlatList>[0] & {
     ref?: Ref<object>;
     onScroll?: (event: object) => void;
+    onEndReached?: () => void;
   };
   return {
     ...native,
-    FlatList: ({ ref, onScroll, ...props }: ListProps) => {
+    FlatList: ({ ref, onScroll, onEndReached, ...props }: ListProps) => {
       useImperativeHandle(ref, () => ({ scrollToOffset: h.scrollTo }));
       h.scroll = onScroll;
+      h.endReached = onEndReached;
       const header = props.ListHeaderComponent as { props: { onHeight?: (n: number) => void } };
       h.heights = header.props.onHeight ? [header.props.onHeight as never] : [];
       return native.FlatList(props);
@@ -394,6 +397,45 @@ it("holds the pressed row still when a selection replaces the drawing", async ()
   fireEvent.contextMenu(row);
   height(8);
   expect(h.scrollTo).not.toHaveBeenCalled();
+});
+
+it("holds the rows still when the page above them changes height off screen", async () => {
+  render(inbox());
+  await heading("One person needs you");
+  const scrollTo = (y: number) => act(() => h.scroll?.({ nativeEvent: { contentOffset: { y } } }));
+  const height = (value: number) => act(() => h.heights[0]?.(value as never));
+  height(600);
+  scrollTo(1000);
+  h.scrollTo.mockClear();
+  height(900);
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 1300, animated: false });
+  // A second change before the list reports its new place builds on the first.
+  height(840);
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 1240, animated: false });
+  // With the changed part still in view, nothing is scrolled away.
+  scrollTo(200);
+  h.scrollTo.mockClear();
+  height(700);
+  expect(h.scrollTo).not.toHaveBeenCalled();
+});
+
+it("takes account notices from the first page only", async () => {
+  const notice = (id: string, name: string) =>
+    summary(id, {
+      unread: true,
+      from: { name, address: "no-reply@example.test" },
+      subject: "New sign-in from a tablet",
+    });
+  const page = Array.from({ length: 50 }, (_, index) => summary(`row-${index}`));
+  h.api.listMailThreadSummaries
+    ?.mockResolvedValueOnce(page)
+    .mockResolvedValueOnce([notice("late", "Harbor")]);
+  render(inbox());
+  await heading("One person needs you");
+  await screen.findAllByRole("button", { name: /^Maya Chen\. Board packet\. Can/ });
+  act(() => h.endReached?.());
+  await screen.findByRole("button", { name: /^Unread\. Harbor/ });
+  expect(screen.queryByRole("heading", { name: "Account notices" })).toBeNull();
 });
 
 it("puts the agent's summary in the page, where it can be dismissed and shown again", async () => {

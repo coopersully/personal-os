@@ -537,6 +537,16 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     },
     !!request,
   );
+  // Trends stops at today; the drawing keeps the whole period, which is List's own read.
+  const wholeRequest = request && scope ? { ...request, scope } : null;
+  const whole = useFinanceRead(
+    ["spending", wholeRequest],
+    (api) => {
+      if (!wholeRequest) throw new Error("Spending needs a period.");
+      return api.getFinanceSpending(wholeRequest);
+    },
+    hasPictures && !!wholeRequest,
+  );
   const previousRequest = request && comparison ? { ...request, scope: comparison.previous } : null;
   const previous = useFinanceRead(
     ["spending", previousRequest],
@@ -668,16 +678,17 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
       <PictureScreen
         refreshScope={financeReads}
         picture={spendingPicture({
-          dashboard: request ? query.data : undefined,
+          dashboard: wholeRequest ? whole.data : undefined,
           previous: previousRequest ? previous.data : undefined,
           compared: previousRequest ? comparison?.previous : undefined,
           period,
           groupId: evidence?.reference.groupId ?? null,
+          today,
           state: problem
             ? "dates"
             : !timezone
               ? "timezone"
-              : (waiting ?? query).isError
+              : (waiting ?? whole).isError
                 ? "failed"
                 : "loading",
           dark: t.dark,
@@ -725,6 +736,20 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           <ReadState query={query}>
             {query.data && saved && request && (
               <>
+                {scope && whole.data && (
+                  <Card rows>
+                    <FinanceRow
+                      centered
+                      title={
+                        scope.from === scope.through
+                          ? formatLocalDate(scope.from)
+                          : `${formatLocalDate(scope.from)} – ${formatLocalDate(scope.through)}`
+                      }
+                      subtitle="All spending"
+                      value={formatMoney(whole.data.snapshot.netCents / 100, "USD")}
+                    />
+                  </Card>
+                )}
                 {opened ||
                   (view === "List" ? (
                     <SpendingBuckets

@@ -61,7 +61,8 @@ export function todayPicture({ open, done, failed, next }: TodayFacts) {
   const total = open + (done ?? 0);
   if (!total)
     return {
-      title: "Nothing is due today",
+      // History leaves out finished tasks that someone else owns, so this claims only what is left.
+      title: "Nothing left today",
       detail: done === null ? "What you finished couldn’t be counted." : undefined,
       sky: "fog" as const,
     };

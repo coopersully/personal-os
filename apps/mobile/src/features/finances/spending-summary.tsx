@@ -49,6 +49,8 @@ function comparisonWords(
   period: SpendingPeriod,
   compared: { from: string; through: string },
   soFar: boolean,
+  /** The period ends today, so the one before it is compared whole. */
+  lastDay: boolean,
 ) {
   const day = formatLocalDate(compared.through);
   if (period === "today") return { title: "all of yesterday", line: "Yesterday" };
@@ -57,6 +59,7 @@ function comparisonWords(
     const words = days === 1 ? "the day before" : `the ${days} days before`;
     return { title: words, line: words.replace(/^t/, "T") };
   }
+  if (soFar && lastDay) return { title: `last ${period}`, line: `Last ${period}` };
   return soFar
     ? { title: `last ${period} by now`, line: `Last ${period} by ${day}` }
     : { title: `the ${period} before`, line: `The ${period} before` };
@@ -69,15 +72,19 @@ export function spendingPicture({
   compared,
   period,
   groupId,
+  today,
   state,
   dark,
 }: {
+  /** The whole period, so its budget matches and the days still to come are known. */
   dashboard: FinanceSpendingDashboard | undefined;
   previous: FinanceSpendingDashboard | undefined;
   compared: Pick<FinanceSpendingScope, "from" | "through"> | undefined;
   period: SpendingPeriod;
   /** The bucket that is open, if one is. */
   groupId: string | null;
+  /** The person's own day, which says whether the period is still running. */
+  today: string | null;
   /** Why there is no dashboard yet. */
   state: "loading" | "failed" | "timezone" | "dates";
   dark: boolean;
@@ -99,7 +106,7 @@ export function spendingPicture({
   const group = findGroup(dashboard, groupId);
   const budget = readyBudget(dashboard);
   const daysToCome = bins.filter((bin) => bin.future).length;
-  const soFar = daysToCome > 0;
+  const soFar = today !== null && scope.from <= today && today <= scope.through;
   const month = monthName(scope.from);
   const complete = counted(dashboard);
   const gaps = [
@@ -120,7 +127,7 @@ export function spendingPicture({
       : (budget?.totals?.usedCents ?? netCents);
   const spent = spentCents / 100;
   const shownCents = group ? group.netCents : netCents;
-  const words = compared && comparisonWords(period, compared, soFar);
+  const words = compared && comparisonWords(period, compared, soFar, !daysToCome);
   // A budget may count other accounts than this page does. Then the two can't share a drawing.
   const previousCents = group
     ? (findGroup(previous ?? dashboard, group.id)?.netCents ?? 0)
@@ -168,7 +175,7 @@ export function spendingPicture({
   const detail = [
     title !== room && room
       ? room
-      : name && left !== null && left > 0 && soFar
+      : name && left !== null && left > 0 && soFar && daysToCome
         ? `About ${wholeMoney(left / days)} a day until ${monthName(scope.from, 1)}`
         : title !== compare && compare
           ? compare

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { separatorWidth } from "../../components/separator";
 import { spacing, touchTarget, useTheme } from "../../theme";
+import { useMail } from "./data";
 import { accountNotices, subjectText, waitedFor } from "./inbox-glance";
 import { messageTime, senderName } from "./logic";
 import { SenderAvatar } from "./sender-avatar";
@@ -111,22 +112,24 @@ function ShowAll({ count, what, onPress }: { count: number; what: string; onPres
  */
 export function InboxSections({
   glance,
-  rows,
+  newest,
   open,
   search,
   summary,
   question,
 }: {
   glance: MailGlance | undefined;
-  rows: MailThreadSummary[];
+  /** The first page of conversations, so paging further down adds nothing up here. */
+  newest: MailThreadSummary[];
   open: (threadId: string) => void;
   search: (query: string) => void;
   summary?: ReactNode;
   question?: ReactNode;
 }) {
+  const { timeZone } = useMail();
   const needs = glance?.needsReply.slice(0, SHOWN) ?? [];
   const waiting = glance?.waitingOn.slice(0, SHOWN) ?? [];
-  const notices = accountNotices(rows);
+  const notices = accountNotices(newest);
   return (
     <>
       {needs.length > 0 && glance && (
@@ -172,7 +175,7 @@ export function InboxSections({
             {waiting.map((wait, index) => {
               const who = senderName(wait.person);
               const subject = subjectText(wait.subject);
-              const since = waitedFor(wait.since, glance.generatedAt);
+              const since = waitedFor(wait.since, glance.generatedAt, timeZone);
               return (
                 <PersonRow
                   key={wait.threadId}

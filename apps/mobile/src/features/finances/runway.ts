@@ -1,5 +1,6 @@
 import {
   type FinanceGlance,
+  type FinanceIncomeStream,
   type FinancePayday,
   type FinanceRecurringObligation,
   type FinanceRecurringOccurrencesView,
@@ -58,6 +59,40 @@ export function runwayBills(
         })),
       ),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+}
+
+/**
+ * Whether money may arrive before payday. The server's left-to-spend is the lowest point on the
+ * way, not the end, so with a deposit in between the hill can't be built back from it. Null while
+ * pay without a saved schedule is still unread.
+ */
+export function incomeBeforePayday(
+  {
+    occurrences,
+    unavailableSources,
+  }: Pick<FinanceRecurringOccurrencesView, "occurrences" | "unavailableSources">,
+  streams: readonly FinanceIncomeStream[] | undefined,
+  { today, until }: { today: string; until: string },
+): boolean | null {
+  if (
+    occurrences.some(
+      (item) =>
+        item.source.kind === "income" &&
+        item.inCurrentSchedule &&
+        item.remainingExpectedCents !== 0 &&
+        item.localDate >= today &&
+        item.localDate < until,
+    )
+  )
+    return true;
+  const unscheduled = unavailableSources.filter(({ source }) => source.kind === "income");
+  if (!unscheduled.length) return false;
+  if (!streams) return null;
+  return unscheduled.some(({ source, reason }) => {
+    const next = streams.find((stream) => stream.id === source.id)?.nextExpectedDate;
+    // Without a date nohmi can't rule a deposit out.
+    return reason !== "unconfirmed_schedule" || !next || next < until;
+  });
 }
 
 /** Whole currency units, rounded to the nearest one. The rows below the drawing keep the cents. */
@@ -142,9 +177,11 @@ const textWidth = (text: string, size: number) => text.length * size * 0.54;
 
 export type RunwayLabel = { text: string; x: number; y: number; end: boolean };
 export type RunwayShape = {
-  ground: number;
-  /** Money runs out before payday, so the hill dips under the ground. */
-  short: boolean;
+  /**
+   * What must stay, drawn only when the hill goes below it. It is zero or the person's protected
+   * minimum; the app isn't told which, so the drawing never claims the money has run out.
+   */
+  keep: (RunwayLabel & { line: number }) | null;
   line: string;
   area: string;
   start: { x: number; y: number };
@@ -160,7 +197,8 @@ export function runwayShape(runway: Runway): RunwayShape {
   const high = Math.max(0, startCents);
   const low = Math.max(0, -Math.min(startCents, endCents));
   const floor = runwayHeight - coveredBy;
-  const deepest = floor - 2;
+  // Even below what must stay, the hill keeps some height: there may still be money.
+  const deepest = floor - 32;
   const ground = low
     ? Math.min(deepest - 14, Math.max(104, top + ((deepest - top) * high) / (high + low)))
     : floor;
@@ -171,10 +209,12 @@ export function runwayShape(runway: Runway): RunwayShape {
   const y = (cents: number) => (cents ? ground - cents * scale : ground);
 
   // Bills keep their day's place, nudged only so neighbors, today and the sun stay apart.
-  const step = Math.min(14, (sunX - 34 - 44) / Math.max(1, stops.length));
+  // When the hill goes below what must stay, that line's label needs the space on the right.
+  const lastX = low ? 262 : sunX - 34;
+  const step = Math.min(14, (lastX - 44) / Math.max(1, stops.length));
   const dots: { x: number; y: number }[] = [];
   for (const [index, stop] of stops.entries()) {
-    const latest = sunX - 34 - (stops.length - 1 - index) * step;
+    const latest = lastX - (stops.length - 1 - index) * step;
     const real = startX + (stop.day * (sunX - startX)) / days;
     dots.push({
       x: Math.min(latest, Math.max(real, (dots.at(-1)?.x ?? 30) + step)),
@@ -205,19 +245,27 @@ export function runwayShape(runway: Runway): RunwayShape {
     const part = slopes.find((slope) => x < slope.to.x) ?? slopes.at(-1);
     return part ? part.from.y : end.y;
   };
-  const sun = { x: sunX, y: ground };
+  const sun = { x: sunX, y: floor };
   type Spot = { x: number; y: number; end: boolean };
   const boxOf = (text: string, size: number, { x, y, end }: Spot): Box => {
     const left = end ? x - textWidth(text, size) : x;
     return { left: left - 4, right: left + textWidth(text, size) + 4, top: y - 12, bottom: y + 4 };
   };
   const above = (box: Box) => box.bottom <= surface(box.left + 4) - 3;
-  const paydaySpot = { x: 372, y: Math.min(ground - 66, end.y - 16), end: true };
+  const paydaySpot = { x: 372, y: low ? ground - 26 : Math.min(floor - 66, end.y - 16), end: true };
+  const keep = low
+    ? { text: "What must stay", x: 372, y: ground - 7, end: true, line: ground }
+    : null;
   const payday = { text: runway.payday, ...paydaySpot };
   const blocked: Box[] = [
     { ...boxOf(payday.text, 13, paydaySpot), top: paydaySpot.y - 15 },
-    { left: sunX - 24, right: sunX + 24, top: ground - 24, bottom: ground + 24 },
-    ...(low ? [{ left: 0, right: width, top: ground - 2, bottom: ground + 2 }] : []),
+    { left: sunX - 24, right: sunX + 24, top: floor - 24, bottom: floor + 24 },
+    ...(keep
+      ? [
+          boxOf(keep.text, 12.5, keep),
+          { left: 0, right: width, top: keep.line - 2, bottom: keep.line + 2 },
+        ]
+      : []),
   ];
   type Placed = RunwayLabel & { dot: { x: number; y: number }; box: Box; stem: Box };
   // The three largest bills are named, each with the places its label could go, nearest first.
@@ -261,7 +309,7 @@ export function runwayShape(runway: Runway): RunwayShape {
     return best;
   };
   const labels = arrange(0, []).map(({ text, x, y, end, dot }) => ({ text, x, y, end, dot }));
-  return { ground, short: low > 0, line, area, start, sun, dots, labels, payday };
+  return { keep, line, area, start, sun, dots, labels, payday };
 }
 
 /** The drawing in words, for people who can't see it. */
@@ -283,8 +331,8 @@ export function runwayWords(
       ? `Bills on the way: ${due.join(", ")}${more ? `, and ${more} more` : ""}.`
       : "No bills on the way.",
     runway.endCents < 0
-      ? "It runs short before payday."
-      : `It ends with ${financeGlanceMoneyWords(runway.endCents, currency, "down")} left.`,
+      ? "It goes below what must stay in your accounts before payday."
+      : `You have ${financeGlanceMoneyWords(runway.endCents, currency, "down")} left to spend.`,
   ].join(" ");
 }
 

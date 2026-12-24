@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { radius, spacing, touchTarget, useTheme } from "../theme";
 import { Icon } from "./icons";
+import { Modal } from "./modal";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
 export function RowActions({ label, actions, placement, chevron }: RowActionsProps) {
   const t = useTheme();

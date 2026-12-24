@@ -16,6 +16,12 @@ export type BrowseTile = {
   press: () => void;
 };
 
+/** For a list with nothing going: empty, all paused, or over. */
+function idleStatus<T>(records: readonly T[], over: (record: T) => boolean) {
+  if (!records.length) return "None yet";
+  return records.every(over) ? "None active" : "All paused";
+}
+
 /** iPhone Browse: two tiles in a row, each with one true line about what is behind it. */
 export function BrowseTiles({ tiles }: { tiles: BrowseTile[] }) {
   const t = useTheme();
@@ -28,14 +34,23 @@ export function BrowseTiles({ tiles }: { tiles: BrowseTile[] }) {
       label: "Habits",
       icon: "refresh",
       color: "#007f3d",
-      status: pace && (pace.going ? `${pace.onTrack} of ${pace.going} on track` : "None yet"),
+      status:
+        pace &&
+        (pace.going
+          ? `${pace.onTrack} of ${pace.going} on track`
+          : idleStatus(habits.data?.habits ?? [], (habit) => habit.archived)),
       press: () => router.navigate("/tasks/habits"),
     },
     {
       label: "Goals",
       icon: "flag",
       color: "#a06a00",
-      status: active === undefined ? undefined : active ? `${active} going` : "None yet",
+      status:
+        active === undefined
+          ? undefined
+          : active
+            ? `${active} going`
+            : idleStatus(goals.data ?? [], (goal) => goal.status === "completed"),
       press: () => router.navigate("/tasks/goals"),
     },
     ...tiles,

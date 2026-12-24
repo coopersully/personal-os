@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Modal } from "../../components/modal";
+import { modalLeaveMs } from "../../components/open-modals";
 import { onAlertPermissionChange } from "../notifications/events";
 import type * as browser from "./device";
 import * as iphone from "./device.ios";
@@ -16,6 +18,7 @@ const h = vi.hoisted(() => ({
   ready: true,
   segments: ["(workspaces)", "today"],
   tour: vi.fn(),
+  keyboard: {} as Record<string, () => void>,
   saved: null as string | null,
   workspaces: undefined as string[] | undefined,
   setItem: vi.fn(async () => {}),
@@ -26,7 +29,16 @@ const h = vi.hoisted(() => ({
   router: { push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: vi.fn(() => true) },
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
-vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  Modal: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  Keyboard: {
+    addListener: (name: string, listener: () => void) => {
+      h.keyboard[name] = listener;
+      return { remove: () => {} };
+    },
+  },
+}));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { workspaces: h.workspaces } } }),
 }));
@@ -154,6 +166,38 @@ it("never opens over an editor, and asks again on the next main page", async () 
   expect(h.router.push).not.toHaveBeenCalled();
   await go(view, "(workspaces)", "tasks");
   expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+});
+
+it("waits for a sheet to close and for typing to end, though neither changes the page", async () => {
+  vi.useFakeTimers();
+  try {
+    const page = (sheet: boolean) => (
+      <>
+        <Modal visible={sheet}>A draft</Modal>
+        <PermissionPrompt />
+      </>
+    );
+    const view = render(page(true));
+    await act(() => vi.advanceTimersByTimeAsync(modalLeaveMs));
+    expect(h.router.push).not.toHaveBeenCalled();
+    act(() => h.keyboard.keyboardWillShow?.());
+    view.rerender(page(false));
+    await act(() => vi.advanceTimersByTimeAsync(modalLeaveMs));
+    expect(h.router.push).not.toHaveBeenCalled();
+    await act(async () => h.keyboard.keyboardDidHide?.());
+    expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+    // The same goes for the tour.
+    h.segments = ["permissions"];
+    view.rerender(page(false));
+    h.segments = ["(workspaces)", "today"];
+    view.rerender(page(true));
+    expect(h.tour).toHaveBeenLastCalledWith(false);
+    view.rerender(page(false));
+    await act(() => vi.advanceTimersByTimeAsync(modalLeaveMs));
+    expect(h.tour).toHaveBeenLastCalledWith(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("holds the tour until the permissions page has closed", async () => {

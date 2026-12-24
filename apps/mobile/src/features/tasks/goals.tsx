@@ -49,6 +49,8 @@ export function GoalsScreen() {
   const loose = (money.data ?? []).filter(
     (goal) => goal.status !== "completed" && !claimed.has(goal.id) && matches(goal.name),
   );
+  // Unread money goals may still be open, so they are never counted as finished.
+  const moneyFinished = money.isSuccess && money.data.every((goal) => goal.status === "completed");
   const climbing = hasPictures ? climbingGoal(current) : undefined;
   const others = current.filter((goal) => goal !== climbing);
   const refresh = () => Promise.all([query.refetch(), money.refetch()]);
@@ -125,8 +127,10 @@ export function GoalsScreen() {
               : retry
                 ? "failed"
                 : current.length
-                  ? "unmeasured"
-                  : completed.length
+                  ? current.every((goal) => goal.status === "paused")
+                    ? "paused"
+                    : "unmeasured"
+                  : completed.length && moneyFinished
                     ? "finished"
                     : "empty",
           ),
@@ -195,6 +199,7 @@ const plainSkies = {
     title: "How will you know?",
     detail: "Measure a goal, and this shows how far up you are.",
   },
+  paused: { title: "Your goals are paused", detail: "Pick one up again whenever you’re ready." },
   finished: { title: "You finished every goal" },
   empty: {
     title: "What would you like to change?",

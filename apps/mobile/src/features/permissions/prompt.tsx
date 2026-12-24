@@ -1,6 +1,7 @@
 import { router, useRootNavigationState, useSegments } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
+import { useOccupied } from "../../components/open-modals";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { FirstTour } from "../auth/first-tour";
 import { type PendingPermissions, pendingPermissions } from "./device";
@@ -19,12 +20,13 @@ export async function permissionsToAsk(today: boolean): Promise<PendingPermissio
  * asked again after a reinstall, which clears iOS's answer. Location is not: "Allow Once" clears
  * it at every launch, and the page must not come back each time.
  *
- * It opens only from a main page. An answer that arrives after the person has gone on to an editor
- * or another page is dropped, and the next main page they reach asks iOS again.
+ * It opens only from a main page with no sheet over it and no one typing. An answer that arrives after the person has gone on to an editor
+ * a sheet or another page is dropped, and iOS is asked again once a main page is clear.
  */
 export function PermissionPrompt() {
   const ready = !!useRootNavigationState()?.key;
   const main = useSegments()[0] === "(workspaces)";
+  const clear = !useOccupied() && main;
   const today = useWorkspaceAccess().full;
   // `asking` lasts until the permissions page closes. `unknown` tries again at the next main page.
   const [step, setStep] = useState<"check" | "asking" | "unknown" | "settled">("check");
@@ -35,7 +37,7 @@ export function PermissionPrompt() {
     setStep((now) => (now === "unknown" ? "check" : now));
   }, [main]);
   useEffect(() => {
-    if (!ready || !main || step !== "check") return;
+    if (!ready || !clear || step !== "check") return;
     let live = true;
     void Promise.all([permissionsToAsk(today), SecureStore.getItemAsync(askedKey)])
       .then(([pending, asked]) => {
@@ -53,7 +55,7 @@ export function PermissionPrompt() {
     return () => {
       live = false;
     };
-  }, [ready, main, step, today]);
+  }, [ready, clear, step, today]);
   const settled = step === "settled" || step === "unknown" || (step === "asking" && left);
-  return <FirstTour ready={ready && main && settled} />;
+  return <FirstTour ready={ready && clear && settled} />;
 }

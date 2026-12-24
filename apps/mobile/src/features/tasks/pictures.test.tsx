@@ -256,7 +256,7 @@ it("opens To-do on an arch of today's items, counted from what was really finish
   show(todo);
   expect(await screen.findByRole("heading", { name: "2 left today" })).toBeVisible();
   expect(screen.getByText("Next, Renew passport. About 20 minutes.")).toBeVisible();
-  expect(screen.getByRole("image", { name: "2 of 4 done today" })).toHaveTextContent("of 4 done");
+  expect(screen.getByRole("image", { name: "2 done, 2 left today" })).toHaveTextContent("2done");
   expect(screen.getByText("Lead")).toBeVisible();
   // The filter is the page itself, so it is not repeated as a chip.
   expect(screen.queryByRole("button", { name: /^Remove Due/ })).toBeNull();
@@ -320,11 +320,11 @@ it("reads as much of History as today needs", async () => {
   history = async ({ cursor }) =>
     cursor ? page([finished("c")]) : page([finished("a"), finished("b")], 3, "more");
   const view = show(todo);
-  expect(await screen.findByRole("image", { name: /of 5 done today/ })).toBeVisible();
+  expect(await screen.findByRole("image", { name: /^3 done, 2 left today$/ })).toBeVisible();
   view.unmount();
   history = async () => page([finished("a"), finished("z", "2026-12-20T08:00:00Z")], 900, "more");
   show(todo);
-  expect(await screen.findByRole("image", { name: /of 3 done today/ })).toBeVisible();
+  expect(await screen.findByRole("image", { name: /^1 done, 2 left today$/ })).toBeVisible();
 });
 
 it("says when finished items cannot be counted, without a toast or an invented number", async () => {
@@ -333,7 +333,7 @@ it("says when finished items cannot be counted, without a toast or an invented n
   };
   const view = show(todo);
   expect(await screen.findByText(/What you finished couldn’t be counted/)).toBeVisible();
-  expect(screen.queryByText(/^of /)).toBeNull();
+  expect(screen.queryByText("done")).toBeNull();
   expect(h.error).not.toHaveBeenCalled();
   view.unmount();
   // A History that never reaches yesterday is not counted either.
@@ -396,7 +396,16 @@ it("draws no mountain without a goal to climb", async () => {
   };
   await title([], "What would you like to change?");
   await title([goal()], "How will you know?");
-  await title([goal({ status: "completed" })], "You finished every goal");
+  await title([goal({ status: "paused", measure, progress: 40 })], "Your goals are paused");
+  const over = [goal({ status: "completed" })];
+  await title(over, "You finished every goal");
+  // An open or unread money goal means not everything is finished.
+  h.listFinanceGoals.mockResolvedValue({
+    data: [{ id: "m", name: "Rainy day", status: "active" }],
+  });
+  await title(over, "What would you like to change?");
+  h.listFinanceGoals.mockRejectedValue(new Error("offline"));
+  await title(over, "What would you like to change?");
   h.listGoals.mockRejectedValue(new Error("offline"));
   show(<GoalsScreen />);
   expect(await screen.findByRole("heading", { name: "Your goals didn’t load" })).toBeVisible();
@@ -513,6 +522,22 @@ it("fills Browse with tiles that each say one true thing", async () => {
   const empty = show(<TasksHub mode="views" />);
   await waitFor(() => expect(screen.getAllByText("None yet")).toHaveLength(2));
   empty.unmount();
+  const idle = async (habits: object[], goals: Goal[], status: string) => {
+    h.listHabits.mockResolvedValue({ habits, suggestions: [] });
+    h.listGoals.mockResolvedValue(goals);
+    const view = show(<TasksHub mode="views" />);
+    await waitFor(() => expect(screen.getAllByText(status)).toHaveLength(2));
+    expect(screen.queryByText("None yet")).toBeNull();
+    view.unmount();
+  };
+  const archived = habit("old", 0, { archived: true });
+  const completed = goal({ id: "old", status: "completed" });
+  await idle(
+    [archived, habit("walk", 0, { paused: true })],
+    [completed, goal({ status: "paused" })],
+    "All paused",
+  );
+  await idle([archived], [completed], "None active");
   h.listHabits.mockRejectedValue(new Error("offline"));
   h.listGoals.mockRejectedValue(new Error("offline"));
   show(<TasksHub mode="views" />);

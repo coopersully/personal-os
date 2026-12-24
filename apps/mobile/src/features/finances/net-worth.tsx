@@ -68,6 +68,9 @@ export function netWorthPicture(
     .reduce((sum, account) => sum + (ownedBalance(account) ?? 0), 0);
   const investments = amount("investments") ?? 0;
   const split = retirement > 0 && retirement <= investments;
+  const debt = amount("debt");
+  // A card paid past zero holds the person's money, so its credit is something they own.
+  const credit = Math.max(0, -(debt ?? 0));
   const kinds: LayerInput[] = [
     { key: "cash", label: "Cash", amount: amount("cash") ?? 0 },
     {
@@ -76,9 +79,8 @@ export function netWorthPicture(
       amount: split ? investments - retirement : investments,
     },
     { key: "retirement", label: "Retirement", amount: split ? retirement : 0 },
-    { key: "other", label: "Other assets", amount: amount("otherAssets") ?? 0 },
+    { key: "other", label: "Other assets", amount: (amount("otherAssets") ?? 0) + credit },
   ];
-  const debt = amount("debt");
   const layers = kinds.filter((layer) => layer.amount > 0);
   // An overdrawn account is money owed, so it lies below the ground too.
   const owed = kinds.reduce(

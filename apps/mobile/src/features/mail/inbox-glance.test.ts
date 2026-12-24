@@ -67,11 +67,14 @@ it("writes only what the conversation's own row shows", () => {
   ).toEqual({ initial: "", name: "🎉", about: "Since Dec 3", lines: ["No subject"] });
 });
 
-it("says how long a wait has lasted in whole days", () => {
-  const now = "2026-12-24T12:00:00.000Z";
-  expect(waitedFor("2026-12-24T01:00:00.000Z", now)).toBe("today");
-  expect(waitedFor("2026-12-23T11:00:00.000Z", now)).toBe("1 day");
-  expect(waitedFor("2026-12-20T12:00:00.000Z", now)).toBe("4 days");
+it("counts a wait in calendar days of the planning time zone", () => {
+  const morning = "2026-12-24T13:00:00.000Z"; // 8 AM in New York
+  const zone = "America/New_York";
+  expect(waitedFor("2026-12-24T05:30:00.000Z", morning, zone)).toBe("today");
+  // 9 PM yesterday in New York is already today in UTC.
+  expect(waitedFor("2026-12-24T02:00:00.000Z", morning, zone)).toBe("1 day");
+  expect(waitedFor("2026-12-24T02:00:00.000Z", morning, "UTC")).toBe("today");
+  expect(waitedFor("2026-12-20T17:00:00.000Z", morning, zone)).toBe("4 days");
 });
 
 it("keeps account notices to unread machine mail about the account, two at most", () => {

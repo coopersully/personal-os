@@ -6,10 +6,11 @@ import {
   ritualStepSources,
   ritualStepType,
 } from "@personal-os/domain";
-import { Modal, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { SectionNote } from "../../components/forms/form-rows";
 import { MoreOptions } from "../../components/forms/more-options";
+import { Modal } from "../../components/modal";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { Action, Field, Section, ToggleRow } from "../goals/controls";

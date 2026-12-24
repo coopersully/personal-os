@@ -477,17 +477,20 @@ export function MailThreadList({
     !unseen &&
     glance.data?.accounts.length !== 0;
   const sky = usePictureScroll();
-  // Selecting swaps everything above the rows for one bar. Scroll by the difference, so the row
-  // being held stays under the finger.
+  // Selecting swaps everything above the rows for one bar, and a late read or a triaged row can
+  // resize it off screen. Scroll by the difference, so the rows stay under the finger. A search
+  // holds its rows natively.
   const placeRows = (height: number) => {
     const was = place.current;
     const above = height + (selecting ? inset + touchTarget : pictured ? 0 : inset);
-    place.current = { offset: was.offset, above, selecting };
-    if (was.selecting !== selecting && was.offset > 0)
-      listed.current?.scrollToOffset({
-        offset: Math.max(0, was.offset + above - was.above),
-        animated: false,
-      });
+    const moved =
+      !query &&
+      was.offset > 0 &&
+      above !== was.above &&
+      (was.selecting !== selecting || was.offset >= was.above - inset);
+    const offset = moved ? Math.max(0, was.offset + above - was.above) : was.offset;
+    place.current = { offset, above, selecting };
+    if (moved) listed.current?.scrollToOffset({ offset, animated: false });
   };
   const openThread = (id: string) => {
     const row = rows.find((thread) => thread.id === id);
@@ -682,13 +685,14 @@ export function MailThreadList({
   };
   const note = statusOpen && <InboxStatus {...status} />;
   const phoneTitle = filedView ? "Filed" : (list?.title ?? scopeTitle(scope));
+  const firstPage = new Set(threads.data?.pages[0]?.map(({ id }) => id));
   /** The phone page above the rows: the groups under a drawing, then this list's own controls. */
   const phoneHead = phone && !selecting && (
     <View style={{ gap: spacing.md }}>
       {pictured && (
         <InboxSections
           glance={glance.data}
-          rows={rows}
+          newest={rows.filter((row) => firstPage.has(row.id))}
           open={openThread}
           search={runSearch}
           summary={note}

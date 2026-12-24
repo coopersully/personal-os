@@ -1,6 +1,7 @@
 import {
   ACCOUNT_NOTICE_SUBJECT_PATTERN,
   isAutomatedSender,
+  localDateAt,
   type MailGlance,
   type MailThreadSummary,
 } from "@personal-os/domain";
@@ -97,9 +98,13 @@ export function inboxLetter(
   };
 }
 
-/** "today", "1 day" or "4 days" since the person wrote. */
-export function waitedFor(since: string, now: string) {
-  const days = Math.floor((Date.parse(now) - Date.parse(since)) / 86_400_000);
+/** "today", "1 day" or "4 days" since the person wrote, by the planning time zone's calendar. */
+export function waitedFor(since: string, now: string, timeZone: string) {
+  const day = (value: string) => {
+    const date = localDateAt(new Date(value), timeZone);
+    return Date.UTC(date.year, date.month - 1, date.day) / 86_400_000;
+  };
+  const days = day(now) - day(since);
   return days < 1 ? "today" : days === 1 ? "1 day" : `${days} days`;
 }
 

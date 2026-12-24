@@ -168,6 +168,7 @@ const spendingWords = (input: Partial<SpendingInput>): PictureProps =>
     compared: undefined,
     period: "month",
     groupId: null,
+    today: "2026-11-18",
     state: "loading",
     dark: false,
     ...input,
@@ -484,6 +485,8 @@ it("opens Spending on the drawing and keeps its period, views, add and transacti
   press(/^View, List/);
   fireEvent.click(within(screen.getByRole("dialog")).getByLabelText("Trends"));
   expect(await screen.findByText(/Previous month/)).toBeTruthy();
+  // Trends reads only the days so far; the sentence is still about a running month.
+  expect(await heading("$180 less than last month by now")).toBeTruthy();
   press("Add transaction");
   expect(h.router.push).toHaveBeenCalledWith("/finance-transaction-edit");
   press(/^Period, This month/);
@@ -492,6 +495,48 @@ it("opens Spending on the drawing and keeps its period, views, add and transacti
   press("Transactions");
   expect(await screen.findByPlaceholderText("Search transactions")).toBeTruthy();
   expect(document.querySelector('[data-icon="search"]')).toBeTruthy();
+});
+
+it("keeps the budget, the running period and the exact total in every view", async () => {
+  h.params = { period: "month" };
+  h.api.getFinanceSpending.mockImplementation(
+    async ({ scope }: { scope: { from: string; through: string } }) =>
+      dashboard(
+        20_005,
+        scope.through === month.through
+          ? budget({ totals: { budgetCents: 320_000, usedCents: 360_090 } })
+          : {},
+        scope,
+      ),
+  );
+  mount(<FinanceSpendingScreen />);
+  expect(await heading("$401 over your November budget")).toBeTruthy();
+  const total = await screen.findByText("$3,600.90");
+  expect(total).toBeTruthy();
+  expect(screen.getByText(/^Nov 1.* – Nov 30/)).toBeTruthy();
+  for (const view of ["Trends", "Rhythm"]) {
+    press(/^View, /);
+    fireEvent.click(within(screen.getByRole("dialog")).getByLabelText(view));
+    await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+    expect(await heading("$401 over your November budget")).toBeTruthy();
+    expect((await screen.findAllByText("$3,600.90")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Nov 1.* – Nov 30/)).toBeTruthy();
+  }
+});
+
+it("treats the last day of a period as still running", () => {
+  const week = { from: "2026-11-15", through: "2026-11-21" };
+  const input = {
+    dashboard: dashboard(1000, {}, week, week.through),
+    period: "week",
+    today: week.through,
+  } as const;
+  expect(spendingWords(input).title).toBe("$70 spent this week");
+  const earlier = { from: "2026-11-08", through: "2026-11-14" };
+  expect(
+    spendingWords({ ...input, previous: dashboard(2000, {}, earlier), compared: earlier }),
+  ).toMatchObject({ title: "$70 less than last week", detail: "$70 spent so far" });
+  expect(spendingWords({ ...input, today: "2026-11-22" }).title).toBe("$70 spent that week");
 });
 
 it("says so when Spending can't be read", async () => {
@@ -725,7 +770,7 @@ it("draws what is owned in layers and what is owed below them, and claims no cha
     name: "401(k)",
     kind: "investment",
     balance: 3000,
-    providerSubtype: "401k",
+    confirmedRole: "retirement",
   });
   const picture = netWorthPicture(
     accountList([checking, brokerage, retirement, card, account({ id: "o", kind: "other" })]),
@@ -736,13 +781,30 @@ it("draws what is owned in layers and what is owed below them, and claims no cha
     figure: "$18,500",
     detail: "You own $20,000 and owe $1,500.",
   });
-  expect(picture.artLabel).toContain("Cash $4,000");
+  expect(picture.artLabel).toBe(
+    "Cash $4,000, Investing $9,000, Retirement $3,000, Other assets $4,000",
+  );
   const drawn = show(picture).textContent;
   expect(drawn).toContain("$1,500");
   expect(drawn).not.toMatch(/last month|since|up |down /);
   expect(netWorthPicture(accountList([checking]), false).detail).toBe(
     "You own $4,000 and owe nothing.",
   );
+});
+
+it("counts a card's credit as owned, so the sentence adds up to the total", () => {
+  const credit = { ...card, balance: -50 };
+  expect(
+    netWorthPicture(accountList([{ ...checking, balance: 1000 }, credit]), false),
+  ).toMatchObject({
+    figure: "$1,050",
+    detail: "You own $1,050 and owe nothing.",
+    artLabel: "Cash $1,000, Other assets $50",
+  });
+  // An overdrawn account is owed.
+  expect(
+    netWorthPicture(accountList([{ ...checking, balance: -40 }, brokerage]), false),
+  ).toMatchObject({ figure: "$8,960", detail: "You own $9,000 and owe $40." });
 });
 
 it("leaves a missing account out by name, and says when nothing can be added", () => {
@@ -822,4 +884,113 @@ it("asks about a missing account above the list, and keeps search as a plain lis
   h.params = { accountSearch: "nothing like it" };
   mount(<FinanceAccountsScreen />);
   expect(await screen.findByText("No matching accounts in this tab.")).toBeTruthy();
+});
+
+it("says only what it knows when debts can't be read, and keeps other currencies out of the plan", () => {
+  const unread = { ...card, balance: null };
+  expect(netWorthPicture(accountList([checking, unread]), false).detail).toBe(
+    "You own $4,000. Without Travel card.",
+  );
+  const euros = cashPicture(accountList([{ ...checking, currencyCode: "EUR" }]), false, plan);
+  expect(euros.figure).toMatch(/4,000/);
+  expect(euros.detail).toBeUndefined();
+});
+
+it("lists an account kept out of planning without giving it a share of the cash", async () => {
+  h.api.listAppearances.mockResolvedValue([
+    { kind: "finance_account", recordId: "savings", icon: "umbrella", color: null },
+  ]);
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accountList([
+      checking,
+      { ...savings, balance: 50_000, includeInPlanning: false },
+      { ...checking, id: "vague", name: "Joint", ownershipShare: null, ownershipType: "unknown" },
+    ]),
+  );
+  mount(<FinanceAccountsScreen />);
+  await heading(/^Net worth/);
+  press("Cash");
+  const names = (await screen.findAllByRole("button", { name: /Example bank/ })).map(
+    (item) => item.getAttribute("aria-label")?.split(",")[0],
+  );
+  // The larger one is not part of the total, so it does not lead.
+  expect(names[0]).toBe("Everyday checking");
+  expect(names).toEqual(expect.arrayContaining(["Rainy day", "Joint"]));
+  expect(screen.getByRole("button", { name: /Rainy day.*Excluded from planning/ })).toBeTruthy();
+});
+
+it("asks for usable custom dates before it draws, then draws a single day", async () => {
+  h.params = { period: "custom" };
+  mount(<FinanceSpendingScreen />);
+  expect(
+    await heading(/spent on these dates|than the day before|same as the day before/),
+  ).toBeTruthy();
+  expect(await screen.findByText("Nov 18")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-11-20" } });
+  expect(await heading("I need two dates to add up")).toBeTruthy();
+});
+
+it("opens a bucket the last period didn't have", () => {
+  const picture = compared({
+    previous: dashboard(6000, { groups: [] }, before),
+    groupId: "food",
+  });
+  expect(picture.detail).toBe("$600 more than last month by now");
+  // A bucket with no limit in an approved budget is a part of all spending.
+  const loose = dashboard(5000, budget({ groups: [] }));
+  expect(show(spendingWords({ dashboard: loose, groupId: "food" })).textContent).toContain(
+    "$600 of $900",
+  );
+  expect(spendingWords({ dashboard: dashboard(0) }).title).toBe("Nothing spent in November yet");
+  expect(spendingWords({ dashboard: dashboard(0), today: "2026-12-02" }).title).toBe(
+    "Nothing spent in November",
+  );
+});
+
+it("turns a category amber only when it runs ahead of the month", () => {
+  const amber = (spent: number, today: string | null = "2026-11-18") => {
+    const picture = categoryPicture({
+      item: status({ spent, remaining: 300 - spent }),
+      today,
+      failed: false,
+      dark: false,
+    });
+    return show(picture).innerHTML.includes("#a85a12");
+  };
+  expect(amber(100)).toBe(false);
+  expect(amber(290)).toBe(true);
+  expect(amber(290, "2026-11-30")).toBe(false);
+  expect(amber(310, null)).toBe(true);
+});
+
+it("shows carried money and an invalid limit on the category page", async () => {
+  h.params = { id: "Dining", month: "2026-11" };
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    status({
+      spent: 350,
+      remaining: -25,
+      carry: { confirmed: 25, provisional: 0, state: "confirmed", provisionalMonths: [] },
+    }),
+  ]);
+  mount(<FinanceBudgetCategoryScreen />);
+  expect(await screen.findByText("$25.00 over · includes $25.00 carried over")).toBeTruthy();
+  press(/Monthly limit/);
+  fireEvent.change(await screen.findByDisplayValue("300"), { target: { value: "-1" } });
+  expect(screen.getByRole("button", { name: /Save/ })).toBeDisabled();
+  cleanup();
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    status({ budget: { ...status().budget, limit: 0 }, spent: 20, remaining: -20 }),
+  ]);
+  mount(<FinanceBudgetCategoryScreen />);
+  expect(await screen.findByText("Set a monthly limit to see what’s left.")).toBeTruthy();
+});
+
+it("opens Plan without a plan or a timezone", async () => {
+  h.timezone = undefined;
+  mount(<FinancePlanScreen />);
+  expect(await heading("October’s money has a job")).toBeTruthy();
+  cleanup();
+  h.api.getFinanceBudget.mockResolvedValue({ data: null });
+  mount(<FinancePlanScreen />);
+  expect(await heading("Your money has no plan yet")).toBeTruthy();
 });

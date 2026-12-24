@@ -6,7 +6,7 @@ import type { RunwayShape } from "./runway";
 export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; tight?: boolean }) {
   const id = useId().replace(/:/g, "");
   const color = tight ? "#ffe0b0" : "#c9f5d9";
-  const { sun, start, ground } = shape;
+  const { sun, start, keep } = shape;
   return (
     <>
       <Defs>
@@ -20,12 +20,12 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
       <Circle cx={sun.x} cy={sun.y} r={40} fill="#ffd98a" opacity={0.3} />
       <Circle cx={sun.x} cy={sun.y} r={22} fill="#ffd98a" />
       <Path d={shape.area} fill={`url(#${id})`} />
-      {shape.short && (
+      {keep && (
         <Line
           x1={0}
           x2={390}
-          y1={ground}
-          y2={ground}
+          y1={keep.line}
+          y2={keep.line}
           stroke="#ffffff"
           strokeOpacity={0.7}
           strokeWidth={2}
@@ -41,6 +41,18 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      {keep && (
+        <Text
+          x={keep.x}
+          y={keep.y}
+          textAnchor="end"
+          fill="#ffffff"
+          fontSize={12.5}
+          fontWeight="500"
+        >
+          {keep.text}
+        </Text>
+      )}
       {shape.labels.map((label) => (
         <G key={`${label.text}-${label.dot.x}`}>
           {label.dot.y - label.y > 20 && (

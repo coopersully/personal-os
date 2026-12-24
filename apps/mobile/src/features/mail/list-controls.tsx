@@ -1,15 +1,7 @@
 import type { ManagedMailList } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Field, ToggleRow } from "../../components/forms/form-rows";
@@ -17,6 +9,7 @@ import { FormSave } from "../../components/forms/form-save";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon, type IconName } from "../../components/icons";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
+import { Modal } from "../../components/modal";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";

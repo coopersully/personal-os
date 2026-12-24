@@ -239,7 +239,7 @@ it("turns amber with the server's reason when bills leave too little", async () 
   });
   open();
   await screen.findByRole("heading", { name: "Bills leave you $121 short" });
-  await screen.findByRole("image", { name: /It runs short before payday/ });
+  await screen.findByRole("image", { name: /It goes below what must stay/ });
 });
 
 it("stays in fog with the reason and the cash it can see", async () => {
@@ -288,6 +288,29 @@ it("reads bills up to a payday beyond the upcoming list, with the ones not yet s
   open();
   await screen.findByRole("image", { name: /Gym \$25/ });
   expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith({ from: today, to: far });
+});
+
+it("leaves the hill out when money arrives before payday, and keeps the words", async () => {
+  const income = { kind: "income", id: "pay" };
+  h.api.listFinanceRecurringOccurrences?.mockResolvedValue({
+    occurrences: [electric, { ...electric, key: "pay", displayName: "Side job", source: income }],
+    unavailableSources: [],
+  });
+  open();
+  await screen.findByText("Side job");
+  expect(screen.getByRole("heading", { name: "You’re okay" })).toBeTruthy();
+  expect(screen.queryByRole("image")).toBeNull();
+  cleanup();
+  // Pay without a saved schedule is checked by its next date.
+  h.api.listFinanceRecurringOccurrences?.mockResolvedValue({
+    occurrences: [electric],
+    unavailableSources: [{ source: income, reason: "unconfirmed_schedule" }],
+  });
+  h.api.listFinanceIncomeStreams = vi
+    .fn()
+    .mockResolvedValue([{ id: "pay", nextExpectedDate: until }]);
+  open();
+  await screen.findByRole("image", { name: /Electric \$84/ });
 });
 
 it("keeps the verdict and says so when the bills can’t be read", async () => {

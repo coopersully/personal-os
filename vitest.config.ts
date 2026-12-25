@@ -73,7 +73,7 @@ export default defineConfig({
     // keep the normal five-second fast-failure limit outside CI.
     testTimeout: process.env.CI ? 20_000 : 5_000,
     passWithNoTests: false,
-    setupFiles: ["./vitest.setup.ts"],
+    setupFiles: ["./vitest.setup.ts", "./apps/mobile/test/setup.ts"],
     // CI shards split the suite by measured file duration; see the sequencer.
     sequence: { sequencer: DurationShardSequencer },
   },

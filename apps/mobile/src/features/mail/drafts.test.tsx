@@ -211,7 +211,7 @@ const type = (label: string, value: string) =>
   fireEvent.change(field(label), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const composer = () => screen.queryByRole("textbox", { name: "Message" });
-/** Action results reach the person only as a toast, never as copy on the screen. */
+/** A result that is already visible, or that is a toast, is never also copy on the screen. */
 const noInlineResult = () =>
   expect(
     screen.queryByText(
@@ -617,7 +617,7 @@ it.each([
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(text, { id: "toast-1" }),
   );
   expect(composer()).toBeTruthy();
-  noInlineResult();
+  expect(screen.getAllByText(text)).toHaveLength(1);
 });
 
 it("asks before closing over unsaved text, and closes a clean draft at once", async () => {

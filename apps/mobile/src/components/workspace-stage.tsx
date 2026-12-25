@@ -1,8 +1,10 @@
+import { usePathname } from "expo-router";
 import { type BottomTabBarProps, type BottomTabNavigationOptions, Tabs } from "expo-router/js-tabs";
 import { type ReactElement, useEffect, useLayoutEffect } from "react";
 import { Easing } from "react-native";
 import { grantedScreens } from "../navigation/access";
 import { useHeldPath } from "../navigation/held-path";
+import { setOnScreen } from "../navigation/on-screen";
 import { ShownPage } from "../navigation/shown";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { ownerOf } from "../navigation/workspace-order";
@@ -40,6 +42,11 @@ function fade(focused: boolean): BottomTabNavigationOptions {
 export function WorkspaceStage() {
   const theme = useTheme();
   const active = ownerOf(useHeldPath()) ?? "index";
+  const path = usePathname();
+  useLayoutEffect(() => {
+    setOnScreen(ownerOf(path));
+    return () => setOnScreen(null);
+  }, [path]);
   usePreloadedWorkspaces(active);
   useFreshWorkspace(active);
   return (

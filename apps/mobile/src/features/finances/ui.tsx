@@ -22,6 +22,7 @@ import { RecordRow } from "../../components/record-row";
 import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
+import { useShown } from "../../navigation/shown";
 import { radius, spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
@@ -357,7 +358,7 @@ export function ReadState({
       actionToast("Finance data refreshed").success({ id: toastId });
     } catch {
       if (readHosts.has(toastId))
-        actionToast("Couldn’t refresh finance data").error({
+        actionToast("Couldn’t refresh finance data").problem({
           id: toastId,
           action: { label: "Retry", onClick: () => retryRead(toastId) },
         });
@@ -378,7 +379,10 @@ export function ReadState({
       }
     };
   }, [toastId, retry]);
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
+    if (!shown) return;
     if (
       notifyErrors &&
       query.isError &&
@@ -387,7 +391,7 @@ export function ReadState({
       readNotices.get(toastId) !== query.error
     ) {
       readNotices.set(toastId, query.error);
-      actionToast("Couldn’t load finance data").error({
+      actionToast("Couldn’t load finance data").problem({
         id: toastId,
         action: { label: "Retry", onClick: () => retryRead(toastId) },
       });
@@ -395,7 +399,7 @@ export function ReadState({
       readNotices.delete(toastId);
       dismissToast(toastId);
     }
-  }, [query.isError, query.error, toastId, notifyErrors]);
+  }, [query.isError, query.error, toastId, notifyErrors, shown]);
   if (query.configurationMissing)
     return (
       <FinanceRow

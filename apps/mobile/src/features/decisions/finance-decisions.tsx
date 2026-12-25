@@ -23,7 +23,7 @@ import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import { dayAndTime, relativeTime } from "../../components/when";
-import { useShownInterval } from "../../navigation/shown";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
@@ -113,13 +113,15 @@ function DecisionQueue({
     if (managed.isSuccess || managed.isError) setLegacyHost(missingRoute);
   }, [managed.isSuccess, managed.isError, missingRoute]);
   const unavailable = missingRoute || (managed.isPending && legacyHost);
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
-    if (managed.isError && !unavailable && !isReadFailureOwned(managed.error))
-      actionToast("Couldn’t load Mail decisions.").error({
+    if (shown && managed.isError && !unavailable && !isReadFailureOwned(managed.error))
+      actionToast("Couldn’t load Mail decisions.").problem({
         id: `managed-mail-load-${owner}`,
         action: { label: "Retry", onClick: () => void managed.refetch() },
       });
-  }, [managed.isError, managed.error, managed.refetch, owner, unavailable]);
+  }, [managed.isError, managed.error, managed.refetch, owner, unavailable, shown]);
   const calendar = useQuery({
     ...settings,
     enabled: !!owner && show("calendar"),
@@ -146,12 +148,13 @@ function DecisionQueue({
       if (sourceFailure.retryable.includes(workspace)) void query.refetch();
   };
   useEffect(() => {
+    if (!shown) return;
     if (!sourceFailure.signature) {
       dismissToast(`decisions-sources-${owner}`);
       return;
     }
     if (sourceFailure.announced) return;
-    actionToast(sourceFailure.message).error({
+    actionToast(sourceFailure.message).problem({
       id: `decisions-sources-${owner}`,
       ...(sourceFailure.retryable.length
         ? { action: { label: "Retry", onClick: () => retrySources.current() } }
@@ -163,6 +166,7 @@ function DecisionQueue({
     sourceFailure.announced,
     sourceFailure.message,
     sourceFailure.retryable.length,
+    shown,
   ]);
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);

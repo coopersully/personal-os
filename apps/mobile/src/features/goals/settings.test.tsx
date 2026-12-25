@@ -159,11 +159,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 it("retains failed draft, sends only edited fields, delivers Sonner and retries", async () => {
-  h.update.mockRejectedValueOnce(new Error("Connection lost"));
+  h.update.mockRejectedValueOnce(new TypeError("Network request failed"));
   render(<GoalEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Swim daily" } });
   fireEvent.click(screen.getByText("Save changes"));
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Connection lost", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save your changes", {
+      id: "toast",
+      description: "Check your connection and try again.",
+    }),
+  );
   expect(screen.getByLabelText("Title")).toHaveValue("Swim daily");
   expect(screen.queryByText("Connection lost")).toBeNull();
   expect(h.back).not.toHaveBeenCalled();
@@ -273,7 +278,10 @@ for (const kind of ["goal", "motive"]) {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Retain me" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
-      expect(h.error).toHaveBeenCalledWith("Create unavailable", { id: "toast" }),
+      expect(h.error).toHaveBeenCalledWith("Couldn’t save your changes", {
+        id: "toast",
+        description: "Try again in a moment.",
+      }),
     );
     expect(h.back).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Title")).toHaveValue("Retain me");
@@ -288,7 +296,12 @@ it("motive deletion failure retains editor for retry and confirms only server su
   render(<GoalEditorScreen />);
   fireEvent.click(screen.getByText("Delete motive"));
   await act(async () => h.buttons.find((b) => b.text === "Delete")?.onPress?.());
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Delete unavailable", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t delete this", {
+      id: "toast",
+      description: "Try again in a moment.",
+    }),
+  );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Delete motive"));

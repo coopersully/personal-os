@@ -5,6 +5,7 @@ import { localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type CSSProperties, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { Chevron } from "../../components/chevron";
+import { PageProblems } from "../../components/feedback-places";
 import { useTheme, workspaceColor } from "../../theme";
 import {
   type BrowserCalendarChange,
@@ -283,6 +284,7 @@ export function BrowserCalendarGrid({
           </button>
         )}
       </div>
+      <PageProblems />
       {events.isPending ? (
         <p role="progressbar" aria-label="Loading calendar" style={{ color: t.secondary }}>
           Loading calendar…

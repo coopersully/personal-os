@@ -510,6 +510,27 @@ describe.sequential("Finance maintenance service", () => {
         context,
       );
       await finances.listCategories(ownerId);
+      // Past answers that agree make a strong suggestion. A confirmed rule would settle these outright.
+      for (const amount of [11, 12, 13]) {
+        const answered = await finances.createTransaction(
+          {
+            accountId: account.id,
+            amount,
+            category: null,
+            categoryConfidence: null,
+            date: "2026-08-11",
+            direction: "expense",
+            merchant: "Harbor Corner",
+            notes: null,
+          },
+          context,
+        );
+        await finances.updateTransaction(
+          answered.id,
+          { category: "Groceries", learnMerchant: false },
+          context,
+        );
+      }
       const preparedTransactions = await Promise.all(
         Array.from({ length: 41 }, (_, index) =>
           finances.createTransaction(
@@ -520,7 +541,7 @@ describe.sequential("Finance maintenance service", () => {
               categoryConfidence: null,
               date: "2026-08-14",
               direction: "expense",
-              merchant: `Whole Foods ${index + 1}`,
+              merchant: "Harbor Corner",
               notes: null,
             },
             context,
@@ -593,13 +614,6 @@ describe.sequential("Finance maintenance service", () => {
         .update(financeTransactions)
         .set({ reconciliationStatus: "candidate" })
         .where(eq(financeTransactions.id, possibleTransfer.id));
-      await database.db.insert(financeCategoryRules).values(
-        Array.from({ length: 41 }, (_, index) => ({
-          category: "Groceries",
-          merchantNormalized: `whole foods ${index + 1}`,
-          userId: ownerId,
-        })),
-      );
       await database.db.insert(financeReviewCases).values([
         {
           rationale: "This expense may be reimbursed by a travel companion.",
@@ -1755,14 +1769,15 @@ describe.sequential("Finance maintenance service", () => {
         .select({ fingerprint: financeMaintenanceCandidateItems.fingerprint })
         .from(financeMaintenanceCandidateItems)
         .where(eq(financeMaintenanceCandidateItems.candidateId, candidate.id)),
-    ).resolves.toHaveLength(8);
+    ).resolves.toHaveLength(7);
     const retry = await service.startOrResume(ownerId, { type: "all_outstanding" });
     expect(retry.id).toBe(run.id);
     // Candidate preparation is intentionally the terminal point for this
     // pre-challenge test. Settlement belongs to the challenge lifecycle.
     if (awaitingChallenge.status === "queued") return;
     await expect(finances.summarizeMaintenanceEffectsForRun(ownerId, run.id)).resolves.toEqual({
-      categorizations: 0,
+      // The confirmed rule settles its own transaction. The one-off still waits for the challenge.
+      categorizations: 1,
       duplicateActions: 0,
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
@@ -1778,7 +1793,8 @@ describe.sequential("Finance maintenance service", () => {
       .from(financeTransactions)
       .where(eq(financeTransactions.userId, ownerId));
     expect(appliedRows.find((row) => row.id === exactRuleCandidate.id)).toMatchObject({
-      category: null,
+      category: "Groceries",
+      categorySource: "rule",
     });
     expect(appliedRows.find((row) => row.id === oneOffCandidate.id)).toMatchObject({
       category: null,
@@ -1948,7 +1964,18 @@ describe.sequential("Finance maintenance service", () => {
       status: "failed_terminal",
     });
     await expect(workspace.listStepRecords(run.id)).resolves.toEqual([]);
+    // The replacement is already queued, so asking again returns the same run.
+    const queued = await database.db
+      .select({ id: workspaceMaintenanceRuns.id })
+      .from(workspaceMaintenanceRuns)
+      .where(
+        and(
+          eq(workspaceMaintenanceRuns.userId, ownerId),
+          eq(workspaceMaintenanceRuns.status, "queued"),
+        ),
+      );
     const replacement = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    expect(queued).toEqual([{ id: replacement.id }]);
     expect(replacement).toMatchObject({ rulebookVersion: changedRulebook, status: "queued" });
     expect(replacement.id).not.toBe(run.id);
   });

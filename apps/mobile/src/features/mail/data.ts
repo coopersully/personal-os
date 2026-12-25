@@ -45,7 +45,7 @@ export async function retryMailRead(read: () => Promise<{ isError: boolean }>) {
     await confirmMailRead(read());
     actionToast("Mail loaded").success({ id });
   } catch {
-    actionToast("Couldn’t load mail.").error({
+    actionToast("Couldn’t load mail.").problem({
       id,
       action: { label: "Retry", onClick: () => void retryMailRead(read) },
     });

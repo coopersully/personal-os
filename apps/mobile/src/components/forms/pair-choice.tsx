@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from "react-native";
 import { useTheme, withAlpha } from "../../theme";
+import { answering } from "../feedback-store";
 import { Icon } from "../icons";
 import { SettingLabel } from "../settings-row-content";
 import { type EnumChoiceProps, fieldIcon } from "./enum-choice-label";
@@ -47,7 +48,7 @@ export function PairChoice({
               disabled={disabled}
               hitSlop={{ top: 9, bottom: 9 }}
               onPress={() => {
-                if (!checked) onChange(option.value);
+                if (!checked) answering(onChange)(option.value);
               }}
               style={({ pressed }) => ({
                 minHeight: 28,

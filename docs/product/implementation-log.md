@@ -1,5 +1,23 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Messages show where you are looking
+
+- Most results no longer show a toast. A pressed button says “Saving…”, a form's problem shows in the
+  form, and a problem that lasts shows on its page with the fix.
+- The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
+
+## 2026-12-25 — Today opens on the day, not a count
+
+- Today's title is a sentence about the day. The coordinator writes it and says what it rests on; nohmi
+  drops it once that changes, and otherwise writes a plainer one from the calendar and tasks.
+- Mail that needs a reply is a row of letters. Tasks are Tasks' own short rows. On iPhone the day's
+  events are Calendar's own rows, and the sun and the day's events are drawn in the sky.
+- The iPhone app no longer starts on a blank screen: the nohmi mark shows at once. Today greets the
+  person while it loads and reopens on what it last showed that day.
+- No migration. The new start-up screen needs a new iPhone build. See the
+  [checklist](../issues/today-glance-redo.md). Not yet released.
+
 ## 2026-12-25 — The old web interface can no longer be built for release
 
 - The build switch that restored it, its Docker image output and its desktop overlay are gone. The website,
@@ -24,6 +42,15 @@
 - If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi
   didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
 - Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
+## 2026-12-25 — Make your own automations
+
+- The Agents page lists the person's own automations under **Yours**. They say what one should do, pick when
+  and what it may use, and Claude or Codex sets it up. One they already run can be added too.
+- Each shows its steps, its last run and when it runs next. It can be changed, paused or deleted.
+- Agents get the same through seven new tools.
+- Migration 0281. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/own-automations.md). Not yet released.
 
 ## 2026-12-25 — Turn on really turns an agent on
 

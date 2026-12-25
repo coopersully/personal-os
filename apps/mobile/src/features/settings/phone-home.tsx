@@ -4,6 +4,7 @@ import type { FinanceAccount } from "@personal-os/domain";
 import { type Href, router, Stack } from "expo-router";
 import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PageProblems } from "../../components/feedback-places";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
 import type { IconName } from "../../components/icons";
@@ -136,6 +137,7 @@ function Home() {
       </View>
       <Screen edgeToEdge refreshScope={["settings", "today"]}>
         <View style={{ paddingHorizontal: pageSide, paddingTop: 12, gap: spacing.md }}>
+          <PageProblems />
           <RowGroup>
             <PageRow
               leading={<Initials name={state.user?.displayName ?? ""} />}

@@ -93,8 +93,10 @@ vi.mock("../../components/action-toast", () => ({
   actionToast: (title: string) => ({
     error: (detail: unknown) => h.error(title, detail),
     success: (detail: unknown) => h.success(title, detail),
+    problem: (detail: unknown) => h.error(title, detail),
     loading: h.loading,
   }),
+  dismissToast: vi.fn(),
 }));
 beforeEach(() => {
   h.realSources = false;

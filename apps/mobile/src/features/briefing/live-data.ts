@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { applyScheduleDecision, undoScheduleDecision } from "@personal-os/api-client/decisions";
 import {
   dayWords,
@@ -14,7 +15,7 @@ import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { useShownInterval } from "../../navigation/shown";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import type { DecisionResult } from "../decisions/decision-stack";
@@ -23,6 +24,7 @@ import { offerLink } from "../links/pending";
 import { refreshDueAlerts } from "../notifications/events";
 import { errorMessage, refreshTaskReads, useTaskAction } from "../tasks/data";
 import { useTaskCompletion } from "../tasks/task-completion";
+import { forgetToday, readSavedToday, saveToday } from "./saved-today";
 
 export const glanceKey = (owner: string | undefined) => ["today", owner, "glance"] as const;
 
@@ -114,7 +116,19 @@ export function useTodayData() {
     staleTime: 30_000,
     refetchInterval: useShownInterval(60_000),
     meta: { scopedReadFeedback: true },
+    // The last look at today opens at once and is read again behind it.
+    initialData: () => readSavedToday(owner)?.glance,
+    initialDataUpdatedAt: () => readSavedToday(owner)?.savedAt,
   });
+  const { data: read, dataUpdatedAt, error } = glance;
+  useEffect(() => {
+    if (read && owner) saveToday(owner, { glance: read, savedAt: dataUpdatedAt });
+  }, [read, owner, dataUpdatedAt]);
+  useEffect(() => {
+    // An account that may no longer read the day keeps no copy of it.
+    if (error instanceof ApiClientError && (error.status === 401 || error.status === 403))
+      forgetToday();
+  }, [error]);
   const latest = useRef(glance);
   latest.current = glance;
   useRereadInZone(glance.data?.timeZone, glance.refetch);
@@ -153,11 +167,14 @@ export function useTodayData() {
   const feedbackId = `today-glance-${owner}`;
   const shown = useRef(false);
   const failed = glance.isError && !!glance.data;
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const onScreen = useShown();
   useEffect(() => {
+    if (!onScreen) return;
     if (failed && actionFailure.current === glance.errorUpdateCount) return;
     if (failed && !shown.current) {
       shown.current = true;
-      actionToast("Today couldn’t refresh.").error({
+      actionToast("Today couldn’t refresh.").problem({
         id: feedbackId,
         description: "Showing what was last checked.",
         action: { label: "Retry", onClick: () => void latest.current.refetch() },
@@ -166,7 +183,7 @@ export function useTodayData() {
       shown.current = false;
       dismissToast(feedbackId);
     }
-  }, [failed, feedbackId, glance.errorUpdateCount]);
+  }, [failed, feedbackId, glance.errorUpdateCount, onScreen]);
   useEffect(
     () => () => {
       actionFailure.current = null;
@@ -242,7 +259,7 @@ export function useTodayData() {
         description: stillSyncingLine(source, result.data?.timeZone ?? "UTC"),
       });
     else if (reconnect || source.coverage === "not_connected" || source.coverage === "no_access")
-      actionToast(`${name} needs to be reconnected`).error({
+      actionToast(`${name} needs to be reconnected`).problem({
         id,
         description: "Open Settings to reconnect it.",
         action: { label: "Settings", onClick: () => router.push(setupRoute[workspace]) },
@@ -287,7 +304,7 @@ export function useTodayData() {
     }
   }
 
-  /** Writes a reminder's completion with a ten-second Undo to the confirmed opposite state. */
+  /** Writes a reminder's completion with an Undo to the confirmed opposite state. */
   const setReminder = (recordId: string, completed: boolean) =>
     taskAction.run<Reminder>(
       completed ? "Completing reminder…" : "Reopening reminder…",
@@ -348,7 +365,6 @@ export function useTodayData() {
       let used = false;
       actionToast("Task reopened").success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {

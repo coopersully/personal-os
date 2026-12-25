@@ -3,11 +3,11 @@ import { createInvitationInputSchema, hasFullAccess } from "@personal-os/domain"
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
-import { actionToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { DetailsBody } from "../../components/forms/details-body";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { dayAndTime } from "../../components/when";
@@ -291,7 +291,7 @@ function Security({
                   () =>
                     void action.run(
                       (api) => api.requestPasswordReset({ email: state.user?.email ?? "" }),
-                      "Password reset email requested",
+                      { unseen: "Password reset email requested" },
                     ),
                 )
               }
@@ -361,9 +361,11 @@ function Security({
                       expiresInDays: /^\d+$/.test(expiry) ? Number(expiry) : Number.NaN,
                     });
                     if (!parsed.success) {
-                      actionToast(
-                        parsed.error.issues[0]?.message ?? "Check invitation details.",
-                      ).error();
+                      showInvalid(
+                        parsed.error,
+                        { email: "Recipient", expiresInDays: "Expires after days" },
+                        "Check invitation details.",
+                      );
                       return;
                     }
                     void action.run(async (api) => {

@@ -1589,12 +1589,20 @@ export function createFinanceMaintenanceService({
       return maintenance.getOwnedRun(run.userId, runId);
     } catch (error) {
       if (error instanceof FinanceRulebookChangedError) {
-        return maintenance.settle({
+        const settled = await maintenance.settle({
           claimId,
           result: { code: "finance_rulebook_changed", message: error.message },
           runId,
           status: "failed_terminal",
         });
+        // The person approved a budget or changed a rule. Start over under the new one, unless
+        // someone already has.
+        await maintenance
+          .createOrResume(run.userId, "finances", run.scope, error.currentRulebookVersion)
+          .catch((failure: unknown) => {
+            if (!(failure instanceof AppError)) throw failure;
+          });
+        return settled;
       }
       try {
         await maintenance.failStep({

@@ -3,6 +3,7 @@ import { type Href, router } from "expo-router";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { useWorkspaceAccess } from "../navigation/access";
+import { readOwner } from "../navigation/on-screen";
 import { type WorkspaceName, workspaceOrder } from "../navigation/workspace-order";
 import { motion } from "../theme";
 
@@ -59,7 +60,7 @@ export function useFreshWorkspace(active: WorkspaceName) {
       void client.refetchQueries({
         type: "active",
         stale: true,
-        predicate: ({ queryKey }) => !others.includes(queryKey[0]),
+        predicate: ({ queryKey }) => !others.includes(readOwner(queryKey)),
       });
     }, motion.fade);
     return () => clearTimeout(timer);

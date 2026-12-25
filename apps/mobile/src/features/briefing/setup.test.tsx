@@ -76,7 +76,7 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { status: "signedIn", user: { id: "owner", planningTimezone: "UTC" } },
-    session: { api: () => h.api },
+    session: { api: () => h.api, epoch: () => 1 },
   }),
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
@@ -284,7 +284,7 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
   mount();
   expect(await screen.findByRole("heading", { name: "Here's your day" })).toBeVisible();
   // The real briefing is underneath; its last rows add unconnected workspaces in one tap.
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("seen");
   fireEvent.click(screen.getByRole("button", { name: "Add Mail" }));
   expect(h.push).toHaveBeenCalledWith("/settings/mail");
@@ -412,7 +412,7 @@ it("turns an existing enabled evening check-in off when the answer is No", async
 
 it("reports a failed answer with Sonner and stays on the question", async () => {
   h.api.updateMorningBriefing = vi.fn(async () => {
-    throw new Error("Network unavailable");
+    throw new TypeError("Failed to fetch");
   });
   h.api.saveRitual = vi.fn(async () => {
     throw new Error("Ritual conflict");
@@ -424,7 +424,7 @@ it("reports a failed answer with Sonner and stays on the question", async () => 
   fireEvent.click(screen.getByRole("button", { name: "No" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
-      description: "Network unavailable",
+      description: "Check your connection and try again.",
     }),
   );
   expect(
@@ -437,7 +437,7 @@ it("stays in setup and can retry when completion is not saved", async () => {
   const record = h.api.recordTodaySetupStep as (step: string) => Promise<unknown>;
   let failCompletion = true;
   h.api.recordTodaySetupStep = vi.fn(async (step: string) => {
-    if (step === "completed" && failCompletion) throw new Error("Network unavailable");
+    if (step === "completed" && failCompletion) throw new TypeError("Failed to fetch");
     return record(step);
   });
   mount();
@@ -449,7 +449,7 @@ it("stays in setup and can retry when completion is not saved", async () => {
   fireEvent.click(screen.getByRole("button", { name: "No" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Today setup not saved", {
-      description: "Network unavailable",
+      description: "Check your connection and try again.",
     }),
   );
   expect(h.push).not.toHaveBeenCalledWith("/today-set-up");
@@ -509,7 +509,7 @@ it.each([
   saved = state;
   mount();
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
   expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
@@ -520,11 +520,11 @@ it.each([
   ["nothing is set up yet", false],
   ["the account could not be checked", null],
 ])("waits while %s, even though the briefing covers Tasks", async (_label, workspaceSetUp) => {
-  // A brand-new account's glance still says "You’re clear today": Tasks is always readable.
+  // A brand-new account's glance still says "Nothing needs you today.": Tasks is always readable.
   saved = setup({ workspaceSetUp });
   mount();
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
 });
@@ -560,7 +560,7 @@ it("hides setup and the briefing setting on the web until web setup exists", asy
     </>,
   );
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(screen.queryByRole("region", { name: "Morning briefing" })).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
@@ -568,13 +568,13 @@ it("hides setup and the briefing setting on the web until web setup exists", asy
 
 it("reports a setup step that could not be saved with one Sonner error", async () => {
   h.api.recordTodaySetupStep = vi.fn(async () => {
-    throw new Error("Network unavailable");
+    throw new TypeError("Failed to fetch");
   });
   mount();
   expect(await screen.findByRole("heading", { name: "Here's your day" })).toBeVisible();
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Today setup not saved", {
-      description: "Network unavailable",
+      description: "Check your connection and try again.",
     }),
   );
   expect(h.toast.error).toHaveBeenCalledTimes(1);
@@ -624,7 +624,7 @@ it("holds the order question back while a source alert shows", async () => {
 it("does not ask the order question again after it was answered, even if saving failed", async () => {
   saved = setup({ status: "completed" });
   h.api.recordTodaySetupStep = vi.fn(async () => {
-    throw new Error("Network unavailable");
+    throw new TypeError("Failed to fetch");
   });
   h.data = {
     ...h.data,
@@ -638,7 +638,7 @@ it("does not ask the order question again after it was answered, even if saving 
   fireEvent.click(await screen.findByRole("button", { name: "Dismiss: Is this the right order?" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Answer not saved", {
-      description: "Network unavailable",
+      description: "Check your connection and try again.",
     }),
   );
   expect(screen.queryByRole("heading", { name: "Is this the right order?" })).toBeNull();
@@ -717,13 +717,13 @@ it("saves picker changes in order and never lets an older response overwrite a n
 
 it("restores the saved value and reports a failed autosave with one Sonner error", async () => {
   h.api.updateMorningBriefing = vi.fn(async () => {
-    throw new Error("Network unavailable");
+    throw new TypeError("Failed to fetch");
   });
   mount(<MorningBriefingSettings />);
   fireEvent.click(await screen.findByRole("checkbox", { name: "Morning briefing" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
-      description: "Network unavailable",
+      description: "Check your connection and try again.",
     }),
   );
   expect(h.toast.error).toHaveBeenCalledTimes(1);
@@ -747,11 +747,11 @@ it("reports a failing burst of picker changes with one Sonner error", async () =
   }
   for (const call of [1, 2, 3]) {
     await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(call));
-    await act(async () => pending[call - 1]?.(new Error("Network unavailable")));
+    await act(async () => pending[call - 1]?.(new TypeError("Failed to fetch")));
   }
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
-      description: "Network unavailable",
+      description: "Check your connection and try again.",
     }),
   );
   expect(h.toast.error).toHaveBeenCalledTimes(1);
@@ -771,14 +771,14 @@ it("still reports a failed time change when a later switch change saves", async 
   fireEvent.click(screen.getByRole("button", { name: "Pick Time" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Morning briefing" }));
   await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(1));
-  await act(async () => settle[0]?.reject(new Error("Network unavailable")));
+  await act(async () => settle[0]?.reject(new TypeError("Failed to fetch")));
   await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(2));
   await act(async () =>
     settle[1]?.resolve(setup({ morningBriefing: { enabled: false, minute: 450 } })),
   );
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
-      description: "Network unavailable",
+      description: "Check your connection and try again.",
     }),
   );
   expect(h.toast.error).toHaveBeenCalledTimes(1);

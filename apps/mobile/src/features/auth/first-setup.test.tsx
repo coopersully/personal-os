@@ -262,7 +262,7 @@ it("reports a Google page that can't open", async () => {
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t open Google", {
       id: "toast",
-      description: "The authorization address is invalid.",
+      description: "Try again in a moment.",
     }),
   );
   expect(h.openURL).not.toHaveBeenCalled();
@@ -338,12 +338,12 @@ it("waits when the message wasn't shared, and reports one it couldn't make", asy
   await press("Use Claude");
   await waitFor(() => expect(h.share).toHaveBeenCalled());
   expect(h.api.updateAccountSetup).not.toHaveBeenCalled();
-  h.api.getAgentConnectionGuide.mockRejectedValue(new Error("offline"));
+  h.api.getAgentConnectionGuide.mockRejectedValue(new TypeError("Failed to fetch"));
   await waitFor(() => expect(screen.getByRole("button", { name: "Use Claude" })).toBeEnabled());
   await press("Use Claude");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t share the message", {
-      description: "offline",
+      description: "Check your connection and try again.",
     }),
   );
   h.api.recordTodaySetupStep.mockRejectedValue(new Error("offline"));

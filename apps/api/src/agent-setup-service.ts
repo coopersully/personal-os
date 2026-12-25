@@ -64,7 +64,19 @@ const dailyPosts = 10;
 const grantedByTurningOn: Partial<Record<HostedAgentKey, readonly AccessScope[]>> = {
   coordinator: ["today:read", "today:delegate", "today:publish", "automations:read"],
 };
-const appNames: Record<AutomationHostSurface, string> = {
+/** Where a run reads from: the last one that finished, else where the first one started. */
+export function readFrom(
+  at: Date,
+  finished: Date | undefined,
+  first: Date | undefined,
+  lookBack: { first: number; longest: number },
+) {
+  const from = finished
+    ? finished.getTime() - overlapMs
+    : (first?.getTime() ?? at.getTime() - lookBack.first);
+  return new Date(Math.max(from, at.getTime() - lookBack.longest));
+}
+export const appNames: Record<AutomationHostSurface, string> = {
   claude_code_routine: "Claude",
   codex_desktop: "Codex",
 };
@@ -119,12 +131,12 @@ export function scheduledAgentPrompt(agent: HostedAgentKey) {
   return `This is a scheduled run of my nohmi ${label(agent)} agent. Using the nohmi connector, call start_agent_run with agent ${agent} and follow the instructions it returns. When you are done, call finish_agent_run with what changed. If nohmi can't be reached or start_agent_run fails, stop and say so; never work from memory. Never send a message to anyone from this run.`;
 }
 
-function cronOf(trigger: AutomationHostTrigger) {
+export function cronOf(trigger: AutomationHostTrigger) {
   if (trigger.type !== "scheduled") return null;
   const minutes = new Set(trigger.localTimes.map((time) => Number(time.slice(3))));
   if (minutes.size !== 1) return null;
   const hours = trigger.localTimes.map((time) => Number(time.slice(0, 2)));
-  return `${[...minutes][0]} ${hours.length === 24 ? "*" : hours.join(",")} * * ${trigger.weekdays?.join(",") ?? "*"}`;
+  return `${[...minutes][0]} ${hours.length === 24 ? "*" : hours.join(",")} ${trigger.monthDay ?? "*"} * ${trigger.weekdays?.join(",") ?? "*"}`;
 }
 
 const setupSteps = [
@@ -468,11 +480,10 @@ export function createAgentSetupService({
             .where(and(eq(agentRuns.userId, userId), eq(agentRuns.agent, agent)))
             .orderBy(agentRuns.since)
             .limit(1);
-      const at = startedAt.getTime();
-      const from = last
-        ? last.startedAt.getTime() - overlapMs
-        : (first?.since.getTime() ?? at - firstLookBackMs);
-      const since = new Date(Math.max(from, at - longestLookBackMs));
+      const since = readFrom(startedAt, last?.startedAt, first?.since, {
+        first: firstLookBackMs,
+        longest: longestLookBackMs,
+      });
       const [run] = await db
         .insert(agentRuns)
         .values({ userId, agent, scheduleId: schedule.id, startedAt, since })

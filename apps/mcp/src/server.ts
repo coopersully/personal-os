@@ -9,6 +9,7 @@ import { registerAssistantTools } from "./tools/assistant.js";
 import { registerCalendarEventTools, registerCalendarListTools } from "./tools/calendar.js";
 import { registerCalendarAgentTools } from "./tools/calendar-agent.js";
 import { registerCalendarManagementTools } from "./tools/calendar-management.js";
+import { registerCustomAutomationTools } from "./tools/custom-automations.js";
 import { registerFinanceAgentChatTools } from "./tools/finance-agent-chat.js";
 import { registerFinanceAttentionTools } from "./tools/finance-attention.js";
 import { registerFinanceReviewBacklogTools } from "./tools/finance-review-backlog.js";
@@ -109,6 +110,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerMailManagementTools(tools, options.api);
   registerManagedMailTools(tools, options.api);
   registerWorkspaceAgentTools(tools, options.api, scopes);
+  registerCustomAutomationTools(tools, options.api);
   registerFinanceStewardshipTools(tools, options.api);
   registerXBookmarkTools(tools, options.api);
   registerTextingTools(tools, options.api, options.timeZone);

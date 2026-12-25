@@ -246,7 +246,8 @@ records what has shipped.
 - **Ownership.** Today is a home screen that owns no records. It owns only the briefing
   order, the morning and evening rituals and the morning notification. Every row links
   to its workspace record; checking a task in place writes to Tasks.
-- **Shape.** Today opens on a one-line verdict (“2 things need you” or “You're clear”),
+- **Shape.** Today opens on the day in one sentence, written by the coordinator when there is one
+  (Cooper, December 25, 2026; other glances keep the one-line verdict, “2 things need you”),
   then **needs you**, **coming up** and **handled for you**. “Needs you” shows at most five
   items across workspaces. Up to three Tasks daily-checklist items appear and can be
   checked in place. A due ritual's card sits at the top of Today, above needs you (see

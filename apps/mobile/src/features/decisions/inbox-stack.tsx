@@ -13,7 +13,7 @@ import { Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { dayAndTime } from "../../components/when";
-import { useShownInterval } from "../../navigation/shown";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
@@ -130,17 +130,27 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
     for (const workspace of failure.retryable)
       for (const query of queries[workspace]) void query.refetch();
   };
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
+    if (!shown) return;
     const id = `decisions-sources-${owner}`;
     if (!failure.signature) return void dismissToast(id);
     if (failure.announced) return;
-    actionToast(failure.message).error({
+    actionToast(failure.message).problem({
       id,
       ...(failure.retryable.length
         ? { action: { label: "Retry", onClick: () => retry.current() } }
         : {}),
     });
-  }, [owner, failure.signature, failure.announced, failure.message, failure.retryable.length]);
+  }, [
+    owner,
+    failure.signature,
+    failure.announced,
+    failure.message,
+    failure.retryable.length,
+    shown,
+  ]);
   // Not tied to this mount: a chart can close over an answer that is still being saved, and its
   // result, the rest of its batch and its Undo must survive that.
   const current = currentSession;

@@ -3,6 +3,7 @@ import { colorRoles } from "@personal-os/design-tokens/native";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { lastAnnouncement } from "../../components/feedback-store";
 import { type DecisionResult, DecisionStack, type StackDecision } from "./decision-stack";
 
 vi.mock("react", async () => {
@@ -196,10 +197,7 @@ it("offers Undo only with a real inverse, calls it once, and brings the card bac
   });
   await screen.findByText("Use Groceries 1?");
   expect(undo).toHaveBeenCalledTimes(1);
-  expect(h.toast.success).toHaveBeenLastCalledWith(
-    "Undo",
-    expect.objectContaining({ description: "Change undone." }),
-  );
+  expect(lastAnnouncement().text).toBe("Change undone");
   expect(screen.queryByText(inlineResults)).toBeNull();
 });
 
@@ -220,10 +218,8 @@ it("keeps the card answered when the server refuses the Undo", async () => {
   act(() => action.onClick());
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith(
-      "Undo",
-      expect.objectContaining({
-        description: "This change couldn’t be undone. Nothing was changed.",
-      }),
+      "This change couldn’t be undone. Nothing was changed.",
+      expect.anything(),
     ),
   );
   expect(undo).toHaveBeenCalledTimes(1);

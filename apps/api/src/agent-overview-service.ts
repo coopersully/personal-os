@@ -52,6 +52,7 @@ export const agentStepTitles = {
     "Leave each workspace to its own agent",
     "Read every workspace first",
     "Put Today in order",
+    "Say what your day is in a sentence",
     "Keep one stack of decisions",
     "Prepare your week on Sunday",
     "Pass requests to the right agent",

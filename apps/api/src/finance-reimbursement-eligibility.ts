@@ -12,6 +12,26 @@ import { activeLinks } from "./finance/ledger-relationships.js";
 
 type Reader = Pick<Database, "select">;
 
+/**
+ * Money that arrived. Older bank imports stored a payment from a person as a transfer still
+ * waiting for its other side, so the bank's own direction decides for those.
+ */
+export function isPostedCredit(
+  row: Pick<
+    typeof financeTransactions.$inferSelect,
+    "direction" | "pending" | "providerDirection" | "reconciliationStatus" | "transferGroupId"
+  >,
+) {
+  return (
+    !row.pending &&
+    (row.direction === "income" ||
+      (row.direction === "transfer" &&
+        row.providerDirection === "income" &&
+        row.reconciliationStatus === "candidate" &&
+        !row.transferGroupId))
+  );
+}
+
 export async function reimbursementTimezone(tx: Reader, userId: string) {
   const [owner] = await tx
     .select({ zone: users.planningTimezone })
@@ -146,8 +166,7 @@ export async function receiptEligibility(
       alreadyLinked.has(id) ||
       older.has(id) ||
       !row ||
-      row.pending ||
-      row.direction !== kind ||
+      (kind === "income" ? !isPostedCredit(row) : row.pending || row.direction !== kind) ||
       row.transferGroupId ||
       !accounts.has(row.accountId)
     )

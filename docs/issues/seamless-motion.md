@@ -27,12 +27,16 @@ Cooper approved these on December 25 from two mockups.
   loading…” after four seconds.
 - [x] Pictures wait in the page's own color with bars for the words. Gray only means “can't tell”.
 - [x] The new drawings.
+- [x] Today's headline pops in, on the redesigned page.
+- [x] A read that fails on a page nobody is looking at says nothing there and then. It says so when its
+  page is opened.
 - [x] The rubric, with a short version in `AGENTS.md`.
 
 ## Evidence
 
 - Tests: `components/workspace-stage.test.tsx`, `components/motion.test.tsx`,
-  `components/placeholder.test.tsx`, `navigation/workspace-order.test.ts`.
+  `components/placeholder.test.tsx`, `navigation/workspace-order.test.ts`,
+  `navigation/on-screen.test.ts`, `features/decisions/read-failure.test.tsx`.
 - The real drawings and waiting states rendered in Chromium at 390 points wide. This found and fixed
   two hard edges: Mail's rings and the level behind the spending climb.
 
@@ -40,4 +44,3 @@ Cooper approved these on December 25 from two mockups.
 
 - [ ] Record every workspace switch in the iPhone simulator, with fast, normal and slow answers: the
   first frame of the fade, scroll position, the status bar, Back, and the bar around Mail.
-- [ ] Give Today's headline the pop once its redesign lands.

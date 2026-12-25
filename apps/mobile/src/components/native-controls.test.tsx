@@ -39,7 +39,9 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 40, bottom: 20 }),
 }));
 vi.mock("react-native-screens", () => ({ FullWindowOverlay: () => null }));
+vi.mock("react-native-svg", () => import("../../test/svg"));
 vi.mock("sonner-native", () => ({
+  toast: { dismiss: () => {} },
   Toaster: (props: Record<string, unknown>) => {
     h.toaster = props;
     return (
@@ -194,7 +196,7 @@ it("hosts one high-contrast notice at a time, only on the active screen layer", 
   expect(h.toaster).toMatchObject({
     visibleToasts: 1,
     fullWindowOverlay: true,
-    closeButton: true,
+    closeButton: false,
     theme: "dark",
   });
   h.path = "/task-editor";

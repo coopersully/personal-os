@@ -179,7 +179,7 @@ function ContainerForm({
       () => api.saveTaskTemplate({ id: randomUUID(), projectId: project.id }),
       undefined,
       undefined,
-      (template) => ({ message: `${template.name} saved as a template` }),
+      (template) => ({ message: `${template.name} saved as a template`, unseen: true }),
       (template) =>
         api.updateTaskTemplate(template.id, {
           deleted: true,

@@ -7,6 +7,8 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
+import { FieldProblem } from "../../components/feedback-places";
+import { clearFormProblems } from "../../components/feedback-store";
 import { Action, Actions, insetRow } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
@@ -178,7 +180,9 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
       !Number.isFinite(Number(limit)) ||
       Number(limit) <= 0
     ) {
-      actionToast("Enter a limit greater than $0, with up to two decimal places.").error();
+      actionToast("Enter a limit greater than $0, with up to two decimal places.").field(
+        "Monthly limit",
+      );
       return;
     }
     lock.current = true;
@@ -260,6 +264,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
             accessibilityLabel="Monthly budget limit"
             value={limit}
             onChangeText={(value) => {
+              clearFormProblems();
               setLimit(value);
               setEdited(true);
             }}
@@ -277,6 +282,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
             }}
           />
         </View>
+        <FieldProblem label="Monthly limit" />
         <Actions inset={false}>
           <Action
             label={edited && !submitted ? "Cancel" : "Close"}
@@ -286,7 +292,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
           <Action
             label="Save"
             accessibilityLabel="Save budget limit"
-            disabled={!edited || pending || submitted || invalid}
+            disabled={!edited || pending || submitted}
             onPress={() => void save()}
           />
         </Actions>
@@ -313,6 +319,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
               accessibilityLabel="Monthly budget limit"
               value={limit}
               onChangeText={(value) => {
+                clearFormProblems();
                 setLimit(value);
                 setEdited(true);
               }}
@@ -328,6 +335,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
               }}
             />
           </View>
+          <FieldProblem label="Monthly limit" />
         </Card>
       </FinanceScreen>
       <FormSaveSpace />

@@ -169,7 +169,7 @@ function TurnOnPage({
   );
 }
 
-const surfaces = ["claude_code_routine", "codex_desktop"] as const;
+export const surfaces = ["claude_code_routine", "codex_desktop"] as const;
 
 function Choose({
   agents,
@@ -346,7 +346,7 @@ const hosted = (overview: AgentOverview) =>
     overview.agents.filter((agent): agent is HostedAgent => agent.agent === key),
   );
 /** After this long without an answer the page says what to look at instead. */
-const stuckMs = 10 * 60_000;
+export const stuckMs = 10 * 60_000;
 
 /** From the tap until the first run has reported. It only says on once the app has set it up. */
 export function AgentsWaiting({
@@ -449,54 +449,7 @@ export function AgentsWaiting({
         }
       >
         {surface === "codex_desktop" && <RequestText text={text} />}
-        {stuck ? (
-          <>
-            <SectionTitle title="What to check" />
-            <RowGroup>
-              <PageRow
-                leading={<RowTile icon="send" color={rowTone.gray} />}
-                title="Did you press send?"
-                detail={`The request waits in ${app} until you do`}
-              />
-              <PageRow
-                leading={<RowTile icon="comment" color={rowTone.gray} />}
-                title={`Is ${app} asking you something?`}
-                detail="Answer it there and setup carries on"
-              />
-              <PageRow
-                leading={<RowTile icon="agent" color={rowTone.gray} />}
-                title={`Is nohmi connected in ${app}?`}
-                detail="Check the connection"
-                onPress={() => router.push("/settings/agents/setup")}
-              />
-            </RowGroup>
-          </>
-        ) : (
-          <>
-            <SectionTitle title={`In ${app}`} />
-            <RowGroup>
-              <PageRow
-                leading={<RowTile icon="send" color={rowTone.gray} />}
-                title={surface === "codex_desktop" ? "Paste the request and send" : "Press send"}
-                detail={
-                  surface === "codex_desktop"
-                    ? "In a new chat, on your computer"
-                    : "The request is already typed"
-                }
-              />
-              <PageRow
-                leading={<RowTile icon="calendar" color={rowTone.gray} />}
-                title={`Say yes to the ${waiting.length === 1 ? "schedule" : "schedules"}`}
-                detail={`${cadenceLine(trigger)}${waiting.length === 1 ? "" : ", one for each"}`}
-              />
-              <PageRow
-                leading={<RowTile icon="check" color={rowTone.gray} />}
-                title="Choose Always allow for nohmi"
-                detail="If it asks. A scheduled run can’t wait for you."
-              />
-            </RowGroup>
-          </>
-        )}
+        <InApp surface={surface} stuck={stuck} trigger={trigger} count={waiting.length} />
         {mine.length > waiting.length && <Results agents={mine} firstRun={firstRun} now={now} />}
       </TurnOnPage>
     );
@@ -588,6 +541,69 @@ export function AgentsWaiting({
   );
 }
 
+/** What the person does in the app that is setting something up, or checks when it is stuck. */
+export function InApp({
+  surface,
+  stuck,
+  trigger,
+  count = 1,
+}: {
+  surface: AutomationHostSurface;
+  stuck: boolean;
+  trigger: Parameters<typeof cadenceLine>[0];
+  count?: number;
+}) {
+  const app = surfaceNames[surface];
+  return stuck ? (
+    <>
+      <SectionTitle title="What to check" />
+      <RowGroup>
+        <PageRow
+          leading={<RowTile icon="send" color={rowTone.gray} />}
+          title="Did you press send?"
+          detail={`The request waits in ${app} until you do`}
+        />
+        <PageRow
+          leading={<RowTile icon="comment" color={rowTone.gray} />}
+          title={`Is ${app} asking you something?`}
+          detail="Answer it there and setup carries on"
+        />
+        <PageRow
+          leading={<RowTile icon="agent" color={rowTone.gray} />}
+          title={`Is nohmi connected in ${app}?`}
+          detail="Check the connection"
+          onPress={() => router.push("/settings/agents/setup")}
+        />
+      </RowGroup>
+    </>
+  ) : (
+    <>
+      <SectionTitle title={`In ${app}`} />
+      <RowGroup>
+        <PageRow
+          leading={<RowTile icon="send" color={rowTone.gray} />}
+          title={surface === "codex_desktop" ? "Paste the request and send" : "Press send"}
+          detail={
+            surface === "codex_desktop"
+              ? "In a new chat, on your computer"
+              : "The request is already typed"
+          }
+        />
+        <PageRow
+          leading={<RowTile icon="calendar" color={rowTone.gray} />}
+          title={`Say yes to the ${count === 1 ? "schedule" : "schedules"}`}
+          detail={`${cadenceLine(trigger)}${count === 1 ? "" : ", one for each"}`}
+        />
+        <PageRow
+          leading={<RowTile icon="check" color={rowTone.gray} />}
+          title="Choose Always allow for nohmi"
+          detail="If it asks. A scheduled run can’t wait for you."
+        />
+      </RowGroup>
+    </>
+  );
+}
+
 function Results({
   agents,
   firstRun,
@@ -652,7 +668,7 @@ export function TurnOnChip({
   );
 }
 
-function RequestText({ text }: { text: string }) {
+export function RequestText({ text }: { text: string }) {
   const t = useTheme();
   return (
     <RowGroup>

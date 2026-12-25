@@ -592,7 +592,6 @@ it("reverses a screened-out sender from Mail settings with one toast and Undo", 
     expect(h.success).toHaveBeenCalledWith(
       "Sender let in",
       expect.objectContaining({
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),

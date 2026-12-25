@@ -1,74 +1,120 @@
-# Feedback and validation
+# Feedback: when to show a toast, a message in the form, or nothing
 
-This is nohmi's toast-first feedback policy, informed by the sources below and a
-source-code review on 2026-09-30. It defines the intended standard; the audit
-records implementation gaps. The implementation notes below distinguish the original audit from the resulting shared behavior.
+This is the only policy for telling someone what happened. It covers toasts, form errors, page
+alerts and saving states in every workspace, settings included. Cooper approved it on
+December 24, 2026, in place of the earlier rule that every settings error had to be a toast. Where an
+older document describes one toast running from loading to a result, this page wins.
 
-Successful background autosaves are silent. Never render a persistent “All changes
-saved” message or idle success checkmark. Temporary saving feedback may disappear
-when complete; validation failures and retry remain visible until resolved.
+The best feedback is the change itself. A toast is for what the person cannot see, or can undo.
 
-## Stable workspace geometry
+## Five questions
 
-Action outcomes never introduce in-flow Alerts, status paragraphs, rows, or cards into a
-workspace, record, navigation bar, sidebar, or bento grid. The mutation hook delivers errors
-through Sonner across the app, including uncertain writes; legacy/custom mutation callers use
-`MutationFeedback` as an out-of-flow announcement adapter. Never replay a mutation from a
-generic error message. Keep field corrections, drafts, idempotency identities and domain retry
-controls in their existing owners. Background autosave success remains silent.
+Ask in order. The first yes decides where it goes. If every answer is no, show nothing.
 
-Read errors use the signed-in read recovery queue, including finance coverage and secondary
-reads. Partial domain availability that still has usable records uses a Sonner notice with an explicit
-retry action; keep the available records, pagination and filters usable. Feature code must use `QueryFeedback` instead of a custom load-error Alert so the shared
-owner can suppress duplicates. Domain recovery that needs explicit review (partial batch results,
-conflicting settings, uncertain approval) registers a `RecoveryRequest`. Its shared queue presents
-one desktop dialog/mobile drawer at a time and waits behind account/read/connection recovery.
-Source content remains mounted. A decision surface clears only its own initial action toast
-by attempt ID, so duplicate feedback cannot cover its values or actions on a small screen. Never
-clear unrelated toasts. Include companion lookup/configuration retries in that surface; do not leave the only repair
-control behind its inert underlay. Domain controls decide whether to refresh, accept the latest
-state, or reapply an explicitly reviewed change; generic recovery never decides to write.
+| | Question | Where it shows | In Expo |
+| --- | --- | --- | --- |
+| 1 | Can they already see that it worked? | Nowhere. If it can be undone, go to question 5. | `actionToast("Goal saved").success({ id })` |
+| 2 | Is it still working? | On the button they pressed: “Saving…”. A long job shows its progress on its own page. A menu item or a swipe has no button, so after a second a toast says it. | `const id = actionToast("Saving goal…").loading()` |
+| 3 | Is something in the form wrong, or did its save fail? | Under the field if one field is wrong, otherwise just above the form’s button. | `.field("Email")`, `showInvalid(…)`, or `.error({ id })` |
+| 4 | Will it stay broken until they do something? | An alert on the page it affects, with the fix at the bottom right and an X at the top right. | `.problem({ id, action })`, then `dismissToast(id)` when it recovers |
+| 5 | Can they undo it, or did it happen out of sight? | A toast. | `.undoable(…)`, `.success({ id, action })`, or `.unseen()` |
 
-Dynamic navigation attention affordances reserve their geometry before a failure. Details stay
-in a popover or recovery surface. Persisted record facts, readiness constraints and field correction
-are still content; do not erase them as though they were transient action feedback. Test both the
-Sonner/recovery delivery and absence of in-flow feedback, and visually compare workspace geometry
-before/during/after failures on mobile and desktop, including an unsaved draft and a failed retry.
-Component tests of these paths use the test-only `renderWithFeedback` outlet; full-app tests
-already have a Toaster and must not mount a duplicate. Assert action messages in Sonner rather
-than searching inside the editor or workspace container.
+A tap that failed with no form around it is also a toast: its row has already gone back to how it
+was, so nothing else would explain why.
 
-## Mandatory settings feedback contract
+### Worked examples
 
-**Sonner is required, not a preference, for every settings error and discrete action message.**
-Notification tests, connection tests, permission requests, wallpaper refreshes, native actions,
-updates, and routine recovery use Sonner for pending, success, and failure feedback. Do not put
-these messages in inline paragraphs, status rows, Alerts, banners, or cards. Adding `role="status"`
-or waiting for an asynchronous OS callback does not make inline action feedback acceptable.
+| What happened | What shows |
+| --- | --- |
+| A task is checked off, a message archived, a rule turned on | Toast with **Undo** |
+| A profile, note or budget is saved and the page shows the new value | Nothing |
+| A switch is turned on | Nothing. The switch moved |
+| A page is refreshed | The pulsing mark while it runs, then nothing |
+| “Save” is pressed and takes a second | The button says “Saving…” |
+| The email address is malformed | “Enter a valid email address” under the email field |
+| The day ends before it starts | Above Save, because two fields are involved |
+| Save fails because the phone is offline | Above Save. Everything typed is still there |
+| A page could not load, or shows old data because a refresh failed | Alert on the page with **Retry** |
+| Mail needs to be reconnected | Alert on the page with **Settings** |
+| An invite link is copied, a reset email is sent | Toast. Nothing on the page changed |
+| Starring a message fails | Toast. The star has already gone back |
+| A background autosave succeeds | Nothing |
+| A background poll fails again | Nothing new. The alert is already there |
+| Something consequential is about to happen | None of these. Ask first with a confirmation |
 
-Use one toast per action: loading → confirmed result. Native submission is only acceptance,
-not proof of visible delivery or audible sound. Keep diagnostic next steps in the toast's
-`description` or action. Do not replay a success toast from cached status when opening a page.
-Errors reach Sonner, including validation, local load, autosave, and native failures; deduplicate
-unchanged polling failures. Background autosave success stays silent.
+## How a toast looks and behaves
 
-Routine iPhone pull-to-refresh is Cooper's explicit exception: pulse the nohmi mark in the gap the
-pull opens, in place of the system spinner (Android keeps its own), stay silent on success, and announce a failure once through Sonner. Do not add a loading
-or success toast for that gesture. When several reads belong to one refresh, keep error feedback
-owned until all those reads settle so they produce one result; unrelated read errors remain
-visible. Explicit refresh commands and other discrete actions retain their normal toast lifecycle.
+- **One line, as wide as its words**, 48 points high, in the opposite theme to the page so it stands
+  apart. A disc with a tick or an exclamation mark says how it went. Plain news has no mark.
+- **It leaves by itself.** 2.5 seconds, or 6 seconds when it has a button or reports a failure. An
+  outline around the tick empties while Undo is still possible. A message waiting to send keeps 10
+  seconds, because the toast is that wait. Never pass a duration to get more attention.
+- **It waits for the person.** It stays while a pointer or keyboard focus is on it. With a screen
+  reader on, a toast with a button stays until it is used or dismissed.
+- **One place.** On a phone it rests at the left of the round button’s row and never covers that
+  button. In a browser and on the Mac it is centered above the bar. It is at the same height on every
+  page; only an open keyboard moves it. Never position one toast by hand.
+- **One at a time.** A newer toast replaces the last. Swipe down to dismiss; there is no X.
+- **Nothing essential lives only in a toast.** It is gone in seconds. A lasting problem is an alert,
+  and a correction belongs in the form.
 
-Field correction/retry controls and actual configuration/permission state may remain inline.
-They supplement Sonner announcements, not replace them. Initial dataset failures use a bounded,
-neutral availability/retry region inside the owning content area. Cached refresh failures preserve
-existing content and use one deduplicated Sonner error with a retry action; never insert a new
-freshness/error row, banner, or Alert into workspace chrome, navigation, sidebars, or bento layout.
-Do not shift or cover neighboring content to announce a failed read. Useful domain warnings and
-always-present source timestamps remain content, not action feedback.
-Navigation/sidebar reads use shared `toastOnly` feedback even for initial failures; bounded
-initial recovery regions belong inside data content, never in workspace chrome. Preserve a
-compact existing menu retry when useful. If several reads fail, target the query whose missing
-data blocks the action, not a different failed read that still has retained data.
+## Words
+
+- The title stands alone: what happened, to what. “Couldn’t save this goal”, never “Something went
+  wrong”. Add a description only when it changes what the person does next.
+- Say only what is confirmed. “Sync started” is not “Synced”. An accepted request is not a delivered
+  notification. A failed refresh after a successful write must not say that the write failed.
+- When the reason helps, take it from `plainReason(error)` in `apps/mobile/src/lib/plain-reason.ts`. It
+  repeats only what the API said to the person, never “Failed to fetch” or a server fault.
+- Never show raw exception text, blame the person, or claim “Nothing changed” without evidence.
+- Offer **Retry** only when repeating is safe, and **Undo** only when it truly reverses the change.
+  After an uncertain write, say to check first; never repeat it automatically.
+
+## Using it in Expo
+
+`actionToast` in `apps/mobile/src/components/action-toast.ts` is the only way a screen reports what
+happened, and it is not always a toast: the method says what is being reported, and that decides the
+place. `scripts/check-mobile-feedback-contract.mjs` rejects any other use of `sonner-native`.
+
+```ts
+const id = actionToast("Saving goal…").loading(); // the pressed button says “Saving…”
+try {
+  await save();
+  actionToast("Goal saved").success({ id }); // nothing shows; a screen reader hears it
+} catch (error) {
+  actionToast("Couldn’t save this goal").error({ id }); // above Save, or a toast without a form
+}
+```
+
+- **Buttons.** The shared buttons (`Action`, `FormSave`, `FootButton`, `SettingsActionRow` and the
+  others that call `usePressFeedback`) show their own work. A new button component calls it too.
+  Call `loading()` before the first `await` of the press, so the button is known. Work that no shared
+  button started shows nothing, so give it a visible pending state of its own.
+- **Forms.** `Actions`, `FootButtons` and `FormSave` hold the message above the button. A custom
+  footer wraps its buttons in `FormFeedback`. The message goes when the person types, chooses or
+  presses again. If the form closes first, the message becomes a toast.
+- **Fields.** The shared `Field` shows what `.field(label)` says under the field with that label.
+  `showInvalid` does it for a schema error. A custom input adds `<FieldProblem label="…" />`.
+- **Pages.** `Screen` and `PictureScreen` show lasting problems at the top. A page with its own
+  scroll view places `<PageProblems />` itself. Reads that fail together with the same words are one
+  alert, and its Retry repeats all of them. Always end a problem with `dismissToast(id)` on recovery.
+- **Reads.** A failed read that no feature handles becomes a page alert with Retry through
+  `createMobileQueryClient`. A feature that reports its own sets `meta: { scopedReadFeedback: true }`.
+- **Pull to refresh.** The pulsing nohmi mark while it runs, nothing on success, and one toast on
+  failure.
+
+## Reads, records and drafts
+
+- A failed read never looks like an empty collection. Keep data that was already on screen when a
+  refresh fails. Remove it after 401 or 403.
+- Keep drafts, filters and position through every failure and recovery.
+- After an uncertain write (a timeout, a lost response), refresh the state before offering another
+  try. Never replay a write that might have landed.
+- For a batch, wait for every result, say what did not finish, and retry only that.
+- Durable facts, such as when an account last synced, are content. They are not feedback.
+- Follow the [data-page state matrix](system.md#data-page-state-and-recovery-contract).
+
+## Blocking recovery
 
 Account verification is the deliberate blocking exception: when the account read fails for a
 non-authentication reason, show the shared recovery dialog above the existing layout. It has no
@@ -89,8 +135,6 @@ Retry preserves the failed request’s scope, including the direction of a pagin
 request; refreshing page one is not recovery for a failed next page.
 Keep keyboard focus on Retry while it is pending and after a failed attempt. Mark it busy and
 unavailable, and guard duplicate activation, without removing the focused control from tab order.
-Place recovery-action Sonner feedback at the top center (the browser and the Mac) so it cannot cover a mobile drawer’s
-title or retry controls.
 
 Check connected-account health as soon as a signed-in session opens, regardless of workspace.
 Use server-projected aggregate and enabled-capability health: reconnect, service attention, and
@@ -115,67 +159,6 @@ page overlays until recovery finishes; an already-open editor stays mounted bene
 and keeps its draft. Recovery’s own nested repair dialogs remain available. Do not solve this
 with arbitrary delays, competing z-index values, or dismissing the user’s editor.
 
-Successful absence uses Empty; failed reads never masquerade as an empty collection. Follow the
-[data-page state matrix](system.md#data-page-state-and-recovery-contract).
-Tests verify Sonner delivery, no layout-shifting error insertion, retained data, and confirmed
-recovery. These rules override generic surface defaults below.
-
-## Definitions and selection
-
-**Sonner** is the React component library that renders **toasts**: compact,
-nonmodal notifications about events. **Alert** is a persistent contextual
-callout. **Field error** explains how to correct a specific input. **Alert
-dialog** interrupts for a consequential decision. Visual severity (success,
-info, warning, error) is independent of surface: an error does not automatically
-need a banner or a modal. ARIA `alert` is an announcement role, not a visual
-component selection rule.
-
-Prefer Sonner whenever the message concerns a discrete action and missing it
-will not hide a required correction, an unresolved condition, or essential
-recovery. Do not add notifications to every interaction just to maximize toast
-usage; a clearly changed control or visible result can be enough.
-
-Apply these questions in order:
-
-1. Must the user make a consequential choice before proceeding? Use a
-   confirmation/AlertDialog with the object, consequence, and named actions.
-2. Must the user correct input? Use a field error; use a form-level message for
-   a rule that cannot be assigned to a field. Never use a toast alone.
-3. Does a condition continue to affect availability, trust in data, or recovery?
-   Keep its status and recovery beside the affected work. Use Alert when it
-   needs callout weight, or a compact status when that is sufficient.
-4. Is this the result of a discrete action with a safe, discoverable next step?
-   Prefer Sonner. If the visible result is already sufficient, omit extra feedback.
-
-| Class and trigger | Default surface | Example / recovery |
-| --- | --- | --- |
-| Success: the requested operation is confirmed complete | Sonner success when confirmation adds value | “Profile saved.” |
-| Pending: a user action is still running | Pending button for local work; one loading toast for work continuing elsewhere | “Refreshing wallpaper…” becomes the result in the same toast |
-| Field validation: missing, malformed, or out-of-range input | Persistent field error | “Enter an email address in the format name@example.com.” |
-| Related-field validation: individually valid values violate a relationship | Error beside the relevant field/group | “End time must be after start time.” |
-| Server validation: the server rejects correctable input | Map to field/group errors; form message if no field applies | “That email address is already in use.” |
-| Recoverable action failure: save, refresh, copy, or delete fails with a known safe retry path | Sonner error; retain values, actual saved state, and the original action | “Couldn’t refresh the wallpaper. Try again.” |
-| Unsaved or uncertain result: work remains unsaved, or the operation may have succeeded despite a timeout | Persistent unsaved/checking state and recovery; optional single toast to announce failure | “Couldn’t confirm the change. Check the event before retrying.” |
-| Conflict: another change prevents safely applying this edit | Persistent form/section message with resolution | “This event changed. Reload it before saving.” Preserve the draft |
-| Signed-in read failure: initial data cannot be displayed | Shared read recovery queue (desktop dialog/mobile drawer), with Retry | “Couldn’t load your calendar.” Never show an empty-success state |
-| Stale/background failure: refresh fails but previous data exists | Retain data for transport/server failures with freshness/status; never retain data denied by 401/403 | “Showing the last update. Reconnect Google Calendar.” Avoid polling toasts |
-| Capability/access/authentication: permissions, verification, or connection blocks work | Persistent contextual Alert or sign-in state | “Confirm your email to connect accounts.” |
-| Temporary service limit: a rate limit or outage blocks repeated attempts | Toast for an isolated failure; persistent status if blocking continues | State a retry time only when known; do not encourage immediate retry loops |
-| Destructive decision: an irreversible operation needs explicit consent | AlertDialog or equivalent deliberate confirmation | “Delete this event everywhere?” followed by a named delete action |
-
-Classify by what the user can do next, not solely by HTTP status or by whether
-React Query calls it a query or mutation. For example, a failed mutation can
-require field correction, reconnecting, conflict resolution, or a safe retry.
-
-A 403 query response removes that query’s cached data. A 401 clears cached
-session data, cancels pending reads, and returns the main app to sign-in. Do not
-allow a late response from the expired session to repopulate that cache or a
-late mutation denial to clear a newly authenticated session.
-
-For batches of independent actions, wait for every result, refresh successful
-changes, explain partial completion, and retry only failed items. After an
-uncertain disconnect, refresh its state before offering another action.
-
 ## Validation timing and recovery
 
 - Show requirements before entry when they are not obvious. Do not mark an
@@ -193,42 +176,10 @@ uncertain disconnect, refresh its state before offering another action.
 - A disabled submit button must not be the only indication of invalid input.
   Explain what must change. Never make the user guess why saving is unavailable.
 
-## Sonner behavior and message quality
-
-- Use one mounted Toaster available to each application flow that emits toasts. Mount it before
-  content that can emit feedback from effects, so initial errors reach an active subscriber.
-  The shared feedback layer owns positioning, durations, dismissal, and styling;
-  features own the action-specific language and recovery.
-- Start with 5 seconds for short success/info messages as a product default, and 3 seconds on
-  iPhone, where a notice lies over the page. This is not an accessibility guarantee. Errors/actions should remain until dismissed
-  or resolved unless the same explanation and recovery are persistently
-  available in context. A sticky toast alone does not replace an ongoing status.
-- On iPhone every notice rests at the bottom, above the bar and the round or Save button, and above
-  an open keyboard. There it covers no page title, workspace menu, Back or Close. VoiceOver can
-  still reach the page beneath it. The browser and the Mac keep notices at the top center.
-- Provide accessible dismissal and keyboard access to actions. Verify pause
-  behavior on hover/focus and ensure toast placement does not cover essential
-  controls on mobile or inside modal flows.
-- Update one toast through loading and result; deduplicate by operation. Avoid
-  repeated background/polling failures and duplicate global/local notifications.
-- Keep announcements polite for routine outcomes; reserve assertive alerts for
-  urgency. Do not steal focus for a toast or announce the same failure twice
-  through an inline live region and toast.
-- Use success only after confirmed completion. “Sync started” is not “Synced.”
-  A failed refresh after a successful write must not say the write failed.
-- Name the affected action/object and give a useful next step. Avoid generic
-  headings such as “Something needs attention,” raw exception text, stack traces,
-  or claims such as “Nothing changed” without evidence.
-- Offer Retry only when safe; offer Undo only when it really reverses the
-  operation. Essential recovery must remain available after toast dismissal.
-  Do not automatically retry an uncertain, non-idempotent write. Deletes and
-  revocations that return “not found” on a repeat also require uncertainty
-  guidance; the HTTP verb alone does not establish a safe retry.
-
 ## Undo
 
-In Expo, `confirmWithUndo` in `apps/mobile/src/components/action-toast.ts` offers ten seconds
-to reverse a confirmed save when one write restores every field the person changed.
+`confirmWithUndo` in `apps/mobile/src/components/action-toast.ts` offers Undo for the time its toast
+is shown, when one write restores every field the person changed.
 
 - **Whole save.** Restore the prior note, manual date or both in one edit. Restore ownership type
   and share together, or the previous planning preference. A category change can resolve a deferred
@@ -240,52 +191,31 @@ to reverse a confirmed save when one write restores every field the person chang
   Other definitive refusals say nothing changed. A lost response leaves the outcome uncertain.
 - **Session.** Leaving the editor keeps Undo available. Signing out or switching sessions
   invalidates it, even for the same account. Dismiss late results from a previous session.
-- **Feedback.** Consume the action once and clear its button. Update the same toast while restoring
-  and report “Change undone.” only after confirmation. Do not repeat feedback inline.
+- **Feedback.** Consume the action once and clear its button. Undoing shows
+  nothing when it works, because the page changes back. A failed Undo is a toast under the same id.
 
 Undo for task completion predates this helper and follows the same rules in
 `apps/mobile/src/features/tasks/task-completion.ts`.
 
 ## Review rubric
 
-A feedback change passes only when every applicable check passes:
+A change to feedback passes only when every check that applies passes:
 
-1. **Classification:** the cause and next user action are identified, including
-   whether the result is known, unsaved, stale, or uncertain.
-2. **Placement:** action results prefer Sonner; corrections live beside inputs;
-   continuing blockers remain visible at the smallest affected scope.
-3. **Recovery:** the next step works, preserves work, and remains discoverable
-   after dismissal. Successful recovery clears obsolete errors.
-4. **Timing:** no premature validation, premature success, or repeated toasts
-   for a single incident. Persistent messages track current state.
-5. **Copy:** the message identifies the problem and correction/recovery without
-   blaming the user or exposing implementation details.
-6. **Accessibility:** keyboard access, focus, announcements, field associations,
-   and readable text work; essential information is not lost to a timeout.
+1. **Place:** the five questions were asked in order, and the answer matches where it shows.
+2. **Quiet:** nothing repeats what the page already shows. No “saved” toast without Undo.
+3. **Recovery:** the next step works, keeps the person’s work, and can still be found after a toast
+   has gone. A recovered problem clears its message.
+4. **Timing:** no error before someone finishes typing, no success before it is confirmed, and one
+   message per incident. No feature sets its own duration.
+5. **Words:** the title makes sense alone and says what to do when something must be done.
+6. **Access:** buttons are at least 44 points, focus is not stolen, a screen reader hears results
+   that are only visible, and nothing essential ends with a timer.
+7. **Tests:** they assert where the message shows, and that no toast appears when none should.
 
-Verify representative success, retryable failure, field rejection, persistent
-blocker, and recovery in Settings and Today. Include narrow layouts and an open
-dialog; check keyboard and screen-reader behavior directly when implementing.
+## The older browser client
 
-## Original implementation audit (before migration)
-
-Source review only; no runtime or assistive-technology conformance is claimed.
-References identify functions because line numbers move.
-
-| Observation | Evidence | Assessment / follow-up |
-| --- | --- | --- |
-| Shared Sonner and several appropriate result toasts exist | `apps/web/src/components/ui/sonner.tsx`; `app.tsx` → `ProfileSettings`, wallpaper refresh | Good foundation: profile saved, confirmation email sent, wallpaper refreshed/failed |
-| Ongoing conditions use contextual Alerts | `app.tsx` → email confirmation and macOS availability | Appropriate persistence; retain these when expanding toast use |
-| Shared load-error copy is used for write failures | `components/async-state.tsx` → `InlineError`; `app.tsx` → `AutomationsPage` install/run/update errors and `moveEvent.isError` | “Couldn’t load this material” misidentifies the operation; classify and route recoverable action errors to Sonner |
-| Settings mixes query and action errors in a generic persistent Alert | `app.tsx` → `SettingsError`, account connection actions, `ProfileSettings`, theme update | Split validation/blockers from recoverable action outcomes; avoid blanket conversion |
-| Forms expose one generic mutation error at the footer | `app.tsx` → `FormActions` | No field mapping in this component; introduce classification and field-level errors for known validation failures |
-| Location is marked invalid while an unmatched search is being typed | `app.tsx` → `HomeLocationField`, `fieldInvalid` / `aria-invalid` | Delay invalid presentation until blur/submit; associated description currently explains location purpose, not the correction |
-| Error text is passed through without contextual classification | `apps/web/src/api.ts` → `errorMessage` | Map known failures to useful product copy; keep diagnostic detail separate |
-| Shared Toaster uses library defaults for timing/dismissal | `components/ui/sonner.tsx`; `app.tsx` → Toaster mount | Establish and verify shared policy before expanding actionable/error toasts |
-
-Prioritize accurate error classification/copy and location validation, then
-migrate eligible action feedback to Sonner. Keep load failures, form corrections,
-unsaved state, and connection blockers persistent.
+`apps/web` keeps its own `sonner` toasts until it is deleted. Do not build new features there, and do
+not copy its toasts.
 
 ## Research basis
 
@@ -304,45 +234,6 @@ unsaved state, and connection blockers persistent.
 The decision tree, toast preference, duration default, and acceptance rubric are
 nohmi policy synthesized from these principles, not a claim of one universal UX
 standard or proof of WCAG conformance.
-
-## Implemented ownership
-
-- `lib/feedback.ts` classifies API, validation, access, conflict, rate-limit, and
-  uncertain outcomes without exposing raw exceptions.
-- `lib/use-feedback-mutation.ts` owns per-operation notification deduplication
-  and confirmed-write versus failed-refresh semantics.
-- `components/feedback-form.tsx` owns field associations, native/custom/server
-  validation, focus, summary links, and retained values. Explicit field mappings
-  support remote paths that differ from input names.
-- `components/mutation-feedback.tsx` owns persistent mutation status;
-  `components/async-state.tsx` owns query errors, stale status, and retry.
-  `lib/query-client.ts` removes cached data after authoritative access denial.
-- `components/confirm-action.tsx` owns consequential confirmation and focus
-  return, including commands originating in menus.
-- The root Sonner host covers authenticated and authentication flows, with
-  five-second routine notifications and accessible dismissal. Action failures
-  that have no persistent copy remain until dismissed; the installed Sonner
-  pauses timing during interaction and when the document is hidden.
-
-The migration covers Settings, Today, Calendar, Tasks, Reminders, Goals, Motives,
-Automations, Mail, Finances, and authentication. Product interaction tests cover
-validation, preserved drafts, load/retry, stale state, clipboard errors, and
-confirmations; desktop/mobile acceptance checks cover field focus and toasts.
-
-## Main integration audit
-
-The 2026-09-30 integration with main (`8831d9b4`) preserves the current workspace
-navigation, finance architecture, setup flows, and desktop rituals. Feedback
-ownership follows the extracted features rather than the previous app-shell
-locations. The obsolete calendar sidebar is replaced by the floating navigation.
-
-The audit extends the rubric to Tasks Lists and Projects, finance editors and
-reviews, mail draft autosave/send, setup, agent access, texting, desktop settings,
-and rituals. Global query-error toasts are removed: polling failures stay with
-their affected material, and each action has one notification owner. Uncertain
-mail creation stops automatic retries while retaining the draft for reconciliation.
-Concurrent mutation attempts cannot dismiss newer outcome feedback. Failed logout
-retains the session and recovery action.
 
 ## Shared desktop sound pack
 

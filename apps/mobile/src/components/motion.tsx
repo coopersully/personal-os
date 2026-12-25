@@ -175,6 +175,17 @@ export function Arrive({ children, ...props }: ViewProps) {
   );
 }
 
+/** Content that joins a page after it was already there, such as a row a refresh brought. */
+export function Arrived({ children, ...props }: ViewProps) {
+  const [plays] = useState(() => !still);
+  if (!plays) return <View {...props}>{children}</View>;
+  return (
+    <FadeIn {...props} delay={() => 0}>
+      {children}
+    </FadeIn>
+  );
+}
+
 /**
  * A page's key element: the sentence, number or drawing that says what the page is about. It pops
  * into place each time its page is opened, and when its content arrives. It is the one thing that

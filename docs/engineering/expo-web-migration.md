@@ -736,7 +736,7 @@ What the Vite renderer gave the Mac app, and where it lives now:
 | Startup update gate (`DesktopStartupGate` in `WebRoot`) | `DesktopStartupHold` wraps the shell in the Mac app |
 | `index.html#pet` and `index.html#ritual` windows (`WebRoot`) | `_layout.web.tsx` renders the web host's overlay directly, outside the shell |
 | `nohmi://open`, tray, widget and notification actions (`useDesktopActions`) | `receiveDesktopActions` in the shell frame; the web host keeps its own for its pages |
-| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`) for policy links, Google authorization and the Apple password page; the capability adds the public site and the Apple page |
+| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`); `openLinksInSystemBrowser` makes `Linking.openURL` use it, so every outside link opens in the system browser; the capability allows web and email addresses |
 | Mac window controls (`nohmiGlass`, `nohmi-command`) | `mac-window.ts` and the shell frame (see `mac-liquid-glass.md`) |
 | Service worker (`sw.js`, skipped inside Tauri) | Not in the desktop export |
 | Desktop Settings pages (desktop, pet, wallpaper, notifications) | Web host fallback (I-3) |

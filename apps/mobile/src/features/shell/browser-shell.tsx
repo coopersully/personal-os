@@ -33,6 +33,7 @@ import { MobileDataProvider } from "../tasks/data";
 import { AccountSetupScreen } from "./account-setup";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
+import { DesktopChanges } from "./desktop-window";
 import { useDocumentTheme } from "./document-theme";
 import { shellDraws, shellGate, type WrittenLocation } from "./gate";
 import { discardInvitationLink, endsInvitation } from "./invitation-link";
@@ -218,6 +219,7 @@ function ShellAccount({
           )}
         </ManagerPaneProvider>
         {blocked ? <AccountRecovery retry={retry} /> : null}
+        <DesktopChanges />
       </AccountIdentity>
     </MobileDataProvider>
   );

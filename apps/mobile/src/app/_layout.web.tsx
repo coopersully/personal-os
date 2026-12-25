@@ -1,6 +1,7 @@
 import { Navigator } from "expo-router";
 import { lazy, Suspense, useState } from "react";
 import { ExpoBrowserShell } from "../features/shell/browser-shell";
+import { openLinksInSystemBrowser } from "../features/shell/desktop-links";
 import {
   DesktopOverlay,
   DesktopStartup,
@@ -13,6 +14,8 @@ import { loadWebHost } from "../navigation/web-host-loader";
 import { WebRootSlot } from "../navigation/web-workspace-slot";
 
 export { ErrorScreen as ErrorBoundary } from "../features/shell/error-screen";
+
+openLinksInSystemBrowser();
 
 // The compatibility host renders the whole web shell; it loads only when the shell is off.
 const CompatWebHost = lazy(async () => {

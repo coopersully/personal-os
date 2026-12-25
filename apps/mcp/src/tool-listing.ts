@@ -116,6 +116,7 @@ const agentTools = [
   "ask_about_stale_task",
   "plan_week_tasks",
   "list_week_task_picks",
+  "list_tasks_agent_items",
   "undo_tasks_agent_item",
   "add_calendar_event_from_mail",
   "surface_calendar_conflict",

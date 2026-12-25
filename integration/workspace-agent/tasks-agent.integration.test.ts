@@ -191,7 +191,7 @@ describe("Tasks agent", () => {
         nextExpectedAt: "2099-10-11T17:00:00Z",
       },
     );
-    expect(loaded.version).toBe(3);
+    expect(loaded.version).toBe(4);
     expect(loaded.instructions).toContain(
       JSON.stringify({ scheduleId: schedule.id, expectedVersion: schedule.version }),
     );

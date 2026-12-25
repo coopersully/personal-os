@@ -431,7 +431,7 @@ it("says plainly what the payday page knows before a paycheck, or without one", 
     paydayPicture({ ...payday, ...values }, false).title;
   expect(title({})).toBe("Payday is in 9 days");
   expect(title({ nextPayday: addDays(today, 1) })).toBe("Payday is tomorrow");
-  expect(title({ nextPayday: today })).toBe("Payday is today");
+  expect(title({ nextPayday: today })).toBe("Waiting for your paycheck");
   expect(title({ state: "unavailable", nextPayday: null })).toBe("Can’t tell yet");
   const earlier = { ...paycheck, accountName: "", receivedDate: "2026-12-11" };
   expect(paydayPicture({ ...payday, paycheck: earlier }, false)).toMatchObject({

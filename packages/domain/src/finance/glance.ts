@@ -294,7 +294,9 @@ export function projectFinanceGlanceVerdict(
     );
   if (!financePlanningEvidenceCurrencySchema.safeParse(currencyCode).success)
     return cantTell("mixed_currency", unknownReasons.mixed_currency);
-  const when = financeGlanceDayWords(verdict.untilDate, input.asOf);
+  const when = verdict.waitingForPay
+    ? "your paycheck arrives"
+    : financeGlanceDayWords(verdict.untilDate, input.asOf);
   const leftToSpend = { amountCents: verdict.amountCents, untilDate: verdict.untilDate };
   if (verdict.amountCents >= 0)
     return {
@@ -313,9 +315,11 @@ export function projectFinanceGlanceVerdict(
     reason: verdict.protectedFloorCents
       ? low < 0
         ? `You could go ${financeGlanceMoneyWords(low, currencyCode, "up")} below zero, ${short} below your protected minimum`
-        : `You’re ${short} below your protected minimum by ${when}`
+        : `You’re ${short} below your protected minimum ${verdict.waitingForPay ? "until" : "by"} ${when}`
       : verdict.billsBeforePaydayCount > 0
-        ? `Bills before ${when} leave you ${short} short`
+        ? verdict.waitingForPay
+          ? `Bills due now leave you ${short} short until ${when}`
+          : `Bills before ${when} leave you ${short} short`
         : `You’re ${short} short until ${when}`,
     reasonCode: "short_before_payday",
     currencyCode,

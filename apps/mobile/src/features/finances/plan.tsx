@@ -249,7 +249,11 @@ function PlanPicturePage() {
       picture={planPicture({
         plan: current,
         month: timezone ? spendingMonth(timezone) : undefined,
-        nextPayday: payday.data?.nextPayday,
+        // A paycheck that is due has no day to promise.
+        nextPayday:
+          payday.data?.nextPayday && payday.data.nextPayday > payday.data.asOf
+            ? payday.data.nextPayday
+            : null,
         failed: plan.isError,
         onBand: (band) =>
           router.push({ pathname: "/finance-budget-plan", params: { view: "edit", band } }),

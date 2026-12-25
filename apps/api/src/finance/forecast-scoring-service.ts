@@ -35,6 +35,8 @@ export function createFinanceForecastScoringService({
     const verdict = basis.left.verdict;
     const none = { today: basis.today, recorded: false };
     if (!basis.forecast || !basis.horizon || verdict.state === "unknown") return none;
+    // A forecast that ends today predicts nothing.
+    if (verdict.waitingForPay) return none;
     const accounts = (verdict.spendingAccounts ?? []).map((account) => ({
       accountId: account.id,
       shareBps: account.shareBps,

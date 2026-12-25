@@ -342,6 +342,28 @@ describe.sequential("Payday", () => {
     await expect(service().read(userId)).resolves.toMatchObject({ paycheck: null, decisions: [] });
   });
 
+  it("waits for the next paycheck once its day comes instead of asking about the last one", async () => {
+    const { userId, stream } = await person();
+    await budget(userId, [{ goalId: (await goal(userId)).id, amount: 40_000 }]);
+    const before = await service().read(userId);
+    expect(before.paycheck).not.toBeNull();
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: before.asOf })
+      .where(eq(financeIncomeStreams.id, stream.id));
+    // The last deposit is inside the arrival window, so move the payday it settled further back.
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: "2026-11-27" })
+      .where(eq(financeTransactions.userId, userId));
+    await expect(service().read(userId)).resolves.toMatchObject({
+      state: "waiting",
+      nextPayday: before.asOf,
+      paycheck: null,
+      decisions: [],
+    });
+  });
+
   it("starts from a deposit the bank posted, and closes when it is reversed", async () => {
     const { userId, account, stream } = await person({ received: false, rent: 0 });
     await budget(userId, [{ goalId: (await goal(userId)).id, amount: 40_000 }]);

@@ -350,6 +350,33 @@ describe.sequential("events on a connected calendar", () => {
     await sync();
   });
 
+  it("lets a person delete a busy block whose event is gone", async () => {
+    changes = { home: [{ event: remoteEvent("dentist"), kind: "upsert" }] };
+    await sync();
+    const [event] = await shown();
+    if (!event) throw new Error("The dentist visit is missing.");
+    const blocked = await service.createEventBlock(
+      event.id,
+      { calendarId: await calendarId("work"), mode: "busy" },
+      context(),
+    );
+    const blockId = String(blocked.blocks[0]?.eventId);
+    await expect(service.deleteEvent(blockId, context())).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect(await service.getEvent(blockId, userId)).toMatchObject({ blockSourceEventId: event.id });
+
+    changes = { home: [{ kind: "delete", remoteEventId: "dentist" }] };
+    await sync();
+
+    const alone = { blockMode: null, blockSourceEventId: null, id: blockId, title: "Busy" };
+    expect(await shown()).toMatchObject([alone]);
+    expect(await service.getEvent(blockId, userId)).toMatchObject(alone);
+    await service.deleteEvent(blockId, context());
+    expect(deleteEvent).toHaveBeenCalledOnce();
+    expect(await shown()).toEqual([]);
+  });
+
   it("saves the repeat rule of a new nohmi event", async () => {
     const event = await service.createEvent(
       eventInput({ recurrence: ["RRULE:FREQ=WEEKLY"] }),

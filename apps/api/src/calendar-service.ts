@@ -182,6 +182,12 @@ function eventBlock(record: CalendarEventRecord): CalendarEventBlock {
   };
 }
 
+function standalone(record: CalendarEventRecord): CalendarEventRecord {
+  return record.blockSourceEventId
+    ? { ...record, blockMode: null, blockSourceEventId: null }
+    : record;
+}
+
 function eventRevisionWhere(record: CalendarEventRecord, deleted: boolean) {
   return and(
     eq(calendarEvents.id, record.id),
@@ -547,13 +553,39 @@ export function createCalendarService({
 
   async function serializeWithBlocks(record: CalendarEventRecord): Promise<CalendarEvent> {
     const calendar = await findCalendar(record.userId, record.calendarId);
-    if (record.blockSourceEventId) return serializeEvent(record, [], calendar.accountId);
+    if (await isManagedBlock(record)) return serializeEvent(record, [], calendar.accountId);
     const blocks = await findActiveBlocks(record.userId, record.id);
-    return serializeEvent(record, blocks.map(eventBlock), calendar.accountId);
+    return serializeEvent(standalone(record), blocks.map(eventBlock), calendar.accountId);
   }
 
-  function requireSourceEvent(event: CalendarEventRecord): void {
-    if (event.blockSourceEventId) {
+  /**
+   * Whether another event still manages this block. Its event can disappear at the provider or
+   * with its calendar; the block then stands alone, so the person can change or delete it.
+   */
+  async function isManagedBlock(
+    event: CalendarEventRecord,
+    executor: Pick<Database, "select"> = db,
+  ): Promise<boolean> {
+    if (!event.blockSourceEventId) return false;
+    const [source] = await executor
+      .select({ id: calendarEvents.id })
+      .from(calendarEvents)
+      .where(
+        and(
+          eq(calendarEvents.id, event.blockSourceEventId),
+          eq(calendarEvents.userId, event.userId),
+          isNull(calendarEvents.deletedAt),
+        ),
+      )
+      .limit(1);
+    return Boolean(source);
+  }
+
+  async function requireSourceEvent(
+    event: CalendarEventRecord,
+    executor?: Pick<Database, "select">,
+  ): Promise<void> {
+    if (await isManagedBlock(event, executor)) {
       throw new AppError(
         "conflict",
         "This busy block is managed by its source event. Change the source event instead.",
@@ -839,7 +871,9 @@ export function createCalendarService({
     }
     const show = (record: CalendarEventRecord, sourceIds?: string[]) =>
       serializeEvent(
-        record,
+        record.blockSourceEventId && !sourcesById.has(record.blockSourceEventId)
+          ? standalone(record)
+          : record,
         blocksBySource.get(record.id) ?? [],
         accountIdByCalendarId.get(record.calendarId) ?? null,
         sourceIds,
@@ -1055,7 +1089,7 @@ export function createCalendarService({
             .limit(1)
         )[0];
         if (!event) throw new AppError("not_found", "The calendar event was not found.");
-        requireSourceEvent(event);
+        await requireSourceEvent(event, transaction);
         const calendar = (
           await transaction
             .select()
@@ -1145,7 +1179,7 @@ export function createCalendarService({
     ): Promise<CalendarEvent> {
       requireAgentMutationRevisions(context, input, ["expectedUpdatedAt"]);
       const source = await findActiveEvent(context.principal.userId, sourceEventId);
-      requireSourceEvent(source);
+      await requireSourceEvent(source);
       assertExpectedUpdatedAt(source, input.expectedUpdatedAt);
       const destination = await findCalendar(context.principal.userId, input.calendarId);
       requireWritable(destination);
@@ -1157,7 +1191,10 @@ export function createCalendarService({
         await transaction.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
         );
-        const mirrorEvents = await findMirrorEvents(source, transaction);
+        const mirrorEvents = [
+          source,
+          ...(await findMirrorEvents(source, transaction)).filter(({ id }) => id !== source.id),
+        ];
         mirrorCalendarIds = new Set(mirrorEvents.map((event) => event.calendarId));
         if (mirrorCalendarIds.has(destination.id)) {
           throw new AppError(
@@ -1276,9 +1313,12 @@ export function createCalendarService({
         )
         .orderBy(asc(calendarEvents.createdAt), asc(calendarEvents.id));
       const sourceCalendar = await findCalendar(source.userId, source.calendarId);
-      return serializeEvent(source, mirrorBlocks.map(eventBlock), sourceCalendar.accountId, [
-        ...mirrorCalendarIds,
-      ]);
+      return serializeEvent(
+        standalone(source),
+        mirrorBlocks.map(eventBlock),
+        sourceCalendar.accountId,
+        [...mirrorCalendarIds],
+      );
     },
 
     async createLocalCalendar(
@@ -1381,7 +1421,7 @@ export function createCalendarService({
         "expectedUpdatedAt",
       ]);
       const source = await findActiveEvent(context.principal.userId, sourceEventId);
-      requireSourceEvent(source);
+      await requireSourceEvent(source);
       assertExpectedUpdatedAt(source, input.expectedUpdatedAt);
       const block = await findActiveEvent(context.principal.userId, blockEventId);
       if (block.blockSourceEventId !== source.id) {
@@ -1437,7 +1477,7 @@ export function createCalendarService({
         "expectedUpdatedAt",
       ]);
       const before = await findActiveEvent(context.principal.userId, id);
-      requireSourceEvent(before);
+      await requireSourceEvent(before);
       assertExpectedUpdatedAt(before, input.expectedUpdatedAt);
       const calendar = await findCalendar(context.principal.userId, before.calendarId);
       requireWritable(calendar);
@@ -1669,7 +1709,7 @@ export function createCalendarService({
       if (!before) {
         throw new AppError("not_found", "The deleted calendar event was not found.");
       }
-      requireSourceEvent(before);
+      await requireSourceEvent(before);
       assertExpectedUpdatedAt(before, input.expectedUpdatedAt);
       const calendar = await findCalendar(context.principal.userId, before.calendarId);
       requireWritable(calendar);
@@ -1869,7 +1909,7 @@ export function createCalendarService({
         "expectedUpdatedAt",
       ]);
       const source = await findActiveEvent(context.principal.userId, sourceEventId);
-      requireSourceEvent(source);
+      await requireSourceEvent(source);
       assertExpectedUpdatedAt(source, input.expectedUpdatedAt);
       const block = await findActiveEvent(context.principal.userId, blockEventId);
       if (block.blockSourceEventId !== source.id) {
@@ -1946,7 +1986,7 @@ export function createCalendarService({
         "expectedUpdatedAt",
       ]);
       const before = await findActiveEvent(context.principal.userId, id);
-      requireSourceEvent(before);
+      await requireSourceEvent(before);
       const { expectedBlockUpdatedAtById, expectedUpdatedAt, ...changes } = input;
       assertExpectedUpdatedAt(before, expectedUpdatedAt);
       const calendar = await findCalendar(context.principal.userId, before.calendarId);

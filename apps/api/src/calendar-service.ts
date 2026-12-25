@@ -35,6 +35,7 @@ import {
   addLocalDays,
   calendarProfilePreferencesSchema,
   idSchema,
+  localDateAt,
   localDateRange,
   localDateToIso,
   parseLocalDate,
@@ -163,29 +164,42 @@ function notesWithLink(event: CalendarEventRecord, conferenceUrl: string | null)
 
 /**
  * nohmi's own all-day events start at midnight on the account's clock. An agent often names the
- * dates as UTC midnight instead, the form a connected calendar's all-day events read back in.
+ * dates as UTC midnight instead, the form a connected calendar's all-day events read back in, or as
+ * midnight in the zone it sends. The dates are then kept in the account's zone, which busy blocks
+ * on connected calendars read them in.
  */
 export async function ownAllDayTimes(
   tx: Pick<Database, "select">,
   userId: string,
   event: Pick<CreateEventInput, "startsAt" | "endsAt" | "timezone">,
 ) {
-  const { startsAt, endsAt, timezone } = event;
-  if (!new Date(startsAt).toISOString().endsWith("T00:00:00.000Z")) return { startsAt, endsAt };
   const [owner] = await tx
     .select({ timeZone: users.planningTimezone })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
   if (!owner) throw new AppError("not_found", "Account not found.");
-  const first = parseLocalDate(providerAllDayDate(startsAt, timezone));
-  const after = parseLocalDate(providerAllDayEndDate(endsAt, timezone));
+  const home = owner.timeZone;
+  const midnightIn = (value: string, zone: string) => {
+    const day = localDateAt(new Date(value), zone);
+    return localDateRange(day, addLocalDays(day, 1), zone).from === new Date(value).toISOString();
+  };
+  // The zone whose midnight names the date, or null for a time inside a day.
+  const zoneOf = (value: string) =>
+    [home, "UTC", event.timezone].find((zone) => midnightIn(value, zone)) ?? null;
+  const startZone = zoneOf(event.startsAt);
+  if (!startZone) return event;
+  const endZone = zoneOf(event.endsAt);
+  if (startZone === home && (endZone === home || !endZone))
+    return { startsAt: event.startsAt, endsAt: event.endsAt, timezone: home };
+  const first = parseLocalDate(providerAllDayDate(event.startsAt, startZone));
+  const after = parseLocalDate(providerAllDayEndDate(event.endsAt, endZone ?? event.timezone));
   const range = localDateRange(
     first,
     localDateToIso(after) > localDateToIso(first) ? after : addLocalDays(first, 1),
-    owner.timeZone,
+    home,
   );
-  return { startsAt: range.from, endsAt: range.to };
+  return { startsAt: range.from, endsAt: range.to, timezone: home };
 }
 
 function connectedEventValues(remote: ConnectedEvent, timestamp: Date) {
@@ -1076,7 +1090,7 @@ export function createCalendarService({
                   startsAt: remote?.startsAt ?? new Date(times.startsAt),
                   status: remote?.status ?? "confirmed",
                   syncedAt: remote ? now() : null,
-                  timezone: remote?.timezone ?? input.timezone,
+                  timezone: remote?.timezone ?? times.timezone,
                   title: remote?.title ?? input.title,
                   transparency: input.transparency ?? "busy",
                   userId: context.principal.userId,
@@ -2045,22 +2059,23 @@ export function createCalendarService({
         throw new AppError("conflict", "Open this event in Calendar to review it.");
       let startsAt = changes.startsAt ? new Date(changes.startsAt) : before.startsAt;
       let endsAt = changes.endsAt ? new Date(changes.endsAt) : before.endsAt;
+      let ownTimezone = changes.timezone;
       if (endsAt <= startsAt) {
         throw new AppError("invalid_request", "Event end must be after its start.");
       }
       if (
         calendar.provider === "local" &&
         (changes.allDay ?? before.allDay) &&
-        changes.startsAt &&
-        changes.endsAt
+        (changes.startsAt || changes.endsAt)
       ) {
         const times = await ownAllDayTimes(db, context.principal.userId, {
-          startsAt: changes.startsAt,
-          endsAt: changes.endsAt,
+          startsAt: startsAt.toISOString(),
+          endsAt: endsAt.toISOString(),
           timezone: changes.timezone ?? before.timezone,
         });
         startsAt = new Date(times.startsAt);
         endsAt = new Date(times.endsAt);
+        ownTimezone = times.timezone;
       }
       const blocks = await findActiveBlocks(context.principal.userId, before.id);
       assertExpectedBlockUpdatedAt(blocks, expectedBlockUpdatedAtById);
@@ -2116,7 +2131,7 @@ export function createCalendarService({
         ...(changes.recurrence === undefined ? {} : { recurrence: changes.recurrence }),
         ...(changes.reminders === undefined ? {} : { reminders: changes.reminders }),
         ...(changes.startsAt === undefined ? {} : { startsAt }),
-        ...(changes.timezone === undefined ? {} : { timezone: changes.timezone }),
+        ...(ownTimezone === undefined ? {} : { timezone: ownTimezone }),
         ...(changes.title === undefined ? {} : { title: changes.title }),
         ...(changes.transparency === undefined ? {} : { transparency: changes.transparency }),
         ...(changes.visibility === undefined ? {} : { visibility: changes.visibility }),

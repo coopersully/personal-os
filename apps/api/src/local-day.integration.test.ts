@@ -14,6 +14,9 @@ import {
 } from "@personal-os/database";
 import {
   addCalendarEventFromMailSchema,
+  type CreateEventInput,
+  providerAllDayDate,
+  providerAllDayEndDate,
   updateFinanceProfileInputSchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -241,6 +244,102 @@ describe.sequential("dates in the person's own time zone", () => {
     ).toMatchObject({
       startsAt: "2026-12-29T05:00:00.000Z",
       endsAt: "2026-12-31T05:00:00.000Z",
+    });
+  });
+
+  it("blocks an agent's all-day event on its own dates, whichever zone the agent names", async () => {
+    const userId = await person("America/New_York");
+    const calendar = await ownCalendar(userId);
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "google", calendarEnabled: true, label: "Work" })
+      .returning();
+    if (!account) throw new Error("Missing account");
+    const [work] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: account.id,
+        isWritable: true,
+        name: "Work",
+        provider: "google",
+        remoteCalendarId: "work",
+        timezone: "America/New_York",
+        userId,
+      })
+      .returning();
+    if (!work) throw new Error("Missing work calendar");
+    const sent: string[][] = [];
+    const service = createCalendarService({
+      connectedEvents: {
+        create: async (_calendar: unknown, input: CreateEventInput) => {
+          const first = providerAllDayDate(input.startsAt, input.timezone);
+          const after = providerAllDayEndDate(input.endsAt, input.timezone);
+          sent.push([first, after]);
+          return {
+            allDay: true,
+            conferenceUrl: null,
+            endsAt: new Date(`${after}T00:00:00Z`),
+            etag: "one",
+            location: null,
+            notes: null,
+            raw: {},
+            recurrence: [],
+            remoteEventId: crypto.randomUUID(),
+            startsAt: new Date(`${first}T00:00:00Z`),
+            status: "confirmed",
+            timezone: input.timezone,
+            title: input.title,
+          };
+        },
+        delete: async () => undefined,
+        update: async () => {
+          throw new Error("No update expected.");
+        },
+      } as never,
+      db: database.db,
+      now: () => new Date("2026-12-26T02:00:00Z"),
+    });
+    const context = {
+      principal: { actorId: userId, actorType: "user", scopes: new Set(), userId } as Principal,
+      requestId: "blocks",
+    };
+    const named = [
+      { startsAt: "2026-12-28T00:00:00Z", endsAt: "2026-12-29T00:00:00Z", timezone: "UTC" },
+      {
+        startsAt: "2026-12-28T00:00:00-08:00",
+        endsAt: "2026-12-29T00:00:00-08:00",
+        timezone: "America/Los_Angeles",
+      },
+    ];
+    for (const times of named) {
+      const event = await service.createEvent(
+        { allDay: true, calendarId: calendar.id, title: times.timezone, ...times },
+        context,
+      );
+      expect(event).toMatchObject({
+        startsAt: "2026-12-28T05:00:00.000Z",
+        endsAt: "2026-12-29T05:00:00.000Z",
+      });
+      await service.createEventBlock(event.id, { calendarId: work.id, mode: "details" }, context);
+      expect(sent.pop()).toEqual(["2026-12-28", "2026-12-29"]);
+      await service.deleteEvent(event.id, context);
+    }
+    const long = await service.createEvent(
+      {
+        allDay: true,
+        calendarId: calendar.id,
+        title: "Trip",
+        startsAt: "2027-01-04T00:00:00Z",
+        endsAt: "2027-01-08T00:00:00Z",
+        timezone: "UTC",
+      },
+      context,
+    );
+    expect(
+      await service.updateEvent(long.id, { startsAt: "2027-01-05T00:00:00Z" }, context),
+    ).toMatchObject({
+      startsAt: "2027-01-05T05:00:00.000Z",
+      endsAt: "2027-01-08T05:00:00.000Z",
     });
   });
 

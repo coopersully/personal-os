@@ -226,6 +226,9 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
               return reconciled;
             });
           }
+          // Spending starts its weeks on the same day.
+          if ("weekStartsOn" in changes)
+            void cache.invalidateQueries({ queryKey: ["finances", owner, "spending-preferences"] });
           await cache.invalidateQueries({ queryKey: [initial.workspace] });
           return next;
         } catch (error) {

@@ -4,7 +4,7 @@ import {
   type RitualStepSource,
   ritualSourceLabels,
   ritualStepSources,
-  ritualStepType,
+  ritualStepWay,
 } from "@personal-os/domain";
 import { ScrollView, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -13,7 +13,7 @@ import { MoreOptions } from "../../components/forms/more-options";
 import { Modal } from "../../components/modal";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
-import { Action, Field, Section, ToggleRow } from "../goals/controls";
+import { Action, Field, Section } from "../goals/controls";
 import { DaySelection, daysLabel } from "./day-selection";
 
 type Tracker = Awaited<ReturnType<PersonalOsApiClient["listTrackers"]>>["trackers"][number];
@@ -37,51 +37,63 @@ export function trackerChoices(step: RitualStep, trackers: readonly Tracker[]) {
 export function timerChoices(current?: number) {
   const minutes = [1, 2, 5, 10, 15, 20, 30, 45, 60];
   if (current && !minutes.includes(current)) minutes.push(current);
-  return [
-    { label: "None", value: "" },
-    ...minutes
-      .sort((left, right) => left - right)
-      .map((value) => ({ label: `${value} min`, value: String(value) })),
-  ];
+  return minutes
+    .sort((left, right) => left - right)
+    .map((value) => ({ label: `${value} min`, value: String(value) }));
 }
 
-/** What a step asks for, in the words the person would use. */
-const answers: Record<RitualStep["kind"], string> = {
-  checkbox: "Check it off",
-  short_text: "Write a line",
-  time: "Pick a time",
-  date: "Pick a date",
-  number: "Enter a number",
-  multiple_choice: "Choose one",
-};
+/** Each way a step can be done, in the words the person would use, and what choosing it saves. */
+const ways = {
+  check: { label: "Check it off", set: { kind: "checkbox" } },
+  pick: { label: "Pick from To-do", set: { kind: "short_text", suggest: "today.tasks" } },
+  rate: { label: "Rate it", set: { kind: "number", suggest: "rating" } },
+  write: { label: "Write or talk", set: { kind: "short_text" } },
+  time: { label: "Time it", set: { kind: "checkbox", timerMinutes: 5 } },
+  sort: { label: "Sort today’s tasks", set: { kind: "short_text", suggest: "today.sort" } },
+  look_ahead: { label: "Look at tomorrow", set: { kind: "checkbox", suggest: "tomorrow" } },
+  choose: { label: "Choose one", set: { kind: "multiple_choice" } },
+  clock: { label: "Enter a time", set: { kind: "time" } },
+  date: { label: "Enter a date", set: { kind: "date" } },
+  number: { label: "Enter a number", set: { kind: "number" } },
+  show: {
+    label: "Read something",
+    set: { kind: "checkbox", type: "show", source: ritualStepSources.show[0] },
+  },
+  decide: {
+    label: "Decide on something",
+    set: { kind: "checkbox", type: "decide", source: ritualStepSources.decide[0] },
+  },
+} satisfies Record<string, { label: string; set: Partial<RitualStep> }>;
+type Way = keyof typeof ways;
+function wayOf(step: RitualStep): Way {
+  const way = ritualStepWay(step);
+  if (way !== "enter") return way;
+  return step.kind === "time" ? "clock" : step.kind === "date" ? "date" : "number";
+}
+/** What one way needs never carries over to another: a link, timer or source only fits its own. */
+const fresh = {
+  type: undefined,
+  source: undefined,
+  suggest: undefined,
+  timerMinutes: undefined,
+  options: undefined,
+  trackerId: undefined,
+} satisfies Partial<Record<keyof RitualStep, undefined>>;
 
-/** One line under a step's name: what it asks or shows, and anything set apart from the usual. */
-export function stepSummary(step: RitualStep, phone = false) {
-  const type = ritualStepType(step);
-  if (phone)
-    return [
-      step.timerMinutes
-        ? `Timer, ${step.timerMinutes === 1 ? "1 minute" : `${step.timerMinutes} minutes`}`
-        : type !== "ask" && step.source
-          ? `${type === "show" ? "Shows" : "Decide"}: ${ritualSourceLabels[step.source]}`
-          : step.suggest === "today.tasks"
-            ? "Choose from To-do"
-            : answers[step.kind],
-      step.optional && "optional",
-      step.days && daysLabel(step.days),
-    ]
-      .filter(Boolean)
-      .join(", ");
+/** One line under a step's name: how it is done, and on which days if not all of them. */
+export function stepSummary(step: RitualStep) {
+  const way = wayOf(step);
+  const minutes = step.timerMinutes ?? 0;
   return [
-    type === "ask" || !step.source
-      ? answers[step.kind]
-      : `${type === "show" ? "Shows" : "Decide"}: ${ritualSourceLabels[step.source]}`,
-    step.timerMinutes && `${step.timerMinutes} min`,
-    step.optional && "Optional",
+    way === "time"
+      ? `Timer, ${minutes === 1 ? "1 minute" : `${minutes} minutes`}`
+      : (way === "show" || way === "decide") && step.source
+        ? `${way === "show" ? "Read" : "Decide"}: ${ritualSourceLabels[step.source]}`
+        : ways[way].label,
     step.days && daysLabel(step.days),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 /** Everything about one step, on its own sheet. Changes go into the ritual's draft as they are made. */
@@ -107,9 +119,8 @@ export function StepSheet({
   onClose: () => void;
 }) {
   const t = useTheme();
-  const type = ritualStepType(step);
-  const asks = type === "ask";
-  const logs = asks && (step.kind === "checkbox" || step.kind === "number");
+  const way = wayOf(step);
+  const logs = way === "check" || way === "time" || way === "number" || way === "rate";
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: t.canvas }}>
@@ -130,44 +141,28 @@ export function StepSheet({
             />
             <EnumChoice
               disabled={disabled}
-              label="What it does"
-              value={type}
-              options={[
-                { label: "Asks me something", value: "ask" },
-                { label: "Shows me something", value: "show" },
-                { label: "Helps me decide", value: "decide" },
-              ]}
+              label="How do you want to do it?"
+              value={way}
+              options={Object.entries(ways).map(([value, { label }]) => ({ value, label }))}
               onChange={(value) =>
-                onChange(
-                  value === "ask"
-                    ? { type: undefined, source: undefined }
-                    : {
-                        type: value as "show" | "decide",
-                        source: ritualStepSources[value as "show" | "decide"][0],
-                        kind: "checkbox",
-                        options: undefined,
-                        trackerId: undefined,
-                      },
-                )
+                value !== way && onChange({ ...fresh, ...ways[value as Way].set })
               }
             />
-            {asks ? (
+            {way === "time" && (
               <EnumChoice
                 disabled={disabled}
-                label="How I answer"
-                value={step.kind}
-                options={Object.entries(answers).map(([value, label]) => ({ value, label }))}
-                onChange={(value) =>
-                  // A link only fits one answer kind, so changing the kind clears it.
-                  onChange({ kind: value as RitualStep["kind"], trackerId: undefined })
-                }
+                label="Timer"
+                value={String(step.timerMinutes)}
+                options={timerChoices(step.timerMinutes)}
+                onChange={(value) => onChange({ timerMinutes: Number(value) })}
               />
-            ) : (
+            )}
+            {(way === "show" || way === "decide") && (
               <EnumChoice
                 disabled={disabled}
-                label={type === "show" ? "Shows" : "Decides on"}
+                label={way === "show" ? "Read" : "Decide on"}
                 value={step.source ?? ""}
-                options={ritualStepSources[type].map((source) => ({
+                options={ritualStepSources[way].map((source) => ({
                   label: ritualSourceLabels[source],
                   value: source,
                 }))}
@@ -185,15 +180,7 @@ export function StepSheet({
               />
             )}
           </Section>
-          <MoreOptions
-            open={
-              !!step.optional ||
-              !!step.days ||
-              !!step.timerMinutes ||
-              !!step.trackerId ||
-              !!step.suggest
-            }
-          >
+          <MoreOptions open={!!step.days || !!step.trackerId}>
             <Section>
               <DaySelection
                 disabled={disabled}
@@ -201,31 +188,6 @@ export function StepSheet({
                 value={step.days}
                 onChange={(days) => onChange({ days })}
               />
-              <ToggleRow
-                label="Optional"
-                value={step.optional ?? false}
-                onChange={(optional) => onChange({ optional })}
-                disabled={disabled}
-              />
-              {asks && step.kind === "checkbox" && (
-                <EnumChoice
-                  disabled={disabled}
-                  label="Timer"
-                  value={String(step.timerMinutes ?? "")}
-                  options={timerChoices(step.timerMinutes)}
-                  onChange={(value) =>
-                    onChange({ timerMinutes: value ? Number(value) : undefined })
-                  }
-                />
-              )}
-              {asks && step.kind === "short_text" && (
-                <ToggleRow
-                  label="Pick from today’s tasks"
-                  value={step.suggest === "today.tasks"}
-                  onChange={(on) => onChange({ suggest: on ? "today.tasks" : undefined })}
-                  disabled={disabled}
-                />
-              )}
               {logs && (
                 <EnumChoice
                   disabled={disabled}

@@ -9,9 +9,10 @@ import { ReorderList } from "../../components/forms/reorder-list";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
 import { PictureScreen } from "../../components/picture-screen";
+import { useSwitchColors } from "../../components/switch-colors";
 import { useTheme, withAlpha } from "../../theme";
-import { lookIcon } from "../appearance/record-icon";
 import { ritualPalette } from "../briefing/ritual-palette";
+import { stepLook } from "../briefing/ritual-tiles";
 import { stepSummary } from "./step-editor";
 import { StepsArc, stepsPictureHeight } from "./steps-picture";
 
@@ -87,21 +88,14 @@ export function PhoneRitualEditor({
             items={steps}
             disabled={disabled}
             label={(step, index) =>
-              `Step ${index + 1}, ${step.label.trim() || "No name yet"}, ${stepSummary(step, true)}`
+              `Step ${index + 1}, ${step.label.trim() || "No name yet"}, ${stepSummary(step)}`
             }
             onOpen={onOpenStep}
             onMove={onMoveStep}
           >
             {(step) => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <RowTile
-                  icon={lookIcon(
-                    { icon: null, color: null, description: null },
-                    step.label,
-                    "check",
-                  )}
-                  color={tile(step.id)}
-                />
+                <RowTile icon={stepLook(step).icon} color={tile(step.id)} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text
                     numberOfLines={1}
@@ -115,7 +109,7 @@ export function PhoneRitualEditor({
                     maxFontSizeMultiplier={1.4}
                     style={{ color: t.secondary, fontSize: 13 }}
                   >
-                    {stepSummary(step, true)}
+                    {stepSummary(step)}
                   </Text>
                 </View>
               </View>
@@ -225,6 +219,7 @@ function SwitchRow({
   onChange: (value: boolean) => void;
 }) {
   const t = useTheme();
+  const colors = useSwitchColors(rowTone.done);
   return (
     <View
       style={{
@@ -243,7 +238,7 @@ function SwitchRow({
         value={value}
         disabled={disabled}
         onValueChange={onChange}
-        trackColor={{ true: rowTone.done }}
+        {...colors}
       />
     </View>
   );

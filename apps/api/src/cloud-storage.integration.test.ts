@@ -34,6 +34,7 @@ import { createICloudService } from "./cloud-icloud-service.js";
 import { createCloudStorageFilesService } from "./cloud-storage-files-service.js";
 import { createCloudStorageService } from "./cloud-storage-service.js";
 import { loadConfig } from "./config.js";
+import { createRuntimeLifecycle } from "./runtime-lifecycle.js";
 import { encryptJson, generateToken, hashToken } from "./security.js";
 
 const encryptionKey = Buffer.alloc(32, 1).toString("base64");
@@ -83,6 +84,7 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
   let database: DatabaseClient;
   let app: PersonalOsApp;
   let clock = start;
+  const lifecycle = createRuntimeLifecycle();
   let people = 0;
   const usualSpace = {
     totalBytes: 100 * GB,
@@ -237,10 +239,10 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     expect(location.pathname).toBe("/settings/cloud-storage");
     return location.searchParams;
   }
-  /** Lets background passes finish, then runs one here. */
+  /** Lets the passes nohmi started itself finish, however slow, then runs one here. */
   async function pass(times = 1) {
+    await lifecycle.waitForIdle();
     for (let index = 0; index < times; index += 1) await app.runCloudStorage();
-    await new Promise((done) => setTimeout(done, 30));
   }
   const later = (ms: number) => {
     clock = new Date(clock.getTime() + ms);
@@ -285,6 +287,7 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
       email: { send: async () => {} },
       google: google as unknown as GoogleConnector,
       now: () => clock,
+      runtimeLifecycle: lifecycle,
     });
   }, 120_000);
   beforeEach(async () => {

@@ -166,6 +166,8 @@ export function useUserSettings() {
 
 /** Reads the Connections page owns and rereads itself. */
 const connectionReads = ["connectors", "x-account", "x-folders"];
+/** Shared, because an account's page opens over the list and only one of them should reread. */
+const knownAccounts = new WeakMap<object, string>();
 /**
  * Rereads what Mail and Calendar accounts feed when one of `accounts` comes or goes, and on
  * demand after a sync. Those pages stay mounted behind Settings and read again only when the app
@@ -189,10 +191,12 @@ export function useAccountsChanged(accounts: readonly { id: string }[] | undefin
     ?.map(({ id }) => id)
     .sort()
     .join();
-  const known = useRef(connected);
+  const started = useRef(false);
   useEffect(() => {
-    if (known.current !== undefined && connected !== known.current) latest.current();
-    known.current = connected;
-  }, [connected]);
+    if (connected === undefined) return;
+    if (started.current && knownAccounts.get(client) !== connected) latest.current();
+    started.current = true;
+    knownAccounts.set(client, connected);
+  }, [connected, client]);
   return reread;
 }

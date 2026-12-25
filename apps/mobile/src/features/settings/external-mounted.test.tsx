@@ -568,6 +568,37 @@ it("rereads the calendars and mail an account feeds when it is synced, connected
   await confirm();
   await waitFor(() => expect(reads()).toEqual([4, 4, 4]));
 });
+it("rereads what an account feeds once when it is disconnected on its page over the list", async () => {
+  const load = vi.fn(async () => []);
+  function Behind() {
+    useQuery({
+      queryKey: ["calendar", "external-fixture", 1, "events"],
+      queryFn: load,
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    return null;
+  }
+  h.resources.connectors = [account()];
+  h.params = { id: "google" };
+  // The account's page opens over the list, which stays mounted under it.
+  show(
+    <>
+      <Behind />
+      <ConnectionsSettingsScreen />
+      <ConnectionAccountScreen />
+    </>,
+  );
+  const disconnect = await screen.findByText("Disconnect account");
+  expect(load).toHaveBeenCalledTimes(1);
+  h.api.deleteConnector.mockImplementation(async () => {
+    h.resources.connectors = [];
+  });
+  fireEvent.click(disconnect);
+  await confirm();
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(1));
+  expect(load).toHaveBeenCalledTimes(2);
+});
 it("refreshes Google/X status on foreground and returns failed explicit reads through Sonner while preserving cached accounts", async () => {
   h.resources.connectors = [account()];
   const view = show(<ConnectionsSettingsScreen />);

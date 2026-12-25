@@ -13559,11 +13559,11 @@ Use only when the person says they moved the held money themselves. Safe to spen
 
 ## merge_finance_merchants
 
-Merge duplicate merchant identities after evidence shows they are the same real merchant.
+Merge duplicate merchant identities after evidence shows they are the same real merchant. The source merchant is deleted, its aliases and transactions move to the target, and this cannot be undone.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `mergeFinanceMerchantsCanonical`.
 
 ```json

@@ -3,6 +3,27 @@ import type { PersonalOsApiClient } from "@personal-os/api-client";
 import type { AccessScope } from "@personal-os/domain";
 import { createPersonalOsMcpServer } from "../server.js";
 
+describe("merge_finance_merchants", () => {
+  it("is marked destructive, because the merged merchant is deleted for good", async () => {
+    const server = createPersonalOsMcpServer({
+      api: {} as PersonalOsApiClient,
+      scopes: new Set<AccessScope>(["finances:read", "finances:write"]),
+      timeZone: "UTC",
+    });
+    const client = new Client({ name: "finance-merchants-test", version: "1" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const { tools } = await client.listTools();
+      const merge = tools.find((tool) => tool.name === "merge_finance_merchants");
+      expect(merge?.annotations?.destructiveHint).toBe(true);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+});
+
 describe("list_finance_merchants", () => {
   it("says when the list may have been cut off", async () => {
     const server = createPersonalOsMcpServer({

@@ -1496,7 +1496,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Merge duplicate merchant identities after evidence shows they are the same real merchant.",
+        "Merge duplicate merchant identities after evidence shows they are the same real merchant. The source merchant is deleted, its aliases and transactions move to the target, and this cannot be undone.",
       inputSchema: {
         idempotencyKey,
         rationale: z.string().trim().min(1).max(2_000),

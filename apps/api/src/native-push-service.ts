@@ -145,10 +145,15 @@ export const failedRunHandled = sql`(r.status='failed_terminal' AND (
  * asks this: a tap on an alert that did go out still opens its record.
  */
 async function handledSince(tx: Store, event: typeof nativePushEvents.$inferSelect) {
-  if (event.sourceType !== "maintenance_run") return false;
-  const result = await tx.execute<{ handled: boolean }>(
-    sql`SELECT EXISTS(SELECT 1 FROM workspace_maintenance_runs r WHERE r.id=${event.sourceId}::uuid AND r.user_id=${event.userId}::uuid AND ${failedRunHandled}) AS handled`,
-  );
+  const handled =
+    event.sourceType === "maintenance_run"
+      ? sql`SELECT 1 FROM workspace_maintenance_runs r WHERE r.id=${event.sourceId}::uuid AND r.user_id=${event.userId}::uuid AND ${failedRunHandled}`
+      : event.sourceType === "mail_message"
+        ? sql`SELECT 1 FROM mail_threads t WHERE t.id=${event.sourceId}::uuid AND t.user_id=${event.userId}::uuid AND (NOT t.unread OR NOT EXISTS(
+            SELECT 1 FROM mailboxes m WHERE m.account_id=t.account_id AND m.role='inbox' AND m.deleted_at IS NULL AND t.remote_mailbox_ids ? m.remote_mailbox_id))`
+        : undefined;
+  if (!handled) return false;
+  const result = await tx.execute<{ handled: boolean }>(sql`SELECT EXISTS(${handled}) AS handled`);
   return result.rows[0]?.handled === true;
 }
 /** How long a claimed delivery owns its submission before a later pass calls it uncertain. */

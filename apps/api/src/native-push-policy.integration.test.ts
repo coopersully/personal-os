@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
+  calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
+  desktopMailActivity,
+  mailboxes,
+  mailThreads,
+  mailWorkspaceSettings,
   migrateDatabase,
   nativePushDeliveries,
   nativePushEvents,
@@ -219,5 +224,92 @@ describe.sequential("native push alert policy", () => {
     await service().dispatch();
     expect(transport).not.toHaveBeenCalled();
     expect(await outcomes()).toEqual(["already_handled"]);
+  });
+
+  async function inbox(principal: Principal) {
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        label: "Mail",
+        mailEnabled: true,
+        provider: "google",
+        providerAccountId: `mail-${principal.userId}`,
+        userId: principal.userId,
+      })
+      .returning();
+    if (!account) throw new Error("missing account");
+    await database.db.insert(mailboxes).values({
+      accountId: account.id,
+      name: "Inbox",
+      provider: "google",
+      remoteMailboxId: "INBOX",
+      role: "inbox",
+      userId: principal.userId,
+    });
+    await database.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: principal.userId, notifyNewMail: true });
+    let sequence = 0;
+    return async (receivedAt: Date) => {
+      sequence += 1;
+      const [thread] = await database.db
+        .insert(mailThreads)
+        .values({
+          accountId: account.id,
+          bodyText: "Body",
+          from: { address: "sender@example.com", name: "Sender" },
+          provider: "google",
+          receivedAt,
+          remoteMailboxIds: ["INBOX"],
+          remoteThreadId: `thread-${sequence}`,
+          snippet: "Snippet",
+          subject: "Subject",
+          unread: true,
+          userId: principal.userId,
+        })
+        .returning();
+      if (!thread) throw new Error("missing thread");
+      const [activity] = await database.db
+        .insert(desktopMailActivity)
+        .values({
+          accountId: account.id,
+          eligible: true,
+          receivedAt,
+          remoteMessageId: `message-${sequence}`,
+          threadId: thread.id,
+          userId: principal.userId,
+        })
+        .returning();
+      if (!activity) throw new Error("missing activity");
+      await database.db.transaction((tx) =>
+        enqueueNativePushEvent(tx, {
+          userId: principal.userId,
+          sourceId: thread.id,
+          sourceRevision: activity.sequence.toString(),
+          sourceType: "mail_message",
+          kind: "activity",
+          createdAt: receivedAt,
+        }),
+      );
+      return thread;
+    };
+  }
+
+  it("does not alert about mail that was read or archived while the alert waited", async () => {
+    const principal = await owner();
+    const receive = await inbox(principal);
+    const read = await receive(clock);
+    const archived = await receive(clock);
+    await database.db.update(mailThreads).set({ unread: false }).where(eq(mailThreads.id, read.id));
+    await database.db
+      .update(mailThreads)
+      .set({ remoteMailboxIds: ["ARCHIVE"] })
+      .where(eq(mailThreads.id, archived.id));
+    await service().dispatch();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await outcomes()).toEqual(["already_handled", "already_handled"]);
+    await receive(clock);
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 });

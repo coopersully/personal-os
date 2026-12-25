@@ -66,6 +66,7 @@ const calendarListEntrySchema = z.object({
   primary: z.boolean().optional(),
   selected: z.boolean().optional(),
   summary: z.string(),
+  summaryOverride: z.string().optional(),
   timeZone: z.string().optional(),
 });
 
@@ -84,7 +85,8 @@ const eventSchema = z.object({
   attendees: z
     .array(
       z.object({
-        email: z.email(),
+        // Google returns the guest's address as it was typed, or none at all.
+        email: z.string().optional(),
         displayName: z.string().optional(),
         organizer: z.boolean().default(false),
         responseStatus: z
@@ -405,7 +407,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           accessRole: calendar.accessRole,
           color: calendar.backgroundColor ?? null,
           id: calendar.id,
-          name: calendar.summary,
+          name: calendar.summaryOverride || calendar.summary,
           primary: calendar.primary ?? false,
           selected: calendar.selected ?? true,
           timezone: calendar.timeZone ?? "UTC",
@@ -1025,7 +1027,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(remoteCalendarId)}/events/${encodeURIComponent(remoteEventId)}`,
         { ...(etag ? { headers: { "if-match": etag } } : {}), method: "DELETE" },
       );
-      await parseResponse(result.response);
+      // Someone already deleted it at Google, which is what was asked for.
+      if (![404, 410].includes(result.response.status)) await parseResponse(result.response);
       return result.credentials;
     },
 
@@ -1424,7 +1427,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       );
       url.searchParams.set("conferenceDataVersion", "1");
       const result = await authenticatedRequest(credentials, url.toString(), {
-        body: JSON.stringify(toGoogleEvent(input)),
+        body: JSON.stringify(toGoogleEvent(input, { patch: true })),
         ...(etag ? { headers: { "if-match": etag } } : {}),
         method: "PATCH",
       });
@@ -1709,13 +1712,19 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
     extractConferenceUrl(event.location);
   return {
     allDay,
-    attendees: event.attendees.map((attendee) => ({
-      email: attendee.email,
-      name: attendee.displayName ?? null,
-      isOrganizer: attendee.organizer,
-      response:
-        attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
-    })),
+    attendees: event.attendees.flatMap((attendee) => {
+      const email = z.email().safeParse(attendee.email);
+      if (!email.success) return [];
+      return [
+        {
+          email: email.data,
+          name: attendee.displayName ?? null,
+          isOrganizer: attendee.organizer,
+          response:
+            attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
+        },
+      ];
+    }),
     conferenceStatus:
       event.conferenceData?.createRequest?.status.statusCode ?? (conferenceUrl ? "success" : null),
     conferenceUrl,
@@ -1733,8 +1742,15 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
   };
 }
 
-function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<string, unknown> {
+function toGoogleEvent(
+  input: CreateEventInput | UpdateEventInput,
+  options: { patch?: boolean } = {},
+): Record<string, unknown> {
   const value: Record<string, unknown> = {};
+  // PATCH merges start and end with what is stored, and Google refuses an event holding both a
+  // date and a time, so switching all-day on or off clears the other form.
+  const timed = options.patch ? { date: null } : {};
+  const dated = options.patch ? { dateTime: null } : {};
   const conferenceUrl = "conferenceUrl" in input ? input.conferenceUrl : undefined;
   const conferenceProvider = "conferenceProvider" in input ? input.conferenceProvider : undefined;
   if (input.title !== undefined) value.summary = input.title;
@@ -1753,13 +1769,13 @@ function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<strin
   const allDay = input.allDay ?? false;
   if (input.startsAt !== undefined) {
     value.start = allDay
-      ? { date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.startsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.startsAt, timeZone: input.timezone };
   }
   if (input.endsAt !== undefined) {
     value.end = allDay
-      ? { date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.endsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.endsAt, timeZone: input.timezone };
   }
   return value;
 }

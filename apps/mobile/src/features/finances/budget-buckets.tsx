@@ -20,7 +20,6 @@ import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import { RoundButton } from "../../components/round-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { useTheme } from "../../theme";
 import { useLooks, useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
@@ -36,7 +35,7 @@ import { appliedTransaction } from "./mutations";
 import { NewBucket } from "./new-bucket";
 import { formatMoney } from "./presentation";
 import { PushedPage } from "./pushed-page";
-import { IconTile, iconTone, moneyTone, SheetRow, SheetRows } from "./sheet";
+import { moneyTone } from "./sheet";
 import { BucketBar, bucketArtHeight, bucketColor, SpendingWater } from "./spending-picture";
 import {
   Card,
@@ -150,7 +149,6 @@ function bucketWords(rollup: Rollup | undefined, categories: number) {
 
 /** Budget buckets on iPhone: one list, each with what it has used of its limit. */
 function BucketsPicturePage({ month }: { month: string }) {
-  const t = useTheme();
   const query = useBuckets(month);
   const looks = useLooks();
   const taxonomy = query.data?.taxonomy;

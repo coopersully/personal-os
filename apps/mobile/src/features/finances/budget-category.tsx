@@ -52,7 +52,6 @@ function useBudgetCategory() {
   };
 }
 export function FinanceBudgetCategoryScreen() {
-  const t = useTheme();
   const { timezone } = useFinance();
   const categoryIcon = useCategoryIcon();
   const { query, item, valid } = useBudgetCategory();

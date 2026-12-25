@@ -25,6 +25,8 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     "data-use",
     "sms",
     "support",
+    "home-screen",
+    "open/mail",
     ...["today", "mail", "tasks", "calendar", "finances", "agents"].map((slug) => `docs/${slug}`),
   ];
   writeFileSync(join(directory, "index.html"), "app shell");
@@ -137,6 +139,9 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     ["nohmi.xyz", "/?a=1&resetPassword=b", `302 ${app}/?a=1&resetPassword=b`],
     ["nohmi.xyz", "/welcome/", `302 ${site}/`],
     ["nohmi.xyz", "/docs/", "<h1>docs</h1>"],
+    ["nohmi.xyz", "/open/mail/", "<h1>open/mail</h1>"],
+    ["nohmi.xyz", "/open/mail/?add", "<h1>open/mail</h1>"],
+    ["nohmi.xyz", "/mail", `302 ${app}/mail`],
     ["nohmi.xyz", "/login", `302 ${app}/login`],
     ["nohmi.xyz", "/mail?thread=a%2Fb", `302 ${app}/mail?thread=a%2Fb`],
     ["nohmi.xyz", "/settings/security", `302 ${app}/settings/security`],
@@ -149,6 +154,8 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     ["app.nohmi.xyz", "/mail?thread=a", "app shell"],
     ["app.nohmi.xyz", "/welcome/", `302 ${site}/`],
     ["app.nohmi.xyz", "/docs/guide/?a=b", `302 ${site}/docs/guide/?a=b`],
+    ["app.nohmi.xyz", "/home-screen/", `302 ${site}/home-screen/`],
+    ["app.nohmi.xyz", "/open/mail/", `302 ${site}/open/mail/`],
     ["app.nohmi.xyz", "/privacy", `302 ${site}/privacy`],
     ["app.nohmi.xyz", "/expo-sw.js", "app worker"],
     ["app.nohmi.xyz", "/sw.js", "retire"],

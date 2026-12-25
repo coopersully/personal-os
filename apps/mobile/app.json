@@ -76,7 +76,8 @@
         }
       ],
       "@bacons/apple-targets",
-      "./plugins/with-app-shortcuts.cjs"
+      "./plugins/with-app-shortcuts.cjs",
+      "./plugins/with-app-icons.cjs"
     ],
     "scheme": "personal-os"
   }

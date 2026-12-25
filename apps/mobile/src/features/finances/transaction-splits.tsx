@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
@@ -16,7 +15,7 @@ import { TextRow } from "./account-editor";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
 import { CurrentTransaction } from "./current-transaction";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { appliedTransaction, confirmedRejection, parseAmount } from "./mutations";
 import { formatMoney } from "./presentation";
 import {
@@ -48,7 +47,7 @@ export function TransactionSplitForm({
 }) {
   const categoryIcon = useCategoryIcon();
   const { api, owner } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshTransactions();
   const keyboardOffset = useFormKeyboardOffset();
   // Keep the revision the draft was made from; a background refresh never rewrites the parts.
   const [snapshot, setSnapshot] = useState(record);
@@ -108,7 +107,6 @@ export function TransactionSplitForm({
     if (choosing === key) setChoosing(null);
     setEdited(true);
   };
-  const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
   const close = () => {
     if (!edited || submitted) return router.back();
     if (unconfirmed)
@@ -310,6 +308,7 @@ export function TransactionSplitForm({
                       />
                       <EnumChoice
                         label="Treatment"
+                        pair
                         value={part.treatment}
                         disabled={locked}
                         options={treatments}

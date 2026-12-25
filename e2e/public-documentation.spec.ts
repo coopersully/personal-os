@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { renderer } from "./renderer.js";
-
-const signIn = renderer === "vite" ? "Log in" : "Sign in";
+import { submitSignIn } from "./session.js";
 
 const { published }: { published: string[] } = JSON.parse(
   readFileSync(new URL("../apps/web/content/public/research.json", import.meta.url), "utf8"),
@@ -210,18 +208,13 @@ test("sign-in exposes public policies without granting messaging consent", async
   const links = page.getByRole("navigation", { name: "About nohmi and policies" });
   await expect(links).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("sign-in.png"), fullPage: true });
-  if (renderer === "vite") {
-    await links.getByRole("button", { name: "Legal", exact: true }).click();
-    await page.getByRole("menuitem", { name: "SMS Policy", exact: true }).click();
-  } else {
-    // The Expo shell links to the public site; this build answers for it so no test leaves the host.
-    await page.route("https://nohmi.xyz/**", async (route) => {
-      const { pathname } = new URL(route.request().url());
-      await route.fulfill({ response: await page.request.get(pathname) });
-    });
-    await links.getByRole("link", { name: "SMS Policy", exact: true }).click();
-    await expect(page).toHaveURL("https://nohmi.xyz/sms/");
-  }
+  // The Expo shell links to the public site; this build answers for it so no test leaves the host.
+  await page.route("https://nohmi.xyz/**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    await route.fulfill({ response: await page.request.get(pathname) });
+  });
+  await links.getByRole("link", { name: "SMS Policy", exact: true }).click();
+  await expect(page).toHaveURL("https://nohmi.xyz/sms/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "nohmi SMS terms and enrollment",
   );
@@ -268,12 +261,12 @@ test("sign-up is directly addressable and browser history restores the auth page
   await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeVisible();
   await page
-    .getByRole(renderer === "vite" ? "button" : "link", {
+    .getByRole("link", {
       name: "Already have an account? Sign in",
     })
     .click();
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("button", { name: signIn, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/signup$/);
   await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
@@ -286,9 +279,7 @@ test("login restores a protected destination and does not replace the product ro
 }) => {
   await page.goto("/settings?page=security");
   await expect(page).toHaveURL(/\/login\?next=/);
-  await page.getByLabel("Email", { exact: true }).fill("demo+full@nohmi.test");
-  await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
-  await page.getByRole("button", { name: signIn, exact: true }).click();
+  await submitSignIn(page, { email: "demo+full@nohmi.test", password: "#%YxqD2Kz%8S#3" });
   await expect(page).toHaveURL(/\/settings\?page=security$/);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.addInitScript(() => {

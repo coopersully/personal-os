@@ -18,7 +18,7 @@ function input(overrides: Partial<FinanceHealthInput> = {}): FinanceHealthInput 
     forecastSpending: 1_040,
     investmentAllocationKnown: true,
     monthlyIncome: 4_000,
-    postedTransactions: [],
+    postedSpending: 0,
     totalDebt: 0,
     unknownDebtAprCount: 0,
     ...overrides,
@@ -141,20 +141,19 @@ describe("Finance health assessment", () => {
     );
   });
 
-  it("excludes pending and transfer activity from posted spending", () => {
+  it("rates posted spending before there is a forecast", () => {
+    const health = assessFinanceHealth(input({ forecastSpending: null, postedSpending: 800 }), now);
+
+    expect(health.month).toMatchObject({ postedSpending: 800, rating: "on_track" });
+  });
+
+  it("leaves the month unrated when its spending could not be reconciled", () => {
     const health = assessFinanceHealth(
-      input({
-        forecastSpending: null,
-        postedTransactions: [
-          { amount: 800, direction: "expense", pending: false },
-          { amount: 500, direction: "expense", pending: true },
-          { amount: 900, direction: "transfer", pending: false },
-        ],
-      }),
+      input({ forecastSpending: null, postedSpending: null }),
       now,
     );
 
-    expect(health.month).toMatchObject({ postedSpending: 800, rating: "on_track" });
+    expect(health.month).toMatchObject({ postedSpending: null, rating: "unknown" });
   });
 
   it("keeps unknown debt APR and investment allocation as missing evidence", () => {

@@ -10,7 +10,7 @@
     },
     "rootDir": ".",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "types": ["vite/client", "vite-plugin-pwa/client", "vitest/globals"]
+    "types": ["vitest/globals"]
   },
-  "include": ["src", "scripts", "vite.config.ts"]
+  "include": ["src", "scripts"]
 }

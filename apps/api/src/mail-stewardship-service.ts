@@ -41,13 +41,13 @@ import type {
   UpdateMailObligationInput,
 } from "@personal-os/domain";
 import { mailDispositionKindSchema, mailStatusSchema } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
-import { readMailQuestionContext } from "./mail-question-suggestions.js";
+import { readMailQuestionContext, recentConversationSince } from "./mail-question-suggestions.js";
 import {
   afterExactCursor,
   decodeExactCursor,
@@ -306,8 +306,10 @@ export function createMailStewardshipService({ db, now }: Options) {
             lte(mailThreads.receivedAt, new Date(`${scope.end}T23:59:59.999Z`)),
           );
         } else {
+          // Old starred mail asks nothing, so it must not fill the limit ahead of newer mail.
           threadConditions.push(sql`(
-            (${mailThreads.starred} = true AND NOT EXISTS (
+            (${mailThreads.starred} = true
+              AND ${mailThreads.receivedAt} >= ${recentConversationSince(asOf)} AND NOT EXISTS (
               SELECT 1 FROM mail_thread_dispositions disposition
               WHERE disposition.thread_id = ${mailThreads.id} AND disposition.current = true
             ))
@@ -415,9 +417,14 @@ export function createMailStewardshipService({ db, now }: Options) {
         const effectRows = await tx
           .select({ status: mailRuleWorkItems.status, total: sql<number>`count(*)::int` })
           .from(mailRuleWorkItems)
+          .leftJoin(mailThreads, eq(mailThreads.id, mailRuleWorkItems.threadId))
           .where(
             and(
               eq(mailRuleWorkItems.userId, userId),
+              // Work scheduled for a later day, such as trash after seven days, is not unsettled.
+              sql`(${mailRuleWorkItems.status} <> 'pending' or (${mailRuleWorkItems.dueAt} <= ${asOf}
+                and coalesce(${mailThreads.receivedAt} + make_interval(days =>
+                  coalesce((${mailRuleWorkItems.action}->>'afterDays')::int, 0)) <= ${asOf}, true)))`,
               scope.type !== "all_outstanding"
                 ? threadIds.length > 0
                   ? inArray(mailRuleWorkItems.threadId, threadIds)
@@ -434,10 +441,22 @@ export function createMailStewardshipService({ db, now }: Options) {
             effectCounts.pending += row.total;
         }
 
+        const [openTotal] = await tx
+          .select({ total: count() })
+          .from(mailStewardshipQuestions)
+          .where(
+            and(
+              eq(mailStewardshipQuestions.userId, userId),
+              eq(mailStewardshipQuestions.status, "open"),
+            ),
+          );
+        const openQuestionTotal = openTotal?.total ?? 0;
+
         if (threadIds.length === 0) {
           return {
             effectCounts,
             now: asOf.toISOString(),
+            openQuestionTotal,
             profileId: approval?.profileId ?? null,
             profileVersion: approval?.profileVersion ?? null,
             rulebookVersion,
@@ -589,6 +608,7 @@ export function createMailStewardshipService({ db, now }: Options) {
           effectCounts,
           ...(evidenceLimited ? { evidenceLimited } : {}),
           now: asOf.toISOString(),
+          openQuestionTotal,
           outboundMessages,
           profileId: approval?.profileId ?? null,
           profileVersion: approval?.profileVersion ?? null,
@@ -636,10 +656,14 @@ export function createMailStewardshipService({ db, now }: Options) {
                 version: obligation.version,
               })),
               openQuestions: (questionsByThread.get(thread.id) ?? []).map((question) => ({
+                // A question opened by feedback offers no choices and waits for a correction.
+                askedByMaintenance:
+                  question.kind === "needs_disposition" && question.options.length > 0,
                 fingerprint: question.fingerprint,
                 id: question.id,
                 version: question.version,
               })),
+              receivedAt: thread.receivedAt.toISOString(),
               snoozedUntil: snoozeByThread.get(thread.id)?.until.toISOString() ?? null,
               source: {
                 accountId: thread.accountId,
@@ -1431,6 +1455,41 @@ export function createMailStewardshipService({ db, now }: Options) {
             }),
           );
           dispositionCount += 1;
+        }
+
+        for (const withdrawal of recalculated.questionWithdrawals) {
+          const [before] = await tx
+            .select()
+            .from(mailStewardshipQuestions)
+            .where(
+              and(
+                eq(mailStewardshipQuestions.id, withdrawal.questionId),
+                eq(mailStewardshipQuestions.userId, userId),
+              ),
+            )
+            .for("update");
+          // An answer that arrived first wins.
+          if (before?.status !== "open" || before.version !== withdrawal.expectedVersion) continue;
+          const closed = requireDatabaseRecord(
+            (
+              await tx
+                .update(mailStewardshipQuestions)
+                .set({ status: "dismissed", updatedAt: now(), version: before.version + 1 })
+                .where(eq(mailStewardshipQuestions.id, before.id))
+                .returning()
+            )[0],
+            "The Mail question could not be closed.",
+          );
+          await tx.insert(auditEvents).values(
+            auditValues({
+              action: "mail_question.withdrawn",
+              after: auditSnapshot(closed),
+              before: auditSnapshot(before),
+              entityId: closed.id,
+              entityType: "mail_question",
+              ...context,
+            }),
+          );
         }
 
         let questionCount = 0;

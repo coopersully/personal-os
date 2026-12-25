@@ -44,7 +44,7 @@ function item(overrides: Partial<TasksAgentItem>): TasksAgentItem {
 }
 
 const h = vi.hoisted(() => ({
-  share: vi.fn(async (_content: { message: string }) => ({ action: "sharedAction" })),
+  push: vi.fn(),
   toast: Object.assign(vi.fn(), {
     loading: vi.fn(() => "toast"),
     success: vi.fn(),
@@ -59,11 +59,8 @@ const h = vi.hoisted(() => ({
   undo: vi.fn(),
   cancel: vi.fn(async () => ({})),
 }));
-vi.mock("react-native", async () => ({
-  ...(await import("../../../test/native")),
-  Share: { share: h.share },
-}));
-vi.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
+vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("expo-router", () => ({ router: { push: h.push }, Stack: { Screen: () => null } }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/screen", () => ({
@@ -116,12 +113,12 @@ it("asks one yes/no question per card", () => {
   expect(undoOutcome(new Error("offline"))).toBe("failed");
 });
 
-it("shares the setup message and disconnects through Sonner", async () => {
+it("changes how often it runs and disconnects through Sonner", async () => {
   mount();
   expect(await screen.findByText(/Your Tasks agent is connected/)).toBeVisible();
   expect(await screen.findByText("Nothing waiting.")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Share Tasks setup message" }));
-  await waitFor(() => expect(h.share).toHaveBeenCalledWith({ message: "Run Tasks hourly" }));
+  fireEvent.click(screen.getByRole("button", { name: "Change how often it runs" }));
+  expect(h.push).toHaveBeenCalledWith("/settings/agents/turn-on?agents=tasks");
   fireEvent.click(screen.getByRole("button", { name: "Disconnect this agent" }));
   await waitFor(() => expect(h.cancel).toHaveBeenCalledWith("schedule-1", 1));
   await waitFor(() =>
@@ -140,7 +137,8 @@ it("shares the setup message and disconnects through Sonner", async () => {
 it("offers setup when no agent is connected", async () => {
   h.schedules = [];
   mount();
-  expect(await screen.findByText(/Start a dedicated Tasks chat/)).toBeVisible();
+  expect(await screen.findByText(/Turn it on and it works/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Turn on the Tasks agent" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Disconnect this agent" })).toBeNull();
 });
 

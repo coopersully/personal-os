@@ -84,6 +84,27 @@ test("the web alias and .js specifiers resolve to TypeScript sources", () => {
   assert.equal(rewriteSpecifier(mobile, "./theme.js"), null);
 });
 
+test("Windows paths resolve like every other path", () => {
+  const windows = (path) => path.replaceAll("/", "\\");
+  const origin = windows(web("src/features/settings/settings-layout.tsx"));
+  assert.equal(rewriteSpecifier(origin, "@/web-root.js"), web("src/web-root.tsx"));
+  assert.equal(
+    webBuildFor("../locales/index.js", "C:\\r\\node_modules\\zod\\v4\\locales\\index.js"),
+    join(import.meta.dirname, "zod-locales.js"),
+  );
+  assert.ok(webBuildFor("d3-format", "C:\\r\\node_modules\\d3-format\\src\\index.js"));
+  const origins = [];
+  const context = {
+    originModulePath: windows(join(workspace, "apps/mobile/src/theme.ts")),
+    resolveRequest: (next) => {
+      origins.push(next.originModulePath);
+      return { type: "sourceFile", filePath: "react" };
+    },
+  };
+  createResolveRequest()(context, "react", "ios");
+  assert.deepEqual(origins, [context.originModulePath]);
+});
+
 test("React resolves once from the Expo project", () => {
   assert.ok(isSingleton("react") && isSingleton("react/jsx-runtime"));
   assert.ok(isSingleton("react-dom") && isSingleton("react-dom/client"));
@@ -350,15 +371,12 @@ test("resync never follows a replaced folder or infers ownership after cache los
   assert.equal(await readFile(join(destination, "old.svg"), "utf8"), "old");
 });
 
-test("both web shells remove signup secrets before starting the application", () => {
+test("the web shell removes signup secrets before starting the application", () => {
   const script = readFileSync(web("public/signup-link.js"), "utf8");
-  for (const filename of [web("index.html"), join(workspace, "apps/mobile/public/index.html")]) {
-    const html = readFileSync(filename, "utf8");
-    assert.match(
-      html,
-      /<head>\s*<meta charset="UTF-8" \/>\s*<script src="\/signup-link.js"><\/script>/,
-    );
-  }
+  assert.match(
+    readFileSync(join(workspace, "apps/mobile/public/index.html"), "utf8"),
+    /<head>\s*<meta charset="UTF-8" \/>\s*<script src="\/signup-link.js"><\/script>/,
+  );
   const location = new URL("https://example.com/signup?next=%2Ftasks#inviteCode=abcd2345");
   const window = {};
   const history = {

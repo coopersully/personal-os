@@ -14,6 +14,7 @@ import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { useSwitchColors } from "../../components/switch-colors";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
@@ -304,6 +305,7 @@ export function AccountStep({
   const client = useQueryClient();
   const current = useCurrentSession();
   const t = useTheme();
+  const switchColors = useSwitchColors(financeSetupPrimary);
   const structures = accountStructure(accounts);
   const structure = structures.get(account.id);
   // Details can change planning and ownership while this step stays mounted.
@@ -367,7 +369,6 @@ export function AccountStep({
       let used = false;
       actionToast(`Saved ${account.name}`).success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {
@@ -542,7 +543,7 @@ export function AccountStep({
           }
           value={answer.yours}
           onValueChange={(yours) => set({ yours })}
-          trackColor={{ true: financeSetupPrimary }}
+          {...switchColors}
         />
       </View>
       {answer.yours && account.ownershipType !== "joint" && (

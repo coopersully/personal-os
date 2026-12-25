@@ -1,8 +1,10 @@
 import { useContext } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme, workspaceColor } from "../theme";
+import { useHoldMenu } from "./hold-menu";
 import { Icon, type IconName } from "./icons";
+import type { RowAction } from "./row-action-button";
 import { captureGap, captureSize, WorkspaceClearance } from "./workspace-clearance";
 
 /**
@@ -17,6 +19,7 @@ export function RoundButton({
   badge,
   disabled = false,
   onPress,
+  hold,
 }: {
   icon: IconName;
   label: string;
@@ -26,19 +29,30 @@ export function RoundButton({
   badge?: string | undefined;
   disabled?: boolean;
   onPress: () => void;
+  /** The other things it can add, for a finger that stays down. */
+  hold?: readonly RowAction[] | undefined;
 }) {
   const theme = useTheme();
+  const { props: holding, menu, held } = useHoldMenu(label, disabled ? undefined : hold);
   const insets = useSafeAreaInsets();
-  const docked = useContext(WorkspaceClearance) > 0;
+  const clearance = useContext(WorkspaceClearance);
   const { fill, ink } = roundButtonTone(theme, workspace);
   return (
     <View
       style={[
         styles.floating,
-        { bottom: docked ? insets.bottom + captureGap : Math.max(insets.bottom, 18) },
+        {
+          bottom: !clearance
+            ? Math.max(insets.bottom, 18)
+            : // The browser paints the dock's fade over the page, so the button rests above it.
+              Platform.OS === "web"
+              ? clearance
+              : insets.bottom + captureGap,
+        },
       ]}
     >
       <Pressable
+        {...holding}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityHint={hint}
@@ -47,7 +61,7 @@ export function RoundButton({
         onPress={onPress}
         style={({ pressed }) => [
           styles.button,
-          { backgroundColor: fill, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
+          { backgroundColor: fill, opacity: disabled ? 0.4 : pressed || held ? 0.8 : 1 },
         ]}
       >
         <Icon name={icon} size={24} color={ink} />
@@ -66,6 +80,7 @@ export function RoundButton({
           </View>
         )}
       </Pressable>
+      {menu}
     </View>
   );
 }

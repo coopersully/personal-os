@@ -18,6 +18,29 @@ metadata. The Mac production target is `https://mcp.nohmi.xyz/mcp`. Connect
 new clients there. Clients connected at the previous address keep working, because the server
 still accepts tokens issued for that audience.
 
+## The everyday tool list
+
+An ordinary connection lists about sixty everyday tools, the tools nohmi's own agent instructions
+name, and three that reach everything else:
+
+- `find_nohmi_tools` takes a few words or exact names and returns matching tools with their inputs.
+- `run_nohmi_read` runs a found tool that only reads or previews.
+- `run_nohmi_change` runs a found tool that changes something. It is marked destructive, so clients
+  ask before it by default.
+
+Nothing is lost and nothing is widened: a found tool passes the same input checks, scopes, review
+policy and audit as a listed one, and a search never shows a tool the connection may not use.
+`get_nohmi_context` names the listed tools and counts the rest.
+
+- `apps/mcp/src/tool-listing.ts` holds the lists. An unattended run cannot be asked to allow a new
+  tool, so every tool named in instructions nohmi writes must stay listed; a test reads those files.
+  The coordinator's tools need `today:publish`, and Finance upkeep's need `finances:maintain`.
+- Scheduled agents on an exact Tasks, Calendar, coordinator or texting grant keep their whole list.
+- An unlisted tool still answers when called by name, so a client with an older list keeps working.
+- Listed inputs name a format such as `date-time` instead of spelling out its pattern. The server
+  checks the full rule either way.
+- Add a tool to the everyday list only when an ordinary day needs it.
+
 ## Week plan
 
 `get_week_plan` reads the plan for this week or the next: its yes/no cards with answers, the next
@@ -61,12 +84,12 @@ behavior. Storage erasure and account-wide retention/export reconciliation remai
 ## Tracker and observation API
 
 `/v1/trackers` and `/v1/observations` expose the durable Habits and goals ledger over HTTP. MCP
-exposes the reads as `list_trackers` and `list_observation_history` (`tracking:read`); there are
-no MCP write tools until agent grants exist.
+exposes the reads as `list_trackers` and `list_observation_history` (`tracking:read`). Changes go
+through the [habit tools](#habits).
 
-- Reads require `tracking:read`. Writes (create or archive a tracker, log or erase an entry) require
-  `tracking:write` and an interactive person; agent writes wait for verified I1 grants.
-- Agent sessions never see sensitive trackers. Reading one, or any tracker the caller cannot read,
+- Reads require `tracking:read` and writes `tracking:write`, for the person and for
+  [an agent they direct](#what-an-agent-the-person-directs-can-do). Only the person can erase an entry.
+- Agent sessions never see or change sensitive trackers, their entries or their timers. Reading one, or any tracker the caller cannot read,
   returns `coverage: "restricted"` with a `null` total and no entries, never a zero.
 - A direct entry is identified by a client-chosen `entryId` and increasing `entryRevision`. An exact
   retry is a no-op; the same revision or request with a different payload returns 409. Replaying an
@@ -82,7 +105,7 @@ no MCP write tools until agent grants exist.
   the revision the client saw; repeating a transition that already happened is a no-op and a
   tracker allows one open session. Stopping never logs. `confirm` writes one observation of the
   active (or corrected) minutes; each correction uses the next `confirmationRevision` and the
-  observation revision the person saw. `discard` leaves nothing logged. Writes are human-only.
+  observation revision the person saw. `discard` leaves nothing logged.
 - `GET /v1/observations/export` returns every readable tracker and unerased entry with its full
   revision history and Trash state. Agent sessions get the same export without sensitive trackers.
 
@@ -90,7 +113,8 @@ no MCP write tools until agent grants exist.
 
 A habit is one tracker with a weekly target in days. `GET /v1/habits` and the MCP read `list_habits`
 (`tracking:read`) return each habit with its week from Monday to Sunday. Creating a habit, changing
-its target, logging a day and answering a suggestion need `tracking:write` and an interactive person.
+its target, logging a day and answering a suggestion need `tracking:write`; MCP has `save_habit`,
+`log_habit`, `remove_habit_entry`, `answer_habit_suggestion` and `run_habit_timer`.
 
 - A day counts once, however many entries it has. An `open` day has nothing recorded; it is never
   reported as missed.
@@ -100,8 +124,32 @@ its target, logging a day and answering a suggestion need `tracking:write` and a
   with `/v1/observations/trash`.
 - A habit behind its own pace after the third day may carry one suggested time a week. It appears
   only when Calendar coverage is complete and that time is free, and an agent needs
-  `calendar:read` to see it. Yes plans one Task and never logs the habit; No is final for the week.
-- Private habits do not exist for agent sessions.
+  `calendar:read` to see it. Yes plans one Task, which an agent also needs `tasks:write` for, and never logs the habit; No is
+  final for the week.
+- Private habits do not exist for agent sessions, and an agent cannot add one.
+
+### What an agent the person directs can do
+
+An agent with the workspace's change access can make the same everyday changes as the person. nohmi's
+own scheduled agents are refused: on the exact Tasks, Calendar and coordinator grants these tools are
+hidden and the API answers 403.
+
+| Area | Tools | Access |
+| --- | --- | --- |
+| Habits and timers | `save_habit`, `log_habit`, `remove_habit_entry`, `answer_habit_suggestion`, `run_habit_timer` | `tracking:write` |
+| Rituals, set up only | `list_rituals`, `save_ritual` | `tracking:write` |
+| Today | `get_today_settings`, `update_today_settings` | `today:publish` |
+| Reminders | `get_reminder_settings`, `update_reminder_settings` | `reminders:write` |
+| Suggested times | `list_schedule_suggestions`, `answer_schedule_suggestion` | `tasks:write` or `calendar:write` |
+| Icons and colors | `list_icons_and_colors`, `set_icon_and_color` | change access to that record's workspace |
+| Mail | `update_mail_preferences`, `answer_mail_decision`, `answer_mail_suggestion`, `mark_mail_list_read`, `delete_managed_mail_list`, `decline_mail_rule` | `mail:write` |
+
+- These stay the person's: connecting apps, keys, access, sessions and bank sign-in; answering, finishing,
+  skipping or deleting a ritual; private habits; erasing for good; and sending the reply on a Mail decision
+  card. An agent that may send mail sends a draft of its own instead.
+- A connection that has Mail and nothing else cannot change Mail preferences. That grant is the same as the
+  scheduled Mail agent's, which reads what strangers write and must not rewrite its own instructions.
+- Every change is recorded in Activity under the agent's name.
 
 ### Goals
 
@@ -277,6 +325,10 @@ once, keeps it recoverable for 30 days, then purges it to a content-free tombsto
 
 See the [tool dictionary](engineering/workspace-agent-tools.md),
 [`User Knowledge`](product/user-knowledge.md), and [`ADR 0005`](architecture/0005-user-knowledge.md).
+
+Agents open one page of the product guide at a time with `read_nohmi_guide`. Its description is the only
+part every session carries. The pages are in `packages/domain/src/guide.ts` and people read the same ones
+in Settings, under **How nohmi works**. Update the page when a change makes it wrong.
 
 The following discovery rules describe the current pre-cutover implementation evidence. The target
 identifiers are defined above and replace these names at hard cutover.
@@ -831,7 +883,7 @@ do not replay the request, not that nohmi can reconcile a missing audit record.
 
 ## Authorization
 
-Open **Settings → Connected agents** for the current deployment's MCP URL. A new
+Open **Agents → Connect an app** for the current deployment's MCP URL and each app's steps. A new
 account can go directly there from the Ready step. The person completes that
 one unavoidable connection handoff; after authentication, the host calls
 `get_nohmi_setup` and nohmi supplies the current domain context and next work. A
@@ -854,8 +906,8 @@ profile-only fallback, and hosts must not infer executable behavior from a
 different domain's support level.
 
 Remote MCP OAuth is the recommended connection. The host dynamically registers,
-the user signs in to nohmi, and the consent page lists the requested permissions
-before issuing audience-bound access and rotating refresh tokens. Provider
+the user signs in to nohmi, picks Off, Read or Change per workspace on /connect
+and returns with audience-bound access and rotating refresh tokens. Provider
 credentials remain inside nohmi. Local or manual hosts that cannot complete OAuth
 can use an explicitly scoped personal access token from the advanced section.
 
@@ -883,6 +935,10 @@ revision, preview, ownership, and provider prerequisites. The execution adapters
 require bypass to be enabled separately. Existing tokens gain no new authority.
 The scope registry is implemented in `apps/api/src/oauth-service.ts` and advertised
 by protected-resource metadata in `apps/mcp/src/http.ts`.
+
+A server can close Mail and Calendar to agents where they hold Google data. The scopes are then absent
+from `access.grantedScopes`, and `access.withheldWorkspaces` names what is closed. See
+[closing Google data to agents](engineering/connector-reliability.md#closing-google-data-to-agents).
 
 Texting exposes `read_text_conversation` and `send_text_message`. Sending needs
 a fresh receipt from a preceding read, so the agent sees the current thread and
@@ -969,8 +1025,8 @@ should not ask users about or narrate cosmetic icon choices unless users explici
 unverified platform label. The orientation context also includes `agentAccount` for authenticated
 agents. These tools do not require Finance access and never expand credential scopes.
 
-One account identity may span several surfaces after its owner links their connections in shared
-Connected agents settings. Agents cannot enumerate other profiles or supply an account ID to select
+One account identity may span several surfaces after its owner links their connections on the
+Agents page. Agents cannot enumerate other profiles or supply an account ID to select
 or impersonate one. Platform account IDs and email addresses are not inferred or requested from the
 model. See [Shared agent accounts](product/agent-accounts.md) for ownership, attribution and recovery.
 
@@ -1090,6 +1146,11 @@ event (`mail.sender_screened` or `mail.senders_screened`) with each address's ea
 `list_finance_questions` lists a pending question whose stored form no longer reads under
 `unreadable` with its failing field paths, never failing the page; follow `nextAfter` as `after`.
 
+Maintenance keeps at most 25 questions open for one person and asks about the newest mail first. It
+never asks about a conversation with no new message in 30 days, unless an open attention item or a goal
+points at it, and it closes its own open questions once their mail goes that quiet. Those read as
+`dismissed`. Questions opened by feedback stay until they are answered.
+
 Paged lists never skip a row written in the same millisecond as a page boundary. The Mail
 question and obligation cursors carry the exact microsecond timestamp and ID, so they need no
 lookup and survive deletion of the boundary row. Task list, project, reminder, Task and activity
@@ -1168,3 +1229,21 @@ Publishing a policy's own card must not invalidate that exact preview; policy ap
 excludes only that self-reference from the financial-impact comparison.
 
 The Claude reply connector uses `/mcp/texting` and publishes its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/texting`. Its OAuth audience is the complete texting URL. Its default and maximum permissions are `texting:read`, `texting:write` and `texting:execute`. Setup clients can read the dedicated URL from `textingMcpUrl` in the owner connection guide.
+
+## Turning agents on and running them
+
+`get_agent_setup` lists the agents the person asked to turn on, each with the scheduled task to create.
+`finish_agent_setup` says the task exists and turns the agent on. `start_agent_run` opens every run with
+the current instructions and the moment to read from; `finish_agent_run` closes it with one sentence for
+the person. `post_agent_message` puts a question in the Mail, Tasks or Calendar channel, once per key, at
+most ten a day and without a push. All five work on one connection that holds the agent's permissions,
+and none can add a permission or turn on an agent of a workspace the account can't open. The flow and its
+limits are in [turning an agent on](product/automation-hosts.md#turning-an-agent-on).
+
+## The person's own automations
+
+`list_automations` lists them with their steps, schedule, access, last run and any setup waiting on this
+app. `create_automation`, `update_automation` and `remove_automation` change them;
+`finish_automation_setup` says the scheduled task exists. `start_automation_run` and
+`finish_automation_run` open and close every run. An agent can't raise what an automation may use. The
+rules are in [the person's own automations](product/automation-hosts.md#the-persons-own-automations).

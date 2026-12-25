@@ -57,6 +57,7 @@ import {
   setFinanceBudgetPlanInputSchema,
   setFinanceTransactionBreakdownInputSchema,
   toCents,
+  type UpdateFinanceIncomeStreamInput,
   updateFinanceIncomeStreamInputSchema,
   updateFinanceMerchantInputSchema,
   updateFinanceProfileInputSchema,
@@ -88,6 +89,7 @@ import {
 import { reservedLedgerTransactions } from "./finance/ledger-relationships.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
 import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
+import { readFinancePlanningDate } from "./finance/posting-day.js";
 import { financeQuestionLimit } from "./finance/question-limit.js";
 import { findClaimReplay } from "./finance/reimbursement-create-replay.js";
 import {
@@ -104,6 +106,7 @@ import {
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
 import { profileMonthlyNet, reliableMonthlyCapacity } from "./finance-planning.js";
 import {
+  isPostedCredit,
   reimbursementTimezone,
   requireReceiptEligibility,
 } from "./finance-reimbursement-eligibility.js";
@@ -493,6 +496,17 @@ function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): Fina
  * Separates Finance semantic preparation from its eventual disposition. The
  * only source of bypass authority is the persisted Finance settings row.
  */
+/** "twice a month on days 15 and 31, next on 2026-12-31", for the person who reviews it. */
+function payScheduleWords(schedule: NonNullable<UpdateFinanceIncomeStreamInput["schedule"]>) {
+  const every = {
+    weekly: "every week",
+    biweekly: "every two weeks",
+    monthly: "once a month",
+    semimonthly: `twice a month on days ${schedule.semimonthlyDays?.join(" and ")}`,
+  }[schedule.cadence];
+  return `${every}, next on ${schedule.nextDate}`;
+}
+
 export function createFinanceActionService({
   db,
   finances,
@@ -589,11 +603,17 @@ export function createFinanceActionService({
 
     switch (actionKind) {
       case "profile": {
-        const input = parse<Record<string, unknown>>(updateFinanceProfileInputSchema);
-        if (!input)
+        const parsed = parse<Record<string, unknown>>(updateFinanceProfileInputSchema);
+        if (!parsed)
           return missing("Provide a complete valid Finance profile.", [
             profileValidationAnswer(rawInput),
           ]);
+        // Fix the day now, so an approval tomorrow still applies the profile that was reviewed.
+        const input: Record<string, unknown> = {
+          ...parsed,
+          effectiveDate:
+            parsed.effectiveDate ?? (await readFinancePlanningDate(executor, userId, now())),
+        };
         const account = input.payAccountId
           ? await row(
               lockRead(
@@ -2274,7 +2294,7 @@ export function createFinanceActionService({
             ]);
         }
         if (input.data.operation === "match_credit") {
-          if (!lockedCredit || lockedCredit.pending || lockedCredit.direction !== "income")
+          if (!lockedCredit || !isPostedCredit(lockedCredit))
             return missing("Choose a posted income credit to reconcile.", [
               expectedAnswer("creditTransactionId", "string"),
             ]);
@@ -2359,7 +2379,7 @@ export function createFinanceActionService({
         };
       }
       case "income_stream": {
-        const input = parse<Record<string, unknown>>(updateFinanceIncomeStreamInputSchema);
+        const input = parse<UpdateFinanceIncomeStreamInput>(updateFinanceIncomeStreamInputSchema);
         const id = typeof rawInput.id === "string" ? rawInput.id : "";
         if (!input || !id)
           return missing("Provide a valid income-stream ID, displayed revision and status.", [
@@ -2392,7 +2412,11 @@ export function createFinanceActionService({
             {
               entityId: item.id,
               entityType: "finance_income_stream",
-              summary: `Set ${item.displayName} to ${String(input.status)}.`,
+              summary: input.schedule
+                ? `Set ${item.displayName} to arrive ${payScheduleWords(input.schedule)}.`
+                : input.paycheck
+                  ? `Record a changed paycheck from ${item.displayName}.`
+                  : `Set ${item.displayName} to ${input.status}.`,
             },
           ],
           [localSource(item.id, item.updatedAt.toISOString())],

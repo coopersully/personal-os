@@ -27,8 +27,9 @@ is required. Finance schedule creation also ensures an identity on its already a
 platform label when the identity is still unknown. `get_agent_account` and the orientation context
 return only the caller's current identity.
 
-Shared Connected agents settings lets the authenticated owner rename a profile, label its account,
-correct its platform, link a connection to an existing account, or separate it into a new account.
+An app's page under Agents lets the authenticated owner rename its profile. Reconnecting an app keeps the
+same profile unless the owner says it is a new one. The API can also label an account, correct its
+platform, link a connection to an existing account, or separate it into a new one.
 Agents cannot link, rename, enumerate other accounts, or choose an arbitrary identity for attribution.
 A mismatched known platform cannot be linked without first correcting its owner-managed metadata.
 Dormant profiles remain available after relinking so an identity is not silently destroyed.

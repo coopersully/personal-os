@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { TrackerSession } from "@personal-os/api-client";
 import type { HabitList, TrackedHabit } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "./data";
@@ -58,6 +58,8 @@ const h = vi.hoisted(() => ({
   undoHabitSuggestion: vi.fn(),
   push: vi.fn(),
   back: vi.fn(),
+  replace: vi.fn(),
+  history: true,
   success: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
@@ -73,7 +75,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("../../components/header-page", () => ({ useWorkspaceHeader: () => {} }));
 vi.mock("expo-router", () => ({
-  router: { push: h.push, back: h.back },
+  router: { push: h.push, back: h.back, replace: h.replace, canGoBack: () => h.history },
   useLocalSearchParams: () => h.params,
   Stack: {
     Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => (
@@ -121,6 +123,7 @@ function habit(overrides: Partial<TrackedHabit> = {}, logged: string[] = []): Tr
 const show = (node: ReactNode) => render(<MobileDataProvider>{node}</MobileDataProvider>);
 beforeEach(() => {
   vi.clearAllMocks();
+  h.history = true;
   h.params = {};
   h.data = { habits: [habit()], suggestions: [] };
   h.listHabits.mockImplementation(async () => h.data);
@@ -406,6 +409,35 @@ it("pauses a habit and removes a wrong amount from its week", async () => {
   expect(h.updateHabit).toHaveBeenCalledWith(walk, { expectedRevision: 4, paused: true });
 });
 
+it("undoes the amount just logged, not one that arrived from elsewhere", async () => {
+  const read = habit({ name: "Read", kind: "count", unit: "pages", cue: null });
+  h.params = { id: walk };
+  h.data = { habits: [read], suggestions: [] };
+  // Another device logged 3 pages after this page was read.
+  const entries = [
+    { id: "theirs", revision: 1, value: 3, source: "direct" as const },
+    { id: "mine", revision: 1, value: 20, source: "direct" as const },
+  ];
+  h.checkInHabit.mockResolvedValue({
+    ...read,
+    week: {
+      ...read.week,
+      days: read.week.days.map((day) =>
+        day.date === "2026-12-16" ? { ...day, state: "logged" as const, entries } : day,
+      ),
+    },
+  });
+  show(<HabitEditorScreen />);
+  fireEvent.change(await screen.findByLabelText("Add pages"), { target: { value: "20" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Log 20 for/ }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Read logged", expect.anything()));
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.trashObservation).toHaveBeenCalledWith(expect.objectContaining({ id: "mine" })),
+  );
+});
+
 it("skips a suggestion for the week, and drops one that changed", async () => {
   const suggestion = {
     habitId: walk,
@@ -453,6 +485,16 @@ it("asks for a unit only where one is needed, and explains an empty or missing h
   const draft = { ...habitDraft(), name: "Run" };
   expect(newHabit(walk, { ...draft, kind: "quantity", unit: " miles " }).unit).toBe("miles");
   expect(newHabit(walk, { ...draft, kind: "count", unit: "" }).unit).toBeNull();
+});
+
+it("opens the habit list after a save when the form was the tab's first page", async () => {
+  h.history = false;
+  h.createHabit.mockResolvedValue(habit());
+  show(<HabitEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Habit"), { target: { value: "Walk" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks/habits"));
+  expect(h.back).not.toHaveBeenCalled();
 });
 
 it("creates a habit from its name and target, and says when a new target starts", async () => {
@@ -517,4 +559,26 @@ it("keeps drafts, amounts and suggestion copy exact", () => {
       timeZone: "America/New_York",
     }).question,
   ).toBe("Walk Thursday at 6 PM?");
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("logs, pauses and archives a habit from its row", async () => {
+  h.data = { habits: [habit()], suggestions: [] };
+  h.updateHabit.mockResolvedValue(habit({ archived: true, revision: 5 }));
+  show(<HabitsScreen />);
+  const row = (await screen.findAllByRole("button", { name: /^Walk/ }))[0] as HTMLElement;
+  expect(held(row)).toEqual([expect.stringMatching(/today/), "Pause habit", "Archive habit"]);
+  fireEvent.click(screen.getByRole("button", { name: "Archive habit" }));
+  await waitFor(() =>
+    expect(h.updateHabit).toHaveBeenCalledWith(walk, { expectedRevision: 4, archived: true }),
+  );
 });

@@ -1,4 +1,5 @@
 import {
+  auditEvents,
   automationHostSchedules,
   type Database,
   todayDashboardSettings,
@@ -15,9 +16,10 @@ import {
 } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
 import type { Context, Hono } from "hono";
+import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { AppEnv, RequestLog } from "../types.js";
-import { parseBody, requireHuman, requireScope } from "./support.js";
+import { parseBody, personOrDirectedAgent, requireHuman, requireScope } from "./support.js";
 
 type Store = Pick<Database, "select">;
 
@@ -103,7 +105,8 @@ async function readSetup(
 
 /**
  * Today setup progress and the morning briefing setting. Both live on the account's Today settings
- * row so they hold across devices. Writes are the person's own; agents can read.
+ * row so they hold across devices. An agent the person directs can change the settings; the setup
+ * steps are the person's own.
  */
 export function registerTodaySetup(
   app: Hono<AppEnv>,
@@ -122,7 +125,31 @@ export function registerTodaySetup(
     c.json(await read(c, c.get("principal").userId)),
   );
 
-  app.patch("/v1/today/morning-briefing", requireHuman, async (c) => {
+  const saveSettings = (
+    c: Context<AppEnv>,
+    set: Partial<typeof todayDashboardSettings.$inferInsert>,
+  ) =>
+    db.transaction(async (tx) => {
+      const principal = c.get("principal");
+      const { userId } = principal;
+      await tx
+        .insert(todayDashboardSettings)
+        .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...set })
+        .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
+      await tx.insert(auditEvents).values(
+        auditValues({
+          action: "today.settings_updated",
+          after: set,
+          before: null,
+          entityId: userId,
+          entityType: "today_settings",
+          principal,
+          requestId: c.get("requestId"),
+        }),
+      );
+    });
+  const settingsAccess = personOrDirectedAgent("today:read", "today:publish");
+  app.patch("/v1/today/morning-briefing", settingsAccess, async (c) => {
     const { userId } = c.get("principal");
     const change = await parseBody(c, todayMorningBriefingUpdateSchema);
     const set = {
@@ -131,21 +158,15 @@ export function registerTodaySetup(
       // hour) is a separate setting and is never written here.
       ...(change.minute === undefined ? {} : { morningMinute: change.minute }),
     };
-    await db
-      .insert(todayDashboardSettings)
-      .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...set })
-      .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
+    await saveSettings(c, set);
     return c.json(await read(c, userId));
   });
 
-  app.patch("/v1/today/decision-alerts", requireHuman, async (c) => {
+  app.patch("/v1/today/decision-alerts", settingsAccess, async (c) => {
     const { userId } = c.get("principal");
     const { enabled } = await parseBody(c, todayDecisionAlertsSchema);
     const set = { decisionAlertsEnabled: enabled };
-    await db
-      .insert(todayDashboardSettings)
-      .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...set })
-      .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
+    await saveSettings(c, set);
     return c.json(await read(c, userId));
   });
 

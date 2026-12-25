@@ -2,6 +2,9 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import { type AccessScope, accessScopeSchema, localDayRange } from "@personal-os/domain";
 import { registerPersonalOsContextTool, registerPersonalOsDiscovery } from "./discovery.js";
+import { availableToolNames } from "./tool-catalog.js";
+import { listedToolNames } from "./tool-listing.js";
+import { shortenToolList } from "./tool-shortlist.js";
 import { createPersonalOsToolSurface } from "./tool-surface.js";
 import { registerActivityTools } from "./tools/activity.js";
 import { registerAgentAccountTools } from "./tools/agent-account.js";
@@ -9,6 +12,7 @@ import { registerAssistantTools } from "./tools/assistant.js";
 import { registerCalendarEventTools, registerCalendarListTools } from "./tools/calendar.js";
 import { registerCalendarAgentTools } from "./tools/calendar-agent.js";
 import { registerCalendarManagementTools } from "./tools/calendar-management.js";
+import { registerCustomAutomationTools } from "./tools/custom-automations.js";
 import { registerFinanceAgentChatTools } from "./tools/finance-agent-chat.js";
 import { registerFinanceAttentionTools } from "./tools/finance-attention.js";
 import { registerFinanceReviewBacklogTools } from "./tools/finance-review-backlog.js";
@@ -17,12 +21,16 @@ import { registerFinanceManagementTools } from "./tools/finances-management.js";
 import { registerFinancePolicyManagementTools } from "./tools/finances-policy-management.js";
 import { registerFinanceRepairTools } from "./tools/finances-repair.js";
 import { registerFinanceStewardshipTools } from "./tools/finances-stewardship.js";
+import { registerGuideTool } from "./tools/guide.js";
+import { registerHabitTools } from "./tools/habits.js";
 import { registerKnowledgeTools } from "./tools/knowledge.js";
 import { registerMailTools } from "./tools/mail.js";
 import { registerManagedMailTools } from "./tools/mail-managed.js";
 import { registerMailManagementTools } from "./tools/mail-management.js";
 import { registerMailStewardshipTools } from "./tools/mail-stewardship.js";
+import { registerMoreTools } from "./tools/more-tools.js";
 import { registerObservationTools } from "./tools/observations.js";
+import { registerPersonalSettingsTools } from "./tools/personal-settings.js";
 import { registerPlanningTools } from "./tools/planning.js";
 import { registerReminderTools } from "./tools/reminders.js";
 import { registerTaskWorkspaceTools } from "./tools/task-workspace.js";
@@ -39,6 +47,8 @@ export type ServerOptions = {
   api: PersonalOsApiClient;
   appBaseUrl?: string;
   includeCompatibilityTools?: boolean;
+  /** "everyday" lists the short menu and puts the rest one search away. "all", the default, lists everything. */
+  listing?: "everyday" | "all";
   now?: () => Date;
   readOnly?: boolean;
   scopes?: ReadonlySet<AccessScope>;
@@ -51,6 +61,8 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   const readOnly = options.readOnly ?? false;
   const includeCompatibility = options.includeCompatibilityTools ?? false;
   const scopes = options.scopes ?? new Set(accessScopeSchema.options);
+  const listed = new Set<string>(listedToolNames(scopes, readOnly, includeCompatibility));
+  const everyday = options.listing === "everyday" && listed.has("find_nohmi_tools");
   const server = new McpServer(
     {
       icons: [{ mimeType: "image/png", src: `${appBaseUrl}/icon-192.png` }],
@@ -61,9 +73,15 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
     {
       maxToolInputElements: 10_000,
       instructions:
-        "Call get_nohmi_context first; with memory access it includes the memory core. Inspect authoritative state before proposing changes, use preview tools before consequential commits, and verify mutations from returned state or activity. nohmi's API remains the authority for access and policy.",
+        "Call get_nohmi_context first; with memory access it includes the memory core. Inspect authoritative state before proposing changes, use preview tools before consequential commits, and verify mutations from returned state or activity. nohmi's API remains the authority for access and policy. When you are unsure how a part of nohmi works, open its page with read_nohmi_guide." +
+        (everyday
+          ? " Your list holds the everyday tools; find_nohmi_tools finds the rest, and any nohmi tool named in instructions but missing from your list runs through run_nohmi_read or run_nohmi_change."
+          : ""),
     },
   );
+  const more = everyday
+    ? shortenToolList(server, listed, availableToolNames(scopes, readOnly, includeCompatibility))
+    : undefined;
   const tools = createPersonalOsToolSurface(server, {
     appBaseUrl,
     includeCompatibility,
@@ -74,6 +92,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
     api: options.api,
     appBaseUrl,
     includeCompatibility,
+    listed: everyday ? listed : undefined,
     now: options.now ?? (() => new Date()),
     readOnly,
     scopes,
@@ -81,6 +100,8 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   };
 
   registerPersonalOsContextTool(tools, discovery);
+  registerGuideTool(tools);
+  if (more) registerMoreTools(tools, more);
   registerAgentAccountTools(tools, options.api);
   registerAssistantTools(tools, options.api);
   registerPlanningTools(tools, options.api);
@@ -92,6 +113,8 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerTasksAgentTools(tools, options.api);
   registerReminderTools(tools, options.api);
   registerObservationTools(tools, options.api);
+  registerHabitTools(tools, options.api, options.timeZone);
+  registerPersonalSettingsTools(tools, options.api);
   registerTaskWorkspaceTools(tools, options.api);
   registerMailTools(tools, options.api);
   registerMailStewardshipTools(tools, options.api);
@@ -109,6 +132,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerMailManagementTools(tools, options.api);
   registerManagedMailTools(tools, options.api);
   registerWorkspaceAgentTools(tools, options.api, scopes);
+  registerCustomAutomationTools(tools, options.api);
   registerFinanceStewardshipTools(tools, options.api);
   registerXBookmarkTools(tools, options.api);
   registerTextingTools(tools, options.api, options.timeZone);

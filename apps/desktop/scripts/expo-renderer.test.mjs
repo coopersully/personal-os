@@ -25,26 +25,36 @@ test("the release configuration packages the Expo desktop export", () => {
   assert.deepEqual(release.plugins["deep-link"].desktop.schemes, ["nohmi"]);
 });
 
-test("the Vite overlay restores only the previous renderer build", () => {
-  const vite = config("src-tauri/tauri.vite.conf.json");
-  assert.deepEqual(Object.keys(vite).sort(), ["$schema", "build"]);
-  assert.equal(vite.build.frontendDist, "../../web/dist");
-  assert.match(vite.build.beforeBuildCommand, /--filter @personal-os\/web build/);
-  assert.match(vite.build.beforeDevCommand, /--filter @personal-os\/web dev/);
-  assert.equal(vite.build.devUrl, `http://localhost:${rendererDevPort}`);
+test("the interface may hand any web or email address to the system", () => {
+  const { permissions } = config("src-tauri/capabilities/default.json");
+  const opener = permissions.find((entry) => entry.identifier === "opener:allow-open-url");
+  // Links in mail, chat and events, call links, directions and provider sign-in go anywhere.
+  assert.deepEqual(opener.allow, [{ url: "https://*" }, { url: "http://*" }, { url: "mailto:*" }]);
 });
 
-test("the export is kept apart from the browser export and built with the shell on", () => {
+test("the release CSP lets Mail show the sender icons it asks for", () => {
+  const { csp } = config("src-tauri/tauri.conf.json").app.security;
+  const images = csp
+    .split(";")
+    .map((directive) => directive.trim().split(" "))
+    .find(([name]) => name === "img-src");
+  const avatar = readFileSync(
+    resolve(desktop, "../mobile/src/features/mail/sender-avatar.tsx"),
+    "utf8",
+  );
+  const [, origin] = avatar.match(/return `(https:\/\/[^/`]+)\//);
+  assert.ok(images.includes(origin), `${origin} is missing from img-src`);
+});
+
+test("the export is kept apart from the browser export", () => {
   assert.notEqual(rendererOutput, "dist");
   assert.equal(rendererExportArgs[rendererExportArgs.indexOf("--output-dir") + 1], rendererOutput);
   assert.deepEqual(rendererExportArgs.slice(1, 3), ["--platform", "web"]);
   const env = rendererEnvironment({
     PATH: "/bin",
     EXPO_PUBLIC_API_BASE_URL: "https://elsewhere.test",
-    EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "0",
   });
   assert.equal(env.PERSONAL_OS_EXPO_DESKTOP, "1");
-  assert.equal(env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL, "1");
   assert.equal(env.EXPO_PUBLIC_API_BASE_URL, "");
   assert.equal(env.EXPO_NO_DOTENV, "1");
   assert.equal(env.PATH, "/bin");

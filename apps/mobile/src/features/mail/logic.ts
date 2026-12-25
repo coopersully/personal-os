@@ -12,6 +12,7 @@ import {
   localDateTimeToUtc,
   localDateToIso,
   sameLocalDate,
+  wordList,
 } from "@personal-os/domain";
 import type { IconName } from "../../components/icons";
 
@@ -313,7 +314,7 @@ export function evidenceSummary(evidence: MailStewardshipQuestion["evidence"]) {
       ),
     ),
   ];
-  return new Intl.ListFormat("en", { type: "conjunction" }).format(names);
+  return wordList(names);
 }
 
 /** What to say when an answer to a steward question was not confirmed as saved. */

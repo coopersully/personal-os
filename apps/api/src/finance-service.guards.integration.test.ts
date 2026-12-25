@@ -14,15 +14,18 @@ import {
   financeBudgetBuckets,
   financeBudgetTaxonomies,
   financeCategories,
+  financeCategoryRules,
   financeClassificationDecisions,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
   financeProviderItems,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   financeReimbursements,
   financeReviewCases,
   financeSetupBackfillState,
   financeTransactionAllocations,
+  financeTransactionRelationships,
   financeTransactions,
   migrateDatabase,
   sessions,
@@ -262,6 +265,230 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         type: "target",
       }),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  describe("settling what nohmi already knows", () => {
+    const everything = { type: "all_outstanding" as const };
+    async function ledger(label: string) {
+      const { account, ownerId, service } = await seedLedger(label);
+      const [card] = await database.db
+        .insert(financeAccounts)
+        .values({
+          balance: 0,
+          currencyCode: "USD",
+          institution: "Card",
+          kind: "debt",
+          name: "Everyday card",
+          provider: "plaid",
+          providerType: "credit",
+          status: "connected",
+          userId: ownerId,
+        })
+        .returning();
+      if (!card) throw new Error("Missing card");
+      const add = async (value: Partial<typeof financeTransactions.$inferInsert>) => {
+        const [row] = await database.db
+          .insert(financeTransactions)
+          .values({
+            accountId: account.id,
+            amount: 1_800,
+            category: "Transfers",
+            categorySource: "provider",
+            currencyCode: "USD",
+            direction: "expense",
+            merchant: "Corner Slice",
+            needsReview: true,
+            providerDirection: value.direction === "income" ? "income" : "expense",
+            transactionDate: "2026-07-01",
+            userId: ownerId,
+            ...value,
+          })
+          .returning();
+        if (!row) throw new Error("Missing transaction");
+        return row;
+      };
+      const ask = (transactionId: string, reason: "low_confidence" | "possible_transfer") =>
+        database.db
+          .insert(financeReviewCases)
+          .values({ reason, status: "open", transactionId, userId: ownerId });
+      const settle = () =>
+        service.reconcileExactTransfersForUser(ownerId, everything, {
+          principal: { ...userPrincipal(ownerId), actorType: "agent" },
+          requestId: "maintenance:test:reconcile",
+        });
+      const read = async (id: string) => {
+        const [row] = await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.id, id));
+        const open = await database.db
+          .select()
+          .from(financeReviewCases)
+          .where(
+            and(eq(financeReviewCases.transactionId, id), eq(financeReviewCases.status, "open")),
+          );
+        return { ...row, open: open.length };
+      };
+      return { account, add, ask, card, ownerId, read, service, settle };
+    }
+
+    it("applies a confirmed merchant rule to transactions that were already waiting", async () => {
+      const { add, ask, card, ownerId, read, service, settle } = await ledger("Waiting rules");
+      await database.db
+        .insert(financeCategoryRules)
+        .values({ category: "Dining", merchantNormalized: "corner slice", userId: ownerId });
+      const waiting = await add({ category: "GENERAL_SERVICES" });
+      await ask(waiting.id, "low_confidence");
+      // The bank called this purchase a transfer, and nothing pairs with it.
+      const mislabelled = await add({
+        amount: 1_900,
+        direction: "transfer",
+        providerCategory: "TRANSFER_OUT",
+        reconciliationStatus: "candidate",
+      });
+      await ask(mislabelled.id, "possible_transfer");
+      // This one has a matching deposit elsewhere, so it may really be a transfer.
+      const paired = await add({
+        amount: 2_000,
+        providerCategory: "TRANSFER_OUT",
+        reconciliationStatus: "candidate",
+      });
+      await add({
+        accountId: card.id,
+        amount: 2_000,
+        direction: "income",
+        merchant: "Deposit",
+        providerCategory: "TRANSFER_IN",
+        reconciliationStatus: "candidate",
+      });
+      const decided = await add({
+        amount: 2_100,
+        category: "Groceries",
+        categoryDecidedAt: now,
+        categorySource: "user",
+      });
+      await settle();
+      const settled = {
+        category: "Dining",
+        categorySource: "rule",
+        direction: "expense",
+        needsReview: false,
+        open: 0,
+        reconciliationStatus: "not_applicable",
+      };
+      expect(await read(waiting.id)).toMatchObject(settled);
+      expect(await read(mislabelled.id)).toMatchObject(settled);
+      expect(await read(paired.id)).toMatchObject({ category: "Transfers", needsReview: true });
+      expect(await read(decided.id)).toMatchObject({ category: "Groceries", needsReview: true });
+      // The next account sync leaves it settled.
+      await service.reconcileTransfersForUser(ownerId, everything);
+      expect(await read(mislabelled.id)).toMatchObject(settled);
+    });
+
+    it("links a card payment to its only matching receipt, up to six days later", async () => {
+      const { add, ask, card, read, settle } = await ledger("Card payments");
+      const payment = (amount: number, transactionDate = "2026-07-01") =>
+        add({
+          amount,
+          category: "LOAN_PAYMENTS",
+          merchant: "Card epayment",
+          providerCategory: "LOAN_PAYMENTS",
+          providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+          reconciliationStatus: "candidate",
+          transactionDate,
+        });
+      const receipt = (amount: number, transactionDate: string) =>
+        add({
+          accountId: card.id,
+          amount,
+          category: "LOAN_PAYMENTS",
+          direction: "income",
+          merchant: "Payment thank you",
+          providerCategory: "LOAN_PAYMENTS",
+          providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+          reconciliationStatus: "candidate",
+          transactionDate,
+        });
+      const sent = await payment(50_000);
+      const received = await receipt(50_000, "2026-07-07");
+      await ask(sent.id, "possible_transfer");
+      // Two payments of one amount could each be the receipt's.
+      const either = [await payment(70_000), await payment(70_000, "2026-07-02")];
+      await receipt(70_000, "2026-07-03");
+      await expect(settle()).resolves.toMatchObject({ paired: 1 });
+      for (const row of [sent, received])
+        expect(await read(row.id)).toMatchObject({
+          needsReview: false,
+          open: 0,
+          reconciliationStatus: "matched",
+        });
+      for (const row of either) expect(await read(row.id)).toMatchObject({ needsReview: true });
+      await expect(settle()).resolves.toMatchObject({ paired: 0 });
+    });
+
+    it("counts older payments to people as money out or in, and keeps the question", async () => {
+      const { add, ask, read, settle } = await ledger("Payments to people");
+      const app = (amount: number, providerDirection: "expense" | "income") =>
+        add({
+          amount,
+          direction: "transfer",
+          merchant: "Venmo",
+          providerCategory: providerDirection === "income" ? "TRANSFER_IN" : "TRANSFER_OUT",
+          providerDirection,
+          reconciliationStatus: "candidate",
+          transactionDate: "2026-06-01",
+        });
+      const sent = await app(3_100, "expense");
+      const received = await app(3_200, "income");
+      await ask(sent.id, "possible_transfer");
+      await settle();
+      expect(await read(sent.id)).toMatchObject({
+        direction: "expense",
+        needsReview: true,
+        open: 1,
+      });
+      expect(await read(received.id)).toMatchObject({ direction: "income" });
+    });
+
+    it("links a returned wire to the payment it brought back", async () => {
+      const { add, ask, ownerId, read, settle } = await ledger("Returned wires");
+      const wire = (amount: number) =>
+        add({
+          amount,
+          direction: "transfer",
+          providerCategory: "TRANSFER_OUT",
+          reconciliationStatus: "candidate",
+        });
+      const back = (amount: number) =>
+        add({
+          amount,
+          direction: "transfer",
+          merchant: "Returned Outgoing Wire",
+          providerCategory: "TRANSFER_IN",
+          providerDirection: "income",
+          reconciliationStatus: "candidate",
+          transactionDate: "2026-07-03",
+        });
+      const sent = await wire(30_000);
+      const returned = await back(30_000);
+      await ask(sent.id, "possible_transfer");
+      await ask(returned.id, "possible_transfer");
+      const unexplained = await back(40_000);
+      await expect(settle()).resolves.toMatchObject({ paired: 1 });
+      for (const row of [sent, returned])
+        expect(await read(row.id)).toMatchObject({
+          needsReview: false,
+          open: 0,
+          reconciliationStatus: "matched",
+        });
+      expect(await read(unexplained.id)).toMatchObject({ needsReview: true });
+      await expect(
+        database.db
+          .select({ relationship: financeTransactionRelationships.relationship })
+          .from(financeTransactionRelationships)
+          .where(eq(financeTransactionRelationships.userId, ownerId)),
+      ).resolves.toEqual([{ relationship: "reversal" }]);
+    });
   });
 
   it("refreshes questions only for the requested maintenance scope", async () => {
@@ -1205,6 +1432,70 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       },
       state: "ready_for_challenge",
     });
+  });
+
+  it("projects a confirmed twice-monthly bill, and the bill's own terms once a change is prepared", async () => {
+    const { account, ownerId, service } = await seedLedger("Candidate schedules");
+    const bills = await database.db
+      .insert(financeRecurringObligations)
+      .values(
+        (["active", "needs_review"] as const).map((status) => ({
+          accountId: account.id,
+          amountTolerance: 0,
+          cadence: "monthly" as const,
+          confidence: 10_000,
+          displayName: status,
+          expectedAmount: 50_000,
+          kind: "bill" as const,
+          merchant: status,
+          source: "user" as const,
+          status,
+          userId: ownerId,
+        })),
+      )
+      .returning();
+    await database.db.insert(financeRecurringScheduleVersions).values(
+      bills.map((bill) => ({
+        userId: ownerId,
+        actorUserId: ownerId,
+        obligationId: bill.id,
+        sourceRevision: bill.revision,
+        accountId: account.id,
+        cadence: "semimonthly",
+        semimonthlyDays: [1, 15],
+        timezone: "UTC",
+        anchorLocalDate: "2026-01-01",
+        effectiveFrom: "2026-01-01",
+        amountCents: 50_000,
+        amountBasis: "fixed",
+        currencyCode: "USD",
+      })),
+    );
+    const waiting = bills.find((bill) => bill.status === "needs_review");
+    if (!waiting) throw new Error("Waiting bill missing.");
+    const runId = await maintenanceRun(ownerId, {
+      end: "2026-07-31",
+      start: "2026-07-01",
+      type: "window",
+    });
+    const prepared = await service.beginMaintenanceCandidatePreparation({ runId, userId: ownerId });
+    await stagePreparedItems(prepared.candidateId, [
+      {
+        actionKind: "recurring_obligation",
+        input: { status: "active" },
+        safeChanges: [{ entityId: waiting.id, entityType: "finance_recurring_obligation" }],
+      },
+    ]);
+    await database.db
+      .update(financeMaintenanceCandidates)
+      .set({ nextOrdinal: 1 })
+      .where(eq(financeMaintenanceCandidates.id, prepared.candidateId));
+    await service.finalizeMaintenanceCandidatePreparation({ runId, userId: ownerId });
+
+    // $500 twice for the confirmed bill, once for the one whose saved change outdates its schedule.
+    await expect(
+      service.getMaintenanceCandidate(ownerId, prepared.candidateId),
+    ).resolves.toMatchObject({ projection: { recurringCommittedOutflow: 1_500 } });
   });
 
   it("projects target scopes, provider freshness and refuses unsupported prepared actions", async () => {

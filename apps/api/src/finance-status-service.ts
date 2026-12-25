@@ -44,6 +44,7 @@ import {
   isFinanceAccountSourceIdentified,
   serializeFinanceAccount,
 } from "./finance/account-source-current.js";
+import { withConfirmedBillTerms } from "./finance/confirmed-bill-terms.js";
 import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
 import { financePostingDay, ownerTransactionColumns } from "./finance/posting-day.js";
 import { spendingPeriodVerification } from "./finance/spending-coverage.js";
@@ -65,16 +66,16 @@ import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
 import { financeQuestionLimit } from "./finance/question-limit.js";
-import {
-  activeAllocationsByTransaction,
-  excludedReimbursementCentsByAllocation,
-  matchedReimbursementCentsByCredit,
-  personalAllocationCents,
-} from "./finance-allocation-projections.js";
+import { resolveFinanceSpendingEvidence } from "./finance/recognition.js";
+import { projectFinanceSpending } from "./finance/spending-contributions.js";
+import { loadFinanceSpendingEvidence } from "./finance/spending-evidence.js";
+import { localPostingDates } from "./finance/spending-local-date.js";
+import { matchedReimbursementCentsByCredit } from "./finance-allocation-projections.js";
 import { assessFinanceHealth } from "./finance-health.js";
 import {
   monthlyAmount,
   observedNetDeposits,
+  observedPurchaseCents,
   profileMonthlyNet,
   reliableMonthlyCapacity,
   reliableMonthlyIncome,
@@ -175,6 +176,42 @@ function planningQuestion(code: string, prompt: string, why: string) {
   };
 }
 
+/** Posted spending as every Finance screen counts it, or null when the ledger can't be reconciled. */
+async function postedSpending(
+  tx: Pick<Database, "select">,
+  userId: string,
+  asOf: string,
+  accounts: (typeof financeAccounts.$inferSelect)[],
+  period: { from: string; through: string; timezone: string },
+) {
+  const scope = {
+    ...period,
+    accountIds: null,
+    categoryIds: null,
+    basis: "personal_cost" as const,
+    includePending: false,
+    subtractRefunds: true,
+  };
+  try {
+    const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, scope, { accounts });
+    const { contributions } = projectFinanceSpending(evidence, scope);
+    const net = contributions.reduce((sum, row) => sum + row.netCents, 0);
+    const { evidence: recognized } = resolveFinanceSpendingEvidence({
+      ...evidence,
+      transactions: localPostingDates(evidence.transactions, period.timezone),
+    });
+    return {
+      // More refunds than spending in a month is nothing spent, not a larger limit.
+      cents: Math.max(0, net),
+      count: contributions.length,
+      moved: new Set([...recognized.excludedTransactionIds, ...recognized.transferTransactionIds]),
+    };
+  } catch (error) {
+    if (error instanceof AppError && error.code === "conflict") return null;
+    throw error;
+  }
+}
+
 export function createFinanceStatusService({ db, now }: Options) {
   return {
     async getFinanceStatus(
@@ -235,7 +272,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             and(eq(financeIncomeStreams.userId, userId), eq(financeIncomeStreams.status, "active")),
           )
           .orderBy(financeIncomeStreams.id);
-        const recurringObligations = await tx
+        const activeBills = await tx
           .select()
           .from(financeRecurringObligations)
           .where(
@@ -245,6 +282,12 @@ export function createFinanceStatusService({ db, now }: Options) {
             ),
           )
           .orderBy(financeRecurringObligations.id);
+        const recurringObligations = await withConfirmedBillTerms(
+          tx,
+          userId,
+          activeBills,
+          budgetPlanningDate(asOfDate, planContext.timezone),
+        );
         const reviews = await tx
           .select()
           .from(financeReviewCases)
@@ -320,7 +363,6 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               )
           : [];
-        const activeAllocations = activeAllocationsByTransaction(allocationRows);
         const [reimbursementRows, reimbursementMatches] = await Promise.all([
           tx.select().from(financeReimbursements).where(eq(financeReimbursements.userId, userId)),
           tx
@@ -416,7 +458,6 @@ export function createFinanceStatusService({ db, now }: Options) {
             status: row.status,
           }),
         );
-        const excludedByAllocation = excludedReimbursementCentsByAllocation(reimbursementRows);
         const matchedCreditAmounts = matchedReimbursementCentsByCredit(reimbursementMatches);
         const unmatchedCredits = selectPlausibleReimbursementCredits({
           compatible,
@@ -533,22 +574,19 @@ export function createFinanceStatusService({ db, now }: Options) {
               )
             : false;
         });
-        const postedExpenses = currentTransactions.filter(
-          (row) => !row.pending && row.direction === "expense",
-        );
         const postedIncome = observedNetDeposits(
           accounts,
           currentTransactions,
           matchedCreditAmounts,
         );
-        const grossSpending = postedExpenses.reduce((sum, row) => sum + row.amount, 0) / 100;
-        const spending =
-          postedExpenses.reduce(
-            (sum, row) =>
-              sum +
-              personalAllocationCents(row.id, row.amount, activeAllocations, excludedByAllocation),
-            0,
-          ) / 100;
+        const posted = await postedSpending(tx, userId, asOf, accounts, {
+          from: currentMonthStart,
+          through,
+          timezone: planContext.timezone,
+        });
+        const spending = posted && posted.cents / 100;
+        const purchases =
+          posted && observedPurchaseCents(accounts, currentTransactions, posted.moved) / 100;
         const incomeObserved = postedIncome.reduce((sum, row) => sum + row.amount, 0) / 100;
         const activeProfile = latestProfile(profiles, through);
         const incomeProfile = canonicalProfile ?? activeProfile;
@@ -576,8 +614,8 @@ export function createFinanceStatusService({ db, now }: Options) {
         };
         const monthlyIncome = reliableMonthlyIncome(reliableIncomeInput);
         const forecast =
-          postedExpenses.length > 0 && selectedDay > 0
-            ? (spending / selectedDay) * daysInMonth
+          posted?.count && selectedDay > 0
+            ? (posted.cents / 100 / selectedDay) * daysInMonth
             : null;
         const providerItemById = new Map(providerItems.map((item) => [item.id, item]));
         if (
@@ -783,11 +821,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             forecastSpending: forecast,
             investmentAllocationKnown: false,
             monthlyIncome,
-            postedTransactions: currentTransactions.map((row) => ({
-              amount: row.amount / 100,
-              direction: row.direction,
-              pending: row.pending,
-            })),
+            postedSpending: spending,
             profile: profilePolicy,
             totalDebt: planningDebtAccounts.some((account) => account.balance !== null)
               ? planningAccountTotals.debt
@@ -1106,11 +1140,14 @@ export function createFinanceStatusService({ db, now }: Options) {
           evidenceCurrent && cash !== null && incomeStreams.some((row) => row.setupPayReviewedAt)
             ? (await readPaydayBasis(db, tx, userId, asOfDate)).forecast
             : null;
-        const recurringMonthlyTotal = recurringObligations.reduce(
-          (sum, obligation) =>
-            sum + (monthlyAmount(obligation.expectedAmount, obligation.cadence) ?? 0) / 100,
-          0,
-        );
+        const recurringMonthlyTotal = recurringObligations
+          // Money moved to savings is still cash, so it does not use the reserve up.
+          .filter((obligation) => obligation.kind !== "savings")
+          .reduce(
+            (sum, obligation) =>
+              sum + (monthlyAmount(obligation.expectedAmount, obligation.cadence) ?? 0) / 100,
+            0,
+          );
         const reserveMonthlyOutflow =
           recurringMonthlyTotal > 0
             ? recurringMonthlyTotal
@@ -1231,7 +1268,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               total: evidenceCurrent ? budgetTotal : null,
             },
             cashFlow: {
-              net: evidenceCurrent ? incomeObserved - grossSpending : null,
+              net: evidenceCurrent && purchases !== null ? incomeObserved - purchases : null,
               projectedLowestBalance: cashflowProjection
                 ? cashflowProjection.lowestBalance / 100
                 : null,

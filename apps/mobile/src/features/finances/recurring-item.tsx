@@ -6,6 +6,7 @@ import {
   cashflowPage,
   useFinanceWrite,
   useRecurringItem,
+  useRecurringItems,
   useRecurringSchedules,
   type WriteCopy,
 } from "./cashflow-data";
@@ -25,6 +26,7 @@ import {
 } from "./cashflow-rules";
 import { useFinance } from "./data";
 import { confirmChoice } from "./goal-confirm";
+import { PriceSuggestion } from "./recurring-price";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
 
 type Change = "pause" | "resume" | "cancel";
@@ -46,19 +48,20 @@ const changeCopy = (operation: Change, confirming: boolean): WriteCopy => {
   };
 };
 
-/** Top-right actions: schedule, cost, pause or resume and, last and destructive, cancel. */
-function ItemActions({
+/** An item's actions: schedule, cost, pause or resume and, last and destructive, cancel. */
+function itemActions({
   item,
   kind,
   revising,
+  api,
+  write,
 }: {
   item: RecurringItem;
   kind: RecurringKind;
   revising: boolean;
-}) {
-  const t = useTheme();
-  const { api } = useFinance();
-  const write = useFinanceWrite();
+  api: ReturnType<typeof useFinance>["api"];
+  write: ReturnType<typeof useFinanceWrite>;
+}): RowAction[] {
   // Disabled while a change is sent and until the item has been re-read after it.
   const busy = write.pending || write.unread || !item.revision;
   const params = { kind, id: item.id };
@@ -123,7 +126,44 @@ function ItemActions({
           onAccept: () => change("cancel"),
         }),
     });
+  return actions;
+}
+
+/** The same actions at the top right of the item's own page. */
+function ItemActions({
+  item,
+  kind,
+  revising,
+}: {
+  item: RecurringItem;
+  kind: RecurringKind;
+  revising: boolean;
+}) {
+  const t = useTheme();
+  const { api } = useFinance();
+  const actions = itemActions({ item, kind, revising, api, write: useFinanceWrite() });
   return <Stack.Screen options={editorActionsOptions("Recurring item actions", actions, t)} />;
+}
+
+const rowOrder = ["cost", "schedule", "pause", "resume", "cancel"];
+/**
+ * What holding a bill or an income does, for every row of one list. The list runs the change,
+ * because a paused item can leave it before the outcome arrives.
+ */
+export function useRecurringHold() {
+  const { api } = useFinance();
+  const write = useFinanceWrite();
+  const items = useRecurringItems().data?.data;
+  const schedules = useRecurringSchedules().data;
+  return (kind: RecurringKind, id: string): RowAction[] | undefined => {
+    const list: readonly RecurringItem[] | undefined =
+      kind === "income" ? items?.income : items?.obligations;
+    const item = list?.find((entry) => entry.id === id);
+    if (!item) return undefined;
+    const revising = !!latestSchedule(schedules, { kind, id });
+    const actions = itemActions({ item, kind, revising, api, write });
+    return rowOrder.flatMap((name) => actions.find((action) => action.id === name) ?? []);
+  };
 }
 
 /** One income stream, bill, subscription or savings pattern: its status, schedule and cost. */
@@ -148,6 +188,7 @@ export function FinanceRecurringItemScreen() {
               value={recurringAmount(item, accounts.data?.accounts)}
               hint={recurringSummary(item)}
             />
+            {isObligation(item) && <PriceSuggestion item={item} />}
             <Card rows>
               <FinanceRow
                 centered

@@ -176,10 +176,29 @@ describe.sequential("Finance profile and budget lifecycle", () => {
       expectedVersion: 8,
       idempotencyKey: "readiness-stale",
     };
+    // A note makes a new profile version without touching the numbers behind the budget.
+    await service.updateFinancialProfile(
+      {
+        changes: {
+          preferences: {
+            bufferTarget: null,
+            debtPriority: null,
+            emergencyReserveMonths: null,
+            notes: ["Prefers round numbers."],
+          },
+        },
+        expectedVersion: 1,
+        idempotencyKey: "readiness-profile-note",
+      },
+      context,
+    );
+    expect(
+      (await service.getFinanceBudget(owner.id, proposal.planId)).approvalReadiness,
+    ).toMatchObject({ ready: true, code: "ready" });
     const changed = await service.updateFinancialProfile(
       {
         changes: { householdSize: 2 },
-        expectedVersion: 1,
+        expectedVersion: 2,
         idempotencyKey: "readiness-profile-next",
       },
       context,

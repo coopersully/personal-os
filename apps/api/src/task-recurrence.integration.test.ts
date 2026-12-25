@@ -165,6 +165,97 @@ describe.sequential("repeating tasks", { timeout: 30_000 }, () => {
     expect(await series(task.id)).toHaveLength(1);
   });
 
+  const afterDone = (interval: number, startsOn: string) => ({
+    basis: "completion" as const,
+    frequency: "daily" as const,
+    interval,
+    startsOn,
+    timeZone: NY,
+  });
+
+  it("keeps a completion repeat going when the next one is done early", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(1, "2027-01-18"), title: "Journal" }),
+      as(),
+    );
+    await tasks.complete(task.id, {}, as());
+    const [tomorrow] = await series(task.id);
+    expect(tomorrow?.taskOccurrenceDate).toBe("2027-01-19");
+    // Tomorrow's, done today as well.
+    await tasks.complete(tomorrow?.id as string, {}, as());
+    expect(
+      (await series(task.id)).map((row) => [row.taskOccurrenceDate, row.taskLifecycle]),
+    ).toEqual([
+      ["2027-01-19", "completed"],
+      ["2027-01-20", "open"],
+    ]);
+  });
+
+  it("counts from the day it was done when the repeat was made shorter", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const first = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(90, "2027-01-18"), title: "Filter" }),
+      as(),
+    );
+    await tasks.complete(first.id, {}, as());
+    const [planned] = await series(first.id);
+    expect(planned?.taskOccurrenceDate).toBe("2027-04-18");
+    await edit(
+      { id: planned?.id as string, revision: 1 },
+      { recurrence: afterDone(30, "2027-01-18") },
+    );
+    clock = new Date("2027-01-25T15:00:00.000Z");
+    await tasks.complete(planned?.id as string, {}, as());
+    const open = async () =>
+      (await series(first.id))
+        .filter((row) => row.taskLifecycle === "open")
+        .map((row) => row.taskOccurrenceDate);
+    expect(await open()).toEqual(["2027-02-24"]);
+
+    // The earlier date is still the next one when this one is reopened and done another day.
+    await tasks.reopen(planned?.id as string, {}, as());
+    clock = new Date("2027-01-26T15:00:00.000Z");
+    await tasks.complete(planned?.id as string, {}, as());
+    expect(await open()).toEqual(["2027-02-24"]);
+  });
+
+  it("keeps going when several are done early on the same day", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(1, "2027-01-19"), title: "Stretch" }),
+      as(),
+    );
+    let id = task.id;
+    for (const expected of ["2027-01-20", "2027-01-21", "2027-01-22"]) {
+      await tasks.complete(id, {}, as());
+      const open = (await series(task.id)).filter((row) => row.taskLifecycle === "open");
+      expect(open.map((row) => row.taskOccurrenceDate)).toEqual([expected]);
+      id = open[0]?.id as string;
+    }
+  });
+
+  it("adds no second one when a reopened repeat is completed on a later day", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(3, "2027-01-18"), title: "Water" }),
+      as(),
+    );
+    await tasks.complete(task.id, {}, as());
+    await tasks.reopen(task.id, {}, as());
+    clock = new Date("2027-01-19T15:00:00.000Z");
+    await tasks.complete(task.id, {}, as());
+    expect((await series(task.id)).map((row) => row.taskOccurrenceDate)).toEqual(["2027-01-21"]);
+
+    // Cancelling the next one ends the repeat. Completing this one again does not bring it back.
+    const [next] = await series(task.id);
+    await tasks.cancel(next?.id as string, {}, as());
+    await tasks.reopen(task.id, {}, as());
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    await tasks.complete(task.id, {}, as());
+    expect((await series(task.id)).map((row) => row.taskLifecycle)).toEqual(["cancelled"]);
+  });
+
   it("adds nothing for a one-off, a cancelled repeat or a repeat that was turned off", async () => {
     clock = new Date("2027-02-01T15:00:00.000Z");
     const rule = {
@@ -289,6 +380,38 @@ describe.sequential("repeating tasks", { timeout: 30_000 }, () => {
     expect(alone.occurrenceEdited).toBe(true);
     const stopped = await edit(alone, { recurrence: null });
     expect(stopped).toMatchObject({ occurrenceEdited: false, title: "Vacuum the car" });
+  });
+
+  it("counts from the new start when a repeat that was turned off is set again", async () => {
+    clock = new Date("2027-04-05T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({
+        dueAt: "2027-04-05T21:00:00.000Z",
+        recurrence: weekly,
+        timezone: NY,
+        title: "Change the sheets",
+      }),
+      as(),
+    );
+    const stopped = await edit(task, { recurrence: null });
+    clock = new Date("2027-05-10T15:00:00.000Z");
+    const again = await edit(stopped, {
+      dueAt: "2027-05-10T21:00:00.000Z",
+      recurrence: { ...weekly, startsOn: "2027-05-10" },
+    });
+    expect(again.occurrenceDate).toBe("2027-05-10");
+    await tasks.complete(task.id, {}, as());
+    const [next, ...others] = await series(task.id);
+    expect(others).toHaveLength(0);
+    expect(next?.taskOccurrenceDate).toBe("2027-05-17");
+    expect(next?.dueAt?.toISOString()).toBe("2027-05-17T21:00:00.000Z");
+
+    // A later one leaves its old series, whose finished one already holds this date.
+    await tasks.complete(next?.id as string, {}, as());
+    const third = (await series(task.id))[1];
+    const off = await edit({ id: third?.id as string, revision: 1 }, { recurrence: null });
+    const restarted = await edit(off, { recurrence: { ...weekly, startsOn: "2027-05-17" } });
+    expect(restarted).toMatchObject({ occurrenceDate: "2027-05-17", seriesId: third?.id });
   });
 
   it("skips one occurrence, adds the next once and undoes it", async () => {

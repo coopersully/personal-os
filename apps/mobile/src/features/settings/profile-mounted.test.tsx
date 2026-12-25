@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { User } from "@personal-os/domain";
+import { useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -283,6 +284,31 @@ it("persists the minimal Profile patch through real settings/auth hooks and rese
   expect((screen.getByText("Save changes") as HTMLButtonElement).disabled).toBe(true);
   expect(h.me).not.toHaveBeenCalled();
 });
+it("counts an email as saved when only its capital letters differ from the stored one", async () => {
+  show();
+  const email = screen.getByLabelText("Email");
+  fireEvent.change(email, { target: { value: h.user.email.toUpperCase() } });
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  h.update.mockResolvedValueOnce({ ...h.user, email: "alex.new@example.com" });
+  fireEvent.change(email, { target: { value: "Alex.New@Example.com" } });
+  // A new address needs the password; without one nothing is sent.
+  fireEvent.click(screen.getByText("Save changes"));
+  expect(h.update).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2hunter2" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Profile updated", { id: "profile-toast" }),
+  );
+  expect(h.update).toHaveBeenCalledWith({
+    email: "alex.new@example.com",
+    currentPassword: "hunter2hunter2",
+  });
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  act(() => h.close?.());
+  expect(h.confirm).not.toHaveBeenCalled();
+});
 it("confirms draft discard, validates email, and retains an invalid email without network or inline error", () => {
   show();
   act(() => h.close?.());
@@ -487,6 +513,42 @@ it("edits the account timezone and day schedule as one explicit validated Profil
       workdayEndMinute: 1110,
     }),
   );
+});
+
+it("rereads today, due dates and free time when the timezone or work hours change", async () => {
+  const load = vi.fn(async (_name: string) => []);
+  // Calendar and Tasks stay mounted behind Settings, and their keys do not name the zone.
+  function Behind() {
+    const read = (queryKey: unknown[]) => ({
+      queryKey,
+      queryFn: () => load(String(queryKey[0])),
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    useQuery(read(["calendar", "profile-fixture", 1, "today", "work:true"]));
+    useQuery(read(["tasks", "workspace", { view: "upcoming" }]));
+    return null;
+  }
+  render(
+    <MobileDataProvider>
+      <Behind />
+      <ProfileSettingsScreen />
+    </MobileDataProvider>,
+  );
+  const reads = () =>
+    ["calendar", "tasks"].map((root) => load.mock.calls.filter(([name]) => name === root).length);
+  await waitFor(() => expect(reads()).toEqual([1, 1]));
+  // A new name changes no day, so nothing is read again.
+  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jamie" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.success).toHaveBeenCalledTimes(1));
+  expect(reads()).toEqual([1, 1]);
+  fireEvent.change(screen.getByLabelText("Timezone"), { target: { value: "Europe/London" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(reads()).toEqual([2, 2]));
+  fireEvent.change(screen.getByLabelText("Day ends"), { target: { value: "18:30" } });
+  await waitFor(() => expect(screen.getByText("Save changes")).toBeEnabled());
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(reads()).toEqual([3, 3]));
 });
 
 it("does not expose a prior Profile draft after a sign-out transition", () => {

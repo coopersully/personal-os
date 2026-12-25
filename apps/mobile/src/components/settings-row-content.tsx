@@ -5,7 +5,7 @@ import { useTheme } from "../theme";
 const maxScale = 2;
 /** Room for the longest word, so the other column gives way before this one breaks a word. */
 export function longestWord(children: unknown, scale: number) {
-  if (typeof children !== "string" || scale <= 1) return 0;
+  if (typeof children !== "string") return 0;
   const letters = Math.max(...children.split(/\s+/).map((word) => word.length));
   return Math.min(170, Math.ceil(letters * 17 * 0.58 * Math.min(scale, maxScale)));
 }

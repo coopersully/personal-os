@@ -20,9 +20,25 @@ export function useAccountActions(
   account: FinanceAccount | undefined,
   duplicate: boolean,
 ): RowAction[] {
+  const { canAddTransaction } = useManualCreation();
+  return useAccountMenu(account, duplicate, canAddTransaction);
+}
+
+const rowActions = ["sync", "add-transaction", "edit"];
+/** What holding an account in the list does. The rest stays on its own page. */
+export function useAccountHold(account: FinanceAccount, canAddTransaction: boolean): RowAction[] {
+  const actions = useAccountMenu(account, false, canAddTransaction);
+  return rowActions.flatMap((id) => actions.find((action) => action.id === id) ?? []);
+}
+
+/** `canAddTransaction` is read once for a whole list, not by each of its rows. */
+function useAccountMenu(
+  account: FinanceAccount | undefined,
+  duplicate: boolean,
+  canAddTransaction: boolean,
+): RowAction[] {
   const { api, owner } = useFinance();
   const client = useQueryClient();
-  const { canAddTransaction } = useManualCreation();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const disconnectKey = useRef<string | null>(null);

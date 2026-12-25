@@ -5,6 +5,7 @@ import type {
   FinanceOccurrenceMatchEvent,
   FinanceRecurringObligation,
   FinanceRecurringOccurrence,
+  FinanceRecurringOccurrencesView,
   FinanceRecurringSchedule,
   FinanceScenarioInput,
 } from "@personal-os/domain";
@@ -36,6 +37,9 @@ export function recurringStatusLabel(status: RecurringItem["status"]) {
   if (status === "active") return "Active";
   return status === "paused" ? "Paused" : "Cancelled";
 }
+
+/** A whole or partial number of months, in words. */
+export const monthCount = (months: number) => `${months} ${months === 1 ? "month" : "months"}`;
 
 /** A date with its year: recurring dates can sit in another year. */
 export function cashflowDate(date: string) {
@@ -212,6 +216,30 @@ export const openOccurrences = (items: readonly FinanceRecurringOccurrence[] | u
         (item.matchState === "expected" || item.matchState === "partially_matched"),
     )
     .sort((a, b) => a.localDate.localeCompare(b.localDate));
+
+/**
+ * Sources the server has no dated schedule for. A confirmed one still has a next date, so it is
+ * shown on that date; `unscheduled` counts the ones that need a date or a yes from the person.
+ */
+export function confirmedWithoutSchedule(
+  view: Pick<FinanceRecurringOccurrencesView, "unavailableSources"> | undefined,
+  items: { income: readonly RecurringItem[]; obligations: readonly RecurringItem[] } | undefined,
+  range: { from: string; to: string } | null,
+) {
+  const next: { kind: RecurringKind; item: RecurringItem; date: string }[] = [];
+  let unscheduled = 0;
+  for (const { source, reason } of view?.unavailableSources ?? []) {
+    // Money that comes at no regular time has no date to confirm.
+    if (reason === "irregular_cadence") continue;
+    const list = source?.kind === "income" ? items?.income : items?.obligations;
+    const item = list?.find((entry) => entry.id === source?.id);
+    if (item?.cadence === "irregular") continue;
+    const date = item?.status === "active" ? item.nextExpectedDate : null;
+    if (!item || !date || !range || date < range.from) unscheduled += 1;
+    else if (date <= range.to) next.push({ kind: source.kind, item, date });
+  }
+  return { next, unscheduled };
+}
 
 const occurrenceStates: Record<FinanceRecurringOccurrence["matchState"], string> = {
   expected: "Expected",

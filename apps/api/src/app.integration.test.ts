@@ -258,6 +258,7 @@ describe.sequential("Personal OS API", () => {
       const { sessionToken } = await (
         await post("/v1/auth/register", { ...account, email: owner })
       ).json();
+      await database.db.update(users).set({ emailVerifiedAt: now() }).where(eq(users.email, owner));
       await database.db.insert(waitlistEntries).values({
         firstName: "Avery",
         lastName: "Lee",
@@ -437,6 +438,10 @@ describe.sequential("Personal OS API", () => {
       const bootstrap = await post("/v1/auth/register", { ...account, email: owner });
       expect(bootstrap.status).toBe(201);
       const { sessionToken } = await bootstrap.json();
+      await database.db
+        .update(users)
+        .set({ emailVerifiedAt: new Date() })
+        .where(eq(users.email, owner));
 
       const issued = await post("/v1/invitations", { email: manual }, sessionToken);
       expect(issued.status).toBe(201);
@@ -6051,6 +6056,10 @@ describe.sequential("Personal OS API", () => {
     const ownerRegistration = await signUp("beta-owner@example.com");
     expect(ownerRegistration.status).toBe(201);
     const ownerSession = (await ownerRegistration.json()).sessionToken as string;
+    await database.db
+      .update(users)
+      .set({ emailVerifiedAt: new Date("2026-07-13T12:00:00.000Z") })
+      .where(eq(users.email, "beta-owner@example.com"));
     const invitationResponse = await betaApp.request("/v1/invitations", {
       body: JSON.stringify({ email: "beta-friend@example.com", expiresInDays: 14 }),
       headers: { authorization: `Session ${ownerSession}`, "content-type": "application/json" },
@@ -6103,6 +6112,19 @@ describe.sequential("Personal OS API", () => {
     const limitedRecovery = await recovery();
     expect(limitedRecovery.status).toBe(429);
     expect(limitedRecovery.headers.get("retry-after")).toBe("300");
+    const connectApp = () =>
+      recoveryApp.request("/oauth/register", {
+        body: JSON.stringify({ client_name: "App", redirect_uris: ["https://app.example/cb"] }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+    expect((await connectApp()).status).toBe(201);
+    expect((await connectApp()).status).toBe(429);
+    const renewal = () => recoveryApp.request("/oauth/token", { method: "POST" });
+    for (let attempt = 0; attempt < 20; attempt += 1) expect((await renewal()).status).toBe(400);
+    const limitedRenewal = await renewal();
+    expect(limitedRenewal.status).toBe(429);
+    expect(limitedRenewal.headers.get("retry-after")).toBe("300");
   });
 
   it("loads repeatable QA fixture personas without Task organization collisions", async () => {
@@ -7472,6 +7494,7 @@ describe.sequential("Personal OS API", () => {
             body: {
               accentColor: "#6c9cff",
               displayName: "Updated Test",
+              currentPassword: "LocalTestOnly123!",
               email: "updated@example.com",
               theme: "dark",
               planningTimezone: "America/New_York",
@@ -7531,7 +7554,7 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request("/v1/me", {
-          body: { email: "second@example.com" },
+          body: { currentPassword: "LocalTestOnly123!", email: "second@example.com" },
           method: "PATCH",
         })
       ).status,
@@ -9306,7 +9329,7 @@ describe.sequential("Personal OS API", () => {
       ).recommendedTasks.map((recommendation) => recommendation.urgency),
     ).toEqual(["overdue", "due_today", "next", "next", "next"]);
     const fallbackPlanningBrief = await capacityBriefService.dailyBrief(crypto.randomUUID(), "UTC");
-    expect(fallbackPlanningBrief.capacity.workdayStartsAt).toBe("2026-07-13T09:00:00.000Z");
+    expect(fallbackPlanningBrief.capacity?.workdayStartsAt).toBe("2026-07-13T09:00:00.000Z");
 
     const googleCredentials: GoogleCredentials = {
       accessToken: "access",
@@ -9537,8 +9560,11 @@ describe.sequential("Personal OS API", () => {
         })
       ).status,
     ).toBe(204);
-    const resetEmail = deliveredEmails.at(-1);
-    if (!resetEmail) throw new Error("Expected a recovery email.");
+    const resetEmail = await vi.waitFor(() => {
+      const latest = deliveredEmails.at(-1);
+      if (!latest?.text.includes("resetPassword")) throw new Error("Expected a recovery email.");
+      return latest;
+    });
     const resetUrl = resetEmail.text.match(/https:\/\/[^\s]+/)?.[0];
     if (!resetUrl) throw new Error("Expected a reset URL.");
     const resetToken = new URL(resetUrl).searchParams.get("resetPassword");
@@ -9707,7 +9733,8 @@ describe.sequential("Personal OS API", () => {
       },
     });
     expect(userRegistration.status).toBe(201);
-    const oauthSessionToken = (await userRegistration.json()).sessionToken as string;
+    const { sessionToken: oauthSessionToken, user: oauthUser } =
+      (await userRegistration.json()) as { sessionToken: string; user: { id: string } };
     const verificationUrl = deliveredEmails.at(-1)?.text.match(/https:\/\/[^\s]+/)?.[0];
     const verificationToken = verificationUrl
       ? new URL(verificationUrl).searchParams.get("verifyEmail")
@@ -9744,71 +9771,62 @@ describe.sequential("Personal OS API", () => {
       scope: "tasks:read finances:maintain",
       state: "test-state",
     }).toString();
-    const consent = await app.request(authorize.pathname + authorize.search, {
-      headers: { authorization: `Session ${oauthSessionToken}` },
-    });
-    expect(consent.status).toBe(200);
-    const consentPage = await consent.text();
-    expect(consentPage).toContain("Connect Protocol test client");
-    expect(consentPage).toContain("Read tasks");
-    expect(consentPage).toContain("Maintain Finances");
-    expect(consentPage).toContain("provider synchronization");
-    expect(consentPage).toContain("rule-approved categorization and reconciliation");
-    expect(consentPage).toContain("pending rather than guessed");
-    expect(consentPage).toContain("durable Finance maintenance run");
-    expect(consentPage).toContain("Connected provider credentials remain inside nohmi");
-    expect(consentPage).toContain('class="oauth-card"');
-    expect(consentPage).toContain("Requested access");
-    expect(consentPage).toContain('class="oauth-cancel"');
-    expect(consentPage).not.toContain("Memory:");
-    const defaultAuthorize = new URL(authorize);
-    defaultAuthorize.searchParams.delete("scope");
-    const defaultConsentPage = await (
-      await app.request(defaultAuthorize.pathname + defaultAuthorize.search, {
-        headers: { authorization: `Session ${oauthSessionToken}` },
-      })
-    ).text();
-    expect(
-      defaultConsentPage.match(/<li>Memory: read and save what nohmi knows about you<\/li>/g),
-    ).toHaveLength(1);
-    expect(defaultConsentPage).not.toContain("<li>Read memory</li>");
-    expect(defaultConsentPage).not.toContain("<li>Save memory</li>");
-    expect(defaultConsentPage).toMatch(/name="scope" value="[^"]*knowledge:read knowledge:write/);
-    const textingAuthorize = new URL(defaultAuthorize);
-    textingAuthorize.searchParams.set("resource", "https://api.example.com/mcp/texting");
     const consentHeaders = { authorization: `Session ${oauthSessionToken}` };
-    const textingConsent = await app.request(textingAuthorize.pathname + textingAuthorize.search, {
-      headers: consentHeaders,
+    const askedFor = async (changes: Record<string, string | null> = {}) => {
+      const query = new URLSearchParams(authorize.searchParams);
+      for (const [key, value] of Object.entries(changes))
+        if (value === null) query.delete(key);
+        else query.set(key, value);
+      return app.request(`/v1/oauth/approval?${query}`, { headers: consentHeaders });
+    };
+    const approve = (
+      request: Record<string, string>,
+      access: Record<string, string>,
+      account = oauthUser.id,
+      sameAs?: string,
+    ) =>
+      app.request("/v1/oauth/approval", {
+        body: JSON.stringify({ request, access, account, sameAs }),
+        headers: { ...consentHeaders, "content-type": "application/json" },
+        method: "POST",
+      });
+    const codeFrom = async (response: Response) =>
+      new URL(((await response.json()) as { redirectTo: string }).redirectTo).searchParams;
+    expect((await (await askedFor()).json()).approval).toEqual({
+      clientName: "Protocol test client",
+      returnsTo: "127.0.0.1:4312",
+      cancelUrl: "http://127.0.0.1:4312/callback?error=access_denied&state=test-state",
+      options: [
+        { area: "tasks", levels: ["off", "read"] },
+        { area: "finances", levels: ["off", "change"] },
+      ],
+      allOrNothing: false,
+      earlier: null,
     });
-    expect(await textingConsent.text()).toContain(
-      'name="scope" value="texting:read texting:write texting:execute"',
+    expect((await (await askedFor({ scope: null })).json()).approval.options).toContainEqual({
+      area: "memory",
+      levels: ["off", "read", "change"],
+    });
+    const texting = "https://api.example.com/mcp/texting";
+    expect((await (await askedFor({ scope: null, resource: texting })).json()).approval).toEqual(
+      expect.objectContaining({
+        options: [{ area: "texting", levels: ["off", "read", "change"] }],
+        allOrNothing: true,
+      }),
     );
-    textingAuthorize.searchParams.set("scope", "finances:read");
-    expect(
-      (
-        await app.request(textingAuthorize.pathname + textingAuthorize.search, {
-          headers: consentHeaders,
-        })
-      ).status,
-    ).toBe(400);
-    const readOnlyMemory = new URL(authorize);
-    readOnlyMemory.searchParams.set("scope", "tasks:read knowledge:read");
-    const readOnlyMemoryPage = await (
-      await app.request(readOnlyMemory.pathname + readOnlyMemory.search, {
-        headers: { authorization: `Session ${oauthSessionToken}` },
-      })
-    ).text();
-    expect(readOnlyMemoryPage).toContain("<li>Read memory</li>");
-    expect(readOnlyMemoryPage).not.toContain("Memory: read and save");
-    const approved = await app.request("/oauth/authorize", {
-      body: new URLSearchParams(Object.fromEntries(authorize.searchParams)).toString(),
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        authorization: `Session ${oauthSessionToken}`,
-      },
-      method: "POST",
-    });
-    const code = new URL(approved.headers.get("location") ?? "").searchParams.get("code");
+    expect((await askedFor({ scope: "finances:read", resource: texting })).status).toBe(400);
+    const signIn = Object.fromEntries(authorize.searchParams);
+    expect((await approve(signIn, {})).status).toBe(400);
+    expect((await approve(signIn, { mail: "change" })).status).toBe(400);
+    // Reading alone must not carry the maintenance permission the app also asked for.
+    expect((await approve(signIn, { finances: "read" })).status).toBe(400);
+    const strange = await approve(signIn, { tasks: "read" }, oauthUser.id, crypto.randomUUID());
+    expect(strange.status).toBe(400);
+    // The page showed one account while another tab signed in as this one.
+    expect((await approve(signIn, { tasks: "read" }, crypto.randomUUID())).status).toBe(403);
+    const answer = await codeFrom(await approve(signIn, { tasks: "read", finances: "change" }));
+    expect(answer.get("state")).toBe("test-state");
+    const code = answer.get("code");
     expect(code).toMatch(/^oauth_code_/);
     const exchange = await app.request("/oauth/token", {
       body: new URLSearchParams({
@@ -9852,7 +9870,6 @@ describe.sequential("Personal OS API", () => {
       (await app.request("/v1/me", { headers: { authorization: `Bearer ${tokens.access_token}` } }))
         .status,
     ).toBe(401);
-    textingAuthorize.searchParams.delete("scope");
     const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
     const postForm = (path: string, fields: Record<string, string>, headers = {}) =>
       app.request(path, {
@@ -9860,12 +9877,12 @@ describe.sequential("Personal OS API", () => {
         body: new URLSearchParams(fields),
         headers: { ...formHeaders, ...headers },
       });
-    const textingApproval = await postForm(
-      "/oauth/authorize",
-      Object.fromEntries(textingAuthorize.searchParams),
-      consentHeaders,
-    );
-    const textingCode = new URL(textingApproval.headers.get("location") ?? "").searchParams.get(
+    const { scope: _scope, ...textingSignIn }: Record<string, string> = {
+      ...signIn,
+      resource: texting,
+    };
+    expect((await approve(textingSignIn, { texting: "read" })).status).toBe(400);
+    const textingCode = (await codeFrom(await approve(textingSignIn, { texting: "change" }))).get(
       "code",
     );
     const tokenFields = {
@@ -9879,7 +9896,7 @@ describe.sequential("Personal OS API", () => {
     const textingResource = `${generalResource}/texting`;
     expect(
       (await postForm("/oauth/token", { ...tokenFields, resource: generalResource })).status,
-    ).toBe(401);
+    ).toBe(400);
     const textingExchange = await postForm("/oauth/token", {
       ...tokenFields,
       resource: textingResource,
@@ -9930,6 +9947,8 @@ describe.sequential("Personal OS API", () => {
       method: "POST",
     });
     expect(refreshed.status).toBe(200);
+    const current = (await refreshed.json()) as { access_token: string; refresh_token: string };
+    expect((await mcpRequest(current.access_token, generalResource)).status).toBe(200);
     expect(
       (
         await app.request("/oauth/token", {
@@ -9943,7 +9962,7 @@ describe.sequential("Personal OS API", () => {
           method: "POST",
         })
       ).status,
-    ).toBe(401);
+    ).toBe(400);
     // After the service moves, this connection keeps its original resource until it reconnects.
     const moved = createApp({
       config: {
@@ -9975,9 +9994,8 @@ describe.sequential("Personal OS API", () => {
         headers: formHeaders,
         method: "POST",
       });
-    const current = (await refreshed.json()) as { refresh_token: string };
     expect((await refresh(current.refresh_token, "https://mcp.moved.example/mcp")).status).toBe(
-      401,
+      400,
     );
     const carried = await refresh(current.refresh_token, generalResource);
     expect(carried.status).toBe(200);

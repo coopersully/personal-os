@@ -55,6 +55,7 @@ const h = vi.hoisted(() => ({
   ready: true,
 }));
 
+vi.mock("../../components/feedback-places", () => ({ PageProblems: () => null }));
 vi.mock("../../components/action-toast", () => ({
   actionToast: (title: string) => ({
     error: (description: string) => h.resizeError(title, description),
@@ -236,6 +237,20 @@ describe("week grid", () => {
     fireEvent.keyDown(root, { key: "ArrowRight", metaKey: true });
     fireEvent.keyDown(root, { key: "w" });
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the page keys working after paging opens a new screen", () => {
+    const first = grid("Week", "view=week&date=2026-11-17");
+    fireEvent.keyDown(first.container.querySelector("[data-calendar-grid]") as HTMLElement, {
+      key: "ArrowRight",
+    });
+    first.unmount();
+    const next = grid("Week", "view=week&date=2026-11-24");
+    expect(next.container.querySelector("[data-calendar-grid]")).toBe(document.activeElement);
+    next.unmount();
+    // Opening Calendar any other way leaves focus alone.
+    grid("Week", "view=week&date=2026-11-24");
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("opens an event in place and a new event at the slot that was picked", () => {

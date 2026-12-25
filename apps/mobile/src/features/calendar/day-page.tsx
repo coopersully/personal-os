@@ -19,6 +19,7 @@ import {
   phoneHours,
   placeEvents,
 } from "./day-timeline";
+import { EventPressable } from "./held-event";
 import {
   agendaDayCount,
   agendaSections,
@@ -31,6 +32,7 @@ import {
   formatDay,
   itemsDueOnDay,
   localMinuteAt,
+  overlapsAnother,
   timelineTitleLines,
 } from "./logic";
 import { EventLine, PageRow, Patch, Quiet, RowButton, RowGroup, SheetHeading } from "./phone-parts";
@@ -326,13 +328,6 @@ function Timeline({
               </View>
             ))}
           {placed.map(({ event, startMinute, column, columns, top: from, height }) => {
-            // Short events one after another sit side by side without being at the same time.
-            const overlaps = layouts.some(
-              (other) =>
-                other.event !== event &&
-                Date.parse(other.event.startsAt) < Date.parse(event.endsAt) &&
-                Date.parse(other.event.endsAt) > Date.parse(event.startsAt),
-            );
             const narrow = columns > 2;
             const textWidth = width / columns - (narrow ? 12 : 26);
             const others = copyNames(event, groups, calendars);
@@ -342,8 +337,9 @@ function Timeline({
               others && `also on ${others}`,
             ];
             return (
-              <Pressable
+              <EventPressable
                 key={event.id}
+                event={event}
                 testID="calendar-timeline-event"
                 accessibilityRole="button"
                 accessibilityLabel={[
@@ -351,22 +347,22 @@ function Timeline({
                   eventTimeLabel(event, day, timeZone),
                   calendars.get(event.calendarId)?.name,
                   others && `also on ${others}`,
-                  overlaps ? "overlaps another event" : null,
+                  overlapsAnother(event, layouts) ? "overlaps another event" : null,
                 ]
                   .filter(Boolean)
                   .join(", ")}
                 accessibilityHint="Opens event details"
                 hitSlop={{ top: 8, bottom: 8 }}
                 onPress={() => openEvent(event)}
-                style={{
+                style={({ pressed }) => ({
                   position: "absolute",
                   top: from,
                   left: `${(column / columns) * 100}%`,
                   width: `${100 / columns}%`,
                   height,
                   paddingRight: columns > 1 ? 3 : 0,
-                  opacity: event.status === "cancelled" ? 0.6 : 1,
-                }}
+                  opacity: pressed || event.status === "cancelled" ? 0.6 : 1,
+                })}
               >
                 {/* An opaque base keeps the hour lines from showing through the event. */}
                 <View style={{ flex: 1, borderRadius: 13, backgroundColor: t.canvas }}>
@@ -400,7 +396,7 @@ function Timeline({
                     )}
                   </View>
                 </View>
-              </Pressable>
+              </EventPressable>
             );
           })}
           {minuteNow !== null && (

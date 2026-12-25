@@ -25,6 +25,7 @@ import { daysBetween, type SpendingPeriod } from "./spending-math";
 import {
   BucketTile,
   bucketArtHeight,
+  bucketColor,
   SpendingClimb,
   SpendingWater,
   spendingArtHeight,
@@ -51,7 +52,7 @@ const readyBudget = (dashboard: FinanceSpendingDashboard) => {
 const counted = (dashboard: FinanceSpendingDashboard) =>
   dashboard.snapshot.coverage === "complete" && !dashboard.currency.unsupported.length;
 
-const findGroup = (dashboard: FinanceSpendingDashboard, id: string | null) =>
+export const findGroup = (dashboard: FinanceSpendingDashboard, id: string | null) =>
   id === null
     ? undefined
     : dashboard.groups
@@ -88,7 +89,6 @@ export function spendingPicture({
   groupId,
   today,
   state,
-  dark,
 }: {
   /** The whole period, so its budget matches and the days still to come are known. */
   dashboard: FinanceSpendingDashboard | undefined;
@@ -103,11 +103,11 @@ export function spendingPicture({
   today: string | null;
   /** Why there is no dashboard yet. */
   state: "loading" | "failed" | "timezone" | "dates";
-  dark: boolean;
 }): PictureProps {
   if (!dashboard)
     return {
-      palette: picturePalette.fog,
+      palette: state === "loading" ? picturePalette.checking : picturePalette.fog,
+      waiting: state === "loading",
       title: {
         loading: "Adding up your spending",
         failed: "I couldn’t load your spending",
@@ -118,7 +118,7 @@ export function spendingPicture({
       artHeight: spendingArtHeight,
     };
   const { scope, bins, netCents } = dashboard.snapshot;
-  const palette = dark ? picturePalette.mintDark : picturePalette.mint;
+  const palette = picturePalette.spending;
   const group = findGroup(dashboard, groupId);
   const budget = readyBudget(dashboard);
   const daysToCome = bins.filter((bin) => bin.future).length;
@@ -253,14 +253,12 @@ export function spendingPicture({
         spentLabel={spentLabel}
         usualLabel={words?.line ?? ""}
         tight={tight}
-        dark={dark}
       />
     ) : name ? null : (
       <SpendingClimb
         bins={bins}
         from={formatLocalDate(scope.from)}
         through={formatLocalDate(bins.filter((bin) => !bin.future).at(-1)?.date ?? scope.from)}
-        dark={dark}
       />
     ),
     artHeight: height,
@@ -330,13 +328,16 @@ export function SpendingBuckets({
               rowGap: 10,
             }}
           >
-            {shown.map((group) => {
+            {shown.map((group, place) => {
               const limit = limits.get(group.id);
+              const kind = group.kind ?? "category";
+              const icon = categoryIcon(group.label, group.visual?.icon, kind);
               return (
                 <BucketTile
                   key={group.id}
                   name={group.label}
-                  icon={categoryIcon(group.label, group.visual?.icon, group.kind ?? "category")}
+                  icon={icon}
+                  color={bucketColor(icon, place)}
                   spent={(limit?.budgetCents ? limit.usedCents : group.netCents) / 100}
                   limit={limit?.budgetCents ? limit.budgetCents / 100 : null}
                   share={limited || !all ? null : group.netCents / all}

@@ -38,6 +38,12 @@ it("reads exact balances and keeps blank distinct from invalid", () => {
   expect(parseBalance("12.345")).toBeUndefined();
   expect(parseBalance("twelve")).toBeUndefined();
 });
+it("never reads a balance's comma decimal as a hundred times its value", () => {
+  for (const text of ["12,50", "-12,50", "1,2", "1234,5", "12,345,6", ",50"])
+    expect(parseBalance(text), text).toBeUndefined();
+  expect(parseBalance("1,250")).toBe(1250);
+  expect(parseBalance("-12,345,678.9")).toBe(-12345678.9);
+});
 it("recognizes accounts whose tracking already stopped", () => {
   expect(
     trackingStopped({ synchronization: { failureCode: "finance_account_disconnected" } }),

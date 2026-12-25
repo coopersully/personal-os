@@ -94,7 +94,8 @@ export function Pressable({
   "aria-checked": ariaChecked,
   style,
   ref,
-}: Props & {
+}: Omit<Props, "children"> & {
+  children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
   "aria-checked"?: boolean;
   accessibilityHint?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -148,7 +149,7 @@ export function Pressable({
       onMouseEnter={onHoverIn}
       onMouseLeave={onHoverOut}
     >
-      {children}
+      {typeof children === "function" ? children({ pressed }) : children}
     </button>
   );
 }
@@ -276,11 +277,16 @@ export const Animated = {
   spring: () => ({ start: () => {} }),
   timing: () => ({
     start: (done?: (result: { finished: boolean }) => void) => done?.({ finished: true }),
+    stop: () => {},
   }),
+  createAnimatedComponent: <T,>(component: T) => component,
 };
+export const Easing = { linear: (value: number) => value };
 export const PanResponder = { create: () => ({ panHandlers: {} }) };
 // Reduce Motion stays on, as `useReduceMotion` assumes before the first read resolves.
 export const AccessibilityInfo = {
   isReduceMotionEnabled: async () => true,
+  isScreenReaderEnabled: async () => false,
+  announceForAccessibility: (_text: string) => {},
   addEventListener: () => ({ remove: () => {} }),
 };

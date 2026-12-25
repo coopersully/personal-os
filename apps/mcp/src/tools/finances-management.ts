@@ -32,7 +32,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "Resolve Finance transaction review",
       description:
-        "Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Read list_finance_reviews for reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt and expectedEditRevision. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.",
+        "Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Use a row id from get_finance_review_queue as reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt and expectedEditRevision. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.",
       inputSchema: financeReviewDecisionInputSchema.safeExtend({ reviewId: idSchema }),
     },
     async ({ reviewId, ...input }) => apiResult(() => api.resolveFinanceReview(reviewId, input)),
@@ -88,7 +88,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "Get finance position",
       description:
-        "Read ownership-qualified financial position for the inclusive date range and optional canonical account IDs. Requires finances:read.",
+        "Read ownership-qualified financial position for the inclusive date range and optional canonical account IDs. leftToSpend is the amount the person sees in nohmi, across all their spending accounts: use it whenever you tell them what they can spend, and give its unavailableReason when it has no amount. spendable is a stricter check for budget changes that also keeps a protected minimum back; never quote it as what they can spend. Requires finances:read.",
       inputSchema: financePositionReadScopeSchema,
     },
     async (input) => apiResult(() => api.getFinancePosition(input)),

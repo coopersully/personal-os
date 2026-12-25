@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
@@ -11,7 +12,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -41,7 +42,12 @@ import {
   Words,
 } from "./sheet";
 import { SpendingChart } from "./spending-chart";
-import { readSpendingOrigin, spendingBasisLine, useSpendingPreferences } from "./spending-data";
+import {
+  readSpendingOrigin,
+  spendingBasisLine,
+  useSpendingAgain,
+  useSpendingPreferences,
+} from "./spending-data";
 import {
   customRangeProblem,
   earlierMonthScopes,
@@ -50,7 +56,7 @@ import {
   spendingRange,
   spendingToday,
 } from "./spending-math";
-import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
+import { findGroup, SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 import {
   CustomRange,
   type OpenSpendingEvidence,
@@ -60,6 +66,7 @@ import {
 } from "./spending-views";
 import { StatementCoverage } from "./statement-coverage";
 import { TidyUp } from "./tidy-up";
+import { useTransactionHold } from "./transaction-actions";
 import { selectionLimit, useBulkCategorize } from "./transaction-bulk";
 import { useTransactionExport } from "./transaction-export";
 import {
@@ -83,12 +90,29 @@ import {
   useFinancePageRefresh,
 } from "./ui";
 
+type Held = { item: FinanceTransaction; onSelect: (() => void) | undefined; held: boolean };
+/** A row in a list of transactions. While several are being chosen, a hold does nothing. */
+function HeldSheetRow({ item, onSelect, held, ...row }: Held & ComponentProps<typeof SheetRow>) {
+  const hold = useTransactionHold(item, onSelect);
+  return <SheetRow {...row} hold={held ? hold : undefined} />;
+}
+function HeldFinanceRow({
+  item,
+  onSelect,
+  held,
+  ...row
+}: Held & ComponentProps<typeof FinanceRow>) {
+  const hold = useTransactionHold(item, onSelect);
+  return <FinanceRow {...row} hold={held ? hold : undefined} />;
+}
+
 /** The list on an iPhone page whose "…" has its commands. */
 function TransactionRows({
   rows,
   selection,
   busy,
   onToggle,
+  onSelect,
   more,
 }: {
   rows: readonly FinanceTransaction[];
@@ -96,6 +120,8 @@ function TransactionRows({
   /** A selection being saved, or rows about to be replaced. */
   busy: boolean;
   onToggle: (id: string) => void;
+  /** Starts a selection with this row, when the list can be selected. */
+  onSelect: ((id: string) => void) | undefined;
   more: { loading: boolean; load: () => void } | null;
 }) {
   const categoryIcon = useCategoryIcon();
@@ -108,8 +134,11 @@ function TransactionRows({
           const icon = categoryIcon(item.category ?? "Uncategorized");
           const income = item.direction === "income";
           return (
-            <SheetRow
+            <HeldSheetRow
               key={item.id}
+              item={item}
+              held={!selection && !busy}
+              onSelect={onSelect && (() => onSelect(item.id))}
               title={item.merchant}
               detail={[
                 // State is written out, so it is not carried by the glyph or color alone.
@@ -182,6 +211,8 @@ export function Transactions({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"All" | "Posted" | "Pending">("All");
   const [term, setTerm] = useState("");
+  // A search can look past the page's dates; clearing it returns to them.
+  const [everyDate, setEveryDate] = useState(false);
   const [view, setView] = useState(defaultTransactionView);
   const [filtering, setFiltering] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -194,10 +225,15 @@ export function Transactions({
     const timer = setTimeout(() => setTerm(search.trim()), 250);
     return () => clearTimeout(timer);
   }, [search]);
+  useEffect(() => {
+    if (!term) setEveryDate(false);
+  }, [term]);
+  const dated = !!(from || through);
+  const allDates = everyDate && !!term;
   const filters = {
     budgetId,
-    from,
-    to: through,
+    from: allDates ? undefined : from,
+    to: allDates ? undefined : through,
     search: term || undefined,
     pending: status === "All" ? undefined : status === "Pending",
     ...transactionViewQuery(view, !budgetId),
@@ -249,6 +285,12 @@ export function Transactions({
     async (api) => (await api.listFinanceAccounts()).accounts,
     !reference && !accountId && (filtering || view.accountIds.length > 0),
   );
+  // The spending behind this list changed since it was opened.
+  const refused =
+    reference && query.error instanceof ApiClientError && query.error.status === 409
+      ? query.error
+      : null;
+  const readingAgain = useSpendingAgain(refused, reference?.referenceRevision);
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const firstPage = query.data?.pages[0];
   const contribution = firstPage && "netCents" in firstPage ? (firstPage.netCents as number) : null;
@@ -295,6 +337,7 @@ export function Transactions({
       }
       return [...current, id];
     });
+  const startWith = selectable && !bulk.pending ? (id: string) => setSelection([id]) : undefined;
   const chips = activeFilters(
     view,
     {
@@ -309,6 +352,23 @@ export function Transactions({
   const activeCount = chips.length;
   const sorted = view.sortBy !== "date" || view.sortDirection !== "desc";
   const accent = workspaceColor(t, "finances");
+  const noMatch = `Nothing matches “${term}”${dated && !allDates ? " in these dates" : ""}.`;
+  const emptySearch = !!term && !reference && (
+    <SettingsAccentProvider workspace="finances">
+      <Actions inset={false}>
+        {dated && !allDates && !budgetId && (
+          <Action label="Search all dates" onPress={() => setEveryDate(true)} />
+        )}
+        <Action
+          label="Clear search"
+          onPress={() => {
+            setSearch("");
+            setTerm("");
+          }}
+        />
+      </Actions>
+    </SettingsAccentProvider>
+  );
   const page = (cursor: string | undefined) =>
     api.listFinanceTransactions({ ...filters, accountId, cursor, limit: 100 });
   const exporting = useTransactionExport({ view: filterKey, page });
@@ -395,7 +455,7 @@ export function Transactions({
           {!budgetId && (!quiet || searching) && (
             <Segments value={status} options={["All", "Posted", "Pending"]} onChange={setStatus} />
           )}
-          {(activeCount > 0 || sorted) && (
+          {(activeCount > 0 || sorted || allDates) && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
               {chips.map((chip) => (
                 <FilterChip
@@ -406,6 +466,14 @@ export function Transactions({
                   onPress={() => setView({ ...view, ...chip.clear })}
                 />
               ))}
+              {allDates && (
+                <FilterChip
+                  selected
+                  color={accent}
+                  label="All dates"
+                  onPress={() => setEveryDate(false)}
+                />
+              )}
               {sorted && (
                 <FilterChip
                   selected
@@ -509,8 +577,10 @@ export function Transactions({
         </SettingsAccentProvider>
       )}
       <ReadState
+        notifyErrors={!refused}
         query={{
           ...query,
+          isPending: query.isPending || (readingAgain && !query.data),
           feedbackKey: JSON.stringify([
             "finances",
             owner,
@@ -521,12 +591,18 @@ export function Transactions({
           ]),
         }}
       >
-        {quiet ? (
+        {quiet && !rows.length && term && !query.isPlaceholderData ? (
+          <>
+            <SheetNote>{noMatch}</SheetNote>
+            {emptySearch}
+          </>
+        ) : quiet ? (
           <TransactionRows
             rows={rows}
             selection={selection}
             busy={bulk.pending || query.isPlaceholderData}
             onToggle={toggle}
+            onSelect={startWith}
             more={
               query.hasNextPage && !query.isPlaceholderData
                 ? {
@@ -553,17 +629,19 @@ export function Transactions({
             {rows.length === 0
               ? // Rows kept from the last search say nothing about this one.
                 !query.isPlaceholderData && (
-                  <Copy secondary>
-                    {term
-                      ? `Nothing matches “${term}” in these dates.`
-                      : "No transactions in this view."}
-                  </Copy>
+                  <>
+                    <Copy secondary>{term ? noMatch : "No transactions in this view."}</Copy>
+                    {emptySearch}
+                  </>
                 )
               : rows.map((item) => {
                   const chosen = !!selection && selection.includes(item.id);
                   return (
-                    <FinanceRow
+                    <HeldFinanceRow
                       key={item.id}
+                      item={item}
+                      held={!selection}
+                      onSelect={startWith && (() => startWith(item.id))}
                       title={item.merchant}
                       icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
                       subtitle={[
@@ -631,7 +709,6 @@ export function FinanceSpendingScreen() {
   return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
 }
 function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
-  const t = useTheme();
   // The ordinary page's frame does this for itself.
   useFinancePageRefresh(hasPictures ? "Spending" : "");
   const { timezone: ownerTimezone } = useFinance();
@@ -647,7 +724,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const [custom, setCustom] = useState<{ from: string; through: string } | null>(null);
   // The last custom range that could be read, kept while the fields hold one that cannot.
   const [usable, setUsable] = useState<{ from: string; through: string } | null>(null);
-  const [evidence, setEvidence] = useState<{
+  const [openedEvidence, setEvidence] = useState<{
     title: string;
     reference: FinanceSpendingReferenceFilter;
   } | null>(null);
@@ -777,6 +854,29 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
             },
           })
       : undefined;
+  // Changing a charge changes the revision, and the server answers only for the current one. An
+  // open list therefore follows its total instead of keeping the revision it was opened with.
+  const evidence =
+    openedEvidence && request && revision
+      ? {
+          ...openedEvidence,
+          reference: { ...openedEvidence.reference, query: request, referenceRevision: revision },
+        }
+      : openedEvidence;
+  const closeEvidence = () => {
+    setEvidence(null);
+    setEveryCharge(false);
+  };
+  // A bucket leaves the total with its last charge, and a new day can move the dates on.
+  if (
+    evidence &&
+    request &&
+    query.data &&
+    (evidence.reference.from < request.scope.from ||
+      evidence.reference.through > request.scope.through ||
+      (evidence.reference.groupId !== null && !findGroup(query.data, evidence.reference.groupId)))
+  )
+    closeEvidence();
   const { canAddTransaction } = useManualCreation();
   const add = canAddTransaction ? () => router.push("/finance-transaction-edit") : undefined;
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
@@ -868,10 +968,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const showMode = (next: SpendingMode) => {
     setMode(next);
     router.setParams({ mode: next });
-  };
-  const closeEvidence = () => {
-    setEvidence(null);
-    setEveryCharge(false);
   };
   const editBuckets = {
     id: "buckets",
@@ -1006,7 +1102,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           : (waiting ?? whole).isError
             ? "failed"
             : "loading",
-      dark: t.dark,
     });
     return (
       <PictureScreen

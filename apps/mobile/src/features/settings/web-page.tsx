@@ -17,7 +17,8 @@ import {
 } from "../rituals/settings";
 import { isDesktopHost } from "../shell/desktop-host";
 import { ActivitySettingsScreen } from "./activity";
-import { AgentAccessScreen, AgentsSettingsScreen, ConnectedAgentsScreen } from "./agents";
+import { AgentReachScreen } from "./agent-reach";
+import { AgentsDeskScreen } from "./agents-overview";
 import { ConnectionsSettingsScreen } from "./connections";
 import { SettingsHome } from "./home";
 import {
@@ -65,6 +66,7 @@ const browserHrefs: Readonly<Partial<Record<SettingsDestinationId, string>>> = {
   finances: "/settings?page=finances",
   agents: "/settings?page=connections&subpage=agent-settings",
   texting: "/settings?page=texting",
+  guide: "/settings/guide",
   tour: "/settings/workspace-tour",
 };
 
@@ -187,6 +189,9 @@ export function SettingsWebFrame({
 }: PropsWithChildren<{ selected?: SettingsDestinationId | undefined }>) {
   const t = useTheme();
   const { width } = useWindowDimensions();
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
+  // A page of the guide leads back to its contents, so a second way back above it is one too many.
+  const inGuide = selected === "guide" && !!topic;
   const content = (
     <SettingsAccentProvider workspace={workspaceOf(selected)}>
       <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
@@ -201,13 +206,15 @@ export function SettingsWebFrame({
     );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
-      <View style={{ paddingHorizontal: 16 }}>
-        <BackLink
-          label="Settings"
-          accessibilityLabel="Back to Settings"
-          onPress={() => router.push("/settings")}
-        />
-      </View>
+      {inGuide ? null : (
+        <View style={{ paddingHorizontal: 16 }}>
+          <BackLink
+            label="Settings"
+            accessibilityLabel="Back to Settings"
+            onPress={() => router.push("/settings")}
+          />
+        </View>
+      )}
       {content}
     </View>
   );
@@ -221,13 +228,11 @@ function TargetScreen({ target }: { target: ExpoSettingsTarget }) {
     case "connections":
       return <ConnectionsSettingsScreen />;
     case "agent-settings":
-      return <AgentsSettingsScreen />;
-    case "agent-connections":
-      return <ConnectedAgentsScreen />;
+      return <AgentsDeskScreen />;
     case "security":
       return <SecuritySettingsScreen />;
     case "workspace-access":
-      return <AgentAccessScreen />;
+      return <AgentReachScreen />;
     case "invitations":
       // The web page sends an account that cannot invite back to Profile (inventory W-23).
       return state.user && state.user.canManageInvitations !== true ? (
@@ -278,6 +283,9 @@ export function SettingsWebPage() {
   const target = expoSettingsTarget(search);
   if (!search && width < wideSettingsWidth) return <SettingsHome />;
   if (!target) return <SettingsHome />;
+  // Agents is a page of its own, as wide as the window, with no Settings list beside it.
+  if (target.screen === "agent-settings" || target.screen === "workspace-access")
+    return <TargetScreen key={search} target={target} />;
   return (
     <SettingsWebFrame selected={settingsTargetOwner(target)}>
       {/* A new page starts fresh; the list beside it keeps its search. */}

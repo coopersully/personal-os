@@ -3,6 +3,7 @@ import type {
   Calendar,
   CalendarEvent,
   ConnectionHealthState,
+  CoordinatorDay,
   CoordinatorRanking,
   FinanceAccount,
   FinanceGlance,
@@ -72,6 +73,8 @@ export type TodayGlanceCommitment = {
   dueAt: string | null;
   /** Reserved time; tasks only. */
   scheduledAt: string | null;
+  /** The day the person chose to work on it, with no time or deadline; tasks only. */
+  workDay?: string | null | undefined;
 };
 
 /** A connected provider account's capability health, as its owning workspace reports it. */
@@ -117,11 +120,11 @@ export type TodayGlanceServiceOptions = {
   financeGlance: (userId: string) => Promise<FinanceGlance>;
   /** The paycheck that arrived and the goals it could go to; Finances owns both. */
   payday?: (userId: string) => Promise<Pick<FinancePayday, "asOf" | "paycheck" | "decisions">>;
-  /** The registered coordinator can reorder live rows without changing workspace data. */
+  /** The registered coordinator can reorder live rows and write the day's line, nothing else. */
   coordinator?: (
     principal: Principal,
     at: Date,
-  ) => Promise<{ rows: CoordinatorRanking["rows"] } | null>;
+  ) => Promise<{ rows: CoordinatorRanking["rows"]; day?: CoordinatorDay } | null>;
   agentConnected: (principal: Principal) => Promise<boolean>;
   /**
    * Pending yes/no schedule proposals for one workspace, without those put off for the day. That
@@ -249,6 +252,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     // Rows found beyond the ones returned, so the verdict counts everything (Mail is capped).
     let uncountedItems = 0;
     let nextEvent: TodayGlanceNextEvent | null = null;
+    let eventsLeft: number | null = null;
     let tomorrowEvent: TodayGlanceNextEvent | null = null;
     let money: TodayGlanceMoney | null = null;
     let handledCount = 0;
@@ -266,6 +270,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else {
       sources.push(calendarCoverage(calendar.value.calendars, current, generatedAt));
       nextEvent = nextTimedEvent(calendar.value.events, current, today);
+      eventsLeft = eventsAhead(calendar.value.events, current, today);
       if (tomorrow && upcoming?.ok)
         tomorrowEvent = nextTimedEvent(upcoming.value, current, tomorrow);
     }
@@ -369,6 +374,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
               (commitment) => !excluded.has(`${commitment.kind}:${commitment.id}`),
             ),
             today,
+            localDateToIso(localDateAt(current, timeZone)),
           )
         : [];
     // Every counted row the caller cannot see here, so clients can say where the rest live.
@@ -379,8 +385,25 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         if (!listed.has(id)) unlisted.set(workspace, (unlisted.get(workspace) ?? 0) + 1);
       if (uncountedItems) unlisted.set("mail", (unlisted.get("mail") ?? 0) + uncountedItems);
     }
+    const verdict = todayGlanceVerdict(
+      sources,
+      canReadQueue ? selection.ordered.length + uncountedItems : needsYou.length,
+    );
+    const known = new Set([
+      ...selection.ordered.map((item) => item.id),
+      ...(calendar?.ok ? calendar.value.events : [])
+        .filter((event) => event.status !== "cancelled" && Date.parse(event.endsAt) > +current)
+        .map((event) => `event:${event.id}`),
+      ...ahead.map((item) => `${item.kind === "event" ? "event" : "task"}:${item.recordId}`),
+    ]);
+    // A line that names nothing could still say something this reader may not see.
+    const shareable =
+      !!ranking?.day?.about.length || sources.every((source) => source.coverage !== "no_access");
+    const day = standingDay(ranking?.day, verdict.kind !== "stale" && shareable, known, current);
     return todayGlanceSchema.parse({
       agentConnected,
+      ...(day ? { day } : {}),
+      ...(eventsLeft === null ? {} : { eventsLeft }),
       ...(canReadQueue && decisions ? { decisions } : {}),
       checklist,
       generatedAt,
@@ -395,10 +418,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       ...(ahead.length ? { tomorrow: ahead } : {}),
       sources,
       timeZone,
-      verdict: todayGlanceVerdict(
-        sources,
-        canReadQueue ? selection.ordered.length + uncountedItems : needsYou.length,
-      ),
+      verdict,
       ...(!canReadQueue ? { reviewCoverage: "incomplete" } : {}),
       version: TODAY_GLANCE_VERSION,
     });
@@ -668,12 +688,14 @@ function commitmentItems(
 
 /**
  * The Tasks daily-checklist seam: up to three open tasks or reminders due or reserved today, in
- * time order. It must switch to the Tasks daily checklist API when that lands (NOH-186); Today
+ * time order, then tasks the person planned for today without a time, then ones planned for an
+ * earlier day and still open. It must switch to the Tasks daily checklist API when that lands (NOH-186); Today
  * should then show the person's chosen checklist rather than deriving one.
  */
 export function todayChecklistSeam(
   commitments: readonly TodayGlanceCommitment[],
   today: TodayGlanceRange,
+  date: string,
 ): TodayGlanceChecklistItem[] {
   const from = Date.parse(today.from);
   const to = Date.parse(today.to);
@@ -682,9 +704,11 @@ export function todayChecklistSeam(
   return commitments
     .flatMap((commitment) => {
       const at = [commitment.scheduledAt, commitment.dueAt].find(within);
-      return at ? [{ at: Date.parse(at), commitment }] : [];
+      if (at) return [{ at: Date.parse(at), commitment, planned: "" }];
+      const planned = commitment.workDay;
+      return planned && planned <= date ? [{ at: to, commitment, planned }] : [];
     })
-    .sort((left, right) => left.at - right.at)
+    .sort((left, right) => left.at - right.at || right.planned.localeCompare(left.planned))
     .slice(0, TODAY_GLANCE_CHECKLIST_LIMIT)
     .map(({ commitment }) => ({
       done: false,
@@ -726,6 +750,36 @@ function nextTimedEvent(
     startsAt: next.startsAt,
     title: next.title,
   };
+}
+
+/** Timed events still to start in the range. The same event on two calendars counts once. */
+function eventsAhead(events: readonly CalendarEvent[], current: Date, range: TodayGlanceRange) {
+  return new Set(
+    events
+      .filter(
+        (event) =>
+          !event.allDay &&
+          event.status !== "cancelled" &&
+          event.transparency !== "free" &&
+          Date.parse(event.startsAt) > current.getTime() &&
+          Date.parse(event.startsAt) < Date.parse(range.to),
+      )
+      .map((event) => `${Date.parse(event.startsAt)} ${event.title.trim().toLowerCase()}`),
+  ).size;
+}
+
+/**
+ * The coordinator's line while it still holds: its time has not passed, everything it names is
+ * still there, and every source was read. A reply sent since then takes "Dana is waiting" away.
+ */
+function standingDay(
+  day: CoordinatorDay | undefined,
+  covered: boolean,
+  known: ReadonlySet<string>,
+  current: Date,
+): TodayGlance["day"] | null {
+  if (!day || !covered || Date.parse(day.until) <= current.getTime()) return null;
+  return day.about.every((id) => known.has(id)) ? { sentence: day.sentence } : null;
 }
 
 /** Tomorrow's timed events and tasks in time order. All-day events have no moment to show. */
@@ -780,6 +834,7 @@ function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayG
     kind: "mail_thread",
     path: `/mail?thread=${encodeURIComponent(thread.threadId)}`,
     person: thread.from.name || thread.from.address,
+    personAddress: thread.from.address,
     reason: agentConnected ? oneLine(thread.reason) : null,
     recordId: thread.threadId,
     title: thread.subject.trim() || "(No subject)",

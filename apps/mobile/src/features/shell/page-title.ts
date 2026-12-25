@@ -74,8 +74,17 @@ const workspaceNames: Record<string, string> = {
   "agent-chat": "Agent Chat",
 };
 
+/** Pages outside the workspace tabs that draw no title of their own, named as on the iPhone. */
+const standaloneNames: Record<string, string> = {
+  "/reviews": "Decisions",
+  "/calendar/agent": "Calendar agent",
+  "/tasks/agent": "Tasks agent",
+  "/mail/managed": "Mail",
+};
+
 /** The title for a location, or null where the page draws its own (editors, detail screens). */
 export function shellPageTitle(path: string, mac: boolean): string | null {
+  if (Object.hasOwn(standaloneNames, path)) return standaloneNames[path] as string;
   const [first = "", second] = path.split("/").filter(Boolean);
   const workspace = path === "/" ? "today" : first;
   if (second === "messages" && workspace in workspaceNames)

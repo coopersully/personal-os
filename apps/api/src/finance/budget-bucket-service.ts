@@ -129,12 +129,13 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
       .from(financeBudgets)
       .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)));
     const spent = await spentByCategory(userId, month, executor);
+    const bucketOf = new Map(memberships.map((row) => [row.categoryId, row.bucketId]));
     const budgeted = new Map<string | null, number>();
-    for (const budget of budgets)
-      budgeted.set(
-        budget.bucketId ?? null,
-        (budgeted.get(budget.bucketId ?? null) ?? 0) + budget.limit,
-      );
+    for (const budget of budgets) {
+      // A limit filed under a bucket stays there. Any other sits with its category's spending.
+      const bucketId = budget.bucketId ?? bucketOf.get(budget.categoryId ?? "") ?? null;
+      budgeted.set(bucketId, (budgeted.get(bucketId) ?? 0) + budget.limit);
+    }
     const categoriesByBucket = new Map<string, string[]>();
     for (const membership of memberships) {
       const ids = categoriesByBucket.get(membership.bucketId) ?? [];
@@ -158,13 +159,10 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
         spent: actual / 100,
       };
     });
-    const mapped = new Set(memberships.map((membership) => membership.categoryId));
-    const unmappedBudget = budgets
-      .filter((budget) => budget.bucketId === null)
-      .reduce((sum, budget) => sum + budget.limit, 0);
+    const unmappedBudget = budgeted.get(null) ?? 0;
     const unmappedSpent = Math.max(
       0,
-      [...spent].reduce((sum, [id, cents]) => (mapped.has(id) ? sum : sum + cents), 0),
+      [...spent].reduce((sum, [id, cents]) => (bucketOf.has(id) ? sum : sum + cents), 0),
     );
     rollups.push({
       bucketId: null,

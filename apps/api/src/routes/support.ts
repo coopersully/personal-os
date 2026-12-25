@@ -1,15 +1,18 @@
 import {
   type AccessScope,
   type AgentMutationPolicy,
+  addressSource,
   type FeatureAccessPolicyId,
   featureAccessPolicies,
   isCalendarHostScopeSet,
+  isScheduledAgentScopeSet,
   isTasksHostScopeSet,
 } from "@personal-os/domain";
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import type { ClientMetadata } from "../auth-service.js";
 import { AppError } from "../errors.js";
+import { missingScope } from "../google-agent-access.js";
 import type { AppEnv } from "../types.js";
 
 /** Shared route helpers. Feature route modules consume these; they do not
@@ -43,15 +46,20 @@ export function requestMetadata(context: Context, trustProxy = false): ClientMet
   };
 }
 
-export function requestIp(context: Context, trustProxy = false): string | null {
+function requestIp(context: Context, trustProxy = false): string | null {
   if (!trustProxy) return null;
   return context.req.header("x-forwarded-for")?.split(",")[0]?.trim() || null;
+}
+
+/** Who a request counts against when its limit applies before anyone has signed in. */
+export function requestSource(context: Context, trustProxy = false): string {
+  return addressSource(requestIp(context, trustProxy) ?? "direct");
 }
 
 export function requireScope(scope: AccessScope): MiddlewareHandler<AppEnv> {
   return async (context, next) => {
     if (!context.get("principal").scopes.has(scope)) {
-      throw new AppError("forbidden", `This token requires the ${scope} scope.`);
+      throw missingScope(context.get("principal"), scope);
     }
     await next();
   };
@@ -64,7 +72,7 @@ export function requireFeatureAccess(feature: FeatureAccessPolicyId): Middleware
     const isRead = context.req.method === "GET";
     const scope = isRead ? policy.readScope : policy.writeScope;
     if (!context.get("principal").scopes.has(scope)) {
-      throw new AppError("forbidden", `This token requires the ${scope} scope.`);
+      throw missingScope(context.get("principal"), scope);
     }
     assertAgentMutationAllowed(context.get("principal").actorType, isRead, policy.mutationPolicy);
     if (!isRead) refuseWorkspaceAgentGeneralWrite(context.get("principal"), feature);
@@ -105,6 +113,29 @@ export function assertAgentMutationAllowed(
   if (!isRead && actorType === "agent" && mutationPolicy !== "approved_rule") {
     throw new AppError("forbidden", "This action requires interactive approval.");
   }
+}
+
+/**
+ * The person, or an agent they are directing that holds every scope given. The person's own access
+ * is checked where it always was, so this adds a rule for agents only. nohmi's scheduled agents
+ * hold exact grants for their own tools and are refused.
+ */
+export function personOrDirectedAgent(...needed: AccessScope[]): MiddlewareHandler<AppEnv> {
+  return async (context, next) => {
+    assertDirectedAgent(context.get("principal"), needed);
+    await next();
+  };
+}
+
+export function assertDirectedAgent(
+  principal: AppEnv["Variables"]["principal"],
+  needed: readonly AccessScope[],
+): void {
+  if (principal.actorType === "user") return;
+  if (principal.actorType !== "agent" || isScheduledAgentScopeSet([...principal.scopes]))
+    throw new AppError("forbidden", "This operation requires an interactive user session.");
+  const missing = needed.find((scope) => !principal.scopes.has(scope));
+  if (missing) throw missingScope(principal, missing);
 }
 
 export const requireHuman: MiddlewareHandler<AppEnv> = async (context, next) => {

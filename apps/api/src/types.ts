@@ -17,6 +17,7 @@ import type {
   ConnectorSyncRecovery,
   ConnectorSyncTriggerReason,
   MailMessageIngestedConsumer,
+  WithheldWorkspace,
 } from "@personal-os/domain";
 import type { AppConfig } from "./config.js";
 import type { EmailDelivery } from "./email-delivery.js";
@@ -29,6 +30,8 @@ export type Principal = {
   actorType: Extract<ActorType, "agent" | "user">;
   scopes: ReadonlySet<AccessScope>;
   userId: string;
+  /** Closed to this agent by GOOGLE_AGENT_ACCESS_WITHHELD; `scopes` already leaves them out. */
+  withheldWorkspaces?: readonly WithheldWorkspace[];
 };
 
 export type AppDependencies = {
@@ -77,6 +80,7 @@ export type RequestLog = TransportDiagnostics & {
   hostOutcome?: "accepted" | "uncertain" | "unavailable";
   eligibleAccountCount?: number;
   event:
+    | "account_email_failed"
     | "calendar_provider_reconciliation"
     | "connector_authorization_callback_failed"
     | "connector_handoff_failed"
@@ -119,6 +123,7 @@ export type RequestLog = TransportDiagnostics & {
     | "mail_search_failed"
     | "knowledge_workflow_memory_failed"
     | "knowledge_core_failed"
+    | "oauth_connection_ended_on_reuse"
     | "request";
   section?: "profile" | "preferences" | "income" | "budget" | "accounts" | "guidance" | "execution";
   failureCount?: number;

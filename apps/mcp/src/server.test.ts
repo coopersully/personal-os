@@ -1653,7 +1653,7 @@ describe("Personal OS MCP server", () => {
       tools.tools.find((tool) => tool.name === "set_finance_transaction_breakdown")?.description,
     ).toContain("consequential reusable merchant rule");
     const reminderTools = tools.tools.filter((tool) => tool.name.includes("reminder"));
-    expect(reminderTools).toHaveLength(9);
+    expect(reminderTools).toHaveLength(11);
     for (const tool of reminderTools) {
       expect(tool.annotations).toEqual(
         expect.objectContaining({
@@ -2950,6 +2950,20 @@ describe("Personal OS MCP server", () => {
     expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith(id, {
       expectedRevision: 3,
       status: "active",
+    });
+    const schedule = {
+      cadence: "semimonthly",
+      nextDate: "2026-12-31",
+      semimonthlyDays: [15, 31],
+    };
+    await client.callTool({
+      arguments: { id, expectedRevision: 3, status: "active", schedule },
+      name: "update_finance_income_stream",
+    });
+    expect(api.updateFinanceIncomeStream).toHaveBeenLastCalledWith(id, {
+      expectedRevision: 3,
+      status: "active",
+      schedule,
     });
     await client.callTool({
       arguments: {

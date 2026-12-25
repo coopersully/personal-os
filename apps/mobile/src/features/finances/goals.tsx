@@ -1,9 +1,8 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { PictureProps } from "../../components/picture";
@@ -16,7 +15,7 @@ import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { goalDay, timeLeft } from "../tasks/goal-logic";
 import { Summit, summitHeight } from "../tasks/goal-picture";
 import { shortAmount } from "../tasks/picture-logic";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
   type ConfirmedGoalProgress,
@@ -79,8 +78,9 @@ export function FinanceGoals() {
             {goals.map((goal) => {
               const progress = confirmedProgress(goal, owner, today);
               return (
-                <FinanceRow
+                <HeldGoalRow
                   key={goal.id}
+                  goal={goal}
                   title={goal.name}
                   subtitle={goalSummary(goal, progress)}
                   value={progress?.percent == null ? undefined : `${progress.percent}%`}
@@ -132,8 +132,9 @@ export function GoalsSheet({ action }: { action: { label: string; onPress: () =>
                 : namedIcon(goal.name, "target");
               const target = wholeMoney(goal.targetAmount, progress?.currency);
               return (
-                <SheetRow
+                <HeldGoalSheetRow
                   key={goal.id}
+                  goal={goal}
                   title={goalTitle(goal, today)}
                   detail={[
                     progress
@@ -178,7 +179,7 @@ const lifecycleCopy: Record<Lifecycle, { loading: string; done: string; verb: st
 /** A goal's actions: edit, confirm progress, pause or resume, complete and remove. */
 function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
   const { api, owner } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshFinanceGoals();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   // An unconfirmed change keeps its key, so trying the same change again cannot act twice.
@@ -200,7 +201,6 @@ function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
     const input = { operation, goalId: goal.id, expectedVersion: goal.version };
     const payload = JSON.stringify(input);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: randomUUID() };
-    const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
     try {
       const result = await api.manageFinanceGoal({ ...input, idempotencyKey: attempt.current.key });
       if (active.current !== owner) return void dismissToast(id);
@@ -311,6 +311,21 @@ function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
   });
   return actions;
 }
+const rowActions = ["progress", "pause", "resume", "edit"];
+/** What holding a goal in a list does. Finishing and removing one stay on its own page. */
+function useGoalHold(goal: FinanceGoal): RowAction[] {
+  const actions = useGoalActions(goal);
+  return rowActions.flatMap((id) => actions.find((action) => action.id === id) ?? []);
+}
+function HeldGoalRow({ goal, ...row }: { goal: FinanceGoal } & ComponentProps<typeof FinanceRow>) {
+  return <FinanceRow {...row} hold={useGoalHold(goal)} />;
+}
+function HeldGoalSheetRow({
+  goal,
+  ...row
+}: { goal: FinanceGoal } & ComponentProps<typeof SheetRow>) {
+  return <SheetRow {...row} hold={useGoalHold(goal)} />;
+}
 function GoalActions({ goal }: { goal: FinanceGoal }) {
   const t = useTheme();
   const actions = useGoalActions(goal);
@@ -328,6 +343,7 @@ export function goalPicture(
   if (!goal)
     return {
       ...plain,
+      ...(state === "loading" && { palette: picturePalette.checking, waiting: true }),
       title: {
         loading: "Finding your goal",
         failed: "I couldn’t load this goal",

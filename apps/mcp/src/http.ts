@@ -7,6 +7,7 @@ import express, { type Request, type Response } from "express";
 import { createPersonalOsAppLinks, resolveAppBaseUrl } from "./app-links.js";
 import {
   createFixedWindowRateLimiter,
+  createNewTokenLimiter,
   isAllowedOrigin,
   loadMcpSecurityConfig,
   requestIp,
@@ -51,6 +52,10 @@ const rateLimiter = createFixedWindowRateLimiter({
   maxRequests: security.rateLimitMaxRequests,
   windowMs: security.rateLimitWindowMs,
 });
+const newTokenLimiter = createNewTokenLimiter({
+  maxRequests: security.rateLimitMaxRequests,
+  windowMs: security.rateLimitWindowMs,
+});
 
 type PersonalOsAuthExtra = {
   context: PersonalOsAgentContext;
@@ -68,6 +73,7 @@ const handler = createMcpHandler(
       api: apiClient(authInfo.token, extra.resource),
       appBaseUrl,
       includeCompatibilityTools: process.env.MCP_INCLUDE_COMPATIBILITY_TOOLS === "true",
+      listing: "everyday",
       readOnly: extra.readOnly,
       scopes: new Set(extra.context.access.grantedScopes),
       timeZone: extra.timeZone,
@@ -187,9 +193,10 @@ async function serveMcp(
     return;
   }
 
-  const rateLimit = rateLimiter.check(
-    `${tokenFingerprint(token)}:${requestIp(request, security.trustProxy)}`,
-  );
+  const fingerprint = tokenFingerprint(token);
+  const source = requestIp(request, security.trustProxy);
+  const newToken = newTokenLimiter.check(fingerprint, source);
+  const rateLimit = newToken.allowed ? rateLimiter.check(`${fingerprint}:${source}`) : newToken;
   if (!rateLimit.allowed) {
     response.setHeader("retry-after", String(rateLimit.retryAfterSeconds));
     response.status(429).json({
@@ -200,8 +207,17 @@ async function serveMcp(
     return;
   }
 
+  let context: PersonalOsAgentContext;
   try {
-    const context = await apiClient(token, resource).getPersonalOsContext({ omitMemory: true });
+    context = await apiClient(token, resource).getPersonalOsContext({ omitMemory: true });
+    newTokenLimiter.accept(fingerprint);
+  } catch (error) {
+    if (isRefusedCredential(error)) newTokenLimiter.refuse(fingerprint);
+    refuseContext(response, error, metadata);
+    return;
+  }
+
+  try {
     const timeZone = request.header("x-personal-os-timezone") ?? context.time.timezone ?? "UTC";
     const auth: AuthInfo = {
       clientId: "personal-os-mcp-client",
@@ -213,15 +229,6 @@ async function serveMcp(
     (request as Request & { auth?: AuthInfo }).auth = auth;
     await nodeHandler(request, response, request.body);
   } catch (error) {
-    if (error instanceof ApiClientError) {
-      response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
-      response.status(error.status === 403 ? 403 : 401).json({
-        error: "The nohmi bearer token could not be authorized.",
-        id: null,
-        jsonrpc: "2.0",
-      });
-      return;
-    }
     process.stderr.write(
       `[personal-os-mcp] request failed: ${error instanceof Error ? error.name : "unknown error"}\n`,
     );
@@ -233,6 +240,38 @@ async function serveMcp(
       });
     }
   }
+}
+
+const isRefusedCredential = (error: unknown) =>
+  error instanceof ApiClientError && (error.status === 401 || error.status === 403);
+
+/**
+ * Only a rejected credential may answer 401: clients treat it as a lost login and drop the
+ * connection. An API that is down, busy or restarting is temporary, so the client keeps its token.
+ */
+function refuseContext(response: Response, error: unknown, metadata: string): void {
+  const status = error instanceof ApiClientError ? error.status : undefined;
+  if (status === 401 || status === 403) {
+    response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
+    response.status(status).json({
+      error: "The nohmi bearer token could not be authorized.",
+      id: null,
+      jsonrpc: "2.0",
+    });
+    return;
+  }
+  process.stderr.write(
+    `[personal-os-mcp] context unavailable: ${status ?? (error instanceof Error ? error.name : "unknown error")}\n`,
+  );
+  response.setHeader("retry-after", "5");
+  response.status(status === 429 ? 429 : 503).json({
+    error: {
+      code: -32_003,
+      message: "nohmi is temporarily unavailable. The connection is still valid; retry shortly.",
+    },
+    id: null,
+    jsonrpc: "2.0",
+  });
 }
 
 function apiClient(token: string, resource: URL) {

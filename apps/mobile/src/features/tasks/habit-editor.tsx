@@ -1,6 +1,6 @@
 import { type HabitDay, habitKindSchema, type TrackedHabit } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
@@ -10,6 +10,7 @@ import { MoreOptions } from "../../components/forms/more-options";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { standardColor } from "../appearance/look-colors";
@@ -48,7 +49,7 @@ export function HabitEditorScreen() {
         <Stack.Screen
           options={{
             title: "Habit",
-            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+            ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/tasks/habits") }),
           }}
         />
         <State
@@ -76,7 +77,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
   const leave = useDirtyDismiss(dirty, action.pending);
   const close = () => {
     leave();
-    router.back();
+    leaveTo("/tasks/habits");
   };
   const ready =
     !!draft.name.trim() && (draft.kind !== "quantity" || !!opened || !!draft.unit.trim());
@@ -119,7 +120,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",
             disabled: action.pending,
-            onPress: () => router.back(),
+            onPress: () => leaveTo("/tasks/habits"),
           }),
           ...editorOppositeActionsOptions(
             "Habit actions",

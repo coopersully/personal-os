@@ -1,1 +1,1 @@
-export { AgentAccessScreen as default } from "../../../features/settings/agents";
+export { AgentReachScreen as default } from "../../../features/settings/agent-reach";

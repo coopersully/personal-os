@@ -19,7 +19,6 @@ import {
   thirdId,
   user,
 } from "./app.test-support.js";
-import type { ExpoWorkspace } from "./components/expo-workspace.js";
 
 describe("Personal OS web app", () => {
   // Memory, Tasks and Finances are lazy page bodies that these tests navigate into. Compile them
@@ -612,60 +611,14 @@ describe("Personal OS web app", () => {
     ).toBeVisible();
   });
 
-  it.each([
-    ["/finances/plan", "Plan", "page"],
-    ["/finances/assistant", "Assistant", "page"],
-    ["/finances/chat", "Chat", "panes"],
-    ["/finances/assistant?view=Conversation", "Assistant", "panes"],
-    ["/finances/assistant?view=Activity", "Assistant", "page"],
-  ])("names the Expo Finance page at %s in the shared header", async (url, title, mode) => {
-    if (mode === "panes") localStorage.setItem("finance-chat-hidden", "false");
-    mocks.listAgentAccessWorkItems.mockResolvedValue({
-      items: [],
-      nextCursor: null,
-      unavailableDomains: [],
-      summary: { byDomain: { finances: 2 } },
-    });
-    const pathname = new URL(url, "http://localhost").pathname;
-    setup(url, {
-      pathname,
-      owns: (path) => path === pathname,
-      render: (active) => active && <div>Finance body</div>,
-      wrap: (_account, content) => content,
-      enter: vi.fn(),
-      manager: () => null,
-      onSignedOut: vi.fn(),
-    });
-    expect(await screen.findByText("Finance body")).toBeVisible();
-    const bar = screen.getByRole("navigation", { name: "Top navigation" });
-    expect(bar.querySelector(".workspace-app-bar__title")).toHaveTextContent(title);
-    expect(bar.closest(".workspace")).toHaveAttribute("data-content-mode", mode);
-    // Every Finance page keeps a review entry point, including a conversation without the chat pane.
-    expect(await within(bar).findByRole("button", { name: "2 items need review" })).toBeVisible();
-    if (mode === "panes") {
-      expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
-      expect(screen.queryByRole("button", { name: /^(Open|Hide) agent chat$/ })).toBeNull();
-    } else {
-      expect(screen.getByRole("button", { name: "Open agent chat" })).toBeVisible();
-    }
-  });
-
-  it("keeps the manager draft when moving between Expo Today and compatibility Settings", async () => {
+  it("keeps the Expo manager draft while moving between web pages", async () => {
     const browser = userEvent.setup();
-    const expo: ExpoWorkspace = {
-      pathname: "/today",
-      owns: (pathname) => pathname === "/today",
-      render: (active) => active && <h2>Published daily board</h2>,
-      wrap: (_account, content) => content,
-      enter: vi.fn(),
+    setup("/today", {
       manager: () => <textarea aria-label="Manager draft" />,
       onSignedOut: vi.fn(),
-    };
-    setup("/today", expo);
-    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "up next" })).toBeNull();
+    });
     await browser.type(
-      screen.getByRole("textbox", { name: "Manager draft" }),
+      await screen.findByRole("textbox", { name: "Manager draft" }),
       "Check tomorrow’s calendar",
     );
     const rail = screen.getByRole("navigation", { name: "Workspace navigation" });
@@ -674,30 +627,16 @@ describe("Personal OS web app", () => {
     expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
       "Check tomorrow’s calendar",
     );
-    await browser.click(within(rail).getByRole("link", { name: "Today at a Glance" }));
-    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
-      "Check tomorrow’s calendar",
-    );
   });
 
-  it("clears the Expo account on a signed-out protected deep link before opening its workspace", async () => {
+  it("tells the Expo shell when the account signed out on a protected deep link", async () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
-    const expo: ExpoWorkspace = {
-      pathname: "/today",
-      owns: () => true,
-      render: vi.fn(),
-      wrap: vi.fn(),
-      enter: vi.fn(),
-      manager: vi.fn(),
-      onSignedOut: vi.fn(),
-    };
+    const expo = { manager: vi.fn(), onSignedOut: vi.fn() };
     const view = setup("/today?source=brief#decisions", expo);
     await waitFor(() =>
       expect(view.location.value).toBe("/login?next=%2Ftoday%3Fsource%3Dbrief%23decisions"),
     );
     expect(expo.onSignedOut).toHaveBeenCalled();
-    expect(expo.render).not.toHaveBeenCalled();
     expect(expo.manager).not.toHaveBeenCalled();
   });
 

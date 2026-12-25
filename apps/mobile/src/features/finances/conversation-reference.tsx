@@ -152,7 +152,20 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
                 Approve {month} v{plan.version} · {formatMoney(plan.allocatedTotal, null)}
               </Button>
             ) : plan.status === "proposed" && readiness && !readiness.ready ? (
-              <Copy>{readiness.message}</Copy>
+              <>
+                <Copy>{readiness.message}</Copy>
+                {/* In place of this page, which is about a version that the change replaces. */}
+                <Button
+                  onPress={() =>
+                    router.replace({
+                      pathname: "/finance-budget-plan",
+                      params: { view: "edit", planId: id, versionId },
+                    })
+                  }
+                >
+                  Change this budget
+                </Button>
+              </>
             ) : null}
             {plan.status === "proposed" ? (
               <FinanceRow title="Ask for changes in Chat" onPress={() => router.back()} />

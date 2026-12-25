@@ -2,11 +2,12 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import CalendarEventBlocksRoute from "../../app/calendar-event-blocks";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { useHeaderPage } from "../../components/header-page";
 import { CalendarCreateScreen } from "../settings/calendar-create";
@@ -50,6 +51,7 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: h.openURL },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
@@ -57,6 +59,7 @@ vi.mock("react-native-svg", () => ({
   Ellipse: "ellipse",
   G: "g",
   LinearGradient: "linearGradient",
+  Mask: "mask",
   Path: "path",
   Rect: "rect",
   Stop: "stop",
@@ -529,6 +532,46 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
 });
 
+it("keeps a nohmi all-day event on its own dates while the phone keeps another time", async () => {
+  h.deviceZone = "America/Los_Angeles";
+  const trip = event("trip", "Conference", "15:00", "15:00", {
+    provider: "local",
+    calendarId: "local",
+    allDay: true,
+    // Thursday, between New York midnights.
+    startsAt: "2026-12-10T05:00:00.000Z",
+    endsAt: "2026-12-11T05:00:00.000Z",
+  });
+  h.api.listCalendars = vi.fn().mockResolvedValue([personal, local]);
+  h.api.listEvents = vi.fn().mockResolvedValue([trip]);
+  mount(<CalendarRoute />);
+  await press("Agenda");
+  expect(await screen.findAllByRole("button", { name: /^Conference/ })).toHaveLength(1);
+  cleanup();
+
+  await openEvent(trip);
+  expect(screen.getByText(/^Thursday, December 10 · All day/)).toBeVisible();
+  cleanup();
+
+  h.params = { id: "trip" };
+  mount(<CalendarEventEditRoute />);
+  expect(await screen.findByLabelText("Starts")).toHaveValue("2026-12-10");
+  const ends = screen.getByLabelText("Ends");
+  expect(ends).toHaveValue("2026-12-10");
+  fireEvent.change(ends, { target: { value: "2026-12-11" } });
+  await press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateEvent).toHaveBeenCalledWith(
+      "trip",
+      expect.objectContaining({
+        startsAt: "2026-12-10T05:00:00.000Z",
+        endsAt: "2026-12-12T05:00:00.000Z",
+        timezone: zone,
+      }),
+    ),
+  );
+});
+
 it("counts home events in the headline until the person hides them", async () => {
   h.deviceZone = "America/Chicago";
   vi.setSystemTime(new Date(today("22:30")));
@@ -971,7 +1014,7 @@ it("adds an event from one short page, naming a clash while it can still be chan
   expect(await screen.findByText("8:00 to 8:30 PM")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   await press("Calendar, Personal");
-  await press("Use Work");
+  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
   await press(/^Add place/);
   fireEvent.change(screen.getByRole("textbox", { name: "Place" }), {
     target: { value: "Olmsted" },
@@ -988,6 +1031,30 @@ it("adds an event from one short page, naming a clash while it can still be chan
       }),
     ),
   );
+});
+
+it("closes, and leaves once the event is added, when the form is the first page", async () => {
+  h.history = false;
+  h.params = { day: "2026-12-12", time: "18:00" };
+  mount(<CalendarEventEditRoute />);
+  const title = await screen.findByRole("textbox", { name: "Event title" });
+  await press("Close");
+  expect(h.replace).toHaveBeenLastCalledWith("/calendar");
+  fireEvent.change(title, { target: { value: "Drinks" } });
+  await press("Add event");
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenLastCalledWith({
+      pathname: "/calendar",
+      params: { date: "2026-12-12" },
+    }),
+  );
+  cleanup();
+  h.params = {};
+  h.replace.mockClear();
+  mount(<CalendarEventBlocksRoute />);
+  await press("Close");
+  expect(h.replace).toHaveBeenCalledWith("/calendar");
+  expect(h.back).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -1133,6 +1200,19 @@ it("saves a normal day, with the check-ins that are on beside it", async () => {
   expect(h.back).toHaveBeenCalledTimes(1);
   await press("Skip");
   expect(h.back).toHaveBeenCalledTimes(2);
+});
+
+it("shows a check-in's new time after it is moved on the Rituals page", async () => {
+  const morning = { id: "m", template: "morning", title: "Morning check-in", enabled: true };
+  h.api.listRituals = vi
+    .fn()
+    .mockResolvedValueOnce({ rituals: [{ ...morning, time: "07:00" }] })
+    .mockResolvedValue({ rituals: [{ ...morning, time: "06:15" }] });
+  mount(<YourDayScreen />);
+  expect(await button(/^Morning check-in/)).toHaveTextContent("7:00 AM");
+  // What a save on that page refreshes, while this one stays open behind it.
+  await act(() => client.invalidateQueries({ queryKey: ["personal-rituals", "owner-a"] }));
+  expect(await button(/^Morning check-in/)).toHaveTextContent("6:15 AM");
 });
 
 /* What a page says when something is missing, refused or unusual. */
@@ -1353,4 +1433,53 @@ it("says what is wrong with a calendar, and what an unnamed account is", async (
   mount(<CalendarsPage />);
   expect(await heading("Other calendars")).toBeVisible();
   expect(screen.getByText("Reconnect this account to update")).toBeVisible();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("joins, blocks, edits and deletes an event from its row", async () => {
+  const call = event("lunch", "Lunch", "18:00", "19:00", {
+    location: "12 Example Street",
+    conferenceUrl: "https://meet.example.test/call",
+  });
+  h.api.listEvents = vi.fn().mockResolvedValue([call]);
+  h.api.getEvent = vi.fn().mockResolvedValue(call);
+  h.api.deleteEvent = vi.fn().mockResolvedValue(undefined);
+  mount(<CalendarRoute />);
+  await press("Day");
+  const row = await button(/^Lunch, 1:00 PM/);
+  expect(held(row)).toEqual(["Join call", "Directions", "Block time", "Edit", "Delete"]);
+  await press("Join call");
+  await waitFor(() => expect(h.openURL).toHaveBeenLastCalledWith("https://meet.example.test/call"));
+  fireEvent.contextMenu(row);
+  await press("Block time");
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-blocks",
+    params: { id: "lunch" },
+  });
+  fireEvent.contextMenu(row);
+  await press("Edit");
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { id: "lunch" },
+  });
+});
+
+it("offers nothing to change on an event that is read only", async () => {
+  h.api.listEvents = vi
+    .fn()
+    .mockResolvedValue([
+      event("fair", "Street fair", "18:00", "19:00", { calendarId: "holidays" }),
+    ]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(held(await button(/^Street fair/))).toEqual(["Block time"]);
 });

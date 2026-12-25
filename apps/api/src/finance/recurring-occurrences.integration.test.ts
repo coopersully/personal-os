@@ -27,6 +27,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
+import { captureFinanceBatchEffect, restoreFinanceBatchEffect } from "./batch-effect-state.js";
 import { type FinanceMutationContext, loadFinanceAuthorization } from "./context.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
@@ -300,6 +301,252 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       expect(schedule.matchEvents).toHaveLength(priorMatch ? 1 : 0);
     },
   );
+  it("refuses to undo a batch category that a later bill match relies on", async () => {
+    const f = await fixture();
+    const after = await captureFinanceBatchEffect(database.db, f.user.id, [f.actual.id]);
+    await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    await expect(
+      database.db.transaction((tx) =>
+        restoreFinanceBatchEffect(
+          tx,
+          { ...after, allocations: [] },
+          after,
+          {
+            principal: {
+              actorId: f.user.id,
+              actorType: "user",
+              scopes: new Set(["finances:write"]),
+              userId: f.user.id,
+            },
+            requestId: randomUUID(),
+          },
+          now(),
+          async () => undefined,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("bill") });
+    expect(
+      await database.db.query.financeTransactionAllocations.findMany({
+        where: eq(financeTransactionAllocations.transactionId, f.actual.id),
+      }),
+    ).toMatchObject([{ id: f.allocation.id, state: "active" }]);
+  });
+  it("recategorizes, splits and refuses to clear a purchase already matched to a bill", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const owner = {
+      principal: {
+        actorId: userId,
+        actorType: "user" as const,
+        scopes: new Set(["finances:read", "finances:write"] as const),
+        userId,
+      },
+      requestId: randomUUID(),
+    };
+    const [home] = await database.db
+      .insert(financeCategories)
+      .values({ userId, name: "Home", slug: "home", group: "needs" })
+      .returning();
+    if (!home) throw new Error("Missing category");
+    const allocations = () =>
+      database.db.query.financeTransactionAllocations.findMany({
+        where: eq(financeTransactionAllocations.transactionId, f.actual.id),
+      });
+    const bill = async () =>
+      (
+        await f.service.listFinanceRecurringOccurrences(userId, {
+          from: "2026-03-01",
+          to: "2026-03-01",
+        })
+      ).occurrences.find((row) => row.scheduleVersionId === f.cost.data.id);
+    const spending = async () =>
+      (await f.service.listOverview(userId, "2026-03")).spendingThisMonth;
+    const first = await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    expect(await bill()).toMatchObject({ matchedAmountCents: 10000 });
+
+    // Clearing would leave only history behind, which spending reads as a split awaiting review.
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: null }, owner),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("bill") });
+    expect(await allocations()).toMatchObject([{ id: f.allocation.id, state: "active" }]);
+
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: "Home" }, owner),
+    ).resolves.toMatchObject({ category: "Home" });
+    expect((await allocations()).map((row) => [row.categoryId, row.state]).sort()).toEqual(
+      [
+        [f.allocation.categoryId, "invalidated"],
+        [home.id, "active"],
+      ].sort(),
+    );
+    // The match counted the old part, so the bill asks to be matched again.
+    expect(await bill()).toMatchObject({ matchState: "invalidated", matchedAmountCents: 0 });
+    expect(await spending()).toBe(100);
+
+    // The matched part is history now, but it is still there, so clearing would hide the purchase.
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: null }, owner),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("bill") });
+    expect(await spending()).toBe(100);
+
+    const current = await database.db.query.financeTransactions.findFirst({
+      where: eq(financeTransactions.id, f.actual.id),
+    });
+    const active = (await allocations()).find((row) => row.state === "active");
+    if (!current || !active) throw new Error("Missing recategorized purchase");
+    await f.service.manageFinanceOccurrenceMatch(
+      {
+        operation: "reverse",
+        matchId: first.data.id,
+        rationale: "The category changed",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await f.service.manageFinanceOccurrenceMatch(
+      {
+        ...f.match,
+        allocationId: active.id,
+        expectedAllocationRevision: active.revision,
+        expectedTransactionRevision: current.contextualRevision.toString(),
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await f.service.setTransactionBreakdown(
+      f.actual.id,
+      {
+        allocations: [
+          { amount: 60, categoryId: f.allocation.categoryId, rationale: "Rent" },
+          { amount: 40, categoryId: home.id, rationale: "Furniture" },
+        ],
+        expectedTransactionUpdatedAt: current.updatedAt.toISOString(),
+        rationale: "Part rent, part furniture",
+      },
+      owner,
+    );
+    expect(
+      (await allocations())
+        .filter((row) => row.state === "active")
+        .map((row) => row.amount)
+        .sort(),
+    ).toEqual([4000, 6000]);
+    expect(await spending()).toBe(100);
+  });
+  it("keeps a manual transaction that a bill match or reimbursement still points at", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const remove = async (id: string) => {
+      const { data } = await f.service.getFinanceTransaction(userId, id);
+      if (!data.editRevision) throw new Error("Missing edit revision");
+      return f.service.removeFinanceTransaction(
+        id,
+        {
+          expectedEditRevision: data.editRevision,
+          expectedTransactionUpdatedAt: data.updatedAt,
+          idempotencyKey: randomUUID(),
+        },
+        f.context,
+      );
+    };
+    const kept = { code: "conflict", message: expect.stringContaining("can't be removed") };
+    await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    await expect(remove(f.actual.id)).rejects.toMatchObject(kept);
+
+    const manual = {
+      userId,
+      accountId: f.account.id,
+      amount: 3000,
+      currencyCode: "USD",
+      transactionDate: "2026-03-01",
+    };
+    const [lunch] = await database.db
+      .insert(financeTransactions)
+      .values({ ...manual, merchant: "Lunch", direction: "expense" })
+      .returning();
+    const [repayment] = await database.db
+      .insert(financeTransactions)
+      .values({ ...manual, merchant: "Alex", direction: "income" })
+      .returning();
+    const [mistake] = await database.db
+      .insert(financeTransactions)
+      .values({ ...manual, merchant: "Typed twice", direction: "expense" })
+      .returning();
+    if (!lunch || !repayment || !mistake) throw new Error("Missing manual transactions");
+    const [share] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        userId,
+        transactionId: lunch.id,
+        categoryId: f.allocation.categoryId,
+        amount: 3000,
+        allocationOrder: 0,
+        treatment: "reimbursable",
+      })
+      .returning();
+    if (!share) throw new Error("Missing reimbursable share");
+    const [claim] = await database.db
+      .insert(financeReimbursements)
+      .values({
+        userId,
+        allocationId: share.id,
+        expectedAmount: 3000,
+        receivedAmount: 3000,
+        status: "received",
+        rationale: "Alex paid back lunch",
+      })
+      .returning();
+    if (!claim) throw new Error("Missing claim");
+    await database.db.insert(financeReimbursementMatches).values({
+      userId,
+      reimbursementId: claim.id,
+      creditTransactionId: repayment.id,
+      amount: 3000,
+      rationale: "Alex paid back lunch",
+    });
+    await expect(remove(lunch.id)).rejects.toMatchObject(kept);
+    await expect(remove(repayment.id)).rejects.toMatchObject(kept);
+    await expect(remove(mistake.id)).resolves.toMatchObject({ data: { removed: true } });
+  });
+  it("refuses to clear the category of a purchase whose reimbursement was cancelled", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const owner = {
+      principal: {
+        actorId: userId,
+        actorType: "user" as const,
+        scopes: new Set(["finances:read", "finances:write"] as const),
+        userId,
+      },
+      requestId: randomUUID(),
+    };
+    const spending = async () =>
+      (await f.service.listOverview(userId, "2026-03")).spendingThisMonth;
+    await database.db
+      .update(financeTransactionAllocations)
+      .set({ treatment: "reimbursable" })
+      .where(eq(financeTransactionAllocations.id, f.allocation.id));
+    await database.db.insert(financeReimbursements).values({
+      userId,
+      allocationId: f.allocation.id,
+      expectedAmount: 10000,
+      status: "cancelled",
+      cancelledAt: now(),
+      rationale: "Paid by me after all",
+    });
+    expect(await spending()).toBe(100);
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: null }, owner),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("reimbursement"),
+    });
+    expect(await spending()).toBe(100);
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: "Rent" }, owner),
+    ).resolves.toMatchObject({ category: "Rent" });
+    expect(await spending()).toBe(100);
+  });
   it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
     const f = await fixture();
     const userId = f.user.id;
@@ -374,6 +621,99 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       expect.objectContaining({ status: "resolved" }),
     ]);
   });
+  it.each([
+    { action: "dismiss", closed: "dismissed" },
+    { action: "resolve", closed: "resolved" },
+  ] as const)(
+    "keeps a missing bill alert $closed until another date is missed",
+    async ({ action, closed }) => {
+      const f = await fixture(false, "2026-02-20");
+      const statuses = async () =>
+        (
+          await database.db
+            .select({ status: financeAlerts.status })
+            .from(financeAlerts)
+            .where(eq(financeAlerts.recurringObligationId, f.obligation.id))
+            .orderBy(financeAlerts.createdAt)
+        ).map((row) => row.status);
+      const expectOn = async (nextExpectedDate: string) => {
+        await database.db
+          .update(financeRecurringObligations)
+          .set({ nextExpectedDate })
+          .where(eq(financeRecurringObligations.id, f.obligation.id));
+        await f.service.refreshCashflowInsights(f.user.id);
+      };
+      await f.service.refreshCashflowInsights(f.user.id);
+      const [alert] = await f.service.listAlerts(f.user.id);
+      if (!alert) throw new Error("Missing bill alert.");
+      await f.service.resolveAlert(
+        alert.id,
+        { action, rationale: null },
+        {
+          principal: {
+            userId: f.user.id,
+            actorId: f.user.id,
+            actorType: "user",
+            scopes: new Set(["finances:write"]),
+          },
+          requestId: randomUUID(),
+        },
+      );
+      await f.service.refreshCashflowInsights(f.user.id);
+      expect(await statuses()).toEqual([closed]);
+      await expectOn("2026-02-27");
+      expect(await statuses()).toEqual([closed, "open"]);
+      // The payment arrives, and then the bank takes it back.
+      await expectOn("2026-03-06");
+      expect(await statuses()).toEqual([closed, "resolved"]);
+      await expectOn("2026-02-27");
+      expect(await statuses()).toEqual([closed, "resolved", "open"]);
+    },
+  );
+  it("does not repeat a closed price alert for the same charge", async () => {
+    const f = await fixture();
+    const charge = {
+      userId: f.user.id,
+      accountId: f.account.id,
+      direction: "expense" as const,
+      currencyCode: "USD",
+      merchant: "City Water",
+      category: "Bills",
+    };
+    await database.db.insert(financeRecurringObligations).values({
+      userId: f.user.id,
+      accountId: f.account.id,
+      merchant: "city water",
+      displayName: "City Water",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 4000,
+      amountTolerance: 300,
+      sourceCurrencyCode: "USD",
+      nextExpectedDate: "2026-03-20",
+      confidence: 10000,
+      source: "user",
+      status: "active",
+    });
+    await database.db.insert(financeTransactions).values(
+      ["2025-11-20", "2025-12-20", "2026-01-20", "2026-02-20"].map((transactionDate, index) => ({
+        ...charge,
+        transactionDate,
+        amount: index === 3 ? 9000 : 4000,
+      })),
+    );
+    await f.service.refreshCashflowInsights(f.user.id);
+    const changed = async () =>
+      (await f.service.listAlerts(f.user.id)).filter((row) => row.type.endsWith("_changed"));
+    const [alert] = await changed();
+    if (!alert) throw new Error("Missing price alert.");
+    await database.db
+      .update(financeAlerts)
+      .set({ status: "dismissed", resolvedAt: now() })
+      .where(eq(financeAlerts.id, alert.id));
+    await f.service.refreshCashflowInsights(f.user.id);
+    expect(await changed()).toEqual([]);
+  });
   it("advances a confirmed bill whose price moved a little or whose bank calls it a transfer", async () => {
     const f = await fixture();
     const userId = f.user.id;
@@ -422,6 +762,65 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       Rent: "2026-03-20",
       Jump: "2026-02-20",
     });
+  });
+  it("advances a monthly bill paid up to a week off unless another date could explain it", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const shared = { userId, accountId: f.account.id };
+    // Today is March 1.
+    const cases = [
+      { name: "Late", due: "2026-02-20", paid: ["2026-02-26"], next: "2026-03-20" },
+      { name: "Early", due: "2026-02-24", paid: ["2026-02-18"], next: "2026-03-24" },
+      { name: "Moved", due: "2026-03-02", paid: ["2026-02-24"], next: "2026-03-02" },
+      { name: "Twice", due: "2026-02-20", paid: ["2026-02-14", "2026-02-26"], next: "2026-02-20" },
+      { name: "Usual", due: "2026-02-20", paid: ["2026-02-21", "2026-02-26"], next: "2026-03-20" },
+      { name: "Biweekly", due: "2026-02-20", paid: ["2026-02-26"], next: "2026-02-20" },
+      { name: "Twin", due: "2026-02-10", paid: ["2026-02-16"], next: "2026-02-10" },
+      { name: "Twin", due: "2026-02-16", paid: [], next: "2026-03-16" },
+    ];
+    await database.db.insert(financeRecurringObligations).values(
+      cases.map(({ name, due }) => ({
+        ...shared,
+        merchant: name.toLowerCase(),
+        displayName: name,
+        kind: "bill" as const,
+        cadence: name === "Biweekly" ? ("biweekly" as const) : ("monthly" as const),
+        expectedAmount: 6500,
+        amountTolerance: 0,
+        sourceCurrencyCode: "USD",
+        nextExpectedDate: due,
+        confidence: 10000,
+        source: "user" as const,
+        status: "active" as const,
+        anchorTransactionId: randomUUID(),
+      })),
+    );
+    await database.db.insert(financeTransactions).values(
+      cases.flatMap(({ name, paid }) =>
+        paid.map((transactionDate) => ({
+          ...shared,
+          merchant: name,
+          amount: 6500,
+          direction: "expense" as const,
+          currencyCode: "USD",
+          transactionDate,
+        })),
+      ),
+    );
+    await f.service.refreshCashflowInsights(userId);
+    const rows = await database.db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
+    const dates = (list: { name: string; next: string | null }[]) =>
+      list.map(({ name, next }) => `${name} ${next}`).sort();
+    expect(
+      dates(
+        rows
+          .filter((row) => row.source === "user" && row.anchorTransactionId)
+          .map((row) => ({ name: row.displayName, next: row.nextExpectedDate })),
+      ),
+    ).toEqual(dates(cases));
   });
   it("does not infer settlement from partial, foreign, pending, ambiguous or off-account charges", async () => {
     const f = await fixture();

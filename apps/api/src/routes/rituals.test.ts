@@ -4,7 +4,7 @@ import type { createRitualService } from "../ritual-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerRitualRoutes } from "./rituals.js";
 
-it("requires explicit read grants and interactive write approval", async () => {
+it("lets an agent read rituals and set one up, and keeps answering to the person", async () => {
   let principal: Principal = {
     userId: crypto.randomUUID(),
     actorId: "test",
@@ -29,7 +29,15 @@ it("requires explicit read grants and interactive write approval", async () => {
   expect((await app.request("/v1/rituals/current")).status).toBe(403);
   principal = { ...principal, scopes: new Set(["tracking:read", "tracking:write"]) };
   expect((await app.request("/v1/rituals/current")).status).toBe(200);
-  expect((await app.request(ritual, { method: "PUT", body: "{}" })).status).toBe(403);
+  // Past the gate: an empty body fails to read, it is not refused.
+  expect((await app.request(ritual, { method: "PUT", body: "{}" })).status).toBe(500);
+  const occurrence = "/v1/rituals/occurrences/2026-12-25";
+  expect(
+    (await app.request(`${occurrence}/responses/teeth`, { method: "PUT", body: "{}" })).status,
+  ).toBe(403);
+  expect((await app.request(`${occurrence}/actions`, { method: "POST", body: "{}" })).status).toBe(
+    403,
+  );
   expect((await app.request(`${ritual}/data`, { method: "DELETE" })).status).toBe(403);
   expect((await app.request("/v1/rituals/export")).status).toBe(403);
   principal = { ...principal, actorType: "user", scopes: new Set(["tracking:read"]) };

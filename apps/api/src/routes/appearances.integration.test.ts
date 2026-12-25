@@ -9,7 +9,12 @@ import {
   taskLists,
   users,
 } from "@personal-os/database";
-import { type AccessScope, type Appearance, accessScopeSchema } from "@personal-os/domain";
+import {
+  type AccessScope,
+  type Appearance,
+  accessScopeSchema,
+  tasksHostScopes,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -107,7 +112,7 @@ describe.sequential("appearances", { timeout: 30_000 }, () => {
     expect(await session(owner).list()).toMatchObject([{ icon: "plant" }]);
   });
 
-  it("refuses another person's record, a record of another kind and an agent", async () => {
+  it("refuses another person's record, a record of another kind and an agent without that access", async () => {
     const owner = await person("look-first");
     const other = await person("look-second");
     const [list] = await database.db
@@ -119,7 +124,13 @@ describe.sequential("appearances", { timeout: 30_000 }, () => {
     expect((await session(owner).set("task_project", id, { icon: "plant" })).status).toBe(404);
     expect((await session(owner).set("task_list", id, { icon: "plant" })).status).toBe(200);
     expect(await session(other).list()).toEqual([]);
-    expect((await session(owner, "agent").get()).status).toBe(403);
-    expect((await session(owner, "agent").set("task_list", id, { icon: "star" })).status).toBe(403);
+    const agent = (scopes: AccessScope[]) => session(owner, "agent", scopes);
+    expect(await agent(["mail:read"]).list()).toEqual([]);
+    expect((await agent(["tasks:read"]).set("task_list", id, { icon: "star" })).status).toBe(403);
+    expect(
+      (await agent(["tasks:read", "tasks:write"]).set("task_list", id, { icon: "star" })).status,
+    ).toBe(200);
+    // The Tasks agent's own grant is for its cards, not for how the person's lists look.
+    expect((await session(owner, "agent", tasksHostScopes).get()).status).toBe(403);
   });
 });

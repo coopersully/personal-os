@@ -37,7 +37,7 @@ import {
   repairCurrent,
   type StoredProposal,
 } from "./calendar-repair.js";
-import type { createCalendarService } from "./calendar-service.js";
+import { type createCalendarService, ownAllDayTimes } from "./calendar-service.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 import {
@@ -58,12 +58,11 @@ export const calendarAgentHostConfig: WorkspaceAgentHostConfig = {
   key: "calendar",
   workspace: "calendar",
   scopes: calendarHostScopes,
-  // Calendar reads Mail and Tasks; a broader grant could write where Calendar must not.
-  exactGrant: true,
+  // A broader connection may host it too; its instructions keep its writes to Calendar.
   noun: "Calendar",
   label: "Calendar agent",
   accessMessage:
-    "Use the original connected agent with exactly Calendar read and write, Mail read, Tasks read and Reminders read.",
+    "Use the original connected agent with Calendar read and write, Mail read, Tasks read and Reminders read.",
   lockPrefix: "calendar-agent",
   audit: { host: "calendar_host", run: "calendar_maintenance_run", prefix: "calendar.host" },
   instructionVersion: CALENDAR_AGENT_INSTRUCTION_VERSION,
@@ -200,8 +199,11 @@ export function createCalendarAgentService({
         }
         // A forward has a new Mail ID. Serialize the exact-match check across registrations
         // using the same instants as the query, even when offsets differ between messages.
-        const startsAt = new Date(input.event.startsAt);
-        const endsAt = new Date(input.event.endsAt);
+        const times = input.event.allDay
+          ? await ownAllDayTimes(tx, userId, input.event)
+          : input.event;
+        const startsAt = new Date(times.startsAt);
+        const endsAt = new Date(times.endsAt);
         const eventKey = fingerprint([
           userId,
           input.event.calendarId.toLowerCase(),

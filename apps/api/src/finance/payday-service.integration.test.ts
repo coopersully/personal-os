@@ -18,6 +18,7 @@ import {
 import type { FinancePayday, FinancePaydayDecision } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { createFinanceActionService } from "../finance-action-service.js";
 import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { createFinancePaydayService } from "./payday-service.js";
@@ -362,6 +363,181 @@ describe.sequential("Payday", () => {
       paycheck: null,
       decisions: [],
     });
+  });
+
+  it("lets an agent correct when confirmed pay arrives, with setup's checks and history", async () => {
+    const { userId, stream } = await person();
+    const { db } = database;
+    const agent = {
+      principal: { ...context(userId).principal, actorType: "agent" } as Principal,
+      requestId: "pay-schedule-test",
+    };
+    const schedule = {
+      cadence: "semimonthly" as const,
+      nextDate: "2026-12-31",
+      semimonthlyDays: [15, 31] as [number, number],
+    };
+    const correct = (input: object = {}, id = stream.id) =>
+      finances().updateIncomeStream(
+        id,
+        { expectedRevision: stream.revision, status: "active", schedule, ...input },
+        agent,
+      );
+    await expect(correct({ status: "paused" })).rejects.toThrow(/pay that is active/);
+    await expect(
+      correct({ schedule: { cadence: "weekly", nextDate: "2026-12-11" } }),
+    ).rejects.toThrow("Choose an upcoming payday.");
+    await expect(correct()).resolves.toMatchObject({
+      cadence: "semimonthly",
+      nextExpectedDate: "2026-12-31",
+      payCalendarDays: [15, 31],
+      expectedAmount: 2_000,
+    });
+    await expect(correct()).rejects.toThrow("The recurring source changed.");
+    await expect(service().read(userId)).resolves.toMatchObject({ nextPayday: "2026-12-31" });
+    const history = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.requestId, "pay-schedule-test"));
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({
+      action: "finance.income_stream_updated",
+      before: { cadence: "biweekly", nextExpectedDate: "2026-12-25", payCalendarDays: null },
+      after: { cadence: "semimonthly", nextExpectedDate: "2026-12-31", payCalendarDays: [15, 31] },
+    });
+    // Monthly pay keeps its day; confirming the pay itself stays with the person.
+    const monthly = { schedule: { cadence: "monthly", nextDate: "2027-01-05" } };
+    await expect(
+      correct({ ...monthly, expectedRevision: stream.revision + 1 }),
+    ).resolves.toMatchObject({ cadence: "monthly", payCalendarDays: [5] });
+    await db
+      .update(financeIncomeStreams)
+      .set({ setupPayReviewedAt: null })
+      .where(eq(financeIncomeStreams.id, stream.id));
+    await expect(correct({ expectedRevision: stream.revision + 2 })).rejects.toThrow(
+      /has to confirm this pay/,
+    );
+  });
+
+  it("asks about a paycheck of another amount and moves the payday on either answer", async () => {
+    const answer = async (newUsual: boolean) => {
+      const { userId, account, stream } = await person({ received: false });
+      await database.db
+        .update(financeIncomeStreams)
+        .set({ nextExpectedDate: "2026-12-11" })
+        .where(eq(financeIncomeStreams.id, stream.id));
+      const deposit = await paycheck(userId, account.id, { amount: 260_000 });
+      const { changedPaycheck } = await service().read(userId);
+      expect(changedPaycheck).toEqual({
+        incomeStreamId: stream.id,
+        revision: stream.revision,
+        name: "Harbor payroll",
+        transactionId: deposit.id,
+        expectedCents: 200_000,
+        amountCents: 260_000,
+        receivedDate: "2026-12-11",
+      });
+      const input = {
+        expectedRevision: stream.revision,
+        status: "active" as const,
+        paycheck: { transactionId: deposit.id, newUsual },
+      };
+      const agent = context(userId);
+      await expect(
+        finances().updateIncomeStream(stream.id, input, {
+          ...agent,
+          principal: { ...agent.principal, actorType: "agent" } as Principal,
+        }),
+      ).rejects.toThrow("Only the person can say");
+      await expect(
+        finances().updateIncomeStream(
+          stream.id,
+          { ...input, paycheck: { transactionId: crypto.randomUUID(), newUsual } },
+          context(userId),
+        ),
+      ).rejects.toThrow("This deposit changed");
+      const saved = await finances().updateIncomeStream(stream.id, input, context(userId));
+      expect((await service().read(userId)).changedPaycheck).toBeUndefined();
+      return saved;
+    };
+    const moved = { nextExpectedDate: "2026-12-25", lastObservedDate: "2026-12-11" };
+    await expect(answer(true)).resolves.toMatchObject({ ...moved, expectedAmount: 2_600 });
+    await expect(answer(false)).resolves.toMatchObject({ ...moved, expectedAmount: 2_000 });
+  });
+
+  it("does not ask when the usual amount arrived, or when two deposits could be the paycheck", async () => {
+    for (const amounts of [[200_000], [260_000, 270_000]]) {
+      const { userId, account, stream } = await person({ received: false });
+      await database.db
+        .update(financeIncomeStreams)
+        .set({ nextExpectedDate: "2026-12-11" })
+        .where(eq(financeIncomeStreams.id, stream.id));
+      for (const amount of amounts) await paycheck(userId, account.id, { amount });
+      expect((await service().read(userId)).changedPaycheck).toBeUndefined();
+    }
+  });
+
+  it("keeps both halves of a split paycheck on one schedule", async () => {
+    const { userId, account, stream } = await person();
+    const { db } = database;
+    const { id: _id, providerAccountId: _provider, ...copy } = account;
+    const savings = required(
+      (
+        await db
+          .insert(financeAccounts)
+          .values({ ...copy, name: "Savings", providerAccountId: crypto.randomUUID() })
+          .returning()
+      )[0],
+    );
+    const id = crypto.randomUUID();
+    await db.insert(financeIncomeStreams).values({
+      ...stream,
+      id,
+      accountId: savings.id,
+      payer: "HARBOR SAVINGS",
+      payrollJobId: stream.id,
+      payrollTransition: { previousId: stream.id, currentId: id, kind: "split_deposit" },
+    });
+    await expect(
+      finances().updateIncomeStream(
+        stream.id,
+        {
+          expectedRevision: stream.revision,
+          status: "active",
+          schedule: { cadence: "weekly", nextDate: "2026-12-18" },
+        },
+        context(userId),
+      ),
+    ).rejects.toThrow(/same payday and frequency/);
+  });
+
+  it("shows the person the corrected paydays when an agent's change needs review", async () => {
+    const { userId, stream } = await person();
+    const actions = createFinanceActionService({
+      db: database.db,
+      finances: finances(),
+      now: () => clock,
+    });
+    const outcome = await actions.performDirect(
+      "income_stream",
+      {
+        id: stream.id,
+        expectedRevision: stream.revision,
+        status: "active",
+        schedule: { cadence: "semimonthly", nextDate: "2026-12-31", semimonthlyDays: [15, 31] },
+      },
+      {
+        principal: {
+          ...context(userId).principal,
+          actorType: "agent",
+          scopes: new Set(["finances:write"]),
+        } as Principal,
+        requestId: "pay-schedule-review",
+      },
+    );
+    expect(JSON.stringify(outcome)).toContain(
+      "Set Harbor payroll to arrive twice a month on days 15 and 31, next on 2026-12-31.",
+    );
   });
 
   it("starts from a deposit the bank posted, and closes when it is reversed", async () => {

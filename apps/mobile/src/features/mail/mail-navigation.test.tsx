@@ -55,6 +55,7 @@ vi.mock("expo-router", () => ({
 vi.mock("../../theme", () => ({
   useTheme: () => ({ ink: "black", secondary: "gray" }),
   workspaceColor: () => "pink",
+  motion: { fade: 180 },
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null, icons: {}, selectedIcons: {} }));
 const resources = vi.hoisted(() => ({

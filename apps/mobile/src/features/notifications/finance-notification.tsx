@@ -1,6 +1,7 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { parseDestination } from "@personal-os/client-features/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
+import { type Href, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
 import { AppState, Linking, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -8,6 +9,14 @@ import { Screen } from "../../components/screen";
 import { spacing } from "../../theme";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { Card, Copy, FinanceRow, ReadState } from "../finances/ui";
+import { expoFinanceAlias } from "../finances/web-route";
+
+/** The app's own screen for a notification's web address, or undefined when only the web has one. */
+export function financeNotificationScreen(webPath: string): string | undefined {
+  const parsed = parseDestination(webPath);
+  const url = new URL(parsed.status === "valid" ? parsed.href : webPath, "https://nohmi.invalid");
+  return expoFinanceAlias(url.pathname, url.search);
+}
 
 /** Only authenticated server-generated web destinations may leave the app. */
 export function financeNotificationWebUrl(value: string) {
@@ -91,6 +100,7 @@ function NotificationDetail({
     !available ||
     (query.error instanceof ApiClientError && [403, 404].includes(query.error.status));
   const detail = !query.isError ? query.data?.detail : undefined;
+  const screen = detail && financeNotificationScreen(detail.webPath);
   const status = detail ? statusPresentation[detail.status] : undefined;
   async function openWeb(url: string) {
     if (pending.current) return;
@@ -106,7 +116,7 @@ function NotificationDetail({
       if (fresh.isError || fresh.data?.detail?.webUrl !== url) throw new Error("Unavailable");
       await Linking.openURL(financeNotificationWebUrl(url));
       if (live.current && session.epoch() === epoch)
-        actionToast("Finance opened in your browser.").success({ id });
+        actionToast("Finance opened in your browser.").unseen({ id });
       else dismissToast(id);
     } catch {
       if (live.current && session.epoch() === epoch)
@@ -137,12 +147,20 @@ function NotificationDetail({
                   valueTone={status?.tone ?? "attention"}
                   icon="attention"
                 />
-                <FinanceRow
-                  title="Open in web"
-                  subtitle="Review this update in your browser. You may need to sign in."
-                  icon="finances"
-                  onPress={() => void openWeb(detail.webUrl)}
-                />
+                {screen ? (
+                  <FinanceRow
+                    title="Open"
+                    icon="finances"
+                    onPress={() => router.push(screen as Href)}
+                  />
+                ) : (
+                  <FinanceRow
+                    title="Open in web"
+                    subtitle="Review this update in your browser. You may need to sign in."
+                    icon="finances"
+                    onPress={() => void openWeb(detail.webUrl)}
+                  />
+                )}
               </Card>
             ) : (
               <Card>

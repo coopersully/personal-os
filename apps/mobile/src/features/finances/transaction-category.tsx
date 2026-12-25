@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { EntityPicker } from "../../components/forms/entity-picker";
+import { Action, Actions } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
   appliedTransaction,
@@ -33,6 +34,7 @@ export function TransactionCategory({
   const t = useTheme();
   const { api, owner } = useFinance();
   const client = useQueryClient();
+  const refresh = useRefreshTransactions();
   const [choosing, setChoosing] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -54,21 +56,23 @@ export function TransactionCategory({
     (split || !!(item.categoryId ?? review.suggestedCategory?.id)) &&
     item.direction !== "transfer" &&
     review.reason !== "possible_transfer";
-  async function save(categoryId?: string) {
+  // Moving money between the person's own accounts has no category to choose.
+  const canConfirmTransfer = review?.reason === "possible_transfer" && !split;
+  async function save(categoryId?: string, transfer = false) {
     if (!owner || busy.current) return;
     const category = categories.data?.find((entry) => entry.id === categoryId);
     if (categoryId && !category) return;
-    if (!categoryId && !canApprove) return;
+    if (!categoryId && !(transfer ? canConfirmTransfer : canApprove)) return;
     busy.current = true;
     setPending(true);
-    const toastId = actionToast("Saving category…").loading();
+    const toastId = actionToast(transfer ? "Saving transfer…" : "Saving category…").loading();
     try {
       let saved: FinanceTransaction | null;
       if (review) {
         const result = await api.resolveFinanceReview(review.id, {
-          action: categoryId ? "recategorize" : "approve",
+          action: transfer ? "confirm_transfer" : categoryId ? "recategorize" : "approve",
           ...(categoryId ? { categoryId } : {}),
-          ...(review.reason === "possible_transfer" && item.direction !== "transfer"
+          ...(!transfer && review.reason === "possible_transfer" && item.direction !== "transfer"
             ? { nonTransferDirection: item.direction }
             : {}),
           expectedEditRevision: item.editRevision,
@@ -98,19 +102,23 @@ export function TransactionCategory({
             rows?.filter((entry) => entry.id !== review.id),
           );
         // Even a single category write can settle a deferred review outside this screen.
-        actionToast(split && !categoryId ? "Splits approved" : "Category updated").success({
-          id: toastId,
-        });
+        actionToast(
+          transfer
+            ? "Marked as a transfer"
+            : split && !categoryId
+              ? "Splits approved"
+              : "Category updated",
+        ).success({ id: toastId });
       } else actionToast("Still needs review").info({ id: toastId });
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      void refresh();
     } catch (error) {
       if (active.current !== owner) return void dismissToast(toastId);
       const failure = financeWriteFailure(error);
-      actionToast("Couldn’t save category").error({
+      actionToast(transfer ? "Couldn’t save transfer" : "Couldn’t save category").error({
         id: toastId,
         description:
           failure === "unknown"
-            ? "Couldn’t confirm the category. Refreshing the transaction before you try again."
+            ? "Couldn’t confirm the change. Refreshing the transaction before you try again."
             : failure === "revoked"
               ? revokedAccess
               : failure === "conflict" && revisionConflict(error)
@@ -126,7 +134,7 @@ export function TransactionCategory({
       // Whatever the cause, what is on screen may be out of date. After an unknown outcome the
       // control stays locked until the transaction is read again, so a second tap cannot send a
       // duplicate decision for a review that may already be resolved.
-      const reread = client.invalidateQueries({ queryKey: ["finances", owner] });
+      const reread = refresh();
       if (failure === "unknown") await reread.catch(() => undefined);
     } finally {
       busy.current = false;
@@ -191,6 +199,15 @@ export function TransactionCategory({
           </Pressable>
         )}
       </View>
+      {canConfirmTransfer && (
+        <Actions inset={false}>
+          <Action
+            label="It’s a transfer"
+            disabled={pending}
+            onPress={() => void save(undefined, true)}
+          />
+        </Actions>
+      )}
       {choosing && (
         <ReadState query={categories}>
           <EntityPicker

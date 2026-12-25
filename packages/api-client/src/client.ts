@@ -9,10 +9,14 @@ import type {
   CredentialPermissions,
   DailyBrief,
   DecisionDeferrals,
+  DeleteAccountInput,
   DesktopActivityPage,
   Invitation,
   LoginInput,
   MorningTime,
+  OAuthApproval,
+  OAuthApprovalInput,
+  OAuthAuthorizeRequest,
   PinterestPin,
   PinterestWallpaperSettings,
   RegisterInput,
@@ -54,12 +58,14 @@ import {
 import { createActiveReminderApiClient } from "./features/active-reminders.js";
 
 import { createAgentAccountApi } from "./features/agent-accounts.js";
+import { createAgentSetupApi } from "./features/agent-setup.js";
 import { createAppearancesApiClient } from "./features/appearances.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
 import { createCalendarAgentApiClient } from "./features/calendar-agent.js";
 import { createCoordinatorApiClient } from "./features/coordinator.js";
+import { createCustomAutomationsApi } from "./features/custom-automations.js";
 import { createDesktopReleaseApiClient } from "./features/desktop-release.js";
 import { createFinanceActivityApi } from "./features/finance-activity.js";
 import { createFinanceAttentionApi } from "./features/finance-attention.js";
@@ -268,6 +274,8 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceActivityApi(request),
     ...createAutomationHostApi(request),
     ...createAgentAccountApi(request),
+    ...createAgentSetupApi(request),
+    ...createCustomAutomationsApi(request),
     ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
     ...createCalendarAgentApiClient(request),
@@ -356,6 +364,24 @@ export function createApiClient(options: ClientOptions) {
 
     async deleteAccessToken(id: string): Promise<void> {
       await request<void>(`/v1/access-tokens/${id}`, { method: "DELETE" });
+    },
+
+    /** What an app that opened nohmi to sign in asks for. */
+    async getOAuthApproval(input: OAuthAuthorizeRequest): Promise<OAuthApproval> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(input))
+        if (value !== undefined) query.set(key, value);
+      const response = await request<{ approval: OAuthApproval }>(`/v1/oauth/approval?${query}`);
+      return response.approval;
+    },
+
+    /** Approves the app with this access and returns the address that finishes its sign-in. */
+    async approveOAuth(input: OAuthApprovalInput): Promise<string> {
+      const response = await request<{ redirectTo: string }>("/v1/oauth/approval", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.redirectTo;
     },
 
     async revokeOAuthClient(id: string): Promise<void> {
@@ -722,6 +748,10 @@ export function createApiClient(options: ClientOptions) {
         body: JSON.stringify(input),
         method: "POST",
       });
+    },
+
+    async deleteAccount(input: DeleteAccountInput): Promise<void> {
+      await request<void>("/v1/me/delete", { body: JSON.stringify(input), method: "POST" });
     },
 
     async resendEmailVerification(): Promise<void> {

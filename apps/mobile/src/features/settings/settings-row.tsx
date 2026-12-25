@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
+import { usePressFeedback } from "../../components/feedback-places";
 import { formRow } from "../../components/forms/form-row";
 import { RowIcon, useRowTiles } from "../../components/forms/row-look";
 import { Icon, type IconName } from "../../components/icons";
@@ -79,6 +80,7 @@ export function SettingsActionRow({
   destructive?: boolean;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   const accent = useSettingsAccent();
   const tiles = useRowTiles();
   const color = destructive ? t.destructive : tiles ? t.ink : accent;
@@ -86,10 +88,14 @@ export function SettingsActionRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({ ...rowStyle, opacity: disabled ? 0.4 : pressed ? 0.6 : 1 })}
+      accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={disabled || feedback.busy}
+      onPress={feedback.press(onPress)}
+      style={({ pressed }) => ({
+        ...rowStyle,
+        opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.6 : 1,
+      })}
     >
       {leading ??
         (icon ? (
@@ -99,7 +105,7 @@ export function SettingsActionRow({
             <Icon name={icon} color={color} size={22} />
           )
         ) : null)}
-      <SettingLabel style={{ color }}>{label}</SettingLabel>
+      <SettingLabel style={{ color }}>{feedback.label}</SettingLabel>
     </Pressable>
   );
 }

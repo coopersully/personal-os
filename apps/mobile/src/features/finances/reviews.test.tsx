@@ -458,11 +458,13 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 function open(view: string, params: Record<string, string> = {}) {
   h.params = { view, ...params };
@@ -512,7 +514,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   // Every test, action or not: no rendered copy may repeat a toast message.
-  expectNoInlineResult();
+  expectResultSaidOnce();
   cleanup();
 });
 
@@ -601,7 +603,7 @@ it("reloads both pages of an expired approval without resubmitting the old proof
   );
   expect(h.api.approveFinanceActionReview).toHaveBeenCalledTimes(2);
   expect(h.api.approveFinanceActionReview).toHaveBeenLastCalledWith(id, "fresh");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("approves an action review once and reports it through one toast", async () => {
@@ -617,7 +619,7 @@ it("approves an action review once and reports it through one toast", async () =
   expect(h.api.approveFinanceActionReview).toHaveBeenCalledTimes(1);
   expect(h.api.approveFinanceActionReview).toHaveBeenCalledWith("ar-1");
   expect(await screen.findByText("No changes waiting for your approval.")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -630,7 +632,7 @@ it.each([
   press("Approve Categorization");
   await waitFor(() => expect(h.info).toHaveBeenCalledWith(message, { id: "feedback" }));
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says nothing was applied when the review was already resolved", async () => {
@@ -646,7 +648,7 @@ it("says nothing was applied when the review was already resolved", async () => 
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.api.listFinanceActionReviews.mock.calls.length).toBeGreaterThan(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("holds an unconfirmed approval until the latest state is read", async () => {
@@ -711,7 +713,7 @@ it("dismisses an action review", async () => {
     expect(h.success).toHaveBeenCalledWith("Review dismissed", { id: "feedback" }),
   );
   expect(h.api.dismissFinanceActionReview).toHaveBeenCalledWith("ar-1");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not call an already applied review dismissed", async () => {
@@ -966,7 +968,7 @@ it("recovers a failed first account read when running ledger checks again", asyn
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Ledger checks updated", { id: "feedback" }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("hides cached account names and currency evidence after account access is denied", async () => {
@@ -996,7 +998,7 @@ it("hides cached account names and currency evidence after account access is den
     ),
   );
   expect(h.error).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows account reconciliation evidence and distinguishes unmeasured forecasts", async () => {
@@ -1059,7 +1061,7 @@ it("shows the ledger checks and runs them again on request", async () => {
   );
   expect(h.loading).toHaveBeenCalledWith("Running ledger checks…");
   expect(h.api.getFinanceLedgerHealth).toHaveBeenCalledTimes(2);
-  expectNoInlineResult();
+  expectResultSaidOnce();
   fireEvent.click(screen.getByText("Unresolved reviews"));
   pushed({ view: "backlog" });
 });
@@ -1137,7 +1139,7 @@ it("suggests repairs from ledger health and applies a ready preview", async () =
   // A rejected attempt drops its key; an unknown outcome keeps it for the retry.
   expect(new Set(keys).size).toBe(3);
   expect(h.loading).toHaveBeenCalledWith("Applying repair…");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("describes each saved repair state", () => {
@@ -1264,7 +1266,7 @@ it.each([
   expect(h.api.resolveFinanceAlert).toHaveBeenCalledTimes(1);
   expect(h.api.resolveFinanceAlert).toHaveBeenCalledWith("al-1", { action, rationale: null });
   expect(await screen.findByText("No open financial alerts.")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says when resolving an alert needs an answer first", async () => {
@@ -1306,7 +1308,7 @@ it.each([
   await waitFor(() => expect(h.error).toHaveBeenCalledWith(message, { id: "feedback" }));
   expect(h.success).not.toHaveBeenCalled();
   expect(h.api.listFinanceAlerts.mock.calls.length).toBeGreaterThan(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Reimbursements
@@ -1396,7 +1398,7 @@ it("corrects a reimbursement expectation against the revision shown", async () =
     evidence: { summary: "Message from Sam on 12 Nov", sourceRefs },
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("blocks a correction below what was already received or with a bad date", async () => {
@@ -1444,7 +1446,7 @@ it("retries an unconfirmed correction as the same request, never a new one", asy
   const [first, second] = h.api.reconcileFinanceReimbursement.mock.calls.map((call) => call[0]);
   expect(second).toEqual(first);
   // Leaving while the outcome is unknown warns that it may have been saved.
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("warns before leaving a correction whose outcome is unknown", async () => {
@@ -1692,7 +1694,7 @@ it("answers a contextual question directly", async () => {
   // The answered state comes from the server's record of the question.
   expect(await screen.findByText("Answered. The financial review stays open.")).toBeTruthy();
   expect(screen.queryByLabelText("Your answer")).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not call a stale question's answer saved", async () => {
@@ -2177,8 +2179,7 @@ it("holds an unconfirmed review decision until the transaction is read again", a
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
       id: "feedback",
-      description:
-        "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+      description: "Couldn’t confirm the change. Refreshing the transaction before you try again.",
     }),
   );
   // While the outcome is unknown the decision is locked, so a second tap sends nothing.
@@ -2250,7 +2251,29 @@ it("retains an exact typed Finance answer on needs_input without reporting succe
   );
   expect((field as HTMLInputElement).value).toBe("1500");
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
+});
+
+it("sends a question with a nested answer to the chat instead of asking for code", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  h.params = { view: "For you", review: `finance-question:${id}` };
+  h.api.listFinanceQuestions.mockResolvedValue([
+    {
+      id,
+      actionKind: "profile",
+      revision: "f".repeat(64),
+      choices: [],
+      why: "The plan needs it.",
+      prompt: "How is your pay split?",
+      expectedAnswer: [{ name: "split", type: "object_array", required: true }],
+    },
+  ]);
+  mount(reviewsPage());
+  expect(await screen.findByText("How is your pay split?")).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+  press("Answer in chat");
+  expect(h.navigate).toHaveBeenCalledWith("/finances/assistant?view=Conversation");
 });
 
 it("answers a reimbursement expense without exposing structured payloads", async () => {
@@ -2295,7 +2318,7 @@ it("answers a reimbursement expense without exposing structured payloads", async
       rationale: "Lunch split",
     },
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 const profileQuestion = {
@@ -2403,16 +2426,14 @@ it.each([
     mount(reviewsPage());
     await screen.findByLabelText("Notes");
     type("Notes", "Renewal, Bonus");
-    type("Planning", "{}");
-    type("Debts", "[]");
+    expect(screen.queryByLabelText("Planning")).toBeNull();
+    expect(screen.queryByLabelText("Debts")).toBeNull();
     press("Answer");
     await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
     expect(h.api.listFinanceQuestions).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText("Notes")).toHaveValue("Renewal, Bonus");
     expect(JSON.parse(h.api.answerFinanceQuestion.mock.calls[0][1])).toEqual({
       notes: ["Renewal", "Bonus"],
-      planning: {},
-      debts: [],
     });
     expect(h.success).not.toHaveBeenCalled();
   },

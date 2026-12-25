@@ -38,15 +38,20 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/briefing/today-spending.tsx",
     // Budget progress rings.
     "apps/mobile/src/features/finances/budget-overview.tsx",
+    // The disc on a toast and the ring that empties while Undo is still possible.
+    "apps/mobile/src/components/app-toaster.tsx",
     // Sky gradient behind the Today hero.
     "apps/mobile/src/features/briefing/today-hero.tsx",
-    // The ritual's sun path, climbing path, sky gradient and countdown ring.
-    "apps/mobile/src/features/briefing/ritual-arc.tsx",
-    "apps/mobile/src/features/briefing/ritual-path.tsx",
-    "apps/mobile/src/features/briefing/ritual-screen.tsx",
+    // The landscape a ritual happens on, its rating moons and its countdown ring.
+    "apps/mobile/src/features/briefing/ritual-scene.tsx",
+    // The sun and the day's events at the foot of that sky.
+    "apps/mobile/src/features/briefing/today-arc.tsx",
     "apps/mobile/src/features/briefing/ritual-timer.tsx",
     // Sky gradient behind the Mail status.
     "apps/mobile/src/features/mail/status-backdrop.ios.tsx",
+    // Connected apps wired to the workspaces they reach, over the day's runs.
+    "apps/mobile/src/features/settings/agents-overview.tsx",
+    "apps/mobile/src/features/settings/agents-wires.tsx",
     // The large page drawings; docs/design/pictures.md holds their rules.
     "apps/mobile/src/components/picture.tsx",
     "apps/mobile/src/features/calendar/away-picture.tsx",

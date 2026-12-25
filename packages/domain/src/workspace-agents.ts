@@ -154,6 +154,11 @@ export function isCoordinatorHostScopeSet(scopes: readonly string[]) {
   return matchesScopes({ kind: "exact", scopes: coordinatorHostScopes }, scopes);
 }
 
+/** A broader connection can host the coordinator too; which agent a run is comes from its schedule. */
+export function holdsCoordinatorScopes(scopes: ReadonlySet<string>) {
+  return coordinatorHostScopes.every((scope) => scopes.has(scope));
+}
+
 export function isCalendarHostScopeSet(scopes: readonly string[]) {
   return matchesScopes(calendarScopeRule, scopes);
 }
@@ -164,6 +169,19 @@ export function isTasksHostScopeSet(scopes: readonly string[]) {
 
 export function isManagedMailHostScopeSet(scopes: readonly string[]) {
   return matchesScopes(mailScopeRule, scopes);
+}
+
+/**
+ * An exact grant nohmi hands one scheduled agent for its own tools. Such an agent works through
+ * those, so it never gets the wider changes an agent the person is directing can make. The Mail
+ * agent's grant is left out: it is the same as any app the person gave Mail to.
+ */
+export function isScheduledAgentScopeSet(scopes: readonly string[]) {
+  return (
+    isCoordinatorHostScopeSet(scopes) ||
+    isCalendarHostScopeSet(scopes) ||
+    isTasksHostScopeSet(scopes)
+  );
 }
 
 export function isTextingRoutineScopeSet(scopes: readonly string[]) {

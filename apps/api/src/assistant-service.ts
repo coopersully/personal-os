@@ -367,7 +367,12 @@ export function createAssistantService({
           principal.actorType === "agent" && principal.authorizationConnectionId
             ? await findAgentAccount(db, principal.userId, principal.authorizationConnectionId)
             : null,
-        access: { grantedScopes: [...principal.scopes].toSorted() },
+        access: {
+          grantedScopes: [...principal.scopes].toSorted(),
+          ...(principal.withheldWorkspaces
+            ? { withheldWorkspaces: [...principal.withheldWorkspaces] }
+            : {}),
+        },
         generatedAt: timestamp,
         identity: {
           actorType: principal.actorType,

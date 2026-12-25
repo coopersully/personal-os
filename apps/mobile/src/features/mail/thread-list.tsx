@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { BackLink } from "../../components/back-link";
+import { PageProblems } from "../../components/feedback-places";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
@@ -35,6 +36,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, touchTarget, useTheme } from "../../theme";
+import { confirm } from "../tasks/ui";
 import { accountName, canRestoreMailView } from "./account-identity";
 import { adjacentThread } from "./browser-state";
 import { MailComposer } from "./composer";
@@ -94,6 +96,8 @@ import { ThreadRow, threadRowInset } from "./thread-row";
 import { type BulkAction, useMailTriage } from "./triage";
 
 const filings = mailFilingSchema.options;
+/** A filed conversation can also go back to the inbox, which takes the star's place in the menu. */
+const holdOrder = ["keep", "star", "unread", "replyLater", "snooze", "unsnooze", "archive"];
 
 /**
  * A mailbox's conversations with server search, paging and the reader. A long press on a row
@@ -229,9 +233,12 @@ export function MailThreadList({
   const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
-  const triage = useMailTriage();
-  const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  // The open conversation may be in no loaded page, so it follows each confirmed change itself.
+  const triage = useMailTriage((after) =>
+    setNativeOpen((current) => (current?.id === after.id ? after : current)),
+  );
+  const cache = useQueryClient();
   /** A reply a deep link asked for on the opened conversation, with its saved draft if any. */
   const [nativeReplying, setNativeReplying] = useState<{
     draft?: MailDraft;
@@ -347,6 +354,15 @@ export function MailThreadList({
   // The reader follows the listed conversation, so its actions act on the current state.
   const open =
     emptyFilter || !opened ? null : (rows.find((thread) => thread.id === opened.id) ?? opened);
+  // Reading a conversation can take it off the list it was opened from, such as Unread. Its place
+  // is kept, so next and previous still mean the conversations that were beside it.
+  const listing = rows.map((thread) => thread.id);
+  const placed = useRef(listing);
+  if (open && listing.includes(open.id)) placed.current = listing;
+  const around = (id: string | undefined) =>
+    !id || listing.includes(id) || !placed.current.includes(id)
+      ? listing
+      : placed.current.filter((other) => other === id || listing.includes(other));
   const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
   const split = !!browser?.split;
   // A new message takes the reader's place, beside the list or over it.
@@ -376,8 +392,7 @@ export function MailThreadList({
       setOpen(null);
       return true;
     }
-    const ids = rows.map((thread) => thread.id);
-    const next = adjacentThread(ids, open?.id, command === "next" ? 1 : -1);
+    const next = adjacentThread(around(open?.id), open?.id, command === "next" ? 1 : -1);
     if (!next || next === open?.id) return false;
     if (open && browser.step) browser.step(next);
     else browser.open(next);
@@ -459,6 +474,43 @@ export function MailThreadList({
       ...(!snoozed ? { onReplyLater: () => replyLater(thread) } : {}),
     }),
   ];
+  /** What a finger does: the row's own actions, with a question before one that has no Undo. */
+  const gestures = (thread: MailThreadSummary) =>
+    actions(thread).map((action) =>
+      action.id === "archive" && thread.provider !== "google"
+        ? {
+            ...action,
+            onPress: () =>
+              confirm(
+                "Archive this conversation?",
+                "nohmi can’t bring it back from the iCloud archive. You can move it back in Apple Mail.",
+                action.onPress,
+              ),
+          }
+        : action,
+    );
+  /** The menu of a held conversation, with the one used most first. */
+  const hold = (thread: MailThreadSummary): RowAction[] => {
+    const offered = gestures(thread);
+    const filed = offered.some((action) => action.id === "keep");
+    return [
+      ...holdOrder.flatMap((id) =>
+        id === "star" && filed ? [] : (offered.find((action) => action.id === id) ?? []),
+      ),
+      // A row in the groups above may not be in this list, where selecting happens.
+      ...(rows.some((row) => row.id === thread.id)
+        ? [
+            {
+              id: "select",
+              label: "Select",
+              icon: "check" as const,
+              disabled: triage.pending,
+              onPress: () => toggle(thread.id),
+            },
+          ]
+        : []),
+    ];
+  };
   const sheet = snoozing && (
     <SnoozeSheet
       count={snoozing === "selection" ? picked.length : 1}
@@ -513,7 +565,7 @@ export function MailThreadList({
     const groups = [grouped?.needsReply, grouped?.waitingOn].map(
       (group) => group?.map(({ threadId }) => threadId) ?? [],
     );
-    const ids = groups.find((group) => group.includes(id)) ?? rows.map((thread) => thread.id);
+    const ids = groups.find((group) => group.includes(id)) ?? around(id);
     const next = ids[ids.indexOf(id) + 1];
     if (!next || !ids.includes(id)) return setOpen(null);
     if (browser) return browser.step ? browser.step(next) : browser.open(next);
@@ -612,6 +664,7 @@ export function MailThreadList({
         {
           id: "select",
           label: "Select messages",
+          short: "Select",
           icon: "check",
           onPress: () => setSelectMode(true),
         },
@@ -621,6 +674,7 @@ export function MailThreadList({
               {
                 id: "filters",
                 label: "Search filters",
+                short: "Filter",
                 icon: "search" as const,
                 onPress: () => setFiltersOpen(true),
               },
@@ -718,6 +772,7 @@ export function MailThreadList({
           glance={glance.data}
           newest={rows.filter((row) => firstPage.has(row.id))}
           open={openThread}
+          hold={hold}
           search={runSearch}
           filed={(kind) => {
             chooseList(`${FILED_VIEW}:${kind}`);
@@ -1015,7 +1070,7 @@ export function MailThreadList({
               <Arrive>
                 <SwipeConversation
                   swipe={controls?.swipe}
-                  actions={rowActions}
+                  actions={gestures(item)}
                   selecting={selecting}
                 >
                   <ThreadRow
@@ -1031,6 +1086,7 @@ export function MailThreadList({
                     marked={selected.includes(item.id)}
                     active={split && open?.id === item.id}
                     onSelect={() => toggle(item.id)}
+                    hold={hold(item)}
                     onOpen={() => setOpen(item)}
                   />
                 </SwipeConversation>
@@ -1170,12 +1226,7 @@ export function MailThreadList({
       {open && !composing && (
         <MailReader
           thread={open}
-          onViewed={async (thread) => {
-            const read = await triage.markViewed(thread);
-            if (read && !browser) {
-              setNativeOpen((current) => (current?.id === read.id ? read : current));
-            }
-          }}
+          onViewed={(thread) => void triage.markViewed(thread)}
           actions={actions(open, () => leaveFor(open.id))}
           leave={() => leaveFor(open.id)}
           compose
@@ -1235,7 +1286,13 @@ function ListHead({
 }) {
   const t = useTheme();
   const room = { paddingHorizontal: spacing.page, paddingBottom: spacing.sm };
-  if (!onHeight) return <View style={room}>{children}</View>;
+  if (!onHeight)
+    return (
+      <View style={room}>
+        <PageProblems />
+        {children}
+      </View>
+    );
   return (
     <View
       onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}
@@ -1258,6 +1315,7 @@ function ListHead({
           },
         ]}
       >
+        <PageProblems />
         {children}
       </View>
     </View>

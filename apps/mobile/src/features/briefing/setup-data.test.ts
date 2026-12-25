@@ -1,4 +1,4 @@
-import type { RitualDefinition } from "@personal-os/domain";
+import { type RitualDefinition, ritualStepWay } from "@personal-os/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setRitualEnabled } from "./setup-data";
 
@@ -81,7 +81,7 @@ describe("setRitualEnabled", () => {
     );
   });
 
-  it("starts a new evening check-in with its default title, time and single-tap steps", async () => {
+  it("starts a new evening check-in with its default title, time and steps that do their work", async () => {
     await setRitualEnabled(api as unknown as Api, "night", true, "Europe/London");
     const saved = api.saveRitual.mock.calls[0]?.[1];
     expect(saved).toMatchObject({
@@ -94,9 +94,6 @@ describe("setRitualEnabled", () => {
       title: "Evening",
     });
     expect(saved).not.toHaveProperty("reminderTime");
-    expect(saved.steps.map((step: { label: string }) => step.label)).toEqual([
-      "Check off what got done",
-      "Glance at tomorrow",
-    ]);
+    expect(saved.steps.map(ritualStepWay)).toEqual(["sort", "look_ahead", "write"]);
   });
 });

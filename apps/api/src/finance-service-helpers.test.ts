@@ -312,3 +312,17 @@ describe("Finance service deterministic helpers", () => {
     expect(isCreditCardPaymentMovement(row("expense", cardPayment), false)).toBe(false);
   });
 });
+
+it.each([
+  ["Uber Eats", "Dining"],
+  ["UBER *EATS", "Dining"],
+  ["UberEats", "Dining"],
+  ["Uber Trip", "Transportation"],
+  ["Rent", "Housing"],
+  ["Apartment rent payment", "Housing"],
+  // A word that only contains "rent" is not housing.
+  ["Brentwood Hardware", null],
+  ["Current Records", null],
+])("files %s under %s without a learned rule", (merchant, category) => {
+  expect(categorization(merchant).category).toBe(category);
+});

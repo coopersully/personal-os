@@ -22,8 +22,8 @@ import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const kinds = [
-  { value: "fixed", label: "The same every time" },
-  { value: "variable", label: "It changes" },
+  { value: "fixed", label: "No" },
+  { value: "variable", label: "Yes" },
 ];
 
 function CostForm(props: {
@@ -32,6 +32,8 @@ function CostForm(props: {
   today: string | null;
   /** The item was paused or cancelled after this form opened. */
   closed: boolean;
+  /** A price seen on a charge, offered in place of the recorded one. */
+  offered: string | undefined;
 }) {
   const { api } = useFinance();
   const write = useFinanceWrite();
@@ -42,7 +44,13 @@ function CostForm(props: {
   const [fixedness, setFixedness] = useState<string>(earlier?.fixedness ?? "");
   const [currency, setCurrency] = useState(account?.currencyCode ?? earlier?.currencyCode ?? "");
   const cents = exactCents(item.expectedAmount);
-  const [typed, setTyped] = useState(cents === undefined ? "" : (cents / 100).toFixed(2));
+  const [typed, setTyped] = useState(() =>
+    cents === undefined
+      ? ""
+      : props.offered && parseCents(props.offered)
+        ? props.offered
+        : (cents / 100).toFixed(2),
+  );
   const [typingAmount, setTypingAmount] = useState(false);
   const [asOf, setAsOf] = useState<string | null>(today);
   const [edited, setEdited] = useState(false);
@@ -153,9 +161,9 @@ function CostForm(props: {
           </SectionItem>
           <EnumChoice
             label="Does it change?"
+            pair
             icon="wallet"
             value={fixedness || null}
-            valueLabel={fixedness ? undefined : "Choose"}
             disabled={write.pending}
             options={kinds}
             onChange={edit(setFixedness)}
@@ -208,7 +216,7 @@ function CostForm(props: {
 
 /** Records what the bill or subscription named by `id` costs, and whether that changes. */
 export function FinanceRecurringCost() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, amount } = useLocalSearchParams<{ id?: string; amount?: string }>();
   const { query, accounts, item, account, today } = useRecurringItem("obligation", id);
   const settled = useSettled(query, accounts);
   const open =
@@ -226,7 +234,7 @@ export function FinanceRecurringCost() {
       <Stack.Screen options={{ title: "Cost" }} />
       <ReadState query={accounts}>
         {opened.current ? (
-          <CostForm {...opened.current} today={today} closed={!open} />
+          <CostForm {...opened.current} today={today} closed={!open} offered={amount} />
         ) : (
           <FinanceScreen editor title="Cost">
             <Copy secondary>This recurring item is unavailable.</Copy>

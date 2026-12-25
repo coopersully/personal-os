@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 
-import type { User } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { workspaceSettingsChangedEvent } from "@personal-os/client-features/query";
+import { packAuthorizeRequest, type User } from "@personal-os/domain";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
 import type { CompactHeader } from "../../components/workspace-header";
+import { WebWorkspaceActive } from "../../navigation/web-workspace-slot";
 import { guardConversationComposer } from "../mail/composer-guard";
 import { ExpoBrowserShell } from "./browser-shell";
 import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
+import { rememberPendingConnect } from "./pending-connect";
 
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -85,13 +88,11 @@ vi.mock("../../components/workspace-header", () => ({
     h.compact = compact;
     return <p>{compact?.searching ? "workspace search" : "workspace header"}</p>;
   },
-  AccountMenuPanel: () => <p>account panel</p>,
 }));
 vi.mock("../../components/workspace-dock", () => ({ WorkspaceDock: () => <p>page dock</p> }));
 vi.mock("../../navigation/workspace-motion", () => ({
   WorkspaceMotion: ({ children }: PropsWithChildren) => <>{children}</>,
   useWorkspaceMotion: () => null,
-  regionMotion: () => ({}),
   workspaceOrder: ["index", "tasks", "mail", "finances", "calendar"],
 }));
 vi.mock("../tasks/data", async () => {
@@ -161,6 +162,9 @@ vi.mock("../manager/conversation", () => ({
     />
   ),
 }));
+vi.mock("./connect-app", () => ({
+  ConnectAppScreen: ({ search }: { search: string }) => <p>approve {search}</p>,
+}));
 vi.mock("@personal-os/web/expo-host", () => ({
   createWebQueryClient: () => {
     h.webClients += 1;
@@ -171,14 +175,11 @@ vi.mock("@personal-os/web/expo-host", () => ({
     workspace,
   }: {
     router: { location: string; navigate: (href: string, options: { replace: boolean }) => void };
-    workspace: { manager(): unknown; enter(href: string): void; onSignedOut(): void };
+    workspace: { manager(): unknown; onSignedOut(): void };
   }) => (
     <section aria-label="web host" data-location={router.location}>
       <button type="button" onClick={() => router.navigate("/today", { replace: false })}>
         web link
-      </button>
-      <button type="button" onClick={() => workspace.enter("/tasks?review=open")}>
-        web enter
       </button>
       <button type="button" onClick={() => workspace.onSignedOut()}>
         web sign out
@@ -265,7 +266,16 @@ function shell(entry?: Parameters<typeof ExpoBrowserShell>[0]["entry"]) {
   return render(
     <ExpoBrowserShell entry={entry}>
       <WorkspaceClearance.Consumer>
-        {(bottom) => <p data-clearance={bottom}>routed screen</p>}
+        {(bottom) => (
+          <WebWorkspaceActive.Consumer>
+            {(active) => (
+              <>
+                <i data-testid="navigators" />
+                {active ? <p data-clearance={bottom}>routed screen</p> : null}
+              </>
+            )}
+          </WebWorkspaceActive.Consumer>
+        )}
       </WorkspaceClearance.Consumer>
     </ExpoBrowserShell>,
   );
@@ -388,6 +398,24 @@ it("confirms an email from its link with Sonner progress, then opens Today", asy
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+it("returns to the app connection that waited for the confirmed email", async () => {
+  const request = packAuthorizeRequest({
+    client_id: "client",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+    redirect_uri: "https://claude.ai/callback",
+    resource: "https://mcp.nohmi.xyz/mcp",
+  });
+  rememberPendingConnect(`?request=${request}`);
+  h.me = unauthorized;
+  h.path = "/";
+  h.params = { verifyEmail: "secret" };
+  h.routes["/v1/auth/email-verification/confirm"] = () => json(200, { user: account() });
+  shell();
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith(`/connect?request=${request}`));
+});
+
 it("reports an expired verification link through Sonner only", async () => {
   h.me = unauthorized;
   h.path = "/";
@@ -482,6 +510,8 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
   const host = await screen.findByRole("region", { name: "web host" });
   expect(host).toHaveAttribute("data-location", "/settings?page=desktop");
   expect(screen.queryByText("routed screen")).toBeNull();
+  // The Expo navigators stay registered under it, or Expo Router would reset them to Today.
+  expect(screen.getByTestId("navigators")).toBeInTheDocument();
   // The web host's manager pane is the shell's Expo conversation.
   expect(screen.getByRole("textbox", { name: "Message agent" })).toHaveAttribute(
     "data-embedded",
@@ -490,8 +520,6 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
   // Its navigations go through Expo Router and the central dispatch.
   fireEvent.click(screen.getByRole("button", { name: "web link" }));
   expect(h.push).toHaveBeenCalledWith("/today");
-  fireEvent.click(screen.getByRole("button", { name: "web enter" }));
-  expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
   // Back to an Expo route: the frame returns and the same web cache serves the next web page.
   h.path = "/tasks";
   h.params = {};
@@ -538,7 +566,6 @@ it("offers account recovery while the account is unreachable and retries with So
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reconnect to your account.", {
       id: "account-reconnect",
-      duration: Number.POSITIVE_INFINITY,
     }),
   );
   h.toast.dismiss.mockClear();
@@ -569,7 +596,7 @@ it("clears a failed reconnect notice when the session turns out to have ended", 
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
 });
 
 it("blocks a signed-in account whose revalidation fails, until a retry succeeds", async () => {
@@ -585,7 +612,7 @@ it("blocks a signed-in account whose revalidation fails, until a retry succeeds"
   h.me = () => json(200, { user: account() });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
 });
 
 it("follows the system theme, not a stored account choice, and resets on sign-out", async () => {
@@ -674,9 +701,9 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenLastCalledWith("/today");
   fireEvent.click(screen.getByRole("link", { name: "All lists" }));
   expect(h.push).toHaveBeenLastCalledWith("/tasks/lists");
-  // Settings opens through the central dispatch, which canonicalizes the bare address.
+  // Bare Settings stays as it is: the list on a phone, and Profile beside it on a wide window.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
-  expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
+  expect(h.push).toHaveBeenLastCalledWith("/settings");
 });
 
 it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {
@@ -753,6 +780,33 @@ it("names the signed-in account to web components that share Expo's cache", asyn
     </ExpoBrowserShell>,
   );
   expect(await screen.findByText(`account ${account().id}`)).toBeInTheDocument();
+});
+
+it("re-reads a workspace's settings after a web Settings page saves them", async () => {
+  h.me = () => json(200, { user: account() });
+  const key = ["settings", account().id, 1, "workspace-calendar"];
+  let client: QueryClient | undefined;
+  function Reader() {
+    client = useQueryClient();
+    client.setQueryDefaults(key, { gcTime: Number.POSITIVE_INFINITY });
+    return <p>reader</p>;
+  }
+  render(
+    <ExpoBrowserShell>
+      <Reader />
+    </ExpoBrowserShell>,
+  );
+  await screen.findByText("reader");
+  client?.setQueryData(key, { preferences: {} });
+  // The shell starts listening in an effect, which can run after the page is drawn.
+  await waitFor(() => {
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(workspaceSettingsChangedEvent, { detail: { workspace: "calendar" } }),
+      );
+    });
+    expect(client?.getQueryState(key)?.isInvalidated).toBe(true);
+  });
 });
 
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {
@@ -898,26 +952,15 @@ it("gives the Inbox list its own icon in the Tasks sidebar", async () => {
   expect(link.querySelector("[data-icon]")).toHaveAttribute("data-icon", "inbox");
 });
 
-it("opens the account menu from the rail and closes it with Escape or a new page", async () => {
+it("opens the account menu from the rail", async () => {
   h.me = () => json(200, { user: account() });
-  const view = shell();
+  shell();
   const button = await screen.findByRole("button", { name: "Account menu" });
   await settled();
   fireEvent.click(button);
-  expect(screen.getByText("account panel")).toBeInTheDocument();
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByText("account panel")).toBeNull();
-  fireEvent.click(button);
-  fireEvent.click(screen.getByLabelText("Dismiss account menu"));
-  expect(screen.queryByText("account panel")).toBeNull();
-  fireEvent.click(button);
-  h.path = "/calendar";
-  view.rerender(
-    <ExpoBrowserShell>
-      <p>routed screen</p>
-    </ExpoBrowserShell>,
-  );
-  expect(screen.queryByText("account panel")).toBeNull();
+  expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
 });
 
 it("opens the full conversation from the app bar on a narrow window", async () => {

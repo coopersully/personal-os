@@ -20,7 +20,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useTheme } from "../../theme";
 import { useFinance } from "./data";
-import { financeUndo } from "./mutations";
+import { confirmedRejection, financeUndo } from "./mutations";
 import { IconTile, moneyTone, SheetRows } from "./sheet";
 
 /** On iPhone the choices join the page's own group, after `children`. */
@@ -111,13 +111,19 @@ export function AccountPreferences({
           },
         );
       void client.invalidateQueries({ queryKey: ["finances", owner] });
-    } catch {
+    } catch (error) {
+      const refused = confirmedRejection(error);
+      if (refused) attempt.current = null;
       if (currentSession() && active.current === owner)
         actionToast("Couldn’t update account").error({
           id,
-          description: "Couldn’t confirm the change. Check the account before retrying.",
+          description: refused
+            ? "Nothing was changed. Check the account, then try again."
+            : "Couldn’t confirm the change. Check the account before retrying.",
         });
       else dismissToast(id);
+      // A bank update changes the account's version, and trying again with the old one never works.
+      void client.invalidateQueries({ queryKey: ["finances", owner] });
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);
@@ -130,18 +136,9 @@ export function AccountPreferences({
   const ownership = (
     <EnumChoice
       label={words.ownership}
+      pair
       {...(!hasPictures && { icon: "people" as const })}
       value={joint ? "joint" : account.ownershipType}
-      valueLabel={
-        joint
-          ? words.joint
-          : account.ownershipType === "joint"
-            ? `${words.joint} · ${share100}%`
-            : account.ownershipType === "individual"
-              ? words.individual
-              : words.unknown
-      }
-      valueColor={account.ownershipType === "unknown" ? t.warning : undefined}
       disabled={pending}
       options={[
         { label: words.individual, value: "individual", icon: "people" },
@@ -223,6 +220,7 @@ export function AccountPreferences({
   const planning = (
     <EnumChoice
       label={words.planning}
+      pair
       {...(!hasPictures && { icon: "wallet" as const })}
       value={account.includeInPlanning ? "included" : "excluded"}
       disabled={pending}
@@ -264,7 +262,6 @@ const standard = {
   ownership: "Ownership",
   individual: "Individual",
   joint: "Joint",
-  unknown: "Unknown",
   planning: "Planning",
   included: "Included",
   excluded: "Excluded",
@@ -273,7 +270,6 @@ const plain = {
   ownership: "Whose it is",
   individual: "Just yours",
   joint: "Shared",
-  unknown: "Not set",
   planning: "In your totals",
   included: "Yes",
   excluded: "No",

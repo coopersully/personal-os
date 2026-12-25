@@ -1,4 +1,4 @@
-import { type Database, users } from "@personal-os/database";
+import { type Database, sessions, users } from "@personal-os/database";
 import {
   type AccessScope,
   type AccountEntitlements,
@@ -7,7 +7,7 @@ import {
   hasFullAccess,
   workspaceScopes,
 } from "@personal-os/domain";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 
@@ -92,8 +92,18 @@ export function listedCredentialPermissions(
 export async function requireCredentialIssuance(
   tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
   userId: string,
+  sessionId?: string,
 ) {
   const grants = await lockAccountEntitlements(tx, userId);
+  // A password reset can end this session while its request is still arriving.
+  if (sessionId) {
+    const [session] = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+      .limit(1);
+    if (!session) throw new AppError("unauthorized", "The session is invalid or expired.");
+  }
   if (!grants?.workspaces.length)
     throw new AppError("forbidden", "New credentials are unavailable for this account.");
   return (scopes: readonly AccessScope[]) => {
@@ -129,12 +139,13 @@ export function entitledPrincipal(principal: Principal, row: AuthorityRow): Auth
 
 /** The person's own account, whichever workspaces it can open. */
 const accountRoutes: readonly [method: string, path: RegExp][] = [
-  ["GET", /^\/v1\/(?:me|sessions|access-tokens|oauth\/clients)$/],
+  ["GET", /^\/v1\/(?:me|sessions|access-tokens|oauth\/clients|oauth\/approval)$/],
   ["PATCH", /^\/v1\/(?:me|setup)$/],
-  ["POST", /^\/v1\/(?:access-tokens|auth\/logout|auth\/email-verification)$/],
+  [
+    "POST",
+    /^\/v1\/(?:access-tokens|me\/delete|oauth\/approval|auth\/logout|auth\/email-verification)$/,
+  ],
   ["DELETE", /^\/v1\/(?:sessions|access-tokens|oauth\/clients)\/[^/]+$/],
-  ["GET", /^\/oauth\/authorize$/],
-  ["POST", /^\/oauth\/authorize$/],
 ];
 
 /**

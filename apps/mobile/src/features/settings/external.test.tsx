@@ -56,6 +56,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("./data", () => ({
+  useAccountsChanged: () => () => {},
   useSettingsResource: (key: string) => ({
     data: h.resources[key],
     isPending: false,
@@ -371,9 +372,9 @@ it("hands Google authorization to the browser only after explicit confirmation a
     services: ["mail", "calendar"],
   });
   expect(h.open).toHaveBeenCalledWith("https://accounts.google.com/oauth");
-  expect(h.success).toHaveBeenCalledWith(
-    "Browser opened. Finish authorization, then return to nohmi.",
-  );
+  expect(h.success).toHaveBeenCalledWith({
+    unseen: "Browser opened. Finish authorization, then return to nohmi.",
+  });
   act(() =>
     h.listeners.forEach((listener) => {
       listener("active");

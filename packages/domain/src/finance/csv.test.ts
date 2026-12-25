@@ -118,3 +118,44 @@ describe("CSV source identity", () => {
     expect(parse("Payment,-20,Shop,Edited,")[0]?.externalId).toBe(first?.externalId);
   });
 });
+
+it("reads a Venmo statement the way Venmo writes it", () => {
+  const statement = previewFinanceCsv(
+    "venmo",
+    [
+      "Account Statement - (@sample) ,,,,,,,,,,",
+      "Account Activity,,,,,,,,,,",
+      ",ID,Datetime,Type,Status,Note,From,To,Amount (total),Beginning Balance,Ending Balance",
+      ",,,,,,,,,$12.50,",
+      ',1001,2026-11-03T18:00:31,Payment,Complete,"Dinner, drinks",Sam,Alex,- $25.00,,',
+      ',1002,2026-11-04T09:15:00,Payment,Complete,Rent,Alex,Sam,"+ $1,000.00",,',
+      ",1003,2026-11-05T10:00:00,Standard Transfer,Issued,,,,- $900.00,,",
+      ',,,,,,,,,,"$87.50"',
+    ].join("\n"),
+    "USD",
+  );
+  expect(statement).toMatchObject({
+    from: "2026-11-03",
+    to: "2026-11-05",
+    identified: true,
+    unsupported: 0,
+    rows: [
+      { externalId: "1001", amount: 25, direction: "expense", merchant: "Alex" },
+      { externalId: "1002", amount: 1000, direction: "income", merchant: "Alex" },
+      { externalId: "1003", amount: 900, direction: "transfer", providerDirection: "expense" },
+    ],
+  });
+});
+
+it("still rejects a payment row that lost its amount, and a file without an amount column", () => {
+  const header = "Date,Type,Amount (total),Name,ID\n";
+  expect(previewFinanceCsv("venmo", header + "2026-11-03,Payment,,Alex,1001", "USD")).toEqual({
+    problem: expect.stringContaining("Line 2 has no amount"),
+  });
+  expect(previewFinanceCsv("venmo", header + ",,,Alex,1001", "USD")).toEqual({
+    problem: expect.stringContaining("Line 2 has no amount"),
+  });
+  expect(previewFinanceCsv("venmo", "Name,Note\nAlex,Dinner", "USD")).toEqual({
+    problem: expect.stringContaining("Line 2 has no amount"),
+  });
+});

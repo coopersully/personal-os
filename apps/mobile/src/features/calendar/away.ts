@@ -1,7 +1,7 @@
 import type { CalendarEvent, CalendarToday } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { addLocalDays, localDateAt, localDateRange, localDateToIso } from "@personal-os/domain";
 import { Platform } from "react-native";
-import { eventPlace, timeZoneName } from "./logic";
+import { allDaySpan, eventPlace, timeZoneName } from "./logic";
 import { isFlight } from "./same-event";
 
 /*
@@ -28,6 +28,20 @@ function clockAt(now: Date, timeZone: string) {
 /** The phone's zone while its clock differs from home's; two names for one time aren't away. */
 export function awayTimeZone(home: string | undefined, device: string | null, now: Date) {
   return home && device && clockAt(now, home) !== clockAt(now, device) ? device : null;
+}
+
+/**
+ * A nohmi all-day event runs between midnights at home, which fall inside other days elsewhere.
+ * It keeps its dates: this moves it to the same days' midnights where the phone is.
+ */
+export function allDayThere(
+  event: CalendarEvent,
+  away: { timeZone: string; home: string } | null,
+): CalendarEvent {
+  if (!away || !event.allDay || event.provider !== "local") return event;
+  const { first, last } = allDaySpan(event, away.home);
+  const { from, to } = localDateRange(first, addLocalDays(last, 1), away.timeZone);
+  return { ...event, startsAt: from, endsAt: to };
 }
 
 /** "Central" for America/Chicago, or the zone's full name when it has no such short form. */

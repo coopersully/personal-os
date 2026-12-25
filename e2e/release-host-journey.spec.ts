@@ -3,55 +3,26 @@ import type { CreateMailDraftInput, MailDraft } from "@personal-os/domain";
 import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { immutableCacheControl } from "./export-host.js";
-import { exportUsesNativeShell } from "./release-shell.mjs";
 import { renderer } from "./renderer.js";
+import { submitSignIn } from "./session.js";
+import { todayHeading } from "./today.js";
 
-// Runs under every renderer: PERSONAL_OS_E2E_RENDERER=vite (default) or expo-export.
 const fixture = qaFixtureAccounts.find((candidate) => candidate.key === "demo-full");
 if (!fixture) throw new Error("The demo-full QA fixture is required.");
 const account = fixture;
 const directLink = "/settings?page=security";
-// Vite renders the web Security page; both Expo builds render the iPhone Security screen there
-// (NOH-158), whose sign-out asks with the browser's own confirmation.
-const expoSettings = renderer !== "vite";
-const signOutLabel = expoSettings ? "Sign out" : "Log out";
-// A downloaded release was built in another job. Its shell need not match this runner's env.
-async function usesNativeShell(page: Page): Promise<boolean> {
-  if (renderer === "vite") return false;
-  const localNative = process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL !== "0";
-  if (renderer === "expo") return localNative;
-  const response = await page.request.get("/release.json");
-  return exportUsesNativeShell(response.status(), await response.text(), {
-    ciCandidate: process.env.PERSONAL_OS_E2E_CI_CANDIDATE === "1",
-    localNative,
-  });
-}
-
 async function signedIn(page: Page): Promise<boolean> {
   return (await page.request.get("/v1/me")).ok();
 }
 
 async function expectToday(page: Page) {
   await expect(page).toHaveURL(/\/today$/);
-  // Vite renders the web Today; both Expo builds render the shared Expo Today route, which
-  // opens on the briefing's one-line verdict read from the shared glance (today.md).
-  await expect(
-    renderer === "vite"
-      ? page.getByRole("heading", { name: "up next" })
-      : page
-          .getByRole("heading", {
-            name: /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|Nothing left for today|Set up a workspace|can't see your workspaces/,
-          })
-          .first(),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(todayHeading(page)).toBeVisible({ timeout: 30_000 });
 }
 
 async function signIn(page: Page) {
   await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 60_000 });
-  await page.getByLabel("Email", { exact: true }).fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  // The web sign-in says "Log in"; the Expo-native shell uses the iPhone's "Sign in".
-  await page.getByRole("button", { name: /^(Log in|Sign in)$/ }).click();
+  await submitSignIn(page, account);
 }
 
 test("opens signup on the candidate without submitting an invitation", async ({ page }) => {
@@ -63,18 +34,17 @@ test("opens signup on the candidate without submitting an invitation", async ({ 
 
 test("signs in, opens Today, reloads a direct link and signs out", async ({ page }) => {
   test.setTimeout(120_000);
-  const nativeShell = await usesNativeShell(page);
   await page.goto("/login");
-  await expect(
-    page.getByRole("button", { name: nativeShell ? "Sign in" : "Log in", exact: true }),
-  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
   await signIn(page);
   await expectToday(page);
   expect(await signedIn(page)).toBe(true);
 
   await page.goto(directLink);
   await expect(page).toHaveURL(/\/settings\?page=security$/);
-  const logOut = page.getByRole("button", { name: signOutLabel, exact: true });
+  const logOut = page.getByRole("button", { name: "Sign out", exact: true });
   await expect(logOut).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL(/\/settings\?page=security$/);
@@ -82,7 +52,7 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
 
   // With the Expo-native shell, Settings hands back to another Expo route in the same document,
   // and history moves between the two. The rail it clicks exists from 768 px wide.
-  if (nativeShell && (page.viewportSize()?.width ?? 0) >= 768) {
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
     await page
       .getByRole("navigation", { name: "Workspace navigation" })
       .getByRole("link", { name: /^today/i })
@@ -97,16 +67,8 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
     await expect(logOut).toBeVisible({ timeout: 30_000 });
   }
 
-  if (expoSettings) {
-    page.once("dialog", (dialog) => void dialog.accept());
-    await logOut.click();
-  } else {
-    await logOut.click();
-    await page
-      .getByRole("dialog", { name: "Log out?" })
-      .getByRole("button", { name: "Log out", exact: true })
-      .click();
-  }
+  page.once("dialog", (dialog) => void dialog.accept());
+  await logOut.click();
   await expect(page).not.toHaveURL(/\/settings/);
   await expect.poll(() => signedIn(page)).toBe(false);
   await page.goto(directLink);

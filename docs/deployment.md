@@ -86,6 +86,7 @@ operational ledger.
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID; required in the private Mac production configuration |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret; required in the private Mac production configuration |
 | `GOOGLE_REDIRECT_URI` | Exact registered Google OAuth callback |
+| `GOOGLE_AGENT_ACCESS_WITHHELD` | Closes Mail, Calendar and Activity to every agent on accounts where Google supplies Mail or Calendar; defaults off. See [closing Google data to agents](engineering/connector-reliability.md#closing-google-data-to-agents) |
 | `GOOGLE_GMAIL_PUSH_ENABLED` | Independent Gmail push gate; defaults off and fails closed unless every Pub/Sub value below is present |
 | `GOOGLE_GMAIL_PUBSUB_TOPIC` | Fully qualified Gmail watch topic (`projects/.../topics/...`) |
 | `GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION` | Exact push subscription expected in each envelope (`projects/.../subscriptions/...`) |
@@ -95,12 +96,12 @@ operational ledger.
 | `GOOGLE_CALENDAR_WEBHOOK_URL` | Exact API Calendar notification endpoint; no query or fragment |
 | `ICLOUD_MAIL_IDLE_ENABLED` | Independent bounded IMAP IDLE signal gate; defaults off |
 | `ICLOUD_MAIL_IDLE_CONCURRENCY` | Per-task IDLE concurrency, from 1 through 25 (default: 5) |
-| `RESEND_API_KEY` | Resend API key used only for account verification and password recovery email |
-| `AUTH_RATE_LIMIT_MAX_REQUESTS` | Maximum register/login/recovery attempts per source and endpoint window (default: `20`) |
+| `RESEND_API_KEY` | Resend API key used only for account verification, password recovery and email-change notices |
+| `AUTH_RATE_LIMIT_MAX_REQUESTS` | Maximum register/login/recovery and app registration attempts per source and endpoint window (default: `20`). App token renewals get 20 times as many. An IPv6 `/64` counts as one source |
 | `AUTH_RATE_LIMIT_WINDOW_SECONDS` | Auth request rate-limit window in seconds (default: `300`) |
 | `TRUST_PROXY` | Set only behind a trusted reverse proxy so forwarded client IPs can be used safely |
 | `MCP_ALLOWED_ORIGINS` | Optional comma-separated browser origins for the public MCP endpoint; leave blank for native/agent clients |
-| `MCP_RATE_LIMIT_MAX_REQUESTS` | Maximum MCP requests per bearer token and source window (default: `120`) |
+| `MCP_RATE_LIMIT_MAX_REQUESTS` | Maximum MCP requests per bearer token and source window (default: `120`). One source may also try at most this many tokens that nohmi has not accepted yet |
 | `MCP_RATE_LIMIT_WINDOW_SECONDS` | MCP request rate-limit window in seconds (default: `60`) |
 | `MCP_TRUST_PROXY` | Set only when the MCP endpoint sits behind your trusted reverse proxy |
 | `MCP_PUBLIC_URL` | Canonical public MCP origin, for example `https://mcp.example.com` |
@@ -119,9 +120,9 @@ The production API configuration lives in the private Mac runtime files. Set bot
 API requires both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` at startup.
 
 Production requires invite-only sign-up and refuses to start in open mode or
-without at least one `OWNER_EMAILS` address. An owner signs in, opens Settings →
-Invitations, creates a one-time code (optionally bound to a friend's email), and
-shares the code privately. **Can open** limits the new account to Finances; it cannot
+without at least one `OWNER_EMAILS` address. An owner signs in, confirms their email,
+opens Settings → Invitations, creates a one-time code (optionally bound to a friend's
+email), and shares the code privately. **Can open** limits the new account to Finances; it cannot
 be changed after sign-up. Codes are hashed at rest, expire after 14 days by
 default, and cannot be reused.
 

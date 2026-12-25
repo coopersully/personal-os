@@ -8,7 +8,6 @@ import {
   type CreateTaskInput,
   createReminderInputSchema,
   createTaskInputSchema,
-  formatDateOnly,
   type Reminder,
   type Task,
   type TaskEditScope,
@@ -24,6 +23,7 @@ import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -47,6 +47,7 @@ import { FocusPanel } from "./focus-panel";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
 import { TaskGoalLine } from "./goal-line";
+import { skipFeedback } from "./item-actions";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import {
@@ -54,6 +55,7 @@ import {
   repeatDraftFrom,
   repeatIntervalInvalid,
   repeatRuleFrom,
+  repeatStart,
   sameRepeat,
 } from "./repeat-draft";
 import { RepeatField, RepeatScopeField } from "./repeat-field";
@@ -201,6 +203,7 @@ function TaskEditor({
   useLeaveGuard(edited, (proceed) =>
     confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
   );
+  useUnsavedWarning(edited || busy);
   const markEdited = () => setEdited(true);
   const [title, setTitle] = useDraftField(initial?.title ?? params.title ?? "", markEdited);
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);
@@ -219,7 +222,10 @@ function TaskEditor({
     task?.estimateMinutes?.toString() ?? params.estimate ?? "",
     markEdited,
   );
-  const [tags, setTags] = useDraftField<string[]>(task?.tags ?? [], markEdited);
+  const [addedTags, setTags] = useDraftField<string[]>(task?.tags ?? [], markEdited);
+  // A tag still in its field when the task is saved is one the person meant to add.
+  const [typedTag, setTypedTag] = useDraftField("", markEdited);
+  const tags = typedTag && !addedTags.includes(typedTag) ? [...addedTags, typedTag] : addedTags;
   const { state: authState } = useAuth();
   const timezone = authState.user?.planningTimezone;
   const [repeat, setRepeat] = useDraftField<RepeatDraft>(
@@ -227,16 +233,11 @@ function TaskEditor({
     markEdited,
   );
   const [applyTo, setApplyTo] = useState<TaskEditScope>("occurrence");
-  const repeatRule =
+  const repeatContext =
     kind === "task" && timezone
-      ? repeatRuleFrom(repeat, {
-          dueAt,
-          existing: task?.recurrence,
-          now: new Date(),
-          timeZone: timezone,
-          workDay,
-        })
+      ? { dueAt, existing: task?.recurrence, now: new Date(), timeZone: timezone, workDay }
       : null;
+  const repeatRule = repeatContext && repeatRuleFrom(repeat, repeatContext);
   const [listId, setListId, initializeListId] = useDraftField(
     task?.listId ?? params.listId ?? "",
     markEdited,
@@ -405,12 +406,22 @@ function TaskEditor({
       setUncertain(true);
   };
   const finish = () => leaveTaskEditor(router, destination, { close });
-  const save = () =>
+  /** What to correct before anything is sent. Nothing is uncertain, so the form stays open. */
+  const refusal = () => {
+    if (!timezone) return "Your account time zone is unavailable. Reopen nohmi to refresh it.";
+    if (kind === "reminder") return null;
+    if (repeatIntervalInvalid(repeat)) return "Repeat every needs a whole number from 1 to 366.";
+    return createTaskInputSchema.shape.estimateMinutes.safeParse(taskFields().estimateMinutes)
+      .success
+      ? null
+      : "Estimate needs a whole number of minutes from 5 to 1,440.";
+  };
+  const save = () => {
+    const refused = refusal();
+    if (refused) return void actionToast(refused).error();
     void action.run(
       "Saving…",
       async () => {
-        if (!timezone)
-          throw new Error("Your account time zone is unavailable. Reopen nohmi to refresh it.");
         if (kind === "reminder") {
           const values = createReminderInputSchema.parse(fields());
           return persisted
@@ -420,8 +431,6 @@ function TaskEditor({
               })
             : api.createReminder(values);
         }
-        if (repeatIntervalInvalid(repeat))
-          throw new Error("Repeat every needs a whole number from 1 to 366.");
         const values = createTaskInputSchema.parse({
           ...taskFields(),
           listId: listId || undefined,
@@ -450,7 +459,10 @@ function TaskEditor({
       handleError,
       (result) => ({ message: result ? "Saved" : "Review the move before saving" }),
     );
-  const commitMove = () =>
+  };
+  const commitMove = () => {
+    const refused = refusal();
+    if (refused) return void actionToast(refused).error();
     void action.run(
       "Moving task…",
       async () => {
@@ -481,6 +493,7 @@ function TaskEditor({
       handleError,
       (result) => ({ message: result ? "Saved" : "Task moved. Edits still in draft" }),
     );
+  };
   const completeTask = async (current: Task) => {
     const result = await completion.complete(current);
     if (!result) return;
@@ -498,17 +511,17 @@ function TaskEditor({
       () => api.skipTask(current.id, { expectedRevision: current.revision }),
       finish,
       handleError,
-      ({ next }) => ({
-        message: next?.occurrenceDate
-          ? `Skipped. Next is ${formatDateOnly(next.occurrenceDate, { day: "numeric", month: "short", weekday: "short" })}`
-          : "Skipped. No more dates",
-      }),
+      skipFeedback,
       ({ task: skipped }) => api.reopenTask(skipped.id, { expectedRevision: skipped.revision }),
     );
   const transition = (operation: ItemAction) => {
     if (!persisted) return;
+    // Each of these leaves the editor, and none of them saves what was typed first.
+    const unsaved = edited ? "Unsaved edits will be lost." : "";
+    const start = (act: () => void) =>
+      unsaved ? confirm("Discard changes?", unsaved, act) : act();
     if (operation === "complete" && task && !deleted && !readOnly) {
-      void completeTask(task);
+      start(() => void completeTask(task));
       return;
     }
     const item = {
@@ -540,13 +553,18 @@ function TaskEditor({
     if (operation === "trash" || operation === "cancel")
       confirm(
         operation === "trash" ? "Move to Trash?" : "Cancel task?",
-        operation === "trash"
-          ? "You can restore this item from Trash."
-          : "You can reopen it from History.",
+        [
+          operation === "trash"
+            ? "You can restore this item from Trash."
+            : "You can reopen it from History.",
+          unsaved,
+        ]
+          .filter(Boolean)
+          .join(" "),
         run,
         true,
       );
-    else run();
+    else start(run);
   };
   return (
     <View style={{ flex: 1 }}>
@@ -716,7 +734,8 @@ function TaskEditor({
                       .filter((row) => !row.deletedAt && row.availability === "active")
                       .map((row) => containerOption("list", row))}
                     onChange={(value) => {
-                      if (reviewingRelease) setMove(null);
+                      // Confirm would still move it to the destination that was reviewed.
+                      setMove(null);
                       setListId(value);
                       setProjectId("");
                     }}
@@ -740,7 +759,7 @@ function TaskEditor({
                           .map((row) => containerOption("project", row)),
                       ]}
                       onChange={(value) => {
-                        if (reviewingRelease) setMove(null);
+                        setMove(null);
                         setProjectId(value);
                       }}
                     />
@@ -797,6 +816,7 @@ function TaskEditor({
                 <RepeatField
                   draft={repeat}
                   rule={repeatRule}
+                  startsOn={repeatContext && repeatStart(repeatContext)}
                   onChange={setRepeat}
                   disabled={busy || readOnly}
                 />
@@ -818,7 +838,7 @@ function TaskEditor({
             )}
             {kind === "task" && (
               <Section title="Details">
-                <TagsField value={tags} onChange={setTags} />
+                <TagsField value={addedTags} onChange={setTags} onDraft={setTypedTag} />
                 <Field
                   label="Why it matters"
                   placeholder="Make weeknight dinners less stressful"
@@ -833,6 +853,7 @@ function TaskEditor({
               <Section>
                 <Choice
                   label="Item type"
+                  pair
                   value={kind}
                   options={[
                     { value: "task", label: "Task" },

@@ -22,7 +22,8 @@ import { Chevron } from "../../components/chevron";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
-import { dayAndTime, relativeTime } from "../../components/when";
+import { dayAndTimeInSentence, relativeTime } from "../../components/when";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
@@ -56,11 +57,11 @@ type Props = {
   requestedMailRule?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
-const timeLabel = (value: string, zone: string) => dayAndTime(value, Date.now(), zone);
+const timeLabel = (value: string, zone: string) => dayAndTimeInSentence(value, Date.now(), zone);
 function title(card: Decision) {
   if ("managed" in card) return card.managed.title;
   if ("schedule" in card)
-    return `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
+    return `${card.workspace === "calendar" ? "Move to" : "Schedule for"} ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
   return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
 }
 export function FinanceDecisions(props: Props) {
@@ -88,7 +89,7 @@ function DecisionQueue({
   const show = (w: WorkspaceDecisionRef["workspace"]) => !workspace || workspace === w;
   const settings = {
     enabled: Boolean(owner),
-    refetchInterval: 15_000,
+    refetchInterval: useShownInterval(15_000),
     meta: { scopedReadFeedback: true },
   };
   const finance = useQuery({
@@ -112,13 +113,15 @@ function DecisionQueue({
     if (managed.isSuccess || managed.isError) setLegacyHost(missingRoute);
   }, [managed.isSuccess, managed.isError, missingRoute]);
   const unavailable = missingRoute || (managed.isPending && legacyHost);
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
-    if (managed.isError && !unavailable && !isReadFailureOwned(managed.error))
-      actionToast("Couldn’t load Mail decisions.").error({
+    if (shown && managed.isError && !unavailable && !isReadFailureOwned(managed.error))
+      actionToast("Couldn’t load Mail decisions.").problem({
         id: `managed-mail-load-${owner}`,
         action: { label: "Retry", onClick: () => void managed.refetch() },
       });
-  }, [managed.isError, managed.error, managed.refetch, owner, unavailable]);
+  }, [managed.isError, managed.error, managed.refetch, owner, unavailable, shown]);
   const calendar = useQuery({
     ...settings,
     enabled: !!owner && show("calendar"),
@@ -145,12 +148,13 @@ function DecisionQueue({
       if (sourceFailure.retryable.includes(workspace)) void query.refetch();
   };
   useEffect(() => {
+    if (!shown) return;
     if (!sourceFailure.signature) {
       dismissToast(`decisions-sources-${owner}`);
       return;
     }
     if (sourceFailure.announced) return;
-    actionToast(sourceFailure.message).error({
+    actionToast(sourceFailure.message).problem({
       id: `decisions-sources-${owner}`,
       ...(sourceFailure.retryable.length
         ? { action: { label: "Retry", onClick: () => retrySources.current() } }
@@ -162,6 +166,7 @@ function DecisionQueue({
     sourceFailure.announced,
     sourceFailure.message,
     sourceFailure.retryable.length,
+    shown,
   ]);
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
@@ -192,6 +197,7 @@ function DecisionQueue({
     }
     await Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["today", owner] }),
       client.invalidateQueries({ queryKey: ["mail", owner] }),
       client.invalidateQueries({ queryKey: ["finances", owner] }),
       client.invalidateQueries({ queryKey: ["calendar", owner] }),

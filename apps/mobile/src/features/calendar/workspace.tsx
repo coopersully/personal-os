@@ -24,6 +24,8 @@ import {
   useToday,
   useWeekStart,
 } from "./data";
+import { leastEventMinutes } from "./day-timeline";
+import { EventPressable } from "./held-event";
 import {
   agendaDayCount,
   agendaSections,
@@ -37,6 +39,7 @@ import {
   formatHour,
   itemsDueOnDay,
   localMinuteAt,
+  overlapsAnother,
   timelineHours,
   timelineTitleLines,
   weekDays,
@@ -107,7 +110,11 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
+  const refresh = useCalendarRefresh(
+    next
+      ? [todayAnswer, calendars]
+      : [events, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
+  );
   const dueItems = tasksInCalendar.shown ? (taskItems.data ?? []) : [];
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
@@ -457,7 +464,7 @@ function DayView({
 }: ViewProps & { day: LocalDate }) {
   const t = useTheme();
   const { allDay, timed } = useMemo(
-    () => dayEvents(events, day, timeZone),
+    () => dayEvents(events, day, timeZone, leastEventMinutes),
     [events, day, timeZone],
   );
   const due = useMemo(() => itemsDueOnDay(items, day, timeZone), [items, day, timeZone]);
@@ -560,29 +567,31 @@ function Timeline({
           // Block width less its 2pt gap, 3pt calendar stripe and horizontal padding.
           const textWidth = eventsWidth / columns - 2 - 3 - padding * 2;
           return (
-            <Pressable
+            <EventPressable
               key={event.id}
+              event={event}
               testID="calendar-timeline-event"
               accessibilityRole="button"
               accessibilityLabel={[
                 event.title,
                 time,
                 calendars.get(event.calendarId)?.name,
-                columns > 1 ? "overlaps another event" : null,
+                overlapsAnother(event, layouts) ? "overlaps another event" : null,
               ]
                 .filter(Boolean)
                 .join(", ")}
               accessibilityHint="Opens event details"
               hitSlop={{ top: 8, bottom: 8 }}
               onPress={() => openEvent(event)}
-              style={{
+              style={({ pressed }) => ({
                 position: "absolute",
                 top: (startMinute / 60 - startHour) * hourHeight,
                 left: `${(column / columns) * 100}%`,
                 width: `${100 / columns}%`,
                 height,
                 paddingRight: 2,
-              }}
+                opacity: pressed ? 0.6 : 1,
+              })}
             >
               <View
                 style={{
@@ -613,7 +622,7 @@ function Timeline({
                   </Text>
                 )}
               </View>
-            </Pressable>
+            </EventPressable>
           );
         })}
         {nowTop !== null && (

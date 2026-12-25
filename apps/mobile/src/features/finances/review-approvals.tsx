@@ -14,6 +14,7 @@ import {
 } from "@personal-os/api-client";
 import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -161,6 +162,11 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
   }, []);
   const needsAccounts = question.expectedAnswer.some(isAccountAnswer);
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), needsAccounts);
+  // A nested answer has no fields a person could fill in, so it is given in the conversation.
+  const nested = (field: (typeof fields)[number]) =>
+    field.type === "object" || field.type === "object_array";
+  const structured =
+    fields.some((field) => field.required && nested(field)) || fields.every(nested);
   const value = encodeFinanceAnswer(question, draft, accounts.data?.accounts);
   async function submit() {
     if (!owner || busy.current || !value || !question.revision) return;
@@ -203,15 +209,25 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
       {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
       {!question.revision || !fields.length ? (
         <Copy secondary>Review the source records with your Finance agent before continuing.</Copy>
+      ) : structured ? (
+        <SettingsAccentProvider workspace="finances">
+          <Actions inset={false}>
+            <Action
+              label="Answer in chat"
+              onPress={() => router.navigate("/finances/assistant?view=Conversation")}
+            />
+          </Actions>
+        </SettingsAccentProvider>
       ) : (
         <SettingsAccentProvider workspace="finances">
           {fields.map((field) => {
+            // An optional nested answer is left out: nobody should have to type one.
+            if (nested(field)) return null;
             const options = financeAnswerOptions(question, field, accounts.data?.accounts);
             const raw = draft[field.name];
             const set = (value: string | null) =>
               setDraft((current) => ({ ...current, [field.name]: value }));
             const label = financeAnswerLabel(field, question);
-            const structured = field.type === "object" || field.type === "object_array";
             return (
               <View key={field.name} style={{ gap: 8 }}>
                 <Copy>
@@ -232,16 +248,9 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
                     accessibilityLabel={label}
                     value={raw ?? ""}
                     maxLength={4000}
-                    multiline={structured}
                     keyboardType={field.type === "number" ? "decimal-pad" : "default"}
                     placeholder={
-                      field.type === "string_array"
-                        ? "Separate values with commas"
-                        : structured
-                          ? field.type === "object"
-                            ? "JSON object"
-                            : "JSON list of objects"
-                          : field.example
+                      field.type === "string_array" ? "Separate values with commas" : field.example
                     }
                     editable={!pending && raw !== null}
                     onChangeText={set}

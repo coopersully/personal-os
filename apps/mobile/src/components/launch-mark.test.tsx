@@ -61,14 +61,19 @@ it("pulses while loading, then zooms into the mark's center and reports when it 
   const onDone = vi.fn();
   const { rerender } = render(<LaunchMark ready={false} onDone={onDone} />);
   expect(screen.getByRole("progressbar", { name: "Loading nohmi" })).toBeVisible();
-  // The ink screen eases in from the system launch screen while the mark pulses.
-  expect(h.steps).toEqual(["start:timing:1", "start:loop"]);
+  // iOS already shows ink while the app starts, so the first ink screen is simply there.
+  expect(h.steps).toEqual(["start:loop"]);
   rerender(<LaunchMark ready onDone={onDone} />);
   // Dip, zoom and fade run as one sequence after the pulse stops.
-  expect(h.steps).toEqual(["start:timing:1", "start:loop", "stop:loop", "start:sequence:3"]);
+  expect(h.steps).toEqual(["start:loop", "stop:loop", "start:sequence:3"]);
   expect(onDone).not.toHaveBeenCalled();
   act(() => h.finish[0]?.({ finished: true }));
   expect(onDone).toHaveBeenCalledOnce();
+  cleanup();
+  // When the session is checked again there is a page on screen, so the ink eases in over it.
+  h.steps = [];
+  render(<LaunchMark ready={false} onDone={onDone} />);
+  expect(h.steps).toEqual(["start:timing:1", "start:loop"]);
 });
 
 it("opens at once on a tap, and reports nothing when the zoom was interrupted", () => {

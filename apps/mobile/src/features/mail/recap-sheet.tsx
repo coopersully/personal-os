@@ -9,8 +9,9 @@ import { Modal } from "../../components/modal";
 import { Picture } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { separatorWidth } from "../../components/separator";
+import { plainReason } from "../../lib/plain-reason";
 import { spacing, touchTarget, useTheme } from "../../theme";
-import { useMail } from "./data";
+import { retryMailRead, useMail } from "./data";
 import { RecapArt, recapArtHeight } from "./inbox-picture";
 import { useAnswerMailLearning, useMailLearning } from "./learning";
 import { messageTime, senderName } from "./logic";
@@ -73,9 +74,7 @@ export function RecapSheet({
       await api.undoMailRecapItem(item.kind, item.id);
     } catch (error) {
       dismissToast(id);
-      actionToast(copy.failed).error(
-        error instanceof Error && error.message ? error.message : "Nothing changed. Try again.",
-      );
+      actionToast(copy.failed).error(plainReason(error));
       return;
     }
     actionToast(copy.done).success({ id });
@@ -125,6 +124,24 @@ export function RecapSheet({
             artHeight={recapArtHeight(handled)}
           />
           <View style={{ paddingHorizontal: spacing.page }}>
+            {recap.isError && !recap.data && (
+              <View style={{ marginTop: spacing.lg }}>
+                <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
+                  Today’s list isn’t available
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void retryMailRead(() => recap.refetch())}
+                  style={{
+                    alignSelf: "flex-start",
+                    minHeight: touchTarget,
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: t.information, fontWeight: "600" }}>Try again</Text>
+                </Pressable>
+              </View>
+            )}
             {kinds.map((kind) => (
               <View key={kind} style={{ marginTop: spacing.md }}>
                 <Text

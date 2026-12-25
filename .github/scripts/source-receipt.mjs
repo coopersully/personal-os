@@ -19,7 +19,7 @@ export function selectedJobNames(scope, lane = "full") {
     quality: ["Node quality"],
     focused: ["Feature tests and types"],
     browser: ["desktop-chromium", "mobile-chromium"].flatMap((project) =>
-      [1, 2, 3, 4, 5, 6].map((shard) => `Browser acceptance (${project}, ${shard}/6)`),
+      [1, 2].map((shard) => `Browser acceptance (${project}, ${shard}/2)`),
     ),
     desktop: ["Desktop (macos-15)", "Desktop (windows-latest)"],
   };

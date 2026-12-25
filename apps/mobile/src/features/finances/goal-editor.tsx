@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -18,11 +17,12 @@ import {
 } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { DateField } from "../tasks/date-field";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { goalPriorities, isCalendarDate, parseTarget } from "./goal-progress";
 import { confirmedRejection } from "./mutations";
@@ -30,7 +30,7 @@ import { Copy, FinanceScreen, ReadState } from "./ui";
 
 function GoalForm({ record, known }: { record: FinanceGoal | null; known: string[] }) {
   const { api, owner, timezone } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshFinanceGoals();
   // Keep the reviewed version with the draft; background refresh never overwrites edits.
   const [snapshot] = useState(record);
   const [knownIds] = useState(known);
@@ -41,6 +41,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
   const look = useRecordLook("finance_goal", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
+  useUnsavedWarning(edited || pending);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   // A create whose outcome is unknown: the payload it was sent with and the name to look for.
@@ -76,7 +77,6 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           onAccept: () => router.back(),
         })
       : router.back();
-  const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
   /** Reports a write the server answered; returns whether it was applied. */
   const applied = (
     result: { outcome: string; communication: { headline: string } },
@@ -283,7 +283,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           <SectionFootnote>
             {timezone ? "" : "Set your account timezone in Settings to choose a deadline. "}
             {snapshot
-              ? "Saving a change starts a new version of the goal, so its progress will need confirming again."
+              ? "Your confirmed progress stays as it is."
               : "Progress is confirmed separately once the goal exists."}
           </SectionFootnote>
         </FormBody>

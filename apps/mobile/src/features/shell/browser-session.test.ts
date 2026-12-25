@@ -11,7 +11,10 @@ const json = (status: number, body?: unknown) =>
     headers: { "content-type": "application/json" },
   });
 
-function harness(routes: Record<string, () => Response | Promise<Response>>) {
+function harness(
+  routes: Record<string, () => Response | Promise<Response>>,
+  kind: "browser-cookie" | "desktop-bridge" = "browser-cookie",
+) {
   const states: SessionState[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = new URL(
@@ -21,7 +24,7 @@ function harness(routes: Record<string, () => Response | Promise<Response>>) {
     if (!route) throw new Error(`Unexpected request ${url.pathname}`);
     return route();
   });
-  const session = createBrowserSession({ origin, fetch, onChange: (s) => states.push(s) });
+  const session = createBrowserSession({ origin, fetch, kind, onChange: (s) => states.push(s) });
   return { session, states, fetch };
 }
 
@@ -112,15 +115,47 @@ describe("createBrowserSession", () => {
     await session.recover("person@example.test");
   });
 
+  it("forgets a deleted account, even when the Mac app cannot sign out", async () => {
+    const browser = harness({ "/v1/me": () => json(200, { user: account }) });
+    await browser.session.restore();
+    await browser.session.accountDeleted();
+    expect(browser.states.at(-1)?.status).toBe("signedOut");
+    expect(browser.fetch).toHaveBeenCalledOnce();
+
+    let me = () => json(200, { user: account });
+    const mac = harness(
+      {
+        "/v1/me": () => me(),
+        "/v1/auth/logout": () => Promise.reject(new Error("Ritual changes are waiting to sync.")),
+      },
+      "desktop-bridge",
+    );
+    await mac.session.restore();
+    me = () => json(401, { error: { code: "unauthorized", message: "No" } });
+    await mac.session.accountDeleted();
+    expect(mac.states.at(-1)?.status).toBe("signedOut");
+    // The refused read is what makes the native host drop its own copy of the session.
+    expect(String(mac.fetch.mock.calls.at(-1)?.[0])).toBe(`${origin}/v1/me`);
+  });
+
   it("checks an invitation without signing in and registers as the new account", async () => {
-    let valid = true;
+    const waitlist = { email: "sam@example.test", displayName: "Sam Rivera" };
+    let answer: unknown = { valid: true, waitlist };
     const { session, states, fetch } = harness({
-      "/v1/auth/invitations/validate": () => json(200, { valid }),
+      "/v1/auth/invitations/validate": () => json(200, answer),
+      "/v1/auth/invitations/phone": () => json(200, { challenge: "opaque" }),
       "/v1/auth/register": () => json(201, { sessionToken: "cookie-only", user: account }),
     });
-    await expect(session.validateInvitation("ABCD1234")).resolves.toBe(true);
-    valid = false;
-    await expect(session.validateInvitation("ABCD1234")).resolves.toBe(false);
+    await expect(session.invitationDetails("ABCD1234")).resolves.toEqual({ valid: true, waitlist });
+    answer = { valid: false };
+    await expect(session.invitationDetails("ABCD1234")).resolves.toEqual({ valid: false });
+    await expect(session.verifyInvitationPhone("ABCD1234", "+12025550123")).resolves.toEqual({
+      challenge: "opaque",
+    });
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
+      inviteCode: "ABCD1234",
+      phone: "+12025550123",
+    });
     expect(states).toEqual([]);
     const epoch = session.epoch();
     await session.register({

@@ -549,6 +549,19 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
     expect(await sharing.listPendingInvites(ids.friend)).toEqual([]);
   });
 
+  it("keeps a person's block when whoever they blocked blocks them back", async () => {
+    await sharing.block(ids.visitor, as("joiner"));
+    await sharing.block(ids.joiner, as("visitor"));
+    await expect(sharing.unblock(ids.joiner, as("visitor"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await sharing.listFriends(ids.joiner)).blocked).toMatchObject([
+      { userId: ids.visitor },
+    ]);
+    await sharing.unblock(ids.visitor, as("joiner"));
+    expect((await sharing.listFriends(ids.joiner)).blocked).toEqual([]);
+  });
+
   it("does not assign a Task outside a Project or block an unknown person", async () => {
     const [task] = await database.db
       .insert(reminders)

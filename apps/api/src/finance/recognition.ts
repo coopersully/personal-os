@@ -410,6 +410,13 @@ function recognize(input: RecognitionInput): {
     for (const id of transactionIds) transferTransactionIds.add(id);
     if (relevant) investmentContributionsCents += contribution.amount;
   };
+  // Only one copy of a duplicate counts, so keep the one whose category or split says the most.
+  const categoryRank = (row: RecognitionTransaction) =>
+    row.categorySource === "user"
+      ? 0
+      : row.category !== null || activeAllocations.get(row.id)?.length
+        ? 1
+        : 2;
   for (const relationship of relationships) {
     if (relationship.relationship === "split") {
       const [parent] = relationship.transactionIds;
@@ -430,7 +437,9 @@ function recognize(input: RecognitionInput): {
         })
         .toSorted(
           (left, right) =>
-            Number(left.pending) - Number(right.pending) || left.id.localeCompare(right.id),
+            Number(left.pending) - Number(right.pending) ||
+            categoryRank(left) - categoryRank(right) ||
+            left.id.localeCompare(right.id),
         )[0]?.id;
       for (const duplicate of relationship.transactionIds) {
         if (representative && duplicate !== representative) excludedTransactionIds.add(duplicate);

@@ -451,6 +451,10 @@ describe("Finances glance next bill and goal", () => {
     });
     expect(selectFinanceGlanceGoal([goal(5, "low", "someday")])?.targetDate).toBeNull();
     expect(selectFinanceGlanceGoal([])).toBeNull();
+    // Nobody has said what is saved, so it is not reported as zero.
+    const unknown = { ...goal(6, "high", null), currentAmountCents: null };
+    expect(selectFinanceGlanceGoal([unknown])).toBeNull();
+    expect(selectFinanceGlanceGoal([unknown, goal(7, "low", null)])?.goalId).toBe(id(7));
   });
 
   it("validates the complete contract", () => {

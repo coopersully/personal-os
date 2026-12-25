@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import { isKnownCurrency } from "../currency-codes.js";
 
 // Kept in this leaf contract so root Finance DTOs can import evidence without a cycle.
 const financeCadenceSchema = z.enum([
@@ -19,7 +20,7 @@ const dateSchema = z.iso.date();
 
 /** Reject unknown ISO codes and currencies whose standard minor unit is not two digits. */
 export const financePlanningEvidenceCurrencySchema = z.string().refine((currency) => {
-  if (!Intl.supportedValuesOf("currency").includes(currency)) return false;
+  if (!isKnownCurrency(currency)) return false;
   // Intl defaults to two digits for these ISO units even though their minor unit is undefined.
   if (
     [
@@ -211,8 +212,10 @@ export function financeRecordedEvidenceApplicability(input: {
   if (source.kind === "goal" && evidence.kind === "goal") {
     if (source.id !== evidence.goalId) return unknown("source_mismatch");
     if (source.status === "removed") return unknown("ineligible_source");
+    // Only confirming progress changes what is saved, so a new name, date, target or priority keeps
+    // the statement. A statement for a later version means this copy of the goal is old.
     if (
-      source.version !== evidence.goalVersion ||
+      source.version < evidence.goalVersion ||
       (source.progressAmountCents !== null &&
         source.progressAmountCents !== evidence.progressAmountCents)
     )

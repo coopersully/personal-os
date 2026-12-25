@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from "react";
+import type { ComponentProps, PropsWithChildren, ReactNode } from "react";
 import { Children, useState } from "react";
 import {
   Platform,
@@ -12,11 +12,14 @@ import {
 } from "react-native";
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
 import { Chevron } from "../chevron";
+import { FieldProblem, FormFeedback, usePressFeedback } from "../feedback-places";
+import { answering, clearFormProblems } from "../feedback-store";
 import type { IconName } from "../icons";
 import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { Arrive } from "../motion";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-content";
+import { useSwitchColors } from "../switch-colors";
 import { formBlock, formRow } from "./form-row";
 import { RowIcon, useRowTiles } from "./row-look";
 
@@ -43,21 +46,23 @@ export function Action({
   accessibilityLabel?: string;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   const accent = useSettingsAccent();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={disabled || feedback.busy}
+      onPress={feedback.press(onPress)}
       style={({ pressed }) => ({
         minHeight: touchTarget,
         minWidth: touchTarget,
         borderRadius: radius.control,
         justifyContent: "center",
         paddingHorizontal: spacing.md,
-        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+        opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
       <Text
@@ -67,7 +72,7 @@ export function Action({
           color: destructive ? t.destructive : accent,
         }}
       >
-        {label}
+        {feedback.label}
       </Text>
     </Pressable>
   );
@@ -89,7 +94,7 @@ export function Actions({ children, inset = true }: PropsWithChildren<{ inset?: 
         marginHorizontal: (inset ? spacing.lg : 0) - spacing.md,
       }}
     >
-      {children}
+      <FormFeedback>{children}</FormFeedback>
     </View>
   );
 }
@@ -222,7 +227,7 @@ export function ToggleRow({
 }) {
   const t = useTheme();
   const fallbackAccent = useSettingsAccent();
-  const accent = useSettingsAccentColor(fallbackAccent, t.secondary);
+  const switchColors = useSwitchColors(useSettingsAccentColor(fallbackAccent, t.secondary));
   return (
     <View style={styles.settingRow}>
       {icon && <RowIcon name={icon} />}
@@ -238,9 +243,12 @@ export function ToggleRow({
         accessibilityLabel={label}
         accessibilityHint={detail}
         value={value}
-        onValueChange={onChange}
+        onValueChange={(next) => {
+          clearFormProblems();
+          onChange(next);
+        }}
         disabled={disabled}
-        trackColor={{ true: accent }}
+        {...switchColors}
       />
     </View>
   );
@@ -280,6 +288,7 @@ export function TitleField({
         scrollEnabled={false}
         maxLength={240}
         {...props}
+        onChangeText={answering(props.onChangeText)}
         style={[
           {
             flex: 1,
@@ -296,7 +305,16 @@ export function TitleField({
     </View>
   );
 }
-export function Field({
+/** A labelled input, with room under it for what is wrong (`actionToast(…).field(label)`). */
+export function Field(props: ComponentProps<typeof FieldInput>) {
+  return (
+    <>
+      <FieldInput {...props} />
+      <FieldProblem label={props.label} />
+    </>
+  );
+}
+function FieldInput({
   label,
   icon,
   compact = true,
@@ -318,6 +336,7 @@ export function Field({
         <SettingLabel>{label}</SettingLabel>
         <TextInput
           {...props}
+          onChangeText={answering(props.onChangeText)}
           accessibilityLabel={label}
           placeholderTextColor={t.secondary}
           maxFontSizeMultiplier={2}
@@ -375,6 +394,7 @@ export function Field({
         accessibilityLabel={label}
         placeholderTextColor={t.secondary}
         {...props}
+        onChangeText={answering(props.onChangeText)}
         autoFocus={props.autoFocus ?? (compact && editing)}
         onBlur={(event) => {
           setEditing(false);

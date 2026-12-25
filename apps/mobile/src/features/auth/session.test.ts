@@ -87,6 +87,15 @@ describe("native human sessions", () => {
     expect(t.saved()).toBe("sess-valid");
     expect(t.states.at(-1)?.status).toBe("signedIn");
   });
+  it("forgets a deleted account without asking the API", async () => {
+    const t = setup("sess-valid");
+    t.fetch.mockResolvedValueOnce(ok({ user })).mockRejectedValue(new Error("offline"));
+    await t.session.restore();
+    await t.session.accountDeleted();
+    expect(t.saved()).toBeNull();
+    expect(t.states.at(-1)?.status).toBe("signedOut");
+    expect(t.fetch).toHaveBeenCalledOnce();
+  });
   it("clears owner identity after foreground expiry", async () => {
     const t = setup("sess-valid");
     t.fetch.mockResolvedValueOnce(ok({ user })).mockResolvedValueOnce(denied());

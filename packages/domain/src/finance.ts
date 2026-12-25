@@ -7,6 +7,7 @@ import { financeAccountReconciliationSchema } from "./finance/balance-reconcilia
 import { maxFinanceStoredAmount } from "./finance/common.js";
 import { financeForecastScorecardSchema } from "./finance/forecast-scorecard.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
+import { financePayScheduleSchema } from "./finance/setup-draft.js";
 
 export * from "./finance/account-role.js";
 export * from "./finance/balance-reconciliation.js";
@@ -618,7 +619,8 @@ export type FinanceProfile = z.infer<typeof financeProfileSchema>;
 export const updateFinanceProfileInputSchema = z.object({
   expectedUpdatedAt: isoDateTimeSchema.nullable().optional(),
   dependents: z.number().int().min(0).max(20).nullable().optional(),
-  effectiveDate: z.iso.date().default(() => new Date().toISOString().slice(0, 10)),
+  /** Left out, it is today in the person's planning time zone, which only the API can tell. */
+  effectiveDate: z.iso.date().optional(),
   employer: z.string().trim().max(160).nullable().default(null),
   employmentType: z
     .enum(["contract", "full_time", "part_time", "self_employed", "unemployed"])
@@ -762,6 +764,8 @@ export const financeIncomeStreamSchema = z.object({
   lastObservedDate: z.iso.date().nullable(),
   nextExpectedDate: z.iso.date().nullable(),
   payer: z.string(),
+  /** Both days of the month for semimonthly pay, one for monthly, otherwise null. */
+  payCalendarDays: z.array(z.number().int().min(1).max(31)).max(2).nullable().optional(),
   source: z.enum(["inferred", "user"]),
   status: z.enum(["active", "needs_review", "paused"]),
 });
@@ -825,6 +829,15 @@ export type ResolveFinanceAlertInput = z.infer<typeof resolveFinanceAlertInputSc
 export const updateFinanceIncomeStreamInputSchema = z.object({
   expectedRevision: z.int().positive(),
   status: z.enum(["active", "paused"]),
+  /** Corrects a confirmed schedule. Only with `status: "active"`. */
+  schedule: financePayScheduleSchema.optional(),
+  /** The person's answer about a deposit that differs from their usual pay: it was that payday's
+   * paycheck, either at their new usual amount or just this once. */
+  paycheck: z.object({ transactionId: idSchema, newUsual: z.boolean() }).strict().optional(),
+});
+/** What an agent may send. Only the person can say what a changed deposit was. */
+export const updateFinanceIncomeStreamAgentInputSchema = updateFinanceIncomeStreamInputSchema.omit({
+  paycheck: true,
 });
 export type UpdateFinanceIncomeStreamInput = z.infer<typeof updateFinanceIncomeStreamInputSchema>;
 export const updateFinanceRecurringObligationInputSchema = z.object({

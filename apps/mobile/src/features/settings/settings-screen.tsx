@@ -5,8 +5,9 @@ import { MemoryScreen } from "../knowledge/screen";
 import { RitualsSettingsScreen } from "../rituals/settings";
 import { FriendsSettingsScreen } from "../sharing/friends";
 import { ActivitySettingsScreen } from "./activity";
-import { AgentsSettingsScreen } from "./agents";
+import { AgentsDeskScreen } from "./agents-overview";
 import { ConnectionsSettingsScreen } from "./connections";
+import { GuideScreen } from "./guide";
 import { findSettingsDestination, type SettingsDestinationId } from "./navigation";
 import { NotificationsSettingsScreen } from "./notifications";
 import { platformSettingsScreens } from "./platform-screens";
@@ -33,10 +34,11 @@ export const settingsScreens: Partial<Record<SettingsDestinationId, ComponentTyp
   mail: MailSettingsScreen,
   calendar: CalendarSettingsScreen,
   finances: FinanceSettingsScreen,
-  agents: AgentsSettingsScreen,
+  agents: AgentsDeskScreen,
   connections: ConnectionsSettingsScreen,
   notifications: NotificationsSettingsScreen,
   texting: TextingSettingsScreen,
+  guide: GuideScreen,
   // Screens for one platform only, such as Widgets & Siri on iPhone.
   ...platformSettingsScreens,
 };

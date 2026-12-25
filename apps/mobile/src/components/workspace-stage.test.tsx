@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { Children, type ReactElement, type ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useShown, useShownInterval } from "../navigation/shown";
+import { useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
+import { setMotionStill } from "./motion";
+import { WorkspaceStage } from "./workspace-stage";
+
+type Options = {
+  transitionSpec: { config: { duration: number } };
+  sceneStyleInterpolator: (at: object) => { sceneStyle: { opacity: number[] } };
+};
+type TabsProps = {
+  children?: ReactNode;
+  tabBar: (props: object) => ReactNode;
+  screenLayout: (props: { route: { name: string }; children: ReactElement }) => ReactNode;
+  screenOptions: (props: { route: { name: string } }) => Options;
+};
+const h = vi.hoisted(() => ({
+  path: "/",
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  navigateToTab: vi.fn(),
+  opens: (_path: string): boolean => true,
+  app: { currentState: "active" },
+  tabs: undefined as unknown,
+}));
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("react-native", async () => ({
+  ...(await import("../../test/native")),
+  // This stage is only on iPhone.
+  Platform: { OS: "ios" },
+  AppState: h.app,
+  Easing: { out: () => 0, quad: 0 },
+}));
+vi.mock("expo-router", () => ({
+  router: { replace: h.replace, prefetch: h.prefetch },
+  usePathname: () => h.path,
+}));
+vi.mock("../navigation/access", () => ({
+  grantedScreens:
+    () =>
+    ({ children }: { children: ReactElement }) =>
+      children,
+  useWorkspaceAccess: () => ({ opens: (path: string) => h.opens(path) }),
+}));
+vi.mock("expo-router/js-tabs", () => {
+  const Tabs = (props: TabsProps) => {
+    h.tabs = props;
+    // Like the real tabs, these draw only the pages declared as their children.
+    const names = declared(props);
+    return (
+      <>
+        {["index", "tasks", "mail"]
+          .filter((name) => names.includes(name))
+          .map((name) => (
+            <section key={name} data-testid={name}>
+              {props.screenLayout({ route: { name }, children: <Page name={name} /> })}
+            </section>
+          ))}
+        {props.tabBar({
+          state: { routes: [{ key: "tasks-1", name: "tasks" }] },
+          descriptors: { "tasks-1": { route: { key: "tasks-1" } } },
+          navigateToTab: h.navigateToTab,
+        })}
+      </>
+    );
+  };
+  return { Tabs: Object.assign(Tabs, { Screen: () => null }) };
+});
+
+const reads: string[] = [];
+function Page({ name }: { name: string }) {
+  const shown = useShown();
+  const often = useShownInterval(1_000);
+  useQuery({
+    queryKey: [name],
+    queryFn: () => {
+      reads.push(name);
+      return name;
+    },
+  });
+  return <p>{`${shown ? "shown" : "hidden"} ${often}`}</p>;
+}
+let open: ((id: string) => void) | undefined;
+function Header() {
+  open = useWorkspaceMotion()?.switchWorkspace;
+  return null;
+}
+const stage = (client: QueryClient) => (
+  <QueryClientProvider client={client}>
+    <WorkspaceMotion>
+      <Header />
+      <WorkspaceStage />
+    </WorkspaceMotion>
+  </QueryClientProvider>
+);
+const declared = ({ children }: TabsProps) =>
+  Children.toArray(children).map((screen) => (screen as ReactElement<{ name: string }>).props.name);
+const tabs = () => h.tabs as TabsProps;
+const pass = (time: number) => act(() => vi.advanceTimersByTimeAsync(time));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  h.path = "/";
+  h.opens = () => true;
+  h.app.currentState = "active";
+  reads.length = 0;
+  setMotionStill(false);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  setMotionStill(true);
+});
+
+it("keeps every workspace in place and says which one is shown", async () => {
+  const client = new QueryClient();
+  const view = render(stage(client));
+  await pass(0);
+  expect(screen.getByTestId("index").textContent).toBe("shown 1000");
+  expect(screen.getByTestId("tasks").textContent).toBe("hidden false");
+  h.path = "/tasks/projects";
+  view.rerender(stage(client));
+  expect(screen.getByTestId("tasks").textContent).toBe("shown 1000");
+  // A page above the workspaces leaves the one under it shown.
+  h.path = "/settings";
+  view.rerender(stage(client));
+  expect(screen.getByTestId("tasks").textContent).toBe("shown 1000");
+});
+
+it("declares every workspace, because the tabs leave out any page that isn't", () => {
+  render(stage(new QueryClient()));
+  expect(declared(tabs())).toEqual(["index", "tasks", "mail", "finances", "calendar"]);
+});
+
+it("fades the new page in over the old one, which stays solid", () => {
+  render(stage(new QueryClient()));
+  const current = {
+    progress: { interpolate: ({ outputRange }: { outputRange: number[] }) => outputRange },
+  };
+  const options = (name: string) => tabs().screenOptions({ route: { name } });
+  const opacity = (name: string) =>
+    options(name).sceneStyleInterpolator({ current }).sceneStyle.opacity;
+  expect(opacity("index")).toEqual([0, 1, 0]);
+  expect(opacity("tasks")).toEqual([1, 1, 1]);
+  expect(options("index").transitionSpec.config.duration).toBe(180);
+  setMotionStill(true);
+  expect(options("index").transitionSpec.config.duration).toBe(0);
+});
+
+it("opens a workspace on the page it was left on", () => {
+  const view = render(stage(new QueryClient()));
+  open?.("tasks");
+  expect(h.navigateToTab).toHaveBeenCalledExactlyOnceWith("tasks-1");
+  open?.("finances");
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/finances");
+  view.unmount();
+});
+
+it("loads the other workspaces one by one, only when it is quiet and they may be opened", async () => {
+  h.opens = (path) => path !== "/mail";
+  h.app.currentState = "background";
+  render(stage(new QueryClient()));
+  await pass(5_000);
+  expect(h.prefetch).not.toHaveBeenCalled();
+  h.app.currentState = "active";
+  await pass(1_200);
+  expect(h.prefetch.mock.calls).toEqual([["/tasks"]]);
+  await pass(10_000);
+  expect(h.prefetch.mock.calls).toEqual([["/tasks"], ["/finances"], ["/calendar"]]);
+});
+
+it("rereads what went stale when a workspace is opened again, and nothing else", async () => {
+  const client = new QueryClient();
+  const view = render(stage(client));
+  await pass(0);
+  expect(reads).toEqual(["index", "tasks", "mail"]);
+  reads.length = 0;
+  h.path = "/tasks";
+  view.rerender(stage(client));
+  expect(reads).toEqual([]);
+  await pass(200);
+  expect(reads).toEqual(["tasks"]);
+  reads.length = 0;
+  h.path = "/";
+  view.rerender(stage(client));
+  await pass(200);
+  // Today draws on every workspace.
+  expect(reads).toEqual(["index", "tasks", "mail"]);
+});

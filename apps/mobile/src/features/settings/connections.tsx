@@ -4,10 +4,10 @@ import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Linking, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { actionToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { formRow } from "../../components/forms/form-row";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { Screen } from "../../components/screen";
@@ -22,7 +22,12 @@ import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
 import { Action, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { AccountAvatar } from "./account-avatar";
-import { useSettingsAction, useSettingsRefresh, useSettingsResource } from "./data";
+import {
+  useAccountsChanged,
+  useSettingsAction,
+  useSettingsRefresh,
+  useSettingsResource,
+} from "./data";
 import { ImapConnectForm } from "./imap-connect-form";
 import { ProviderMark } from "./provider-mark";
 import { SettingsActionRow, SettingsDetailRow, SettingsIdentity } from "./settings-row";
@@ -54,6 +59,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const accounts = useSettingsResource("connectors", (api) => api.listConnectors());
   const x = useSettingsResource("x-account", (api) => api.getXBookmarkAccount());
   const folders = useSettingsResource("x-folders", (api) => api.listXBookmarkFolders(), !!x.data);
+  const accountsChanged = useAccountsChanged(accounts.data);
   const [googleSetup, setGoogleSetup] = useState(false);
   const [icloud, setIcloud] = useState(false);
   /** The address to prefill, or null while the mailbox sheet is closed. */
@@ -76,20 +82,23 @@ function Connections({ detailId }: { detailId?: string } = {}) {
       "Continue in browser?",
       "Finish Google authorization in your browser, then return to nohmi and refresh. Opening the browser does not confirm a connection.",
       () =>
-        void action.run(async (api) => {
-          const services = account
-            ? [
-                ...(account.mailEnabled ? ["mail" as const] : []),
-                ...(account.calendarEnabled ? ["calendar" as const] : []),
-              ]
-            : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
-          const url = await api.getGoogleAuthorizationUrl({
-            ...(account ? { accountId: account.id } : {}),
-            returnTo: "/settings?section=connections",
-            services,
-          });
-          await openAuthorization(url);
-        }, "Browser opened. Finish authorization, then return to nohmi."),
+        void action.run(
+          async (api) => {
+            const services = account
+              ? [
+                  ...(account.mailEnabled ? ["mail" as const] : []),
+                  ...(account.calendarEnabled ? ["calendar" as const] : []),
+                ]
+              : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
+            const url = await api.getGoogleAuthorizationUrl({
+              ...(account ? { accountId: account.id } : {}),
+              returnTo: "/settings?section=connections",
+              services,
+            });
+            await openAuthorization(url);
+          },
+          { unseen: "Browser opened. Finish authorization, then return to nohmi." },
+        ),
     );
   const { refresh } = useSettingsRefresh(
     [
@@ -250,6 +259,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     void action.run(
                       async (api) => {
                         const result = await api.syncConnector(account.id);
+                        accountsChanged();
                         await accounts.refetch();
                         return result;
                       },
@@ -426,7 +436,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                   () =>
                     void action.run(
                       async (api) => openAuthorization(await api.getXBookmarkAuthorizationUrl()),
-                      "Browser opened. Return to nohmi to check the connection.",
+                      { unseen: "Browser opened. Return to nohmi to check the connection." },
                     ),
                 )
               }
@@ -603,9 +613,11 @@ function ICloudForm({
                   calendar: useCalendar,
                 });
                 if (!parsed.success) {
-                  actionToast(
-                    parsed.error.issues[0]?.message ?? "Check your iCloud credentials.",
-                  ).error();
+                  showInvalid(
+                    parsed.error,
+                    { email: "Apple Account", appSpecificPassword: "App-specific password" },
+                    "Check your iCloud credentials.",
+                  );
                   return;
                 }
                 void action

@@ -132,6 +132,30 @@ async function earlierAlert(
     return "covered";
   return sent.some((row) => row.at.getTime() > at.getTime() - group.gap) ? "wait" : null;
 }
+/**
+ * A failed Finance run (`r`) that needs nothing from the person: a newer run took over without
+ * failing too, nohmi closed it to start fresh, or the person dismissed its proposal.
+ */
+export const failedRunHandled = sql`(r.status='failed_terminal' AND (
+  EXISTS(SELECT 1 FROM workspace_maintenance_runs newer WHERE newer.user_id=r.user_id AND newer.domain=r.domain AND newer.status<>'failed_terminal' AND (newer.created_at,newer.id)>(r.created_at,r.id))
+  OR COALESCE(r.settled_result->>'recovery','') IN ('superseded_by_manual_retry','superseded_blockers_cleared','superseded_by_successor','restart_with_current_evidence','restart_under_current_rulebook')
+  OR COALESCE(r.last_safe_error->>'code','')='finance_maintenance_review_dismissed'))`;
+/**
+ * Whether the person already dealt with what this alert is about while it waited. Only sending
+ * asks this: a tap on an alert that did go out still opens its record.
+ */
+async function handledSince(tx: Store, event: typeof nativePushEvents.$inferSelect) {
+  const handled =
+    event.sourceType === "maintenance_run"
+      ? sql`SELECT 1 FROM workspace_maintenance_runs r WHERE r.id=${event.sourceId}::uuid AND r.user_id=${event.userId}::uuid AND ${failedRunHandled}`
+      : event.sourceType === "mail_message"
+        ? sql`SELECT 1 FROM mail_threads t WHERE t.id=${event.sourceId}::uuid AND t.user_id=${event.userId}::uuid AND (NOT t.unread OR NOT EXISTS(
+            SELECT 1 FROM mailboxes m WHERE m.account_id=t.account_id AND m.role='inbox' AND m.deleted_at IS NULL AND t.remote_mailbox_ids ? m.remote_mailbox_id))`
+        : undefined;
+  if (!handled) return false;
+  const result = await tx.execute<{ handled: boolean }>(sql`SELECT EXISTS(${handled}) AS handled`);
+  return result.rows[0]?.handled === true;
+}
 /** How long a claimed delivery owns its submission before a later pass calls it uncertain. */
 const SUBMISSION_LEASE_MS = 60_000;
 /**
@@ -878,6 +902,10 @@ export function createNativePushService(options: {
             await finish("suppressed", "authority_or_source_changed");
             return;
           }
+          if (await handledSince(tx, row.event)) {
+            await finish("suppressed", "already_handled");
+            return;
+          }
           if (closing === null) {
             // Unread is not "still open": try again shortly, then give up quietly.
             await finish(claimed.attempts < 3 ? "pending" : "suppressed", "closing_unknown");
@@ -901,11 +929,11 @@ export function createNativePushService(options: {
                 ),
               ),
             );
-          const preferences =
-            prefs.find((p) => p.scope === "finances")?.preferences ??
-            prefs.find((p) => p.scope === "global")?.preferences ??
-            defaultNotificationPreferences;
-          if (!preferences.enabled) {
+          const account =
+            prefs.find((p) => p.scope === "global")?.preferences ?? defaultNotificationPreferences;
+          const preferences = prefs.find((p) => p.scope === "finances")?.preferences ?? account;
+          // Off for the account is off for Finances too, exactly as Finance texts treat it.
+          if (!account.enabled || !preferences.enabled) {
             await finish("suppressed", "preferences_disabled");
             return;
           }
@@ -1047,6 +1075,35 @@ export function createNativePushService(options: {
                 updatedAt: now(),
               })
               .where(eq(nativePushDevices.id, row.device.id));
+          // One Mail alert speaks for every other that reads the same and was already waiting for
+          // this iPhone, so a night of new mail is one alert in the morning. An unknown outcome
+          // may have reached the phone, so it counts as sent.
+          if (mailAlert(row.event.sourceType) && (result === "accepted" || result === "uncertain"))
+            await tx
+              .update(nativePushDeliveries)
+              .set({
+                state: "suppressed",
+                outcomeCode: "covered_by_earlier_alert",
+                updatedAt: now(),
+              })
+              .where(
+                and(
+                  eq(nativePushDeliveries.deviceId, row.device.id),
+                  eq(nativePushDeliveries.state, "pending"),
+                  inArray(
+                    nativePushDeliveries.eventId,
+                    tx
+                      .select({ id: nativePushEvents.id })
+                      .from(nativePushEvents)
+                      .where(
+                        and(
+                          eq(nativePushEvents.userId, row.event.userId),
+                          eq(nativePushEvents.sourceType, row.event.sourceType),
+                        ),
+                      ),
+                  ),
+                ),
+              );
           await finish(
             result === "accepted"
               ? "accepted"

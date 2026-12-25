@@ -44,6 +44,37 @@ Confirm the actual provider failure before replacing credentials. After deployin
 change, explicitly retry existing stopped connections once: migration does not silently restart
 accounts already marked reconnect. Reconnect accounts whose credentials are expired or revoked.
 
+## Ending access when an account is deleted
+
+Deleting an account writes each Google, Plaid and X credential, still encrypted, to
+`credential_revocations` in the same transaction that erases the person. The API's one-minute scheduler
+claims up to ten due rows with a five-minute lease, asks the provider, and deletes the row on success or
+when the provider says the access is already gone. Failures back off to six hours. After 30 days the row is
+erased and counted as given up in the API log. A repeated request is harmless at all three providers.
+Google ends the whole grant, so a Google account that another person also connected is left alone. That is
+checked when the account is deleted and again before each request. Hosts:
+`oauth2.googleapis.com`, `api.x.com` and the configured Plaid host, all already used for connecting.
+
+## Closing Google data to agents
+
+`GOOGLE_AGENT_ACCESS_WITHHELD=true` on the API stops agents reading or changing Mail and Calendar on any
+account where Google supplies them. It is off by default. It exists for Google's
+[Workspace AI Tools Addendum](https://workspace.google.com/terms/ai-tools/), enforced from
+February 1, 2027, which requires tools that retrieve user data for an AI model to go through Google's own
+MCP servers. nohmi syncs over the ordinary Gmail and Calendar APIs.
+
+- A Google account with Mail on closes Mail; one with Calendar on closes Calendar. The whole workspace
+  closes, including iCloud, IMAP and nohmi's own calendar, because agent reads are checked by scope and
+  not by provider.
+- `audit:read` closes too: Activity records carry copies of events and messages.
+- The check runs on every agent request, so it applies to existing connections and needs no reconnect.
+  A scheduled agent with an exact grant keeps reads only while it is narrowed.
+- `get_nohmi_context` lists `access.withheldWorkspaces`, and refusals say that reconnecting won't help.
+- Sync, the app, notifications and the person's own sessions are unchanged.
+- It does not erase what agents already wrote from Google data: memories, tasks, run summaries and chat.
+
+To turn it on, set the variable in the API environment and restart the API. Turn it off the same way.
+
 ## Interactive boundary
 
 The Mac Mini's nginx gateway behind Cloudflare Tunnel uses 60-second proxy read and send timeouts.
@@ -158,7 +189,10 @@ Every caller, including manual and triggered requests, honors that reservation a
 failure, projection rollback, or process interruption. Failed attempts retain the persisted retry
 deadline for every caller, including a provider's longer rate-limit deadline. Shutdown renews the
 cooldown from interruption time before releasing the claim, even after a long Mail attempt.
-Each projected batch and continuation then commit together under that same fence. Pending Mail
+Each projected batch and continuation then commit together under that same fence. A mailbox, star
+or read change confirmed after the provider read began outranks that read, unless the read brings a
+newer message. Reading an unchanged conversation keeps its revision, so open lists and prepared
+replies stay valid. Pending Mail
 health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
 than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
 message was read and only older history is left. The new timestamp commits with the batch. A
@@ -189,6 +223,16 @@ new UID into a historical page, only the next live read may insert it. A durable
 keeps coverage partial until that read, including when UIDNEXT is missing. Changed UIDVALIDITY
 restarts only that folder. A missing source or short page fails the pass without advancing the
 checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
+
+An IMAP message gets a new UID when it moves. A flag change or a move back, such as Undo after an
+archive, finds the message by its Message-ID in the folder it went to. A message that is nowhere
+fails as not found.
+
+A folder that holds fewer messages than its arrivals explain lists every UID it still has, and a
+folder that was never compared does so once. The projection takes a stored conversation whose UID is
+gone out of its folder and clears its star and unread mark. One that left Trash, Spam or Drafts is
+deleted. Other copies stay readable, because tasks can point at them. A failed or short list proves
+nothing, so the folder is compared again after its next change.
 
 Historical pages project searchable threads, messages and attachment locators in the same
 transaction as the checkpoint. They reconcile existing Calendar evidence when attachments

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { Friend, ProjectInvite, SharedProject, Task } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -94,7 +95,9 @@ vi.mock("../auth/context", () => ({
 vi.mock("../auth/origin", () => ({ mobileAppOrigin: "https://nohmi.example" }));
 vi.mock("../tasks/data", () => ({
   useTaskApi: () => h.api,
-  useTaskResources: () => ({ projects: { data: ownProjects, isPending: false } }),
+  useTaskResources: () => ({
+    projects: { data: ownProjects, isPending: false, isError: false, refetch: vi.fn() },
+  }),
   useTaskAction: () => ({
     pending: false,
     run: async <T,>(
@@ -377,7 +380,11 @@ it("opens an invite link as a decision and lands in the joined project", async (
   expect(h.back).toHaveBeenCalled();
   cleanup();
   h.api.previewProjectInvite = vi.fn(async () => {
-    throw new Error("This invite has expired. Ask for a new link.");
+    throw new ApiClientError({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "This invite has expired. Ask for a new link.",
+    });
   });
   await wrap(<ProjectInviteScreen />);
   expect(await screen.findByText("This invite has expired. Ask for a new link.")).toBeVisible();
@@ -385,6 +392,34 @@ it("opens an invite link as a decision and lands in the joined project", async (
   h.params = {};
   await wrap(<ProjectInviteScreen />);
   expect(screen.getByText("This invite link isn’t valid. Ask for a new one.")).toBeVisible();
+});
+
+it("calls a cut-short invite link not valid instead of describing the request", async () => {
+  h.params = { token: "tok_en-1" };
+  h.api.previewProjectInvite = vi.fn(async () => {
+    throw new ApiClientError({
+      status: 400,
+      code: "invalid_request",
+      message: "The request did not match the expected shape.",
+    });
+  });
+  await wrap(<ProjectInviteScreen />);
+  expect(await screen.findByText("This invite link isn’t valid. Ask for a new one.")).toBeVisible();
+  expect(screen.queryByText("The request did not match the expected shape.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry loading" })).toBeNull();
+});
+
+it("reads an invite link again after a lost connection, without calling the link bad", async () => {
+  h.params = { token: "tok_en-1" };
+  h.api.previewProjectInvite = vi.fn(async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  await wrap(<ProjectInviteScreen />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByText("Failed to fetch")).toBeNull();
+  h.api.previewProjectInvite.mockImplementation(async () => invite);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: /^Yes/ })).toBeVisible();
 });
 
 it("routes a web invite link to the invite screen", () => {
@@ -486,6 +521,19 @@ it("shares an unshared project the person owns, and handles a missing one", asyn
   ownProjects = [];
   await wrap(<ProjectShareScreen />);
   expect(await screen.findByText("This project isn’t shared with you anymore.")).toBeVisible();
+});
+
+it("offers to read a project again when it could not be read, and never calls it gone", async () => {
+  h.api.listSharedProjects = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  h.params = { id: projectId };
+  await wrap(<ProjectShareScreen />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByText("This project isn’t shared with you anymore.")).toBeNull();
+  h.api.listSharedProjects.mockImplementation(async () => [sharedProject("member")]);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: "Leave project" })).toBeVisible();
 });
 
 it("lets a member see the people and leave", async () => {

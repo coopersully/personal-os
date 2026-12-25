@@ -1338,6 +1338,66 @@ describe.sequential("durable Finance conversation intake", () => {
         .where(eq(financeConversationBatches.runId, run.id)),
     ).toHaveLength(1);
   });
+  it.each(["turn", "run"] as const)(
+    "offers messages a permanently failed run never answered to the next %s",
+    async (next) => {
+      const f = await hostFixture();
+      const send = (text: string) =>
+        f.conversation.send(f.principal, {
+          text,
+          idempotencyKey: randomUUID(),
+          caseId: null,
+          recordRefs: [],
+        });
+      const answered = await send("What did I spend on lunch?");
+      const waiting = await send("Is rent covered this month?");
+      const capture = (runId: string) =>
+        database.db.transaction((tx) =>
+          captureFinanceConversationBatch({
+            tx,
+            store: postgresConversationBatchStore,
+            userId: f.userId,
+            runId,
+            automationScheduleId: f.scheduleId,
+            authorizationConnectionId: f.connectionId,
+            now: new Date(),
+          }),
+        );
+      const failed = await canonicalRun(f.userId);
+      await capture(failed.id);
+      await insertFinanceChatMessages(database.db, [
+        {
+          userId: f.userId,
+          sequence: 100n,
+          authorKind: "agent",
+          text: "You spent $12 on lunch.",
+          runId: failed.id,
+          sourceMessageIds: [answered.id],
+          idempotencyKey: randomUUID(),
+          createdAt: new Date(),
+        },
+      ]);
+      // A run still in progress keeps its messages to itself.
+      expect((await f.conversation.beginTurn(f.agent, f.scheduleId)).messages).toEqual([]);
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ status: "failed_terminal" })
+        .where(eq(workspaceMaintenanceRuns.id, failed.id));
+
+      if (next === "turn") {
+        const { messages } = await f.conversation.beginTurn(f.agent, f.scheduleId);
+        expect(messages.map((message) => message.id)).toEqual([waiting.id]);
+        return;
+      }
+      const successor = await canonicalRun(f.userId);
+      await capture(successor.id);
+      const members = await database.db
+        .select({ id: financeConversationBatchMessages.messageId })
+        .from(financeConversationBatchMessages)
+        .where(eq(financeConversationBatchMessages.runId, successor.id));
+      expect(members).toEqual([{ id: waiting.id }]);
+    },
+  );
   it("rejects a foreign owner case link and keeps owner history isolated", async () => {
     const f = await fixture();
     const foreign = await fixture();

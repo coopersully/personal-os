@@ -67,7 +67,7 @@ export function useTransactionExport({
           truncated
             ? `Exported the first ${exportLimit.toLocaleString("en-US")} transactions of this view. Narrow the view to export the rest.`
             : `Exported ${count}`,
-        ).success({ id });
+        ).unseen({ id });
     } catch {
       actionToast("Couldn’t export these transactions. Nothing was saved.").error({ id });
     } finally {

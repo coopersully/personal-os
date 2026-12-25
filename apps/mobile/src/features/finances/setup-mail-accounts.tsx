@@ -16,7 +16,7 @@ import { useCurrentSession } from "./budget-write";
 import { useFinance } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { canLinkBank } from "./plaid-link";
-import { formatLocalDate } from "./presentation";
+import { formatRecordedDay } from "./presentation";
 import { Choice, card, Hint, Lead, Page, type PageProps } from "./setup-pieces";
 
 type Common = Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
@@ -88,7 +88,7 @@ const running = (scan: FinanceMailScan | null) =>
  * bank or card. Each is linked through Plaid, or marked not yours or closed so it isn't asked again.
  */
 export function MailAccountsStep({ common, next }: { common: Common; next: () => void }) {
-  const { api } = useFinance();
+  const { api, timezone } = useFinance();
   const current = useCurrentSession();
   const link = useBankLink();
   const t = useTheme();
@@ -225,7 +225,6 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       let used = false;
       actionToast(`Noted: ${name} ${answerCopy[value]}`).success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {
@@ -369,11 +368,14 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
           </Hint>
           {byDisplayName(finds, mailFindName).map((find) => (
             <View key={find.id} style={[card(t), { gap: spacing.md }]}>
-              <View accessible accessibilityLabel={`${mailFindName(find)}, ${detail(find)}`}>
+              <View
+                accessible
+                accessibilityLabel={`${mailFindName(find)}, ${detail(find, timezone)}`}
+              >
                 <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
                   {`${find.institution}${find.last4 ? ` ••${find.last4}` : ""}`}
                 </Text>
-                <Text style={{ color: t.secondary, fontSize: 14 }}>{detail(find)}</Text>
+                <Text style={{ color: t.secondary, fontSize: 14 }}>{detail(find, timezone)}</Text>
               </View>
               <View style={{ flexDirection: "row", gap: spacing.sm }}>
                 {linking && (
@@ -441,6 +443,6 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   );
 }
 
-function detail(find: FinanceMailAccountFind) {
-  return `${kindLabel[find.kind]} · from ${find.sender} on ${formatLocalDate(find.receivedAt.slice(0, 10))}`;
+function detail(find: FinanceMailAccountFind, timezone: string | undefined) {
+  return `${kindLabel[find.kind]} · from ${find.sender} on ${formatRecordedDay(find.receivedAt, timezone)}`;
 }

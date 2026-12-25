@@ -12,14 +12,17 @@ import {
   financeBudgets,
   financeBudgetVersions,
   financeCategories,
+  financeEconomicEvents,
   financeIncomeStreams,
   financeProfiles,
   financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   financeReimbursements,
   financeReviewCases,
   financeTransactionAllocations,
+  financeTransactionRelationships,
   financeTransactions,
   goals,
   migrateDatabase,
@@ -111,6 +114,8 @@ describe.sequential("Finance status service", () => {
               : null,
         name: `${state} checking`,
         nextSyncAt: state === "current" ? new Date("2026-08-16T11:00:00.000Z") : null,
+        ownershipShareBps: 10_000,
+        ownershipType: "individual",
         provider,
         providerAccountId: crypto.randomUUID(),
         status:
@@ -1015,6 +1020,235 @@ describe.sequential("Finance status service", () => {
         reimbursements: { anomalies: 1, open: 0, overdue: 0 },
       },
     });
+  });
+
+  it("counts this month's spending the way Spending does", async () => {
+    const userId = await makeUser("Shared spending figure");
+    await planVersion(userId, "2026-08");
+    const own = await account(userId, "current");
+    const joint = await account(userId, "current");
+    const leftOut = await account(userId, "current");
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipShareBps: 10_000, ownershipType: "individual" })
+      .where(inArray(financeAccounts.id, [own.id, leftOut.id]));
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipShareBps: 5_000, ownershipType: "joint" })
+      .where(eq(financeAccounts.id, joint.id));
+    await database.db
+      .update(financeAccounts)
+      .set({ includeInPlanning: false })
+      .where(eq(financeAccounts.id, leftOut.id));
+    const post = async (
+      accountId: string,
+      amount: number,
+      direction: "expense" | "income" = "expense",
+    ) => {
+      const [row] = await database.db
+        .insert(financeTransactions)
+        .values({
+          accountId,
+          amount,
+          category: "Shopping",
+          categorySource: "user",
+          currencyCode: "USD",
+          direction,
+          merchant: `Synthetic ${amount}`,
+          providerDirection: direction,
+          transactionDate: "2026-08-10",
+          userId,
+        })
+        .returning();
+      if (!row) throw new Error("Missing spending fixture");
+      return row;
+    };
+    await post(own.id, 50_000);
+    const shoes = await post(own.id, 30_000);
+    const refund = await post(own.id, 10_000, "income");
+    await post(joint.id, 10_000);
+    await post(leftOut.id, 20_000);
+    const [event] = await database.db
+      .insert(financeEconomicEvents)
+      .values({ kind: "refund", stableKey: crypto.randomUUID(), userId })
+      .returning();
+    if (!event) throw new Error("Missing refund fixture");
+    await database.db.insert(financeTransactionRelationships).values({
+      economicEventId: event.id,
+      provenance: {
+        actorId: userId,
+        actorType: "user",
+        confidence: null,
+        evidence: {},
+        maintenanceRunId: null,
+        observedAt: "2026-08-10T18:00:00Z",
+        requestId: null,
+        sourceId: null,
+      },
+      rationale: "Returned shoes",
+      relationship: "refund",
+      transactionIds: [shoes.id, refund.id],
+      userId,
+    });
+
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+
+    // $500 + $300 - $100 back + half of the joint $100. The account left out adds nothing.
+    expect(status.details.month.spending).toBe(750);
+    expect(status.details.month.forecast).toBeCloseTo((750 / 15) * 31, 2);
+    expect(status.details.health.month.postedSpending).toBe(750);
+    expect(buildFinanceSnapshotResult(status).data.budget).toMatchObject({
+      remaining: 250,
+      spendingLimit: 1_000,
+      spent: 750,
+    });
+  });
+
+  it("nets income against purchases on the same accounts, counting a card payment once", async () => {
+    const userId = await makeUser("Net cash");
+    const own = await account(userId, "current");
+    const joint = await account(userId, "current");
+    const leftOut = await account(userId, "current");
+    const card = await account(userId, "current", "plaid");
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipShareBps: 5_000, ownershipType: "joint" })
+      .where(eq(financeAccounts.id, joint.id));
+    await database.db
+      .update(financeAccounts)
+      .set({ includeInPlanning: false })
+      .where(eq(financeAccounts.id, leftOut.id));
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        encryptedCredentials: { ciphertext: "fixture", iv: "fixture", tag: "fixture", version: 1 },
+        lastSyncedAt: new Date("2026-08-15T10:00:00.000Z"),
+        provider: "plaid",
+        providerItemId: `item-${crypto.randomUUID()}`,
+        syncState: "current",
+        userId,
+      })
+      .returning();
+    if (!item) throw new Error("Missing card connection fixture");
+    await database.db
+      .update(financeAccounts)
+      .set({
+        kind: "debt",
+        providerItemId: item.providerItemId,
+        providerItemRecordId: item.id,
+        providerSubtype: "credit card",
+        providerType: "credit",
+      })
+      .where(eq(financeAccounts.id, card.id));
+    const payment = {
+      category: "LOAN_PAYMENTS",
+      categorySource: "provider" as const,
+      providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+    };
+    await database.db.insert(financeTransactions).values(
+      [
+        { accountId: own.id, amount: 100_000, category: "INCOME", direction: "income" as const },
+        { accountId: own.id, amount: 20_000 },
+        { accountId: joint.id, amount: 10_000 },
+        { accountId: leftOut.id, amount: 8_000 },
+        // A $300 purchase on the card, then the $500 payment that settles it.
+        { accountId: card.id, amount: 30_000 },
+        { accountId: own.id, amount: 50_000, ...payment },
+        { accountId: card.id, amount: 50_000, direction: "income" as const, ...payment },
+      ].map((values) => ({
+        category: "Shopping",
+        categorySource: "user" as const,
+        currencyCode: "USD",
+        direction: "expense" as const,
+        merchant: `Synthetic ${values.amount}`,
+        transactionDate: "2026-08-10",
+        userId,
+        ...values,
+      })),
+    );
+
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+
+    // $1,000 in, less $200, half of the joint $100 and the card's $300.
+    expect(status.details.month.spending).toBe(550);
+    expect(status.details.cashFlow.net).toBe(450);
+  });
+
+  it("leaves money moved to savings out of how long cash would last", async () => {
+    const userId = await makeUser("Reserve runway");
+    const source = await account(userId, "current");
+    await database.db.insert(financeRecurringObligations).values(
+      [
+        { displayName: "Rent", expectedAmount: 100_000, kind: "bill" as const },
+        { displayName: "To savings", expectedAmount: 50_000, kind: "savings" as const },
+      ].map((values) => ({
+        accountId: source.id,
+        amountTolerance: 0,
+        cadence: "monthly" as const,
+        confidence: 10_000,
+        merchant: values.displayName,
+        source: "user" as const,
+        status: "active" as const,
+        userId,
+        ...values,
+      })),
+    );
+
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+
+    // $5,000 against $1,000 of rent. The $500 stays in cash, in another account.
+    expect(status.details.cashFlow.reserveRunwayMonths).toBe(5);
+  });
+
+  it("counts a bill twice a month when its confirmed schedule says so", async () => {
+    const userId = await makeUser("Twice-monthly rent");
+    const source = await account(userId, "current");
+    const [rent] = await database.db
+      .insert(financeRecurringObligations)
+      .values({
+        accountId: source.id,
+        amountTolerance: 0,
+        cadence: "monthly",
+        confidence: 10_000,
+        displayName: "Rent",
+        expectedAmount: 50_000,
+        kind: "bill",
+        merchant: "Rent",
+        source: "user",
+        status: "active",
+        userId,
+      })
+      .returning();
+    if (!rent) throw new Error("Missing rent");
+    const runway = async () =>
+      (await service().getFinanceStatus(userId, { type: "all_outstanding" })).details.cashFlow
+        .reserveRunwayMonths;
+    expect(await runway()).toBe(10);
+
+    await database.db.insert(financeRecurringScheduleVersions).values({
+      userId,
+      actorUserId: userId,
+      obligationId: rent.id,
+      sourceRevision: rent.revision,
+      accountId: source.id,
+      cadence: "semimonthly",
+      semimonthlyDays: [1, 15],
+      timezone: "UTC",
+      anchorLocalDate: "2026-01-01",
+      effectiveFrom: "2026-01-01",
+      amountCents: 50_000,
+      amountBasis: "fixed",
+      currencyCode: "USD",
+    });
+    // $5,000 against $500 on the 1st and $500 on the 15th.
+    expect(await runway()).toBe(5);
+
+    // The bill changed after the schedule was confirmed, so the schedule no longer speaks for it.
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ revision: rent.revision + 1 })
+      .where(eq(financeRecurringObligations.id, rent.id));
+    expect(await runway()).toBe(10);
   });
 
   it("returns planning evidence before asking for a first budget", async () => {

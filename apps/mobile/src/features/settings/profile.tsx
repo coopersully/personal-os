@@ -6,6 +6,7 @@ import { AppState, Linking, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
@@ -45,7 +46,8 @@ export function profilePatch(
 ) {
   const values = {
     displayName: [draft.first.trim(), draft.last.trim()].filter(Boolean).join(" "),
-    email: draft.email.trim(),
+    // The account keeps its email in lowercase, so capitals alone are not a change.
+    email: draft.email.trim().toLowerCase(),
     planningTimezone: draft.timezone,
     workdayStartMinute: draft.start,
     workdayEndMinute: draft.end,
@@ -85,7 +87,9 @@ function Profile({ initial }: { initial: User }) {
     end: initial.workdayEndMinute,
     location: initial.homeLocation,
   });
+  const [password, setPassword] = useState("");
   const patch = profilePatch(baseline, draft);
+  const movesEmail = "email" in patch;
   const edited = Object.keys(patch).length > 0;
   const update = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
@@ -137,15 +141,27 @@ function Profile({ initial }: { initial: User }) {
             autoCapitalize="none"
             autoComplete="email"
           />
+          {movesEmail && (
+            <Field
+              label="Password"
+              icon="lock"
+              placeholder="Confirms the new email"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              autoComplete="current-password"
+              autoCorrect={false}
+            />
+          )}
           {!userSettings.user?.emailVerified && (
             <Action
               label="Send verification email"
               disabled={action.pending || draft.email !== baseline.email}
               onPress={() =>
-                void action.run(
-                  (api) => api.resendEmailVerification(),
-                  "Verification email requested",
-                )
+                void action.run((api) => api.resendEmailVerification(), {
+                  unseen: "Verification email requested",
+                })
               }
             />
           )}
@@ -240,14 +256,21 @@ function Profile({ initial }: { initial: User }) {
             actionToast("Day end must be after day start.").error();
             return;
           }
-          const parsed = updateUserInputSchema.safeParse(patch);
+          const parsed = updateUserInputSchema.safeParse(
+            movesEmail ? { ...patch, currentPassword: password } : patch,
+          );
           if (!parsed.success) {
-            actionToast(parsed.error.issues[0]?.message ?? "Check your profile fields.").error();
+            showInvalid(
+              parsed.error,
+              { displayName: "First name", email: "Email", currentPassword: "Password" },
+              "Check your profile fields.",
+            );
             return;
           }
           void userSettings.save(parsed.data, "Profile updated").then((result) => {
             if (result.ok) {
               setBaseline(result.value);
+              setPassword("");
             }
           });
         }}

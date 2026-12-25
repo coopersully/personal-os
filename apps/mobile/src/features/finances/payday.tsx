@@ -11,6 +11,8 @@ import { picturePalette } from "../../components/picture-palette";
 import { hasPictures } from "../../components/picture-screen";
 import { type DecisionSide, DecisionStack } from "../decisions/decision-stack";
 import {
+  changedPaycheckCards,
+  decideChangedPaycheckCard,
   decidePaycheckCard,
   decidePaydayCard,
   type PaydayCard,
@@ -55,6 +57,7 @@ export function paydayPicture(data: FinancePayday | undefined, failed: boolean):
   if (!data)
     return {
       ...fog,
+      ...(!failed && { palette: picturePalette.checking, art: null, waiting: true }),
       title: failed ? "Can’t check your payday right now" : "Checking your payday",
     };
   const { paycheck, nextPayday, asOf } = data;
@@ -152,7 +155,10 @@ function paydayRow(data: FinancePayday) {
   };
 }
 
-/** "Is this your paycheck?", asked once while nohmi has no current pay to work from. */
+/**
+ * "Is this your paycheck?", asked once while nohmi has no current pay to work from, and "Is this
+ * your new pay?" when a confirmed employer pays another amount.
+ */
 export function PaycheckQuestion() {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
@@ -165,14 +171,16 @@ export function PaycheckQuestion() {
     );
   // Without this read Finances can't ask, so say so instead of looking finished.
   if (query.isError && !query.data) return <ReadState query={query}>{null}</ReadState>;
-  const cards = paycheckCards(owner, query.data);
+  const cards = [...paycheckCards(owner, query.data), ...changedPaycheckCards(owner, query.data)];
   if (!cards.length) return null;
   return (
     <DecisionStack
       decisions={cards}
       current={currentSession}
       decide={(card, side) =>
-        decidePaycheckCard(card, side, { api, current: currentSession, refresh })
+        "changed" in card
+          ? decideChangedPaycheckCard(card, side, { api, current: currentSession, refresh })
+          : decidePaycheckCard(card, side, { api, current: currentSession, refresh })
       }
     />
   );

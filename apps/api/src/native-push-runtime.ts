@@ -9,7 +9,7 @@ import {
 import { sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { financePersonFactRelatedType } from "./finance/person-fact-questions.js";
-import { enqueueNativePushEvent } from "./native-push-service.js";
+import { enqueueNativePushEvent, failedRunHandled } from "./native-push-service.js";
 import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
 import { closingAlertCandidates } from "./today-choices.js";
 import type { RequestLog } from "./types.js";
@@ -177,11 +177,13 @@ export function createNativePushRuntime(options: {
       -- A run that only kept questions already waiting asked nothing new, so it stays silent
       -- too, unless it first asked for a fact only the person knows.
       -- A run closed because its evidence check timed out asked nothing, so it never notifies.
+      -- A failed run that was replaced or dismissed is already handled, so it stays silent as well.
+      -- Neither does one that stopped for a newly approved budget or rule: its replacement is queued.
       -- A run also notifies once per status, whichever kind an earlier release recorded it as.
       WITH sources AS (
         SELECT user_id,id AS source_id,'contextual_question'::text AS source_type,'attention'::text AS kind,action_revision::text AS revision,updated_at AS changed_at FROM finance_contextual_questions WHERE state='open'
         UNION ALL SELECT r.user_id,r.id,'action_review','attention','pending',r.created_at FROM finance_agent_action_reviews r WHERE r.status='pending' AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='action_review' AND e.source_id=r.id)
-        UNION ALL SELECT r.user_id,r.id,'maintenance_run',CASE WHEN r.status='completed' THEN 'activity' ELSE 'attention' END,r.status,r.updated_at FROM workspace_maintenance_runs r WHERE r.domain='finances' AND r.status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions') AND COALESCE(r.settled_result->>'code','')<>${financeChallengeExpiredCode} AND NOT (r.status='completed_with_questions' AND COALESCE(r.settled_result->'questions'->>'created','')='0' AND NOT EXISTS(SELECT 1 FROM attention_items a WHERE a.user_id=r.user_id AND a.domain='finances' AND a.related_entity_type=${financePersonFactRelatedType} AND a.status='open' AND a.created_at BETWEEN r.created_at AND r.updated_at)) AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='maintenance_run' AND e.source_id=r.id AND e.source_revision=r.status)
+        UNION ALL SELECT r.user_id,r.id,'maintenance_run',CASE WHEN r.status='completed' THEN 'activity' ELSE 'attention' END,r.status,r.updated_at FROM workspace_maintenance_runs r WHERE r.domain='finances' AND r.status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions') AND COALESCE(r.settled_result->>'code','') NOT IN (${financeChallengeExpiredCode},'finance_rulebook_changed') AND NOT ${failedRunHandled} AND NOT (r.status='completed_with_questions' AND COALESCE(r.settled_result->'questions'->>'created','')='0' AND NOT EXISTS(SELECT 1 FROM attention_items a WHERE a.user_id=r.user_id AND a.domain='finances' AND a.related_entity_type=${financePersonFactRelatedType} AND a.status='open' AND a.created_at BETWEEN r.created_at AND r.updated_at)) AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='maintenance_run' AND e.source_id=r.id AND e.source_revision=r.status)
       ), eligible AS (
         SELECT s.*,s.user_id::text||':'||s.source_id::text||':'||s.source_type||':'||s.kind AS key FROM sources s
         WHERE s.revision IS NOT NULL

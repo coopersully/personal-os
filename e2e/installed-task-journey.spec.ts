@@ -8,7 +8,8 @@ import {
   journeyTaskTitle,
   readJourneyTask,
 } from "./installed-task-journey.js";
-import { renderer } from "./renderer.js";
+import { submitSignIn } from "./session.js";
+import { todayHeading } from "./today.js";
 
 // NOH-147: the browser half of the installed task journey. The iPhone half is the Maestro flow in
 // apps/mobile/e2e/maestro; both end on the same assertSingleCompletion record. The two browser
@@ -27,10 +28,8 @@ async function login(page: Page, account: { email: string; password: string }) {
     reminder.getByRole("button", { name: "Snooze for 15 minutes" }).click(),
   );
   await page.goto("/login", { waitUntil: "domcontentloaded", timeout: 90_000 });
-  await expect(page.getByLabel("Email")).toBeVisible({ timeout: 75_000 });
-  await page.getByLabel("Email").fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 75_000 });
+  await submitSignIn(page, account);
   await expect(page).toHaveURL(/\/today$/);
 }
 
@@ -42,27 +41,16 @@ function reader(page: Page): JourneyRead {
   };
 }
 
-/**
- * The Expo briefing's "Needs you" section. A record shows in one section only (Needs you wins
- * over the daily checklist), so scoping here keeps strict mode to a single match.
- */
+/** Today itself, not the agent chat beside it. */
 function needsYou(page: Page) {
-  return page
-    .locator(".expo-workspace-content")
-    .getByRole("heading", { name: "Needs you", exact: true })
-    .locator("..");
+  return page.getByRole("main");
 }
 
-/** Today's open row for the journey task, in whichever renderer is under test. */
+/** Today's open row for the journey task. */
 function todayRow(page: Page, title: string) {
-  return renderer === "vite"
-    ? page.getByRole("button", { name: `Open ${title}`, exact: true })
-    : needsYou(page).getByRole("button", { name: new RegExp(`^${escapeRegExp(title)}(, |$)`) });
+  return needsYou(page).getByRole("button", { name: new RegExp(`^${escapeRegExp(title)}(, |$)`) });
 }
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The Expo briefing's one-line verdict, whichever state the account is in. */
-const verdict =
-  /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|Nothing left for today|Set up a workspace|can't see your workspaces/;
 
 test("Today → task → complete → return records one completion seen by a second session", async ({
   page,
@@ -81,41 +69,16 @@ test("Today → task → complete → return records one completion seen by a se
   const row = todayRow(page, title);
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
-  if (renderer === "vite") {
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel("Task", { exact: true })).toHaveValue(title);
-    await dialog.getByRole("button", { name: "Complete task", exact: true }).click();
-    await expect(dialog).toBeHidden();
-  } else {
-    await expect(page).toHaveURL(/\/task-editor\?/);
-    const workspace = page.locator(".expo-workspace-content");
-    await expect(workspace.getByLabel("Title", { exact: true })).toHaveValue(title, {
-      timeout: 30_000,
-    });
-    // The iPhone editor completes from its header "Record actions" menu. The Expo web workspace
-    // shell renders no editor header, so when that control is absent the browser journey
-    // returns to Today and completes from the same row (recorded as an annotation).
-    const actions = page.getByRole("button", { name: "Record actions", exact: true });
-    if (await actions.count()) {
-      await actions.click();
-      await page.getByRole("menuitem", { name: "Complete", exact: true }).click();
-      await expect(page).toHaveURL(/\/today$/);
-    } else {
-      test.info().annotations.push({
-        type: "expo-web-editor-gap",
-        description: "Task editor exposes no Complete control on Expo web; completed from Today.",
-      });
-      await page.goBack();
-      await expect(page).toHaveURL(/\/today$/);
-      await needsYou(page)
-        .getByRole("checkbox", { name: `Complete ${title}`, exact: true })
-        .click();
-    }
-  }
+  await expect(page).toHaveURL(/\/task-editor\?/);
+  const workspace = page.getByRole("main");
+  await expect(workspace.getByLabel("Title", { exact: true })).toHaveValue(title, {
+    timeout: 30_000,
+  });
+  await page.getByRole("button", { name: "Record actions", exact: true }).click();
+  await page.getByRole("button", { name: "Complete", exact: true }).click();
+  await expect(page).toHaveURL(/\/today$/);
   // One Sonner toast reports the confirmed outcome.
-  await expect(
-    page.getByText(renderer === "vite" ? "Task completed." : "Task completed", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Task completed", { exact: true })).toBeVisible();
   await expect(todayRow(page, title)).toHaveCount(0);
 
   const final = await assertSingleCompletion(reader(page), before);
@@ -135,9 +98,7 @@ test("Today → task → complete → return records one completion seen by a se
     await login(peer, account);
     const reread = await assertSingleCompletion(reader(peer), before);
     expect(reread.task).toEqual(final.task);
-    await expect(
-      peer.getByRole("heading", { name: renderer === "vite" ? "up next" : verdict }),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(todayHeading(peer)).toBeVisible({ timeout: 30_000 });
     await expect(todayRow(peer, title)).toHaveCount(0);
   } finally {
     await second.close();

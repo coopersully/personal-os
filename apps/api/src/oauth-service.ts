@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   accessTokens,
   type Database,
@@ -9,13 +9,14 @@ import {
   users,
 } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   accountEntitlementFields,
   accountEntitlements,
   listedCredentialPermissions,
   requireCredentialIssuance,
 } from "./account-entitlements.js";
+import { lockConnectionGrants, retireConnection } from "./connection-access-service.js";
 import { AppError } from "./errors.js";
 import {
   type OAuthActorIdentity,
@@ -67,9 +68,20 @@ const defaultScopes = new Set<AccessScope>(
   ),
 );
 
+/**
+ * A client that renews twice at once presents a token moments after replacing it. After this long,
+ * a replaced token whose successor is in use means two parties hold the same login.
+ */
+const renewalOverlapMs = 60_000;
+
+/** How many renewals in a row may go missing before the person has to sign in again. */
+const maxUndeliveredRenewals = 8;
+
 export function createOAuthService(options: {
   db: Database;
   now: () => Date;
+  /** Called after a sign-in ended because its replaced refresh token came back late. */
+  onConnectionEnded?: () => void;
   resource: string;
   supportedScopes?: readonly AccessScope[];
   tokenName?: string;
@@ -156,6 +168,76 @@ export function createOAuthService(options: {
         token_type: "Bearer",
       },
     };
+  };
+  /**
+   * Follow rotations from a retired refresh token to the newest one and retire that. Runs behind the
+   * grant lock. Fails once any renewal along the way was used or revoked, because then the client
+   * did receive it and the presented token is a replay, answered with null. Each token row stays share-locked until the
+   * new pair commits, so a use or revocation either is seen here or waits for it.
+   */
+  const retireUndeliveredRenewal = async (
+    transaction: Pick<Database, "select" | "update">,
+    presented: { accessTokenId: string; clientId: string; userId: string },
+  ): Promise<string | null> => {
+    const [origin] = await transaction
+      .select({ revokedAt: accessTokens.revokedAt })
+      .from(accessTokens)
+      .where(eq(accessTokens.id, presented.accessTokenId))
+      .for("share")
+      .limit(1);
+    if (!origin || origin.revokedAt) return null;
+    let accessTokenId = presented.accessTokenId;
+    for (let attempt = 0; attempt < maxUndeliveredRenewals; attempt++) {
+      const [renewal] = await transaction
+        .select({
+          accessTokenId: accessTokens.id,
+          lastUsedAt: accessTokens.lastUsedAt,
+          refreshId: oauthRefreshTokens.id,
+          replacedAt: oauthRefreshTokens.replacedAt,
+          revokedAt: accessTokens.revokedAt,
+        })
+        .from(oauthAccessTokenRotations)
+        .innerJoin(accessTokens, eq(accessTokens.id, oauthAccessTokenRotations.toAccessTokenId))
+        .innerJoin(oauthRefreshTokens, eq(oauthRefreshTokens.accessTokenId, accessTokens.id))
+        .where(
+          and(
+            eq(oauthAccessTokenRotations.fromAccessTokenId, accessTokenId),
+            eq(oauthAccessTokenRotations.userId, presented.userId),
+            eq(oauthAccessTokenRotations.clientId, presented.clientId),
+            eq(oauthAccessTokenRotations.audience, resource),
+          ),
+        )
+        .for("share", { of: accessTokens })
+        .limit(1);
+      if (!renewal || renewal.lastUsedAt || renewal.revokedAt) return null;
+      accessTokenId = renewal.accessTokenId;
+      if (renewal.replacedAt) continue;
+      await transaction
+        .update(oauthRefreshTokens)
+        .set({ replacedAt: now() })
+        .where(eq(oauthRefreshTokens.id, renewal.refreshId));
+      return accessTokenId;
+    }
+    return null;
+  };
+  /**
+   * Ends the sign-in a token belongs to, and no other connection of the same app. A token that
+   * already ended says nothing about the sign-in that may have replaced it on the same connection.
+   */
+  const endConnection = async (
+    transaction: Pick<Database, "select" | "update">,
+    presented: { accessTokenId: string; userId: string },
+  ) => {
+    const [origin] = await transaction
+      .select({
+        connectionId: accessTokens.authorizationConnectionId,
+        revokedAt: accessTokens.revokedAt,
+      })
+      .from(accessTokens)
+      .where(eq(accessTokens.id, presented.accessTokenId))
+      .limit(1);
+    if (!origin || origin.revokedAt) return false;
+    return retireConnection(transaction, presented.userId, origin.connectionId, now());
   };
   return {
     getAuthorizationClient,
@@ -285,16 +367,20 @@ export function createOAuthService(options: {
       clientId: string;
       codeChallenge: string;
       redirectUri: string;
+      /** The app's earlier connection, which the new sign-in replaces and carries on. */
+      sameAs?: string | undefined;
       scopes: AccessScope[];
+      sessionId?: string | undefined;
       userId: string;
     }) {
       if (input.scopes.some((scope) => !allowedScopes.has(scope)))
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       await getAuthorizationClient(input.clientId, input.redirectUri);
       return db.transaction(async (transaction) => {
-        (await requireCredentialIssuance(transaction, input.userId))(input.scopes);
+        (await requireCredentialIssuance(transaction, input.userId, input.sessionId))(input.scopes);
         const code = generateToken("oauth_code");
         await transaction.insert(oauthAuthorizationCodes).values({
+          authorizationConnectionId: input.sameAs ?? randomUUID(),
           clientId: input.clientId,
           codeChallenge: input.codeChallenge,
           codeHash: hashToken(code),
@@ -326,15 +412,46 @@ export function createOAuthService(options: {
             eq(oauthAuthorizationCodes.clientId, input.clientId),
             eq(oauthAuthorizationCodes.redirectUri, input.redirectUri),
             eq(oauthAuthorizationCodes.resource, resource),
-            isNull(oauthAuthorizationCodes.usedAt),
-            gt(oauthAuthorizationCodes.expiresAt, current),
           ),
         )
         .limit(1);
-      if (!code || pkceChallenge(input.codeVerifier) !== code.codeChallenge)
+      const connectionId = code?.authorizationConnectionId ?? null;
+      if (code?.usedAt && pkceChallenge(input.codeVerifier) === code.codeChallenge) {
+        // The same app asking twice at once is refused; much later, someone else holds its answer.
+        if (connectionId && current.getTime() - code.usedAt.getTime() > renewalOverlapMs) {
+          const ended = await db.transaction(async (transaction) => {
+            await lockConnectionGrants(transaction, code.userId, connectionId);
+            // A later sign-in may carry on this connection. Only the newest one's answer counts.
+            const [newest] = await transaction
+              .select({ id: oauthAuthorizationCodes.id })
+              .from(oauthAuthorizationCodes)
+              .where(
+                and(
+                  eq(oauthAuthorizationCodes.userId, code.userId),
+                  eq(oauthAuthorizationCodes.authorizationConnectionId, connectionId),
+                  isNotNull(oauthAuthorizationCodes.usedAt),
+                ),
+              )
+              .orderBy(desc(oauthAuthorizationCodes.usedAt))
+              .limit(1);
+            if (newest?.id !== code.id) return false;
+            return retireConnection(transaction, code.userId, connectionId, now());
+          });
+          if (ended) options.onConnectionEnded?.();
+        }
+        throw new AppError("unauthorized", "The authorization code has already been used.");
+      }
+      if (
+        !code ||
+        code.usedAt ||
+        code.expiresAt <= current ||
+        pkceChallenge(input.codeVerifier) !== code.codeChallenge
+      )
         throw new AppError("unauthorized", "The authorization code is invalid or expired.");
       return db.transaction(async (transaction) => {
-        await lockOAuthGrant(transaction, code.userId, code.clientId, resource);
+        await lockConnectionGrants(transaction, code.userId, connectionId, [
+          { clientId: code.clientId, resource },
+        ]);
         (await requireCredentialIssuance(transaction, code.userId))(code.scopes);
         const [used] = await transaction
           .update(oauthAuthorizationCodes)
@@ -352,8 +469,17 @@ export function createOAuthService(options: {
         // Code-row UPDATE may itself wait. Recheck at the actual issuance decision.
         if (code.expiresAt <= now())
           throw new AppError("unauthorized", "The authorization code is invalid or expired.");
-        return (await issue(code.userId, code.clientId, code.scopes, undefined, transaction))
-          .response;
+        // One agent has one sign-in, so the one it replaces ends as the new one starts.
+        if (connectionId) await retireConnection(transaction, code.userId, connectionId, now());
+        return (
+          await issue(
+            code.userId,
+            code.clientId,
+            code.scopes,
+            connectionId ?? undefined,
+            transaction,
+          )
+        ).response;
       });
     },
     async refresh(input: { clientId: string; refreshToken: string; resource: string }) {
@@ -367,13 +493,14 @@ export function createOAuthService(options: {
             eq(oauthRefreshTokens.tokenHash, hashToken(input.refreshToken)),
             eq(oauthRefreshTokens.clientId, input.clientId),
             sql`EXISTS (SELECT 1 FROM ${accessTokens} WHERE ${accessTokens.id}=${oauthRefreshTokens.accessTokenId} AND ${accessTokens.userId}=${oauthRefreshTokens.userId} AND ${accessTokens.clientId}=${oauthRefreshTokens.clientId} AND ${accessTokens.audience}=${resource})`,
-            isNull(oauthRefreshTokens.replacedAt),
             gt(oauthRefreshTokens.expiresAt, now()),
           ),
         )
         .limit(1);
       if (!record) throw new AppError("unauthorized", "The refresh token is invalid or expired.");
-      return db.transaction(async (transaction) => {
+      const presentedAt = now().getTime();
+      let ended = false;
+      const renewed = await db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, record.userId, record.clientId, resource);
         const requireGrantedScopes = await requireCredentialIssuance(transaction, record.userId);
         const [replaced] = await transaction
@@ -387,12 +514,20 @@ export function createOAuthService(options: {
             ),
           )
           .returning({ id: oauthRefreshTokens.id });
-        if (!replaced)
-          throw new AppError("unauthorized", "The refresh token has already been used.");
+        // A client that never received its renewal still holds the token it presented. While
+        // nothing issued from that token has been used, renew from the newest one instead.
+        const accessTokenId = replaced
+          ? record.accessTokenId
+          : await retireUndeliveredRenewal(transaction, record);
+        if (!accessTokenId) {
+          if (record.replacedAt && presentedAt - record.replacedAt.getTime() > renewalOverlapMs)
+            ended = await endConnection(transaction, record);
+          return null;
+        }
         const [access] = await transaction
           .select({ ...oauthActorIdentitySelection, revokedAt: accessTokens.revokedAt })
           .from(accessTokens)
-          .where(eq(accessTokens.id, record.accessTokenId))
+          .where(eq(accessTokens.id, accessTokenId))
           .for("share")
           .limit(1);
         if (
@@ -415,6 +550,10 @@ export function createOAuthService(options: {
         );
         return issued.response;
       });
+      // Thrown after the commit, so ending the connection is not rolled back with the refusal.
+      if (ended) options.onConnectionEnded?.();
+      if (!renewed) throw new AppError("unauthorized", "The refresh token has already been used.");
+      return renewed;
     },
     parseScopes(value: string | undefined): AccessScope[] {
       const scopes = value?.split(" ").filter(Boolean) ?? [...fallbackScopes];

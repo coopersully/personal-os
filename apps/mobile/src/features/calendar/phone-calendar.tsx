@@ -68,7 +68,11 @@ export function PhoneCalendar() {
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [answer, read, calendars] : [read, calendars]);
+  const refresh = useCalendarRefresh(
+    next
+      ? [answer, read, calendars]
+      : [read, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
+  );
   const byId: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
@@ -92,6 +96,7 @@ export function PhoneCalendar() {
                 {
                   id: "calendar-today",
                   label: "Go to today",
+                  short: "Today",
                   icon: "today" as const,
                   onPress: () => setPicked(null),
                 },
@@ -99,6 +104,7 @@ export function PhoneCalendar() {
           {
             id: "calendar-jump",
             label: "Choose a date",
+            short: "Date",
             icon: "calendar" as const,
             onPress: () => setJumping(true),
           },

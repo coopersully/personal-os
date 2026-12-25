@@ -37,9 +37,6 @@ export type { TaskCompletionResult };
 
 type Target = Pick<Task, "id" | "revision">;
 
-/** Undo stays available for ten seconds, per the Expo feedback rules. */
-export const TASK_COMPLETION_UNDO_MS = 10_000;
-
 /** Today's glance for one account; counts live under the shared `["tasks"]` root. */
 const todayKeys = (accountId: string) => [["today", accountId, "glance"]];
 
@@ -152,7 +149,6 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
     actionToast(notice.title)[notice.tone]({
       id,
       ...(notice.description ? { description: notice.description } : {}),
-      ...(notice.action?.kind === "undo" ? { duration: TASK_COMPLETION_UNDO_MS } : {}),
       ...(notice.action ? { action: { label: notice.action.label, onClick: run } } : {}),
     });
   }

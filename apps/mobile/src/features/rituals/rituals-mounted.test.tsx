@@ -313,7 +313,7 @@ it("history retries failed reads and preserves server filtering and refresh sema
   expect(empty.closest('[data-testid="form-group"]')).not.toBeNull();
   expect(screen.queryByTestId("section-item")).toBeNull();
   expect(screen.getByRole("heading", { name: "Filters" })).toBeVisible();
-  fireEvent.click(screen.getByText("Oldest First"));
+  fireEvent.click(screen.getByText("Oldest first"));
   await waitFor(() =>
     expect(h.history).toHaveBeenLastCalledWith(
       undefined,

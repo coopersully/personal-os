@@ -8,11 +8,10 @@ import {
 import { calendarAgentHostConfig } from "./calendar-agent-service.js";
 
 describe("Calendar agent pack", () => {
-  it("registers on the exact Calendar grant as calendar", () => {
+  it("identifies its schedule by the Calendar agent’s own permissions", () => {
     expect(calendarAgentHostConfig).toMatchObject({
       key: "calendar",
       workspace: "calendar",
-      exactGrant: true,
       label: "Calendar agent",
     });
     expect(calendarAgentHostConfig.scopes).toEqual(calendarHostScopes);
@@ -44,7 +43,7 @@ describe("Calendar agent pack", () => {
 
   it("defers weekly publication to the coordinator without inventing slots", () => {
     const week = calendarAgentSteps.find((step) => step.id === "week")?.text;
-    expect(calendarAgentHostConfig.instructionVersion).toBe(3);
+    expect(calendarAgentHostConfig.instructionVersion).toBe(4);
     expect(week).toContain("coordinator alone");
     expect(week).toContain("weekOf set to the next Monday");
     expect(week).toContain("week was skipped");
@@ -75,7 +74,8 @@ describe("Calendar agent pack", () => {
     expect(calendarAgentBootstrap(id, 3)).toContain(
       `load_workspace_instructions with workspace calendar, scheduleId ${id} and expectedVersion 3`,
     );
-    expect(calendarAgentInstallInstructions).toContain("register_workspace_agent");
+    expect(calendarAgentInstallInstructions).toContain("Turn on my nohmi Calendar agent");
+    expect(calendarAgentInstallInstructions).toContain("get_agent_setup");
     expect(calendarAgentHostConfig.instructions({ scheduleId: id, expectedVersion: 3 })).toContain(
       JSON.stringify({ scheduleId: id, expectedVersion: 3 }),
     );

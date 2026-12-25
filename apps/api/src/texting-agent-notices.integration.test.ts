@@ -657,4 +657,53 @@ describe.sequential("durable SMS handoff notices", () => {
       senderKind: "system",
     });
   });
+  it("reports a usage limit once while the same text is retried every hour", async () => {
+    const f = await fixture();
+    const receive = async (body: string) => {
+      const [input] = await database.db
+        .insert(textMessages)
+        .values({
+          userId: f.userId,
+          connectionId: f.connectionId,
+          direction: "inbound",
+          status: "accepted",
+          body,
+          occurredAt: new Date(),
+          occurredAtSource: "provider",
+          senderKind: "human",
+        })
+        .returning();
+      if (!input) throw new Error("Missing input");
+      return input.id;
+    };
+    // Each pass resumes after the last run it looked at, so a second pass covers every run.
+    const passes = async () => {
+      await f.notices();
+      await f.notices();
+    };
+    const sent = async () =>
+      (await f.messages()).filter((message) => message.direction === "outbound").length;
+    const first = await receive("Review tasks");
+    for (let hour = 0; hour < 4; hour++) {
+      await f.addRun("blocked", "rate_limited", [first]);
+      await passes();
+      f.advance(3_600_000);
+    }
+    expect(await sent()).toBe(1);
+    // A new text has not been reported yet, so it still gets its own notice.
+    const second = await receive("Also check Friday");
+    await f.addRun("blocked", "rate_limited", [first, second]);
+    await passes();
+    expect(await sent()).toBe(2);
+    // Two texts told about separately add nothing when their retries fall together.
+    f.advance(3_600_000);
+    const third = await receive("And the dentist");
+    await f.addRun("blocked", "rate_limited", [third]);
+    await passes();
+    expect(await sent()).toBe(3);
+    f.advance(3_600_000);
+    await f.addRun("blocked", "rate_limited", [first, second, third]);
+    await passes();
+    expect(await sent()).toBe(3);
+  });
 });

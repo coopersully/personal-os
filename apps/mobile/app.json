@@ -16,7 +16,29 @@
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "UIViewControllerBasedStatusBarAppearance": true
+        "UIViewControllerBasedStatusBarAppearance": true,
+        "UIApplicationShortcutItems": [
+          {
+            "UIApplicationShortcutItemType": "task",
+            "UIApplicationShortcutItemTitle": "New task",
+            "UIApplicationShortcutItemIconSymbolName": "checkmark.circle"
+          },
+          {
+            "UIApplicationShortcutItemType": "event",
+            "UIApplicationShortcutItemTitle": "New event",
+            "UIApplicationShortcutItemIconSymbolName": "calendar.badge.plus"
+          },
+          {
+            "UIApplicationShortcutItemType": "mail",
+            "UIApplicationShortcutItemTitle": "Write mail",
+            "UIApplicationShortcutItemIconSymbolName": "square.and.pencil"
+          },
+          {
+            "UIApplicationShortcutItemType": "ask",
+            "UIApplicationShortcutItemTitle": "Ask nohmi",
+            "UIApplicationShortcutItemIconSymbolName": "bubble.left"
+          }
+        ]
       }
     },
     "web": {
@@ -28,6 +50,18 @@
       "expo-router",
       "expo-image",
       "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#202024",
+          "image": "./assets/launch-mark.png",
+          "imageWidth": 88,
+          "dark": {
+            "backgroundColor": "#18181b",
+            "image": "./assets/launch-mark-dark.png"
+          }
+        }
+      ],
       "expo-secure-store",
       "expo-asset",
       "expo-notifications",

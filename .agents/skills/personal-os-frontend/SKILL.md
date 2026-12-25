@@ -57,7 +57,7 @@ in navigation, sidebars, or bento layouts. Retry safe reads only, never uncertai
 authoritative connector health, not renderer-invented staleness. Connection reminders can only be
 reviewed or temporarily snoozed, with owner-scoped session expiry and recurrence after 15 minutes.
 Test persistence, expiry, identity isolation, automatic recovery, focus, and mobile drawer behavior.
-Action feedback uses Sonner everywhere, including non-settings records and toolbars. Use
+Use
 `RecoveryRequest` for domain-owned conflict/batch recovery; preserve drafts and reviewed retry
 controls without inserting banners. Include companion lookup/configuration retries in the recovery
 surface so they are usable while the page is blocked. Secondary reads use `QueryFeedback` so the read gate owns
@@ -66,7 +66,7 @@ layout before, during, and after failures on desktop/mobile.
 Use the shared modal-priority contract: defer late-opening page dialogs during recovery, preserve
 already-open editors and drafts, and allow nested repair dialogs inside the recovery surface.
 
-- Place a vertical feature in its owning renderer: `apps/web/src/features/<domain>` for Vite and shared DOM features, or `apps/mobile/src/features/<domain>` for Expo-owned features.
+- Place a vertical feature in its owning renderer: `apps/web/src/features/<domain>` for older DOM features the Expo shell still loads, or `apps/mobile/src/features/<domain>` for Expo-owned features.
 - Keep its page composition, query hooks, local state, and feature-only
   components together.
 - Use `@personal-os/api-client` and domain contracts; do not call providers or
@@ -95,7 +95,7 @@ organization, accessibility and notification feedback. Apply its linked forms co
 
 Follow `docs/design/system.md#expo-trailing-record-actions`: content-card icons and task checkboxes
 anchor top-left, trailing record actions anchor top-right, and overflow uses vertical `⋮`. A single
-action is an icon button; multiple actions use the native iOS menu. Project/list detail headings
+action is an icon button; multiple actions use the shared menu (`RowActions`). Project/list detail headings
 include their leading semantic icon. Keep title/content gaps compact while preserving 44-point
 touch targets. Apply the shared mobile components rather than page-only positioning overrides.
 
@@ -103,7 +103,7 @@ Settings-style form rows center the icon, label, value and accessory vertically.
 precedence over content-card top alignment. Follow `docs/design/mobile-forms.md`; use visible
 named sections rather than Show more/More details disclosures for ordinary or optional fields.
 Use the shared RecordIdentity title/description block, TagsField badge grid, and leading-icon
-appearance picker. Keep lifecycle actions top-right (single icon or native ⋮ menu). Use the floating bottom-right
+appearance picker. Keep lifecycle actions top-right (single icon or the shared menu). Use the floating bottom-right
 checkmark Save; untouched forms show Close at top-left and disabled Save, while edited forms
 show Cancel with discard confirmation. Automatic defaults do not mark forms edited.
 
@@ -146,21 +146,24 @@ the primary experience.
 
 ## Apply feedback consistently
 
-**Settings feedback invariant:** all settings errors and discrete action feedback MUST use
-Sonner. Never add inline pending/success/failure paragraphs, status rows, Alerts, banners, or
-cards for notification tests, connection tests, refreshes, permission requests, or native actions.
-Use one loading toast and update it on actual completion, with diagnostic next steps in its
-description. Do not replay cached success on page mount. Keep autosave success silent. Field
-corrections and actual permission/configuration state may remain inline but cannot replace the
-Sonner error. Test both the toast and the absence of inline action-result text. This overrides
-any generic inline-error guidance below; the canonical rule is `docs/design/feedback.md`.
+Ask the five questions in `docs/design/feedback.md` in order; the first yes decides:
 
+1. Can they already see that it worked? Show nothing (if it can be undone, go to 5).
+2. Is it still working? The pressed button says “Saving…”.
+3. Is something in the form wrong, or did its save fail? Under the field, or just above Save.
+4. Will it stay broken until they do something? An alert on the page, with the fix.
+5. Can they undo it, or did it happen out of sight? A toast.
 
-Follow `docs/design/feedback.md`. Use `useFeedbackMutation` with an explicit
+Anything else shows nothing, in settings too. In Expo, call `actionToast`: `loading`, `success`,
+`unseen`, `undoable`, `error`, `field` or `problem` picks the place. Never import `sonner-native`,
+position a toast or set a duration. Build new buttons with `usePressFeedback`, form footers with
+`FormFeedback`, inputs with `FieldProblem`, and custom scroll pages with `PageProblems`. Test where
+the message shows, and that no toast appears when none should.
+
+In the older `apps/web` client only: use `useFeedbackMutation` with an explicit
 user-facing action and safe-retry classification. Render `MutationFeedback` for
 persistent failures; edit forms use `FeedbackForm`, named inputs, and field-name
-mapping instead of a second error banner. Prefer Sonner for transient action
-results. Preserve drafts, one-time secrets, and cached data after failed refresh;
+mapping instead of a second error banner.  Preserve drafts, one-time secrets, and cached data after failed refresh;
 keep query recovery and stale status beside the affected work. Validate on
 submit/meaningful blur, never on the first keystroke. Confirm irreversible actions
 with `useConfirmAction`; keep feedback and focus reachable after menus close.
@@ -203,4 +206,5 @@ and remain visible. Allow rows to grow for accessibility rather than forcing cli
 Action menus show semantic icons. Put ordinary actions first, then a separated destructive
 group at the bottom in red. Cancelling a record and deleting/trashing are destructive; dismissing
 a picker or cancelling an unsaved editor is not a destructive record action. Preserve confirmations
-and disabled states. Native menus own their section separators and destructive rendering.
+and disabled states. The shared menu draws the lines and the destructive color.
+Before adding any menu or picker, answer the six questions in `docs/design/menus.md`.

@@ -17,6 +17,7 @@ import {
   snoozeTime,
   withMailRow,
 } from "./logic";
+import { mailRuleSummaryKey } from "./rules";
 
 type Action = BulkAction | "restore" | "star" | "unstar";
 
@@ -90,6 +91,9 @@ const local = (action: Action) => action === "snooze" || action === "unsnooze";
 /** How long after an unconfirmed write Mail is read a second time. */
 export const UNCONFIRMED_RECHECK_MS = 5_000;
 
+const conflicted = (error: unknown) =>
+  mailWriteRejected(error) && (error as ApiClientError).status === 409;
+
 function failure(action: Action, error: unknown) {
   const { verb, state } = copy[action];
   if (!mailWriteRejected(error))
@@ -146,9 +150,10 @@ type Written =
  * Read, unread and archive change the person's real mailbox, so a change is recorded only once
  * the API confirms it: until then it is an overlay on the cached list, and dropping the overlay
  * is all a failed or unconfirmed write needs to put the conversation back. Every failure
- * re-reads Mail rather than assuming either outcome.
+ * re-reads Mail rather than assuming either outcome. `onChanged` receives a conversation as each
+ * confirmed change left it, for an open one that no loaded list may hold.
  */
-export function useMailTriage() {
+export function useMailTriage(onChanged?: (after: MailThreadSummary) => void) {
   const { api, owner, timeZone } = useMail();
   const { session } = useAuth();
   const client = useQueryClient();
@@ -162,6 +167,7 @@ export function useMailTriage() {
     void client.invalidateQueries({ queryKey: summaries });
     void client.invalidateQueries({ queryKey: ["mail", owner, "accounts"] });
     void client.invalidateQueries({ queryKey: ["mail", owner, "glance"] });
+    void client.invalidateQueries({ queryKey: mailRuleSummaryKey(owner) });
   };
   /** nohmi's record can trail the provider after an unknown outcome; look once more. */
   const recheck = (current: () => boolean) =>
@@ -258,6 +264,13 @@ export function useMailTriage() {
         return { ...data, pages: back ? withMailRow(pages, after) : pages };
       });
     }
+    // The open conversation is a copy of its own, and may have just left the list it came from.
+    // Its next change needs the revision this one made.
+    client.setQueriesData<MailThreadSummary>(
+      { queryKey: ["mail", owner, "selected-summary", thread.id] },
+      (open) => open && { ...open, ...fields },
+    );
+    onChanged?.(after);
     settle();
     return { state: "done", after };
   }
@@ -338,7 +351,6 @@ export function useMailTriage() {
       undo && back
         ? {
             id,
-            duration: 10_000,
             ...(reminder && step.change.snoozedUntil
               ? {
                   description: snoozeTime(new Date(step.change.snoozedUntil), new Date(), timeZone),
@@ -402,7 +414,6 @@ export function useMailTriage() {
     const options = undo?.steps.length
       ? {
           id,
-          duration: 10_000,
           action: {
             label: "Undo",
             onClick: () => {
@@ -446,7 +457,20 @@ export function useMailTriage() {
     async markViewed(thread: MailThreadSummary) {
       if (!thread.unread || !owner) return;
       const current = asked();
-      const result = await write("read", { thread, change: { unread: false } }, current);
+      const change = { unread: false };
+      let result = await write("read", { thread, change }, current);
+      // A list can be older than the conversation opened from it. The reader shows what the API
+      // holds now, so that is the revision marked read.
+      if (result.state === "failed" && conflicted(result.error)) {
+        const fresh = await api.getMailThread(thread.id).catch(() => undefined);
+        if (!current()) return;
+        if (fresh)
+          result = await write(
+            "read",
+            { thread: { ...thread, updatedAt: fresh.updatedAt }, change },
+            current,
+          );
+      }
       if (!current() || result.state === "skipped") return;
       if (result.state === "failed") {
         actionToast(failure("read", result.error)).error();

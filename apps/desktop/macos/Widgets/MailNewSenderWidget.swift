@@ -57,6 +57,7 @@ struct AnswerNewSenderFromWidgetIntent: AppIntent {
   static var title: LocalizedStringResource = "Answer a new sender from the widget"
   static var isDiscoverable = false
   static var openAppWhenRun = false
+  static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
   @Parameter(title: "Address") var address: String
   @Parameter(title: "Name") var name: String?
   @Parameter(title: "Answer") var answer: MailSenderAnswerOption
@@ -108,6 +109,7 @@ struct UndoNewSenderAnswerIntent: AppIntent {
   static var title: LocalizedStringResource = "Undo new sender answer"
   static var isDiscoverable = false
   static var openAppWhenRun = false
+  static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
   @Parameter(title: "Address") var address: String
   @Parameter(title: "Account") var identity: String
   @Parameter(title: "Answer") var answer: MailSenderAnswerOption

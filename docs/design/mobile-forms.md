@@ -25,7 +25,8 @@ therefore be top-aligned on a project card and vertically centered in a Project 
 - `TitleField` owns the prominent, growing record name/title input.
 - `Field` owns a persistent label and its text input. Stacked labels and multiline notes are one
   field block, not a key/value row; multiline text starts at the top of its input.
-- `Choice` owns finite single-selection choices using the shared app-drawn menu. `SearchableChoice` owns entity association selection with
+- `Choice` owns finite single-selection choices using the shared app-drawn menu, or both choices in the row
+  with `pair` when there are always two short ones ([menus](menus.md)). `SearchableChoice` owns entity association selection with
   the canonical entity icon, search, selection, cancellation, and a no-results state.
 - `ToggleRow` owns label/switch presentation. `DateField` owns the native date/time control.
 - `Section`/`Group` own rounded surfaces and inset seams. `FormBody` owns scroll and keyboard insets.
@@ -100,9 +101,9 @@ they must not become a way of hiding the form itself.
 
 Preserve drafts while scrolling, opening a picker, or recovering from a conflict. Cancel must not
 write. Save waits for authoritative API acceptance and uses existing revision/idempotency rules.
-Sonner owns discrete pending/success/error feedback; field labels, permission state, correction
-controls, and recovery actions stay in their appropriate sections. Never substitute an inline
-success/error banner. Date controls use the account planning timezone; forms have no record-specific
+The button says “Saving…” while a save runs. What is wrong shows under its field, or just above the
+button when no single field is wrong, and everything typed stays. A save that worked shows nothing
+([five questions](feedback.md#five-questions)). Date controls use the account planning timezone; forms have no record-specific
 timezone selector.
 
 ## Review evidence
@@ -213,8 +214,8 @@ drops a project from another list; either choice returns tasks only and removes 
 A project chosen on its own stays when its own list is then chosen.
 Both rows stay disabled until lists and projects have loaded, and while Type is Reminders. If
 that read fails, both read Unavailable beside a retry. If a later refresh fails, the choices
-already loaded stay usable beside the same retry, and the failure is the one Sonner error every
-failed read raises, never copy in the sheet. A selected list or project that is no
+already loaded stay usable beside the same retry, and the failure is the one alert every
+failed read raises on the page. A selected list or project that is no
 longer offered stays in its row under its name, or as Unavailable when it cannot be read; the row
 and its chip always show the same label. Any list and Any project take no entity icon.
 
@@ -242,7 +243,7 @@ one compact label/value row that opens the shared menu on every platform. Compos
 `EnumChoice` (also exported as `Choice`); `components/dropdown.tsx` owns its surface, placement,
 dismissal and selection marks. Do not expand enum options below the row, open a second menu design
 or use Apple's SwiftUI Menu and Picker. Selection updates the visible value through the existing
-draft/autosave callback; do not change a screen's persistence or confirmation semantics.
+draft/autosave callback. Two fixed, short values use `pair` and open nothing. Do not change a screen's persistence or confirmation semantics.
 
 Vertically center the semantic field icon, leading label, trailing current value and accessory.
 Use neutral value foreground across workspaces and explicit field metadata for semantic icons;
@@ -259,12 +260,12 @@ ordering and system accessibility. Do not add another custom calendar or raw tim
 
 ## Undo feedback
 
-Confirmed reversible task/reminder lifecycle actions offer a ten-second Sonner Undo action,
+Confirmed reversible task/reminder lifecycle actions offer Undo in a toast for six seconds,
 including successful members of a batch. Name the confirmed action; never offer Undo for an
 unconfirmed write. Each Undo is consumed once, uses the returned revision/updatedAt, reports its
-own pending/result through Sonner, and refreshes results and notification scheduling. A newer
+own failure in a toast, and refreshes results and notification scheduling. A newer
 change must cause a conflict, never be silently overwritten; the original API session bounds the
-callback. Failed batch members remain selected. No inline action-result messages.
+callback. Failed batch members remain selected. 
 
 Container transitions can move/archive/complete children: do not advertise a false inverse.
 Until the API supports transactional reversal of that whole operation, retain the explicit
@@ -310,11 +311,9 @@ Provider setup is an explicit browser handoff when no registered native return e
 launch is not provider authorization; refresh authoritative connection state on return. Activity
 states its latest-100 contract and filters only that loaded history; detail omits private before/after
 payloads. iPhone due-alert permission/scheduling and server text-message policy are distinct
-capabilities. Sonner owns every discrete action and error, including explicit refresh commands.
-Routine native pull-to-refresh pulses the nohmi mark, with silent success and one Sonner error;
-it shows no loading or success toast. Successful background autosaves stay silent.
-Configuration state and correction controls are allowed inline,
-not action-result messages. Device acceptance never proves a visible banner, provider grant,
+capabilities. Results follow the [five questions](feedback.md#five-questions).
+Pull-to-refresh pulses the nohmi mark, with silent success and one toast on failure. Successful
+background autosaves stay silent. Device acceptance never proves a visible banner, provider grant,
 SMS delivery or background execution.
 
 ### Settings hierarchy and color ownership
@@ -354,8 +353,8 @@ supports: browser and operating system, "nohmi app" for the app's own signature,
 product name, or "Unknown device". A device row stacks the name over one line of recency
 ("Active 3 hours ago"); exact times, IP and the raw user agent stay on the child page. Sign out
 sits in its own group below the ordinary account actions. Invitations have separate
-list/create pages. Agents opens concise Connected agents, Setup, Reviews, Access and Review
-policy pages; setup material, token permissions and one-time secrets do not become a root-page wall.
+list/create pages. Agents is one page of apps, upkeep and the person's own
+automations, with a short page behind each row; setup material, token permissions and one-time secrets do not become a root-page wall.
 Agents copy says "permissions", never "scopes", and names permissions in plain language; a
 confirmation states what will happen in the same words as the screen it belongs to.
 All existing human authority, role checks, scope confirmations and secret-clearing guards remain.

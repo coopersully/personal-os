@@ -12,7 +12,8 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
-import { dayAndTime } from "../../components/when";
+import { dayAndTimeInSentence } from "../../components/when";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
@@ -32,7 +33,7 @@ type InboxCard = FinanceCard | PaydayCard | (StackDecision & { row: ScheduleRow 
 /** The workspaces whose choices one swipe can answer. Mail's need its own editor. */
 export type InboxWorkspace = "calendar" | "tasks" | "finances";
 
-const at = (value: string, timeZone: string) => dayAndTime(value, Date.now(), timeZone);
+const at = (value: string, timeZone: string) => dayAndTimeInSentence(value, Date.now(), timeZone);
 
 function scheduleCard(owner: string | undefined, row: ScheduleRow) {
   const { schedule } = row;
@@ -41,7 +42,7 @@ function scheduleCard(owner: string | undefined, row: ScheduleRow) {
     key: JSON.stringify([owner, workspaceDecisionKey(row)]),
     workspace: row.workspace,
     question: schedule.title,
-    detail: `${move ? "Move" : "Schedule"} to ${at(schedule.scheduledAt, schedule.timezone)}?`,
+    detail: `${move ? "Move to" : "Schedule for"} ${at(schedule.scheduledAt, schedule.timezone)}?`,
     reason: schedule.reason,
     body: schedule.previousAt ? (
       <CurrentTime value={at(schedule.previousAt, schedule.timezone)} />
@@ -77,9 +78,11 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
+  const often = useShownInterval(15_000);
+  const seldom = useShownInterval(60_000);
   const reads = (workspace: InboxWorkspace) => ({
     enabled: Boolean(owner) && workspaces.includes(workspace),
-    refetchInterval: 15_000,
+    refetchInterval: often,
     meta: { scopedReadFeedback: true },
     queryKey: ["decisions", owner, workspace],
   });
@@ -90,7 +93,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   // A paycheck lands at most every few days, so its questions are read less often.
   const payday = useQuery({
     ...reads("finances"),
-    refetchInterval: 60_000,
+    refetchInterval: seldom,
     queryKey: ["decisions", owner, "payday"],
     queryFn: () => api.getFinancePayday(),
   });
@@ -104,7 +107,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   });
   const deferrals = useQuery({
     enabled: Boolean(owner),
-    refetchInterval: 15_000,
+    refetchInterval: often,
     staleTime: 15_000,
     meta: { scopedReadFeedback: true },
     queryKey: ["decisions", owner, "deferred"],
@@ -127,17 +130,27 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
     for (const workspace of failure.retryable)
       for (const query of queries[workspace]) void query.refetch();
   };
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
+    if (!shown) return;
     const id = `decisions-sources-${owner}`;
     if (!failure.signature) return void dismissToast(id);
     if (failure.announced) return;
-    actionToast(failure.message).error({
+    actionToast(failure.message).problem({
       id,
       ...(failure.retryable.length
         ? { action: { label: "Retry", onClick: () => retry.current() } }
         : {}),
     });
-  }, [owner, failure.signature, failure.announced, failure.message, failure.retryable.length]);
+  }, [
+    owner,
+    failure.signature,
+    failure.announced,
+    failure.message,
+    failure.retryable.length,
+    shown,
+  ]);
   // Not tied to this mount: a chart can close over an answer that is still being saved, and its
   // result, the rest of its batch and its Undo must survive that.
   const current = currentSession;

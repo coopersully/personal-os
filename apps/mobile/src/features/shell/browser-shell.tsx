@@ -23,18 +23,23 @@ import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import type { ExpoDispatch } from "../../navigation/dispatch";
 import { loadedWebHost, loadWebHost, type WebHostModule } from "../../navigation/web-host-loader";
+import { WebWorkspaceActive } from "../../navigation/web-workspace-slot";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { nameAccount } from "../auth/account-identity";
 import { SessionContext } from "../auth/context";
 import type { SessionState } from "../auth/session";
 import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
+import { followWorkspaceSettingsChanges } from "../settings/settings-changes.web";
 import { MobileDataProvider } from "../tasks/data";
 import { AccountSetupScreen } from "./account-setup";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
+import { ConnectAppScreen } from "./connect-app";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
+import { DesktopChanges } from "./desktop-window";
 import { useDocumentTheme } from "./document-theme";
 import { shellDraws, shellGate, type WrittenLocation } from "./gate";
+import { discardInvitationLink, endsInvitation } from "./invitation-link";
 import { ManagerPaneProvider } from "./manager-pane";
 import { shellNavigate } from "./navigate";
 import { RegisterScreen } from "./registration";
@@ -120,15 +125,9 @@ export function WebFallback({
   signedOut: () => void;
 }) {
   const location = useShellLocation();
-  const pathname = location.pathname.replace(/\/+$/, "") || "/";
   const mobileClient = useOptionalQueryClient();
   const workspace = useMemo(
     () => ({
-      // Expo routes render in the shell, never inside the web host.
-      owns: () => false,
-      pathname,
-      wrap: (_user: User, content: ReactNode) => content,
-      render: () => null,
       manager: () =>
         mobileClient ? (
           <QueryClientProvider client={mobileClient}>
@@ -136,9 +135,8 @@ export function WebFallback({
           </QueryClientProvider>
         ) : null,
       onSignedOut: signedOut,
-      enter: (href: string) => shellNavigate(href, { replace: true }),
     }),
-    [pathname, mobileClient, signedOut],
+    [mobileClient, signedOut],
   );
   return (
     <WebHost
@@ -166,6 +164,8 @@ function ShellRenderer({ children }: PropsWithChildren) {
 function AccountIdentity({ user, children }: PropsWithChildren<{ user: User }>) {
   const client = useQueryClient();
   useState(() => nameAccount(client, user));
+  // Settings pages in the web host save through its own cache; re-read Expo's copy.
+  useEffect(() => followWorkspaceSettingsChanges(client), [client]);
   return children;
 }
 
@@ -186,7 +186,7 @@ function ShellAccount({
   children,
 }: PropsWithChildren<{
   user: User;
-  mode: "app" | "web" | "setup";
+  mode: "app" | "web" | "setup" | "connect";
   search: string;
   blocked: boolean;
   retry: () => Promise<void>;
@@ -206,6 +206,8 @@ function ShellAccount({
         <ManagerPaneProvider>
           {mode === "setup" ? (
             <AccountSetupScreen user={user} search={search} />
+          ) : mode === "connect" ? (
+            <ConnectAppScreen key={search} user={user} search={search} />
           ) : mode === "app" ? (
             <WorkspaceMotion>
               <ShellFrame>
@@ -213,10 +215,14 @@ function ShellAccount({
               </ShellFrame>
             </WorkspaceMotion>
           ) : (
-            <WebFallback cache={cache} signedOut={signedOut} />
+            <>
+              <WebFallback cache={cache} signedOut={signedOut} />
+              <WebWorkspaceActive.Provider value={false}>{children}</WebWorkspaceActive.Provider>
+            </>
           )}
         </ManagerPaneProvider>
         {blocked ? <AccountRecovery retry={retry} /> : null}
+        <DesktopChanges />
       </AccountIdentity>
     </MobileDataProvider>
   );
@@ -249,6 +255,10 @@ function ShellGateView({
   useEffect(() => {
     if (target) router.replace(target as Href);
   }, [target]);
+  const invitationOver = endsInvitation(state.status, gate);
+  useEffect(() => {
+    if (invitationOver) discardInvitationLink();
+  }, [invitationOver]);
   // The web host decided the account ended (its own 401, or its sign-out): learn it here too.
   const signedOut = useCallback(() => void session.restore().catch(() => {}), [session]);
   const signedOutOnWeb = useRef(false);
@@ -285,6 +295,7 @@ function ShellGateView({
     case "web":
     case "app":
     case "setup":
+    case "connect":
       if (state.status !== "signedIn") return <WebFallback cache={cache} signedOut={signedOut} />;
       return (
         <ShellAccount
@@ -332,16 +343,17 @@ export function ExpoBrowserShell({
         // the web host's cache, so another account never sees the previous one's web reads.
         const owner = next.status === "signedIn" ? next.user.id : null;
         if (next.status === "signedOut" || (owner !== null && owner !== account.current)) {
-          if (next.status === "signedOut") {
-            resetManagerDraft();
-            setBlocked(false);
-          }
+          if (next.status === "signedOut") resetManagerDraft();
           if (account.current !== null || next.status === "signedOut") {
             cache.current?.clear();
             cache.current = null;
           }
         }
-        if (next.status === "signedIn" || next.status === "signedOut") account.current = owner;
+        if (next.status === "signedIn" || next.status === "signedOut") {
+          account.current = owner;
+          // Any answer about the account ends the block an unanswered check left behind.
+          setBlocked(false);
+        }
         setState(next);
       },
     }),
@@ -387,9 +399,12 @@ export function ExpoBrowserShell({
       void session.revalidate().catch(() => setBlocked(true));
     };
     window.addEventListener("focus", check);
+    // A computer waking up checks before its network is back.
+    window.addEventListener("online", check);
     document.addEventListener("visibilitychange", check);
     return () => {
       window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
       document.removeEventListener("visibilitychange", check);
     };
   }, [session]);

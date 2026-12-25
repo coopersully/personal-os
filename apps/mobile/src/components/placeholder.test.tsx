@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Placeholder } from "./placeholder";
 import { Pulse } from "./pulse.ios";
 
-const h = vi.hoisted(() => ({ reduced: false, steps: [] as string[] }));
+const h = vi.hoisted(() => ({
+  reduced: false,
+  steps: [] as string[],
+  waits: [] as number[],
+  finish: undefined as undefined | ((result: { finished: boolean }) => void),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -15,7 +20,17 @@ vi.mock("react-native", async () => {
     ...native,
     Animated: {
       ...native.Animated,
-      timing: () => ({}),
+      Value: class {
+        interpolate = () => 0;
+      },
+      timing: (_value: object, { delay }: { delay: number }) => ({
+        start: (finish: typeof h.finish) => {
+          h.steps.push("appear");
+          h.waits.push(delay);
+          h.finish = finish;
+        },
+        stop: () => h.steps.push("gone"),
+      }),
       sequence: () => ({}),
       loop: () => ({ start: () => h.steps.push("start"), stop: () => h.steps.push("stop") }),
     },
@@ -29,6 +44,8 @@ afterEach(() => {
   cleanup();
   h.reduced = false;
   h.steps = [];
+  h.waits = [];
+  vi.useRealTimers();
 });
 
 it("announces one loading landmark in either shape", () => {
@@ -42,10 +59,26 @@ it("announces one loading landmark in either shape", () => {
   expect(screen.getByRole("progressbar", { name: "Loading today" })).toBeInTheDocument();
 });
 
-it("pulses while it waits and holds still under Reduce Motion", () => {
-  render(<Pulse>waiting</Pulse>).unmount();
-  expect(h.steps).toEqual(["start", "stop"]);
+it("waits out of sight for a moment, then breathes, and holds still under Reduce Motion", () => {
+  const view = render(<Pulse>waiting</Pulse>);
+  expect(h.steps).toEqual(["appear"]);
+  expect(h.waits[0]).toBeGreaterThan(100);
+  act(() => h.finish?.({ finished: true }));
+  view.unmount();
+  expect(h.steps).toEqual(["appear", "start", "gone", "stop"]);
   h.reduced = true;
+  h.steps = [];
   render(<Pulse>waiting</Pulse>);
-  expect(h.steps).toEqual(["start", "stop"]);
+  act(() => h.finish?.({ finished: true }));
+  expect(h.steps).toEqual(["appear"]);
+});
+
+it("says it is still loading only once the wait is long", () => {
+  vi.useFakeTimers();
+  render(<Placeholder label="Loading rules">its own shape</Placeholder>);
+  expect(screen.getByText("its own shape")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(3_900));
+  expect(screen.queryByText("Still loading…")).toBeNull();
+  act(() => vi.advanceTimersByTime(200));
+  expect(screen.getByText("Still loading…")).toBeInTheDocument();
 });

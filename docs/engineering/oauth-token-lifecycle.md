@@ -25,8 +25,46 @@ These are the complete production access/refresh writers; fixture insertion is s
 
 Client revoke affects issued grants, not an unused already-consented five-minute authorization
 code. A valid PKCE code may exchange afterward as new authorization. No revocation epoch is
-claimed. A committed refresh with a lost response consumes the old refresh once: reconnect/new
-authorization is required, never secret persistence, replay, or a fabricated successor.
+claimed. 
+
+`GET /oauth/authorize` checks the client and return address, then opens the app's own `/connect` page
+with the request packed into one opaque token, so a signed-out person signs in and comes back to it.
+`/v1/oauth/approval` reads the request for a verified person's session and issues the code. A person
+picks Off, Read or Change per area; the code never carries a permission the app did not ask for, the
+account cannot grant, or the person turned off. The app's name is its own claim, so the page always
+shows the return address and gives a brand's mark only to that brand's address.
+
+The approval names the account the page showed and is refused when another one is signed in by then.
+A scope nohmi does not support goes back to the app as `invalid_scope`; an account with nothing the
+app asked for goes back as `access_denied`. A person whose email is not confirmed confirms it first:
+the request waits in that browser, so the tab, or the emailed link opened in the same browser, carries
+on with it. A link opened in another browser confirms the email, and the first tab continues.
+
+An authorization code names the connection its tokens belong to: a new one, or this app's earlier one
+when the person keeps "Same agent as before". Then the exchange revokes the earlier connection's
+tokens in the same transaction and issues new ones under its connection ID, so the agent identity and
+schedules carry on. An app is recognized by its registration, or by its name together with the place
+it returns to, on either address of the same connector; the person always confirms. Presenting a used
+code again is refused. With the right verifier and more than a minute later, it also ends the
+connection, unless a newer sign-in has replaced that one.
+
+`PATCH /v1/agent-accounts/connections/{id}/access` lets the person set each area to Off, Read or
+Change without reconnecting. It rewrites the scopes of the connection's live tokens behind the same
+gates, so the app's next request and every renewal follow it. It never adds an `:execute` scope or
+Today delegation, and it records who changed what. Rotation evidence keeps the scopes each renewal
+had at the time.
+
+A committed refresh whose response is lost does not end the connection. The client still holds the
+token it presented, so presenting it again renews from the newest successor: that successor's refresh
+is retired, and a fresh pair and rotation edge follow it in the same transaction. This works only
+while no access token issued after the presented one has been used or revoked, for at most eight lost
+renewals in a row, and within the presented token's own thirty days. Once any later token is used,
+the presented token is a replay and is refused. When it comes back more than a minute after it was
+replaced, that sign-in ends: its tokens are revoked and the person signs in again. No secret is stored or returned twice.
+
+`/oauth/token` refuses with the RFC 6749 body (`invalid_grant`, `invalid_request` or
+`unsupported_grant_type`, HTTP 400) so clients can tell an ended grant from a fault. The MCP endpoint
+answers 401 only when the API refuses the credential; an API outage is 503 with `Retry-After`.
 
 `oauth_access_token_rotations` contains safe owner/client/audience/connection/actor IDs, scope
 snapshots and issuance time only. No hashes or credentials are copied. There is no historical

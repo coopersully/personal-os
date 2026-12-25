@@ -120,9 +120,11 @@ export function eventOccursOnDay(event: CalendarEvent, day: LocalDate, timeZone:
     return date >= event.startsAt.slice(0, 10) && date < event.endsAt.slice(0, 10);
   }
   const range = calendarRange(day, 1, timeZone);
+  const start = new Date(event.startsAt).getTime();
   return (
-    new Date(event.startsAt).getTime() < new Date(range.to).getTime() &&
-    new Date(event.endsAt).getTime() > new Date(range.from).getTime()
+    start < new Date(range.to).getTime() &&
+    // An event with no length still has its first moment, so one at midnight belongs to that day.
+    Math.max(start + 1, new Date(event.endsAt).getTime()) > new Date(range.from).getTime()
   );
 }
 
@@ -200,6 +202,16 @@ export function dayEvents(
     allDay: today.filter((event) => event.allDay).sort(byStart),
     timed: layoutDayEvents(today, day, timeZone, leastMinutes),
   };
+}
+
+/** Whether an event shares time with another: short ones drawn side by side may only be close. */
+export function overlapsAnother(event: CalendarEvent, layouts: readonly DayEventLayout[]) {
+  return layouts.some(
+    ({ event: other }) =>
+      other !== event &&
+      Date.parse(other.startsAt) < Date.parse(event.endsAt) &&
+      Date.parse(other.endsAt) > Date.parse(event.startsAt),
+  );
 }
 
 /** Agenda days in order, omitting days with nothing on them. */

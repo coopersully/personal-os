@@ -197,7 +197,7 @@ it("uses only applicable saved evidence, preserves provenance and never asks for
   expect(screen.getByText("Hypothetical completion: 2027-03-31")).toBeInTheDocument();
   rerender(
     <FinanceGoalScenarioExplorer
-      connectedGoal={{ goal: { ...goal, version: 4 }, ownerUserId, todayLocalDate: "2027-01-31" }}
+      connectedGoal={{ goal: { ...goal, version: 2 }, ownerUserId, todayLocalDate: "2027-01-31" }}
       onConfirmProgress={reconfirm}
     />,
   );

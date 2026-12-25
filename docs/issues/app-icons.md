@@ -9,7 +9,8 @@ workspace icons.
 - [x] 16 icons, counting today's Graphite, which stays the default
 - [x] Picker in Settings, Look, with a ring around the current icon
 - [x] Icon sets and their names added to the Xcode project on every prebuild
-- [ ] Built in Xcode and changed on a simulator
+- [x] Built in Xcode for the simulator, with every icon set in the app
+- [ ] Changed on a simulator
 - [ ] In a build on Cooper's iPhone
 
 ## Workspaces on the Home Screen

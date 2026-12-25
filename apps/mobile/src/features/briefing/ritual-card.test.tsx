@@ -11,8 +11,7 @@ import {
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { errorMessage } from "../tasks/data";
-import { afterRitual, ritualLiveActivity, TodayRitualCard } from "./ritual-card";
+import { afterRitual, marksThatFit, ritualLiveActivity, TodayRitualCard } from "./ritual-card";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -82,10 +81,6 @@ vi.mock("../../components/glass-surface", async () => ({
 vi.mock("../../components/keyboard-avoiding-page", async () => ({
   KeyboardAvoidingPage: (await import("../../../test/native")).View,
 }));
-vi.mock("./sky-context", () => ({
-  useTodaySky: () => ({ sky: { ink: "white", secondary: "white", inkOnDark: true } }),
-}));
-
 const checkbox = (id: string, label: string): RitualStep => ({ id, label, kind: "checkbox" });
 function occurrence(
   steps: RitualStep[],
@@ -166,22 +161,25 @@ function mount() {
     </QueryClientProvider>,
   );
 }
-const card = (name = "Morning") => screen.findByRole("button", { name: new RegExp(`^${name} · `) });
+const card = (name = "Morning") =>
+  screen.findByRole("button", { name: new RegExp(`^${name}\\. `) });
 const noCard = (name = "Morning") =>
   waitFor(() =>
-    expect(screen.queryByRole("button", { name: new RegExp(`^${name} · `) })).toBeNull(),
+    expect(screen.queryByRole("button", { name: new RegExp(`^${name}\\. `) })).toBeNull(),
   );
-async function openSheet(name = "Morning") {
+type Sheet = ReturnType<typeof within>;
+async function openSheet(name = "Morning"): Promise<Sheet> {
   fireEvent.click(await card(name));
   return within(screen.getByRole("dialog"));
 }
-const press = (sheet: ReturnType<typeof within>, name: string) =>
-  fireEvent.click(sheet.getByRole("button", { name }));
-/** What sits under Later, or under "…" beside the X when another button has Later's place. */
-const pressMore = (sheet: ReturnType<typeof within>, name: string) => {
-  press(sheet, sheet.queryByRole("button", { name: "Later" }) ? "Later" : "More");
-  press(sheet, name);
-};
+const press = (sheet: Sheet, name: string) => fireEvent.click(sheet.getByRole("button", { name }));
+/** A step's tile, whatever its second line says. */
+const tile = (sheet: Sheet, label: string) =>
+  sheet
+    .getAllByLabelText(new RegExp(`^${label.replace("?", "\\?")}, `))
+    .find((element: HTMLElement) => element.tagName === "BUTTON") as HTMLElement;
+const tap = (sheet: Sheet, label: string) => fireEvent.click(tile(sheet, label));
+const steps = (current: RitualOccurrence) => current.definition.steps;
 /** Saves like the API: the answer lands, and the ritual completes once every step has one. */
 function serve(first: RitualOccurrence, streak = 4) {
   let current = first;
@@ -195,7 +193,10 @@ function serve(first: RitualOccurrence, streak = 4) {
         { ...response(stepId, input.value), submitted: input.submitted },
       ],
     };
-    if (ritualIsFullyAnswered(current)) current = { ...current, status: "completed" };
+    const read = (step: RitualStep) =>
+      step.type !== "show" || current.responses.some((row) => row.stepId === step.id && row.value);
+    if (ritualIsFullyAnswered(current) && steps(current).every(read))
+      current = { ...current, status: "completed" };
     return state(current, streak);
   });
   h.api.recordRitualAction.mockImplementation(async (_id, { kind }) => {
@@ -230,57 +231,74 @@ afterEach(() => {
 
 it("catches up with a step checked on the Lock Screen as soon as nohmi opens", async () => {
   mount();
-  expect(await card()).toHaveAccessibleName(/^Morning · 0 of 2\. Drink water/);
+  expect(await card()).toHaveAccessibleName(/^Morning\. 2 left, any order\. Drink water\. /);
   act(() => focusManager.setFocused(false));
   h.api.getCurrentRitual.mockResolvedValue(
     state({ ...morning, revision: 3, responses: [response("water", true)] }),
   );
   act(() => focusManager.setFocused(true));
   await waitFor(async () =>
-    expect(await card()).toHaveAccessibleName(/^Morning · 1 of 2\. Pick one thing/),
+    expect(await card()).toHaveAccessibleName(/^Morning\. One left\. Drink water, done\. /),
   );
   focusManager.setFocused(undefined);
 });
 
-it("says where the ritual stands on the card, and the whole card opens it", async () => {
+it("says what is left on the card, and the whole card opens it", async () => {
   serve({ ...morning, responses: [response("water", true)] });
   mount();
-  expect(await card()).toHaveAccessibleName("Morning · 1 of 2. Pick one thing. Last one");
-  expect(screen.getByText("Morning · 1 of 2 · 4-day streak")).toBeVisible();
+  expect(await card()).toHaveAccessibleName("Morning. One left. Drink water, done. Pick one thing");
+  expect(screen.getByText("Morning · 4-day streak")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
   const sheet = await openSheet();
-  expect(sheet.getByRole("heading", { name: "Pick one thing" })).toBeVisible();
+  expect(sheet.getByText("One left")).toBeVisible();
   press(sheet, "Close");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(h.api.saveRitualResponse).not.toHaveBeenCalled();
 });
 
-it("keeps a one-day streak quiet", async () => {
-  serve(morning, 1);
+it("keeps a one-day streak quiet, and counts the marks that don't fit", async () => {
+  serve(occurrence(Array.from({ length: 9 }, (_, n) => checkbox(`s${n}`, `Step ${n}`))), 1);
   mount();
   await card();
-  expect(screen.getByText("Morning · 0 of 2")).toBeVisible();
+  expect(screen.getByText("Morning")).toBeVisible();
+  expect(screen.getByText("+3")).toBeVisible();
 });
 
-it("goes one step at a time and says so when the last answer finishes it", async () => {
+it("shows only as many marks as fit across the card", () => {
+  // The card on a 320, 390 and 1100 point wide page, and before it has been measured.
+  expect([284, 354, 620, 0].map(marksThatFit)).toEqual([6, 7, 7, 7]);
+});
+
+it("says so when a ritual has only one step", async () => {
+  serve(occurrence([checkbox("water", "Drink water")]));
+  mount();
+  expect(await card()).toHaveAccessibleName("Morning. One thing to do. Drink water");
+});
+
+it("takes the steps in any order, and says so when the last one finishes it", async () => {
   serve(morning);
   mount();
   const sheet = await openSheet();
-  expect(sheet.getByText("Then Pick one thing")).toBeVisible();
-  expect(sheet.queryByRole("button", { name: "Undo" })).toBeNull();
-  press(sheet, "Done");
-  // The next step shows before the first answer has been saved.
-  expect(sheet.getByRole("heading", { name: "Pick one thing" })).toBeVisible();
-  expect(sheet.getByText("Morning · 1 of 2")).toBeVisible();
-  press(sheet, "Done");
-  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
-  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(2));
-  expect(saved(0)).toEqual([
-    "occurrence",
-    "water",
-    expect.objectContaining({ value: true, submitted: true, expectedRevision: 2 }),
+  expect(sheet.getByText("Good morning")).toBeVisible();
+  expect(sheet.getByText("Any order. Skip what you like.")).toBeVisible();
+  // The last step first.
+  tap(sheet, "Pick one thing");
+  // It shows before the answer has been saved, with the time it was done.
+  expect(tile(sheet, "Pick one thing")).toHaveAttribute("aria-checked", "true");
+  expect(sheet.getByText(/^8:00\sAM$/)).toBeVisible();
+  expect(sheet.getByText("One left")).toBeVisible();
+  tap(sheet, "Drink water");
+  expect(await sheet.findByText("Morning done")).toBeVisible();
+  expect([saved(0), saved(1)]).toEqual([
+    [
+      "occurrence",
+      "plan",
+      expect.objectContaining({ value: true, submitted: true, expectedRevision: 2 }),
+    ],
+    ["occurrence", "water", expect.objectContaining({ expectedRevision: 3 })],
   ]);
-  expect(saved(1)[2]).toEqual(expect.objectContaining({ expectedRevision: 3 }));
+  // A finished ritual is settled, so its ticks can't be taken back.
+  expect(tile(sheet, "Drink water")).toBeDisabled();
   press(sheet, "Back to today");
   expect(screen.queryByRole("dialog")).toBeNull();
   await noCard();
@@ -289,32 +307,88 @@ it("goes one step at a time and says so when the last answer finishes it", async
   expect(h.api.recordRitualAction).not.toHaveBeenCalled();
 });
 
-it("shows only the X on top, with the ways to put a step off under Later", async () => {
+it("takes a tick back with a second tap", async () => {
   serve(morning);
   mount();
   const sheet = await openSheet();
-  for (const name of ["Skip today", "Undo", "More"])
-    expect(sheet.queryByRole("button", { name })).toBeNull();
-  press(sheet, "Later");
-  expect(sheet.queryByRole("button", { name: "Undo" })).toBeNull();
-  expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
-  press(sheet, "Do this step later");
-  expect(sheet.getByRole("heading", { name: "Pick one thing" })).toBeVisible();
-  expect(sheet.queryByRole("button", { name: "Skip today" })).toBeNull();
-});
-
-it("takes the last answer back with Undo", async () => {
-  serve(morning);
-  mount();
-  const sheet = await openSheet();
-  press(sheet, "Done");
-  pressMore(sheet, "Undo");
-  expect(sheet.getByRole("heading", { name: "Drink water" })).toBeVisible();
+  tap(sheet, "Drink water");
+  tap(sheet, "Drink water");
+  expect(tile(sheet, "Drink water")).toHaveAttribute("aria-checked", "false");
   await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(2));
   expect(saved(1)[2]).toEqual(expect.objectContaining({ value: false }));
 });
 
-it("answers a question with one choice", async () => {
+it("doesn't take back the last tick while it is finishing the ritual", async () => {
+  serve(occurrence([checkbox("water", "Drink water")]));
+  mount();
+  const sheet = await openSheet();
+  tap(sheet, "Drink water");
+  tap(sheet, "Drink water");
+  expect(tile(sheet, "Drink water")).toHaveAttribute("aria-checked", "true");
+  expect(await sheet.findByText("Morning done")).toBeVisible();
+  expect(h.api.saveRitualResponse).toHaveBeenCalledOnce();
+});
+
+it("leaves another step open when a slow one finishes behind it", async () => {
+  const step = (id: string, label: string, extra: object = {}): RitualStep => ({
+    ...checkbox(id, label),
+    kind: "short_text",
+    ...extra,
+  });
+  serve(
+    occurrence([step("sort", "Sort", { suggest: "today.sort" }), step("mind", "On your mind")]),
+  );
+  let finish = () => {};
+  const item = {
+    kind: "task",
+    record: { id: "a", title: "Deck", lifecycle: "open", revision: 1, dueAt: null },
+  };
+  Object.assign(h.api, {
+    listTaskWorkspace: vi.fn(async () => ({
+      items: [{ ...item, record: { ...item.record, workDay: "2026-12-07", scheduledAt: null } }],
+      nextCursor: null,
+    })),
+    completeTask: vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...item.record, revision: 2 });
+        }),
+    ),
+  });
+  mount();
+  const sheet = await openSheet();
+  tap(sheet, "Sort");
+  fireEvent.click(await sheet.findByRole("checkbox", { name: "Deck" }));
+  press(sheet, "Done");
+  press(sheet, "Back");
+  tap(sheet, "On your mind");
+  const words = sheet.getByRole("textbox", { name: "On your mind" });
+  fireEvent.change(words, { target: { value: "Half a thought" } });
+  finish();
+  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledOnce());
+  expect(saved(0)[1]).toBe("sort");
+  expect(sheet.getByDisplayValue("Half a thought")).toBeVisible();
+});
+
+it("finishes early without a toast, leaving the rest undone", async () => {
+  serve(morning);
+  mount();
+  const sheet = await openSheet();
+  expect(sheet.queryByRole("button", { name: "Finish here" })).toBeNull();
+  tap(sheet, "Drink water");
+  expect(sheet.queryByRole("button", { name: "Skip today" })).toBeNull();
+  press(sheet, "Finish here");
+  expect(await sheet.findByText("Morning done")).toBeVisible();
+  expect(h.api.recordRitualAction).toHaveBeenCalledWith(
+    "occurrence",
+    expect.objectContaining({ kind: "complete" }),
+  );
+  expect(tile(sheet, "Pick one thing")).toHaveAttribute("aria-checked", "false");
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
+});
+
+it("answers a question with one choice, and opens it again on that answer", async () => {
   serve(
     occurrence(
       [
@@ -327,19 +401,19 @@ it("answers a question with one choice", async () => {
   );
   mount();
   const sheet = await openSheet("Evening");
-  expect(sheet.getByRole("button", { name: "Next" })).toBeDisabled();
+  expect(sheet.getByText("Good evening")).toBeVisible();
+  tap(sheet, "Mood");
+  expect(sheet.getByRole("button", { name: "Done" })).toBeDisabled();
   fireEvent.click(sheet.getByRole("radio", { name: "Good" }));
-  expect(sheet.getByRole("radio", { name: "Good" })).toHaveAttribute("aria-checked", "true");
-  press(sheet, "Next");
-  expect(sheet.getByRole("heading", { name: "Brush teeth" })).toBeVisible();
+  press(sheet, "Done");
+  // Back on the tiles, with the answer on its tile.
+  expect(tile(sheet, "Mood")).toHaveAccessibleName("Mood, done, Good");
   await waitFor(() => expect(saved(0)[2]).toEqual(expect.objectContaining({ value: "Good" })));
-  // Undo brings the question back with its answer in place.
-  pressMore(sheet, "Undo");
+  tap(sheet, "Mood");
   expect(sheet.getByRole("radio", { name: "Good" })).toHaveAttribute("aria-checked", "true");
-  // Closing drops that second look: it opens again on the step the card names.
-  press(sheet, "Close");
-  const again = await openSheet("Evening");
-  expect(again.getByRole("heading", { name: "Brush teeth" })).toBeVisible();
+  press(sheet, "Back");
+  expect(tile(sheet, "Brush teeth")).toBeVisible();
+  expect(h.api.saveRitualResponse).toHaveBeenCalledOnce();
 });
 
 it("takes only a valid typed answer, and a time the way people write it", async () => {
@@ -348,181 +422,72 @@ it("takes only a valid typed answer, and a time the way people write it", async 
       { id: "wake", label: "Wake time", kind: "time" },
       { id: "sleep", label: "Hours slept", kind: "number" },
       { id: "trip", label: "Next trip", kind: "date" },
-      { id: "note", label: "Note", kind: "short_text", optional: true },
+      checkbox("water", "Drink water"),
     ]),
   );
   mount();
   const sheet = await openSheet();
   const type = (label: string, value: string) =>
     fireEvent.change(sheet.getByRole("textbox", { name: label }), { target: { value } });
+  const enter = (label: string) =>
+    fireEvent.keyDown(sheet.getByRole("textbox", { name: label }), { key: "Enter" });
+  tap(sheet, "Wake time");
   type("Wake time", "25:00");
-  expect(sheet.getByRole("button", { name: "Next" })).toBeDisabled();
+  expect(sheet.getByRole("button", { name: "Done" })).toBeDisabled();
+  enter("Wake time");
   type("Wake time", "7:05");
-  press(sheet, "Next");
+  press(sheet, "Done");
+  tap(sheet, "Hours slept");
   type("Hours slept", "7.5");
-  fireEvent.keyDown(sheet.getByRole("textbox", { name: "Hours slept" }), { key: "Enter" });
+  enter("Hours slept");
+  await waitFor(() => expect(tile(sheet, "Next trip")).toBeVisible());
+  tap(sheet, "Next trip");
   type("Next trip", "2026-12-20");
-  press(sheet, "Next");
-  expect(sheet.getByText("Optional")).toBeVisible();
+  press(sheet, "Done");
   await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(3));
   expect([0, 1, 2].map((index) => saved(index)[2].value)).toEqual(["07:05", "7.5", "2026-12-20"]);
-  // Only the optional note is left, so the rest can be skipped.
-  press(sheet, "Skip the rest");
-  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
-  expect(h.api.recordRitualAction).toHaveBeenCalledWith(
-    "occurrence",
-    expect.objectContaining({ kind: "complete" }),
-  );
-  expect(h.toast.success).toHaveBeenCalledWith("Morning complete", { id: "toast-1" });
 });
 
-it("runs a timer step on its own clock and keeps Skip in reach", async () => {
+it("runs a timer step on its own clock", async () => {
   serve(
     occurrence([{ ...checkbox("stretch", "Stretch"), timerMinutes: 5 }, checkbox("eat", "Eat")]),
   );
   mount();
   const sheet = await openSheet();
-  expect(sheet.getByRole("timer", { name: "5:00 left" })).toBeVisible();
+  expect(tile(sheet, "Stretch")).toHaveAccessibleName("Stretch, 5 minute timer");
+  tap(sheet, "Stretch");
+  expect(sheet.getByRole("button", { name: "5:00 left. Start" })).toBeVisible();
   press(sheet, "Start");
   vi.setSystemTime(new Date("2026-12-07T08:01:00Z"));
   press(sheet, "Pause");
-  expect(sheet.getByRole("timer", { name: "4:00 left" })).toBeVisible();
-  expect(sheet.getByRole("button", { name: "Resume" })).toBeVisible();
-  // Start holds the left button, so skipping sits in the menu beside the X.
-  press(sheet, "More");
-  expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
-  press(sheet, "Close menu");
+  expect(sheet.getByRole("button", { name: "4:00 left. Resume" })).toBeVisible();
   press(sheet, "Done");
-  expect(sheet.getByRole("heading", { name: "Eat" })).toBeVisible();
-  press(sheet, "Done");
-  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
+  expect(tile(sheet, "Stretch")).toHaveAccessibleName("Stretch, done, 5 min");
 });
 
-it("offers today's open tasks as the one thing, or the person's own words", async () => {
-  const pick: RitualStep = {
-    id: "one",
-    label: "Pick the one thing",
-    kind: "short_text",
-    suggest: "today.tasks",
-  };
-  h.api.getTodayGlance.mockResolvedValue(
-    today({
-      needsYou: [
-        { kind: "task", title: "Sign the lease", context: "Due today" },
-        { kind: "decision", title: "Move lunch?" },
-      ],
-      checklist: [
-        { title: "Sign the lease", done: false },
-        { title: "Water plants", done: false },
-        { title: "Vitamins", done: true },
-      ],
-    }),
-  );
-  serve(occurrence([pick, checkbox("eat", "Eat")]));
-  mount();
-  let sheet = await openSheet();
-  // Until Today answers, "None today" would be a guess.
-  expect(sheet.getByText("Checking your tasks…")).toBeVisible();
-  expect(sheet.getByRole("button", { name: "None today" })).toBeDisabled();
-  fireEvent.click(await sheet.findByRole("radio", { name: "Sign the lease, Due today" }));
-  expect(sheet.getByRole("button", { name: "More" })).toBeVisible();
-  expect(sheet.getAllByRole("radio")).toHaveLength(2);
-  press(sheet, "Choose");
-  await waitFor(() =>
-    expect(saved(0)[2]).toEqual(expect.objectContaining({ value: "Sign the lease" })),
-  );
-  cleanup();
-  h.api.saveRitualResponse.mockClear();
-  serve(occurrence([pick, checkbox("eat", "Eat")]));
-  mount();
-  sheet = await openSheet();
-  await sheet.findByRole("radio", { name: "Water plants" });
-  press(sheet, "None today");
-  await waitFor(() =>
-    expect(saved(0)[2]).toEqual(expect.objectContaining({ value: "None today" })),
-  );
-  cleanup();
-  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
-  serve(occurrence([pick, checkbox("eat", "Eat")]));
-  mount();
-  sheet = await openSheet();
-  expect(await sheet.findByRole("textbox", { name: "Pick the one thing" })).toBeVisible();
-});
-
-it("shows a longer ritual whole, with every step tappable in any order", async () => {
-  const names = ["Water", "Shower", "Dress", "Eat", "Meds"];
-  serve(
-    occurrence([
-      ...names.map((name) => checkbox(name.toLowerCase(), name)),
-      { id: "note", label: "Note", kind: "short_text" },
-    ]),
-  );
-  mount();
-  const sheet = await openSheet();
-  expect(sheet.getAllByRole("checkbox")).toHaveLength(6);
-  fireEvent.click(sheet.getByRole("checkbox", { name: "Eat" }));
-  expect(sheet.getByRole("checkbox", { name: "Eat" })).toHaveAttribute("aria-checked", "true");
-  pressMore(sheet, "Do this step later");
-  press(sheet, "Done");
-  expect(sheet.getByRole("checkbox", { name: "Shower" })).toHaveAttribute("aria-checked", "true");
-  // Tapping a finished step reopens it.
-  fireEvent.click(sheet.getByRole("checkbox", { name: "Eat" }));
-  expect(sheet.getByRole("checkbox", { name: "Eat" })).toHaveAttribute("aria-checked", "false");
-  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(3));
-  // A step that needs typing takes the screen.
-  fireEvent.click(sheet.getByRole("checkbox", { name: "Note" }));
-  expect(sheet.getByRole("textbox", { name: "Note" })).toBeVisible();
-  expect(sheet.queryByRole("checkbox")).toBeNull();
-});
-
-it("brings the last reading back when finishing could not be recorded", async () => {
-  const show: RitualStep = {
+it("reads a step to look at, and only then finishes the ritual", async () => {
+  const look: RitualStep = {
     ...checkbox("look", "Look at today"),
     type: "show",
     source: "today.needs_you",
   };
-  serve(occurrence([show]));
-  h.api.recordRitualAction.mockRejectedValueOnce(new Error("offline"));
+  serve(occurrence([look, checkbox("water", "Drink water")]));
   mount();
   const sheet = await openSheet();
-  press(sheet, "Next");
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
-  expect(await sheet.findByRole("heading", { name: "Look at today" })).toBeVisible();
-  await waitFor(() => expect(sheet.getByRole("button", { name: "Next" })).toBeEnabled());
-  press(sheet, "Next");
-  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
-  await waitFor(() => expect(h.api.recordRitualAction).toHaveBeenCalledTimes(2));
-});
-
-it("reads the last step while the answer before it is still saving", async () => {
-  const show: RitualStep = {
-    ...checkbox("look", "Look at today"),
-    type: "show",
-    source: "today.needs_you",
-  };
-  const steps = [checkbox("water", "Drink water"), show];
-  serve(occurrence(steps));
-  let release: (() => void) | undefined;
-  h.api.saveRitualResponse.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        release = () =>
-          resolve(
-            state(occurrence(steps, { status: "completed", responses: [response("water", true)] })),
-          );
-      }),
-  );
-  mount();
-  const sheet = await openSheet();
+  tap(sheet, "Drink water");
+  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalled());
+  expect(sheet.getByText("One left")).toBeVisible();
+  tap(sheet, "Look at today");
   press(sheet, "Done");
-  // That answer settles the ritual, so it cannot be taken back.
-  expect(sheet.queryByRole("button", { name: "Undo" })).toBeNull();
-  press(sheet, "Next");
-  await waitFor(() => expect(release).toBeDefined());
-  await act(async () => release?.());
-  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
+  expect(await sheet.findByText("Morning done")).toBeVisible();
+  expect(saved(0)[2].tracksReading).toBe(true);
+  expect(saved(1)[1]).toBe("look");
+  // It can still be read after that, and nothing is saved again.
+  tap(sheet, "Look at today");
+  press(sheet, "Done");
+  expect(tile(sheet, "Look at today")).toBeVisible();
+  expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(2);
   expect(h.toast.error).not.toHaveBeenCalled();
-  expect(h.api.recordRitualAction).not.toHaveBeenCalled();
 });
 
 it("keeps what was typed when its save fails", async () => {
@@ -532,40 +497,15 @@ it("keeps what was typed when its save fails", async () => {
   h.api.saveRitualResponse.mockRejectedValueOnce(new Error("offline"));
   mount();
   const sheet = await openSheet();
+  tap(sheet, "Note");
   fireEvent.change(sheet.getByRole("textbox", { name: "Note" }), { target: { value: "Slept" } });
-  press(sheet, "Next");
+  press(sheet, "Keep it");
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
-  expect(await sheet.findByRole("textbox", { name: "Note" })).toHaveValue("Slept");
-});
-
-it("finishes a ritual whose last step is only read, without a toast", async () => {
-  const show: RitualStep = {
-    ...checkbox("look", "Look at today"),
-    type: "show",
-    source: "today.needs_you",
-  };
-  h.api.getTodayGlance.mockResolvedValue(today());
-  serve(occurrence([show]));
-  mount();
-  let sheet = await openSheet();
-  press(sheet, "Next");
-  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
-  await waitFor(() => expect(h.api.recordRitualAction).toHaveBeenCalledOnce());
-  expect(h.toast.success).not.toHaveBeenCalled();
-  expect(h.toast.loading).not.toHaveBeenCalled();
-  cleanup();
-  // After the last answer the server is done, but the step to read still comes first.
-  serve(occurrence([checkbox("water", "Drink water"), show]));
-  h.api.recordRitualAction.mockClear();
-  mount();
-  sheet = await openSheet();
-  press(sheet, "Done");
-  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalled());
-  await noCard();
-  expect(sheet.getByRole("heading", { name: "Look at today" })).toBeVisible();
-  press(sheet, "Next");
-  expect(sheet.getByRole("heading", { name: "Morning done" })).toBeVisible();
-  expect(h.api.recordRitualAction).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(tile(sheet, "Note")).toHaveAccessibleName("Note, Not saved. Try again"),
+  );
+  tap(sheet, "Note");
+  expect(sheet.getByRole("textbox", { name: "Note" })).toHaveValue("Slept");
 });
 
 it("ends on what the day needs, and starts clean when another ritual comes due", async () => {
@@ -613,26 +553,26 @@ it("ends on what the day needs, and starts clean when another ritual comes due",
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("raises one Sonner error for an answer that fails for a reason other than a conflict", async () => {
+it("raises one toast for an answer that fails for a reason other than a conflict", async () => {
   h.api.saveRitualResponse.mockRejectedValueOnce(new Error("offline"));
   mount();
   const sheet = await openSheet();
-  press(sheet, "Done");
+  tap(sheet, "Drink water");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t save this answer", {
-      description: errorMessage(new Error("offline")),
+      description: "Try again in a moment.",
     }),
   );
   expect(h.api.getCurrentRitual).toHaveBeenCalledOnce();
   expect(screen.queryByText(/Couldn’t save/)).toBeNull();
-  // The step comes back: its answer was never saved.
-  expect(await sheet.findByRole("heading", { name: "Drink water" })).toBeVisible();
+  // Its answer was never saved, so the step is open again.
+  await waitFor(() => expect(tile(sheet, "Drink water")).toHaveAttribute("aria-checked", "false"));
 
   // A conflict that persists after the one reread also ends in that single error.
   const conflict = () =>
     new ApiClientError({ code: "conflict", message: "This ritual changed.", status: 409 });
   h.api.saveRitualResponse.mockRejectedValueOnce(conflict()).mockRejectedValueOnce(conflict());
-  press(sheet, "Done");
+  tap(sheet, "Drink water");
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
   expect(h.api.getCurrentRitual).toHaveBeenCalledTimes(2);
 });
@@ -647,8 +587,8 @@ it("drops a queued answer once the occurrence it was given for has been replaced
   );
   mount();
   const sheet = await openSheet();
-  press(sheet, "Done");
-  press(sheet, "Done");
+  tap(sheet, "Drink water");
+  tap(sheet, "Pick one thing");
   await waitFor(() => expect(release).toBeDefined());
   await act(async () => release?.());
   // The replacement is a new visit: the screen closes and the late answer goes nowhere.
@@ -661,7 +601,7 @@ it("reports a Skip that changed, kept conflicting or failed, keeping the card", 
   mount();
   const sheet = await openSheet();
   h.api.recordRitualAction.mockResolvedValue({ outcome: "conflict", state: state(morning) });
-  pressMore(sheet, "Skip today");
+  press(sheet, "Skip today");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("This check-in changed", {
       id: "toast-1",
@@ -672,14 +612,12 @@ it("reports a Skip that changed, kept conflicting or failed, keeping the card", 
   expect(h.api.recordRitualAction).toHaveBeenCalledTimes(2);
 
   h.api.recordRitualAction.mockRejectedValueOnce(new Error("offline"));
-  press(sheet, "Later");
   await waitFor(() => expect(sheet.getByRole("button", { name: "Skip today" })).toBeEnabled());
-  press(sheet, "Close menu");
-  pressMore(sheet, "Skip today");
+  press(sheet, "Skip today");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t skip this check-in", {
       id: "toast-1",
-      description: errorMessage(new Error("offline")),
+      description: "Try again in a moment.",
     }),
   );
   expect(h.toast.success).not.toHaveBeenCalled();
@@ -696,9 +634,8 @@ it.each([
     h.api.getTodayGlance.mockResolvedValue(today({ agentConnected: true }));
     mount();
     const sheet = await openSheet(template === "morning" ? "Morning" : "Evening");
-    expect(sheet.getByText(/ · 0 of 1$/)).toBeVisible();
     expect(sheet.queryByText(/stack/)).toBeNull();
-    press(sheet, "Done");
+    tap(sheet, "Drink water");
     expect(await sheet.findByText(text)).toBeVisible();
   },
 );
@@ -708,9 +645,9 @@ it("leaves the choices to the chart's own Decide step, and out until an agent is
   mount();
   let sheet = await openSheet();
   await waitFor(() => expect(h.api.getTodayGlance).toHaveBeenCalled());
-  press(sheet, "Done");
-  press(sheet, "Done");
-  await sheet.findByRole("heading", { name: "Morning done" });
+  tap(sheet, "Drink water");
+  tap(sheet, "Pick one thing");
+  await sheet.findByText("Morning done");
   expect(sheet.queryByText(/stack/)).toBeNull();
   cleanup();
   h.api.getTodayGlance.mockResolvedValue(today({ agentConnected: true }));
@@ -721,37 +658,34 @@ it("leaves the choices to the chart's own Decide step, and out until an agent is
   );
   mount();
   sheet = await openSheet();
+  tap(sheet, "Clear the deck");
   expect(await sheet.findByText("stack calendar tasks")).toBeVisible();
   press(sheet, "Done");
-  await sheet.findByRole("heading", { name: "Morning done" });
+  await sheet.findByText("Morning done");
   expect(sheet.queryByText(/stack/)).toBeNull();
 });
 
 it("keeps the ritual open when finishing early fails", async () => {
   serve(
     occurrence(
-      [
-        checkbox("water", "Drink water"),
-        { id: "note", label: "Note", kind: "short_text", optional: true },
-      ],
+      [checkbox("water", "Drink water"), { id: "note", label: "Note", kind: "short_text" }],
       { responses: [response("water", true)] },
     ),
   );
   h.api.recordRitualAction.mockReset().mockRejectedValueOnce(new Error("offline"));
   mount();
   const sheet = await openSheet();
-  press(sheet, "Skip the rest");
+  press(sheet, "Finish here");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t finish this check-in", {
-      id: "toast-1",
-      description: errorMessage(new Error("offline")),
+      id: "today-ritual-owner",
+      description: "Try again in a moment.",
     }),
   );
-  expect(h.toast.loading).toHaveBeenCalledWith("Finishing check-in…");
-  expect(sheet.getByRole("textbox", { name: "Note" })).toBeVisible();
+  expect(tile(sheet, "Note")).toBeEnabled();
 });
 
-it("retries a failed ritual read from its Sonner error and clears it on recovery", async () => {
+it("retries a failed ritual read from its alert and clears it on recovery", async () => {
   h.api.getCurrentRitual.mockRejectedValueOnce(new Error("offline"));
   mount();
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
@@ -765,7 +699,7 @@ it("retries a failed ritual read from its Sonner error and clears it on recovery
 /** Skips the card and returns the Undo action from the Sonner success. */
 async function skipForUndo() {
   mount();
-  pressMore(await openSheet(), "Skip today");
+  press(await openSheet(), "Skip today");
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
       id: "toast-1",
@@ -783,7 +717,7 @@ async function skipForUndo() {
   return undo as Action;
 }
 
-it("reopens a skipped ritual from the ten-second Undo on its Sonner result", async () => {
+it("reopens a skipped ritual from the Undo on its toast", async () => {
   const undo = await skipForUndo();
   h.api.recordRitualAction.mockResolvedValueOnce({
     outcome: "applied",
@@ -803,7 +737,7 @@ it("reopens a skipped ritual from the ten-second Undo on its Sonner result", asy
   expect(screen.queryByText(/open again/)).toBeNull();
 });
 
-it("says through Sonner when a skipped ritual can no longer be reopened", async () => {
+it("says when a skipped ritual can no longer be reopened", async () => {
   const undo = await skipForUndo();
   h.api.recordRitualAction.mockResolvedValueOnce({
     outcome: "conflict",
@@ -823,7 +757,7 @@ it("says through Sonner when a skipped ritual can no longer be reopened", async 
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("This ritual can no longer be reopened.", {
       id: "toast-1",
-      description: errorMessage(new Error("offline")),
+      description: "Try again in a moment.",
     }),
   );
 
@@ -874,16 +808,20 @@ it("shows a Show step's live source and records Done for a Decide step", async (
   );
   mount();
   const sheet = await openSheet();
+  tap(sheet, "Left to spend");
   expect(await sheet.findByText("$420.00 left to spend")).toBeTruthy();
-  press(sheet, "Next");
+  press(sheet, "Done");
+  tap(sheet, "What needs you");
   fireEvent.click(await sheet.findByRole("link", { name: "Reply to Dana" }));
   expect(h.open).toHaveBeenCalledWith("/mail/1");
   expect(screen.queryByRole("dialog")).toBeNull();
-  // Coming back lands on the same step, ready to finish.
-  press(await openSheet(), "Done");
-  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalled());
-  expect(saved(0)[1]).toBe("needs");
-  expect(saved(0)[2]).toMatchObject({ value: true, submitted: true });
+  // Coming back lands on the tiles, with this one still to do.
+  const again = await openSheet();
+  tap(again, "What needs you");
+  press(again, "Done");
+  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(2));
+  expect(saved(1)[1]).toBe("needs");
+  expect(saved(1)[2]).toMatchObject({ value: true, submitted: true });
 });
 
 it("shows the due ritual as a Live Activity and ends it once the ritual is skipped", async () => {
@@ -903,7 +841,7 @@ it("shows the due ritual as a Live Activity and ends it once the ritual is skipp
       endsAt: "2026-12-07T23:00:00Z",
     }),
   );
-  pressMore(await openSheet(), "Skip today");
+  press(await openSheet(), "Skip today");
   await waitFor(() => expect(h.live).toHaveBeenLastCalledWith(null));
   expect(screen.queryByRole("button", { name: "Open morning" })).toBeNull();
 });
@@ -937,7 +875,6 @@ it("tells the Live Activity what is done, what each step takes and what the day 
     ],
     after: null,
   });
-  expect(ritualLiveActivity(started, { later: ["sleep"] })?.next[0]).toMatchObject({ id: "day" });
   expect(line({ kind: "needs_you", count: 1 })).toBe("1 thing needs you");
   expect(line({ kind: "needs_you", count: 3 })).toBe("3 things need you");
   expect(line({ kind: "clear", count: 0 })).toBe("Nothing else needs you");

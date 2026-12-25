@@ -491,6 +491,20 @@
       "when": 1798174881997,
       "tag": "0281_own_automations",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798175000000,
+      "tag": "0282_ritual_default_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798175060000,
+      "tag": "0283_ritual_default_steps_revision",
+      "breakpoints": true
     }
   ]
 }

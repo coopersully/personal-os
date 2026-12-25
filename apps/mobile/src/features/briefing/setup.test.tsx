@@ -318,8 +318,9 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
     expectedRevision: 0,
     timeZone: "UTC",
     steps: [
-      { label: "Glance at today's briefing", kind: "checkbox" },
-      { label: "Pick the one thing that matters most", kind: "checkbox" },
+      { label: "Glance at today's briefing", type: "show", source: "today.glance" },
+      { label: "Pick the one thing that matters most", suggest: "today.tasks" },
+      { label: "How did you sleep?", suggest: "rating" },
     ],
   });
 

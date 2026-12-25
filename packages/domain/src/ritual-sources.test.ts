@@ -249,6 +249,14 @@ describe("ritual sources", () => {
     ]);
     expect(
       ritualSourceView("finances.left_to_spend", {
+        finance: {
+          ...finance,
+          leftToSpend: { amountCents: 42000, untilDate: "2026-12-11", waitingForPay: true },
+        },
+      })?.items[1]?.detail,
+    ).toBe("Until your paycheck arrives");
+    expect(
+      ritualSourceView("finances.left_to_spend", {
         finance: { ...finance, leftToSpend: null, nextBill: null, currencyCode: null },
       })?.items,
     ).toHaveLength(1);

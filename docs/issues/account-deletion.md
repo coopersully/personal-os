@@ -33,6 +33,8 @@ Cooper asked for it on December 25, 2026, after the bug sweep found neither the 
   another person's Google access left alone; every QA fixture account; wrong password; retries, and giving up.
 - `packages/connectors/src/{google.edges,plaid,x}.test.ts`: each provider's request, and access already gone.
 - `apps/mobile/src/features/settings/delete-account.test.tsx`: both confirmations, the error and signing out.
+- A local browser run on the demo account, filled with data: wrong password, then deleted in 0.3 seconds and
+  back at sign-in with "Account deleted".
 
 ## Could still fail in production
 

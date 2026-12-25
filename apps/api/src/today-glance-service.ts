@@ -80,6 +80,8 @@ export type TodayGlanceProviderAccount = {
   lastSyncedAt: string | null;
   /** The owning workspace itself calls this account's data stale. */
   ownerStale?: boolean;
+  /** Kept in nohmi with no provider behind it, so there is nothing to sync. */
+  local?: boolean;
 };
 
 export type TodayGlanceRange = { from: string; to: string };
@@ -271,9 +273,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     if (!mail) sources.push(noAccess("mail"));
     else if (!mail.ok) sources.push(failed("mail"));
     else {
-      sources.push(
-        providerCoverage("mail", mail.value.accounts, current, TODAY_GLANCE_STALE_AFTER_MS.mail),
-      );
+      sources.push(mailCoverage(mail.value.accounts, current, generatedAt));
       if (mail.value.accounts.length > 0) {
         const rows = mail.value.threads.map((thread) => mailItem(thread, agentConnected));
         items.push(...rows);
@@ -570,6 +570,22 @@ function calendarCoverage(
     current,
     TODAY_GLANCE_STALE_AFTER_MS.calendar,
   );
+}
+
+/**
+ * Connected inboxes need a recent sync. An inbox kept only in nohmi, such as a demo account's, is
+ * read directly like a local calendar, so it is covered and cannot make Mail look out of date.
+ */
+function mailCoverage(
+  accounts: readonly TodayGlanceProviderAccount[],
+  current: Date,
+  generatedAt: string,
+): TodayGlanceSource {
+  const connected = accounts.filter((account) => !account.local);
+  if (accounts.length > 0 && connected.length === 0) {
+    return { checkedAt: generatedAt, coverage: "covered", workspace: "mail" };
+  }
+  return providerCoverage("mail", connected, current, TODAY_GLANCE_STALE_AFTER_MS.mail);
 }
 
 function stillLinking(account: FinanceAccount) {

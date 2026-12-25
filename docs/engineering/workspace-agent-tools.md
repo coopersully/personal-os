@@ -8434,7 +8434,7 @@ Read the timestamped refresh receipt, pending work or exact recovery reason. A c
 
 ## get_finance_glance
 
-Read the one-line answer to "Am I okay?": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.
+Read the one-line answer to "Am I okay?": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Every read works the answer out again from current records, so an edit shows at once. computedAt is when the oldest spending balance was read from the bank, not when the answer was worked out, so an edit does not move it. openQuestions counts only what the person has been asked; get_finance_review_backlog counts everything still to sort. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

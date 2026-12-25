@@ -176,8 +176,8 @@ Found while cleaning up a real account with a year of history.
 - [x] **Refused repayment matches left questions nobody could close.** They close when the
       reimbursement is matched or cancelled, and upkeep closes any left from before.
 - [ ] Confirm the budget's accounts when the person approves a budget, so agents need no extra step.
-- [ ] The glance is worked out on every read, but it looks stale after edits. Its time is the oldest bank
-      balance, and its count covers only questions already asked. Name both plainly.
+- [x] **The glance looked stale to agents after edits.** It is worked out on every read. Its time is the
+      oldest bank balance, and its count covers only questions already asked. The tool now says so.
 
 ### Correcting nohmi
 

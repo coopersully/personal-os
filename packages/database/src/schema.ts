@@ -912,7 +912,11 @@ export const oauthRefreshTokens = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex("oauth_refresh_tokens_hash_idx").on(table.tokenHash)],
+  (table) => [
+    uniqueIndex("oauth_refresh_tokens_hash_idx").on(table.tokenHash),
+    // Every agent request asks whether its access token can still be renewed.
+    index("oauth_refresh_tokens_access_token_idx").on(table.accessTokenId),
+  ],
 );
 
 export type StoredDailyBrief = {
@@ -2046,7 +2050,10 @@ export const mailMessages = pgTable(
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
     ...timestamps,
   },
-  (table) => [uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId)],
+  (table) => [
+    uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId),
+    index("mail_messages_received_idx").on(table.receivedAt, table.threadId),
+  ],
 );
 
 /**

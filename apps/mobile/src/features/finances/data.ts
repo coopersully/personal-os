@@ -68,6 +68,16 @@ export function useUpcoming() {
   return { ...query, configurationMissing: !timezone };
 }
 
+/** After a money goal changes. Tasks shows the same goals beside the ones they support. */
+export function useRefreshFinanceGoals() {
+  const { owner } = useFinance();
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: ["tasks", "money-goals"] });
+    return client.invalidateQueries({ queryKey: ["finances", owner] });
+  };
+}
+
 /** Native tabs remain mounted; revalidate their owner-scoped records on return. */
 export function useFinanceRefresh(keys: readonly string[]) {
   const { owner } = useFinance();

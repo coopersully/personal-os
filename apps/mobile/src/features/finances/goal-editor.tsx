@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -22,7 +21,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { DateField } from "../tasks/date-field";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { goalPriorities, isCalendarDate, parseTarget } from "./goal-progress";
 import { confirmedRejection } from "./mutations";
@@ -30,7 +29,7 @@ import { Copy, FinanceScreen, ReadState } from "./ui";
 
 function GoalForm({ record, known }: { record: FinanceGoal | null; known: string[] }) {
   const { api, owner, timezone } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshFinanceGoals();
   // Keep the reviewed version with the draft; background refresh never overwrites edits.
   const [snapshot] = useState(record);
   const [knownIds] = useState(known);
@@ -76,7 +75,6 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           onAccept: () => router.back(),
         })
       : router.back();
-  const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
   /** Reports a write the server answered; returns whether it was applied. */
   const applied = (
     result: { outcome: string; communication: { headline: string } },

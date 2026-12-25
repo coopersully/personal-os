@@ -371,15 +371,12 @@ test("resync never follows a replaced folder or infers ownership after cache los
   assert.equal(await readFile(join(destination, "old.svg"), "utf8"), "old");
 });
 
-test("both web shells remove signup secrets before starting the application", () => {
+test("the web shell removes signup secrets before starting the application", () => {
   const script = readFileSync(web("public/signup-link.js"), "utf8");
-  for (const filename of [web("index.html"), join(workspace, "apps/mobile/public/index.html")]) {
-    const html = readFileSync(filename, "utf8");
-    assert.match(
-      html,
-      /<head>\s*<meta charset="UTF-8" \/>\s*<script src="\/signup-link.js"><\/script>/,
-    );
-  }
+  assert.match(
+    readFileSync(join(workspace, "apps/mobile/public/index.html"), "utf8"),
+    /<head>\s*<meta charset="UTF-8" \/>\s*<script src="\/signup-link.js"><\/script>/,
+  );
   const location = new URL("https://example.com/signup?next=%2Ftasks#inviteCode=abcd2345");
   const window = {};
   const history = {

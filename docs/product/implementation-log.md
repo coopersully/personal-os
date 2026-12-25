@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — The Vite web build is gone
+
+- The Expo export is the only web build. `pnpm dev` starts it on port 5173.
+- Nothing changes for people using nohmi. Older pages the new shell still opens stay until they are
+  ported; see the [cutover checklist](../issues/expo-cutover-and-auto-ship.md).
+
 ## 2026-12-25 — Browser fixes, and browser tests run on the shipped interface
 
 - **Detailed view** in Finances opens the detailed page instead of Today.

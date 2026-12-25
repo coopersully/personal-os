@@ -63,6 +63,7 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo run:ios",
+    "dev": "node scripts/sync-web-public.mjs && expo start --web --port 5173",
     "web:container": "node scripts/sync-web-public.mjs && expo start --offline --web --port 5173 --max-workers 2",
     "web": "node scripts/sync-web-public.mjs && expo start --web",
     "typecheck": "tsc --noEmit",

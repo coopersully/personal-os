@@ -144,7 +144,6 @@ test("the development Compose project isolates the full stack without Docker soc
   const compose = await readFile(path.join(root, ".codex/runtime/compose.yaml"), "utf8");
   const dockerfile = await readFile(path.join(root, ".codex/runtime/Dockerfile.dev"), "utf8");
   const dockerignore = await readFile(path.join(root, ".dockerignore"), "utf8");
-  const vite = await readFile(path.join(root, "apps/web/vite.config.ts"), "utf8");
 
   assert.match(compose, /^ {2}api:$/m);
   assert.match(compose, /^ {2}mcp:$/m);
@@ -162,8 +161,6 @@ test("the development Compose project isolates the full stack without Docker soc
   assert.match(dockerfile, /FROM dependencies AS development/);
   assert.doesNotMatch(dockerfile, /pnpm.*--parallel/);
   assert.match(dockerignore, /^\.env\.codex\.local$/m);
-  assert.match(vite, /"\/health": \{/);
-  assert.match(vite, /"\/mcp": \{\s*changeOrigin: false,/);
 });
 
 test("orphan pruning rechecks ownership and removes only confirmed repository projects", async () => {

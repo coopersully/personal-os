@@ -47,7 +47,10 @@ Pages the Expo shell still loads from `apps/web` stay.
   could still build it. Windows now compiles the Expo renderer.
 - [x] Let the Metro resolver read Windows paths. Without it the Windows build failed on main.
 - [x] Run the browser matrix on the Expo export (details below).
-- [ ] Delete the Vite app entry and its build.
+- [x] Delete the Vite app entry, its build and its comparison tools. `pnpm dev` starts Metro. The old
+  worker's client stays as a frozen fixture, so the upgrade rehearsal still covers old browsers.
+- [ ] Port the pages the shell still loads from `apps/web`, then delete them. Several files there
+  already have no importer.
 
 ### What the browser tests cover now
 

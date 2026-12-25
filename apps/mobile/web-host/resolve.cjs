@@ -39,7 +39,7 @@ function rewriteSpecifier(originModulePath, moduleName) {
   const fromWeb = origin.startsWith(webRoot);
   const fromShared = fromWeb || origin.startsWith(packagesRoot);
   if (fromWeb && (moduleName === "@" || moduleName.startsWith("@/"))) {
-    // The web app's `@/` alias (apps/web/vite.config.ts and tsconfig paths).
+    // The web app's `@/` alias (apps/web/tsconfig.json paths).
     const target = join(webSourceRoot, moduleName.slice(2));
     return typeScriptSource(target) ?? target;
   }

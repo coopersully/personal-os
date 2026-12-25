@@ -13,13 +13,14 @@ import { fitBlocks } from "./fit.js";
 import { htmlToBlocks } from "./html.js";
 import { plainInline } from "./inline.js";
 
-const heading = /^(#{1,6})(?:[ \t]+(.*))?$/;
+// Each of these can match a line in only one way, so a line made to be slow is read like any other.
+const heading = /^(#{1,6})(?:[ \t]+([^ \t\n][^\n]*)?)?$/;
 const divider = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
-const item = /^(?:[-*+]|(\d{1,9})[.)])(?:[ \t]+(.*))?$/;
-const checkbox = /^\[([ xX])\](?:[ \t]+(.*))?$/;
-const fence = /^(`{3,}|~{3,})[ \t]*([^`]*)$/;
+const item = /^(?:[-*+]|(\d{1,9})[.)])(?:[ \t]+([^ \t\n][^\n]*)?)?$/;
+const checkbox = /^\[([ xX])\](?:[ \t]+([^ \t\n][^\n]*)?)?$/;
+const fence = /^(`{3,}|~{3,}(?!~))([^`]*)$/;
 const quote = /^>[ \t]?(.*)$/;
-const detailsOpen = /^<details(?:\s+open)?>\s*(?:<summary>(.*?)<\/summary>)?\s*$/i;
+const detailsOpen = /^<details(?:\s+open)?>(?:\s*<summary>(.*?)<\/summary>)?\s*$/i;
 const detailsClose = /^<\/details>$/i;
 const htmlBlock =
   /^<\/?(?:address|article|aside|blockquote|body|center|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|html|iframe|img|li|link|main|meta|nav|ol|p|pre|script|section|style|summary|table|tbody|td|tfoot|th|thead|title|tr|ul|video)(?:[\s/>]|$)/i;

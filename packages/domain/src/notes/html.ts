@@ -79,8 +79,6 @@ function attributes(source: string) {
   return found;
 }
 
-const withoutTags = (source: string) => source.replace(/<[^<>]*>/g, "");
-
 type Piece = { words: string } | { name: string; closing: boolean; rest: string };
 /**
  * Reads markup one piece at a time. Broken markup is never searched to its end more than once for
@@ -153,6 +151,14 @@ function markup(source: string) {
     },
   };
 }
+
+const withoutTags = (source: string) => {
+  const reader = markup(source);
+  let words = "";
+  for (let piece = reader.next(); piece; piece = reader.next())
+    if ("words" in piece) words += piece.words;
+  return words;
+};
 
 /**
  * Turns HTML into blocks. Only words, structure and safe links are read: scripts, styles, forms and

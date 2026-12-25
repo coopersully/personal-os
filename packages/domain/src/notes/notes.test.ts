@@ -573,6 +573,28 @@ describe("words over the limits of one block", () => {
 });
 
 describe("input made to break a page", () => {
+  it("reads a Markdown line of nothing but space in a moment", () => {
+    const space = "\t".repeat(100_000);
+    for (const line of [
+      `#${space}a\u2028b`,
+      `-${space}a\u2028b`,
+      `- [ ]${space}a\u2028b`,
+      `\`\`\`${space}\`a`,
+      `${"~".repeat(100_000)}\`a`,
+      `<details>${space}a`,
+    ]) {
+      const started = performance.now();
+      const blocks = markdownToBlocks(line);
+      expect(performance.now() - started, line.slice(0, 9)).toBeLessThan(1_000);
+      expect(blocks.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("leaves no tag behind when one is written inside another", () => {
+    const [block] = htmlToBlocks("<pre>a <b title='>'>b</b> &lt;i&gt; 1 < 2</pre>");
+    expect(block).toMatchObject({ type: "code", text: "a b <i> 1 < 2" });
+  });
+
   it("is read in a moment, whatever is left open or repeated", () => {
     const many = 100_000;
     for (const piece of [

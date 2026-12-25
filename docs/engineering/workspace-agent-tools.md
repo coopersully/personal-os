@@ -26919,7 +26919,7 @@ Update a mail conversation's read/starred state or mailbox membership using the 
 
 ## update_mail_draft
 
-Replace draft content using its observed updatedAt as expectedUpdatedAt. This does not send mail. Requires mail:write.
+Replace a whole draft using its observed updatedAt as expectedUpdatedAt. Send every field, copying the ones that stay the same from list_mail_drafts: an empty to or cc removes those recipients, and a null threadId turns a reply into a new conversation. This does not send mail. Requires mail:write.
 
 - Domain: mail; stage: commit; policy: approved_rule.
 - Grants (all): mail:write.
@@ -26940,7 +26940,6 @@ Replace draft content using its observed updatedAt as expectedUpdatedAt. This do
       "maxLength": 100000
     },
     "cc": {
-      "default": [],
       "maxItems": 100,
       "type": "array",
       "items": {
@@ -26987,7 +26986,6 @@ Replace draft content using its observed updatedAt as expectedUpdatedAt. This do
       ]
     },
     "to": {
-      "default": [],
       "maxItems": 100,
       "type": "array",
       "items": {
@@ -27038,7 +27036,10 @@ Replace draft content using its observed updatedAt as expectedUpdatedAt. This do
   "required": [
     "accountId",
     "body",
+    "cc",
     "subject",
+    "threadId",
+    "to",
     "expectedUpdatedAt",
     "draftId"
   ],

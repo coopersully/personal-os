@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceCashflow, FinanceCashflowRoute } from "./cashflow";
@@ -128,12 +128,14 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
       accessibilityHint,
       accessibilityState,
     }: PropsWithChildren<{
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityHint?: string;
@@ -146,6 +148,7 @@ vi.mock("react-native", () => {
         aria-pressed={accessibilityState?.checked}
         disabled={disabled}
         onClick={onPress}
+        onContextMenu={onLongPress}
       >
         {children}
       </button>
@@ -720,8 +723,8 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     press(name);
     expect(h.push).toHaveBeenLastCalledWith({ pathname: "/finance-cashflow", params: { view } });
   }
-  // The Plan tab reads nothing the other views need until they are opened.
-  expect(h.api.listFinanceRecurringItems).not.toHaveBeenCalled();
+  // Holding an expected item offers the actions of its bill, so the tab reads the bills once.
+  expect(h.api.listFinanceRecurringItems).toHaveBeenCalledOnce();
 });
 
 it("lists income streams with their status and opens one", async () => {
@@ -2208,4 +2211,36 @@ it("opens Change schedule with a cost stated after the schedule", async () => {
   open("schedule", { kind: "obligation", id: "ob-1" });
   expect(await screen.findByLabelText("How much")).toHaveProperty("value", "$1,950.00");
   expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  // This suite draws every menu open, so the one just opened is the last.
+  const menu = screen.getAllByRole("dialog").at(-1) as HTMLElement;
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("changes a bill from its row in the same words as its page", async () => {
+  h.api.manageFinanceRecurringItem.mockResolvedValue(completed({ ...rent, status: "cancelled" }));
+  open("bills");
+  await screen.findByRole("button", { name: /^Rent/ });
+  const words = held(button(/^Rent/));
+  expect(words).toEqual([
+    expect.stringMatching(/cost/),
+    expect.stringMatching(/schedule/),
+    "Pause",
+    "Mark cancelled",
+  ]);
+  press("Mark cancelled");
+  confirm("Mark cancelled");
+  await waitFor(() =>
+    expect(h.api.manageFinanceRecurringItem).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "cancel" }),
+    ),
+  );
+  expect(held(button(/Streaming/))).toContain("Resume");
 });

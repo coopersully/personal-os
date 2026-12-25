@@ -16,7 +16,29 @@
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "UIViewControllerBasedStatusBarAppearance": true
+        "UIViewControllerBasedStatusBarAppearance": true,
+        "UIApplicationShortcutItems": [
+          {
+            "UIApplicationShortcutItemType": "task",
+            "UIApplicationShortcutItemTitle": "New task",
+            "UIApplicationShortcutItemIconSymbolName": "checkmark.circle"
+          },
+          {
+            "UIApplicationShortcutItemType": "event",
+            "UIApplicationShortcutItemTitle": "New event",
+            "UIApplicationShortcutItemIconSymbolName": "calendar.badge.plus"
+          },
+          {
+            "UIApplicationShortcutItemType": "mail",
+            "UIApplicationShortcutItemTitle": "Write mail",
+            "UIApplicationShortcutItemIconSymbolName": "square.and.pencil"
+          },
+          {
+            "UIApplicationShortcutItemType": "ask",
+            "UIApplicationShortcutItemTitle": "Ask nohmi",
+            "UIApplicationShortcutItemIconSymbolName": "bubble.left"
+          }
+        ]
       }
     },
     "web": {

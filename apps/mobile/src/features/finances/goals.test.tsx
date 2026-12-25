@@ -80,11 +80,13 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
       accessibilityHint,
     }: PropsWithChildren<{
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityHint?: string;
@@ -95,6 +97,7 @@ vi.mock("react-native", () => {
         aria-description={accessibilityHint}
         disabled={disabled}
         onClick={onPress}
+        onContextMenu={onLongPress}
       >
         {children}
       </button>
@@ -1349,4 +1352,27 @@ it("keeps the add form open when the server declines the goal", async () => {
   fireEvent.click(save());
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Too many goals.", { id: "feedback" }));
   expect(h.back).not.toHaveBeenCalled();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  // This suite draws every menu open, so the one just opened is the last.
+  const menu = screen.getAllByRole("dialog").at(-1) as HTMLElement;
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("pauses, resumes and edits a goal from its row, and keeps finishing it on its page", async () => {
+  h.api.manageFinanceGoal.mockResolvedValue(completed({ ...reserve, status: "paused" }));
+  mount(<FinanceGoals />);
+  const row = await screen.findByRole("button", { name: /Emergency reserve/ });
+  expect(held(row)).toEqual(["Confirm progress", "Pause goal", "Edit goal"]);
+  press("Pause goal");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal paused", { id: "feedback" }));
+  expect(sent()).toMatchObject({ operation: "pause", goalId: "goal-1", expectedVersion: 3 });
+  expect(held(screen.getByRole("button", { name: /Summer trip/ }))).toContain("Resume goal");
+  expectNoInlineResult();
 });

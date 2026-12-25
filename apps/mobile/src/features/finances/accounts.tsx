@@ -5,7 +5,7 @@ import {
   financeGlanceMoneyWords,
 } from "@personal-os/domain";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
 import type { IconName } from "../../components/icons";
@@ -14,6 +14,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { useLooks } from "../appearance/data";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
+import { useAccountHold } from "./account-actions";
 import { accountKindLabel, accountStructure } from "./account-kind";
 import { CashBlocks } from "./accounts-picture";
 import { BalanceAttention, balancesFor } from "./balances";
@@ -22,7 +23,7 @@ import { csvFed } from "./csv-import";
 import { useFinanceRead } from "./data";
 import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
-import { useManualCreation } from "./manual-creation";
+import { useManualCreation, useManualCreationRead } from "./manual-creation";
 import { wholeMoney } from "./money-pictures";
 import { trackingStopped } from "./mutations";
 import { cashPicture, lastKnownBalance, netWorthPicture, ownedBalance } from "./net-worth";
@@ -91,6 +92,18 @@ const accountValue = (account: FinanceAccount) =>
     : formatMoney(account.balance, account.currencyCode);
 const openAccount = (id: string) => router.push({ pathname: "/finance-account", params: { id } });
 
+type HeldAccount = { account: FinanceAccount; canAdd: boolean };
+function AccountRow({ account, canAdd, ...row }: HeldAccount & ComponentProps<typeof FinanceRow>) {
+  return <FinanceRow {...row} hold={useAccountHold(account, canAdd)} />;
+}
+function AccountSheetRow({
+  account,
+  canAdd,
+  ...row
+}: HeldAccount & ComponentProps<typeof SheetRow>) {
+  return <SheetRow {...row} hold={useAccountHold(account, canAdd)} />;
+}
+
 function AccountRows({
   accounts,
   structure,
@@ -98,11 +111,14 @@ function AccountRows({
   accounts: readonly FinanceAccount[];
   structure: Map<string, FinanceAccountStructure>;
 }) {
+  const { canAddTransaction } = useManualCreationRead();
   return (
     <Card rows>
       {accounts.map((account) => (
-        <FinanceRow
+        <AccountRow
           key={account.id}
+          account={account}
+          canAdd={canAddTransaction}
           title={account.name}
           subtitle={accountDetail(account, accountKindLabel(account, structure.get(account.id)))}
           value={accountValue(account)}
@@ -227,11 +243,14 @@ function byKind(
 function AccountsSheet({ accounts }: { accounts: readonly FinanceAccount[] }) {
   const structure = accountStructure(accounts);
   const tile = useAccountTile(structure);
+  const { canAddTransaction } = useManualCreationRead();
   return (
     <SheetRows>
       {byKind(accounts, structure).map((account) => (
-        <SheetRow
+        <AccountSheetRow
           key={account.id}
+          account={account}
+          canAdd={canAddTransaction}
           title={account.name}
           detail={rowDetail(account)}
           value={rowMoney(account)}

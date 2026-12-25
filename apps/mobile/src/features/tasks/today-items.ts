@@ -1,5 +1,6 @@
 import {
   addLocalDays,
+  localClockAt,
   localDateTimeToUtc,
   localDateToIso,
   type TaskWorkspaceItem,
@@ -31,15 +32,18 @@ export function splitToday(items: readonly TaskWorkspaceItem[], day: LocalDay) {
 }
 
 /** A deadline saved as a day ends that day, so its last minute is not a time anyone chose. */
+export const endsItsDay = (at: string, timeZone: string) =>
+  localClockAt(new Date(at), timeZone)?.minute === 23 * 60 + 59;
+
 function clock(at: string | null | undefined, day: LocalDay) {
   if (!at || Date.parse(at) < Date.parse(day.from) || Date.parse(at) >= Date.parse(day.to))
     return undefined;
-  const text = new Intl.DateTimeFormat("en-US", {
+  if (endsItsDay(at, day.timeZone)) return undefined;
+  return new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
     timeZone: day.timeZone,
   }).format(new Date(at));
-  return text.endsWith("11:59 PM") ? undefined : text;
 }
 
 const shortDay = (at: string, timeZone: string) =>

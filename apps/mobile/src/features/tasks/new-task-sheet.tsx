@@ -25,6 +25,7 @@ import { DateField } from "./date-field";
 import { chipWrap, PageChip } from "./page-parts";
 import { formatEstimate } from "./presentation";
 import { readQuickTask } from "./quick-task";
+import { endsItsDay } from "./today-items";
 
 /**
  * New task on iPhone: a small sheet over the page. Type, tap a day, done. "dentist friday 2pm"
@@ -103,7 +104,7 @@ export function NewTaskSheet() {
     const date = localDateToIso(localDateAt(new Date(value), timeZone));
     const clock = words(value, { hour: "numeric", minute: "2-digit", timeZone });
     // A deadline without a time ends its day, and the day chip already names its own.
-    if (clock.endsWith("11:59 PM")) return `Due ${dayWords(date)}`;
+    if (endsItsDay(value, timeZone)) return `Due ${dayWords(date)}`;
     return date === workDay ? clock : `${dayWords(date)}, ${clock}`;
   };
   const other = !!workDay && workDay !== near.today && workDay !== near.tomorrow;

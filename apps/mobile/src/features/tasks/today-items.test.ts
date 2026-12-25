@@ -1,5 +1,5 @@
 import type { TaskWorkspaceItem } from "@personal-os/domain";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { dayAhead, dueWords, itemDay, splitToday, todayRow } from "./today-items";
 
 const day = {
@@ -42,6 +42,30 @@ it("says a row's list, project and one value", () => {
   expect(dueWords("2027-01-09T12:00:00Z", day)).toBe("due Jan 9");
   expect(dueWords("2027-01-09T12:00:00Z", day, true)).toBe("Due Jan 9");
   expect(dueWords(null, day)).toBeUndefined();
+});
+
+it("hides the last minute of a day where the clock puts a narrow space before PM", () => {
+  // iPhone writes "11:59\u202fPM"; Node keeps the plain space.
+  const format = vi
+    .spyOn(Intl.DateTimeFormat.prototype, "format", "get")
+    .mockImplementation(function (this: Intl.DateTimeFormat) {
+      return (at) =>
+        this.formatToParts(at as Date)
+          .map((part) => part.value)
+          .join("")
+          .replace(/ (?=[AP]M$)/, "\u202f");
+    });
+  try {
+    expect(todayRow(item({ dueAt: "2026-12-24T19:00:00.000Z" }), day, {}).value).toBe(
+      "2:00\u202fPM",
+    );
+    expect(todayRow(item({ dueAt: "2026-12-25T04:59:00.000Z" }), day, {})).toEqual({
+      detail: "Due today",
+      value: undefined,
+    });
+  } finally {
+    format.mockRestore();
+  }
 });
 
 it("counts days ahead in the person's own zone", () => {

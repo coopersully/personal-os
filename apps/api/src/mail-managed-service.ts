@@ -890,8 +890,6 @@ export function createManagedMailService(
         async (tx, profile) => {
           if (principal.actorType !== "agent")
             throw new AppError("forbidden", "Only an agent can publish an inbox status.");
-          if (!profile.profile.setupComplete)
-            throw new AppError("conflict", "Finish Manage Mail setup first.");
           const latest = (await statusPage(tx, principal.userId, 1))[0];
           const at = now();
           if (
@@ -907,14 +905,16 @@ export function createManagedMailService(
           await tx
             .insert(managedMailStatuses)
             .values({ userId: principal.userId, writtenAt: at, message: input.message });
-          await enqueueNativePushEvent(tx, {
-            userId: principal.userId,
-            sourceId: principal.userId,
-            sourceType: "mail_summary",
-            kind: "activity",
-            sourceRevision: at.toISOString(),
-            createdAt: at,
-          });
+          // Until the person chooses their Mail preferences, an update waits in the app.
+          if (profile.profile.setupComplete)
+            await enqueueNativePushEvent(tx, {
+              userId: principal.userId,
+              sourceId: principal.userId,
+              sourceType: "mail_summary",
+              kind: "activity",
+              sourceRevision: at.toISOString(),
+              createdAt: at,
+            });
           return { writtenAt: at.toISOString(), message: input.message };
         },
         principal,

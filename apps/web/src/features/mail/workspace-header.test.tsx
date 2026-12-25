@@ -71,8 +71,8 @@ function Route() {
   return <output aria-label="Route">{useLocation().search}</output>;
 }
 
-it("offers a return to the shared Expo layout instead of the web layout menu", async () => {
-  const host = { owns: () => true } as unknown as ExpoWorkspace;
+it("offers a return to the shared Expo layout", async () => {
+  const host: ExpoWorkspace = { manager: () => null, onSignedOut: vi.fn() };
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={["/mail?layout=desktop&q=lease"]}>
@@ -83,7 +83,6 @@ it("offers a return to the shared Expo layout instead of the web layout menu", a
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  expect(screen.queryByRole("button", { name: "Message list layout" })).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "Shared layout" }));
   expect(screen.getByLabelText("Route")).toHaveTextContent("?q=lease");
 });

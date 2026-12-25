@@ -13,7 +13,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
-  share: vi.fn(async (_content: { message: string }) => ({ action: "sharedAction" })),
+  push: vi.fn(),
   toast: Object.assign(vi.fn(), {
     loading: vi.fn(() => "toast"),
     success: vi.fn(),
@@ -41,11 +41,8 @@ const h = vi.hoisted(() => ({
     },
   ],
 }));
-vi.mock("react-native", async () => ({
-  ...(await import("../../../test/native")),
-  Share: { share: h.share },
-}));
-vi.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
+vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("expo-router", () => ({ router: { push: h.push }, Stack: { Screen: () => null } }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -92,11 +89,11 @@ function mount() {
   );
 }
 
-it("shares the setup message and undoes an added event through one Sonner toast", async () => {
+it("changes how often it runs and undoes an added event through one Sonner toast", async () => {
   mount();
   expect(await screen.findByText(/Your Calendar agent is connected/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Share Calendar setup message" }));
-  await waitFor(() => expect(h.share).toHaveBeenCalledWith({ message: "Run Calendar hourly" }));
+  fireEvent.click(screen.getByRole("button", { name: "Change how often it runs" }));
+  expect(h.push).toHaveBeenCalledWith("/settings/agents/turn-on?agents=calendar");
   expect(await screen.findByText(/Table booked for 7pm/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Undo Dinner" }));
   await waitFor(() => expect(h.undo).toHaveBeenCalledWith("added-1"));
@@ -126,15 +123,14 @@ it("explains how to start an agent that isn’t connected, and what was already 
   const [dinner] = h.events;
   h.events.push({ ...dinner, id: "added-2", title: "Lunch", status: "undone" } as never);
   mount();
-  expect(await screen.findByText(/^Start a dedicated Calendar chat/)).toBeVisible();
+  expect(await screen.findByText(/^Turn it on and it works/)).toBeVisible();
   expect(screen.getByText(/Last check/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Disconnect this agent" })).toBeNull();
   expect(await screen.findByText(/^Lunch .*Undone$/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Undo Lunch" })).toBeNull();
   h.events.pop();
-  h.share.mockRejectedValueOnce(new Error("closed"));
-  fireEvent.click(screen.getByRole("button", { name: "Share Calendar setup message" }));
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Turn on the Calendar agent" }));
+  expect(h.push).toHaveBeenLastCalledWith("/settings/agents/turn-on?agents=calendar");
 });
 
 it("offers another try when the setup can’t be read", async () => {

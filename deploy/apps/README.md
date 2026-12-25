@@ -14,6 +14,9 @@ iPhone and the installed Mac app are there; the Mac Mini has none of them.
    reopens it in the background. The previous app is kept in `previous/`.
 5. It installs on the iPhone while it is locked, or after 30 minutes regardless. An iPhone that is
    away is retried on every pass, not counted as a failure.
+   If the connection drops during the install, the finished build is kept and tried again after 5
+   minutes, then less often, up to once an hour.
+   Signing is tried three times, a minute apart, when the connection to Apple drops.
 6. A revision that fails twice shows a Mac notification and waits for the next merge.
 
 Each iPhone build has its own number, such as `24.20261225.485`: the day and minute it was built, UTC.

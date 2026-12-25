@@ -16,7 +16,7 @@ import {
   isLocalChatDemo,
 } from "@/features/texting/demo-conversation";
 import { desktopPageTitle } from "@/navigation/desktop-title";
-import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
+import { ExpoWorkspaceContext } from "./components/expo-workspace.js";
 import { ActiveCardsSettings } from "./features/active-cards/settings.js";
 import {
   DayTimeline,
@@ -833,7 +833,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
       <AuthenticatedApp user={user} />
     </WorkspaceAccessProvider>
   );
-  return expo ? expo.wrap(user, content) : content;
+  return content;
 }
 
 type DeviceWeatherLocation = {
@@ -1549,11 +1549,6 @@ function AuthenticatedApp({ user }: { user: User }) {
       : activeWorkspaceSection(sectionOwner, location.pathname, location.search));
   const isCalendarWorkspace = activeWorkspace?.id === "calendar";
   const expoWorkspace = useContext(ExpoWorkspaceContext);
-  const isFinanceConversation =
-    (shellPathname === "/finances/chat" ||
-      (shellPathname === "/finances/assistant" &&
-        new URLSearchParams(location.search).get("view") === "Conversation")) &&
-    expoWorkspace?.owns(shellPathname, location.search);
   const isMessageView = shellPathname.endsWith("/messages") || shellPathname === "/agent-chat";
   const isSpatialCalendar = shellPathname === "/calendar";
   const navigationOwner = navigationOwnerForLocation(location.pathname);
@@ -1612,10 +1607,7 @@ function AuthenticatedApp({ user }: { user: User }) {
   const workspaceSettingsActions = useWorkspaceSettingsActions(sidebarMode === "settings");
   const settingsCounts = useSettingsSidebarCounts(sidebarMode === "settings", access.full);
   const activeSettingsSection = settingsSectionFromSearch(location.search);
-  const pageTitle =
-    shellPathname === "/finances/plan" && expoWorkspace?.owns(shellPathname, location.search)
-      ? "Plan"
-      : workspaceTitleForLocation(shellPathname, location.search);
+  const pageTitle = workspaceTitleForLocation(shellPathname, location.search);
   const activeFinanceSection = financeSectionFromPath(location.pathname);
   const financeInbox = useQuery({
     enabled: sidebarMode === "finances",
@@ -1777,7 +1769,6 @@ function AuthenticatedApp({ user }: { user: User }) {
             hasGlass() &&
             !isMobileWorkspaceDock &&
             !isMessageView &&
-            !isFinanceConversation &&
             shellPathname !== "/finances/chat"
           }
         >
@@ -1837,9 +1828,7 @@ function AuthenticatedApp({ user }: { user: User }) {
               ) : null
             }
             contentMode={
-              !navigationSection &&
-              !isMessageView &&
-              (isCalendarWorkspace || isMailInbox || isFinanceConversation)
+              !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
                 ? "panes"
                 : "page"
             }
@@ -2074,47 +2063,40 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>,
             chatTriggerTarget,
           )}
-        {chatOwner &&
-          !isMessageView &&
-          !isFinanceConversation &&
-          shellPathname !== "/finances/chat" && (
-            <AgentChatPane
-              workspace={chatOwner}
-              triggerTarget={chatTriggerTarget}
-              reviews={
-                hasGlass() &&
-                !isMobileWorkspaceDock &&
-                (isLocalChatDemo(user.email) ? (
-                  <DemoChatReviews userId={user.id} timeZone={user.planningTimezone} />
-                ) : (
-                  <ChatReviews userId={user.id} />
-                ))
-              }
-              content={
-                sectionOwner === "mail" ? (
-                  <Suspense fallback={<PageLoading workspace="mail" />}>
-                    <MailChatPane
-                      key={user.id}
-                      ownerId={user.id}
-                      timeZone={user.planningTimezone}
-                    />
+        {chatOwner && !isMessageView && shellPathname !== "/finances/chat" && (
+          <AgentChatPane
+            workspace={chatOwner}
+            triggerTarget={chatTriggerTarget}
+            reviews={
+              hasGlass() &&
+              !isMobileWorkspaceDock &&
+              (isLocalChatDemo(user.email) ? (
+                <DemoChatReviews userId={user.id} timeZone={user.planningTimezone} />
+              ) : (
+                <ChatReviews userId={user.id} />
+              ))
+            }
+            content={
+              sectionOwner === "mail" ? (
+                <Suspense fallback={<PageLoading workspace="mail" />}>
+                  <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+                </Suspense>
+              ) : chatOwner === "finances" ? (
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <Suspense fallback={<PageLoading workspace="finances" />}>
+                    <FinanceConversationPage embedded key={user.id} ownerId={user.id} />
                   </Suspense>
-                ) : chatOwner === "finances" ? (
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    <Suspense fallback={<PageLoading workspace="finances" />}>
-                      <FinanceConversationPage embedded key={user.id} ownerId={user.id} />
-                    </Suspense>
-                  </div>
-                ) : (
-                  expoWorkspace?.manager()
-                )
-              }
-              demo={isLocalChatDemo(user.email)}
-              key={user.id}
-              userId={user.id}
-              timeZone={user.planningTimezone}
-            />
-          )}
+                </div>
+              ) : (
+                expoWorkspace?.manager()
+              )
+            }
+            demo={isLocalChatDemo(user.email)}
+            key={user.id}
+            userId={user.id}
+            timeZone={user.planningTimezone}
+          />
+        )}
         {editor?.kind === "reminder" && (
           <ReminderDialog close={() => setEditor(null)} reminder={editor.reminder} user={user} />
         )}
@@ -2200,7 +2182,6 @@ function WorkspaceRoutes({
     isPending: boolean;
   };
 }) {
-  const expo = useExpoWorkspace();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const path = normalizeShellPathname(location.pathname);
@@ -2365,24 +2346,15 @@ function WorkspaceRoutes({
       <Route path="*" element={<Navigate replace to="/today" />} />
     </Routes>
   );
-  const compatibility = (
-    <Suspense fallback={<PageLoading workspace={compatibilitySkeleton(location.pathname)} />}>
+  return (
+    <Suspense fallback={<PageLoading workspace={pageSkeleton(location.pathname)} />}>
       {routes}
     </Suspense>
   );
-  if (!expo) return compatibility;
-  return (
-    <>
-      <div className={expo.active ? "expo-workspace-content" : undefined} hidden={!expo.active}>
-        {expo.workspace.render(expo.active)}
-      </div>
-      {!expo.owned && compatibility}
-    </>
-  );
 }
 
-/** The skeleton shown while a compatibility page's chunk loads. */
-function compatibilitySkeleton(pathname: string): WorkspaceSkeletonKind {
+/** The skeleton shown while a page's chunk loads. */
+function pageSkeleton(pathname: string): WorkspaceSkeletonKind {
   const workspace = pathname.split("/")[1];
   return workspace === "reminders"
     ? "tasks"

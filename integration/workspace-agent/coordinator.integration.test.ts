@@ -90,7 +90,7 @@ describe("Coordinator host", () => {
     expect(setup.schedules.map((s) => s.id)).toContain(schedule.id);
   });
 
-  it("requires an exact grant and hourly cadence, delegates once, and stops on owner cancellation", async () => {
+  it("needs every coordinator permission and its own schedule, delegates once, and stops on owner cancellation", async () => {
     const localTimes = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0") + ":15");
     const input = {
       hostSurface: "claude_code_routine",
@@ -113,13 +113,10 @@ describe("Coordinator host", () => {
       ).isError,
     ).toBe(true);
     const broader = await f.connectAgent([...coordinatorHostScopes, "mail:write"]);
-    await expect(broader.api.registerCoordinatorHost(input)).rejects.toMatchObject({ status: 403 });
-    await expect(
-      api.registerCoordinatorHost({
-        ...input,
-        trigger: { ...input.trigger, localTimes: localTimes.slice(1) },
-      }),
-    ).rejects.toMatchObject({ status: 400 });
+    const narrower = await f.connectAgent(coordinatorHostScopes.slice(1));
+    await expect(narrower.api.registerCoordinatorHost(input)).rejects.toMatchObject({
+      status: 403,
+    });
     await expect(
       api.askSpecialist("tasks", crypto.randomUUID(), "Check the deadline"),
     ).rejects.toMatchObject({ status: 403 });
@@ -157,7 +154,7 @@ describe("Coordinator host", () => {
         "get_today_glance",
       );
     await expect(broader.api.loadCoordinatorInstructions(load)).rejects.toMatchObject({
-      status: 403,
+      status: 404,
     });
     for (const workspace of specialistWorkspaceSchema.options) {
       const id = crypto.randomUUID();
@@ -207,12 +204,6 @@ describe("Coordinator host", () => {
       trigger,
       nextExpectedAt: "2026-10-11T16:00:00Z",
     } as const;
-    await expect(
-      api.registerCoordinatorHost({
-        ...input,
-        trigger: { ...trigger, recurrence: { ...trigger.recurrence, everyMinutes: 30 } },
-      }),
-    ).rejects.toMatchObject({ status: 400 });
     const { schedule } = await api.registerCoordinatorHost(input);
     await f.db.insert(reminders).values(
       [1, 2].map((n) => ({

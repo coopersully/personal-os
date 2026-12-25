@@ -32,9 +32,7 @@ export function MailAppBarControls({
   accounts: ReactNode;
 }) {
   const host = useContext(ExpoWorkspaceContext);
-  const { pathname, search: query } = useLocation();
   const [params, setParams] = useSearchParams();
-  const shared = host?.owns(pathname, query);
   const returnToShared = !!host && params.get("layout") === "desktop";
   return (
     <div className="mail-app-bar__controls">
@@ -43,7 +41,7 @@ export function MailAppBarControls({
       {sync}
       <WorkspaceHeaderControls label="Mail page controls">
         <WorkspaceHeaderOptions>
-          {!shared && <MailLayoutControl />}
+          <MailLayoutControl />
           {returnToShared && (
             <Button
               size="sm"

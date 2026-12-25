@@ -1,7 +1,7 @@
 import type { TasksAgentItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
-import { Share, Text } from "react-native";
+import { router, Stack } from "expo-router";
+import { Text } from "react-native";
 import { actionToast, type UndoOutcome } from "../../components/action-toast";
 import { Action, Section, SectionNote } from "../../components/forms/form-rows";
 import { Placeholder } from "../../components/placeholder";
@@ -15,6 +15,7 @@ import {
   DecisionStack,
   type StackDecision,
 } from "../decisions/decision-stack";
+import { turnOnPath } from "../settings/turn-on-path";
 
 function day(value: string, timeZone: string | null) {
   return new Intl.DateTimeFormat(undefined, {
@@ -166,18 +167,12 @@ export function TasksAgentScreen() {
               ))}
             <SectionNote>
               {connected
-                ? "Your Tasks agent is connected. Each hour it offers to-dos it finds in Mail, closes tasks that are clearly done, and asks about stale ones."
-                : "Start a dedicated Tasks chat with your agent and give it this message. It offers to-dos from Mail as yes/no cards and closes a task by itself only when a record shows it’s done, with Undo."}
+                ? "Your Tasks agent is connected. It offers to-dos it finds in Mail, closes tasks that are clearly done, and asks about stale ones."
+                : "Turn it on and it works in your own Claude or Codex. It offers to-dos from Mail as yes/no cards and closes a task by itself only when a record shows it’s done, with Undo."}
             </SectionNote>
             <Action
-              label="Share Tasks setup message"
-              onPress={() => {
-                const message = setup.data?.bootstrap;
-                if (message)
-                  void Share.share({ message }).catch(() =>
-                    actionToast("Couldn’t share the message").error("Try again in a moment."),
-                  );
-              }}
+              label={connected ? "Change how often it runs" : "Turn on the Tasks agent"}
+              onPress={() => router.push(turnOnPath(["tasks"]))}
             />
           </>
         ) : setup.isPending ? (

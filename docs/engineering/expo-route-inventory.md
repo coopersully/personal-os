@@ -180,7 +180,7 @@ the shipping Vite artifact serves.
 | E-4 | Pet (`apps/desktop/macos/Sources/PersonalOsNative/PetScene.swift`) | `/settings?page=pet`, `/today` | Canonical (NOH-158); browser-only redirect rules do not apply inside Tauri (W-23). The pet page stays on the web host; Expo's browser Settings list links it in the Mac app | MAC | gap: no Swift test for the pet menu path |
 | E-5 | Notifications (`Notifications.swift:549`, `:655`, `:691`; `Models.swift:289`, `:299`, `:317`; `coordinator.rs:500`, `:508`) | `/mail?thread=<id>`, `/mail`, `/tasks`, `/reminders`, `/calendar`, `/today`; `Bridge.swift:323` requires the `/mail` prefix | Expo for `/mail?thread` (A-M2) | MAC | `apps/desktop/macos/Tests/PersonalOsNativeTests/NativeTests.swift` |
 | E-6 | Widgets (`apps/desktop/macos/Widgets/PersonalOsWidgets.swift:56-61`, `:193`, `:241-323`) | `nohmi://open?path=` with `/today`, `/tasks`, `/reminders`, `/calendar`, `/finances`, `/mail` | Same as E-1 | MAC | `pnpm test:native` (Swift); gap for a candidate Expo build |
-| E-7 | Tauri build config (`apps/desktop/src-tauri/tauri.conf.json`) | `beforeBuildCommand` runs `scripts/expo-renderer.mjs build` (the Expo desktop export, shell on); `frontendDist` is `apps/mobile/dist-desktop`; `devUrl` is Expo's server on 5173 (NOH-300). `tauri.vite.conf.json` restores Vite | Local and CI builds are Expo; signed macOS releases and Windows pass the Vite overlay until the cutover | MAC | `apps/desktop/scripts/expo-renderer.test.mjs`; CI desktop job runs `expo-renderer.mjs check` |
+| E-7 | Tauri build config (`apps/desktop/src-tauri/tauri.conf.json`) | `beforeBuildCommand` runs `scripts/expo-renderer.mjs build` (the Expo desktop export, shell on); `frontendDist` is `apps/mobile/dist-desktop`; `devUrl` is Expo's server on 5173 (NOH-300). | Every build is Expo | MAC | `apps/desktop/scripts/expo-renderer.test.mjs`; CI desktop job runs `expo-renderer.mjs check` |
 | E-8 | Expo desktop demo (`apps/desktop/src-tauri/tauri.expo-demo.conf.json`; `apps/desktop/scripts/build-expo-demo.mjs`) | Separate identifier and scheme `personal-os-demo`; the release renderer build with the worktree's local API | Local-only build | MAC | gap: no automated launch check |
 | E-9 | Desktop overlays and web-root (`apps/web/src/web-root.tsx`; `features/desktop/*`) | Rendered inside both hosts; `__TAURI_INTERNALS__` suppresses worker registration | Both hosts | MAC | `apps/web/src/web-root.test.tsx`; `apps/web/src/expo-host.test.tsx` |
 
@@ -210,9 +210,9 @@ the shipping Vite artifact serves.
 | G-1 | `Dockerfile:29`, `:55-57` | `pnpm --filter @personal-os/web build`; nginx image copies `apps/web/dist` | REL | Disposition: Vite until package 26; `compose.yaml:88-93` and `deploy/mac-mini/compose.mjs:3`, `:114` consume the `web` target |
 | G-2 | `deploy/nginx.conf`, `deploy/mac-mini/gateway.conf:12-24` | Artifact layout (`assets/`, `skills/`, directory indexes, `.well-known`) | REL | `deploy/mac-mini/public-nginx.test.mjs` |
 | G-3 | `.github/workflows/ci.yml:262-301` | Browser acceptance runs `pnpm test:e2e` against the Vite renderer, 6 shards on desktop and mobile Chromium | REL | Disposition: package 02 adds the export-host fixture; package 27 runs both |
-| G-4 | `.github/workflows/ci.yml` desktop and desktop-package jobs | macOS builds and checks the Expo desktop export through `tauri build`; Windows passes `tauri.vite.conf.json` | MAC | Moved in NOH-300 (macOS); Windows deferred |
+| G-4 | `.github/workflows/ci.yml` desktop and desktop-package jobs | macOS builds and checks the Expo desktop export through `tauri build`; Windows compiles the same export | MAC | Moved in NOH-300 (macOS) and at the cutover (Windows) |
 | G-5 | `.github/workflows/release.yml:82`, `:102-120` | macOS DMG: Tauri build with the Expo desktop export, then signing and notarization | MAC | Done: the Vite override was dropped at the December 24 cutover |
-| G-6 | `.github/workflows/release-windows.yml:24`, `:41` | Windows NSIS installer: Vite web build, `tauri build` with `--config src-tauri/tauri.vite.conf.json` since the default became Expo (NOH-300); `workflow_dispatch` only; deferred platform | REL | See "Windows workflow disposition" below |
+| G-6 | `.github/workflows/release-windows.yml:24`, `:41` | Windows NSIS installer from the Expo desktop export; `workflow_dispatch` only; deferred platform | REL | See "Windows workflow disposition" below |
 | G-7 | `.github/scripts/ci-scope.mjs:296-299` | `@personal-os/web` changes select browser, desktop and container jobs | REL | `.github/scripts/ci-scope.test.mjs` |
 | G-8 | `playwright.config.ts:21`, `:31`; `e2e/renderer.ts`; `e2e/serve.ts` | `PERSONAL_OS_E2E_RENDERER` selects `vite` (ports 5174/8797) or `expo` (5194/8817) | REL | `pnpm test:e2e:expo` runs only `e2e/expo-workstation.spec.ts` |
 | G-9 | `package.json` scripts: `test:expo-routes`, `test:expo-web-host`, `test:expo-pwa`, `test:e2e:expo`; `.codex/scripts/environment.sh:111-112` | Focused migration checks; `check:repo` includes `test:expo-web-host` | REL | `pnpm test:expo-routes`: 38 passed at this SHA |
@@ -424,7 +424,7 @@ it), **keep** (with reason).
 | --- | --- |
 | `features/reviews/entry.tsx` | Deleted in NOH-163: no importer, no test |
 | `features/mail/thread-stewardship.tsx`, `features/finances/profile-editor.tsx` | Deleted in NOH-233 with their tests, design-library story and catalog links |
-| `web-root.tsx` (`BrowserRouter`), `expo-host.tsx` (bridge re-exports `Link`, `useLocation`, `useNavigate`), `components/expo-workspace.tsx` | Keep: the compatibility host and the Expo bridge. Delete after package 32 |
+| `web-root.tsx` (`BrowserRouter`), `expo-host.tsx` (bridge re-exports `Link`, `useLocation`, `useNavigate`), `components/expo-workspace.tsx` | Keep: the bridge for web pages the Expo shell still loads |
 | `navigation/destinations.ts` | Keep: React Router adapter of the shared contract. Delete after package 32 |
 | `app.tsx` | Delete after package 32; its route tree is the fallback list in I-3, and its Calendar grid follows I-4 |
 | `components/app-recovery.tsx`, `components/error-page-preview.tsx`, `features/public-site/login-destination.tsx`, `features/setup/page.tsx` | Delete after package 18 (NOH-156) moves sign-in, setup and recovery. Prerequisite: remove `app.tsx`'s static imports of `LoginDestination` and `AppRecovery` and its lazy loads of `error-page-preview` and `features/setup/page`; until then these modules are live |
@@ -445,21 +445,17 @@ Web-host bridge callers in `apps/mobile` (imports from `@personal-os/web/*`):
 
 | Caller | Imports | Disposition |
 | --- | --- | --- |
-| `app/_layout.web.tsx` | `ExpoWebHost`, `expoRendererTransport`, `useRendererLocation` | Keep until package 32: the compatibility shell owns history, auth gates and chrome |
+| `features/shell/browser-shell.tsx`, `features/shell/desktop-window.tsx` | `ExpoWebHost` | Keep while the shell has no screen for some web pages |
 | `features/tasks/browser-workspace.web.tsx`, `features/mail/browser-workspace.web.tsx`, `app/(workspaces)/calendar.web.tsx` | `useRendererLocation`, `useRendererNavigate`, `RendererLink` (Mail) | Keep until package 32: these screens read and write the address the compatibility router holds; switch to Expo Router params when the shell leaves |
 | `app/(workspaces)/finances/_layout.web.tsx` | `FinanceWorkspaceAccess`, `RendererLink`, `useRendererLocation` | Delete after package 17 moves the expanded Finance views |
 | `components/dashboard-ui.web.tsx`, `features/manager/message-body.web.tsx` | `@personal-os/web/dashboard-ui`, `@personal-os/web/message-markdown` | Keep: shared UI, not routing; move into a package before package 32 |
 
 ## Windows workflow disposition
 
-`.github/workflows/release-windows.yml` is manual (`workflow_dispatch` only) and builds the Vite
-output at line 24, then an NSIS installer from `apps/desktop`. The migration scope defers the Windows
-build, and no other workflow, document or script calls it. It is the last consumer, apart from
-macOS release, that needs `apps/web/dist` and the Vite builder.
-
-- Through package 26: leave it unchanged and record it as a known Vite consumer. Do not repoint it at the Expo export.
-- Package 26 owns the written disposition. Package 32 and the retirement audit cannot remove the Vite production builder while this workflow still builds from it, so one of two outcomes must be decided with explicit approval: retire the workflow, or keep a minimal Vite build for it.
-- Decision owner: Cooper (platform scope). This inventory does not make the choice.
+`.github/workflows/release-windows.yml` is manual (`workflow_dispatch` only). It built the Vite output
+until Cooper approved removing the old interface on December 24; it now builds the same Expo desktop
+export as macOS. Windows remains a deferred platform: CI compiles the build, and an installed one has
+not been opened.
 
 ## Findings that block or reshape later packages
 
@@ -471,7 +467,7 @@ macOS release, that needs `apps/web/dist` and the Vite builder.
 6. **Cache headers differ** between Vite `/assets/` and Expo `/_expo/static/` (F-12). Owner: REL.
 7. **The Expo worker's exclusion list omits `/previews/`** that the Vite worker denies (F-1, F-2). Navigation falls through to the network, but the contract differs. Owner: PWA.
 8. **Desktop deep links cannot open** `/messages`, `/reviews`, `/setup`, `/downloads` or native-style detail paths (E-1). Package 23 must decide whether the allowlist grows.
-9. **Windows workflow** needs an explicit retire-or-keep decision before package 32.
+9. **Windows workflow**: resolved. It builds the Expo desktop export.
 
 ## Row counts by owner
 

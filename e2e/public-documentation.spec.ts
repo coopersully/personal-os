@@ -17,6 +17,7 @@ const pages = [
   ["data-use", "Your data and agent access"],
   ["sms", "nohmi SMS terms and enrollment"],
   ["support", "Support and contact"],
+  ["home-screen", "A Home Screen icon for each workspace."],
 ] as const;
 
 test.describe("public documentation without JavaScript or a session", () => {
@@ -51,7 +52,7 @@ test.describe("public documentation without JavaScript or a session", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
       await expect(page.getByRole("navigation", { name: "public documentation" })).toBeVisible();
       await expect(page.locator('header [data-slot="navigation-menu"]')).toBeVisible();
-      if (["about", "manifesto", "docs", "docs/guide", "support"].includes(path)) {
+      if (["about", "manifesto", "docs", "docs/guide", "support", "home-screen"].includes(path)) {
         await expect(page.locator("main.public-editorial")).toBeVisible();
       } else {
         await expect(page.locator('main [data-slot="card"]')).toBeVisible();

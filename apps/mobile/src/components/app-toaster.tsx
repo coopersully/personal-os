@@ -116,7 +116,9 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         success: <Icon name="save" size={22} color={foreground} />,
         error: <Icon name="attention" size={22} color={inverse.destructive} />,
         warning: <Icon name="attention" size={22} color={foreground} />,
-        info: <Icon name="attention" size={22} color={foreground} />,
+        // Plain news is not a problem, so its words stand alone. The library shows both plain and
+        // info notices with this one.
+        info: null,
       }}
       toastOptions={{
         style: {

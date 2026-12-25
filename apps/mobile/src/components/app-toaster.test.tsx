@@ -129,6 +129,13 @@ it("keeps the browser's place and time", () => {
   expect(h.toaster).not.toHaveProperty("ToastWrapper");
 });
 
+it("marks a problem with an icon, and never plain news", () => {
+  render(<AppToaster />);
+  const icons = h.toaster.icons as Record<string, unknown>;
+  expect(icons.info).toBeNull();
+  expect(icons.error).toBeTruthy();
+});
+
 it.each(["success", "info"])("ends a plain %s after three seconds", (variant) => {
   render(show({ variant }));
   after(briefToastMs - 1);

@@ -83,6 +83,34 @@ describe("createTodayGlanceWiring", () => {
     });
   });
 
+  it.each([
+    ["covers an inbox kept only in nohmi", ["local"], "covered", current.toISOString()],
+    ["still calls a connected inbox stale", ["google"], "stale", "2026-11-01T00:00:00.000Z"],
+    ["judges only the connected inbox", ["local", "google"], "stale", "2026-11-01T00:00:00.000Z"],
+  ])("%s when Mail cannot read from a provider", async (_name, providers, coverage, checkedAt) => {
+    const mail = {
+      ...dependencies().mail,
+      listSetupContext: vi.fn(async () => ({
+        accounts: providers.map((provider) => ({
+          capabilities: { read: "unavailable" },
+          health: { state: "ready" },
+          lastSyncedAt: "2026-11-01T00:00:00.000Z",
+          provider,
+        })),
+      })),
+    };
+    const result = await createTodayGlanceWiring(dependencies({ mail } as never)).glance(
+      caller,
+      "UTC",
+      "request-local-mail",
+    );
+    expect(result.sources.find((source) => source.workspace === "mail")).toEqual({
+      checkedAt,
+      coverage,
+      workspace: "mail",
+    });
+  });
+
   it("reads Mail's rows and counts through Mail's own glance", async () => {
     const threadId = "00000000-0000-4000-8000-000000000950";
     const mail = {

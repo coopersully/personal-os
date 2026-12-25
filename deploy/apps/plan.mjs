@@ -1,0 +1,48 @@
+// The decisions behind ship.mjs, kept free of side effects so they can be tested anywhere.
+export const maximumAttempts = 2;
+const minute = 60_000;
+
+/** Files that cannot change either app. Anything unknown counts as a change, so a build runs. */
+export function affectsApps(path) {
+  if (/\.md$/.test(path) || /\.test\.[cm]?[jt]sx?$/.test(path)) return false;
+  return !/^(docs|e2e|integration|deploy|infra|\.github|\.agents|\.claude|\.codex|apps\/(api|mcp))\//.test(
+    path,
+  );
+}
+
+/** Increasing, distinguishable in Settings, and valid as Apple's three-integer build version. */
+export function buildNumber(base, date) {
+  const day = date.toISOString().slice(0, 10).replaceAll("-", "");
+  return `${base}.${day}.${date.getUTCHours() * 60 + date.getUTCMinutes()}`;
+}
+
+/** What to do about one app: nothing, build it, or install the build already waiting. */
+export function nextStep(app, revision, { changed = true } = {}) {
+  if (app.installed === revision) return "none";
+  if (app.waiting?.revision === revision) return "install";
+  if (!changed) return "record";
+  if (app.failure?.revision === revision && app.failure.attempts >= maximumAttempts) return "none";
+  return "build";
+}
+
+export function recordFailure(app, revision, message) {
+  const attempts = app.failure?.revision === revision ? app.failure.attempts + 1 : 1;
+  return { ...app, failure: { revision, attempts, message: String(message).slice(0, 500) } };
+}
+
+/** Building on a low battery would drain the laptop. `pmset -g batt` describes the state. */
+export function hasPower(battery) {
+  if (battery.includes("AC Power")) return true;
+  const percent = battery.match(/(\d+)%/);
+  return !percent || Number(percent[1]) >= 50;
+}
+
+/** Replacing the Mac app restarts it, so wait until nobody is looking at it. */
+export function canReplaceMac({ running, frontmost, idleMs }) {
+  return !running || !frontmost || idleMs >= 10 * minute;
+}
+
+/** Installing closes the phone app if it is open: prefer a locked phone, but not forever. */
+export function canInstallPhone({ locked, waitingMs }) {
+  return locked || waitingMs >= 30 * minute;
+}

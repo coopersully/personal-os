@@ -34,6 +34,8 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 - A source is stale when its owning workspace says so, or after 2 h Mail / 6 h Calendar / 24 h
   Finances without a successful check. A provider that is retrying counts as covered while its last
   result is still fresh; only health needing reconnection or operator attention is failed.
+- An inbox kept only in nohmi, such as a demo account's, has nothing to sync. It is read directly
+  like a local calendar, so Mail is covered. A connected inbox beside it still decides freshness.
 - Finance coverage ignores accounts excluded from planning, accounts disconnected on purpose and
   bank accounts still being linked (never synced, not connected), as the Finances glance does.
 - The money line is the Finances glance's own left-to-spend sentence; Today computes no money. It is

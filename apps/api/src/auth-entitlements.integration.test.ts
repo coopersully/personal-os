@@ -89,6 +89,30 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     await container?.stop();
   });
 
+  it("limits how many confirmation emails one account can send", async () => {
+    const { code } = await auth.createInvitation(ownerId, { expiresInDays: 1 });
+    const created = await auth.register(
+      { ...account, email: "sender@example.com", inviteCode: code },
+      metadata,
+    );
+    const session = `Session ${created.token}`;
+    const change = (email: string) => request(session, "/v1/me", "PATCH", { email });
+    const resend = () => request(session, "/v1/auth/email-verification", "POST");
+    expect((await resend()).status).toBe(204);
+    for (let sent = 1; sent < 5; sent += 1)
+      expect((await change(`stranger-${sent}@example.com`)).status).toBe(200);
+
+    const refused = await change("stranger-5@example.com");
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    // The refused change saved nothing, so nobody waits on an email that was never sent.
+    expect((await auth.getUser(created.user.id)).email).toBe("stranger-4@example.com");
+    expect((await resend()).status).toBe(429);
+    expect((await request(session, "/v1/me", "PATCH", { displayName: "Renamed" })).status).toBe(
+      200,
+    );
+  });
+
   it("preserves an existing session, pending invitations, push charges and Finance facts across 0241", async () => {
     await database.pool.query("CREATE DATABASE entitlement_upgrade");
     const url = new URL(container.getConnectionUri());

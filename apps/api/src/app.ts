@@ -424,6 +424,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now: () => now().getTime(),
     windowMs: 5 * 60_000,
   });
+  // A signed-in person types the address these go to; bound how many one account can send.
+  const confirmationEmailRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
+  });
   const auth = createAuthService({
     db: dependencies.db,
     now,
@@ -1764,8 +1770,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/me", async (context) =>
     context.json({ user: await auth.getUser(context.get("principal").userId) }),
   );
+  function limitConfirmationEmail(context: Context<AppEnv>) {
+    const result = confirmationEmailRateLimiter.check(context.get("principal").userId);
+    if (result.allowed) return;
+    context.header("retry-after", String(result.retryAfterSeconds));
+    throw new AppError("rate_limited", "Too many confirmation emails. Try again in a few minutes.");
+  }
   app.patch("/v1/me", requireHuman, async (context) => {
     const input = await parseBody(context, updateUserInputSchema);
+    if (input.email !== undefined) limitConfirmationEmail(context);
     const user = await auth.updateUser(context.get("principal").userId, input);
     if (input.email !== undefined) await sendEmailVerification(user.email, user.id);
     return context.json({ user });
@@ -1779,6 +1792,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }),
   );
   app.post("/v1/auth/email-verification", async (context) => {
+    limitConfirmationEmail(context);
     const user = await auth.getUser(context.get("principal").userId);
     await sendEmailVerification(user.email, user.id);
     return context.body(null, 204);

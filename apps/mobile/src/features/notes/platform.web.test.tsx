@@ -56,7 +56,24 @@ it("gives a browser's keys to the page, and leaves the rest to the field", () =>
   expect(host.enter).toHaveBeenCalledTimes(1);
   // Return that picks a word in Japanese or Chinese is not one.
   press("Enter", { isComposing: true });
+  // Safari sends it after the word is chosen, marked only by its code.
+  press("Enter", { keyCode: 229 });
   expect(host.enter).toHaveBeenCalledTimes(1);
+});
+
+it("takes shortcuts from Command on a Mac and Control elsewhere", () => {
+  const host = keys();
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  render(<Field host={host} />);
+  const last = () => (host.key.mock.lastCall as unknown as [string, { command: boolean }])[1];
+  press("e", { ctrlKey: true });
+  expect(last().command).toBe(false);
+  press("e", { metaKey: true });
+  expect(last().command).toBe(true);
+  platform.mockReturnValue("Win32");
+  press("e", { ctrlKey: true });
+  expect(last().command).toBe(true);
+  platform.mockRestore();
 });
 
 it("keeps Return in code", () => {

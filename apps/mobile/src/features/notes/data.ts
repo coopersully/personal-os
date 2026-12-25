@@ -3,17 +3,16 @@ import type { Note, NoteBlock, UpdateNoteInput } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { actionToast, confirmWithUndo } from "../../components/action-toast";
+import { actionToast, confirmWithUndo, type ToastId } from "../../components/action-toast";
 import { plainReason } from "../../lib/plain-reason";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { forgetDraft, readDraft, readDrafts, writeDraft } from "./drafts";
 import { isBegunHere } from "./open";
+import { sessions, stopNoteSessions } from "./open-sessions";
 import { pageKey, refreshLists } from "./queries";
 import { type NewPage, NoteSession } from "./session";
 
-/** Open pages, and closed ones with words still on their way. Leaving a page loses nothing. */
-const sessions = new Map<string, { session: NoteSession; open: number }>();
 let owner: string | undefined;
 const drafts = (user: string) => ({
   write: (draft: Parameters<typeof writeDraft>[1]) => writeDraft(user, draft),
@@ -27,8 +26,7 @@ function useSessions() {
   const user = state.user?.id;
   if (user && user !== owner) {
     // Another person signed in on this device. Their pages are not these.
-    for (const { session } of sessions.values()) session.stop();
-    sessions.clear();
+    stopNoteSessions();
     owner = user;
   }
   const get = useCallback(
@@ -42,7 +40,12 @@ function useSessions() {
         id,
         api: () => auth.api(),
         drafts: drafts(user),
-        onSaved: (note) => client.setQueryData(pageKey(id), note),
+        onSaved: (note) => {
+          const before = client.getQueryData<Note>(pageKey(id));
+          client.setQueryData(pageKey(id), note);
+          // Lists beside the page show a new page and a new title while it is still open.
+          if (before?.title !== note.title) void refreshLists(client);
+        },
         ...(draft ? { draft } : (opening as Opening)),
       });
       sessions.set(id, { session, open: 0 });
@@ -136,15 +139,21 @@ export function useNoteChanges() {
     void refreshLists(client);
     return note;
   };
-  const failed = (what: string, error: unknown) => {
-    actionToast(what).error(plainReason(error));
+  const failed = (what: string, error: unknown, work?: ToastId) => {
+    actionToast(what).error({ description: plainReason(error), ...(work && { id: work }) });
     return null;
   };
-  const update = async (id: string, input: UpdateNoteInput, what = "Couldn’t change this page") => {
+  const update = async (
+    id: string,
+    input: UpdateNoteInput,
+    what = "Couldn’t change this page",
+    /** What the pressed button says it is doing, so a failure shows beside it. */
+    work?: ToastId,
+  ) => {
     try {
       return applied(await api.updateNote(id, input));
     } catch (error) {
-      return failed(what, error);
+      return failed(what, error, work);
     }
   };
   const restore = async (id: string) => {

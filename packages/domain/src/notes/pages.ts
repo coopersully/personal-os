@@ -6,6 +6,7 @@ import {
   noteLimits,
   noteRecordKindSchema,
   noteRecordRefSchema,
+  storable,
 } from "./blocks.js";
 
 export const noteColors = [
@@ -38,11 +39,11 @@ const uniqueIds = (items: readonly { id: string }[]) =>
   new Set(items.map(({ id }) => id)).size === items.length;
 export const noteFieldSchema = z.object({
   id: shortId,
-  name: z.string().trim().min(1, "Name the field.").max(60),
+  name: z.string().trim().min(1, "Name the field.").max(60).overwrite(storable),
   type: noteFieldTypeSchema,
   /** The choices of a select. A page stores a choice's id, so renaming one changes every page. */
   options: z
-    .array(z.object({ id: shortId, name: z.string().trim().min(1).max(60) }))
+    .array(z.object({ id: shortId, name: z.string().trim().min(1).max(60).overwrite(storable) }))
     .max(noteLimits.options)
     .refine(uniqueIds, "Two choices have the same id.")
     .optional(),
@@ -54,7 +55,7 @@ export const noteFieldsSchema = z
   .refine(uniqueIds, "Two fields have the same id.");
 
 export const noteValueSchema = z.union([
-  z.string().max(2000),
+  z.string().max(2000).overwrite(storable),
   z.number(),
   z.boolean(),
   z.array(shortId).max(noteLimits.options),
@@ -102,8 +103,8 @@ export type NoteView = z.infer<typeof noteViewSchema>;
 
 export const noteKindSchema = z.enum(["page", "collection"]);
 export type NoteKind = z.infer<typeof noteKindSchema>;
-const title = z.string().trim().max(300);
-const icon = z.string().trim().min(1).max(16);
+const title = z.string().trim().max(300).overwrite(storable);
+const icon = z.string().trim().min(1).max(16).overwrite(storable);
 
 /** A page in a list: everything but its blocks. */
 export type NoteSummary = {
@@ -135,7 +136,7 @@ export type Note = NoteSummary & {
 
 export const noteListQuerySchema = z.object({
   view: z.enum(["recent", "all", "collections", "trash"]).default("recent"),
-  q: z.string().trim().max(200).optional(),
+  q: z.string().trim().max(200).overwrite(storable).optional(),
   parentId: z.union([idSchema, z.literal("none")]).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
@@ -248,9 +249,9 @@ export type NoteRecord =
   | { kind: NoteRecordKind; id: string; state: "missing" | "no_access" };
 
 export const noteRecordsInputSchema = z.object({
-  records: z.array(noteRecordRefSchema).max(500),
+  records: z.array(noteRecordRefSchema).max(noteLimits.recordsAtOnce),
 });
 export const noteRecordSearchSchema = z.object({
-  q: z.string().trim().max(200).default(""),
+  q: z.string().trim().max(200).overwrite(storable).default(""),
   kind: noteRecordKindSchema.optional(),
 });

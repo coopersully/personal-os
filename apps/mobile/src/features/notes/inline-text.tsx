@@ -22,7 +22,7 @@ export const monospace = Platform.select({
   default: "Menlo",
 });
 
-function openLink(href: string) {
+export function openLink(href: string) {
   const record = parseNoteRecordHref(href);
   if (record) return openRecord(record);
   void Linking.openURL(href).catch(() =>

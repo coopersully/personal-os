@@ -1,6 +1,7 @@
 import type { Note, NoteField, NoteSummary, NoteView, UpdateNoteInput } from "@personal-os/domain";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import type { ToastId } from "../../components/action-toast";
 import { Dropdown } from "../../components/dropdown";
 import { Icon, type IconName } from "../../components/icons";
 import { Placeholder } from "../../components/placeholder";
@@ -26,7 +27,7 @@ const defaultView: NoteView = {
   sortBy: "edited",
   descending: true,
 };
-type Change = (input: UpdateNoteInput) => Promise<Note | null>;
+type Change = (input: UpdateNoteInput, work?: ToastId) => Promise<Note | null>;
 
 /** The pages in a collection, as a list, a table or a board. */
 export function Collection({
@@ -183,7 +184,7 @@ export function Collection({
       {editing && (
         <FieldsSheet
           fields={fields}
-          onSave={async (next) => !!(await onChange({ fields: next }))}
+          onSave={async (next, work) => !!(await onChange({ fields: next }, work))}
           onClose={() => setEditing(false)}
         />
       )}
@@ -213,9 +214,9 @@ function Tool({ icon, label, main = false }: { icon: IconName; label: string; ma
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
-        minHeight: 38,
+        minHeight: touchTarget,
         paddingHorizontal: label ? 13 : 11,
-        borderRadius: 19,
+        borderRadius: touchTarget / 2,
         backgroundColor: main ? t.ink : t.surface,
       }}
     >
@@ -454,7 +455,7 @@ function BoardCard({
           menuLabel="Move to"
           groups={groups}
           style={{
-            width: 40,
+            width: touchTarget,
             minHeight: touchTarget,
             alignItems: "center",
             justifyContent: "center",

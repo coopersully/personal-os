@@ -5,12 +5,14 @@ import { idSchema } from "../common.js";
 export const noteLimits = {
   blocks: 2000,
   blockText: 20_000,
+  cellText: 2000,
   pageText: 400_000,
   indent: 8,
   tableRows: 200,
   tableColumns: 12,
   fields: 50,
   options: 100,
+  recordsAtOnce: 500,
 } as const;
 
 /** A record another workspace owns, or another page. A page points at it and never copies it. */
@@ -41,8 +43,14 @@ const base = {
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
   indent: z.int().min(0).max(noteLimits.indent).default(0),
 };
+/** What PostgreSQL can't store: a zero byte, and half of an emoji cut in two. */
+export const storable = (text: string) =>
+  text.replaceAll("\0", "").replace(/[\uD800-\uDFFF]/gu, "");
 /** Inline Markdown. */
-const text = z.string().max(noteLimits.blockText);
+const text = z
+  .string()
+  .max(noteLimits.blockText, "One block holds up to 20,000 characters. Split it in two.")
+  .overwrite(storable);
 
 export const noteBlockSchema = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("text"), text }),
@@ -72,9 +80,19 @@ export const noteBlockSchema = z.discriminatedUnion("type", [
     type: z.literal("table"),
     /** The first row is the header. */
     rows: z
-      .array(z.array(z.string().max(2000)).min(1).max(noteLimits.tableColumns))
+      .array(
+        z
+          .array(
+            z
+              .string()
+              .max(noteLimits.cellText, "One cell holds up to 2,000 characters.")
+              .overwrite(storable),
+          )
+          .min(1)
+          .max(noteLimits.tableColumns, "A table has up to 12 columns."),
+      )
       .min(1)
-      .max(noteLimits.tableRows),
+      .max(noteLimits.tableRows, "A table has up to 200 rows."),
   }),
   z.object({ ...base, type: z.literal("record"), record: noteRecordRefSchema }),
 ]);
@@ -120,6 +138,17 @@ export function normalizeBlocks(blocks: readonly NoteBlock[]): NoteBlock[] {
     if (holdsBlocks(block)) holders.push(indent);
     return indent === block.indent && id === block.id ? block : { ...block, id, indent };
   });
+}
+
+/** Whether two pages hold the same blocks. Stored JSON keeps its own key order, so keys are sorted. */
+export function sameBlocks(a: readonly NoteBlock[], b: readonly NoteBlock[]): boolean {
+  const ordered = (blocks: readonly NoteBlock[]) =>
+    JSON.stringify(blocks, (_key, value: unknown) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : 1)))
+        : value,
+    );
+  return a === b || (a.length === b.length && ordered(a) === ordered(b));
 }
 
 /** Where the blocks held by the one at `index` end. */

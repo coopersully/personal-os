@@ -120,7 +120,7 @@ export function split(
   if (!block || !hasBlockText(block)) return insertAfter(blocks, id, [textBlock()]);
   const before = block.text.slice(0, start);
   const after = block.text.slice(end);
-  // A line that is only a mark for a fence or a rule becomes one.
+  // A line that is only a mark for a fence or a rule becomes one. An iPhone writes `---` as `—-`.
   const fence = /^```([\w+#.-]{0,30})$/.exec(before);
   if (block.type === "text" && fence && !after) {
     const next = [...blocks];
@@ -133,7 +133,7 @@ export function split(
     };
     return done(next, { id, at: 0 });
   }
-  if (block.type === "text" && /^(?:---|\*\*\*|___)$/.test(before) && !after) {
+  if (block.type === "text" && /^(?:---|—-|\*\*\*|___)$/.test(before) && !after) {
     const next = [...blocks];
     const line = textBlock("", block.indent);
     next.splice(index, 1, { id, indent: block.indent, type: "divider" }, line);
@@ -334,21 +334,31 @@ export function paste(
   return done(next, caret);
 }
 
-/** Reads a change of words that brought new lines with it: something was pasted or dictated. */
-export function pastedLines(before: string, after: string) {
-  if (!after.includes("\n") || after.split("\n").length <= before.split("\n").length) return null;
+/** The part of a text that changed between two versions of it. */
+function changed(before: string, after: string) {
   let start = 0;
   while (start < before.length && before[start] === after[start]) start += 1;
   let tail = 0;
   while (
-    tail < before.length - start &&
+    tail < Math.min(before.length, after.length) - start &&
     before[before.length - 1 - tail] === after[after.length - 1 - tail]
   )
     tail += 1;
-  return {
-    selection: { start, end: before.length - tail },
-    text: after.slice(start, after.length - tail),
-  };
+  return { start, end: before.length - tail, text: after.slice(start, after.length - tail) };
+}
+const straight: Record<string, string> = { "“": '"', "”": '"', "„": '"', "‘": "'", "’": "'" };
+/** Code as it was typed. An iPhone turns straight quotes and two dashes into typographic ones. */
+export function typedPlain(before: string, after: string): string {
+  const { start, end, text } = changed(before, after);
+  const plain = text === "—" && before.slice(start, end) === "-" ? "--" : (straight[text] ?? text);
+  return after.slice(0, start) + plain + after.slice(start + text.length);
+}
+
+/** Reads a change of words that brought new lines with it: something was pasted or dictated. */
+export function pastedLines(before: string, after: string) {
+  if (!after.includes("\n") || after.split("\n").length <= before.split("\n").length) return null;
+  const { start, end, text } = changed(before, after);
+  return { selection: { start, end }, text };
 }
 export const pasteMarkdown = (
   blocks: readonly NoteBlock[],
@@ -502,10 +512,12 @@ export function neighbor(
   return null;
 }
 
-/** What is typed after a `/` at the start of a line or after a space, or null. */
+/** What is typed after a `/` at the start of a line or after a space, or null. "and / or" is words. */
 export function slashQuery(block: NoteBlock | undefined, { start, end }: Selection) {
   if (!block || !hasBlockText(block) || block.type === "code" || start !== end) return null;
-  const match = /(?:^|\s)\/([\p{L}\p{N} ]{0,20})$/u.exec(block.text.slice(0, start));
+  const match = /(?:^|\s)\/((?:[\p{L}\p{N}][\p{L}\p{N} ]{0,19})?)$/u.exec(
+    block.text.slice(0, start),
+  );
   if (!match) return null;
   const query = match[1] ?? "";
   return { query, from: start - query.length - 1, to: start };

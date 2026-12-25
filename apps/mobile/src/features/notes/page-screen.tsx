@@ -11,11 +11,11 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, TextInput, type TextInputInstance, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, type ToastId } from "../../components/action-toast";
 import { PageProblems } from "../../components/feedback-places";
 import { useFormKeyboardOffset } from "../../components/forms/form-save";
 import { useWorkspaceHeader } from "../../components/header-page";
@@ -92,19 +92,21 @@ function OpenPage({ id }: { id: string }) {
         }
       : { page };
   }, [fresh, params.about, params.kind, params.parent, params.value]);
+  const navigation = useNavigation();
   const { session, page } = useNoteSession(id, start);
   const saved = !!useSnapshot(session)?.note;
   useEffect(() => {
     // From here on this address is an ordinary page, so a reload opens it again.
     if (fresh && saved)
-      router.setParams({
+      // This page, also when another one was opened over it meanwhile.
+      navigation.setParams({
         new: undefined,
         about: undefined,
         kind: undefined,
         parent: undefined,
         value: undefined,
-      });
-  }, [fresh, saved]);
+      } as never);
+  }, [fresh, saved, navigation]);
   if (session)
     return <PageView session={session} fresh={fresh} startsAs={start?.page.kind ?? "page"} />;
   return (
@@ -162,9 +164,12 @@ function PageView({
   const [picking, setPicking] = useState<NoteRecordKind | null>(null);
 
   /** A change to the page itself. The page is made first when it is only on this device. */
-  const change = async (input: UpdateNoteInput): Promise<Note | null> => {
-    if (await session.ensure()) return changes.update(id, input);
-    actionToast("Couldn’t change this page").error("nohmi can’t save right now. Try again soon.");
+  const change = async (input: UpdateNoteInput, work?: ToastId): Promise<Note | null> => {
+    if (await session.ensure()) return changes.update(id, input, undefined, work);
+    actionToast("Couldn’t change this page").error({
+      description: "nohmi can’t save right now. Try again soon.",
+      ...(work && { id: work }),
+    });
     return null;
   };
   const editor = useEditor(session, {
@@ -243,7 +248,7 @@ function PageView({
         { id: "move", label: "Move", icon: "project", onPress: () => setSheet("move") },
         {
           id: "private",
-          label: note?.private ? "Let agents see it" : "Hide from agents",
+          label: note?.private ? "Show to agents" : "Hide from agents",
           icon: note?.private ? "showPassword" : "lock",
           onPress: () => void change({ private: !note?.private }),
         },
@@ -429,6 +434,7 @@ function PageView({
         <MarkdownSheet
           source={editor.markdown()}
           blocks={blocks}
+          now={() => session.read().blocks}
           onDone={(next) => session.change({ blocks: next })}
           onClose={() => setSheet(null)}
         />
@@ -610,7 +616,7 @@ function ParentFields({
       <PageFields
         fields={data.fields}
         values={note.properties}
-        onChange={(field, value) => void onChange({ properties: { [field]: value } })}
+        onChange={async (field, value) => !!(await onChange({ properties: { [field]: value } }))}
       />
     </View>
   );

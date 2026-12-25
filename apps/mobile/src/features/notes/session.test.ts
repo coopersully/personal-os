@@ -140,6 +140,40 @@ describe("when the page changed elsewhere", () => {
     session.receive(page());
     expect(words(session)).toEqual(["theirs"]);
   });
+  it("doesn't let Undo take away what another device wrote", async () => {
+    const { state, open } = server(page());
+    const session = open({ note: page() });
+    session.change({ blocks: [text("a", "one two")] }, "a");
+    await pause();
+    session.receive(page({ revision: 3, blocks: [text("a", "one two"), text("b", "theirs")] }));
+    expect(session.read().canUndo).toBe(false);
+    session.undo();
+    await pause();
+    expect(words(session)).toEqual(["one two", "theirs"]);
+    expect(state.saves).toBe(1);
+  });
+  it("goes on when a page with unsaved words is put back from Trash", async () => {
+    const { state, open } = server(page({ trashedAt: "2026-12-25T00:00:00Z" }));
+    const session = open({ note: page() });
+    session.change({ title: "Mine" });
+    await pause();
+    expect(session.read().state).toBe("gone");
+    state.page = page();
+    session.receive(page());
+    expect(session.read()).toMatchObject({ state: "saved", problem: null });
+    await pause();
+    expect(state.page?.title).toBe("Mine");
+  });
+  it("tries again when the changed page can't be read", async () => {
+    const { state, api, open } = server(page({ revision: 2 }));
+    const session = open({ note: page() });
+    api.getNote.mockRejectedValueOnce(new TypeError("offline"));
+    session.change({ title: "Mine" });
+    await pause();
+    expect(session.read().state).toBe("waiting");
+    await pause(2_000);
+    expect(state.page).toMatchObject({ title: "Mine", revision: 3 });
+  });
   it("says so when the page is in Trash", async () => {
     const { kept, open } = server(page({ revision: 2, trashedAt: "2026-12-25T00:00:00Z" }));
     const session = open({ note: page() });
@@ -147,6 +181,58 @@ describe("when the page changed elsewhere", () => {
     await pause();
     expect(session.read().state).toBe("gone");
     expect(kept.get(id)?.title).toBe("Mine");
+  });
+});
+
+describe("making a page", () => {
+  it("sends a check made while the first try was lost", async () => {
+    const todo = (checked: boolean) =>
+      ({ ...text("a", "Milk"), type: "todo", checked }) as NoteBlock;
+    const { state, open } = server(page({ title: "", blocks: [todo(false)] }));
+    const session = open({ start: {} });
+    session.change({ blocks: [todo(true)] });
+    await pause();
+    expect(state.page?.blocks[0]).toMatchObject({ checked: true });
+    expect(session.dirty).toBe(false);
+  });
+  it("keeps the words as a page of their own when the page around it is gone", async () => {
+    for (const code of [404, 409]) {
+      const { state, api, open } = server(null);
+      state.errors = [fail(code)];
+      const session = open({ start: { parentId: "p", properties: { a: "b" }, icon: "🌱" } });
+      session.change({ title: "Mine" });
+      await pause();
+      expect(api.createNote).toHaveBeenLastCalledWith({
+        id,
+        icon: "🌱",
+        title: "Mine",
+        blocks: [],
+      });
+      expect(session.read().state).toBe("saved");
+    }
+  });
+  it("sends nothing more once someone else signs in", async () => {
+    const { state, api, kept, open } = server(null);
+    state.errors = [new TypeError("offline")];
+    const onSaved = vi.fn();
+    const session = open({ start: {}, onSaved });
+    session.change({ title: "Mine" });
+    await pause();
+    session.stop();
+    await pause(60_000);
+    expect(api.createNote).toHaveBeenCalledTimes(1);
+    expect(kept.get(id)?.title).toBe("Mine");
+
+    // Also when a save is on its way while the person signs out.
+    const second = server(page({ revision: 2 }));
+    const late = second.open({ note: page(), onSaved });
+    late.change({ title: "Mine" });
+    const saving = late.save();
+    late.stop();
+    expect(await saving).toBe(false);
+    expect(second.api.saveNote).toHaveBeenCalledTimes(1);
+    expect(second.api.getNote).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 });
 

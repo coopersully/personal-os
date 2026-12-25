@@ -32003,6 +32003,13 @@
           "notNull": true,
           "default": false
         },
+        "hidden": {
+          "name": "hidden",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "pinned_at": {
           "name": "pinned_at",
           "type": "timestamp with time zone",
@@ -32172,6 +32179,10 @@
         "note_pages_edited_by_check": {
           "name": "note_pages_edited_by_check",
           "value": "\"note_pages\".\"edited_by\" in ('user', 'agent')"
+        },
+        "note_pages_hidden_check": {
+          "name": "note_pages_hidden_check",
+          "value": "\"note_pages\".\"private\" or not \"note_pages\".\"hidden\""
         },
         "note_pages_revision_check": {
           "name": "note_pages_revision_check",

@@ -1,6 +1,6 @@
-import { markdownToBlocks, type NoteBlock, noteLimits } from "@personal-os/domain";
+import { markdownToBlocks, mergeBlocks, type NoteBlock, noteLimits } from "@personal-os/domain";
 import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { Platform, TextInput, View } from "react-native";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { Modal } from "../../components/modal";
@@ -8,23 +8,27 @@ import { SheetHeader } from "../../components/sheet-header";
 import { useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { codeText } from "./code-block";
-import { keepIds } from "./editing";
+import { keepIds, typedPlain } from "./editing";
 
 /** The whole page as Markdown, for typing, pasting or fixing it in one go. */
 export function MarkdownSheet({
   source,
   blocks,
+  now,
   onDone,
   onClose,
 }: {
   source: string;
   blocks: readonly NoteBlock[];
+  /** The page as it is when this is done, which another device may have changed meanwhile. */
+  now: () => readonly NoteBlock[];
   onDone: (blocks: NoteBlock[]) => void;
   onClose: () => void;
 }) {
   const t = useTheme();
   const [text, setText] = useState(source);
-  const changed = text !== source;
+  const [opened] = useState({ source, blocks });
+  const changed = text !== opened.source;
   const close = () => {
     if (!changed) onClose();
     else
@@ -36,7 +40,8 @@ export function MarkdownSheet({
       );
   };
   const done = () => {
-    if (changed) onDone(keepIds(blocks, markdownToBlocks(text)));
+    if (changed)
+      onDone(mergeBlocks(opened.blocks, keepIds(opened.blocks, markdownToBlocks(text)), now()));
     onClose();
   };
   return (
@@ -54,7 +59,7 @@ export function MarkdownSheet({
             smartInsertDelete={false}
             maxLength={noteLimits.pageText * 2}
             value={text}
-            onChangeText={setText}
+            onChangeText={(next) => setText(Platform.OS === "ios" ? typedPlain(text, next) : next)}
             placeholder={"# Heading\n\n- [ ] To-do\n\n```ts\nconst answer = 42;\n```"}
             placeholderTextColor={t.secondary}
             textAlignVertical="top"

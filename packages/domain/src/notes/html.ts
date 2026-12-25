@@ -8,6 +8,7 @@ import {
   noteRecordHref,
   noteRecordKindLabels,
 } from "./blocks.js";
+import { fitBlocks } from "./fit.js";
 import { escapeInline, type InlineTag, inlineTags, isSafeNoteHref, parseInline } from "./inline.js";
 
 const named: Record<string, string> = {
@@ -42,7 +43,8 @@ const decode = (value: string) =>
     (all, dec, hex, name) => {
       if (name) return named[name as string] ?? all;
       const code = Number.parseInt(dec ?? hex, dec ? 10 : 16);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      const half = code >= 0xd800 && code <= 0xdfff;
+      return code > 0 && code <= 0x10ffff && !half ? String.fromCodePoint(code) : "";
     },
   );
 
@@ -77,6 +79,81 @@ function attributes(source: string) {
   return found;
 }
 
+const withoutTags = (source: string) => source.replace(/<[^<>]*>/g, "");
+
+type Piece = { words: string } | { name: string; closing: boolean; rest: string };
+/**
+ * Reads markup one piece at a time. Broken markup is never searched to its end more than once for
+ * the same thing, so a page made to be slow is read as fast as any other.
+ */
+function markup(source: string) {
+  let at = 0;
+  /** Off once a quote is found that never closes. From there quotes mean nothing. */
+  let quotes = true;
+  /** On once no tag can end any more. What is left is words. */
+  let ended = false;
+  const after = (mark: string, from: number) => {
+    const end = source.indexOf(mark, from);
+    return end < 0 ? source.length : end + mark.length;
+  };
+  const tagEnd = (from: number) => {
+    if (quotes) {
+      let quote = "";
+      for (let index = from; index < source.length; index += 1) {
+        const char = source[index] as string;
+        if (quote) quote = char === quote ? "" : quote;
+        else if (char === ">") return index;
+        else if (char === '"' || char === "'") quote = char;
+      }
+      quotes = false;
+    }
+    return source.indexOf(">", from);
+  };
+  const opening = /<(?:(\/?)([a-zA-Z][\w:-]*)|[!?])/y;
+  return {
+    get at() {
+      return at;
+    },
+    skipTo(index: number) {
+      at = index;
+    },
+    next(): Piece | null {
+      while (at < source.length) {
+        const from = at;
+        const open = ended ? -1 : source.indexOf("<", at);
+        if (open !== at) {
+          at = open < 0 ? source.length : open;
+          return { words: source.slice(from, at) };
+        }
+        if (source.startsWith("<!--", at)) at = after("-->", at + 4);
+        else if (source.startsWith("<![CDATA[", at)) at = after("]]>", at + 9);
+        else {
+          opening.lastIndex = at;
+          const tag = opening.exec(source);
+          if (!tag) {
+            at += 1;
+            return { words: "<" };
+          }
+          const start = opening.lastIndex;
+          const end = tagEnd(start);
+          if (end < 0) {
+            ended = true;
+            continue;
+          }
+          at = end + 1;
+          if (tag[2])
+            return {
+              name: tag[2].toLowerCase(),
+              closing: tag[1] === "/",
+              rest: source.slice(start, end),
+            };
+        }
+      }
+      return null;
+    },
+  };
+}
+
 /**
  * Turns HTML into blocks. Only words, structure and safe links are read: scripts, styles, forms and
  * handlers never reach a page. Malformed markup is read as far as it makes sense.
@@ -91,6 +168,11 @@ export function htmlToBlocks(source: string): NoteBlock[] {
   let kind: NoteBlockDraft["type"] = "text";
   let level: 1 | 2 | 3 = 1;
   const depth = () => Math.min(levels.filter(({ items }) => items).length, noteLimits.indent);
+
+  // Deeper than this nothing is told apart, and a thousand lists in each other stay quick.
+  const enter = (tag: string) => {
+    if (levels.length < 50) levels.push({ tag, items: 0 });
+  };
 
   const settle = (mark: (typeof marks)[number]) => {
     if (!draft) return;
@@ -113,8 +195,7 @@ export function htmlToBlocks(source: string): NoteBlock[] {
       .split("\n")
       .map((line) => line.trim())
       .join("\n")
-      .trim()
-      .slice(0, noteLimits.blockText);
+      .trim();
     if (draft.text || (draft.type !== "text" && draft.type !== "quote" && draft.type !== "heading"))
       drafts.push(draft);
     draft = null;
@@ -132,27 +213,26 @@ export function htmlToBlocks(source: string): NoteBlock[] {
   };
   const write = (words: string) => {
     if (!words.trim() && !draft) return;
+    if (draft && draft.text.length > noteLimits.blockText) flush();
     const block = start();
-    const joined = /\s$/.test(block.text) || !block.text ? words.trimStart() : words;
+    const joined = /\s/.test(block.text.at(-1) ?? "") || !block.text ? words.trimStart() : words;
     // Keep a mark's own start where its first word begins.
     block.text += joined;
   };
 
-  const token =
-    /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<[!?][^>]*>|<(\/?)([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>|[^<]+|</g;
-  for (let match = token.exec(source); match; match = token.exec(source)) {
-    const [all, closing, rawName, rest = ""] = match;
-    if (!rawName) {
-      if (all.startsWith("<") && all.length > 1) continue;
-      write(escapeInline(decode(all.replace(/\s+/g, " "))));
+  const reader = markup(source);
+  for (let piece = reader.next(); piece; piece = reader.next()) {
+    if ("words" in piece) {
+      write(escapeInline(decode(piece.words.replace(/\s+/g, " "))));
       continue;
     }
-    const name = rawName.toLowerCase();
-    const ends = closing === "/";
+    const { name, closing: ends, rest } = piece;
     if (!ends && (skipped.has(name) || name === "pre" || name === "table")) {
-      const end = matchingEnd(source, token.lastIndex, name);
-      const inner = source.slice(token.lastIndex, end.start);
-      if (!/\/\s*$/.test(rest) || name === "pre") token.lastIndex = end.end;
+      // `<svg/>` holds nothing.
+      if (rest.endsWith("/") && name !== "pre") continue;
+      const end = matchingEnd(source, reader.at, name);
+      const inner = source.slice(reader.at, end.start);
+      reader.skipTo(end.end);
       if (name === "pre") {
         flush();
         const language = /class\s*=\s*["'][^"']*\blang(?:uage)?-([A-Za-z0-9+#._-]{1,30})/.exec(
@@ -161,36 +241,28 @@ export function htmlToBlocks(source: string): NoteBlock[] {
         drafts.push({
           type: "code",
           language: language ?? "",
-          text: decode(inner.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""))
-            .replace(/^\n|\n$/g, "")
-            .slice(0, noteLimits.blockText),
+          text: decode(withoutTags(inner.replace(/<br\s*\/?>/gi, "\n"))).replace(/^\n|\n$/g, ""),
           indent: depth(),
         });
       } else if (name === "table") {
         flush();
         table = [];
-        for (const row of inner.matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<tr\b|<\/tr>|$)/gi)) {
+        for (const row of inner.matchAll(/<tr\b[^<>]*>([\s\S]*?)(?=<tr\b|<\/tr>|$)/gi)) {
           const cells = [
-            ...(row[1] as string).matchAll(/<t[dh]\b[^>]*>([\s\S]*?)(?=<t[dh]\b|<\/t[dh]>|$)/gi),
+            ...(row[1] as string).matchAll(/<t[dh]\b[^<>]*>([\s\S]*?)(?=<t[dh]\b|<\/t[dh]>|$)/gi),
           ].map((cell) =>
-            htmlToBlocks((cell[1] as string).replace(/<\/?table\b[^>]*>/gi, ""))
+            htmlToBlocks((cell[1] as string).replace(/<\/?table\b[^<>]*>/gi, ""))
               .map((block) => ("text" in block ? block.text : ""))
               .filter(Boolean)
-              .join("\n")
-              .slice(0, 2000),
+              .join("\n"),
           );
           if (cells.length) table.push(cells);
         }
-        const width = Math.min(
-          table.reduce((most, row) => Math.max(most, row.length), 0),
-          noteLimits.tableColumns,
-        );
+        const width = table.reduce((most, row) => Math.max(most, row.length), 0);
         if (width)
           drafts.push({
             type: "table",
-            rows: table
-              .slice(0, noteLimits.tableRows)
-              .map((row) => Array.from({ length: width }, (_, index) => row[index] ?? "")),
+            rows: table.map((row) => Array.from({ length: width }, (_, index) => row[index] ?? "")),
             indent: depth(),
           });
       }
@@ -205,7 +277,7 @@ export function htmlToBlocks(source: string): NoteBlock[] {
       kind = ends ? "text" : "quote";
     } else if (name === "ul" || name === "ol") {
       flush();
-      if (!ends) levels.push({ tag: name, items: 0 });
+      if (!ends) enter(name);
       else if (levels.some(({ tag }) => tag === name)) while (levels.pop()?.tag !== name);
     } else if (name === "li") {
       flush();
@@ -226,7 +298,7 @@ export function htmlToBlocks(source: string): NoteBlock[] {
         };
     } else if (name === "details") {
       flush();
-      if (!ends) levels.push({ tag: name, items: 0 });
+      if (!ends) enter(name);
       else if (levels.some(({ tag }) => tag === name)) while (levels.pop()?.tag !== name);
     } else if (name === "summary") {
       flush();
@@ -269,11 +341,11 @@ export function htmlToBlocks(source: string): NoteBlock[] {
               ? null
               : undefined;
       if (wrap === null) {
-        const end = matchingEnd(source, token.lastIndex, name);
-        const code = decode(source.slice(token.lastIndex, end.start).replace(/<[^>]*>/g, ""));
-        token.lastIndex = end.end;
+        const end = matchingEnd(source, reader.at, name);
+        const code = decode(withoutTags(source.slice(reader.at, end.start)));
+        reader.skipTo(end.end);
         if (code.trim()) write(codeSpan(code.replace(/\s+/g, " ")));
-      } else if (wrap && !marks.some(({ open }) => open === wrap[0])) {
+      } else if (wrap && marks.length < 20 && !marks.some(({ open }) => open === wrap[0])) {
         const block = start();
         marks.push({
           tag: name,
@@ -285,7 +357,9 @@ export function htmlToBlocks(source: string): NoteBlock[] {
     }
   }
   flush();
-  return normalizeBlocks(drafts.map((block) => ({ ...block, id: newBlockId() }) as NoteBlock));
+  return normalizeBlocks(
+    fitBlocks(drafts).map((block) => ({ ...block, id: newBlockId() }) as NoteBlock),
+  );
 }
 
 const linkTarget = (href: string) =>
@@ -299,12 +373,16 @@ function codeSpan(code: string) {
 
 /** Where an element that was just opened ends, counting ones of its own kind inside it. */
 function matchingEnd(source: string, from: number, name: string) {
-  const tag = new RegExp(`<(/?)${name}\\b[^>]*>`, "gi");
+  const tag = new RegExp(`<(/?)${name}\\b`, "gi");
   tag.lastIndex = from;
   let depth = 1;
   for (let match = tag.exec(source); match; match = tag.exec(source)) {
-    depth += match[1] ? -1 : 1;
-    if (!depth) return { start: match.index, end: tag.lastIndex };
+    const end = source.indexOf(">", tag.lastIndex);
+    if (end < 0) break;
+    tag.lastIndex = end + 1;
+    if (match[1]) depth -= 1;
+    else if (source[end - 1] !== "/") depth += 1;
+    if (!depth) return { start: match.index, end: end + 1 };
   }
   return { start: source.length, end: source.length };
 }

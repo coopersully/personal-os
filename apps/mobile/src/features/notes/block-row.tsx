@@ -107,7 +107,7 @@ function BlockField({
       ref={field}
       multiline
       scrollEnabled={false}
-      accessibilityLabel={hint}
+      accessibilityLabel={hint || "Text"}
       value={text}
       placeholder={hint}
       placeholderTextColor={withAlpha(t.ink, 0.32)}
@@ -313,7 +313,7 @@ export const BlockRow = memo(function BlockRow({
     ) : (
       <Pressable
         {...holding}
-        accessibilityRole={readOnly ? "text" : undefined}
+        accessibilityRole={block.type === "heading" ? "header" : readOnly ? "text" : undefined}
         accessibilityLabel={words || hints[block.type] || "Empty line"}
         accessibilityHint={readOnly || selecting ? undefined : "Edits this line"}
         disabled={readOnly || selecting}

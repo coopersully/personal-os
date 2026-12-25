@@ -29,6 +29,7 @@ import {
   noteValueProblem,
   noteViewSchema,
   plainInline,
+  sameBlocks,
   type saveNoteInputSchema,
   takeTitle,
   type updateNoteInputSchema,
@@ -50,6 +51,7 @@ type Row = typeof notePages.$inferSelect;
 const versionGapMs = 10 * 60_000;
 const versionsKept = 50;
 const previewLength = 160;
+const previewBlocks = 10;
 const notFound = () => new AppError("not_found", "The page was not found.");
 const personOnly = (what: string) =>
   new AppError("forbidden", `Only the person can ${what}. Ask them to do it in nohmi.`);
@@ -104,15 +106,14 @@ const words = (blocks: readonly NoteBlock[]) =>
     .split("\n")
     .map((line) => plainInline(line))
     .join("\n");
-/** jsonb keeps its own key order, so blocks are compared by their fields, not their text. */
-const sameBlocks = (a: readonly NoteBlock[], b: readonly NoteBlock[]) => {
-  const ordered = (blocks: readonly NoteBlock[]) =>
-    JSON.stringify(blocks, (_key, value: unknown) =>
-      value && typeof value === "object" && !Array.isArray(value)
-        ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : 1)))
-        : value,
-    );
-  return ordered(a) === ordered(b);
+/** The first words of a version, read from no more of it than a list shows. */
+const opening = (blocks: readonly NoteBlock[]) => {
+  let found = "";
+  for (const block of blocks) {
+    if (found.length >= previewLength) break;
+    found += ` ${plainInline(noteText([block]).slice(0, previewLength * 4))}`;
+  }
+  return found.replace(/\s+/g, " ").trim().slice(0, previewLength);
 };
 
 export function createNotesService({ db, now }: { db: Database; now: () => Date }) {
@@ -143,6 +144,18 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       ) select id, private from below`);
     return rows.rows;
   }
+  /** Works out again who sees a page and everything under it, after one of them changed. */
+  const applyPrivacy = (tx: Transaction, userId: string, id: string, parentPrivate: boolean) =>
+    tx.execute(sql`
+      with recursive below as (
+        select id, (hidden or ${parentPrivate}::boolean) as private
+        from ${notePages} where user_id = ${userId}::uuid and id = ${id}::uuid
+        union all
+        select p.id, (p.hidden or b.private) from ${notePages} p join below b on p.parent_id = b.id
+        where p.user_id = ${userId}::uuid
+      )
+      update ${notePages} as page set private = below.private from below
+      where page.id = below.id and page.private <> below.private`);
   async function above(tx: Reader, principal: Principal, parentId: string | null) {
     const path: Note["path"] = [];
     const seen = new Set<string>();
@@ -419,6 +432,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
             icon: input.icon,
             color: input.color,
             private: input.private || (parent?.private ?? false),
+            hidden: input.private,
             blocks: taken.blocks,
             fields: input.fields,
             view: input.view ?? null,
@@ -494,10 +508,8 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           principal,
           input.parentId === undefined ? page.parentId : input.parentId,
         );
-        const below =
-          input.parentId !== undefined || input.private !== undefined
-            ? await branch(tx, principal.userId, id)
-            : [];
+        const placed = input.parentId !== undefined || input.private !== undefined;
+        const below = placed ? await branch(tx, principal.userId, id) : [];
         if (input.parentId && below.some((item) => item.id === input.parentId))
           throw new AppError("conflict", "A page can’t go inside itself or a page under it.");
         if (input.private === false && parent?.private)
@@ -516,7 +528,9 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         }
         if (title !== undefined)
           page = await write(tx, page, { title, blocks: page.blocks }, context);
-        const makePrivate = parent?.private ? true : hidden;
+        // A page moved out of a private one stays hidden until the person shows it.
+        const kept = input.parentId !== undefined && page.private && !parent?.private;
+        const own = hidden ?? (kept || page.hidden);
         const updated = requireDatabaseRecord(
           (
             await tx
@@ -525,7 +539,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
                 ...rest,
                 properties,
                 ...(pinned === undefined ? {} : { pinnedAt: pinned ? now() : null }),
-                ...(makePrivate === undefined ? {} : { private: makePrivate }),
+                ...(placed ? { hidden: own, private: own || (parent?.private ?? false) } : {}),
                 // Pinning or moving a page is not an edit of it.
                 updatedAt: values || input.fields ? now() : page.updatedAt,
               })
@@ -534,16 +548,8 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           )[0],
           "The page",
         );
-        if (makePrivate !== undefined && below.length > 1)
-          await tx
-            .update(notePages)
-            .set({ private: makePrivate })
-            .where(
-              inArray(
-                notePages.id,
-                below.map((item) => item.id),
-              ),
-            );
+        if (below.length > 1)
+          await applyPrivacy(tx, principal.userId, id, parent?.private ?? false);
         await audit(tx, context, "updated", updated, { changed: Object.keys(input).sort() });
         return updated;
       });
@@ -607,7 +613,10 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           );
         // The page it was in is still in Trash, so it comes back on its own.
         if (parent?.trashedAt)
-          await tx.update(notePages).set({ parentId: null }).where(eq(notePages.id, id));
+          await tx
+            .update(notePages)
+            .set({ parentId: null, hidden: page.private })
+            .where(eq(notePages.id, id));
         await audit(tx, context, "restored", page, { pages: below.length });
         return find(tx, principal, id);
       });
@@ -631,16 +640,22 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
     async versions(principal: Principal, id: string): Promise<NoteVersion[]> {
       await find(db, principal, id);
       const rows = await db
-        .select()
+        .select({
+          id: noteVersions.id,
+          revision: noteVersions.revision,
+          title: noteVersions.title,
+          editedBy: noteVersions.editedBy,
+          createdAt: noteVersions.createdAt,
+          first: sql<
+            NoteBlock[]
+          >`jsonb_path_query_array(${noteVersions.blocks}, '$[0 to ${sql.raw(String(previewBlocks - 1))}]')`,
+        })
         .from(noteVersions)
         .where(and(eq(noteVersions.userId, principal.userId), eq(noteVersions.pageId, id)))
         .orderBy(desc(noteVersions.revision));
-      return rows.map(({ blocks, createdAt, ...row }) => ({
-        id: row.id,
-        revision: row.revision,
-        title: row.title,
-        preview: words(blocks).replace(/\s+/g, " ").trim().slice(0, previewLength),
-        editedBy: row.editedBy,
+      return rows.map(({ first, createdAt, ...row }) => ({
+        ...row,
+        preview: opening(first),
         createdAt: createdAt.toISOString(),
       }));
     },

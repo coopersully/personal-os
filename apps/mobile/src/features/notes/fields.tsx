@@ -6,9 +6,10 @@ import {
   noteFieldTypes,
   noteValueProblem,
 } from "@personal-os/domain";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { actionToast, type ToastId } from "../../components/action-toast";
 import { Dropdown } from "../../components/dropdown";
 import { Action, Field, FormBody, Section, SectionNote } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
@@ -18,7 +19,34 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme, withAlpha } from "../../theme";
 import { DateField } from "../tasks/date-field";
+import { confirm } from "../tasks/ui";
 import { fieldTypes, newFieldId, valueWords } from "./field-logic";
+
+type Change = (value: NoteValue | null) => Promise<boolean>;
+
+/** Shows a choice at once and sends one at a time, so quick taps build on each other. */
+function useSentValue(value: NoteValue | undefined, onChange: Change) {
+  const [mine, setMine] = useState<{ value: NoteValue | null } | null>(null);
+  const latest = useRef(mine);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const show = (next: typeof mine) => {
+    latest.current = next;
+    setMine(next);
+  };
+  return {
+    value: mine ? (mine.value ?? undefined) : value,
+    read: () => (latest.current ? (latest.current.value ?? undefined) : value),
+    send: async (next: NoteValue | null) => {
+      const made = { value: next };
+      show(made);
+      const sent = queue.current.then(() => onChange(next));
+      queue.current = sent;
+      const kept = await sent;
+      if (latest.current === made) show(null);
+      return kept;
+    },
+  };
+}
 
 /** A page's values in the collection it is in. */
 export function PageFields({
@@ -28,7 +56,8 @@ export function PageFields({
 }: {
   fields: readonly NoteField[];
   values: NoteProperties;
-  onChange: (id: string, value: NoteValue | null) => void;
+  /** Resolves to whether it was saved. */
+  onChange: (id: string, value: NoteValue | null) => Promise<boolean>;
 }) {
   if (!fields.length) return null;
   return (
@@ -52,11 +81,11 @@ function FieldRow({
 }: {
   field: NoteField;
   value: NoteValue | undefined;
-  onChange: (value: NoteValue | null) => void;
+  onChange: Change;
 }) {
   const t = useTheme();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", minHeight: 40, gap: 12 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", minHeight: touchTarget, gap: 12 }}>
       <View style={{ width: 128, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Icon name={fieldTypes[field.type].icon} size={16} color={t.secondary} />
         <Text numberOfLines={1} style={{ flex: 1, color: t.secondary, fontSize: 15 }}>
@@ -72,14 +101,15 @@ function FieldRow({
 
 function FieldValue({
   field,
-  value,
+  value: saved,
   onChange,
 }: {
   field: NoteField;
   value: NoteValue | undefined;
-  onChange: (value: NoteValue | null) => void;
+  onChange: Change;
 }) {
   const t = useTheme();
+  const { value, read, send } = useSentValue(saved, onChange);
   const [open, setOpen] = useState(false);
   const words = valueWords(field, value);
   const shown = (
@@ -92,7 +122,7 @@ function FieldValue({
           <Switch
             accessibilityLabel={field.name}
             value={value === true}
-            onValueChange={onChange}
+            onValueChange={(on) => void send(on)}
             trackColor={{ true: t.notes }}
           />
         </View>
@@ -100,7 +130,9 @@ function FieldValue({
     case "select":
     case "multi_select": {
       const many = field.type === "multi_select";
-      const chosen = Array.isArray(value) ? value : value ? [value] : [];
+      const choices = (from: NoteValue | undefined) =>
+        Array.isArray(from) ? from : from ? [String(from)] : [];
+      const chosen = choices(value);
       const options = field.options ?? [];
       return (
         <Dropdown
@@ -119,17 +151,17 @@ function FieldValue({
                   selected,
                   stays: many,
                   onPress: () => {
-                    if (!many) return onChange(selected ? null : id);
-                    const next = selected
-                      ? chosen.filter((one) => one !== id)
-                      : [...chosen.map(String), id];
-                    onChange(next.length ? next.map(String) : null);
+                    const now = choices(read());
+                    const on = now.includes(id);
+                    if (!many) return void send(on ? null : id);
+                    const next = on ? now.filter((one) => one !== id) : [...now, id];
+                    void send(next.length ? next : null);
                   },
                 };
               }),
             },
           ]}
-          style={{ minHeight: 40, justifyContent: "center" }}
+          style={{ minHeight: touchTarget, justifyContent: "center" }}
         >
           {shown}
         </Dropdown>
@@ -142,7 +174,7 @@ function FieldValue({
           dateOnly
           open
           value={typeof value === "string" ? value : null}
-          onChange={onChange}
+          onChange={(day) => void send(day)}
           onClose={() => setOpen(false)}
         />
       ) : (
@@ -150,7 +182,7 @@ function FieldValue({
           accessibilityRole="button"
           accessibilityLabel={`${field.name}, ${words || "empty"}`}
           onPress={() => setOpen(true)}
-          style={{ minHeight: 40, justifyContent: "center" }}
+          style={{ minHeight: touchTarget, justifyContent: "center" }}
         >
           {shown}
         </Pressable>
@@ -168,18 +200,18 @@ function WordsValue({
 }: {
   field: NoteField;
   value: NoteValue | undefined;
-  onChange: (value: NoteValue | null) => void;
+  onChange: Change;
 }) {
   const t = useTheme();
   const saved = value === undefined ? "" : String(value);
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const keep = () => {
+  const keep = async () => {
     if (draft === null || draft.trim() === saved) return setDraft(null);
     const text = draft.trim();
-    if (!text) onChange(null);
-    else {
-      const next =
+    let next: NoteValue | null = null;
+    if (text) {
+      next =
         field.type === "number"
           ? Number(text.replace(/,/g, ""))
           : field.type === "url" && !/^[a-z]+:/i.test(text)
@@ -187,10 +219,10 @@ function WordsValue({
             : text;
       const wrong = noteValueProblem(field, next);
       if (wrong) return setProblem(wrong);
-      onChange(next);
     }
     setProblem(null);
-    setDraft(null);
+    // What was typed stays in the field until it is saved.
+    if (await onChange(next)) setDraft((now) => (now === draft ? null : now));
   };
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
@@ -213,16 +245,28 @@ function WordsValue({
           setDraft(text);
           setProblem(null);
         }}
-        onBlur={keep}
-        onSubmitEditing={keep}
-        style={{ flex: 1, minWidth: 0, minHeight: 40, padding: 0, color: t.ink, fontSize: 16 }}
+        onBlur={() => void keep()}
+        onSubmitEditing={() => void keep()}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          minHeight: touchTarget,
+          padding: 0,
+          color: t.ink,
+          fontSize: 16,
+        }}
       />
       {field.type === "url" && !!saved && draft === null && (
         <Pressable
           accessibilityRole="link"
           accessibilityLabel={`Open ${field.name}`}
           onPress={() => void Linking.openURL(saved).catch(() => {})}
-          style={{ width: touchTarget, height: 40, alignItems: "center", justifyContent: "center" }}
+          style={{
+            width: touchTarget,
+            height: touchTarget,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
           <Icon name="link" size={18} color={t.information} />
         </Pressable>
@@ -246,7 +290,7 @@ export function FieldsSheet({
   onClose,
 }: {
   fields: readonly NoteField[];
-  onSave: (fields: NoteField[]) => Promise<boolean>;
+  onSave: (fields: NoteField[], work: ToastId) => Promise<boolean>;
   onClose: () => void;
 }) {
   const t = useTheme();
@@ -254,7 +298,12 @@ export function FieldsSheet({
   const [saving, setSaving] = useState(false);
   const change = (id: string, patch: Partial<NoteField>) =>
     setDraft((now) => now.map((field) => (field.id === id ? { ...field, ...patch } : field)));
+  const close = () => {
+    if (JSON.stringify(draft) === JSON.stringify(fields)) return onClose();
+    confirm("Leave without keeping your changes?", "The fields stay as they were.", onClose, true);
+  };
   const save = async () => {
+    const work = actionToast("Saving fields…").loading();
     setSaving(true);
     // A field nobody named is called what it holds, and a choice nobody named is not one.
     const kept = await onSave(
@@ -267,14 +316,17 @@ export function FieldsSheet({
           ),
         }),
       })),
+      work,
     );
     setSaving(false);
-    if (kept) onClose();
+    if (!kept) return;
+    actionToast("Fields saved").success({ id: work });
+    onClose();
   };
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader title="Fields" label="Cancel" disabled={saving} onClose={onClose} />
+        <SheetHeader title="Fields" label="Cancel" disabled={saving} onClose={close} />
         <SettingsAccentProvider workspace="notes">
           <FormBody>
             {!draft.length && (
@@ -399,7 +451,7 @@ function Choices({
             accessibilityLabel={`Remove ${option.name || "choice"}`}
             onPress={() => onChange(options.filter(({ id }) => id !== option.id))}
             style={{
-              width: 40,
+              width: touchTarget,
               height: touchTarget,
               alignItems: "flex-end",
               justifyContent: "center",

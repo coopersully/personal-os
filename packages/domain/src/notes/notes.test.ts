@@ -5,7 +5,6 @@ import {
   blocksToHtml,
   blocksToMarkdown,
   escapeInline,
-  evenRows,
   exampleHasScript,
   htmlToBlocks,
   isSafeNoteHref,
@@ -25,6 +24,7 @@ import {
   parseInline,
   parseNoteRecordHref,
   plainInline,
+  sameBlocks,
   takeTitle,
 } from "./index.js";
 
@@ -387,7 +387,6 @@ describe("blocks", () => {
   it("refuses a page over the limits in words a person can act on", () => {
     const long = Array.from({ length: 21 }, (_, index) => text(`b${index}`, "x".repeat(20_000)));
     expect(noteBlocksSchema.safeParse(long).error?.issues[0]?.message).toMatch(/too long/);
-    expect(evenRows([[]])).toEqual([[""]]);
   });
 
   it("finds words and records, but not records in code", () => {
@@ -534,4 +533,106 @@ describe("edits by block id", () => {
       /inside itself/,
     );
   });
+});
+
+describe("words over the limits of one block", () => {
+  const long = "word ".repeat(9_000).trim();
+  const joined = (blocks: readonly NoteBlock[]) => noteText(blocks).replace(/\s+/g, " ");
+
+  it("go on in the next block, from HTML and from Markdown", () => {
+    for (const blocks of [
+      htmlToBlocks(`<p>${long}</p>`),
+      htmlToBlocks(`<p>${"<b>word</b> ".repeat(5_000)}</p>`),
+      htmlToBlocks(`<pre>${long.replaceAll("word word", "word\nword")}</pre>`),
+      markdownToBlocks(long),
+    ]) {
+      expect(blocks.length).toBeGreaterThan(1);
+      expect(noteBlocksSchema.safeParse(blocks).success).toBe(true);
+    }
+    expect(joined(markdownToBlocks(long))).toBe(long);
+    expect(joined(htmlToBlocks(`<p>${long}</p>`))).toBe(long);
+    const faces = "😀".repeat(15_000);
+    expect(noteText(markdownToBlocks(faces)).replaceAll("\n", "")).toBe(faces);
+  });
+
+  it("split a table by its rows and its columns, and keep a long cell's words", () => {
+    const wide = Array.from({ length: 30 }, (_, index) => `c${index}`);
+    const blocks = markdownToBlocks(
+      [wide, wide.map(() => "---"), ...Array.from({ length: 450 }, () => wide)]
+        .map((cells) => `| ${cells.join(" | ")} |`)
+        .join("\n"),
+    );
+    expect(noteBlocksSchema.safeParse(blocks).success).toBe(true);
+    expect(blocks).toHaveLength(9);
+    expect(blocks.flatMap((block) => (block.type === "table" ? block.rows : [])).length).toBe(
+      3 * (450 + 3),
+    );
+    const cell = htmlToBlocks(`<table><tr><td>${"a".repeat(4_500)}</td></tr></table>`);
+    expect(noteText(cell).replaceAll("\n", "")).toHaveLength(4_500);
+  });
+});
+
+describe("input made to break a page", () => {
+  it("is read in a moment, whatever is left open or repeated", () => {
+    const many = 100_000;
+    for (const piece of [
+      "<svg/>",
+      "<table/>",
+      "<a ",
+      '<a "',
+      "<a '\">",
+      "<",
+      "<!",
+      "<!-- ",
+      "<svg ",
+      "<svg>",
+      "<table><tr><td>",
+      "<pre><",
+      "<code>",
+      "<ul>",
+      "<ul><li>",
+      '<a href="https://a.co">',
+      "<b>x</b>",
+    ]) {
+      const started = performance.now();
+      const blocks = htmlToBlocks(piece.repeat(many));
+      expect(performance.now() - started, piece).toBeLessThan(4_000);
+      expect(Array.isArray(blocks)).toBe(true);
+    }
+  });
+
+  it("keeps the words around broken tags", () => {
+    expect(bare(htmlToBlocks('<p title="it\'s > fine">one</p><svg/><p>two</p>'))).toMatchObject([
+      { text: "one" },
+      { text: "two" },
+    ]);
+    expect(noteText(htmlToBlocks('<p>one</p><p title="open>two</p><p>three</p>'))).toBe(
+      "one\ntwo\nthree",
+    );
+    expect(noteText(htmlToBlocks("one <a two"))).toBe("one \\<a two");
+    expect(noteText(htmlToBlocks("a < b <![CDATA[x]]><!doctype html> c"))).toBe("a \\< b c");
+    expect(noteText(htmlToBlocks("<svg><svg/><path></svg>after"))).toBe("after");
+    expect(noteText(htmlToBlocks("<svg><path"))).toBe("");
+    expect(bare(htmlToBlocks("<svg><svg"))).toEqual([]);
+  });
+
+  it("drops what the database can't store", () => {
+    const [block] = noteBlocksSchema.parse([text("a", "a\0b\uD83D c😀")]);
+    expect(block).toMatchObject({ text: "ab c😀" });
+    expect(noteText(htmlToBlocks("a&#xD83D;b&#0;c"))).toBe("abc");
+  });
+
+  it("refuses more blocks than a page holds before placing them", () => {
+    expect(() =>
+      applyNoteEdits([], [{ action: "add", markdown: "-\n".repeat(150_000), at: "end" }]),
+    ).toThrow(/up to 2000 blocks/);
+  });
+});
+
+it("compares blocks by what they hold, not by the order of their keys", () => {
+  const one: NoteBlock = { id: "a", type: "todo", text: "x", checked: true, indent: 0 };
+  const other = { indent: 0, checked: true, text: "x", type: "todo", id: "a" } as NoteBlock;
+  expect(sameBlocks([one], [other])).toBe(true);
+  expect(sameBlocks([one], [{ ...one, checked: false }])).toBe(false);
+  expect(sameBlocks([one], [])).toBe(false);
 });

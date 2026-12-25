@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "../tasks/data";
 import { NotesAbout } from "./about";
 import { CollectionsPage, PagesPage, RecentPage, TrashPage } from "./list-pages";
+import { MarkdownSheet } from "./markdown-sheet";
 import { line, notePage, notesServer, record, refused, uuid } from "./notes.test-support";
 import { NotePage } from "./page-screen";
 import { setNoteSearch } from "./search";
@@ -117,7 +118,8 @@ vi.mock("../auth/context", () => {
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {
-    router: { push: h.push, setParams: h.setParams, back: vi.fn(), replace: h.replace },
+    router: { push: h.push, back: vi.fn(), replace: h.replace },
+    useNavigation: () => ({ setParams: h.setParams }),
     useLocalSearchParams: () => h.params,
     useFocusEffect: (effect: () => undefined) => useEffect(effect, [effect]),
   };
@@ -256,7 +258,7 @@ describe("a page", () => {
     expect(page(1).pinnedAt).toBeNull();
     await choose("Page actions", "Hide from agents");
     expect(screen.getByText("Hidden from agents")).toBeVisible();
-    await choose("Page actions", "Let agents see it");
+    await choose("Page actions", "Show to agents");
     expect(page(1).private).toBe(false);
     await choose("Page actions", "Icon and color");
     await press("Pick a look");
@@ -303,6 +305,26 @@ describe("a page", () => {
     await press("Done");
     await leave(view);
     expect(page(1).blocks).toMatchObject([{ type: "heading", text: "one" }]);
+  });
+
+  it("keeps what another device wrote while the page was open as Markdown", async () => {
+    const blocks = [line("a", "one"), line("b", "two")];
+    const onDone = vi.fn();
+    show(
+      <MarkdownSheet
+        source={"one\n\ntwo"}
+        blocks={blocks}
+        now={() => [...blocks, line("c", "theirs")]}
+        onDone={onDone}
+        onClose={vi.fn()}
+      />,
+    );
+    // The stand-in for a field drops new lines, so the second paragraph goes.
+    await type("Page as Markdown", "one mine");
+    await press("Done");
+    const words = onDone.mock.lastCall?.[0].map((block: { text: string }) => block.text);
+    expect(words).toContain("one mine");
+    expect(words).toContain("theirs");
   });
 
   it("moves to Trash with Undo, and offers to put it back or delete it there", async () => {
@@ -709,7 +731,15 @@ describe("a collection", () => {
       ...fields,
       { id: "d", name: "Read on", type: "date" },
       { id: "u", name: "Review", type: "url" },
-      { id: "g", name: "Genres", type: "multi_select", options: [{ id: "sf", name: "Sci-fi" }] },
+      {
+        id: "g",
+        name: "Genres",
+        type: "multi_select",
+        options: [
+          { id: "sf", name: "Sci-fi" },
+          { id: "cl", name: "Classic" },
+        ],
+      },
     ];
     h.server.pages.set(uuid(1), { ...page(1), fields: all });
     open(uuid(2));
@@ -729,6 +759,12 @@ describe("a collection", () => {
     expect(page(2).properties.g).toEqual(["sf"]);
     await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Sci-fi" })));
     expect(page(2).properties.g).toBeUndefined();
+    // Two choices tapped before the first is saved are both kept.
+    const both = ["Sci-fi", "Classic"].map((name) => screen.getByRole("checkbox", { name }));
+    await act(async () => {
+      for (const one of both) fireEvent.click(one);
+    });
+    expect(page(2).properties.g).toEqual(["sf", "cl"]);
     const set = async (label: string, value: string) => {
       await type(label, value);
       await act(async () => void fireEvent.blur(screen.getByLabelText(label)));
@@ -742,6 +778,12 @@ describe("a collection", () => {
     await set("Review", "example.com/dune");
     expect(page(2).properties.u).toBe("https://example.com/dune");
     expect(await screen.findByRole("link", { name: "Open Review" })).toBeVisible();
+    // What was typed stays when it can't be saved.
+    h.server.api.updateNote.mockRejectedValueOnce(refused(503));
+    await set("Pages", "300");
+    expect(screen.getByLabelText("Pages")).toHaveValue("300");
+    await act(async () => void fireEvent.blur(screen.getByLabelText("Pages")));
+    expect(page(2).properties.p).toBe(300);
     await set("Review", " https://example.com/dune ");
     expect(screen.getByLabelText("Review")).toHaveValue("https://example.com/dune");
   });
@@ -808,7 +850,7 @@ describe("the lists", () => {
     show(<RecentPage />);
     expect(await screen.findByText("Pinned")).toBeVisible();
     expect(screen.getByText("🧳")).toBeVisible();
-    expect(screen.getByText(/^Private/)).toBeVisible();
+    expect(screen.getByText(/^Hidden from agents/)).toBeVisible();
     act(() => setNoteSearch("lis"));
     await waitFor(() => expect(screen.queryByText("Groceries")).toBeNull());
     expect(screen.getByText("Search")).toBeVisible();

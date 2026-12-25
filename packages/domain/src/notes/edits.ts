@@ -25,8 +25,14 @@ export function applyNoteEdits(blocks: readonly NoteBlock[], edits: readonly Edi
     const index = find(at.after);
     page.splice(blockEnd(page, index), 0, ...shifted(added, (page[index] as NoteBlock).indent));
   };
+  const written = (markdown: string) => {
+    const added = markdownToBlocks(markdown);
+    if (added.length > noteLimits.blocks)
+      throw new NoteEditError(`A page holds up to ${noteLimits.blocks} blocks.`);
+    return added;
+  };
   for (const edit of edits) {
-    if (edit.action === "add") insert(markdownToBlocks(edit.markdown), edit.at);
+    if (edit.action === "add") insert(written(edit.markdown), edit.at);
     else {
       const index = find(edit.blockId);
       const block = page[index] as NoteBlock;
@@ -34,7 +40,7 @@ export function applyNoteEdits(blocks: readonly NoteBlock[], edits: readonly Edi
         if (block.type !== "todo") throw new NoteEditError(`Block ${block.id} is not a to-do.`);
         page[index] = { ...block, checked: edit.checked };
       } else if (edit.action === "replace") {
-        const added = shifted(markdownToBlocks(edit.markdown), block.indent);
+        const added = shifted(written(edit.markdown), block.indent);
         // The first new block keeps the id, so links and other edits still find it.
         if (added[0]) added[0] = { ...added[0], id: block.id };
         page.splice(index, 1, ...added);
@@ -57,7 +63,7 @@ export function applyNoteEdits(blocks: readonly NoteBlock[], edits: readonly Edi
 
 /** Blocks with the shallowest one at `indent` and the rest as deep below it as they were. */
 export function shifted(blocks: readonly NoteBlock[], indent: number): NoteBlock[] {
-  const top = Math.min(...blocks.map((block) => block.indent));
+  const top = blocks.reduce<number>((least, block) => Math.min(least, block.indent), noteLimits.indent);
   return blocks.map((block) => ({
     ...block,
     indent: Math.min(block.indent - top + indent, noteLimits.indent),

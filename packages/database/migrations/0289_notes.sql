@@ -16,6 +16,7 @@ CREATE TABLE "note_pages" (
 	"icon" text,
 	"color" text,
 	"private" boolean DEFAULT false NOT NULL,
+	"hidden" boolean DEFAULT false NOT NULL,
 	"pinned_at" timestamp with time zone,
 	"blocks" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"fields" jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -30,6 +31,7 @@ CREATE TABLE "note_pages" (
 	CONSTRAINT "note_pages_user_id_unique" UNIQUE("user_id","id"),
 	CONSTRAINT "note_pages_kind_check" CHECK ("note_pages"."kind" in ('page', 'collection')),
 	CONSTRAINT "note_pages_edited_by_check" CHECK ("note_pages"."edited_by" in ('user', 'agent')),
+	CONSTRAINT "note_pages_hidden_check" CHECK ("note_pages"."private" or not "note_pages"."hidden"),
 	CONSTRAINT "note_pages_revision_check" CHECK ("note_pages"."revision" > 0),
 	CONSTRAINT "note_pages_not_own_parent_check" CHECK ("note_pages"."parent_id" <> "note_pages"."id"),
 	CONSTRAINT "note_pages_json_check" CHECK (jsonb_typeof("note_pages"."blocks") = 'array' and jsonb_typeof("note_pages"."fields") = 'array' and jsonb_typeof("note_pages"."properties") = 'object')

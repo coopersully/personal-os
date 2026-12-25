@@ -1209,8 +1209,10 @@ export const notePages = pgTable(
     title: text("title").notNull().default(""),
     icon: text("icon"),
     color: text("color").$type<NoteColor>(),
-    /** Agents never see a private page or anything under it. Kept equal down the tree. */
+    /** Agents never see this page: it is hidden itself, or a page above it is. */
     private: boolean("private").notNull().default(false),
+    /** The person hid this page itself. Showing the page above does not show this one. */
+    hidden: boolean("hidden").notNull().default(false),
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
     blocks: jsonb("blocks").$type<NoteBlock[]>().notNull().default([]),
     fields: jsonb("fields").$type<NoteField[]>().notNull().default([]),
@@ -1234,6 +1236,7 @@ export const notePages = pgTable(
     }).onDelete("cascade"),
     check("note_pages_kind_check", sql`${table.kind} in ('page', 'collection')`),
     check("note_pages_edited_by_check", sql`${table.editedBy} in ('user', 'agent')`),
+    check("note_pages_hidden_check", sql`${table.private} or not ${table.hidden}`),
     check("note_pages_revision_check", sql`${table.revision} > 0`),
     check("note_pages_not_own_parent_check", sql`${table.parentId} <> ${table.id}`),
     check(

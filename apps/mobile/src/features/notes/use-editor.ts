@@ -7,9 +7,11 @@ import {
   type NoteRecordTitle,
   newBlockId,
   noteRecordHref,
+  parseInline,
   plainInline,
 } from "@personal-os/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Platform } from "react-native";
 import type { RowAction } from "../../components/row-action-button";
 import type { AddChoice } from "./add-menu";
 import { findChoices } from "./add-menu";
@@ -39,10 +41,12 @@ import {
   split,
   textBlock,
   toggleMark,
+  typedPlain,
   typeText,
   withHeld,
 } from "./editing";
 import type { PressedKey } from "./field-keys";
+import { openLink } from "./inline-text";
 import type { NoteSession } from "./session";
 
 /** HTML worth turning into blocks. Code copied from an editor is only colored lines. */
@@ -84,6 +88,8 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
   /** The last line and place typed in, kept while a menu or a sheet has the keyboard. */
   const place = useRef<{ id: string | null } & Selection>({ id: null, start: 0, end: 0 });
   const focused = useRef<string | null>(null);
+  /** When the caret was last put somewhere. An iPhone first reports the end of the line it enters. */
+  const landed = useRef(0);
   const away = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -103,6 +109,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       const now = state.current.active;
       if (now && now !== next.id) setLeaving(now);
       place.current = { id: next.id, start: next.at, end: next.end ?? next.at };
+      landed.current = Date.now();
       setActive(next.id);
       setCaret({ ...next });
     };
@@ -212,6 +219,11 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
     const menu = (block: NoteBlock): RowAction[] => {
       const { id } = block;
       const text = hasBlockText(block) ? plainInline(block.text).trim() : "";
+      // VoiceOver reads a line as one thing, so the link in it is offered here too.
+      const link =
+        hasBlockText(block) && block.type !== "code"
+          ? parseInline(block.text).find(({ href }) => href)?.href
+          : undefined;
       return [
         ...(text && block.type !== "code"
           ? [
@@ -240,6 +252,16 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
                           },
                     );
                   }),
+              },
+            ]
+          : []),
+        ...(link
+          ? [
+              {
+                id: "link",
+                label: "Open link",
+                icon: "link" as const,
+                onPress: () => openLink(link),
               },
             ]
           : []),
@@ -311,9 +333,12 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
               : sourceOffset(block.text, shown);
         goTo({ id, at });
       },
-      type: (id, text) => {
+      type: (id, typed) => {
         const block = find(id);
-        if (!block || !hasBlockText(block) || text === block.text) return;
+        if (!block || !hasBlockText(block) || typed === block.text) return;
+        landed.current = 0;
+        const text =
+          block.type === "code" && Platform.OS === "ios" ? typedPlain(block.text, typed) : typed;
         const lines = block.type === "code" ? null : pastedLines(block.text, text);
         if (lines && lines.text !== "\n")
           return apply(pasteMarkdown(blocks(), id, lines.selection, lines.text));
@@ -327,6 +352,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       },
       select: (id, { start, end }) => {
         if (focused.current !== id) return;
+        if (Platform.OS === "ios" && Date.now() - landed.current < 150) return;
         place.current = { id, start, end };
         if (state.current.slash) lookForSlash(id, { start, end });
       },
@@ -481,7 +507,8 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       release: () => {
         away.current = false;
         const to = here();
-        if (to && find(to.id)) goTo(to);
+        // A line that was closed meanwhile stays closed.
+        if (to && state.current.active && find(to.id)) goTo(to);
       },
       record: (record: Extract<NoteBlock, { type: "record" }>["record"]) =>
         apply(insertObject(blocks(), place.current.id, { type: "record", record })),

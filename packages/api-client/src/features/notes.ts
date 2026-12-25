@@ -1,17 +1,18 @@
-import type {
-  CreateNoteInput,
-  EditNoteInput,
-  Note,
-  NoteList,
-  NoteListQuery,
-  NoteRecord,
-  NoteRecordKind,
-  NoteRecordRef,
-  NoteSummary,
-  NoteVersion,
-  NoteVersionPage,
-  SaveNoteInput,
-  UpdateNoteInput,
+import {
+  type CreateNoteInput,
+  type EditNoteInput,
+  type Note,
+  type NoteList,
+  type NoteListQuery,
+  type NoteRecord,
+  type NoteRecordKind,
+  type NoteRecordRef,
+  type NoteSummary,
+  type NoteVersion,
+  type NoteVersionPage,
+  noteLimits,
+  type SaveNoteInput,
+  type UpdateNoteInput,
 } from "@personal-os/domain";
 
 export type NotesApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -56,9 +57,20 @@ export function createNotesApiClient(request: NotesApiRequest) {
     /** The pages that point at a record. */
     listNotesAbout: async ({ kind, id }: NoteRecordRef): Promise<NoteSummary[]> =>
       (await request<{ pages: NoteSummary[] }>(`/v1/notes/about/${kind}/${id}`)).pages,
-    resolveNoteRecords: async (records: readonly NoteRecordRef[]): Promise<NoteRecord[]> =>
-      (await request<{ records: NoteRecord[] }>("/v1/notes/records", send("POST", { records })))
-        .records,
+    resolveNoteRecords: async (records: readonly NoteRecordRef[]): Promise<NoteRecord[]> => {
+      const found: NoteRecord[] = [];
+      // A page can point at more records than one request may ask about.
+      for (let at = 0; at < records.length; at += noteLimits.recordsAtOnce)
+        found.push(
+          ...(
+            await request<{ records: NoteRecord[] }>(
+              "/v1/notes/records",
+              send("POST", { records: records.slice(at, at + noteLimits.recordsAtOnce) }),
+            )
+          ).records,
+        );
+      return found;
+    },
     searchNoteRecords: async (q: string, kind?: NoteRecordKind): Promise<NoteRecord[]> =>
       (await request<{ records: NoteRecord[] }>(`/v1/notes/records${search({ q, kind })}`)).records,
   };

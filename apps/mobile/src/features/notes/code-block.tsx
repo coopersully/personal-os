@@ -5,7 +5,7 @@ import { actionToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { Dropdown } from "../../components/dropdown";
 import { Icon, type IconName } from "../../components/icons";
-import { useTheme, withAlpha } from "../../theme";
+import { touchTarget, useTheme, withAlpha } from "../../theme";
 import { desktopServerOrigin, isDesktopHost } from "../shell/desktop-host";
 import { copyText } from "./copy-text";
 import { buildExample, type ExampleMessage } from "./example";
@@ -114,8 +114,8 @@ export function CodeFoot({
   const start = async () => {
     if (!example) return;
     setBusy(true);
-    await beforeRun();
     try {
+      await beforeRun();
       // The Mac app allows no scripts but its own, so the page opens where they can run.
       if (isDesktopHost() && exampleHasScript(example)) {
         const origin = await desktopServerOrigin();
@@ -158,7 +158,7 @@ export function CodeFoot({
             },
           ]}
           style={{
-            minHeight: 34,
+            minHeight: touchTarget,
             flexDirection: "row",
             alignItems: "center",
             gap: 4,

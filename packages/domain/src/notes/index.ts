@@ -5,7 +5,6 @@ export { blocksToHtml, htmlToBlocks, inlineToHtml } from "./html.js";
 export * from "./inline.js";
 export {
   blocksToMarkdown,
-  evenRows,
   markdownToBlocks,
   type NoteRecordTitle,
   previousSibling,

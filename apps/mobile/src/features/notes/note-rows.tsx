@@ -58,7 +58,6 @@ export function NoteRow({ page, detail }: { page: NoteSummary; detail?: string }
           },
           trash,
         ]}
-        swipe={{ right: pin, left: trash }}
       />
       {moving && (
         <MoveSheet
@@ -81,7 +80,7 @@ function Preview({ line, hidden }: { line: string; hidden: boolean }) {
       maxFontSizeMultiplier={1.6}
       style={{ color: t.secondary, fontSize: 13, marginTop: 1 }}
     >
-      {hidden ? "Private · " : ""}
+      {hidden ? "Hidden from agents · " : ""}
       {line}
     </Text>
   );
@@ -104,7 +103,6 @@ export function TrashedRow({ page }: { page: NoteSummary }) {
       leading={<NoteIcon page={page} />}
       onPress={() => openNote(page.id)}
       hold={[restore, deleteForever(title, () => changes.remove(page.id))]}
-      swipe={{ right: restore }}
     />
   );
 }

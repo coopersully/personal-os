@@ -246,6 +246,8 @@ describe("marks and places", () => {
   it("opens the menu after a slash that starts a word", () => {
     expect(slashQuery(text("a", "/ta"), at(3))).toEqual({ query: "ta", from: 0, to: 3 });
     expect(slashQuery(text("a", "and/or"), at(6))).toBeNull();
+    expect(slashQuery(text("a", "this and / or"), at(13))).toBeNull();
+    expect(slashQuery(text("a", "x /"), at(3))).toMatchObject({ query: "" });
     expect(slashQuery(block("a", "code", "/x"), at(2))).toBeNull();
   });
   it("changes what a block is and keeps its words", () => {

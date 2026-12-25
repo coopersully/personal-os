@@ -98,6 +98,10 @@ it("reads records and the pages about one", async () => {
   const resolve = fixture({ records });
   expect(await resolve.api.resolveNoteRecords(records)).toEqual(records);
   expect(resolve.sent()).toMatchObject({ method: "POST", body: { records } });
+  const all = fixture({ records });
+  // A page can point at more than one request may ask about, so it takes two.
+  const many = Array.from({ length: 501 }, () => ({ kind: "task" as const, id }));
+  expect(await all.api.resolveNoteRecords(many)).toHaveLength(2);
   const find = fixture({ records });
   expect(await find.api.searchNoteRecords("pass port", "task")).toEqual(records);
   expect(find.sent().path).toBe("/v1/notes/records?q=pass+port&kind=task");

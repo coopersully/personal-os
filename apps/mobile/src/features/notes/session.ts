@@ -6,7 +6,7 @@ import {
   mergeTitle,
   type Note,
   type NoteBlock,
-  noteText,
+  sameBlocks,
 } from "@personal-os/domain";
 import type { Caret, Change } from "./editing";
 
@@ -58,7 +58,7 @@ export const isBlank = (blocks: readonly NoteBlock[]) =>
 const sameWords = (a: Words, b: Words) => a.title === b.title && a.blocks === b.blocks;
 /** Whether a saved page holds exactly these words. */
 const sameText = (words: Words, note: Note) =>
-  words.title.trim() === note.title && noteText(words.blocks) === noteText(note.blocks);
+  words.title.trim() === note.title && sameBlocks(words.blocks, note.blocks);
 const status = (error: unknown) => (error instanceof ApiClientError ? error.status : 0);
 
 /**
@@ -188,23 +188,28 @@ export class NoteSession {
       this.base = { title: "", blocks: [], revision: 0 };
     }
     if (note.revision > this.base.revision) this.join(note);
+    if (this.state === "gone" && !note.trashedAt) {
+      // It was put back, so it can be written on again and what was unsaved is sent.
+      this.state = "saved";
+      this.problem = null;
+      if (this.dirty) this.saveSoon();
+    }
     this.tell();
   }
   /** Joins what the server has into what is on screen. */
   private join(note: Note) {
     const base = this.base ?? { title: "", blocks: [], revision: 0 };
     const theirs = { title: note.title, blocks: note.blocks, revision: note.revision };
-    if (this.dirty) {
+    if (this.dirty)
       this.words = {
         title: mergeTitle(base.title, this.words.title, note.title),
         blocks: mergeBlocks(base.blocks, this.words.blocks, note.blocks),
       };
-      // Older steps would put back words from before the other edit.
-      this.done = [];
-      this.undone = [];
-    } else {
-      this.words = { title: theirs.title, blocks: theirs.blocks };
-    }
+    else this.words = { title: theirs.title, blocks: theirs.blocks };
+    // Older steps would put back the page from before the other edit, and lose it.
+    this.done = [];
+    this.undone = [];
+    this.lastStep = null;
     this.base = theirs;
     this.note = note;
   }
@@ -257,6 +262,7 @@ export class NoteSession {
   }
   private async send(make: boolean): Promise<boolean> {
     for (let attempt = 0; attempt < 6; attempt += 1) {
+      if (this.stopped) return false;
       if (!this.dirty && (this.base || !make)) return true;
       const sent = this.words;
       const { title, blocks } = sent;
@@ -269,8 +275,11 @@ export class NoteSession {
         this.settle(sent, note);
         if (!this.dirty) return true;
       } catch (error) {
-        if (status(error) === 409 && (await this.rejoin())) continue;
-        return this.failed(error);
+        if (this.stopped) return false;
+        const refused = status(error) === 409 || (status(error) === 404 && !this.base);
+        const next = refused ? await this.rejoin(error) : { error };
+        if (next === "again") continue;
+        return this.failed(next.error);
       }
     }
     this.saveSoon();
@@ -296,17 +305,25 @@ export class NoteSession {
     this.failures = 0;
     this.dirtySince = this.dirty ? Date.now() : null;
     this.keep();
-    this.options.onSaved?.(note);
+    if (!this.stopped) this.options.onSaved?.(note);
     this.tell();
   }
-  /** Reads the page that moved on and joins it. False when there is nothing left to save to. */
-  private async rejoin(): Promise<boolean> {
-    const note = await this.options.api().getNote(this.id);
-    if (note.trashedAt) return false;
-    if (!this.base) this.start = null;
-    this.join(note);
-    this.tell();
-    return true;
+  /** Reads the page that moved on and joins it, or says why it can't be saved. */
+  private async rejoin(error: unknown): Promise<"again" | { error: unknown }> {
+    try {
+      const note = await this.options.api().getNote(this.id);
+      if (note.trashedAt) return { error };
+      if (!this.base) this.start = null;
+      this.join(note);
+      this.tell();
+      return "again";
+    } catch (unread) {
+      if (status(unread) !== 404 || this.base || !this.start?.parentId) return { error: unread };
+      // The page it was begun in is gone. Its words are kept as a page of their own.
+      const { parentId: _parent, properties: _values, ...start } = this.start;
+      this.start = start;
+      return "again";
+    }
   }
   private failed(error: unknown): boolean {
     const code = status(error);

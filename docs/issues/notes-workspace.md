@@ -17,6 +17,11 @@ can show real records from every other workspace. The design and its reasons are
 - [x] **No lost words**: unsent words stay on the device across closing the app, and edits from two
       devices join.
 
+- [x] **Independent review** (December 25, 2026): two reviewers, 13 larger findings, all fixed with tests.
+      They were words lost by Undo and by a failed re-read, one person's offline page reaching the next
+      account, pages shown along with the one around them, activity entries for private pages, slow HTML,
+      and keys, menus and fields in the editor.
+
 ## Remaining
 
 - [ ] Build the iPhone app again. `react-native-webview` is a new native part, so an older build can't open

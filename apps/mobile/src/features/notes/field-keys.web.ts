@@ -10,6 +10,9 @@ type KeyEvent = {
   nativeEvent: KeyboardEvent;
 };
 
+/** On a Mac, Control with a letter moves the caret and belongs to the field. */
+const apple = () => /Mac|iPhone|iPad/.test(navigator.platform);
+
 /** A browser's keyboard. The page is asked about each key before the field gets it. */
 export function useFieldKeys(
   field: RefObject<TextInputInstance | null>,
@@ -38,10 +41,11 @@ export function useFieldKeys(
   return {
     onKeyPress: (event) => {
       const press = event as unknown as KeyEvent;
-      const { key, shiftKey, altKey, metaKey, ctrlKey, isComposing } = press.nativeEvent;
+      const { key, shiftKey, altKey, metaKey, ctrlKey, isComposing, keyCode } = press.nativeEvent;
       const element = area();
       // While an input method is choosing a character, its keys are its own.
-      if (!element || isComposing) return;
+      // Safari sends the Return that ends it afterwards, marked only by this code.
+      if (!element || isComposing || keyCode === 229) return;
       const { id, code, host } = latest.current;
       const { selectionStart: start, selectionEnd: end, value } = element;
       const line = Number.parseFloat(getComputedStyle(element).lineHeight) || 25;
@@ -50,7 +54,7 @@ export function useFieldKeys(
           key,
           shift: shiftKey,
           alt: altKey,
-          command: metaKey || ctrlKey,
+          command: apple() ? metaKey : ctrlKey,
           start,
           end,
           length: value.length,

@@ -2,6 +2,7 @@
 import type { NoteBlock } from "@personal-os/domain";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as native from "../../../test/native";
 import type { PressedKey } from "./field-keys";
 import { line, notePage, record, uuid } from "./notes.test-support";
 import { NoteSession } from "./session";
@@ -14,6 +15,8 @@ vi.mock("react", async () => {
 vi.mock("react-native", () => import("../../../test/native"));
 const copied = vi.hoisted(() => vi.fn());
 vi.mock("./copy-text", () => ({ copyText: copied }));
+const followed = vi.hoisted(() => vi.fn());
+vi.mock("./inline-text", () => ({ openLink: followed }));
 
 const block = (id: string, type: string, text: string, more: object = {}) =>
   line(id, text, { type, ...more });
@@ -408,5 +411,40 @@ describe("a line's own menu", () => {
     await page.doIt("b", "Select");
     expect([...(page.result.current.picked ?? [])]).toEqual(["b"]);
     expect(page.result.current.markdown()).toBe("**two**\n\n---\n");
+  });
+
+  it("offers the link in a line, for someone who can't tap inside it", async () => {
+    const page = open([
+      block("a", "text", "See [it](https://example.com)"),
+      block("b", "text", "x"),
+    ]);
+    await page.doIt("a", "Open link");
+    expect(followed).toHaveBeenCalledWith("https://example.com");
+    await expect(async () => page.doIt("b", "Open link")).rejects.toThrow("No Open link");
+  });
+
+  it("keeps the caret and the quotes as they were meant on an iPhone", () => {
+    const { Platform } = native;
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    try {
+      const page = open([block("a", "text", "one two"), block("b", "code", "")]);
+      page.at("a", 3);
+      act(() => page.result.current.host.enter("a"));
+      const made = page.result.current.active as string;
+      // The new line first reports its end, though the caret was put at its start.
+      act(() => {
+        page.result.current.host.focused(made);
+        page.result.current.host.select(made, { start: 4, end: 4 });
+        page.result.current.host.back(made);
+      });
+      expect(page.words()[0]).toBe("text:one two");
+      page.type("b", "“");
+      page.type("b", '"-');
+      page.type("b", '"—');
+      expect(page.words().at(-1)).toBe('code:"--');
+    } finally {
+      Object.assign(Platform, { OS: os });
+    }
   });
 });

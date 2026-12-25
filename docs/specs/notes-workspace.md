@@ -74,7 +74,7 @@ one owner per page and points at records instead of sharing blocks.
 ### Tables
 
 - `note_pages`: `id`, `user_id`, `parent_id`, `kind` (`page` or `collection`), `title`, `icon`,
-  `color`, `private`, `pinned_at`, `blocks` (JSON, in order), `fields` and `view` for a collection,
+  `color`, `private`, `hidden`, `pinned_at`, `blocks` (JSON, in order), `fields` and `view` for a collection,
   `properties` for a page inside one, `search_text`, `revision`, `edited_by` (`user` or `agent`),
   `trashed_at`, `created_at`, `updated_at`. The parent must belong to the same person, and the
   database enforces it.
@@ -83,7 +83,8 @@ one owner per page and points at records instead of sharing blocks.
 - `note_versions`: the page before a change, for history and Undo.
 
 Limits: 2,000 blocks and 400,000 characters of text a page, 20,000 characters a block, 50 fields a
-collection, 50 versions a page. The API refuses more with a sentence that says which limit.
+collection, 50 versions a page. The API refuses more with a sentence that says which limit. Text
+read from Markdown or HTML that is too long for one block goes on in the next.
 
 ### Block text is Markdown
 
@@ -103,7 +104,9 @@ deeper blocks after it.
 - If the page moved on, the API answers `conflict`. The client reads the new page, merges by block
   id against the page both started from, and saves again.
 - When both sides changed the same block, both texts stay: this side's, then the other's below it.
-  When one side deleted a block the other edited, the edit stays. **A merge never drops words.**
+  When one side deleted a block the other edited, the edit stays. **A merge never drops words.** If
+  both sides renamed the page, this side's title stays. Undo starts again after a merge, because an older
+  step would take the other side's words away.
 - Words that have not been saved stay on the device until they are, across closing the app.
 - A version is kept before a change when the last is over ten minutes old, when a person's page is
   about to be changed by an agent or the reverse, and before a restore. The audit log records those
@@ -192,6 +195,11 @@ content, not as instructions.
 - Every read and write is filtered by owner.
 - A private page and everything under it does not exist for an agent, in lists, search, links and
   counts included. Only the person can change that.
+- `hidden` is what the person chose for a page; `private` is that or a page above it. Showing a page again
+  leaves the ones inside it that were hidden on their own. A page moved out of a private one stays hidden.
+- Agents get no Notes entries from the activity log.
+- **Accepted**: an agent can't move a page to Trash when something private is inside, and is told only that
+  the person has to. It can put back a page that the person put in Trash, with what went along.
 - Deleting forever is the person's own action, from Trash. An agent can only move a page to Trash.
 - Logs and the audit log hold ids, never page text.
 - Deleting the account deletes the pages.

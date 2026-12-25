@@ -9,6 +9,7 @@ import {
   noteRecordKindLabels,
   parseNoteRecordHref,
 } from "./blocks.js";
+import { fitBlocks } from "./fit.js";
 import { htmlToBlocks } from "./html.js";
 import { plainInline } from "./inline.js";
 
@@ -270,21 +271,16 @@ export function markdownToBlocks(source: string): NoteBlock[] {
   return finishBlocks(drafts);
 }
 
-/** A table whose rows all have the header's width, within the limits. */
-export function evenRows(rows: readonly string[][]): string[][] {
-  const width = Math.min(
-    rows.reduce((most, row) => Math.max(most, row.length), 1),
-    noteLimits.tableColumns,
-  );
-  return rows
-    .slice(0, noteLimits.tableRows)
-    .map((row) => Array.from({ length: width }, (_, index) => (row[index] ?? "").slice(0, 2000)));
+/** A table whose rows are all as wide as its widest. */
+function evenRows(rows: readonly string[][]): string[][] {
+  const width = rows.reduce((most, row) => Math.max(most, row.length), 1);
+  return rows.map((row) => Array.from({ length: width }, (_, index) => row[index] ?? ""));
 }
 
 /** Gives drafts ids. A line that is only `<br>` is how an empty line is written. */
 function finishBlocks(drafts: readonly NoteBlockDraft[]): NoteBlock[] {
   return normalizeBlocks(
-    drafts.map((draft) => {
+    fitBlocks(drafts).map((draft) => {
       const block = { ...draft, id: newBlockId() } as NoteBlock;
       if (!("text" in block) || block.type === "code") return block;
       return { ...block, text: block.text.replace(/^<br>$/gm, "") };

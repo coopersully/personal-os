@@ -129,7 +129,7 @@ describe.sequential("notes", () => {
     expect(child).toMatchObject({ title: "Keep", path: [{ id, title: "Trip" }] });
     expect(child.blocks.map(({ type }) => type)).toEqual(["heading", "text"]);
     expect((await service().get(as().principal, id)).childCount).toBe(1);
-    await expect(create({ markdown: "x".repeat(25_000) })).rejects.toMatchObject({
+    await expect(create({ markdown: "-\n".repeat(2_001) })).rejects.toMatchObject({
       code: "invalid_request",
     });
   });
@@ -227,7 +227,7 @@ describe.sequential("notes", () => {
     await expect(edit([{ action: "remove", blockId: "nope" }])).rejects.toMatchObject({
       code: "invalid_request",
     });
-    await expect(edit([{ action: "add", markdown: "x".repeat(20_001) }])).rejects.toMatchObject({
+    await expect(edit([{ action: "add", markdown: "-\n".repeat(2_001) }])).rejects.toMatchObject({
       code: "invalid_request",
     });
   });
@@ -266,6 +266,36 @@ describe.sequential("notes", () => {
     await update(child.id, { private: true });
     expect((await service().get(agent.principal, page.id)).childCount).toBe(0);
     await expect(service().trash(page.id, agent)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("shows a page again without showing one inside it that was hidden on its own", async () => {
+    const agent = as("agent");
+    const health = await create({ title: "Health" });
+    const inner = await create({ title: "Results", parentId: health.id, private: true });
+    const plain = await create({ title: "Runs", parentId: health.id });
+    await create({ title: "Scan", parentId: inner.id });
+    await update(health.id, { private: true });
+    expect(await list({ view: "all" }, agent)).toEqual([]);
+    await update(health.id, { private: false });
+    expect(await list({ view: "all" }, agent)).toEqual(["Health", "Runs"]);
+
+    // Moving out of a hidden page, by hand or because it is in Trash, shows nothing by itself.
+    await update(health.id, { private: true });
+    expect((await update(plain.id, { parentId: null })).private).toBe(true);
+    expect((await update(plain.id, { private: false })).private).toBe(false);
+    const note = await create({ title: "Plan", parentId: health.id });
+    await service().trash(note.id, as());
+    later(1);
+    await service().trash(health.id, as());
+    expect(await service().restore(note.id, as())).toMatchObject({ parentId: null, private: true });
+    expect((await update(note.id, { pinned: true })).private).toBe(true);
+    expect(await list({ view: "all" }, agent)).toEqual(["Runs"]);
+  });
+
+  it("stores words with characters the database refuses, without them", async () => {
+    const page = await create({ title: "a\0b", blocks: [text("a", "one\uD83D two\0")] });
+    expect(page).toMatchObject({ title: "ab", blocks: [{ text: "one two" }] });
+    expect(await list({ q: "one\0" })).toEqual(["ab"]);
   });
 
   it("moves pages without loops, and pins without calling it an edit", async () => {
@@ -513,6 +543,16 @@ describe.sequential("notes", () => {
     ).toBe(409);
     expect((await call("PATCH", `pages/${id}`, { pinned: true })).body.page.pinnedAt).toBeTruthy();
     expect((await call("PATCH", `pages/${id}`, {})).status).toBe(400);
+    // The person is told which limit a page went over.
+    expect(
+      (
+        await call("PUT", `pages/${id}/content`, {
+          baseRevision: 2,
+          title: "B",
+          blocks: Array.from({ length: 2_001 }, (_, at) => text(`b${at}`, "")),
+        })
+      ).body.error.message,
+    ).toBe("A page holds up to 2000 blocks.");
     expect(
       (await call("POST", `pages/${id}/edits`, { edits: [{ action: "add", markdown: "x" }] })).body
         .page.blocks,

@@ -11,6 +11,8 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { ZodError, type z } from "zod";
+import { AppError } from "../errors.js";
 import type { createNoteRecords } from "../notes/records.js";
 import type { NotesService } from "../notes/service.js";
 import type { AppEnv, Principal } from "../types.js";
@@ -25,6 +27,20 @@ type NotesRouteOptions = {
 
 /** The largest page the contract allows, with room for its JSON or its HTML. */
 const largestBody = 4 * 1024 * 1024;
+
+/** Says which limit a page went over, since the person or their agent has to fix it. */
+async function parseWords<T>(context: Context, schema: z.ZodType<T>): Promise<T> {
+  try {
+    return await parseBody(context, schema);
+  } catch (error) {
+    if (!(error instanceof ZodError)) throw error;
+    throw new AppError(
+      "invalid_request",
+      error.issues[0]?.message ?? "This page can’t be saved as it is.",
+      error.issues,
+    );
+  }
+}
 
 /** Register the Notes HTTP surface (docs/specs/notes-workspace.md). */
 export function registerNotesRoutes({ app, notes, records, mutationContext }: NotesRouteOptions) {
@@ -69,7 +85,7 @@ export function registerNotesRoutes({ app, notes, records, mutationContext }: No
     context.json(
       {
         page: await notes.create(
-          await parseBody(context, createNoteInputSchema),
+          await parseWords(context, createNoteInputSchema),
           mutationContext(context),
         ),
       },
@@ -83,7 +99,7 @@ export function registerNotesRoutes({ app, notes, records, mutationContext }: No
     context.json({
       page: await notes.update(
         id(context),
-        await parseBody(context, updateNoteInputSchema),
+        await parseWords(context, updateNoteInputSchema),
         mutationContext(context),
       ),
     }),
@@ -96,7 +112,7 @@ export function registerNotesRoutes({ app, notes, records, mutationContext }: No
     context.json({
       page: await notes.save(
         id(context),
-        await parseBody(context, saveNoteInputSchema),
+        await parseWords(context, saveNoteInputSchema),
         mutationContext(context),
       ),
     }),
@@ -105,7 +121,7 @@ export function registerNotesRoutes({ app, notes, records, mutationContext }: No
     context.json({
       page: await notes.edit(
         id(context),
-        await parseBody(context, editNoteInputSchema),
+        await parseWords(context, editNoteInputSchema),
         mutationContext(context),
       ),
     }),

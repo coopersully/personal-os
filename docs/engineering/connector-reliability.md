@@ -158,7 +158,10 @@ Every caller, including manual and triggered requests, honors that reservation a
 failure, projection rollback, or process interruption. Failed attempts retain the persisted retry
 deadline for every caller, including a provider's longer rate-limit deadline. Shutdown renews the
 cooldown from interruption time before releasing the claim, even after a long Mail attempt.
-Each projected batch and continuation then commit together under that same fence. Pending Mail
+Each projected batch and continuation then commit together under that same fence. A mailbox, star
+or read change confirmed after the provider read began outranks that read, unless the read brings a
+newer message. Reading an unchanged conversation keeps its revision, so open lists and prepared
+replies stay valid. Pending Mail
 health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
 than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
 message was read and only older history is left. The new timestamp commits with the batch. A
@@ -189,6 +192,16 @@ new UID into a historical page, only the next live read may insert it. A durable
 keeps coverage partial until that read, including when UIDNEXT is missing. Changed UIDVALIDITY
 restarts only that folder. A missing source or short page fails the pass without advancing the
 checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
+
+An IMAP message gets a new UID when it moves. A flag change or a move back, such as Undo after an
+archive, finds the message by its Message-ID in the folder it went to. A message that is nowhere
+fails as not found.
+
+A folder that holds fewer messages than its arrivals explain lists every UID it still has, and a
+folder that was never compared does so once. The projection takes a stored conversation whose UID is
+gone out of its folder and clears its star and unread mark. One that left Trash, Spam or Drafts is
+deleted. Other copies stay readable, because tasks can point at them. A failed or short list proves
+nothing, so the folder is compared again after its next change.
 
 Historical pages project searchable threads, messages and attachment locators in the same
 transaction as the checkpoint. They reconcile existing Calendar evidence when attachments

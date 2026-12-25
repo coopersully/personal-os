@@ -70,7 +70,13 @@ export function ThreadStewardship({ threadId }: { threadId: string }) {
         forget(question.id);
     }
     if (current()) {
-      void client.invalidateQueries({ queryKey: ["mail", owner, "attention"] });
+      // The question also waits in the decisions, their counts and Today. What this conversation
+      // shows is read below.
+      for (const root of ["decisions", "mail", "today"])
+        void client.invalidateQueries({
+          queryKey: [root, owner],
+          predicate: ({ queryKey }) => !["messages", "stewardship"].includes(String(queryKey[2])),
+        });
       // Sending stays off until the question is read again, so an answered one is not re-sent.
       // The toast above already answered for this action, so this read reports nothing itself.
       await found.reread();

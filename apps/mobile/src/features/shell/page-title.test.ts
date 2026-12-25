@@ -25,3 +25,13 @@ it("titles workspaces without pages and leaves editors and detail screens untitl
   expect(shellPageTitle("/task-editor", true)).toBeNull();
   expect(shellPageTitle("/constructor", false)).toBeNull();
 });
+
+it.each([
+  ["/reviews", "Decisions"],
+  ["/calendar/agent", "Calendar agent"],
+  ["/tasks/agent", "Tasks agent"],
+  ["/mail/managed", "Mail"],
+])("names %s, which draws no title of its own", (path, title) => {
+  expect(shellPageTitle(path, false)).toBe(title);
+  expect(shellPageTitle(path, true)).toBe(title);
+});

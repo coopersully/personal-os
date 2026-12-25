@@ -47,6 +47,13 @@ describe("a task typed in one line", () => {
       dueAt: "2026-12-25T14:00:00.000Z",
     });
   });
+  it("means the next day even just after midnight on a day of 25 hours", () => {
+    // 12:45 AM on November 1, when the clocks go back later that night.
+    expect(read("Take out bins 12:30am", [], "2026-11-01T04:45:00Z")).toMatchObject({
+      workDay: "2026-11-02",
+      dueAt: "2026-11-02T05:30:00.000Z",
+    });
+  });
   it("moves a time with the day chosen by hand, but never a deadline", () => {
     const on = (typed: string, day: string | null) =>
       readQuickTask(typed, {

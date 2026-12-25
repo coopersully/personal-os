@@ -113,9 +113,12 @@ it("gives names and labels room for a whole word", () => {
   expect(styleOf(screen.getByText("Merchant")).flexBasis).toBeCloseTo(160);
   render(<SettingLabel>Notifications</SettingLabel>);
   expect(styleOf(screen.getByText("Notifications")).minWidth).toBe(170);
+  // At the usual size too: on a 320px phone a long value broke "Timezone" into "Tim/ezo/ne".
   h.fontScale = 1;
-  render(<SettingLabel>Calendar</SettingLabel>);
-  expect(styleOf(screen.getByText("Calendar")).minWidth).toBe(0);
+  render(<SettingLabel>Timezone</SettingLabel>);
+  expect(styleOf(screen.getByText("Timezone")).minWidth).toBe(79);
+  render(<RecordRow title="Groceries" value="$1,200.00" leading={null} />);
+  expect(styleOf(screen.getByText("Groceries")).flexBasis).toBe(100);
 });
 
 it("puts a row's value under its title only at large sizes", () => {

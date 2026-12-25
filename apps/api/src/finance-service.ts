@@ -206,6 +206,7 @@ import { createInboxService } from "./finance/inbox-service.js";
 import {
   assertAllocationsMayBeReplaced,
   assertSimpleClassification,
+  clearActiveAllocations,
   prepareBreakdown,
 } from "./finance/ledger-allocations.js";
 import {
@@ -405,11 +406,11 @@ export type FinanceSyncHealthInitializationResult = {
 const financeMaintenanceClaimMs = 2 * 60_000;
 const financeSyncBatchLimit = 25;
 const categoryRules: Array<[RegExp, string]> = [
-  [/uber|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
+  [/uber(?!\W*eats)|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
   [/whole foods|trader joe|grocery|market/i, "Groceries"],
-  [/restaurant|cafe|coffee|doordash|ubereats/i, "Dining"],
+  [/restaurant|cafe|coffee|doordash|uber\W*eats/i, "Dining"],
   [/netflix|spotify|subscription|adobe/i, "Subscriptions"],
-  [/rent|landlord|mortgage/i, "Housing"],
+  [/\brent\b|landlord|mortgage/i, "Housing"],
   [/pharmacy|doctor|therapy|health/i, "Health"],
 ];
 
@@ -2619,7 +2620,7 @@ export function createFinanceService({
       return paired;
     });
   }
-  /** Counts older app payments as money out or in. What each was for stays a question. */
+  /** Counts older payments held as transfers as money out or in. What each was for stays a question. */
   async function countPersonPayments(userId: string, context: MutationContext) {
     await db.transaction(async (tx) => {
       await lockReimbursementTopology(tx, userId);
@@ -4057,15 +4058,7 @@ export function createFinanceService({
         throw new AppError("conflict", "The transaction changed while it was being categorized.");
       }
       if (!updated.pending) {
-        await tx
-          .delete(financeTransactionAllocations)
-          .where(
-            and(
-              eq(financeTransactionAllocations.transactionId, updated.id),
-              eq(financeTransactionAllocations.userId, context.principal.userId),
-              eq(financeTransactionAllocations.state, "active"),
-            ),
-          );
+        await clearActiveAllocations(tx, updated, true, now);
         await tx.insert(financeTransactionAllocations).values({
           allocationOrder: 0,
           amount: updated.amount,
@@ -4280,6 +4273,7 @@ export function createFinanceService({
     title: row.title,
     type: row.type,
   });
+  const clearedBySchedule = JSON.stringify({ clearedBySchedule: true });
   async function openAlert(
     input: {
       body: string;
@@ -4304,6 +4298,7 @@ export function createFinanceService({
     if (context?.maintenance && !source) {
       throw new AppError("conflict", "The Finance alert source evidence is unavailable.");
     }
+    const { expectedAmount: _expectedAmount, ...occurrence } = input.evidence;
     const existing = await executor
       .select({ id: financeAlerts.id })
       .from(financeAlerts)
@@ -4311,7 +4306,15 @@ export function createFinanceService({
         and(
           eq(financeAlerts.userId, input.userId),
           eq(financeAlerts.type, input.type),
-          eq(financeAlerts.status, "open"),
+          or(
+            eq(financeAlerts.status, "open"),
+            // An alert someone closed stays closed for the same missed date or charge. One nohmi
+            // cleared itself can open again: the payment that cleared it is no longer there.
+            and(
+              sql`${financeAlerts.evidence} @> ${JSON.stringify(occurrence)}::jsonb`,
+              sql`NOT ${financeAlerts.evidence} @> ${clearedBySchedule}::jsonb`,
+            ),
+          ),
           input.incomeStreamId
             ? eq(financeAlerts.incomeStreamId, input.incomeStreamId)
             : isNull(financeAlerts.incomeStreamId),
@@ -5256,6 +5259,12 @@ export function createFinanceService({
       today,
     });
     if (obsoleteAlerts.length) {
+      const cleared = {
+        evidence: sql`${financeAlerts.evidence} || ${clearedBySchedule}::jsonb`,
+        resolvedAt: now(),
+        status: "resolved" as const,
+        updatedAt: now(),
+      };
       if (context?.maintenance) {
         for (const alertId of obsoleteAlerts) {
           const [beforeAlert] = await executor
@@ -5285,7 +5294,7 @@ export function createFinanceService({
           }
           const [saved] = await executor
             .update(financeAlerts)
-            .set({ resolvedAt: now(), status: "resolved", updatedAt: now() })
+            .set(cleared)
             .where(and(eq(financeAlerts.id, alertId), eq(financeAlerts.status, "open")))
             .returning();
           if (!saved) continue;
@@ -5307,7 +5316,7 @@ export function createFinanceService({
       } else {
         await executor
           .update(financeAlerts)
-          .set({ resolvedAt: now(), status: "resolved", updatedAt: now() })
+          .set(cleared)
           .where(inArray(financeAlerts.id, obsoleteAlerts));
       }
     }
@@ -6226,19 +6235,17 @@ export function createFinanceService({
         .select()
         .from(financeProfiles)
         .where(eq(financeProfiles.userId, context.principal.userId));
-      const active = selectEffectiveRecord(
-        profiles,
-        await planningDate(context.principal.userId, executor),
-      );
+      const today = await planningDate(context.principal.userId, executor);
+      const effectiveDate = input.effectiveDate ?? today;
+      const active = selectEffectiveRecord(profiles, today);
       const before = active ? profileValue(active) : null;
-      const target = profiles.find((row) => row.effectiveDate === input.effectiveDate);
+      const target = profiles.find((row) => row.effectiveDate === effectiveDate);
       // A new future profile can be based on the current one. Once it exists,
       // only the version actually viewed for that date may replace it.
       const expected = target ? target.updatedAt.toISOString() : (before?.updatedAt ?? null);
       if (
         input.expectedUpdatedAt !== undefined &&
-        (input.expectedUpdatedAt !== expected ||
-          (active && input.effectiveDate < active.effectiveDate))
+        (input.expectedUpdatedAt !== expected || (active && effectiveDate < active.effectiveDate))
       ) {
         throw new AppError(
           "conflict",
@@ -6257,7 +6264,7 @@ export function createFinanceService({
         .insert(financeProfiles)
         .values({
           updatedAt,
-          effectiveDate: input.effectiveDate,
+          effectiveDate,
           dependents: input.dependents ?? null,
           employer: input.employer,
           employmentType: input.employmentType,
@@ -6320,7 +6327,7 @@ export function createFinanceService({
           ...context,
         }),
       );
-      if (input.effectiveDate <= (await planningDate(context.principal.userId, executor))) {
+      if (effectiveDate <= today) {
         const periods =
           input.payFrequency === "monthly"
             ? 12
@@ -6373,7 +6380,7 @@ export function createFinanceService({
             now(),
             {
               sourceId: saved.id,
-              evidence: { source: "finance_profile", effectiveDate: input.effectiveDate },
+              evidence: { source: "finance_profile", effectiveDate },
             },
           );
         }
@@ -11904,14 +11911,7 @@ export function createFinanceService({
           "The transaction could not be updated.",
         );
         if (input.category !== undefined && !updated.pending) {
-          await tx
-            .delete(financeTransactionAllocations)
-            .where(
-              and(
-                eq(financeTransactionAllocations.transactionId, updated.id),
-                eq(financeTransactionAllocations.state, "active"),
-              ),
-            );
+          await clearActiveAllocations(tx, updated, categoryRecord !== null, now);
           if (categoryRecord) {
             await tx.insert(financeTransactionAllocations).values({
               allocationOrder: 0,

@@ -19,6 +19,7 @@ import {
   mailThreadClears,
   mailThreads,
   managedMailDecisions,
+  users,
 } from "@personal-os/database";
 import type {
   ActivateMailRuleInput,
@@ -65,10 +66,14 @@ import type {
 import {
   ACCOUNT_NOTICE_SUBJECT_PATTERN,
   AUTOMATED_LOCAL_PART_PATTERN,
+  addLocalDays,
   BUILD_NOTICE_SUBJECT_PATTERN,
   BULK_BODY_PATTERN,
   FILED_PROVIDER_CATEGORIES,
   idSchema,
+  localDateAt,
+  localDateRange,
+  localDateToIso,
   MAIL_FILED_GROUP_DAYS,
   MAIL_GLANCE_ROW_LIMIT,
   MAIL_GLANCE_VERSION,
@@ -86,6 +91,7 @@ import {
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
   matchesMailRule,
+  parseLocalDate,
   parseMailSearch,
   RECEIPT_SUBJECT_PATTERN,
   resolveStoredMailRule,
@@ -102,7 +108,7 @@ import {
   ilike,
   inArray,
   isNull,
-  lte,
+  lt,
   or,
   type SQL,
   sql,
@@ -738,10 +744,18 @@ export function createMailService({
   }
   /** The person wrote last, between `from` and `to` ago, in this thread's own account. */
   function ruleAwaitingSql(from: Date, to: Date) {
+    // An unsent draft answers nobody and nobody owes it a reply.
     return sql`exists (
       select 1 from (
         select m.from_address->>'address' as address, m.received_at
         from mail_messages m where m.thread_id = ${mailThreads.id}
+          and not exists (
+            select 1 from jsonb_array_elements_text(m.provider_mailbox_ids) box(id)
+            where box.id = 'DRAFT' or exists (
+              select 1 from mailboxes folder where folder.account_id = ${mailThreads.accountId}
+                and folder.remote_mailbox_id = box.id and folder.role = 'drafts'
+            )
+          )
         order by m.received_at desc, m.id desc limit 1
       ) latest
       join calendar_accounts account on account.id = ${mailThreads.accountId}
@@ -936,18 +950,28 @@ export function createMailService({
     if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
     if (query.rules === "sorted" && !query.query && !query.listId)
       conditions.push(sql`not ${filed}`);
-    if (query.mailboxRole) {
-      const folderMatch = sql`exists (
+    const inFolder = (role: Mailbox["role"]) => sql`exists (
           select 1 from ${mailboxes}
           inner join ${calendarAccounts}
             on ${calendarAccounts.id} = ${mailboxes.accountId}
            and ${calendarAccounts.mailEnabled} = true
           where ${mailboxes.userId} = ${userId}
             and ${mailboxes.accountId} = ${mailThreads.accountId}
-            and ${mailboxes.role} = ${query.mailboxRole}
+            and ${mailboxes.role} = ${role}
             and ${mailboxes.deletedAt} is null
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
         )`;
+    if (
+      !query.mailboxRole &&
+      !query.mailboxId &&
+      !query.listId &&
+      (query.unread || query.starred || query.snoozed)
+    )
+      // Unread, Starred and Snoozed span every folder but Spam and Trash, as at the provider. A
+      // conversation with one trashed message can still be in the inbox.
+      conditions.push(sql`(${ruleLiveSql()} or ${inFolder("inbox")})`);
+    if (query.mailboxRole) {
+      const folderMatch = inFolder(query.mailboxRole);
       // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
       conditions.push(
         query.mailboxRole === "archive"
@@ -959,6 +983,39 @@ export function createMailService({
       );
     }
     return conditions;
+  }
+
+  /**
+   * Gmail lists its labels without counts, so a Gmail mailbox counts the stored conversations its
+   * list shows. Other providers report counts with each folder.
+   */
+  async function countedMailboxes(userId: string, rows: (typeof mailboxes.$inferSelect)[]) {
+    if (!rows.some((row) => row.provider === "google")) return rows.map(serializeMailbox);
+    const counts = await db.execute<{
+      accountId: string;
+      remoteMailboxId: string;
+      total: number;
+      unread: number;
+    }>(sql`
+      select ${mailThreads.accountId} as "accountId", box.id as "remoteMailboxId",
+        count(*)::int as total, count(*) filter (where ${mailThreads.unread})::int as unread
+      from ${mailThreads}
+      cross join lateral jsonb_array_elements_text(${mailThreads.remoteMailboxIds}) box(id)
+      where ${mailThreads.userId} = ${userId} and ${mailThreads.provider} = 'google'
+        and ${mailThreads.deletedAt} is null and not ${activeSnoozeSql(now())}
+      group by 1, 2`);
+    const byMailbox = new Map(
+      counts.rows.map((row) => [`${row.accountId}:${row.remoteMailboxId}`, row]),
+    );
+    return rows.map((row) => {
+      if (row.provider !== "google") return serializeMailbox(row);
+      const count = byMailbox.get(`${row.accountId}:${row.remoteMailboxId}`);
+      return serializeMailbox({
+        ...row,
+        totalCount: count?.total ?? 0,
+        unreadCount: count?.unread ?? 0,
+      });
+    });
   }
 
   async function countThreads(conditions: SQL[]) {
@@ -1402,7 +1459,14 @@ export function createMailService({
           subject: mailThreads.subject,
         })
         .from(mailThreads)
-        .where(and(...inbox, ruleFileableSql(now()), gte(mailThreads.receivedAt, since)))
+        .where(
+          and(
+            ...inbox,
+            notBlockedSql(userId),
+            ruleFileableSql(now()),
+            gte(mailThreads.receivedAt, since),
+          ),
+        )
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(MAIL_RECAP_ITEM_LIMIT);
       const actions = await db
@@ -1754,6 +1818,17 @@ export function createMailService({
       // between digits belongs to the number and must not split off a match.
       const exact = `(?<![[:alnum:]_])(?<![0-9][.,])(${input.currencyCode}[[:space:]]*${amount}|${amount}[[:space:]]*${input.currencyCode})(?![[:alnum:]_]|[.,][0-9])`;
 
+      // Both dates are calendar days for the person, so an evening receipt keeps its own day.
+      const [owner] = await db
+        .select({ timeZone: users.planningTimezone })
+        .from(users)
+        .where(eq(users.id, userId));
+      if (!owner) return [];
+      const days = localDateRange(
+        parseLocalDate(input.from),
+        addLocalDays(parseLocalDate(input.to), 1),
+        owner.timeZone,
+      );
       const rows = await db
         .select({
           id: mailThreads.id,
@@ -1774,15 +1849,15 @@ export function createMailService({
           and(
             eq(mailThreads.userId, userId),
             isNull(mailThreads.deletedAt),
-            gte(mailThreads.receivedAt, new Date(`${input.from}T00:00:00.000Z`)),
-            lte(mailThreads.receivedAt, new Date(`${input.to}T23:59:59.999Z`)),
+            gte(mailThreads.receivedAt, new Date(days.from)),
+            lt(mailThreads.receivedAt, new Date(days.to)),
             and(ilike(mailThreads.bodyText, pattern), sql`${mailThreads.bodyText} ~* ${exact}`),
           ),
         )
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(20);
       return rows.map((row) => ({
-        date: row.receivedAt.toISOString().slice(0, 10),
+        date: localDateToIso(localDateAt(row.receivedAt, owner.timeZone)),
         fields: ["merchant", "amount"] as Array<"merchant" | "amount" | "date">,
         sourceId: row.id,
       }));
@@ -2581,9 +2656,9 @@ export function createMailService({
             .where(eq(mailCalendarCommitmentIntakes.userId, userId)),
         ]);
       const mailboxesByAccount = new Map<string, Mailbox[]>();
-      for (const mailbox of mailboxRecords) {
+      for (const mailbox of await countedMailboxes(userId, mailboxRecords)) {
         const group = mailboxesByAccount.get(mailbox.accountId) ?? [];
-        group.push(serializeMailbox(mailbox));
+        group.push(mailbox);
         mailboxesByAccount.set(mailbox.accountId, group);
       }
       const automationByAccount = new Map<
@@ -3458,7 +3533,10 @@ export function createMailService({
         )
         .where(and(eq(mailboxes.userId, userId), isNull(mailboxes.deletedAt)))
         .orderBy(mailboxes.accountId, mailboxes.role, mailboxes.name);
-      return records.map(({ mailbox }) => serializeMailbox(mailbox));
+      return countedMailboxes(
+        userId,
+        records.map(({ mailbox }) => mailbox),
+      );
     },
 
     async navigationCounts(userId: string, accountIds?: string[]) {

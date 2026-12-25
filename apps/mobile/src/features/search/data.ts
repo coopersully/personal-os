@@ -31,6 +31,14 @@ export type WorkspaceSearchGroup = {
   more: boolean;
 };
 
+/** The server refuses more than twelve different words, so a sentence is searched by its first ones. */
+function searchedWords(text: string) {
+  const seen = new Set<string>();
+  const words = text.split(/\s+/);
+  const end = words.findIndex((word) => seen.add(word.toLocaleLowerCase("en-US")).size > 12);
+  return end < 0 ? text : words.slice(0, end).join(" ");
+}
+
 function useWorkspaceResults(
   workspace: SearchableWorkspace,
   term: string,
@@ -42,7 +50,8 @@ function useWorkspaceResults(
   const { session, state } = useAuth();
   const api = session.api();
   const owner = state.user?.id;
-  const active = on && !!owner && term.length > 0;
+  const q = searchedWords(term);
+  const active = on && !!owner && q.length > 0;
   // The preference is re-read for each search session so a change made in Settings applies at once.
   const settings = useQuery({
     queryKey: ["workspace-search", owner, "settings", workspace],
@@ -55,9 +64,9 @@ function useWorkspaceResults(
   const includeArchived =
     archiveOverride ?? settings.data?.preferences.includeArchivedInSearch ?? true;
   const results = useQuery({
-    queryKey: ["workspace-search", owner, workspace, term, limit, includeArchived],
+    queryKey: ["workspace-search", owner, workspace, q, limit, includeArchived],
     queryFn: ({ signal }) =>
-      api.searchWorkspace(workspace, { q: term, kind: "content", limit, includeArchived }, signal),
+      api.searchWorkspace(workspace, { q, kind: "content", limit, includeArchived }, signal),
     enabled: active && turn && (archiveOverride !== null || !settings.isPending),
     // Private previews are not kept after the search surface lets go of them.
     staleTime: 0,

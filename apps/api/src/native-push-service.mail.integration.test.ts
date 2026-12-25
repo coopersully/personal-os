@@ -5,6 +5,7 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   desktopMailActivity,
+  mailboxes,
   mailDrafts,
   mailThreads,
   mailWorkspaceSettings,
@@ -98,6 +99,14 @@ describe.sequential("native Mail message and reply pushes", () => {
       })
       .returning();
     if (!account) throw new Error("missing account");
+    await database.db.insert(mailboxes).values({
+      accountId: account.id,
+      name: "Inbox",
+      provider: "google",
+      remoteMailboxId: "INBOX",
+      role: "inbox",
+      userId,
+    });
     const [thread] = await database.db
       .insert(mailThreads)
       .values({
@@ -106,9 +115,11 @@ describe.sequential("native Mail message and reply pushes", () => {
         from: { address: "sender@example.com", name: "Sender" },
         provider: "google",
         receivedAt: clock,
+        remoteMailboxIds: ["INBOX"],
         remoteThreadId: "thread-1",
         snippet: "Private snippet",
         subject: "Private subject",
+        unread: true,
         userId,
       })
       .returning();

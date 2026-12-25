@@ -239,19 +239,21 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
             }
           }
 
+          const activeProjects = and(
+            eq(taskProjects.userId, source.userId),
+            eq(taskProjects.listId, source.id),
+            eq(taskProjects.lifecycle, "open"),
+            eq(taskProjects.availability, "active"),
+            isNull(taskProjects.deletedAt),
+          );
+          const inActiveProject = inArray(
+            reminders.taskProjectId,
+            transaction.select({ id: taskProjects.id }).from(taskProjects).where(activeProjects),
+          );
+          const openTask = and(eq(reminders.taskLifecycle, "open"), isNull(reminders.deletedAt));
           const [[projectCount], [taskCount]] = await Promise.all([
-            transaction
-              .select({ value: count() })
-              .from(taskProjects)
-              .where(
-                and(
-                  eq(taskProjects.userId, source.userId),
-                  eq(taskProjects.listId, source.id),
-                  eq(taskProjects.lifecycle, "open"),
-                  eq(taskProjects.availability, "active"),
-                  isNull(taskProjects.deletedAt),
-                ),
-              ),
+            transaction.select({ value: count() }).from(taskProjects).where(activeProjects),
+            // Open Tasks left in an archived, completed or cancelled Project stay with it.
             transaction
               .select({ value: count() })
               .from(reminders)
@@ -260,8 +262,8 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
                   eq(reminders.userId, source.userId),
                   eq(reminders.kind, "task"),
                   eq(reminders.taskListId, source.id),
-                  eq(reminders.taskLifecycle, "open"),
-                  isNull(reminders.deletedAt),
+                  openTask,
+                  or(isNull(reminders.taskProjectId), inActiveProject),
                 ),
               ),
           ]);
@@ -289,17 +291,11 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
             const projectsBefore = await transaction
               .select()
               .from(taskProjects)
-              .where(
-                and(
-                  eq(taskProjects.userId, source.userId),
-                  eq(taskProjects.listId, source.id),
-                  eq(taskProjects.lifecycle, "open"),
-                  eq(taskProjects.availability, "active"),
-                  isNull(taskProjects.deletedAt),
-                ),
-              )
+              .where(activeProjects)
               .orderBy(taskProjects.id)
               .for("update");
+            // A Task always shares its Project's List, so a moving Project takes every Task in it,
+            // finished and trashed ones too. Outside a Project only open Tasks move.
             const tasksBefore = await transaction
               .select()
               .from(reminders)
@@ -308,8 +304,7 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
                   eq(reminders.userId, source.userId),
                   eq(reminders.kind, "task"),
                   eq(reminders.taskListId, source.id),
-                  eq(reminders.taskLifecycle, "open"),
-                  isNull(reminders.deletedAt),
+                  or(and(isNull(reminders.taskProjectId), openTask), inActiveProject),
                 ),
               )
               .orderBy(reminders.id)
@@ -334,8 +329,14 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
                 WHERE "user_id" = ${source.userId}
                   AND "kind" = 'task'
                   AND "task_list_id" = ${source.id}
-                  AND "task_lifecycle" = 'open'
-                  AND "deleted_at" IS NULL
+                  AND (
+                    "task_project_id" IN (SELECT "id" FROM moved_projects)
+                    OR (
+                      "task_project_id" IS NULL
+                      AND "task_lifecycle" = 'open'
+                      AND "deleted_at" IS NULL
+                    )
+                  )
                 RETURNING "id"
               )
               SELECT

@@ -229,7 +229,8 @@ final class FinanceGlanceTests: XCTestCase {
     let moved = try await store.loadFinance(now: instant) { _ in glance }
     XCTAssertEqual(
       FinanceGlanceText.leftToSpendLine(
-        moved.glance, now: instant, timeZone: moved.timeZone, locale: us), "$310 left today")
+        moved.glance, now: instant, timeZone: moved.timeZone, locale: us),
+      "$310 left until your paycheck arrives")
     owner.timeZone = "unknown"
     try store.write(owner)
     do {

@@ -19,23 +19,33 @@ export type SearchSource = {
   state: string;
   /** An event's start as ISO text, or only its date when it lasts all day. */
   startsAt?: string;
+  /**
+   * When the record belongs in time. Equal matches come nearest to now first; a list, account or
+   * other record without a time comes before them.
+   */
+  at?: string;
   where: string;
 };
 const source = (value: SearchSource) => value;
+/** The merchant and day the ledger shows: the person's own name for it, on their calendar. */
+const merchant = "coalesce(m.display_name, t.merchant)";
+const postingDay =
+  "CASE WHEN t.transaction_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' AND pg_input_is_valid(t.transaction_date, 'timestamp with time zone') THEN to_char(t.transaction_date::timestamptz AT TIME ZONE u.planning_timezone, 'YYYY-MM-DD') ELSE t.transaction_date END";
+/** A provider's all-day event is a date at UTC midnight; a local one starts at home's midnight. */
+const eventZone =
+  "CASE WHEN t.all_day AND t.provider <> 'local' THEN 'UTC' ELSE u.planning_timezone END";
 export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]> = {
   calendar: [
     source({
       from: "calendar_events t JOIN calendars c ON c.id = t.calendar_id AND c.user_id = t.user_id JOIN users u ON u.id = t.user_id",
       kind: "Event",
       title: "t.title",
-      preview:
-        "concat(to_char(t.starts_at AT TIME ZONE u.planning_timezone, 'Mon DD, YYYY HH24:MI'), ' · ', c.name, ' · ', coalesce(t.location, t.notes, ''))",
+      preview: `concat(to_char(t.starts_at AT TIME ZONE ${eventZone}, 'Mon DD, YYYY HH24:MI'), ' · ', c.name, ' · ', coalesce(t.location, t.notes, ''))`,
       text: "concat(t.title, ' ', t.notes, ' ', t.location, ' ', c.name)",
-      href: "'/calendar?follow=0&date=' || to_char(t.starts_at AT TIME ZONE u.planning_timezone, 'YYYY-MM-DD') || '&event=' || t.id",
+      href: `'/calendar?follow=0&date=' || to_char(t.starts_at AT TIME ZONE ${eventZone}, 'YYYY-MM-DD') || '&event=' || t.id`,
       state: "CASE WHEN NOT c.is_selected THEN 'Hidden calendar' ELSE NULL END",
-      // A provider's all-day event is a date at UTC midnight; a local one starts at home's midnight.
-      startsAt:
-        "CASE WHEN t.all_day THEN to_char(t.starts_at AT TIME ZONE CASE WHEN t.provider = 'local' THEN u.planning_timezone ELSE 'UTC' END, 'YYYY-MM-DD') ELSE to_char(t.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END",
+      startsAt: `CASE WHEN t.all_day THEN to_char(t.starts_at AT TIME ZONE ${eventZone}, 'YYYY-MM-DD') ELSE to_char(t.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') END`,
+      at: "t.starts_at",
       where: "t.deleted_at IS NULL AND c.deleted_at IS NULL AND t.status <> 'cancelled'",
     }),
     source({
@@ -61,6 +71,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       href: "CASE WHEN t.kind = 'task' THEN '/tasks?task=' || t.id ELSE '/reminders?reminder=' || t.id END",
       state:
         "CASE WHEN l.availability = 'archived' THEN 'Archived list' WHEN t.completed_at IS NOT NULL OR t.status = 'completed' THEN 'Completed' WHEN t.status = 'cancelled' THEN 'Cancelled' ELSE NULL END",
+      at: "coalesce(t.due_at, t.updated_at)",
       where:
         "t.deleted_at IS NULL AND (t.task_list_id IS NULL OR (l.id IS NOT NULL AND l.deleted_at IS NULL))",
     }),
@@ -107,7 +118,8 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       deep: "CASE WHEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id) THEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND (m.from_address::text ILIKE $term OR m.to_addresses::text ILIKE $term OR m.body_text ILIKE $term)) ELSE t.body_text ILIKE $term END",
       href: "'/mail?view=all&thread=' || t.id",
       state:
-        "CASE WHEN NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role IN ('inbox', 'sent', 'drafts') AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Archived' ELSE NULL END",
+        "CASE WHEN EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role = 'spam' AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Spam' WHEN NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role IN ('inbox', 'sent', 'drafts') AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Archived' ELSE NULL END",
+      at: "t.received_at",
       where:
         "t.deleted_at IS NULL AND a.mail_enabled AND NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role = 'trash' AND t.remote_mailbox_ids ? b.remote_mailbox_id)",
     }),
@@ -124,14 +136,14 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
   ],
   finances: [
     source({
-      from: "finance_active_transactions t JOIN finance_accounts a ON a.id = t.account_id AND a.user_id = t.user_id",
+      from: "finance_active_transactions t JOIN finance_accounts a ON a.id = t.account_id AND a.user_id = t.user_id JOIN users u ON u.id = t.user_id LEFT JOIN finance_merchants m ON m.id = t.merchant_id AND m.user_id = t.user_id",
       kind: "Transaction",
-      title: "t.merchant",
-      preview:
-        "concat(coalesce(t.currency_code, 'USD'), ' ', to_char(t.amount_cents / 100.0, 'FM999999999990.00'), ' · ', t.transaction_date, ' · ', a.name, ' · ', coalesce(t.category, 'Uncategorized'))",
-      text: "concat(t.merchant, ' ', t.notes, ' ', t.category, ' ', t.transaction_date, ' ', (t.amount_cents / 100.0)::text, ' ', a.name)",
+      title: merchant,
+      preview: `concat(coalesce(t.currency_code, 'USD'), ' ', CASE WHEN t.direction = 'expense' THEN '-' END, to_char(t.amount_cents / 100.0, 'FM999999999990.00'), ' · ', ${postingDay}, ' · ', a.name, ' · ', coalesce(t.category, 'Uncategorized'))`,
+      text: `concat(${merchant}, ' ', t.merchant, ' ', t.notes, ' ', t.category, ' ', ${postingDay}, ' ', (t.amount_cents / 100.0)::text, ' ', a.name)`,
       href: "'/finances/transactions?transactionId=' || t.id",
       state: "CASE WHEN t.pending THEN 'Pending' ELSE NULL END",
+      at: "CASE WHEN pg_input_is_valid(t.transaction_date, 'timestamp with time zone') THEN t.transaction_date::timestamptz ELSE 'epoch' END",
       where: "TRUE",
     }),
     source({

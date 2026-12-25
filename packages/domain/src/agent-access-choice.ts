@@ -69,6 +69,58 @@ export function chosenAccessScopes(
   });
 }
 
+/** What a connection may do now, per area it reaches. */
+export function agentAccessLevels(held: readonly AccessScope[]): AgentAccessChoice {
+  const levels: AgentAccessChoice = {};
+  for (const scope of held) {
+    const area = agentAccessArea(scope);
+    if (!reads(scope)) levels[area] = "change";
+    else levels[area] ??= "read";
+  }
+  return levels;
+}
+
+/**
+ * What each area grants when a person turns it on later. Acting without review, running Today and
+ * publishing to it stay out: those come from the review policy and from turning an agent on.
+ */
+const standardScopes: readonly AccessScope[] = [
+  "mail:read",
+  "mail:write",
+  "tasks:read",
+  "tasks:write",
+  "goals:read",
+  "goals:write",
+  "reminders:read",
+  "reminders:write",
+  "calendar:read",
+  "calendar:write",
+  "finances:read",
+  "finances:write",
+  "finances:maintain",
+  "knowledge:read",
+  "knowledge:write",
+  "bookmarks:read",
+  "today:read",
+  "automations:read",
+  "audit:read",
+  "texting:read",
+  "texting:write",
+];
+
+/** A connection's permissions after a change. An area the choice leaves out stays as it is. */
+export function changedAccessScopes(
+  held: readonly AccessScope[],
+  choice: AgentAccessChoice,
+): AccessScope[] {
+  return accessScopeSchema.options.filter((scope) => {
+    const level = choice[agentAccessArea(scope)];
+    if (level === undefined) return held.includes(scope);
+    if (level === "off" || (level === "read" && !reads(scope))) return false;
+    return held.includes(scope) || standardScopes.includes(scope);
+  });
+}
+
 /** An app's sign-in request, as the app wrote it in the address it opened. */
 export const oauthAuthorizeRequestSchema = z.object({
   client_id: z.string().min(1),
@@ -109,6 +161,8 @@ export const oauthApprovalInputSchema = z.object({
   access: agentAccessChoiceSchema,
   /** The account the page showed. The approval fails if another one is signed in by now. */
   account: z.uuid(),
+  /** The earlier connection this one carries on, when the person kept it as the same agent. */
+  sameAs: z.uuid().optional(),
 });
 export type OAuthApprovalInput = z.infer<typeof oauthApprovalInputSchema>;
 
@@ -122,4 +176,6 @@ export type OAuthApproval = {
   options: AgentAccessOption[];
   /** The app works only with everything it asked for, so there is nothing to choose. */
   allOrNothing: boolean;
+  /** This app's earlier connection, if it had one. Keeping it carries on its name and schedules. */
+  earlier: { connectionId: string; lastUsedAt: string | null; access: AgentAccessChoice } | null;
 };

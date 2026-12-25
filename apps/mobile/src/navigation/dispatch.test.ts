@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { navigationReturnTarget, signInHref } from "@personal-os/client-features/navigation";
 import { describe, expect, it } from "vitest";
@@ -12,13 +12,30 @@ describe("owns", () => {
   // A screen missing here opens on iPhone but falls back to Today in the browser and Mac app.
   it("owns every workspace screen in the Expo app", () => {
     const app = join(import.meta.dirname, "../app");
-    const screens = ["calendar", "finances", "mail", "tasks"].flatMap((workspace) =>
-      readdirSync(join(app, workspace))
-        .filter((file) => file.endsWith(".tsx") && !file.startsWith("_") && !file.includes("["))
-        .map((file) => `/${workspace}/${file.slice(0, -4)}`),
+    const screens = ["", "(workspaces)"].flatMap((group) =>
+      ["calendar", "finances", "mail", "tasks"].flatMap((workspace) => {
+        const folder = join(app, group, workspace);
+        if (!existsSync(folder)) return [];
+        return readdirSync(folder)
+          .filter((file) => file.endsWith(".tsx") && !file.startsWith("_") && !file.includes("["))
+          .map((file) => `/${workspace}/${file.replace(/(\.web)?\.tsx$/, "")}`)
+          .map((path) => path.replace(/\/index$/, ""));
+      }),
     );
-    expect(screens).toContain("/tasks/plan");
-    expect(screens.filter((path) => !owns(path))).toEqual([]);
+    expect(screens).toEqual(expect.arrayContaining(["/tasks/plan", "/mail/chat", "/finances"]));
+    // `/mail/review` is the legacy review address: it opens Mail's decisions, as on iPhone.
+    expect(screens.filter((path) => !owns(path) && dispatch(path).owner !== "expo")).toEqual([]);
+  });
+
+  it("opens a shared Project and its invite link instead of falling back to Today", () => {
+    for (const path of [
+      `/project-share?id=${id}`,
+      "/project-invite?token=tok_en-1",
+      "/join?invite=tok_en-1",
+    ])
+      expect(dispatch(path)).toEqual({ owner: "expo", href: path, replace: false });
+    // Someone who follows the link signed out returns to it after sign-in.
+    expect(signInHref("/join?invite=tok_en-1")).toBe("/login?next=%2Fjoin%3Finvite%3Dtok_en-1");
   });
 
   // Inventory sections A and B at 663f3da6: the decision this module takes over from the layout.
@@ -400,8 +417,9 @@ describe("Settings (NOH-158)", () => {
       "security",
     ].map((page) => [`/settings?page=${page}`, "expo", `/settings?page=${page}`, false] as const),
     [rule, "expo", rule, false],
+    // The Settings list, which a refresh on a phone must not turn into Profile.
+    ["/settings", "expo", "/settings", false],
     // Legacy shapes canonicalize first (W-18 to W-21), fragment kept.
-    ["/settings", "expo", "/settings?page=profile", true],
     ["/settings?section=security#sessions", "expo", "/settings?page=security#sessions", true],
     ["/settings?section=account", "expo", "/settings?page=profile", true],
     ["/settings?section=calendars", "expo", "/settings?page=calendar", true],

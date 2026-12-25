@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Switch, View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useSwitchColors } from "../../components/switch-colors";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
@@ -44,6 +45,7 @@ export function calendarAccounts(calendars: readonly Calendar[]) {
 /** Every calendar on iPhone, by account, with one switch each for whether it shows. */
 export function CalendarsPage() {
   const t = useTheme();
+  const switchColors = useSwitchColors("#23784f");
   const { timeZone = "UTC" } = useCalendarScope();
   const calendars = useCalendars();
   const selection = useCalendarSetApply();
@@ -132,7 +134,7 @@ export function CalendarsPage() {
                           accessibilityLabel={`Show ${calendar.name}`}
                           value={shown.includes(calendar.id)}
                           disabled={selection.pending}
-                          trackColor={{ true: "#23784f" }}
+                          {...switchColors}
                           onValueChange={(on) => void show(calendar, on)}
                         />
                       </View>

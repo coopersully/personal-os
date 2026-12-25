@@ -5232,7 +5232,7 @@ Create an evidence-bound contextual question for an owned transaction. Requires 
 
 ## create_goal
 
-Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine.
+Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine. Choose an id and send the same one on a retry, so the goal is never created twice.
 
 - Domain: goals; stage: commit; policy: approve_each.
 - Grants (all): goals:write.
@@ -5271,6 +5271,11 @@ Create a goal from what the person wants to change, not a task list. Add a measu
           "type": "null"
         }
       ]
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     },
     "measure": {
       "anyOf": [
@@ -5487,7 +5492,7 @@ Create or refresh one open important, upcoming, or follow-up attention item for 
 
 ## create_mail_draft
 
-Save an editable draft in an owned sending account. This does not send mail. Requires mail:write.
+Save an editable draft in an owned sending account. Choose a clientRequestId and send the same one on a retry, so the draft is never saved twice. This does not send mail. Requires mail:write.
 
 - Domain: mail; stage: commit; policy: approved_rule.
 - Grants (all): mail:write.
@@ -9217,7 +9222,7 @@ Read exact opening balances or missing evidence for the selected month. Current 
 
 ## get_finance_overview
 
-Read finance accounts, budgets, recent transactions, spending, and the uncategorized review queue.
+Read one month's finance accounts, budgets, spending totals, count of transactions needing review, and its 200 most recent transactions. The totals and the count cover the whole month; page list_finance_transactions for a busier month instead of adding up this list.
 
 - Domain: finances; stage: context; policy: read_only.
 - Grants (all): finances:read.
@@ -9688,7 +9693,7 @@ Read the Finance Spending dashboard for the exact account/category selection, da
 
 ## get_finance_status
 
-Preferred complete-workspace Finance status operation. Read readiness, freshness, outstanding work, active or recoverable maintenance, and open questions for the selected scope. With no arguments, inspect all outstanding work; questions and approvals remain pending rather than guessed.
+Preferred complete-workspace Finance status operation. Read readiness, freshness, outstanding work, active or recoverable maintenance, and open questions for the selected scope. With no arguments, inspect all outstanding work; questions and approvals remain pending rather than guessed. recommendedNextOperation names a step in nohmi, which is not always a tool; explain_finance_upkeep_blocker lists every blocker and the tool, if any, that clears it.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -10865,6 +10870,18 @@ List audited actions by people, agents, and connectors, newest first. Returns ev
       "type": "string",
       "minLength": 1,
       "maxLength": 512
+    },
+    "actor": {
+      "description": "user lists what the person did themselves; agent lists what agents and connectors did for them. Leave out for both.",
+      "type": "string",
+      "enum": [
+        "agent",
+        "user"
+      ]
+    },
+    "changes": {
+      "description": "true lists only what changed, without routine syncs and check-ins. Keep the same actor and changes while paging.",
+      "type": "boolean"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -11301,7 +11318,7 @@ Read a bounded page of budget policy definitions. Policy management is available
 
 ## list_finance_goals
 
-List versioned financial goals used by budget allocations and advice.
+List versioned financial goals used by budget allocations and advice. A null currentAmount means nobody has confirmed how much is saved. It does not mean zero, so ask before working out what is left.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -11335,7 +11352,7 @@ List bounded recoverable Finance runs from this original connection. A different
 
 ## list_finance_merchants
 
-List canonical merchants and provider aliases before renaming or merging.
+List canonical merchants and provider aliases before renaming or merging, most recently changed first. Returns at most limit and has no next page: when the headline says there may be more, raise limit (up to 200) before deciding a merchant does not exist.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -12907,7 +12924,7 @@ List owned connected sources with enabled Mail/Calendar capabilities, freshness 
 
 ## list_x_bookmarks
 
-List synchronized posts from the user's selected X bookmark folder. Use each post URL as source attribution when proposing a calendar event; do not create an event until its date and time are definite.
+List synchronized posts from the user's selected X bookmark folder, newest first. Returns at most limit (up to 100) and has no next page, so a full list may leave out older posts. Use each post URL as source attribution when proposing a calendar event; do not create an event until its date and time are definite.
 
 - Domain: bookmarks; stage: inspect; policy: read_only.
 - Grants (all): bookmarks:read.
@@ -13965,11 +13982,11 @@ Use only when the person says they moved the held money themselves. Safe to spen
 
 ## merge_finance_merchants
 
-Merge duplicate merchant identities after evidence shows they are the same real merchant.
+Merge duplicate merchant identities after evidence shows they are the same real merchant. The source merchant is deleted, its aliases and transactions move to the target, and this cannot be undone.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `mergeFinanceMerchantsCanonical`.
 
 ```json
@@ -16668,12 +16685,12 @@ Publish the morning card order or refresh existing cards. Read the current dashb
 
 ## put_managed_mail_decision
 
-Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. Ordered reply segments support editable details, dates and times. Does not send mail.
+Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. A revision of an open or snoozed decision keeps the saved urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear a date. A new decision, or one that follows a resolved or dismissed one, starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `putManagedMailDecision`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `getManagedMailDecision`, `putManagedMailDecision`.
 
 ```json
 {
@@ -16724,7 +16741,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       ]
     },
     "urgency": {
-      "default": "digest",
       "type": "string",
       "enum": [
         "silent",
@@ -16733,7 +16749,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       ]
     },
     "deadlineAt": {
-      "default": null,
       "anyOf": [
         {
           "anyOf": [
@@ -16754,7 +16769,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       ]
     },
     "consequential": {
-      "default": false,
       "type": "boolean"
     },
     "candidates": {
@@ -16821,7 +16835,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       "type": "boolean"
     },
     "expectedReplyAt": {
-      "default": null,
       "anyOf": [
         {
           "anyOf": [
@@ -19640,7 +19653,7 @@ Deprecated compatibility alias for answer_finance_question. It translates legacy
 
 ## resolve_finance_transaction_review
 
-Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Read list_finance_reviews for reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt and expectedEditRevision. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.
+Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Use a row id from get_finance_review_queue as reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt and expectedEditRevision. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:read, finances:write, finances:execute.
@@ -20579,19 +20592,18 @@ Revoke this schedule's local execution binding and stored fire credentials. This
 
 ## save_domain_profile
 
-Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. A saved draft is not approval. Activating Finance guidance requires finances:write, finances:execute and enabled review bypass; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.
+Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. An update keeps the saved categories, instructions, preferences and sourceContexts you leave out; send an empty value to clear one. status defaults to draft, also on an update, and a saved draft is not approval. Activating Finance guidance requires finances:write, finances:execute and enabled review bypass; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.
 
 - Domain: assistant; stage: commit; policy: approve_each.
 - Grants (any): reminders:write, tasks:write, calendar:write, mail:write, goals:write, finances:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `upsertDomainProfile`.
+- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getDomainProfile`, `upsertDomainProfile`.
 
 ```json
 {
   "type": "object",
   "properties": {
     "categories": {
-      "default": [],
       "maxItems": 50,
       "type": "array",
       "items": {
@@ -20646,7 +20658,6 @@ Create or revise one domain preference profile after a short user interview. Sav
       "maximum": 9007199254740991
     },
     "instructions": {
-      "default": [],
       "maxItems": 100,
       "type": "array",
       "items": {
@@ -20661,7 +20672,6 @@ Create or revise one domain preference profile after a short user interview. Sav
       "maxLength": 1000
     },
     "preferences": {
-      "default": {},
       "type": "object",
       "propertyNames": {
         "type": "string",
@@ -20694,7 +20704,6 @@ Create or revise one domain preference profile after a short user interview. Sav
       }
     },
     "sourceContexts": {
-      "default": [],
       "maxItems": 50,
       "type": "array",
       "items": {
@@ -25621,12 +25630,12 @@ Set a clear merchant display name without altering historical amounts.
 
 ## update_finance_profile
 
-Update the financial planning baseline; nohmi returns its apply-or-review disposition.
+Update the financial planning baseline: pay, household, housing, reserve and risk answers. Fields you leave out keep their saved value; send null to clear one. effectiveDate is the day the change starts, today when left out. nohmi returns its apply-or-review disposition.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `updateFinanceProfile`.
+- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `getFinanceProfile`, `updateFinanceProfile`.
 
 ```json
 {
@@ -25665,13 +25674,11 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "effectiveDate": {
-      "default": "<runtime date default>",
       "type": "string",
       "format": "date",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
     },
     "employer": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -25683,7 +25690,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "employmentType": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -25701,7 +25707,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "expectedNetPay": {
-      "default": null,
       "anyOf": [
         {
           "type": "number",
@@ -25714,7 +25719,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "grossAnnualIncome": {
-      "default": null,
       "anyOf": [
         {
           "type": "number",
@@ -25797,7 +25801,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "nextPayday": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -25810,7 +25813,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "payAccountId": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -25823,7 +25825,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "payFrequency": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -25853,7 +25854,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "role": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -27778,7 +27778,7 @@ Update a mail conversation's read/starred state or mailbox membership using the 
 
 ## update_mail_draft
 
-Replace draft content using its observed updatedAt as expectedUpdatedAt. This does not send mail. Requires mail:write.
+Replace a whole draft using its observed updatedAt as expectedUpdatedAt. Send every field, copying the ones that stay the same from list_mail_drafts: an empty to or cc removes those recipients, and a null threadId turns a reply into a new conversation. This does not send mail. Requires mail:write.
 
 - Domain: mail; stage: commit; policy: approved_rule.
 - Grants (all): mail:write.
@@ -27799,7 +27799,6 @@ Replace draft content using its observed updatedAt as expectedUpdatedAt. This do
       "maxLength": 100000
     },
     "cc": {
-      "default": [],
       "maxItems": 100,
       "type": "array",
       "items": {
@@ -27846,7 +27845,6 @@ Replace draft content using its observed updatedAt as expectedUpdatedAt. This do
       ]
     },
     "to": {
-      "default": [],
       "maxItems": 100,
       "type": "array",
       "items": {
@@ -27897,7 +27895,10 @@ Replace draft content using its observed updatedAt as expectedUpdatedAt. This do
   "required": [
     "accountId",
     "body",
+    "cc",
     "subject",
+    "threadId",
+    "to",
     "expectedUpdatedAt",
     "draftId"
   ],

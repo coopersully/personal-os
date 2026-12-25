@@ -471,6 +471,16 @@ describe.sequential("Finances glance", () => {
       safeToSpend: null,
       unavailableReason: "no_payday",
     });
+    // Once the pay the budget names has ended, the next confirmed payday counts.
+    await db
+      .update(financeIncomeStreams)
+      .set({ status: "paused" })
+      .where(eq(financeIncomeStreams.id, required(extra).id));
+    await expect(forecast()).resolves.toMatchObject(expected);
+    await db
+      .update(financeIncomeStreams)
+      .set({ status: "active" })
+      .where(eq(financeIncomeStreams.id, required(extra).id));
     await db
       .update(financeBudgetVersions)
       .set({ resources: [] })

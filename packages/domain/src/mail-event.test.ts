@@ -39,6 +39,20 @@ describe("detectMailEvent", () => {
   ])("reads %s", (body, startsAt) => {
     expect(start(body)).toBe(startsAt);
   });
+  it("reads a December date in a January email as the one that just passed", () => {
+    // Tuesday, January 5, 2027 at 8 PM in Chicago.
+    const january = (bodyText: string) =>
+      detectMailEvent({
+        subject: "Glow pickleball",
+        bodyText,
+        receivedAt: new Date("2027-01-06T02:00:00.000Z"),
+        timeZone: "America/Chicago",
+      })?.startsAt;
+    expect(january("Thanks for playing on Dec 28 at 7 PM")).toBeUndefined();
+    expect(january("Thanks for playing on 12/28 at 7 PM")).toBeUndefined();
+    expect(january("Join us Jan 9 at 7 PM")).toBe("2027-01-10T01:00:00.000Z");
+    expect(january("Join us Dec 3, 2027 at 7 PM")).toBe("2027-12-04T01:00:00.000Z");
+  });
   it("ends after midnight when the email does", () => {
     expect(find("Dec 31, 10 PM - 1 AM")?.endsAt).toBe("2027-01-01T07:00:00.000Z");
   });

@@ -977,7 +977,10 @@ export const personalOsToolCatalog = {
   }),
   resolve_finance_alert: write("finances", ["finances:write"], { policy: "approved_rule" }),
   update_finance_merchant: write("finances", ["finances:write"], { policy: "approved_rule" }),
-  merge_finance_merchants: write("finances", ["finances:write"], { policy: "approved_rule" }),
+  merge_finance_merchants: write("finances", ["finances:write"], {
+    policy: "approved_rule",
+    destructive: true,
+  }),
   create_finance_budget: write("finances", ["finances:write"], { policy: "approved_rule" }),
   manage_finance_budget_bucket: write("finances", ["finances:write"], { policy: "approved_rule" }),
   update_finance_transaction: write("finances", ["finances:write", "finances:execute"], {

@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type { ProjectInvite, SharedProject } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -7,7 +8,6 @@ import { Chevron } from "../../components/chevron";
 import { DetailsBody } from "../../components/forms/details-body";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
-import { plainReason } from "../../lib/plain-reason";
 import { spacing, useTheme } from "../../theme";
 import { useTaskAction, useTaskApi } from "../tasks/data";
 import { Group, State, styles } from "../tasks/ui";
@@ -88,6 +88,11 @@ function InviteFromLink({ token }: { token: string }) {
   });
   const close = () => (router.canGoBack() ? router.back() : router.replace("/tasks"));
   const invite: ProjectInvite | undefined = preview.data;
+  // Only a refusal says something about the link. Anything else may work the next time.
+  const { error } = preview;
+  const refused = error instanceof ApiClientError && error.status < 500;
+  // A link that was cut short never reaches the invite, so the answer is about the request instead.
+  const refusal = refused && error.code !== "invalid_request" ? error.message : undefined;
   return (
     <DetailsBody refreshScope={["sharing"]}>
       <Stack.Screen options={{ title: "Invite" }} />
@@ -112,11 +117,8 @@ function InviteFromLink({ token }: { token: string }) {
       ) : (
         <State
           loading={preview.isPending && token.length > 0}
-          empty={
-            preview.error
-              ? plainReason(preview.error)
-              : "This invite link isn’t valid. Ask for a new one."
-          }
+          retry={error && !refused ? () => void preview.refetch() : undefined}
+          empty={refusal ?? "This invite link isn’t valid. Ask for a new one."}
         />
       )}
     </DetailsBody>

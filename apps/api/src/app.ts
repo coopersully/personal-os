@@ -11,7 +11,7 @@ import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/databas
 import {
   type AgentConnectionGuide,
   activityVolumeQuerySchema,
-  addressSource,
+  agentAccessLevels,
   agentAccessOptions,
   assistantDomains,
   calendarHostScopes,
@@ -51,6 +51,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import {
@@ -77,6 +78,10 @@ import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
 import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
+import {
+  createConnectionAccessService,
+  findReturningConnection,
+} from "./connection-access-service.js";
 import { createConnectorService } from "./connector-service.js";
 import { createCoordinatorHostService } from "./coordinator-host-service.js";
 import { createCustomAutomationService } from "./custom-automation-service.js";
@@ -236,7 +241,7 @@ import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
   parseBody,
-  requestIp,
+  requestSource,
   requireHuman,
   requireScope,
 } from "./routes/support.js";
@@ -256,6 +261,7 @@ import { registerWeekPlanRoutes } from "./routes/week-plan.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
+import { hashToken } from "./security.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
@@ -344,6 +350,8 @@ export type PersonalOsApp = Hono<AppEnv> & {
 // The purge runs well inside the daily guarantee for Trash retention.
 const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
 const knowledgePurgeBatchSize = 100;
+/** A caller's own request id is kept in logs and Activity, so it stays short and plain. */
+const requestIdPattern = /^[\w.:-]{1,128}$/;
 const auditQuerySchema = z.object({
   /** What the person did themselves, or everything done for them. */
   actor: z.enum(["agent", "user"]).optional(),
@@ -441,6 +449,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     maxRequests: 10,
     now: () => now().getTime(),
     windowMs: 5 * 60_000,
+  });
+  // A signed-in person types the address these go to; bound how many one account can send.
+  const confirmationEmailRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
+  });
+  // Anyone can type an address here; bound how many reset emails one inbox can be sent.
+  const recoveryEmailRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
   });
   const auth = createAuthService({
     db: dependencies.db,
@@ -1196,7 +1216,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   app.use("*", async (context, next) => {
-    const requestId = context.req.header("x-request-id") ?? randomUUID();
+    const supplied = context.req.header("x-request-id");
+    const requestId = supplied && requestIdPattern.test(supplied) ? supplied : randomUUID();
     context.set("requestId", requestId);
     context.header("x-request-id", requestId);
     await next();
@@ -1250,8 +1271,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const rateLimitBy =
     (limiter: ReturnType<typeof createFixedWindowRateLimiter>): MiddlewareHandler<AppEnv> =>
     async (context, next) => {
-      const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
-      const result = limiter.check(`${context.req.path}:${addressSource(source)}`);
+      const source = requestSource(context, dependencies.config.trustProxy);
+      const result = limiter.check(`${context.req.path}:${source}`);
       if (!result.allowed) {
         context.header("retry-after", String(result.retryAfterSeconds));
         throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
@@ -1270,6 +1291,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/recovery", rateLimitAuth);
   app.use("/v1/auth/password-reset", rateLimitAuth);
   app.use("/v1/auth/email-verification/confirm", rateLimitAuth);
+  // Every field here is short. The waitlist routes set their own limit.
+  const limitAuthBody = bodyLimit({
+    maxSize: 32 * 1024,
+    onError: () => {
+      throw new HTTPException(413, { message: "This request is too large." });
+    },
+  });
+  app.use("/v1/auth/register", limitAuthBody);
+  app.use("/v1/auth/invitations/validate", limitAuthBody);
+  app.use("/v1/auth/invitations/phone", limitAuthBody);
+  app.use("/v1/auth/login", limitAuthBody);
+  app.use("/v1/auth/recovery", limitAuthBody);
+  app.use("/v1/auth/password-reset", limitAuthBody);
+  app.use("/v1/auth/email-verification/confirm", limitAuthBody);
 
   const desktopRelease = createDesktopReleaseService(
     dependencies.config.apiBaseUrl,
@@ -1322,7 +1357,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       metadata(context, dependencies.config.trustProxy),
       verified,
     );
-    if (!result.user.emailVerified) await sendEmailVerification(result.user.email, result.user.id);
+    if (!result.user.emailVerified) await sendVerificationAfterSave(context, result.user);
     setSessionCookie(context, dependencies, result.token, result.expiresAt);
     return context.json({ sessionToken: result.token, user: result.user }, 201);
   });
@@ -1349,6 +1384,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.post("/v1/auth/recovery", async (context) => {
     const input = await parseBody(context, requestPasswordResetInputSchema);
+    // Counted before looking for an account, so a refusal doesn't say whether there is one.
+    const limit = recoveryEmailRateLimiter.check(hashToken(input.email));
+    if (!limit.allowed) {
+      context.header("retry-after", String(limit.retryAfterSeconds));
+      throw new AppError("rate_limited", "Too many reset emails. Try again in a few minutes.");
+    }
     const reset = await auth.createPasswordResetToken(input.email);
     if (reset) {
       try {
@@ -1499,6 +1540,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     // The texting connector works only with its exact scope set.
     return isTextingGrant(grant) && granted.length !== scopes.length ? [] : granted;
   };
+  /** Either address of the same connector counts, so a move to a new domain keeps the agent. */
+  const earlierConnection = (
+    grant: ReturnType<typeof oauthForResource>,
+    userId: string,
+    request: OAuthAuthorizeRequest,
+  ) =>
+    findReturningConnection(dependencies.db, {
+      userId,
+      clientId: request.client_id,
+      redirectUri: request.redirect_uri,
+      resources: resourceGrants.map((grants) =>
+        isTextingGrant(grant) ? grants.textingResource : grants.generalResource,
+      ),
+    });
   app.get("/.well-known/oauth-authorization-server", (context) => {
     // Discovery requires the issuer to match the origin it was read from. The endpoints are the
     // current ones, where the person's browser session lives.
@@ -1793,10 +1848,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/me", async (context) =>
     context.json({ user: await auth.getUser(context.get("principal").userId) }),
   );
+  function limitConfirmationEmail(context: Context<AppEnv>) {
+    const result = confirmationEmailRateLimiter.check(context.get("principal").userId);
+    if (result.allowed) return;
+    context.header("retry-after", String(result.retryAfterSeconds));
+    throw new AppError("rate_limited", "Too many confirmation emails. Try again in a few minutes.");
+  }
   app.patch("/v1/me", requireHuman, async (context) => {
     const input = await parseBody(context, updateUserInputSchema);
+    if (input.email !== undefined) limitConfirmationEmail(context);
     const user = await auth.updateUser(context.get("principal").userId, input);
-    if (input.email !== undefined) await sendEmailVerification(user.email, user.id);
+    if (input.email !== undefined) await sendVerificationAfterSave(context, user);
     return context.json({ user });
   });
   app.patch("/v1/setup", async (context) =>
@@ -1808,6 +1870,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }),
   );
   app.post("/v1/auth/email-verification", async (context) => {
+    limitConfirmationEmail(context);
     const user = await auth.getUser(context.get("principal").userId);
     await sendEmailVerification(user.email, user.id);
     return context.body(null, 204);
@@ -1882,7 +1945,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const { userId } = context.get("principal");
     const grant = oauthForResource(request.resource);
     const client = await grant.getAuthorizationClient(request.client_id, request.redirect_uri);
-    const scopes = await grantableScopes(grant, userId, request.scope);
+    const [scopes, earlier] = await Promise.all([
+      grantableScopes(grant, userId, request.scope),
+      earlierConnection(grant, userId, request),
+    ]);
     return context.json({
       approval: {
         clientName: client.name,
@@ -1890,11 +1956,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         cancelUrl: oauthReturnUrl(request, "error", "access_denied"),
         options: agentAccessOptions(scopes),
         allOrNothing: isTextingGrant(grant),
+        earlier: earlier && {
+          connectionId: earlier.connectionId,
+          lastUsedAt: earlier.lastUsedAt,
+          access: agentAccessLevels(earlier.scopes),
+        },
       } satisfies OAuthApproval,
     });
   });
   app.post("/v1/oauth/approval", async (context) => {
-    const { request, access, account } = await parseBody(context, oauthApprovalInputSchema);
+    const { request, access, account, sameAs } = await parseBody(context, oauthApprovalInputSchema);
     const { userId } = context.get("principal");
     // Another tab can sign in as someone else while this page still shows the first account.
     if (account !== userId)
@@ -1908,10 +1979,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       throw new AppError("invalid_request", "Choose at least one thing this app can read.");
     if (isTextingGrant(grant) && scopes.length !== requested.length)
       throw new AppError("invalid_request", "Texting needs all of its access to work.");
+    if (
+      sameAs !== undefined &&
+      (await earlierConnection(grant, userId, request))?.connectionId !== sameAs
+    )
+      throw new AppError("invalid_request", "That earlier connection changed. Reload this page.");
     const code = await grant.authorize({
       clientId: request.client_id,
       codeChallenge: request.code_challenge,
       redirectUri: request.redirect_uri,
+      sameAs,
       scopes,
       userId,
     });
@@ -2358,6 +2435,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerAgentAccountRoutes({
     app,
     accounts: agentAccounts,
+    access: createConnectionAccessService({ db: dependencies.db, now }),
   });
   registerAgentSetupRoutes(
     app,
@@ -2405,7 +2483,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
-    const token = await auth.createEmailVerificationToken(userId);
+    const token = await auth.createEmailVerificationToken(userId, emailAddress);
     const url = `${dependencies.config.appBaseUrl}/?verifyEmail=${encodeURIComponent(token)}`;
     await email.send({
       html: `<p>Confirm your email address for nohmi:</p><p><a href="${url}">Confirm email</a></p>`,
@@ -2413,6 +2491,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       text: `Confirm your nohmi email: ${url}`,
       to: emailAddress,
     });
+  }
+
+  /**
+   * For a change that is already committed: a new account has used up its invitation, and a new
+   * address is the one that signs in. Reporting a failed delivery as a failed change would strand
+   * the person, and setup and Profile can both send another email.
+   */
+  async function sendVerificationAfterSave(
+    context: Context<AppEnv>,
+    user: { email: string; id: string },
+  ): Promise<void> {
+    const startedAt = performance.now();
+    try {
+      await sendEmailVerification(user.email, user.id);
+    } catch {
+      dependencies.log?.({
+        durationMs: Math.round(performance.now() - startedAt),
+        event: "account_email_failed",
+        method: context.req.method,
+        path: context.req.path,
+        requestId: context.get("requestId"),
+        status: 503,
+      });
+    }
   }
 
   async function sendPasswordReset(emailAddress: string, token: string): Promise<void> {

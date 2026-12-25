@@ -1,4 +1,5 @@
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { categoryLabel } from "./category-presentation";
@@ -25,6 +26,7 @@ const count = (total: number) => `${total} ${total === 1 ? "transaction" : "tran
  */
 export function useBulkCategorize(onSettled: () => void) {
   const { api, owner } = useFinance();
+  const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const active = useRef(owner);
@@ -90,6 +92,9 @@ export function useBulkCategorize(onSettled: () => void) {
       busy.current = false;
       if (active.current === owner) {
         setPending(false);
+        // The caller rereads Finances. Their reviews also wait in the decisions and Today's count.
+        for (const root of ["decisions", "today"])
+          void client.invalidateQueries({ queryKey: [root, owner] });
         onSettled();
       }
     }

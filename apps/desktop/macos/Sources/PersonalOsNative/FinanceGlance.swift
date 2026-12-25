@@ -208,12 +208,13 @@ enum FinanceGlanceText {
     f.setLocalizedDateFormatFromTemplate(days > 1 && days < 7 ? "EEEE" : "MMMd")
     return f.string(from: day)
   }
-  /// "until Friday" ("today" when the date is today), or nil when the date can't be read.
+  /// "until Friday", or nil when the date can't be read. The glance runs to today only while a due
+  /// paycheck hasn't shown up, so that day is the wait the app names, never today's allowance.
   static func untilPhrase(
     _ left: FinanceLeftToSpend, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
   ) -> String? {
     until(left.untilDate, now: now, timeZone: timeZone, locale: locale).map {
-      $0 == "today" ? "today" : "until \($0)"
+      $0 == "today" ? "until your paycheck arrives" : "until \($0)"
     }
   }
   /// "$310 left until Friday" or "$12 over until Friday".

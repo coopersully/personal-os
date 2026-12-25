@@ -37,6 +37,9 @@ export function recurringStatusLabel(status: RecurringItem["status"]) {
   return status === "paused" ? "Paused" : "Cancelled";
 }
 
+/** A whole or partial number of months, in words. */
+export const monthCount = (months: number) => `${months} ${months === 1 ? "month" : "months"}`;
+
 /** A date with its year: recurring dates can sit in another year. */
 export function cashflowDate(date: string) {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, {

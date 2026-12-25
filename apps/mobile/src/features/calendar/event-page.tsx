@@ -11,6 +11,7 @@ import { PictureScreen } from "../../components/picture-screen";
 import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { useAttendance } from "./attendance";
+import { allDayThere } from "./away";
 import {
   useAnsweredEvents,
   useCalendarAnswers,
@@ -74,6 +75,7 @@ export function EventPage({
     () => new Map((calendars ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars],
   );
+  const { away } = useCalendarScope();
   const calendar = byId.get(event.calendarId);
   const attendance = useAttendance(event);
   const records = useRecords(event);
@@ -98,7 +100,7 @@ export function EventPage({
         .filter(Boolean)
         .join(", ");
   const facts = [
-    whenWords(event, timeZone, new Date()),
+    whenWords(allDayThere(event, away), timeZone, new Date()),
     event.status === "tentative" ? "Tentative" : null,
     event.status === "cancelled" ? "Cancelled" : null,
     event.recurrence.length ? "Repeats" : null,

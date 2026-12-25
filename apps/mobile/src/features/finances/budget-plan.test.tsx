@@ -899,6 +899,23 @@ it("previews then confirms the exact scope chosen", async () => {
   expectResultSaidOnce();
 });
 
+it("starts from the newest budget and the US dollar accounts in planning", async () => {
+  h.api.prepareFinanceBudgetBaselineQualification.mockResolvedValue(review);
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      { id: CHECKING, name: "Checking", currencyCode: "USD", includeInPlanning: true },
+      { id: CARD, name: "Visa card", currencyCode: "USD", includeInPlanning: false },
+    ],
+  });
+  await scope();
+  press("Preview scope");
+  await screen.findByRole("button", { name: "Confirm this scope" });
+  expect(h.api.prepareFinanceBudgetBaselineQualification).toHaveBeenCalledWith(
+    expect.objectContaining({ accountIds: [CHECKING], budgetVersionId: V2, currency: "USD" }),
+  );
+  expect(h.api.confirmFinanceBudgetBaselineQualification).not.toHaveBeenCalled();
+});
+
 it("drops the preview when the selection changes", async () => {
   h.api.prepareFinanceBudgetBaselineQualification.mockResolvedValue(review);
   await scope();

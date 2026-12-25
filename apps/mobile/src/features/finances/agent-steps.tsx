@@ -12,6 +12,7 @@ import { actionToast } from "../../components/action-toast";
 import { Action, Actions, formRow } from "../../components/forms/form-rows";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
+import { useSwitchColors } from "../../components/switch-colors";
 import { spacing, useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
 import { useCurrentSession } from "./budget-write";
@@ -79,7 +80,7 @@ function StepRow({
   onOpen: () => void;
   onToggle: (enabled: boolean) => void;
 }) {
-  const accent = useSettingsAccent();
+  const switchColors = useSwitchColors(useSettingsAccent());
   const note = detail(step);
   return (
     <View style={formRow}>
@@ -99,7 +100,7 @@ function StepRow({
         value={step.enabled}
         disabled={step.locked || pending}
         onValueChange={onToggle}
-        trackColor={{ true: accent }}
+        {...switchColors}
       />
     </View>
   );

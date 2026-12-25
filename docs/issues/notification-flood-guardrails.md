@@ -34,7 +34,7 @@ PR 694 capped pushes and texts per person. The
   a single upkeep run. Counts are in the [health check checklist](health-check-2026-12-22.md).
 - [x] Push budget charges live in a per-person ledger (`native_push_charges`, migration 0240), so
   logging out and enrolling again does not reset either window.
-- [ ] Finance SMS acknowledgements: contain a quota refusal to its row instead of ending the batch.
+- [x] Finance SMS acknowledgements: contain a quota refusal to its row instead of ending the batch.
 - [ ] Bring production back only after this merges and Cooper agrees.
 
 ## Evidence

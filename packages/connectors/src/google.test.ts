@@ -406,6 +406,29 @@ describe("Google Calendar connector", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    [400, "MailSendPreAcceptanceError"],
+    [429, "MailSendPreAcceptanceError"],
+    // Gmail may have taken the message before these.
+    [408, "ConnectorError"],
+    [503, "ConnectorError"],
+  ])("reports a %i answer to a send as %s", async (status, name) => {
+    const google = connector(queued(response({ error: { code: status } }, status)));
+    if (!google.sendMail) throw new Error("Google Mail delivery capability is missing.");
+    await expect(
+      google.sendMail(
+        { ...fresh, scope: "https://www.googleapis.com/auth/gmail.send" },
+        {
+          body: "Prepared response",
+          cc: [],
+          from: "sender@example.com",
+          subject: "Follow up",
+          to: [{ address: "person@example.com", name: null }],
+        },
+      ),
+    ).rejects.toMatchObject({ name });
+  });
+
   it("refreshes credentials and reads a paginated profile and calendar list", async () => {
     const fetch = queued(
       response({
@@ -699,6 +722,86 @@ describe("Google Calendar connector", () => {
     const reset = await google.syncCalendar(fresh, "primary", "old-sync");
     expect(reset.value).toMatchObject({ nextSyncToken: "sync-reset", reset: true });
     expect(String(fetch.mock.calls[3]?.[0])).not.toContain("syncToken=");
+  });
+
+  it("reads the address of a Gmail sender whose name contains quotes", async () => {
+    const fetch = queued(
+      response({ labels: [{ id: "INBOX", name: "Inbox" }] }),
+      response({ emailAddress: "user@example.com", historyId: "history-names" }),
+      response({ threads: [{ id: "names" }] }),
+      response({
+        id: "names",
+        messages: [
+          {
+            id: "message",
+            internalDate: "1783958400000",
+            labelIds: ["INBOX"],
+            payload: {
+              headers: [
+                { name: "From", value: 'John "Johnny" Doe <john@example.com>' },
+                {
+                  name: "To",
+                  value:
+                    '"Doe, \\"JD\\" Jane" <jane@example.com>, "" <plain@example.com>, bare@example.com',
+                },
+                { name: "Cc", value: "undisclosed-recipients:;" },
+              ],
+              mimeType: "text/plain",
+            },
+          },
+        ],
+      }),
+    );
+    const [thread] = (await connector(fetch).syncMail?.(fresh, null))?.value.threads ?? [];
+    expect(thread).toMatchObject({
+      from: { address: "john@example.com", name: 'John "Johnny" Doe' },
+      messages: [{ cc: [] }],
+      to: [
+        { address: "jane@example.com", name: 'Doe, "JD" Jane' },
+        { address: "plain@example.com", name: null },
+        { address: "bare@example.com", name: null },
+      ],
+    });
+  });
+
+  it("leaves an unsent Gmail reply out of its conversation", async () => {
+    const message = (id: string, internalDate: string, labelIds: string[], from: string) => ({
+      id,
+      internalDate,
+      labelIds,
+      payload: {
+        headers: [
+          { name: "From", value: from },
+          { name: "Subject", value: `Subject ${id}` },
+        ],
+        mimeType: "text/plain",
+      },
+      snippet: `Snippet ${id}`,
+    });
+    const received = message("received", "1783958400000", ["INBOX"], "ada@example.com");
+    const reply = message("reply", "1783958460000", ["DRAFT"], "user@example.com");
+    const fetch = queued(
+      response({ labels: [{ id: "INBOX", name: "Inbox" }] }),
+      response({ emailAddress: "user@example.com", historyId: "history-draft" }),
+      response({ threads: [{ id: "answering" }, { id: "draft-only" }] }),
+      response({ id: "answering", messages: [received, reply] }),
+      response({ id: "draft-only", messages: [reply] }),
+    );
+    const syncMail = connector(fetch).syncMail;
+    if (!syncMail) throw new Error("Google Mail connector is missing.");
+    const [answering, draftOnly] = (await syncMail(fresh, null)).value.threads;
+    expect(answering).toMatchObject({
+      from: { address: "ada@example.com" },
+      mailboxIds: ["INBOX", "DRAFT"],
+      messageCount: 1,
+      receivedAt: new Date(1783958400000),
+      snippet: "Snippet received",
+      subject: "Subject received",
+    });
+    expect(answering?.messages?.map((item) => item.remoteMessageId)).toEqual(["received"]);
+    // A new message that was never sent is still there to find in Drafts.
+    expect(draftOnly).toMatchObject({ mailboxIds: ["DRAFT"], snippet: "Snippet reply" });
+    expect(draftOnly?.messages?.map((item) => item.remoteMessageId)).toEqual(["reply"]);
   });
 
   it("syncs Gmail labels and normalized read-only conversations", async () => {

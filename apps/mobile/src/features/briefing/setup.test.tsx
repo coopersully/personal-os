@@ -635,6 +635,8 @@ it("holds the order question back while a source alert shows", async () => {
   };
   mount();
   const mail = await screen.findByRole("button", { name: /^Dismiss: Mail stopped updating/ });
+  // The setup read has landed too, so nothing else holds the question back.
+  await act(async () => undefined);
   expect(screen.queryByRole("heading", { name: "Is this the right order?" })).toBeNull();
   fireEvent.click(mail);
   expect(await screen.findByRole("heading", { name: "Is this the right order?" })).toBeVisible();

@@ -1,18 +1,18 @@
-import type { Calendar, CalendarOccurrence, CalendarToday } from "@personal-os/domain";
+import type { Calendar, CalendarToday } from "@personal-os/domain";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { View } from "react-native";
-import { useWorkspaceHeader } from "../../components/header-page";
-import type { PictureProps } from "../../components/picture";
+import { type PictureProps, summaryArtHeight } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
+import { onSky, usePictureSummary } from "../../components/picture-summary";
 import { Placeholder } from "../../components/placeholder";
 import type { RowAction } from "../../components/row-action-button";
 import { useAuth } from "../auth/context";
 import { DecisionStack } from "../decisions/decision-stack";
 import { SectionTitle } from "../tasks/page-parts";
-import { AttendanceButtons } from "./attendance";
+import { useAttendance } from "./attendance";
 import { shortZoneName, shownIn } from "./away";
 import { AwayPicture, awayPalette, awayPictureHeight } from "./away-picture";
 import { findClashes, spanWords } from "./clash";
@@ -25,6 +25,7 @@ import {
 } from "./data";
 import { daySky, daySkyLabel, finishedEvents, todayHeadline } from "./day-sky";
 import { DaySkyPicture, daySkyHeight } from "./day-sky-picture";
+import { formatClock } from "./logic";
 import { PageRow, Patch, Quiet, RowGroup, solidColor } from "./phone-parts";
 import { useQuestionAnswer } from "./question-answers";
 import { AwayRows, questionFace } from "./question-parts";
@@ -38,9 +39,9 @@ const soon = 60 * 60_000;
 const openCalendars = () => router.push("/settings/calendar");
 
 /**
- * Calendar's opening page on iPhone: today as one sky, the next commitment as its sentence, and
- * the rest of today on the sheet below. What Calendar isn't sure about comes first, as one stack
- * of yes/no cards, and takes the headline unless something is on now or about to start.
+ * Calendar's opening page on iPhone: today as one sky, the next commitment as the summary over the
+ * page, and the rest of today on the sheet below. What Calendar isn't sure about comes first, as one
+ * stack of yes/no cards, and takes the summary's place unless something is on now or about to start.
  */
 export function TodayPage({
   read,
@@ -114,15 +115,38 @@ export function TodayPage({
       questions.push(pairQuestion(pair));
   }
   const headline = today && todayHeadline(today, now);
-  useWorkspaceHeader({
+  const [first] = questions;
+  const lead = headline?.lead?.event;
+  const attendance = useAttendance(lead);
+  const openLead = () => headline?.lead && openEvent(occurrenceEvent(headline.lead));
+  const timeZone = away?.timeZone ?? data?.timeZone ?? state.user?.planningTimezone ?? "UTC";
+  const name = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
+  const asks = today && questionPicture(first, today, now) ? first : undefined;
+  const summary = usePictureSummary({
+    workspace: "calendar",
+    words:
+      today && lead && !asks && !notices
+        ? {
+            // Once a day: the next event taking over is not a reason to cover the page again.
+            id: today.date,
+            title: headline.title,
+            line: headline.detail,
+            time: formatClock(today.generatedAt, timeZone),
+            action: attendance.join
+              ? { label: "Join call", onPress: () => attendance.open("join") }
+              : attendance.directions
+                ? { label: "Directions", onPress: () => attendance.open("directions") }
+                : { label: "Open event", onPress: openLead },
+          }
+        : null,
     menu: [
-      ...(headline?.lead
+      ...(lead
         ? [
             {
               id: "calendar-lead",
-              label: `Open ${headline.lead.event.title}`,
+              label: `Open ${lead.title}`,
               icon: "info" as const,
-              onPress: () => openEvent(occurrenceEvent(headline.lead as CalendarOccurrence)),
+              onPress: openLead,
             },
           ]
         : []),
@@ -133,11 +157,11 @@ export function TodayPage({
   let picture: PictureProps;
   let body: ReactNode;
   if (noneShown) {
-    picture = plain(calendars.size ? "Every calendar is hidden" : "No calendars yet", {
-      detail: calendars.size
-        ? "Choose calendars to see their events."
-        : "Connect or create one to see your day.",
-    });
+    picture = plain(
+      calendars.size
+        ? "Every calendar is hidden. Choose calendars to see their events."
+        : "No calendars yet. Connect or create one to see your day.",
+    );
     body = (
       <>
         {segments}
@@ -153,10 +177,11 @@ export function TodayPage({
       </>
     );
   } else if (today && headline) {
-    const [first] = questions;
-    picture = questionPicture(first, today, now)
-      ? headPicture(first, today)
-      : dayPicture({ title: headline.title, detail: headline.detail, lead: true });
+    picture = asks
+      ? headPicture(asks, today)
+      : dayPicture({
+          detail: summary.words ? undefined : onSky(headline.title, headline.detail),
+        });
     const missing = [
       !events.events && eventsFailed ? "Events from earlier today couldn’t be loaded." : null,
     ].filter((words) => words !== null);
@@ -210,15 +235,15 @@ export function TodayPage({
       </>
     );
   } else if (read.isPending || (outdated && read.fetchStatus === "fetching")) {
-    picture = { ...plain("Loading your day"), palette: picturePalette.calendar, waiting: true };
+    picture = { ...plain(), palette: picturePalette.calendar };
     body = (
       <>
         {segments}
-        <Placeholder label="Loading today" shape="card" />
+        <Placeholder label="Loading your day" shape="card" />
       </>
     );
   } else {
-    picture = plain("Couldn’t load your day", { detail: "Check your connection, then try again." });
+    picture = plain("Couldn’t load your day. Check your connection, then try again.");
     body = (
       <>
         {segments}
@@ -234,7 +259,7 @@ export function TodayPage({
     );
   }
   return (
-    <PictureScreen picture={picture} onRefresh={onRefresh} tabBar={false}>
+    <PictureScreen picture={picture} summary={summary} onRefresh={onRefresh} tabBar={false}>
       <View testID="calendar-next" style={{ gap: 16 }}>
         {body}
       </View>
@@ -242,14 +267,10 @@ export function TodayPage({
   );
 
   function dayPicture({
-    title,
     detail,
-    lead = false,
     offer,
   }: {
-    title: string;
     detail: string | undefined;
-    lead?: boolean;
     offer?: { startsAt: string; endsAt: string; words: string };
   }): PictureProps {
     const day = today as CalendarToday;
@@ -262,11 +283,12 @@ export function TodayPage({
     });
     return {
       palette: picturePalette.calendar,
-      title,
+      title: name,
       detail,
-      actions: lead && headline?.lead && <AttendanceButtons event={headline.lead.event} />,
       art: <DaySkyPicture sky={sky} />,
       artHeight: daySkyHeight,
+      // Only the part of the day that fades into the sky goes behind the title.
+      tuck: detail ? undefined : daySkyHeight - summaryArtHeight,
       artLabel: daySkyLabel(
         sky,
         !events.events
@@ -278,17 +300,16 @@ export function TodayPage({
     };
   }
   function headPicture(question: CalendarQuestion, day: CalendarToday): PictureProps {
-    const { title, detail } = question;
+    const detail = onSky(question.title, question.detail);
     if (question.kind === "away")
       return {
         palette: awayPalette,
-        title,
+        title: name,
         detail,
         art: <AwayPicture />,
         artHeight: awayPictureHeight,
       };
     return dayPicture({
-      title,
       detail,
       ...(question.kind === "clash" && {
         offer: {
@@ -297,6 +318,16 @@ export function TodayPage({
         },
       }),
     });
+  }
+  /** A gray sky as tall as the drawing, so the page doesn't move when the day arrives. */
+  function plain(detail?: string): PictureProps {
+    return {
+      palette: picturePalette.fog,
+      title: name,
+      detail,
+      art: null,
+      artHeight: summaryArtHeight,
+    };
   }
 }
 
@@ -312,9 +343,4 @@ function questionPicture(
     !!question &&
     (!onNow || (onNow === next && Date.parse(next?.startsAt ?? "") - now.getTime() > soon))
   );
-}
-
-/** A gray sky as tall as the drawing, so the page doesn't move when the day arrives. */
-function plain(title: string, words: Pick<PictureProps, "detail"> = {}): PictureProps {
-  return { palette: picturePalette.fog, title, ...words, art: null, artHeight: daySkyHeight };
 }

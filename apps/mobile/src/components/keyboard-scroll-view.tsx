@@ -28,13 +28,20 @@ export function KeyboardScrollView({
   onLayout,
   onFocus,
   onBlur,
+  held = false,
   ...props
-}: ScrollViewProps) {
+}: ScrollViewProps & {
+  /** Something lies over the page: it goes to its top and stays there. */
+  held?: boolean;
+}) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const focused = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
   const offset = useRef(0);
   const measured = useRef(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (held && offset.current > 0) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [held]);
 
   const revealFocusedInput = useCallback(() => {
     const request = ++measured.current;
@@ -101,6 +108,7 @@ export function KeyboardScrollView({
       keyboardShouldPersistTaps="handled"
       scrollEventThrottle={16}
       {...props}
+      {...(held && { scrollEnabled: false })}
       onScrollBeginDrag={(event) => {
         if (settle.current) clearTimeout(settle.current);
         measured.current++;

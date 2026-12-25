@@ -29,6 +29,24 @@ the exception to the rules against gradients and illustration in [foundations](f
   or a plain gray sky. None of them shows a sample drawing.
 - The sentence and the drawing pop into place each time the page opens. `Picture` does this.
 
+## The summary over a page
+
+Cooper approved these [summaries](https://claude.ai/artifact/7qn8uVoH8BPjW4vUicogSk) on December 25, 2026.
+They come second to the drawing, and are short and easy to put away.
+
+- The sky keeps the page's own name (To-do, Overview, Wednesday) and its drawing, at the same height in
+  every workspace (`summaryArtHeight`), with or without the summary.
+- The summary is one sentence, one line, when it was read, and one button. It lies over the blurred
+  sheet. The header, the workspace bar and the add button stay sharp and keep working.
+- The header's X takes the place of "…" while a summary is open, and turns back into it. "Show summary" is
+  the first row of "…".
+- It opens by itself only when it is new: once a day, and in Finances also when the answer or the payday
+  behind it changes. It never opens over a page that has been scrolled.
+- It never covers a question its answer rests on, a problem that lasts, a page that can't tell, or a page
+  with nothing to open. Those words go on the sky, under the page's name. Other questions wait under it.
+- Today is itself a summary, so its two lines sit at the top of the page and nothing is blurred.
+- Build one with `usePictureSummary` and pass it to `PictureScreen`.
+
 ## Building one
 
 - `components/picture-screen.tsx` lays out the page, `components/picture-palette.ts` holds the skies.

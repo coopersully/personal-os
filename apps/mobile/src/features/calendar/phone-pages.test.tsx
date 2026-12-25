@@ -374,7 +374,7 @@ it("asks whether two alike events are one, keeps the answer, and takes it back",
   h.api.listEventCopies = vi.fn().mockResolvedValue([{ eventId: "dinner", copies: [busyCopy] }]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, table]));
   mount(<CalendarRoute />);
-  expect(await heading("Is this one dinner or two?")).toBeVisible();
+  expect(await screen.findByText(/^Is this one dinner or two\? I merge/)).toBeVisible();
   expect(screen.getByText("They overlap, and both are at Olmsted.")).toBeVisible();
   await press(/ and .*See both events$/);
   await press("Dinner reservation, Wed 6:15 PM, Work");
@@ -389,7 +389,7 @@ it("asks whether two alike events are one, keeps the answer, and takes it back",
   expect(Object.values((await saved()).pairs)).toEqual(["same"]);
   await waitFor(() => expect(screen.queryByText("Dinner reservation")).toBeNull());
   undo();
-  expect(await heading("Is this one dinner or two?")).toBeVisible();
+  expect(await screen.findByText(/^Is this one dinner or two\? I merge/)).toBeVisible();
   expect((await saved()).pairs).toEqual({});
   await press(/^Keep both:/);
   await waitFor(async () => expect(Object.values((await saved()).pairs)).toEqual(["different"]));
@@ -418,8 +418,11 @@ it("offers the free gap before a clash, adds it on Yes, and takes it off with Un
   h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(withDeck());
   mount(<CalendarRoute />);
-  expect(await heading("Dinner with Maya runs into “Finish deck”")).toBeVisible();
-  expect(screen.getByText("It’s due at 6:30. You have time before.")).toBeVisible();
+  expect(
+    await screen.findByText(
+      /^Dinner with Maya runs into “Finish deck”\. It’s due at 6:30\. You have time before\./,
+    ),
+  ).toBeVisible();
   expect(screen.getByText("You’d be done before Dinner with Maya at 6.")).toBeVisible();
   await press(/^Hold it:/);
   await waitFor(() =>
@@ -470,7 +473,7 @@ it("moves an event that is only yours, and says when it couldn’t", async () =>
     .mockRejectedValueOnce(new TypeError("Network request failed"))
     .mockImplementation(async (id, input) => ({ ...gym, ...input, id, updatedAt: "later" }));
   mount(<CalendarRoute />);
-  expect(await heading("Gym runs into Review")).toBeVisible();
+  expect(await screen.findByText(/^Gym runs into Review\./)).toBeVisible();
   await press(/^Move it:/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -501,7 +504,9 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   h.api.listEvents = vi.fn().mockResolvedValue([dinner, maybe]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, maybe]));
   mount(<CalendarRoute />);
-  expect(await heading("You’re on Central time")).toBeVisible();
+  expect(
+    await screen.findByText(/^You’re on Central time\. Times now show in Central\./),
+  ).toBeVisible();
   expect(screen.getByText("Hide New York events while you’re away?")).toBeVisible();
   expect(screen.getByText("Coffee is still tentative")).toBeVisible();
   await press("Waiting to be confirmed");
@@ -876,6 +881,8 @@ it("says what to do without calendars, a time zone, a connection or a fresh copy
   mount(<CalendarRoute />);
   await press("Day");
   expect(await button(/^Work may be out of date/)).toBeVisible();
+  // A warning is never under the summary.
+  expect(screen.queryByTestId("page-summary")).toBeNull();
   h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
   await press(/^Try again/);
   expect(await button(/^Dinner with Maya/)).toBeVisible();

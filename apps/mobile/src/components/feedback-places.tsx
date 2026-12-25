@@ -174,7 +174,12 @@ function ProblemAction({ label, onPress }: { label: string; onPress: () => void 
  * The problems that last until something is done about them, at the top of the page they affect.
  * `Screen` and `PictureScreen` draw this; a page with its own scroll view places it itself.
  */
-export function PageProblems() {
+export function PageProblems({
+  onChange,
+}: {
+  /** Told whether the page is showing any. */
+  onChange?: ((shown: boolean) => void) | undefined;
+} = {}) {
   // Both, because during a switch the page being left keeps its focus a moment longer.
   const inFocus = usePageFocused();
   const focused = useShown() && inFocus;
@@ -186,7 +191,12 @@ export function PageProblems() {
   useEffect(() => () => forgetPage(page), [page]);
   // Several reads of one page can fail together; the page says so once and tries them all again.
   const titles = [...new Set(problems.map((problem) => problem.title))];
-  if (!focused || !titles.length) return null;
+  const any = titles.length > 0;
+  useEffect(() => {
+    // A page being left keeps its last answer.
+    if (focused) onChange?.(any);
+  }, [any, focused, onChange]);
+  if (!focused || !any) return null;
   return (
     <View style={{ gap: spacing.md, marginBottom: spacing.lg }}>
       {titles.map((title) => (

@@ -16,6 +16,7 @@ import { PanResponder } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
+import type { HeaderPage } from "../../components/header-page";
 import { scheduleQuestion, untilStart } from "./today";
 
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
@@ -29,6 +30,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
+  header: undefined as HeaderPage | undefined,
   timezone: "UTC" as string | undefined,
   push: vi.fn(),
   navigate: vi.fn(),
@@ -69,6 +71,12 @@ vi.mock("react-native", async () => {
   };
   return { ...native, View, AppState: { addEventListener: () => ({ remove: () => {} }) } };
 });
+vi.mock("../../components/header-page", async (original) => ({
+  ...(await original<typeof import("../../components/header-page")>()),
+  useWorkspaceHeader: (page: HeaderPage) => {
+    h.header = page;
+  },
+}));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({}),
   router: { push: h.push, navigate: h.navigate },
@@ -1241,7 +1249,7 @@ it("greets the person over the shape of the page while the first glance loads", 
   expect(screen.queryByText("Today couldn’t load")).toBeNull();
 });
 
-it("dates the iPhone briefing and offers local weather only for a time-based sky", () => {
+it("names the iPhone day and offers local weather only for a time-based sky", async () => {
   const view = mount();
   expect(screen.queryByText(/Monday, December 7/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
@@ -1258,7 +1266,8 @@ it("dates the iPhone briefing and offers local weather only for a time-based sky
       label: "Local weather",
     };
     mount();
-    expect(screen.getByText("Monday, December 7 · 34° and clear")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Monday" })).toBeVisible();
+    expect(await screen.findByText(/^34° and clear\./)).toBeVisible();
     expect(screen.queryByText(/Use local weather/)).toBeNull();
   } finally {
     Platform.OS = "web";
@@ -1406,6 +1415,26 @@ describe("on iPhone", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
     fireEvent.click(screen.getByText("Pull to refresh"));
     await waitFor(() => expect(h.api.getCalendarToday).toHaveBeenCalledTimes(2));
+  });
+
+  it("puts the day in two lines on the page, which X takes away until the menu brings them back", async () => {
+    h.sky = { ...h.sky, sky: { ...h.sky.sky, source: "time" } };
+    mount();
+    expect(screen.getByRole("heading", { name: "Monday" })).toBeVisible();
+    const words = () => screen.getAllByRole("heading").map((title) => title.textContent);
+    await waitFor(() => expect(h.header?.close).toBeTruthy());
+    const shown = words();
+    act(() => h.header?.close?.onPress());
+    expect(words()).toEqual(shown.filter((_, index) => index !== 1));
+    expect(h.header?.close).toBeUndefined();
+    expect(h.header?.menu?.map(({ label }) => label)).toEqual([
+      "Show summary",
+      "Use local weather",
+    ]);
+    h.header?.menu?.[1]?.onPress();
+    expect(h.sky.requestLocation).toHaveBeenCalled();
+    act(() => h.header?.menu?.[0]?.onPress());
+    expect(words()).toEqual(shown);
   });
 
   it("puts the due ritual where the day is drawn", async () => {

@@ -1,6 +1,7 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
+import { Arrive } from "../../components/motion";
 import { spacing, tabular, touchTarget, useTheme, withAlpha } from "../../theme";
 
 /** The pieces the iPhone Tasks pages are built from. The browser keeps the shared form rows. */
@@ -24,13 +25,15 @@ export function PageTitle({ title }: { title: string }) {
 export function SectionTitle({ title }: { title: string }) {
   const t = useTheme();
   return (
-    <Text
-      accessibilityRole="header"
-      maxFontSizeMultiplier={1.6}
-      style={{ color: t.ink, fontSize: 20, fontWeight: "700", marginTop: 10 }}
-    >
-      {title}
-    </Text>
+    <Arrive style={{ marginTop: 10 }}>
+      <Text
+        accessibilityRole="header"
+        maxFontSizeMultiplier={1.6}
+        style={{ color: t.ink, fontSize: 20, fontWeight: "700" }}
+      >
+        {title}
+      </Text>
+    </Arrive>
   );
 }
 
@@ -38,7 +41,7 @@ export function SectionTitle({ title }: { title: string }) {
 export function RowGroup({ children }: PropsWithChildren) {
   const t = useTheme();
   return (
-    <View
+    <Arrive
       style={{
         borderRadius: 20,
         borderCurve: "continuous",
@@ -59,7 +62,7 @@ export function RowGroup({ children }: PropsWithChildren) {
           {child}
         </View>
       ))}
-    </View>
+    </Arrive>
   );
 }
 

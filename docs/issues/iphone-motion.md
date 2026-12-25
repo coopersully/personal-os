@@ -13,6 +13,10 @@ asked for this on December 24, 2026. The rules are in
   arch, the goal mountain, project paths and the day's sky.
 - [x] Decision cards leave to the side of the answer, and the next card comes forward.
 - [x] A finished task's circle pops, and project bars fill.
+- [x] Today waits on a placeholder, and its answer and rows arrive together. Checking a row pops its mark.
+- [x] Goal, habit and budget bars fill, and a habit's bead pops when a day is logged.
+- [x] The rebuilt pages' cards and headings arrive, and the memory sky, the week's towers, a ritual's steps
+  and the agents' night draw themselves.
 - [x] Mail: the inbox rows arrive one after another, and so does an opened conversation or its summary.
 
 ## Evidence
@@ -27,5 +31,4 @@ asked for this on December 24, 2026. The rules are in
 
 ## Remaining
 
-- [ ] Today, goals, habits and budget bars, after the rebuild of those screens merges.
 - [ ] Watch it on an iPhone.

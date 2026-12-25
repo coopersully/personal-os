@@ -1,5 +1,7 @@
 import type { AgentOverview } from "@personal-os/domain";
 import { Circle, G, Line, Text as SvgText } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { popStep } from "../../components/drawing-steps";
 import type { PicturePalette } from "../../components/picture-palette";
 import { agentNames, nightDots, nightLabels, nightSpan, upkeepAgents } from "./agent-activity";
 
@@ -29,6 +31,13 @@ export function AgentsNight({ overview }: { overview: AgentOverview }) {
   const rows = nightRows(overview);
   const dots = nightDots(overview);
   const labels = nightLabels(overview);
+  const progress = useDrawing();
+  // The night passes from left to right, and each run lights up at its time.
+  const lit = (x: number) => {
+    const along = (x - nightSpan.left) / (nightSpan.right - nightSpan.left);
+    const from = 0.7 * Math.min(1, Math.max(0, along));
+    return popStep(progress, from, from + 0.3);
+  };
   const axis = 24 + rows.length * rowHeight;
   return (
     <>
@@ -56,13 +65,13 @@ export function AgentsNight({ overview }: { overview: AgentOverview }) {
                     key={dot.id}
                     cx={dot.x}
                     cy={y}
-                    r={4.5}
+                    r={4.5 * lit(dot.x)}
                     fill={nightPalette.bottom}
                     stroke={failed}
-                    strokeWidth={2.5}
+                    strokeWidth={2.5 * lit(dot.x)}
                   />
                 ) : (
-                  <Circle key={dot.id} cx={dot.x} cy={y} r={dot.r} fill={glow[key]} />
+                  <Circle key={dot.id} cx={dot.x} cy={y} r={dot.r * lit(dot.x)} fill={glow[key]} />
                 ),
               )}
           </G>

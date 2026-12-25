@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
+import { MeterFill, Pop } from "../../components/motion";
 import { hasPictures } from "../../components/picture-chrome";
 import { Screen } from "../../components/screen";
 import {
@@ -211,7 +212,8 @@ function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
         opacity: entries.pending || pressed ? 0.6 : 1,
       })}
     >
-      <View
+      <Pop
+        on={checked}
         style={{
           width: 24,
           height: 24,
@@ -228,7 +230,7 @@ function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
         ) : habit.kind === "yes_no" ? null : (
           <Icon name="add" size={14} color={t.secondary} />
         )}
-      </View>
+      </Pop>
     </Pressable>
   );
   const link = {
@@ -306,45 +308,44 @@ function HabitCard({ habit, timer }: HabitRowProps) {
         <View testID={`habit-progress-${habit.id}`} style={{ flexDirection: "row", gap: 7 }}>
           {habit.week.days.slice(0, habit.daysPerWeek).map(({ date }, index) => {
             const filled = index < habit.week.completed;
-            if (index === habit.week.completed && !checked)
-              return (
-                <Pressable
-                  key={date}
-                  testID="bead-open"
-                  accessibilityRole="button"
-                  accessibilityLabel={`Log ${habit.name} today`}
-                  accessibilityState={{ disabled: pending }}
-                  disabled={pending}
-                  onPress={press}
-                  hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
-                  style={({ pressed }) => ({
-                    flex: 1,
-                    height: 30,
-                    borderRadius: 15,
-                    borderWidth: 2,
-                    borderColor: withAlpha(color, 0.35),
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: pressed ? withAlpha(color, 0.35) : "transparent",
-                    opacity: pending ? 0.6 : 1,
-                  })}
-                >
-                  <Icon name="add" size={16} color={color} />
-                </Pressable>
-              );
+            const next = index === habit.week.completed && !checked;
             return (
-              <View
-                key={date}
-                testID={filled ? "bead-filled" : "bead-open"}
-                style={{
-                  flex: 1,
-                  height: 30,
-                  borderRadius: 15,
-                  borderWidth: filled ? 0 : 2,
-                  borderColor: withAlpha(color, 0.35),
-                  backgroundColor: filled ? color : "transparent",
-                }}
-              />
+              <Pop key={date} on={filled} style={{ flex: 1 }}>
+                {next ? (
+                  <Pressable
+                    testID="bead-open"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Log ${habit.name} today`}
+                    accessibilityState={{ disabled: pending }}
+                    disabled={pending}
+                    onPress={press}
+                    hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
+                    style={({ pressed }) => ({
+                      height: 30,
+                      borderRadius: 15,
+                      borderWidth: 2,
+                      borderColor: withAlpha(color, 0.35),
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: pressed ? withAlpha(color, 0.35) : "transparent",
+                      opacity: pending ? 0.6 : 1,
+                    })}
+                  >
+                    <Icon name="add" size={16} color={color} />
+                  </Pressable>
+                ) : (
+                  <View
+                    testID={filled ? "bead-filled" : "bead-open"}
+                    style={{
+                      height: 30,
+                      borderRadius: 15,
+                      borderWidth: filled ? 0 : 2,
+                      borderColor: withAlpha(color, 0.35),
+                      backgroundColor: filled ? color : "transparent",
+                    }}
+                  />
+                )}
+              </Pop>
             );
           })}
         </View>
@@ -393,9 +394,9 @@ function HabitRow({ habit, timer }: HabitRowProps) {
               overflow: "hidden",
             }}
           >
-            <View
+            <MeterFill
+              percent={(habit.week.completed / habit.daysPerWeek) * 100}
               style={{
-                width: `${Math.min(100, (habit.week.completed / habit.daysPerWeek) * 100)}%`,
                 height: 6,
                 backgroundColor: color,
               }}

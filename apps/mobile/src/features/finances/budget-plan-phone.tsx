@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
+import { MeterFill } from "../../components/motion";
 import { tabular, useTheme, withAlpha } from "../../theme";
 import { MoreLine, SurfaceInput } from "../tasks/create-page";
 import {
@@ -107,14 +108,14 @@ export function BudgetBarFace({
         paddingVertical: 8,
       }}
     >
-      <View
+      <MeterFill
         testID="budget-bar"
+        percent={(amount / scale) * 100}
         style={{
           position: "absolute",
           left: 0,
           top: 0,
           bottom: 0,
-          width: `${Math.min(1, amount / scale) * 100}%`,
           backgroundColor: withAlpha(moneyTone.leaf, 0.3),
         }}
       />

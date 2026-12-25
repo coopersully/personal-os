@@ -82,10 +82,7 @@ export function createCloudStorageService(options: {
   dropboxConfigured: boolean;
   dropboxRedirectUri: string;
   encryptionKey: string;
-  google: Pick<
-    GoogleConnector,
-    "authorizationUrl" | "exchangeCode" | "getProfile" | "getStorage"
-  >;
+  google: Pick<GoogleConnector, "authorizationUrl" | "exchangeCode" | "getProfile" | "getStorage">;
   googleConfigured: boolean;
   googleRedirectUri: string;
   now: () => Date;
@@ -285,7 +282,9 @@ export function createCloudStorageService(options: {
       db
         .select({ accountId: cloudStorageFiles.accountId, at: max(cloudStorageFiles.modifiedAt) })
         .from(cloudStorageFiles)
-        .where(and(inArray(cloudStorageFiles.accountId, ids), eq(cloudStorageFiles.isFolder, false)))
+        .where(
+          and(inArray(cloudStorageFiles.accountId, ids), eq(cloudStorageFiles.isFolder, false)),
+        )
         .groupBy(cloudStorageFiles.accountId),
       db.select().from(cloudStorageAnswers).where(inArray(cloudStorageAnswers.accountId, ids)),
       db
@@ -382,8 +381,7 @@ export function createCloudStorageService(options: {
       const { provider, reach, address } = connectCloudInputSchema.parse(input);
       const attempt = await authorization.create({
         provider: provider === "google" ? "google_storage" : "dropbox",
-        redirectUri:
-          provider === "google" ? options.googleRedirectUri : options.dropboxRedirectUri,
+        redirectUri: provider === "google" ? options.googleRedirectUri : options.dropboxRedirectUri,
         requestedServices: [reach],
         returnPath: cloudStoragePath,
         targetAccountId: null,

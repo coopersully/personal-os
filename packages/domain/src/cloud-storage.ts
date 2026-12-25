@@ -255,9 +255,9 @@ export function cloudHeadline(
   if (full)
     return {
       title: `${named(full)} is full`,
-      detail: cloudFullConsequence[full.provider].replace("Then ", "").replace(/^./, (first) =>
-        first.toUpperCase(),
-      ),
+      detail: cloudFullConsequence[full.provider]
+        .replace("Then ", "")
+        .replace(/^./, (first) => first.toUpperCase()),
       trouble: true,
     };
   const soon = accounts
@@ -298,7 +298,9 @@ export function cloudHeadline(
       : `In ${counted[read.length] ?? "all of them"}`;
   return {
     title: "Plenty of room",
-    detail: settled ? `${where}, for at least a year.` : "nohmi names a date after a week of readings.",
+    detail: settled
+      ? `${where}, for at least a year.`
+      : "nohmi names a date after a week of readings.",
     trouble: false,
   };
 }

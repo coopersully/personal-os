@@ -39,9 +39,7 @@ export async function cloudCosts(
           inArray(status, ["active", "needs_review"]),
           inArray(cadence, ["monthly", "yearly"]),
           or(
-            ...[merchant, displayName].map(
-              (name) => sql`${name} ~* 'dropbox|google|icloud|apple'`,
-            ),
+            ...[merchant, displayName].map((name) => sql`${name} ~* 'dropbox|google|icloud|apple'`),
           ),
         ),
       )

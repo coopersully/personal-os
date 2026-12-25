@@ -2,6 +2,7 @@ import { DELETE_ACCOUNT_CONFIRMATION, deleteAccountInputSchema } from "@personal
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { actionToast } from "../../components/action-toast";
+import { FormFeedback } from "../../components/feedback-places";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useAuth } from "../auth/context";
@@ -56,32 +57,34 @@ function DeleteAccount({ email }: { email: string }) {
           editable={!action.pending}
         />
       </Section>
-      <Section>
-        <Action
-          label="Delete account"
-          destructive
-          disabled={!input.success || action.pending}
-          onPress={() => {
-            if (!input.success) return;
-            void action
-              .run(
-                (api) => api.deleteAccount(input.data),
-                { unseen: "Account deleted" },
-                "Deleting account…",
-              )
-              .then(async (result) => {
-                if (!result.ok) return;
-                allowLeaving();
-                // The account is gone, so its session is refused; this returns the app to sign-in.
-                await session.logout().catch(() => {
-                  actionToast(
-                    "Your account is deleted. Close nohmi to finish signing out.",
-                  ).error();
+      <FormFeedback>
+        <Section>
+          <Action
+            label="Delete account"
+            destructive
+            disabled={!input.success || action.pending}
+            onPress={() => {
+              if (!input.success) return;
+              void action
+                .run(
+                  (api) => api.deleteAccount(input.data),
+                  { unseen: "Account deleted" },
+                  "Deleting account…",
+                )
+                .then(async (result) => {
+                  if (!result.ok) return;
+                  allowLeaving();
+                  // The account is gone, so its session is refused; this returns the app to sign-in.
+                  await session.logout().catch(() => {
+                    actionToast(
+                      "Your account is deleted. Close nohmi to finish signing out.",
+                    ).error();
+                  });
                 });
-              });
-          }}
-        />
-      </Section>
+            }}
+          />
+        </Section>
+      </FormFeedback>
     </FormBody>
   );
 }

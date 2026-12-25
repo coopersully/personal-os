@@ -28,6 +28,7 @@ vi.mock("../auth/context", () => ({
     },
   }),
 }));
+vi.unmock("../../components/action-toast");
 vi.mock("sonner-native", () => ({
   toast: { dismiss: h.dismiss, error: h.error, loading: h.loading, success: h.success },
 }));
@@ -35,12 +36,15 @@ vi.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({
   useDirtyDismiss: () => h.allowLeaving,
 }));
+vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/forms/section-content", () => ({
   SectionNote: ({ children }: PropsWithChildren) => <p>{children}</p>,
 }));
 vi.mock("../tasks/data", () => ({ errorMessage: (error: Error) => error.message }));
-vi.mock("../tasks/ui", () => ({
-  Action: ({
+vi.mock("../tasks/ui", async () => {
+  const { usePressFeedback } = await import("../../components/feedback-places");
+  function Action({
     disabled,
     label,
     onPress,
@@ -48,29 +52,35 @@ vi.mock("../tasks/ui", () => ({
     disabled?: boolean;
     label: string;
     onPress: () => void;
-  }) => (
-    <button type="button" disabled={disabled} onClick={onPress}>
-      {label}
-    </button>
-  ),
-  Field: ({
-    label,
-    onChangeText,
-    value,
-  }: {
-    label: string;
-    onChangeText: (value: string) => void;
-    value: string;
-  }) => (
-    <input
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChangeText(event.target.value)}
-    />
-  ),
-  FormBody: ({ children }: PropsWithChildren) => <main>{children}</main>,
-  Section: ({ children }: PropsWithChildren) => <section>{children}</section>,
-}));
+  }) {
+    const { press } = usePressFeedback(label);
+    return (
+      <button type="button" disabled={disabled} onClick={press(onPress)}>
+        {label}
+      </button>
+    );
+  }
+  return {
+    Action,
+    Field: ({
+      label,
+      onChangeText,
+      value,
+    }: {
+      label: string;
+      onChangeText: (value: string) => void;
+      value: string;
+    }) => (
+      <input
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChangeText(event.target.value)}
+      />
+    ),
+    FormBody: ({ children }: PropsWithChildren) => <main>{children}</main>,
+    Section: ({ children }: PropsWithChildren) => <section>{children}</section>,
+  };
+});
 
 const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Delete account" });
 const type = (label: string, value: string) =>
@@ -107,11 +117,9 @@ it("keeps the person signed in and says why when it was refused", async () => {
   type("Password", "wrong");
   type("Type “delete my account”", "delete my account");
   fireEvent.click(button());
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("That password is incorrect.", expect.anything()),
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent("That password is incorrect.");
+  expect(h.error).not.toHaveBeenCalled();
   expect(h.logout).not.toHaveBeenCalled();
-  expect(screen.queryByText("That password is incorrect.")).toBeNull();
 });
 
 it("says the account is gone when signing out fails", async () => {

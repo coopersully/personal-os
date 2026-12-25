@@ -47,6 +47,9 @@ export type FinanceGlanceReasonCode = z.infer<typeof financeGlanceReasonCodeSche
 /** At most this many budget categories appear on the glance, chosen or by default. */
 export const financeGlanceCategoryLimit = 4;
 
+/** Payday is at most a year away, so this is one bill day for each day. */
+export const financeGlanceBillDayLimit = 366;
+
 export const financeGlanceCategorySchema = z.object({
   categoryId: idSchema,
   name: z.string(),
@@ -81,6 +84,16 @@ export const financeGlanceSchema = z.object({
       coveredBeforePayday: z.boolean().nullable(),
     })
     .nullable(),
+  /**
+   * What each day takes out before payday, in date order, so a widget can draw the way there from
+   * left-to-spend. Totals by day only, never names. Null when that way can't be drawn truthfully:
+   * no amount, a late paycheck, or money that lands before payday. Absent from older servers.
+   */
+  billsToPayday: z
+    .array(z.object({ dueDate: isoDateSchema, amountCents: centsSchema.positive() }))
+    .max(financeGlanceBillDayLimit)
+    .nullable()
+    .optional(),
   /** Open Finance questions, reviews and approvals waiting on the person. */
   openQuestions: z.number().int().nonnegative(),
   goal: z
@@ -500,6 +513,29 @@ export function selectFinanceGlanceNextBill(
     // Only a bill due by payday is judged against left-to-spend; a later one is unknown.
     coveredBeforePayday: !left || next.dueDate > left.untilDate ? null : left.amountCents >= 0,
   };
+}
+
+/**
+ * The bills between today and payday, one total a day. An overdue bill is left out because
+ * left-to-spend already sets it aside today.
+ */
+export function selectFinanceGlanceBillsToPayday(
+  { verdict: estimate }: Pick<FinanceLeftToSpend, "verdict">,
+  verdict: Pick<FinanceGlanceVerdict, "leftToSpend">,
+  asOf: string,
+  depositBeforePayday: boolean,
+): FinanceGlance["billsToPayday"] {
+  const left = verdict.leftToSpend;
+  if (!left || left.waitingForPay || depositBeforePayday) return null;
+  if (estimate.state !== "estimate" || !estimate.remainingBills) return null;
+  const days = new Map<string, number>();
+  for (const bill of estimate.remainingBills)
+    if (bill.date >= asOf && bill.date <= left.untilDate)
+      days.set(bill.date, (days.get(bill.date) ?? 0) + bill.amountCents);
+  return [...days]
+    .filter(([, amountCents]) => amountCents > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([dueDate, amountCents]) => ({ dueDate, amountCents }));
 }
 
 /* ---------- goal ---------- */

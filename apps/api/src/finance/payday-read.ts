@@ -416,6 +416,7 @@ export async function qualifyPayday(
     ...base,
     horizon: null,
     forecast: null,
+    depositBeforePayday: false,
     left: { ...left, verdict: { state: "unknown", reason } as const },
   });
   if (left.verdict.state === "unknown") return unavailable(left.verdict.reason);
@@ -679,7 +680,13 @@ export async function qualifyPayday(
     pendingCents,
     reflectedCents,
   };
-  return { ...base, horizon, forecast, left: { ...left, verdict } };
+  return {
+    ...base,
+    horizon,
+    forecast,
+    left: { ...left, verdict },
+    depositBeforePayday: income.some((event) => event.date < horizon),
+  };
 }
 
 /** Called only inside the bounded (one year) projection. Never guess a

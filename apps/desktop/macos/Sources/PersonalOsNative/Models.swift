@@ -469,6 +469,13 @@ func parseDate(_ raw: String?) -> Date? {
   f.formatOptions = [.withInternetDateTime]
   return f.date(from: raw)
 }
+/// Records on this Mac keep the hosted service's first name, matching `record_server` in Rust, so
+/// card positions and snoozes survive the move to a new address.
+func recordIdentity(_ identity: String) -> String {
+  let hosted = "https://api.nohmi.xyz|"
+  guard identity.hasPrefix(hosted) else { return identity }
+  return "https://nohmi-api.coopersully.me|" + identity.dropFirst(hosted.count)
+}
 func canonicalOrigin(_ raw: String) throws -> String {
   guard let c = URLComponents(string: raw), let scheme = c.scheme?.lowercased(),
     let host = c.host?.lowercased(), c.user == nil, c.password == nil, c.query == nil,
@@ -492,7 +499,10 @@ private func nativeDigest(_ parts: [String]) -> String {
 
 func nativeFingerprint(_ value: String) -> String { nativePrefix + nativeDigest([value]) }
 
-func notificationID(_ parts: String...) -> String { nativePrefix + nativeDigest(parts) }
+/// Uses the record name, so snoozes, receipts and scheduled notifications keep their IDs.
+func notificationID(_ parts: String...) -> String {
+  nativePrefix + nativeDigest(parts.map(recordIdentity))
+}
 
 func canonicalNotificationID(_ identifier: String) -> String {
   let parts = identifier.split(separator: ".", omittingEmptySubsequences: false)

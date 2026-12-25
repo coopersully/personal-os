@@ -35,7 +35,7 @@ import {
 import { writeStaticOutputManifest } from "./static-output-files.js";
 
 const root = new URL("../", import.meta.url);
-const origin = "https://nohmi.coopersully.me";
+const origin = "https://nohmi.xyz";
 /** Vite serves this in development and replaces it with the compiled stylesheet in a build. */
 export const developmentStylesheet = "/src/styles.css?direct";
 

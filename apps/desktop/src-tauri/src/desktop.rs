@@ -7,7 +7,18 @@ use std::{
 use tauri::{Emitter, Manager};
 use tokio::sync::{watch, Mutex, Notify};
 
-pub const HOSTED_SERVER: &str = "https://nohmi-api.coopersully.me";
+pub const HOSTED_SERVER: &str = "https://api.nohmi.xyz";
+/// The hosted address before December 2026. Its saved server and session carry over once.
+pub const LEGACY_HOSTED_SERVER: &str = "https://nohmi-api.coopersully.me";
+/// The server name used to key records on this Mac. The hosted service keeps its first name, so
+/// preferences and unsent ritual answers survive the move to a new address.
+pub fn record_server(server: &str) -> &str {
+    if server == HOSTED_SERVER {
+        LEGACY_HOSTED_SERVER
+    } else {
+        server
+    }
+}
 // Attest the discontinued hosted origin while preserving exact matching for direct version skips.
 const PREVIOUS_HOSTED_ORIGIN_SHA256: &str =
     "217899aefe97a8c6689a437dd0098be1b3d107bbe4d17f20684d30659b2a874f";
@@ -360,7 +371,9 @@ impl DesktopState {
                 .unwrap_or("http://localhost:8787")
                 .into();
         }
-        let migrated = migrate_hosted_origin(&mut settings, PREVIOUS_HOSTED_ORIGIN_SHA256);
+        let legacy = format!("{:x}", Sha256::digest(LEGACY_HOSTED_SERVER.as_bytes()));
+        let migrated = migrate_hosted_origin(&mut settings, PREVIOUS_HOSTED_ORIGIN_SHA256)
+            || migrate_hosted_origin(&mut settings, &legacy);
         settings.validate()?;
         if migrated {
             let temporary = settings_path.with_extension("tmp");
@@ -416,14 +429,18 @@ fn server_switch_cleanup(
 ) -> Vec<serde_json::Value> {
     let mut operations = vec![serde_json::json!({"op":"clear"})];
     if let Some(account) = old_account {
-        operations.push(serde_json::json!({"op":"ritual_store_delete","identity":format!("{old_origin}|{account}")}));
+        operations.push(serde_json::json!({"op":"ritual_store_delete","identity":crate::ritual::identity_key(old_origin, account)}));
     }
     operations.push(
-        serde_json::json!({"op":"ritual_store_delete","identity":format!("recovery|{old_origin}")}),
+        serde_json::json!({"op":"ritual_store_delete","identity":crate::ritual::recovery_key(old_origin)}),
     );
     operations.push(serde_json::json!({"op":"keychain_delete","serverUrl":old_origin}));
     // Switching always starts signed out, including a previously used destination.
     operations.push(serde_json::json!({"op":"keychain_delete","serverUrl":new_origin}));
+    if new_origin == HOSTED_SERVER {
+        operations
+            .push(serde_json::json!({"op":"keychain_delete","serverUrl":LEGACY_HOSTED_SERVER}));
+    }
     operations
 }
 
@@ -763,12 +780,32 @@ mod tests {
         assert!(!migrate_hosted_origin(&mut initial, &approved));
         assert_eq!(initial.server_url, format!("{origin}.invalid"));
     }
+    #[test]
+    fn choosing_the_hosted_server_also_forgets_the_session_from_its_previous_address() {
+        let forgets = |server: &str| {
+            server_switch_cleanup("https://old.test", None, server).contains(
+                &serde_json::json!({"op":"keychain_delete","serverUrl":LEGACY_HOSTED_SERVER}),
+            )
+        };
+        assert!(forgets(HOSTED_SERVER));
+        assert!(!forgets("https://new.test"));
+        // Hosted records keep their first name, so leaving the hosted service must delete that one.
+        let left = server_switch_cleanup(HOSTED_SERVER, Some("account"), "https://new.test");
+        for identity in [
+            format!("{LEGACY_HOSTED_SERVER}|account"),
+            format!("recovery|{LEGACY_HOSTED_SERVER}"),
+        ] {
+            assert!(
+                left.contains(&serde_json::json!({"op":"ritual_store_delete","identity":identity}))
+            );
+        }
+    }
 
     #[test]
     fn server_origins_are_canonical_and_transport_safe() {
         assert_eq!(
             DesktopSettings::default().server_url,
-            "https://nohmi-api.coopersully.me"
+            "https://api.nohmi.xyz"
         );
         assert_eq!(
             canonical_server("https://EXAMPLE.com:443/").unwrap(),

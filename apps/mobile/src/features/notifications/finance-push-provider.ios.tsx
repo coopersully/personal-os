@@ -7,6 +7,7 @@ import { createContext, type PropsWithChildren, useContext, useEffect, useState 
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileApiOrigin, useAuth } from "../auth/context";
+import { originStorageScope } from "../auth/origin";
 import { Section, ToggleRow } from "../tasks/ui";
 import { alertsWanted, onAlertPermissionChange, syncNotice } from "./events";
 import { createFinancePush, financePushPayload } from "./finance-push";
@@ -19,7 +20,7 @@ const Context = createContext<{
   supported: boolean;
   change: (enabled: boolean, channel?: "finance" | "mail") => void;
 } | null>(null);
-const originScope = encodeURIComponent(mobileApiOrigin).replace(/%/g, "_");
+const originScope = originStorageScope(mobileApiOrigin);
 const installationKey = `personal-os.finance-push.installation.v1.${originScope}`;
 let installation: Promise<string> | undefined;
 function installationId() {

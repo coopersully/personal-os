@@ -505,7 +505,7 @@ function DesktopSettingsContent({
                   <FieldLabel>
                     Hosted nohmi <Badge variant="secondary">Recommended</Badge>
                   </FieldLabel>
-                  <FieldDescription>nohmi-api.coopersully.me</FieldDescription>
+                  <FieldDescription>api.nohmi.xyz</FieldDescription>
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     {usesHostedServer ? (
                       <Badge variant="secondary">Selected</Badge>

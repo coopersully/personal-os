@@ -51,10 +51,10 @@ pnpm --filter @personal-os/mobile archive
 
 The Release simulator build needs no signing identity. Archive uses Xcode automatic signing
 for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version and build number from `app.json`.
-Archive builds explicitly bind to `https://nohmi-api.coopersully.me`, reject development API
+Archive builds explicitly bind to `https://api.nohmi.xyz`, reject development API
 overrides and disable dotenv loading. Verify the signed archive against the committed source.
 Increment `ios.buildNumber` before every new App Store Connect upload and regenerate native files.
-An archive carries the `applinks:nohmi.coopersully.me` associated-domains entitlement, so the
+An archive carries the `applinks:nohmi.xyz` associated-domains entitlement, so the
 App ID needs the Associated Domains capability. Automatic signing is expected to add it; if the
 archive fails on the provisioning profile, enable the capability for `app.personal-os.mobile` in
 the Apple developer portal and archive again.
@@ -288,7 +288,7 @@ preview uses the custom dock. Tabs show system-positioned text labels beneath th
 and the shared workspace tint. Settings' agent page sits outside its native tab group.
 
 The app now requires an existing nohmi account. Set `EXPO_PUBLIC_API_URL` to an API
-origin before starting/building; the default is `https://nohmi-api.coopersully.me`,
+origin before starting/building; the default is `https://api.nohmi.xyz`,
 the same hosted API as desktop. Non-loopback origins must use HTTPS. Passwords are
 submitted only to the configured API and never stored. The shared API client uses
 `POST /v1/auth/login`, `GET /v1/me`, `POST /v1/auth/logout`, and password recovery.

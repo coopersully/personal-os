@@ -510,3 +510,66 @@ test("a failed unregister rejects activation without exposing the registration U
     message: "nohmi service worker unregistration failed.",
   });
 });
+
+const recoveryScript = readFileSync(new URL("./load-recovery.js", import.meta.url), "utf8");
+
+/** Runs /load-recovery.js in a page that is still loading; `stored` is its sessionStorage. */
+function recoveryPage(stored = new Map(), { storage = true } = {}) {
+  const listeners = {};
+  const page = { reloads: 0, shown: [], stored };
+  const element = () => ({ style: {}, setAttribute() {}, addEventListener() {}, append() {} });
+  const document = {
+    readyState: "interactive",
+    createElement: element,
+    body: { append: (node) => page.shown.push(node) },
+  };
+  runInNewContext(recoveryScript, {
+    document,
+    location: { reload: () => (page.reloads += 1) },
+    get sessionStorage() {
+      if (!storage) throw new Error("blocked");
+      return {
+        getItem: (key) => stored.get(key) ?? null,
+        setItem: (key, value) => stored.set(key, value),
+        removeItem: (key) => stored.delete(key),
+      };
+    },
+    window: { addEventListener: (type, listener) => (listeners[type] = listener) },
+  });
+  page.fail = (src, tagName = "SCRIPT") =>
+    listeners.error({ target: { tagName, getAttribute: () => src } });
+  page.load = () => {
+    document.readyState = "complete";
+    listeners.load();
+  };
+  return page;
+}
+
+test("a failed app script reloads the page once, then says so", () => {
+  const stored = new Map();
+  const first = recoveryPage(stored);
+  first.fail("/_expo/static/js/web/__common-1.js");
+  first.fail("/_expo/static/js/web/entry-1.js");
+  first.load();
+  assert.deepEqual([first.reloads, first.shown.length], [1, 0]);
+
+  const second = recoveryPage(stored);
+  second.fail("/_expo/static/js/web/entry-1.js");
+  assert.deepEqual([second.reloads, second.shown.length], [0, 1]);
+
+  recoveryPage(stored).load();
+  assert.equal(stored.size, 0, "a good load allows one reload next time");
+});
+
+test("other failures never reload the page", () => {
+  const page = recoveryPage();
+  page.fail("/brand/dawn.webp", "IMG");
+  page.fail("https://example.com/other.js");
+  page.load();
+  page.fail("/_expo/static/js/web/workspace-page-1.js");
+  assert.deepEqual([page.reloads, page.shown.length], [0, 0]);
+
+  const blocked = recoveryPage(new Map(), { storage: false });
+  blocked.fail("/_expo/static/js/web/entry-1.js");
+  assert.deepEqual([blocked.reloads, blocked.shown.length], [0, 1]);
+});

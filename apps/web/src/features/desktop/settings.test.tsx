@@ -216,7 +216,7 @@ describe("desktop preferences", () => {
   it("keeps hosted and custom server choices in flat rows with an explicit connect action", async () => {
     mount({ connectionOnly: true });
     expect(await screen.findByText("Recommended")).toBeInTheDocument();
-    expect(screen.getByText("nohmi-api.coopersully.me")).toBeInTheDocument();
+    expect(screen.getByText("api.nohmi.xyz")).toBeInTheDocument();
 
     expect(screen.getByLabelText("Custom API server")).toHaveValue("");
   });

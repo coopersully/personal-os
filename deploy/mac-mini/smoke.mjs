@@ -33,14 +33,14 @@ try {
     },
   };
   const source = {
-    APP_BASE_URL: "https://nohmi.coopersully.me",
-    API_BASE_URL: "https://nohmi-api.coopersully.me",
+    APP_BASE_URL: "https://nohmi.xyz",
+    API_BASE_URL: "https://api.nohmi.xyz",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "synthetic-smoke-secret-with-at-least-32-characters",
     GOOGLE_CLIENT_ID: "synthetic",
     GOOGLE_CLIENT_SECRET: "synthetic",
-    GOOGLE_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/connectors/google/callback",
-    X_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/x-bookmarks/callback",
+    GOOGLE_REDIRECT_URI: "https://api.nohmi.xyz/v1/connectors/google/callback",
+    X_REDIRECT_URI: "https://api.nohmi.xyz/v1/x-bookmarks/callback",
     EMAIL_FROM: "smoke@example.invalid",
     RESEND_API_KEY: "synthetic",
     OWNER_EMAILS: "smoke@example.invalid",
@@ -78,7 +78,9 @@ try {
     errorLog: failurePath,
   });
   for (const [host, route] of [
-    ["nohmi.coopersully.me", "/"],
+    ["nohmi.xyz", "/"],
+    ["api.nohmi.xyz", "/health/ready"],
+    ["mcp.nohmi.xyz", "/health/live"],
     ["nohmi-api.coopersully.me", "/health/ready"],
     ["nohmi-mcp.coopersully.me", "/health/live"],
   ]) {
@@ -103,7 +105,7 @@ try {
         completedAt: new Date().toISOString(),
         publicTunnelStarted: false,
         productionDataUsed: false,
-        routesPassed: 3,
+        routesPassed: 5,
       },
       null,
       2,

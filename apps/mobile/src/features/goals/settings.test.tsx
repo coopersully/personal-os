@@ -186,7 +186,10 @@ it.each([
   fireEvent.change(screen.getByLabelText(field), { target: { value } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t save this goal", { id: "toast", description }),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save your changes", {
+      id: "toast",
+      description,
+    }),
   );
   expect(h.update).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();

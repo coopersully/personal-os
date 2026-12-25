@@ -286,12 +286,19 @@ export function scheduleProposalPreparer({
         task.deletedAt
       )
         throw new AppError("conflict", "This task changed.");
+      // An undated task has no zone of its own, so its card reads in the person's.
+      const person = task.timezone
+        ? null
+        : await db.query.users.findFirst({
+            where: eq(users.id, userId),
+            columns: { planningTimezone: true },
+          });
       return {
         ...input,
         title: task.title,
         previousAt: task.scheduledAt,
         endsAt: null,
-        timezone: task.timezone ?? "UTC",
+        timezone: task.timezone ?? person?.planningTimezone ?? "UTC",
         status: "pending",
       };
     }

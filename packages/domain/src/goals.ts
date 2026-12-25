@@ -35,9 +35,10 @@ export type GoalMeasure = z.infer<typeof goalMeasureSchema>;
 /** Whole percent of the way from the starting amount to the target. */
 export function goalMeasureProgress(measure: GoalMeasure): number {
   const share = (measure.current - measure.baseline) / (measure.target - measure.baseline);
-  const percent = Math.min(100, Math.max(0, share * 100));
   // Only the target itself reads as done.
-  return percent < 100 ? Math.floor(percent) : 100;
+  if (share >= 1) return 100;
+  // 29 of 100 is 28.999999999999996 percent in floating point; the nudge keeps it at 29.
+  return Math.min(99, Math.max(0, Math.floor(share * 100 + 1e-9)));
 }
 
 export const goalLinkKindSchema = z.enum([

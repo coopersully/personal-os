@@ -12,6 +12,8 @@ import {
   type CompleteTaskInput,
   type CreateTaskInput,
   idSchema,
+  localDateAt,
+  localDateToIso,
   localDayRange,
   type MoveTaskInput,
   nextTaskDeadline,
@@ -62,6 +64,7 @@ import {
   receivesDueAlert,
   sharedProjectOwner,
   visibleTaskSchedule,
+  visibleTaskWorkDay,
 } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
@@ -88,9 +91,10 @@ type TaskViewCursor = {
 };
 
 // Version 1 could have used another planner's slot for the Today group and order.
-const taskViewCursorVersion = 2;
+// Version 2 had no group for work days.
+const taskViewCursorVersion = 3;
 const taskViewCursorPayloadSchema = z.object({
-  group: z.number().int().min(0).max(2),
+  group: z.number().int().min(0).max(3),
   id: idSchema,
   orderedAt: z.iso.datetime(),
   version: z.literal(taskViewCursorVersion),
@@ -777,10 +781,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   }
 
   /**
-   * Completing or skipping an occurrence adds the next one in the same transaction. The series and
-   * occurrence date are unique per owner, so completing, reopening and completing again (or two
-   * devices racing) never adds a second one. Reserved time, alerts already sent, completion state
-   * and edits made to just this one are not carried over.
+   * Completing or skipping an occurrence adds the next one in the same transaction. A later one
+   * that is still open is the next one, so completing, reopening and completing again never adds a
+   * second, even on another day. The series and occurrence date are also unique per owner. Reserved
+   * time, alerts already sent, completion state and edits made to just this one are not carried over.
    */
   async function createNextOccurrence(
     transaction: DbTransaction,
@@ -790,6 +794,22 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   ): Promise<TaskRow | null> {
     const rule = completed.taskRecurrence;
     if (!rule) return null;
+    const seriesId = completed.taskSeriesId ?? completed.id;
+    const [following] = await transaction
+      .select()
+      .from(reminders)
+      .where(
+        and(
+          eq(reminders.userId, completed.userId),
+          eq(reminders.taskSeriesId, seriesId),
+          gt(reminders.taskOccurrenceDate, completed.taskOccurrenceDate ?? rule.startsOn),
+          eq(reminders.taskLifecycle, "open"),
+          isNull(reminders.deletedAt),
+        ),
+      )
+      .orderBy(asc(reminders.taskOccurrenceDate))
+      .limit(1);
+    if (following) return following;
     const next = nextTaskOccurrence(rule, completed.taskOccurrenceDate, changedAt);
     if (!next) return null;
     const content = seriesContent(completed);
@@ -814,7 +834,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           taskProjectId: completed.taskProjectId,
           taskRecurrence: rule,
           taskRevision: 1,
-          taskSeriesId: completed.taskSeriesId ?? completed.id,
+          taskSeriesId: seriesId,
           taskWhy: content.why,
           taskWorkDay: next.date,
           timezone: content.timezone,
@@ -827,23 +847,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         })
         .returning()
     )[0];
-    if (!created) {
-      // Already added, by an earlier completion that was reopened or by another device.
-      const [existing] = await transaction
-        .select()
-        .from(reminders)
-        .where(
-          and(
-            eq(reminders.userId, completed.userId),
-            eq(reminders.taskSeriesId, completed.taskSeriesId ?? completed.id),
-            eq(reminders.taskOccurrenceDate, next.date),
-            eq(reminders.taskLifecycle, "open"),
-            isNull(reminders.deletedAt),
-          ),
-        )
-        .limit(1);
-      return existing ?? null;
-    }
+    // That date already came and was finished, cancelled or trashed.
+    if (!created) return null;
     await transaction.insert(auditEvents).values(
       auditValues({
         action: "task.created",
@@ -1235,8 +1240,6 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         );
         if (search) conditions.push(search);
       }
-      let planningFrom: Date | null = null;
-      let planningTo: Date | null = null;
       let ordering: TaskViewOrdering | null = null;
       if (query.view === "scheduled") {
         conditions.push(eq(reminders.taskLifecycle, "open"), isNotNull(scheduled));
@@ -1271,17 +1274,23 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             .limit(1)
         )[0];
         if (!user) throw new AppError("not_found", "The Task owner was not found.");
-        const range = localDayRange(now(), timeZone ?? user.planningTimezone);
-        planningFrom = new Date(range.from);
-        planningTo = new Date(range.to);
-        const from = query.view === "today" ? planningFrom : planningTo;
+        const zone = timeZone ?? user.planningTimezone;
+        const range = localDayRange(now(), zone);
+        const planningFrom = new Date(range.from);
+        const planningTo = new Date(range.to);
+        // As in the task workspace, a Task is on Today from its work day on and Upcoming before it.
+        const today = localDateToIso(localDateAt(now(), zone));
+        const workDay = visibleTaskWorkDay(userId);
+        const workingToday = sql`${workDay} <= ${today}::date`;
+        const workingLater = sql`${workDay} > ${today}::date`;
         const timing =
           query.view === "today"
             ? or(
                 lt(reminders.dueAt, planningTo),
                 and(gte(scheduled, planningFrom), lt(scheduled, planningTo)),
+                workingToday,
               )
-            : or(gte(reminders.dueAt, from), gte(scheduled, from));
+            : or(gte(reminders.dueAt, planningTo), gte(scheduled, planningTo), workingLater);
         conditions.push(eq(reminders.taskLifecycle, "open"));
         if (timing) conditions.push(timing);
         ordering =
@@ -1292,21 +1301,24 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN 0
                   WHEN ${scheduled} >= ${planningFrom}
                     AND ${scheduled} < ${planningTo} THEN 1
-                  ELSE 2
+                  WHEN ${workingToday} THEN 2
+                  ELSE 3
                 END`,
                 grouped: true,
                 orderedAt: sql<Date>`CASE
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN ${reminders.dueAt}
                   WHEN ${scheduled} >= ${planningFrom}
                     AND ${scheduled} < ${planningTo} THEN ${scheduled}
-                  ELSE ${reminders.dueAt}
+                  WHEN ${reminders.dueAt} < ${planningTo} THEN ${reminders.dueAt}
+                  ELSE ${planningFrom}::timestamptz
                 END`,
               }
             : {
                 direction: "asc",
                 group: sql<number>`CAST(0 AS integer)`,
                 grouped: false,
-                orderedAt: sql<Date>`LEAST(${reminders.dueAt}, ${scheduled})`,
+                orderedAt: sql<Date>`LEAST(${reminders.dueAt}, ${scheduled},
+                  CASE WHEN ${workingLater} THEN ${workDay}::timestamp AT TIME ZONE ${zone} END)`,
               };
       } else if (query.view === "trash") {
         ordering = {
@@ -1349,7 +1361,14 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         if (cursorCondition) conditions.push(cursorCondition);
       }
       // Cursor keys must use exactly the same timing as the SQL order.
-      const columns = { ...getTableColumns(reminders), scheduledAt: scheduled };
+      const columns = {
+        ...getTableColumns(reminders),
+        scheduledAt: scheduled,
+        viewGroup: ordering?.group ?? sql<number>`0`,
+        viewOrderedAt: (ordering?.orderedAt ?? sql<Date | null>`NULL::timestamptz`).mapWith(
+          reminders.createdAt,
+        ),
+      };
       const rows = ordering
         ? await db
             .select(columns)
@@ -1371,37 +1390,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       const page = hasMore ? rows.slice(0, query.limit) : rows;
       const last = page.at(-1);
       let viewCursor: TaskViewCursor | null = null;
-      if (hasMore && last && ordering && query.view) {
-        let group = 0;
-        let orderedAt: Date | null = null;
-        if (query.view === "today" && planningFrom && planningTo) {
-          if (last.dueAt && last.dueAt < planningFrom) {
-            orderedAt = last.dueAt;
-          } else if (
-            last.scheduledAt &&
-            last.scheduledAt >= planningFrom &&
-            last.scheduledAt < planningTo
-          ) {
-            group = 1;
-            orderedAt = last.scheduledAt;
-          } else {
-            group = 2;
-            orderedAt = last.dueAt;
-          }
-        } else if (query.view === "upcoming") {
-          orderedAt =
-            [last.dueAt, last.scheduledAt]
-              .filter((value): value is Date => value !== null)
-              .sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
-        } else if (query.view === "scheduled") {
-          orderedAt = last.scheduledAt;
-        } else if (query.view === "completed") {
-          orderedAt = last.completedAt;
-        } else if (query.view === "cancelled") {
-          orderedAt = last.taskCancelledAt;
-        } else if (query.view === "trash") {
-          orderedAt = last.deletedAt;
-        }
+      if (hasMore && last && ordering) {
+        const { viewGroup: group, viewOrderedAt: orderedAt } = last;
         if (!orderedAt) {
           throw new AppError("conflict", "The Task view order could not be determined.");
         }
@@ -1792,9 +1782,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   ? {}
                   : {
                       taskRecurrence: input.recurrence,
-                      // An occurrence keeps the date it was planned for; a new repeat starts one.
-                      ...(input.recurrence && before.taskOccurrenceDate === null
-                        ? { taskOccurrenceDate: input.recurrence.startsOn }
+                      // An occurrence keeps the date it was planned for. A new repeat starts its
+                      // own series, even on a Task that repeated before.
+                      ...(input.recurrence && before.taskRecurrence === null
+                        ? { taskOccurrenceDate: input.recurrence.startsOn, taskSeriesId: null }
                         : {}),
                     }),
                 ...(timingChanged

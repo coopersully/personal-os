@@ -129,8 +129,10 @@ export function createTaskTemplateService({ db, now }: { db: Database; now: () =
           )
           .for("share");
         if (!project) throw new AppError("not_found", "The Project was not found.");
+        // Each time a repeating task came around is its own row. A template keeps the first.
+        const series = sql`coalesce(${reminders.taskSeriesId}, ${reminders.id})`;
         const rows = await tx
-          .select()
+          .selectDistinctOn([series])
           .from(reminders)
           .where(
             and(
@@ -141,13 +143,16 @@ export function createTaskTemplateService({ db, now }: { db: Database; now: () =
               isNull(reminders.deletedAt),
             ),
           )
-          .orderBy(asc(reminders.createdAt), asc(reminders.id))
+          .orderBy(series, asc(reminders.createdAt), asc(reminders.id))
           .limit(TASK_TEMPLATE_LIMIT + 1);
         if (rows.length > TASK_TEMPLATE_LIMIT)
           throw new AppError(
             "invalid_request",
             `A template holds up to ${TASK_TEMPLATE_LIMIT} tasks.`,
           );
+        rows.sort(
+          (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+        );
         const zone = await planningZone(tx, userId);
         const due = new Map(
           rows.flatMap((row) =>

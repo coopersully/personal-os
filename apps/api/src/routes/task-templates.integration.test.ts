@@ -132,6 +132,45 @@ describe.sequential("project templates", { timeout: 30_000 }, () => {
     await container?.stop();
   });
 
+  it("saves a repeating task once, however many times it was done", async () => {
+    const owner = await person();
+    const api = session(owner);
+    const first = randomUUID();
+    const weekly = (date: string) => ({
+      title: "Water the plants",
+      dueAt: new Date(`${date}T17:00:00Z`),
+      taskOccurrenceDate: date,
+      taskRecurrence: {
+        basis: "calendar" as const,
+        endsOn: null,
+        frequency: "weekly" as const,
+        interval: 1,
+        minuteOfDay: null,
+        skippedDates: [],
+        startsOn: "2026-12-07",
+        timeZone: NY,
+        weekdays: null,
+      },
+    });
+    const done = { taskLifecycle: "completed" as const, completedAt: new Date() };
+    const source = await project(owner, [
+      { id: first, ...weekly("2026-12-07"), ...done },
+      { title: "Buy a pot", dueAt: new Date("2026-12-09T17:00:00Z") },
+      { ...weekly("2026-12-14"), ...done, taskSeriesId: first },
+      { ...weekly("2026-12-21"), taskSeriesId: first },
+    ]);
+    const template = await api.save(source.id);
+    expect(
+      template.tasks.map((task: { title: string; dueInDays: number }) => [
+        task.title,
+        task.dueInDays,
+      ]),
+    ).toEqual([
+      ["Water the plants", 0],
+      ["Buy a pot", 2],
+    ]);
+  });
+
   it("keeps the work and its spacing, and leaves out who, when and private time", async () => {
     const owner = await person();
     const api = session(owner);

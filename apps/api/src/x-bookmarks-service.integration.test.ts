@@ -179,6 +179,33 @@ describe.sequential("X Bookmarks service", () => {
     await expect(service.disconnect(userId)).rejects.toThrow("Connect X Bookmarks first");
   });
 
+  it("lists only the chosen folder's posts after the folder changes", async () => {
+    const url = await service.startAuthorization(userId);
+    await service.completeAuthorization(String(new URL(url).searchParams.get("state")), "code");
+    await service.selectFolder(userId, "folder-calendar");
+    vi.mocked(x.listFolderBookmarks).mockResolvedValueOnce({
+      credentials,
+      value: [
+        {
+          authorId: "author-1",
+          authorName: "Ada Lovelace",
+          authorUsername: "ada",
+          postedAt: new Date("2026-07-18T11:00:00.000Z"),
+          raw: { id: "post-3" },
+          remotePostId: "post-3",
+          text: "A recipe",
+          url: "https://x.com/ada/status/post-3",
+        },
+      ],
+    });
+    await expect(service.selectFolder(userId, "folder-later")).resolves.toEqual({ changed: 1 });
+    const listed = async () => (await service.list(userId, 10)).map((post) => post.remotePostId);
+    expect(await listed()).toEqual(["post-3"]);
+    await service.selectFolder(userId, "folder-calendar");
+    expect(await listed()).toEqual(["post-2", "post-1"]);
+    await service.disconnect(userId);
+  });
+
   it("closes invalid, cancelled, incomplete, and provider-failed authorization callbacks", async () => {
     await expect(
       service.handleAuthorizationCallback({

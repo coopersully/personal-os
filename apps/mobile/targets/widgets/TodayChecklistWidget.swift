@@ -2,10 +2,11 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// "today" on the iPhone Home Screen: tasks and reminders as one checklist. Items due today in time
-// order, then earlier unfinished items as ordinary rows; only a task whose deadline has passed says
-// "late". Tapping a circle checks the item off without opening nohmi; tapping a row opens it, and
-// the header opens Today. An empty list is the success state: "clear for today".
+// Today's tasks and reminders on the iPhone Home Screen: one stone for each, solid once it is
+// finished, and the next ones as a checklist. Items due today in time order, then earlier unfinished
+// items as ordinary rows; only a task whose deadline has passed says "Late". Tapping a circle checks
+// the item off without opening nohmi; tapping a row opens it, and the rest opens Today. An empty list
+// is the success state: "Clear for today".
 
 struct CompleteChecklistItemIntent: AppIntent {
   static var title: LocalizedStringResource = "Check off"
@@ -83,117 +84,127 @@ struct TodayChecklistProvider: TimelineProvider {
   }
 }
 
-private let tasksAccent = Color("TasksAccent")
+private let tasksViolet = Color(hex: 0x7928ff)
 
 struct TodayChecklistView: View {
   let entry: TodayChecklistEntry
   @Environment(\.widgetFamily) private var family
-  @Environment(\.redactionReasons) private var redaction
-  private var limit: Int { 3 }
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      switch entry.state {
-      case .ready(let snapshot, let interactive):
-        let rows = snapshot.rows(now: entry.date)
-        header(TodayChecklistText.left(rows.count))
-        if redaction.contains(.privacy) {
-          Spacer(minLength: 0)
-        } else if rows.isEmpty {
-          Spacer(minLength: 0)
-          Text("clear for today").font(.title3.weight(.semibold))
-          Spacer(minLength: 0)
-        } else {
-          ForEach(rows.prefix(limit)) { row in
-            TodayChecklistRowView(
-              row: row, family: family,
-              generation: interactive ? snapshot.generation : nil
-            ).privacySensitive()
-          }
-          Spacer(minLength: 0)
-        }
-        if !redaction.contains(.privacy) {
-          footer(rows: rows, snapshot: snapshot).privacySensitive()
-        }
-      case .count(let count):
-        header("\(count) left")
-        Spacer(minLength: 0)
-        Text("last saved count").font(.caption).foregroundStyle(.secondary)
-      default:
-        header(nil)
-        Spacer(minLength: 0)
-        Text(message(entry.state)).font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
+    Group {
+      if family == .accessoryCircular {
+        TodayChecklistCircular(entry: entry)
+      } else {
+        TodayChecklistHome(entry: entry, family: family)
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .containerBackground(.background, for: .widget)
     .widgetURL(todayChecklistTodayURL)
-  }
-
-  private func header(_ left: String?) -> some View {
-    Link(destination: todayChecklistTodayURL) {
-      HStack(alignment: .firstTextBaseline) {
-        Text("today").font(.headline).foregroundStyle(tasksAccent)
-        Spacer(minLength: 4)
-        if let left {
-          Text(left).font(.caption.weight(.semibold)).foregroundStyle(tasksAccent)
-        }
-      }
-    }
-  }
-
-  /// "2 more", and on the medium size one quiet line for a deadline coming up.
-  @ViewBuilder private func footer(
-    rows: [TodayChecklistRow], snapshot: TodayChecklistSnapshot
-  ) -> some View {
-    let more = rows.count > limit ? "\(rows.count - limit) more" : nil
-    let next =
-      family == .systemMedium
-      ? snapshot.comingUp(now: entry.date).flatMap { TodayChecklistText.comingUp($0) } : nil
-    let parts = [more, next].compactMap { $0 }
-    if !parts.isEmpty {
-      Text(parts.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
-        .lineLimit(1)
-    }
-  }
-
-  private func message(_ state: TodayChecklistEntry.State) -> String {
-    switch state {
-    case .ready, .count: return ""
-    case .signedOut: return "sign in to see your day"
-    case .locked: return "unlock to see your day"
-    case .unavailable: return "open nohmi to see your day"
-    }
   }
 }
 
-struct TodayChecklistRowView: View {
-  let row: TodayChecklistRow
-  let family: WidgetFamily
-  let generation: String?
+private func checklistMessage(_ state: TodayChecklistEntry.State) -> String {
+  switch state {
+  case .ready, .count: return ""
+  case .signedOut: return "Sign in to see your day"
+  case .locked: return "Unlock to see your day"
+  case .unavailable: return "Open nohmi to see your day"
+  }
+}
+
+/// Counts only, so it shows on a locked iPhone.
+struct TodayChecklistCircular: View {
+  let entry: TodayChecklistEntry
   var body: some View {
-    HStack(spacing: 6) {
-      if let generation {
-        Button(intent: CompleteChecklistItemIntent(row.item, generation: generation)) {
-          Image(systemName: "circle").font(.body).foregroundStyle(tasksAccent)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("check off \(row.item.title)")
+    switch entry.state {
+    case .ready(let snapshot, let interactive):
+      let story = TasksStory(
+        open: snapshot.rows(now: entry.date).count, finished: snapshot.finished(now: entry.date))
+      if story.open > 0 {
+        circle(story, dim: !interactive)
+      } else {
+        WidgetLockCircle(marks: WidgetArt.Lock.check, label: "Clear for today", dim: !interactive)
       }
-      Link(destination: todayChecklistItemURL(row.item)) {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-          Text(row.item.title).font(.subheadline).lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-          if row.late {
-            Text("late").font(.caption2).foregroundStyle(.secondary)
-          } else if family == .systemMedium, row.dueToday,
-            let time = TodayChecklistText.time(row.displayAt)
-          {
-            Text(time).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+    case .count(let count): circle(TasksStory(open: count, finished: nil), dim: true)
+    default:
+      WidgetLockCircle(marks: WidgetArt.Lock.check, label: checklistMessage(entry.state), dim: true)
+    }
+  }
+  private func circle(_ story: TasksStory, dim: Bool) -> some View {
+    WidgetLockCircle(
+      marks: WidgetArt.Lock.stones(story.stones, number: story.open), label: story.spoken, dim: dim)
+  }
+}
+
+struct TodayChecklistHome: View {
+  let entry: TodayChecklistEntry
+  let family: WidgetFamily
+  @Environment(\.redactionReasons) private var redaction
+  private let limit = 3
+  var body: some View {
+    switch entry.state {
+    case .ready(let snapshot, let interactive):
+      let rows = snapshot.rows(now: entry.date)
+      let hidden = redaction.contains(.privacy)
+      let generation = interactive ? snapshot.generation : nil
+      TasksPicture(
+        story: TasksStory(open: rows.count, finished: snapshot.finished(now: entry.date)),
+        family: family, rowCount: hidden ? 0 : rows.count, isFresh: interactive
+      ) { frame in
+        if !hidden, let next = rows.first {
+          HStack(spacing: frame(7)) {
+            if let generation {
+              check(next, generation, color: .white, plain: true).scaleEffect(0.86)
+            }
+            Text(next.item.title).font(.system(size: frame(13.5), weight: .semibold)).lineLimit(1)
+              .privacySensitive()
           }
         }
+      } rows: { frame in
+        ForEach(rows.prefix(limit)) { row in
+          TaskLine(
+            title: row.item.title, detail: detail(row), url: todayChecklistItemURL(row.item),
+            plain: frame.plain
+          ) {
+            if let generation {
+              check(row, generation, color: tasksViolet, plain: frame.plain)
+            }
+          }
+          .frame(height: frame(43))
+          .privacySensitive()
+        }
+        // Room left on the sheet goes to the next deadline.
+        if rows.count < limit,
+          let next = snapshot.comingUp(now: entry.date).flatMap({ TodayChecklistText.comingUp($0) })
+        {
+          Text(next).font(.system(size: frame(12)))
+            .foregroundStyle(frame.plain ? .white : WidgetSheet.quiet).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, frame(6))
+            .privacySensitive()
+        }
       }
+    case .count(let count):
+      TasksPicture(
+        story: TasksStory(open: count, finished: nil), family: family, rowCount: 0, isFresh: false,
+        note: "Last saved count"
+      ) { _ in
+        EmptyView()
+      } rows: { _ in
+        EmptyView()
+      }
+    default: WidgetPicture(story: .message(checklistMessage(entry.state), nil), family: family)
     }
+  }
+
+  private func check(
+    _ row: TodayChecklistRow, _ generation: String, color: Color, plain: Bool
+  ) -> some View {
+    Button(intent: CompleteChecklistItemIntent(row.item, generation: generation)) {
+      WidgetCheck(color: color, plain: plain)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Check off \(row.item.title)")
+  }
+  private func detail(_ row: TodayChecklistRow) -> String? {
+    row.late ? "Late" : row.dueToday ? TodayChecklistText.time(row.displayAt) : nil
   }
 }
 
@@ -203,9 +214,10 @@ struct TodayChecklistWidget: Widget {
     StaticConfiguration(kind: kind, provider: TodayChecklistProvider()) { entry in
       TodayChecklistView(entry: entry)
     }
-    .configurationDisplayName("today’s checklist")
-    .description("your tasks and reminders for today. tap a circle to check one off.")
-    .supportedFamilies([.systemSmall, .systemMedium])
+    .configurationDisplayName("Today’s checklist")
+    .description("One stone for each thing today. Tap a circle to check one off.")
+    .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
+    .contentMarginsDisabled()
   }
 }
 
@@ -224,9 +236,9 @@ extension TodayChecklistSnapshot {
     return TodayChecklistSnapshot(
       version: 1, generatedAt: at(9),
       items: [
-        item("1", .reminder, "take vitamins", 9), item("2", .task, "send rent", 12),
-        item("3", .task, "call the dentist", 17), item("4", .task, "file receipts", -30),
-        item("5", .task, "renew passport", 50),
-      ])
+        item("1", .reminder, "Take vitamins", 9), item("2", .task, "Send rent", 12),
+        item("3", .task, "Call the dentist", 17), item("4", .task, "File receipts", -30),
+        item("5", .task, "Renew passport", 50),
+      ], finishedToday: 4)
   }
 }

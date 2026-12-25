@@ -8,10 +8,6 @@ import WidgetKit
 // View redact them under the same setting.
 
 enum FinanceWidgetBackend {
-  static var accent: Color { Color("FinancesAccent") }
-  static var foreground: Color { .primary }
-  static var secondary: Color { .secondary }
-  static var track: Color { Color.primary.opacity(0.12) }
   static var hidesAmountsWhenLocked: Bool { !FinanceWidgetSettings.showAmountsWhenLocked }
 
   static func url(_ route: FinanceWidgetRoute) -> URL {
@@ -88,6 +84,14 @@ extension FinanceEntry {
     if case .message(let message) = state { return message.title }
     return ""
   }
+  /// Days until payday, or 0 while a due paycheck hasn't shown up.
+  fileprivate func payday(_ glance: FinanceGlance) -> Int? {
+    guard glance.state.showsAmounts, let left = glance.leftToSpend,
+      let days = FinanceGlanceText.days(to: left.untilDate, now: date, timeZone: timeZone),
+      days >= 0
+    else { return nil }
+    return days
+  }
   fileprivate func asOf(_ glance: FinanceGlance) -> String {
     FinanceGlanceText.asOf(glance, now: date, timeZone: timeZone)
   }
@@ -115,28 +119,28 @@ struct FinanceVerdictInline: View {
   }
 }
 
+/// The verdict over the days until payday, which give no amount away.
 struct FinanceVerdictRectangular: View {
   let entry: FinanceEntry
   var body: some View {
-    VStack(alignment: .leading, spacing: 1) {
-      if let (glance, outOfDate) = entry.glance {
-        Text(glance.state.headline).font(.headline).widgetAccentable().lineLimit(1)
-        if !FinanceWidgetBackend.hidesAmountsWhenLocked,
-          let line = FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone)
-        {
-          Text(line).font(.caption).lineLimit(outOfDate ? 1 : 2)
-        } else if glance.state != .okay {
-          Text("Open nohmi to see why").font(.caption).lineLimit(1)
-        }
-        if outOfDate, glance.state != .notSetUp {
-          Text(entry.asOf(glance)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-      } else {
-        Text("Finances").font(.headline).widgetAccentable()
-        Text(entry.messageTitle).font(.caption).lineLimit(1)
-      }
+    if let (glance, outOfDate) = entry.glance {
+      let payday = entry.payday(glance)
+      WidgetLockRectangle(
+        title: glance.state.headline, detail: detail(glance, payday),
+        note: outOfDate && glance.state != .notSetUp ? entry.asOf(glance) : nil,
+        marks: payday.map { WidgetArt.Lock.days(untilPayday: $0) } ?? [])
+    } else {
+      WidgetLockRectangle(title: "Finances", detail: entry.messageTitle)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+  private func detail(_ glance: FinanceGlance, _ payday: Int?) -> String? {
+    if !FinanceWidgetBackend.hidesAmountsWhenLocked {
+      return FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone)
+    }
+    if glance.state != .okay { return "Open nohmi to see why" }
+    return payday.map {
+      $0 == 0 ? "Waiting for your paycheck" : $0 == 1 ? "1 day to payday" : "\($0) days to payday"
+    }
   }
 }
 
@@ -160,48 +164,57 @@ struct FinanceVerdictCircular: View {
       AccessoryWidgetBackground()
       Image(systemName: mark.symbol).font(.title3.weight(.semibold)).widgetAccentable()
     }
+    .containerBackground(.clear, for: .widget)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text("Finances: \(mark.label)"))
   }
 }
 
+/// The next bill, standing on its day before payday.
 struct FinanceNextBillRectangular: View {
   let entry: FinanceEntry
   var body: some View {
-    VStack(alignment: .leading, spacing: 1) {
-      if let (glance, outOfDate) = entry.glance {
-        if glance.state == .notSetUp {
-          Text(glance.state.headline).font(.headline).widgetAccentable()
-        } else if let bill = glance.nextBill {
-          let due = FinanceGlanceText.due(bill, now: entry.date, timeZone: entry.timeZone)
-          if FinanceWidgetBackend.hidesAmountsWhenLocked {
-            Text("Next bill").font(.headline).widgetAccentable()
-            if let due { Text(due).font(.caption).lineLimit(1) }
-          } else {
-            Text(bill.name).font(.headline).widgetAccentable().lineLimit(1)
-            Text(
-              [
-                FinanceMoney.format(
-                  cents: bill.amountCents, currencyCode: bill.currencyCode ?? glance.currencyCode),
-                due,
-              ].compactMap { $0 }.joined(separator: " · ")
-            ).font(.caption).lineLimit(1)
-          }
-          if outOfDate {
-            Text(entry.asOf(glance)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-          } else if let coverage = FinanceGlanceText.coverage(bill) {
-            Text(coverage).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-          }
-        } else {
-          Text("No bill coming up").font(.headline).widgetAccentable()
-          if outOfDate { Text(entry.asOf(glance)).font(.caption).foregroundStyle(.secondary) }
-        }
+    if let (glance, outOfDate) = entry.glance {
+      let old = outOfDate && glance.state != .notSetUp ? entry.asOf(glance) : nil
+      if glance.state != .notSetUp, let bill = glance.nextBill {
+        let hides = FinanceWidgetBackend.hidesAmountsWhenLocked
+        let due = FinanceGlanceText.due(bill, now: entry.date, timeZone: entry.timeZone)
+        let amount = FinanceMoney.format(
+          cents: bill.amountCents, currencyCode: bill.currencyCode ?? glance.currencyCode)
+        let day = FinanceGlanceText.days(
+          to: bill.dueDate, now: entry.date, timeZone: entry.timeZone)
+        WidgetLockRectangle(
+          title: hides ? "Next bill" : "\(bill.name), \(amount)", detail: due,
+          // Coming up short is worth more than the drawing.
+          note: old ?? (bill.coveredBeforePayday == false ? "Not covered before payday" : nil),
+          marks: day.map {
+            WidgetArt.Lock.days(untilPayday: entry.payday(glance) ?? 0, bill: max(0, $0))
+          } ?? [])
       } else {
-        Text("Next bill").font(.headline).widgetAccentable()
-        Text(entry.messageTitle).font(.caption).lineLimit(1)
+        WidgetLockRectangle(
+          title: glance.state == .notSetUp ? glance.state.headline : "No bill coming up", note: old)
       }
+    } else {
+      WidgetLockRectangle(title: "Next bill", detail: entry.messageTitle)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// How far up the mountain the savings are: a share, never an amount or the goal's name.
+struct FinanceGoalCircular: View {
+  let entry: FinanceEntry
+  var body: some View {
+    if let (glance, outOfDate) = entry.glance, let goal = glance.goal, glance.currencyCode != nil {
+      let percent = Int(goal.savedFraction * 100)
+      WidgetLockCircle(
+        marks: WidgetArt.Lock.summit(share: goal.savedFraction),
+        label: "Savings goal, \(percent) percent"
+          + (outOfDate ? ". \(entry.asOf(glance))" : ""), dim: outOfDate)
+    } else {
+      WidgetLockCircle(
+        marks: WidgetArt.Lock.summit(share: nil),
+        label: entry.glance == nil ? entry.messageTitle : "No goal yet", dim: true)
+    }
   }
 }
 
@@ -210,14 +223,17 @@ struct FinanceWidgetView: View {
   let kind: FinanceWidgetKind
   @Environment(\.widgetFamily) private var family
   var body: some View {
-    content
-      .containerBackground(.background, for: .widget)
-      .widgetURL(FinanceWidgetBackend.url(FinanceWidgetContent.route(entry, kind: kind)))
+    content.widgetURL(FinanceWidgetBackend.url(FinanceWidgetContent.route(entry, kind: kind)))
   }
   @ViewBuilder private var content: some View {
     switch family {
     case .accessoryInline: FinanceVerdictInline(entry: entry)
-    case .accessoryCircular: FinanceVerdictCircular(entry: entry)
+    case .accessoryCircular:
+      if kind == .goal {
+        FinanceGoalCircular(entry: entry)
+      } else {
+        FinanceVerdictCircular(entry: entry)
+      }
     case .accessoryRectangular:
       if kind == .nextBill {
         FinanceNextBillRectangular(entry: entry)
@@ -240,6 +256,7 @@ struct FinanceVerdictWidget: Widget {
     .supportedFamilies([
       .systemSmall, .accessoryInline, .accessoryCircular, .accessoryRectangular,
     ])
+    .contentMarginsDisabled()
   }
 }
 
@@ -251,6 +268,7 @@ struct FinanceLeftToSpendWidget: Widget {
     .configurationDisplayName("Left to spend")
     .description("What's left in your flexible categories until payday. Never rent or bills.")
     .supportedFamilies([.systemSmall, .systemMedium])
+    .contentMarginsDisabled()
   }
 }
 
@@ -262,6 +280,7 @@ struct FinanceNextBillWidget: Widget {
     .configurationDisplayName("Next bill")
     .description("Your next bill and whether it's covered before payday.")
     .supportedFamilies([.systemSmall, .accessoryRectangular])
+    .contentMarginsDisabled()
   }
 }
 
@@ -272,6 +291,7 @@ struct FinanceGoalWidget: Widget {
     }
     .configurationDisplayName("Goal")
     .description("Progress on your top savings goal.")
-    .supportedFamilies([.systemSmall])
+    .supportedFamilies([.systemSmall, .accessoryCircular])
+    .contentMarginsDisabled()
   }
 }

@@ -1,0 +1,169 @@
+import SwiftUI
+import WidgetKit
+#if os(iOS)
+import UIKit
+#endif
+
+let pvNow = parseDate("2027-01-13T14:48:00Z")!
+let pvZone = TimeZone(identifier: "America/New_York")!
+let pvS = CGSize(width: 170, height: 170), pvM = CGSize(width: 364, height: 170)
+let pvL = CGSize(width: 364, height: 382)
+func ago(_ hours: Double, _ from: Date = pvNow) -> String {
+  ISO8601DateFormatter().string(from: from.addingTimeInterval(-hours * 3600))
+}
+struct Shot: Identifiable {
+  let id: String
+  let size: CGSize
+  let view: AnyView
+  init(_ id: String, _ size: CGSize, _ view: some View) {
+    self.id = id; self.size = size
+    self.view = AnyView(view)
+  }
+}
+struct Cell: View {
+  let shot: Shot
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(shot.id).font(.system(size: 9)).foregroundStyle(.black)
+      shot.view.environment(\.widgetDrawsOwnSky, true)
+        .frame(width: shot.size.width, height: shot.size.height)
+        .background(shot.size.height < 100 ? Color(hex: 0x31416e) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: shot.size.height < 100 ? 0 : 26))
+        .foregroundStyle(shot.size.height < 100 ? .white : .black)
+    }
+  }
+}
+struct Sheet: View {
+  let shots: [Shot]
+  var rows: [[Shot]] {
+    var out: [[Shot]] = [[]]; var w = 0.0
+    for s in shots {
+      if w + s.size.width + 14 > 1160 { out.append([]); w = 0 }
+      out[out.count - 1].append(s); w += s.size.width + 14
+    }
+    return out
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+        HStack(alignment: .top, spacing: 14) { ForEach(row) { Cell(shot: $0) } }
+      }
+    }.padding(14).frame(width: 1190, alignment: .leading).background(Color(hex: 0xe7e3da))
+  }
+}
+@MainActor func write(_ name: String, _ shots: [Shot], to dir: URL) {
+  let r = ImageRenderer(content: Sheet(shots: shots))
+  r.scale = 2
+  #if os(iOS)
+  let data = r.uiImage?.pngData()
+  #else
+  let data = r.nsImage?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }?
+    .representation(using: .png, properties: [:])
+  #endif
+  try! data!.write(to: dir.appendingPathComponent(name + ".png"))
+}
+
+func needs(_ people: [(String, String, String, Double)], total: Int? = nil) -> MailGlance {
+  MailGlance(
+    version: 1, accounts: [],
+    needsReply: people.map {
+      .init(threadId: $0.0, accountId: "", from: .init(name: $0.0, address: $0.1), subject: $0.2,
+        waitingSince: ago($0.3), reason: nil, draftReady: false)
+    },
+    waitingOn: people.map {
+      .init(threadId: $0.0, accountId: "", person: .init(name: $0.0, address: $0.1), subject: $0.2,
+        since: ago($0.3 + 24))
+    },
+    nextNewSender: .init(threadId: "n", name: "Priya Shah", address: "priya@studio.example",
+      subject: "Intro from Maya", receivedAt: ago(1)),
+    counts: .init(needReply: total ?? people.count, waiting: people.count, newSenders: 1, handledToday: 45),
+    checkedAt: ago(0.1), generatedAt: ago(0.1))
+}
+let pvPeople = [
+  ("Dana Kim", "dana@a.example", "Confirm the lease renewal", 72.0),
+  ("Rosa Tran", "rosa@b.example", "Which day for the walkthrough?", 26.0),
+  ("Mom", "mom@c.example", "Photos from New Year\u{2019}s", 3.0),
+]
+@MainActor func fin(_ kind: FinanceWidgetKind, _ family: WidgetFamily, cache: Bool = false,
+  _ change: (inout FinanceGlance) -> Void = { _ in }) -> FinanceWidgetContent {
+  var g = FinanceProvider.sample(now: pvNow)
+  change(&g)
+  return FinanceWidgetContent(
+    entry: FinanceEntry(date: pvNow, display: .ready(g, fromCache: cache), timeZone: .current),
+    kind: kind, family: family)
+}
+let pvTint = Color(hex: 0x555b66)
+@MainActor func tinted(_ v: some View) -> some View {
+  v.environment(\.widgetRenderingMode, .accented).environment(\.widgetDrawsOwnSky, true).background(pvTint)
+}
+@MainActor func sharedShots() -> [Shot] {
+  let q = FinanceNeedsYouProvider.sample
+  let answer = FinanceAnswer(identity: "", reviewId: "", revision: "1", summary: "Corner Market is groceries", until: pvNow)
+  let mail = needs(pvPeople)
+  let sent = MailScreenAnswer(identity: "", address: "a@b.example", name: "Pat", decision: .allowed, answeredAt: pvNow)
+  func m(_ g: MailGlance, _ f: WidgetFamily, stale: Bool = false) -> some View {
+    MailNeedsYouContent(state: .ready(g, stale: stale), now: pvNow, family: f)
+  }
+  return [
+    Shot("verdict", pvS, fin(.verdict, .systemSmall)),
+    Shot("verdict tight", pvS, fin(.verdict, .systemSmall) { $0.state = .headsUp; $0.reason = "Rent lands before payday"; $0.leftToSpend?.amountCents = -4000 }),
+    Shot("verdict can't tell", pvS, fin(.verdict, .systemSmall) { $0.state = .cantTell; $0.reason = "SoFi hasn\u{2019}t synced since Monday" }),
+    Shot("verdict locked", pvS, fin(.verdict, .systemSmall).redacted(reason: .privacy)),
+    Shot("verdict old", pvS, fin(.verdict, .systemSmall, cache: true)),
+    Shot("verdict tinted", pvS, tinted(fin(.verdict, .systemSmall))),
+    Shot("left", pvS, fin(.leftToSpend, .systemSmall)),
+    Shot("left tanks", pvM, fin(.leftToSpend, .systemMedium)),
+    Shot("left tight", pvM, fin(.leftToSpend, .systemMedium) { $0.state = .headsUp; $0.reason = "Dining is almost gone"; $0.categories[1].spentCents = 25000; $0.categories[1].leftCents = -1200 }),
+    Shot("next bill", pvS, fin(.nextBill, .systemSmall)),
+    Shot("bill short", pvS, fin(.nextBill, .systemSmall) { $0.nextBill?.coveredBeforePayday = false }),
+    Shot("goal", pvS, fin(.goal, .systemSmall)),
+    Shot("goal locked", pvS, fin(.goal, .systemSmall).redacted(reason: .privacy)),
+    Shot("not set up", pvS, fin(.verdict, .systemSmall) { $0.state = .notSetUp }),
+    Shot("signed out", pvS, FinanceWidgetContent(entry: .init(date: pvNow, display: .message(FinanceEntry.signedOut)), kind: .verdict, family: .systemSmall)),
+    Shot("ask", pvM, FinanceNeedsYouContent(entry: .init(date: pvNow, display: .ready(q)))),
+    Shot("ask + undo", pvM, FinanceNeedsYouContent(entry: .init(date: pvNow, display: .ready(q), answer: answer))),
+    Shot("ask tinted", pvM, tinted(FinanceNeedsYouContent(entry: .init(date: pvNow, display: .ready(q))))),
+    Shot("mail", pvS, m(mail, .systemSmall)),
+    Shot("mail M", pvM, m(mail, .systemMedium)),
+    Shot("mail M two", pvM, m(needs(Array(pvPeople.prefix(2))), .systemMedium)),
+    Shot("mail clear", pvS, m(needs([]), .systemSmall)),
+    Shot("mail clear M", pvM, m(needs([]), .systemMedium)),
+    Shot("mail locked", pvS, m(mail, .systemSmall).redacted(reason: .privacy)),
+    Shot("mail stale", pvS, m(mail, .systemSmall, stale: true)),
+    Shot("mail tinted", pvS, tinted(m(mail, .systemSmall))),
+    Shot("mail L", pvL, m(mail, .systemLarge)),
+    Shot("mail L one", pvL, m(needs([pvPeople[0]]), .systemLarge)),
+    Shot("new sender", pvM, MailNewSenderContent(entry: .init(date: pvNow, state: .ready(mail, stale: false)))),
+    Shot("new sender undo", pvM, MailNewSenderContent(entry: .init(date: pvNow, state: .ready(mail, stale: false), answer: sent, identity: "x"))),
+    Shot("waiting", pvS, MailWaitingOnContent(entry: .init(date: pvNow, state: .ready(mail, stale: false)), family: .systemSmall)),
+    Shot("waiting M", pvM, MailWaitingOnContent(entry: .init(date: pvNow, state: .ready(mail, stale: false)), family: .systemMedium)),
+  ]
+}
+func pvEvent(_ id: String, _ from: String, _ to: String, join: Bool = false) -> CalendarNow.Event {
+  var e = CalendarNow.Event(id: id, title: id, startsAt: "2027-01-13T\(from):00Z", endsAt: "2027-01-13T\(to):00Z")
+  if join { e.joinUrl = "https://meet.example/x" }
+  return e
+}
+func pvDay() -> CalendarNow {
+  var t = CalendarNow(
+    generatedAt: "2027-01-13T14:45:00Z", timeZone: "America/New_York", date: "2027-01-13",
+    next: pvEvent("Design review", "15:30", "16:15", join: true), happeningNow: [],
+    later: [pvEvent("Lunch with Maya", "17:30", "18:15"), pvEvent("Standup", "20:00", "20:45")],
+    freeBlocks: [.init(startsAt: "2027-01-13T20:45:00Z", endsAt: "2027-01-14T00:00:00Z", minutes: 195)],
+    meals: [], overload: nil, nothingLeft: false)
+  t.coverage = .init(complete: true, reasons: [])
+  return t
+}
+func pvGlance(_ now: Date = pvNow, rows: Int = 3, decision: Bool = false) -> TodayGlance {
+  func row(_ n: Int, _ t: String, _ c: String, _ k: String, _ a: String) -> TodayGlanceItem {
+    TodayGlanceItem(id: t, workspace: "tasks", kind: k, recordId: "11111111-1111-4111-8111-11111111111\(n)", title: t, context: c, urgency: "due_today", at: nil, path: "/today", action: a, reason: nil, decisionRevision: k == "decision" ? "1" : nil)
+  }
+  var items = [row(1, "Renew passport", "Was due Monday", "task", "complete"), row(2, "Bring printed mocks", "10:30", "task", "complete"), row(3, "Call mom", "6:00 PM", "reminder", "complete")]
+  if decision { items = [row(4, "Move \u{201C}Budget review\u{201D} to Friday?", "It clashes with the dentist", "decision", "answer")] + items }
+  return TodayGlance(
+    version: 1, verdict: .init(kind: rows == 0 ? .clear : .needsYou, count: rows, lastCheckedAt: ago(0, now)),
+    needsYou: Array(items.prefix(rows)), checklist: [],
+    nextEvent: .init(recordId: "e", title: "Design review", startsAt: "2027-01-13T15:30:00Z", endsAt: "2027-01-13T16:15:00Z", path: "/calendar"),
+    handledCount: 0, sources: [], agentConnected: true, timeZone: "America/New_York",
+    generatedAt: ago(0.05, now), eventsLeft: 3, day: rows == 0 ? nil : .init(sentence: "Three meetings, then a free evening"))
+}

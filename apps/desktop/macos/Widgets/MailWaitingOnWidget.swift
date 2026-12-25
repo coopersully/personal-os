@@ -47,63 +47,53 @@ struct MailWaitingOnProvider: TimelineProvider {
   }()
 }
 
-/// The layout, separate from WidgetKit's environment so it can be rendered outside a widget host.
+/// The layout, separate from the provider so it can be rendered and checked outside a widget host.
 struct MailWaitingOnContent: View {
   let entry: MailWaitingOnEntry
   let family: WidgetFamily
-  var interactive = true
-  private var limit: Int { family == .systemSmall ? 2 : 3 }
+  @Environment(\.redactionReasons) private var redaction
+  private var hidden: Bool { redaction.contains(.privacy) }
+
+  /// Small widgets are one tap target, so they open a nudge to the person they name.
+  static func url(_ entry: MailWaitingOnEntry, family: WidgetFamily) -> URL {
+    if family == .systemSmall, case .ready(let glance, _) = entry.state,
+      let first = glance.waitingOn.first
+    {
+      return MailWidgetBackend.nudgeURL(first.threadId)
+    }
+    return MailWidgetBackend.mailURL
+  }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 5) {
-      Text("Waiting on").font(.headline).foregroundStyle(MailWidgetBackend.mailAccent)
-      switch entry.state {
-      case .ready(let glance, let stale):
-        if glance.waitingOn.isEmpty {
-          Spacer(minLength: 0)
-          Text(glance.checkedAt == nil ? "Mail is still checking." : "You're not waiting on anyone.")
-            .font(family == .systemSmall ? .callout.weight(.semibold) : .title3.weight(.semibold))
-          Spacer(minLength: 0)
-        } else {
-          ForEach(glance.waitingOn.prefix(limit)) { row in
-            if interactive {
-              Link(destination: MailWidgetBackend.nudgeURL(row.threadId)) { label(row) }
-            } else {
-              label(row)
+    switch entry.state {
+    case .message(let message): WidgetPicture(story: .mail(message), family: family)
+    case .signedOut: WidgetPicture(story: .mailSignedOut, family: family)
+    case .ready(let glance, let stale):
+      let story = MailStory.waitingOn(glance, stale: stale, now: entry.date, hidden: hidden)
+      if family == .systemSmall || glance.waitingOn.isEmpty || hidden {
+        WidgetPicture(story: story, family: family)
+      } else {
+        WidgetPicture(story: story, family: family, wordsWidth: 150) { frame in
+          WidgetSideSheet(frame: frame) {
+            ForEach(glance.waitingOn.prefix(3)) { row in
+              Link(destination: MailWidgetBackend.nudgeURL(row.threadId)) {
+                WidgetRow(title: row.person.display, detail: row.subject, plain: frame.plain) {
+                  WidgetPerson(
+                    name: row.person.display, address: row.person.address, plain: frame.plain,
+                    size: 26)
+                } trailing: {
+                  MailWaited(raw: row.since, now: entry.date, plain: frame.plain)
+                }
+                .frame(height: frame(46))
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens a reply to nudge them")
+              }
             }
           }
-          Spacer(minLength: 0)
+          .privacySensitive()
         }
-        Text(footer(glance, stale: stale)).font(.caption2).foregroundStyle(.secondary)
-          .lineLimit(1)
-      case .signedOut:
-        Spacer(minLength: 0)
-        Text("Open nohmi to sign in").font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
-      case .message(let text):
-        Spacer(minLength: 0)
-        Text(text).font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
       }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-  @ViewBuilder private func label(_ row: MailGlanceWaitingOn) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 6) {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(row.person.display).font(.subheadline.weight(.semibold)).lineLimit(1)
-        Text(row.subject).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-      }
-      Spacer(minLength: 4)
-      Text(MailGlanceText.waited(row.since, now: entry.date))
-        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityHint("Opens a reply to nudge them")
-  }
-  private func footer(_ glance: MailGlance, stale: Bool) -> String {
-    let checked = MailGlanceText.checked(glance.checkedAt) ?? ""
-    return stale ? [checked, "May be outdated"].filter { !$0.isEmpty }.joined(separator: " · ")
-      : checked
   }
 }
 
@@ -116,6 +106,7 @@ struct MailWaitingOnWidget: Widget {
     .configurationDisplayName("Waiting on")
     .description("Who you're waiting to hear back from. Tap someone to write a nudge.")
     .supportedFamilies([.systemSmall, .systemMedium])
+    .contentMarginsDisabled()
   }
 }
 
@@ -124,7 +115,6 @@ struct MailWaitingOnView: View {
   @Environment(\.widgetFamily) private var family
   var body: some View {
     MailWaitingOnContent(entry: entry, family: family)
-      .containerBackground(.background, for: .widget)
-      .widgetURL(MailWidgetBackend.mailURL)
+      .widgetURL(MailWaitingOnContent.url(entry, family: family))
   }
 }

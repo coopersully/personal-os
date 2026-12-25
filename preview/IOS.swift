@@ -1,0 +1,77 @@
+import SwiftUI
+import WidgetKit
+import UIKit
+
+@main struct PreviewApp: App {
+  var body: some Scene { WindowGroup { Text("rendering").task { await run() } } }
+  @MainActor func run() async {
+    NSTimeZone.default = pvZone
+    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    write("shared", sharedShots(), to: dir)
+    func today(_ f: WidgetFamily, _ g: TodayGlance = pvGlance(), date: Date = pvNow, stale: Bool = false, gen: String? = nil) -> TodayHome {
+      TodayHome(entry: .init(date: date, state: .ready(g, stale: stale), titlesAtLoad: false, generation: gen, calendar: pvDay()), family: f)
+    }
+    func cal(_ f: WidgetFamily, _ d: CalendarNow = pvDay(), date: Date = pvNow, stale: Bool = false) -> CalendarHomeView {
+      CalendarHomeView(entry: .init(date: date, state: .ready(d, stale: stale)), family: f)
+    }
+    func list(_ open: Int, _ done: Int?) -> TodayChecklistSnapshot {
+      let t = ["Renew passport", "Bring printed mocks", "Call mom", "File receipts", "Water plants", "Pay rent", "Book flights", "Gym"]
+      return .init(version: 1, generatedAt: ago(0.1), items: (0..<open).map { .init(id: "\($0)", kind: .task, title: t[$0 % 8], dueAt: ago($0 == 0 ? 40 : -Double($0))) }, finishedToday: done)
+    }
+    func tasks(_ f: WidgetFamily, _ open: Int, _ done: Int?, live: Bool = true) -> TodayChecklistHome {
+      TodayChecklistHome(entry: .init(date: pvNow, state: .ready(list(open, done), interactive: live)), family: f)
+    }
+    var free = pvDay(); free.next = pvEvent("Dinner with Maya", "23:00", "23:59"); free.later = []
+    var over = pvDay(); over.next = nil; over.later = []
+    let evening = parseDate("2027-01-14T02:00:00Z")!
+    let live = Date()
+    var plain = pvGlance(); plain.day = nil
+    var night = pvGlance(evening, rows: 0); night.nextEvent = nil; night.eventsLeft = 0
+    write("ios", [
+      Shot("today", pvS, today(.systemSmall)), Shot("today M", pvM, today(.systemMedium)),
+      Shot("today plain words M", pvM, today(.systemMedium, plain)),
+      Shot("today clear M", pvM, today(.systemMedium, pvGlance(rows: 0))),
+      Shot("today clear", pvS, today(.systemSmall, pvGlance(rows: 0))),
+      Shot("today night", pvS, today(.systemSmall, night, date: evening)),
+      Shot("today locked", pvS, today(.systemSmall).redacted(reason: .privacy)),
+      Shot("today stale", pvS, today(.systemSmall, stale: true)),
+      Shot("today signed out", pvS, TodayHome(entry: .init(date: pvNow, state: .signedOut), family: .systemSmall)),
+      Shot("today decision M", pvM, today(.systemMedium, pvGlance(live, decision: true), date: live, gen: "x")),
+      Shot("today tinted M", pvM, tinted(today(.systemMedium))),
+      Shot("cal", pvS, cal(.systemSmall)), Shot("cal M", pvM, cal(.systemMedium)),
+      Shot("cal free", pvS, cal(.systemSmall, free, date: parseDate("2027-01-13T14:50:00Z")!)),
+      Shot("cal none", pvS, cal(.systemSmall, over)), Shot("cal none M", pvM, cal(.systemMedium, over)),
+      Shot("cal stale", pvS, cal(.systemSmall, stale: true)),
+      Shot("cal tinted", pvS, tinted(cal(.systemSmall))),
+      Shot("tasks", pvS, tasks(.systemSmall, 3, 4)), Shot("tasks M", pvM, tasks(.systemMedium, 3, 4)),
+      Shot("tasks one M", pvM, tasks(.systemMedium, 1, 2)),
+      Shot("tasks done", pvS, tasks(.systemSmall, 0, 7)), Shot("tasks clear", pvS, tasks(.systemSmall, 0, nil)),
+      Shot("tasks done M", pvM, tasks(.systemMedium, 0, 7)), Shot("tasks many", pvS, tasks(.systemSmall, 8, 12)),
+      Shot("tasks locked", pvS, tasks(.systemSmall, 3, 4).redacted(reason: .privacy)),
+      Shot("tasks count", pvS, TodayChecklistHome(entry: .init(date: pvNow, state: .count(5)), family: .systemSmall)),
+      Shot("tasks tinted", pvS, tinted(tasks(.systemSmall, 3, 4))),
+      Shot("today SE M", CGSize(width: 321, height: 148), today(.systemMedium)),
+      Shot("tasks SE M", CGSize(width: 321, height: 148), tasks(.systemMedium, 3, 4)),
+    ], to: dir)
+    let rect = CGSize(width: 172, height: 76), circ = CGSize(width: 76, height: 76)
+    let money = FinanceEntry(date: pvNow, display: .ready(FinanceProvider.sample(now: pvNow), fromCache: false))
+    let oldMoney = FinanceEntry(date: pvNow, display: .ready(FinanceProvider.sample(now: pvNow), fromCache: true))
+    let mail = MailNeedsYouEntry(date: pvNow, state: .ready(needs(pvPeople), stale: false))
+    let quiet = MailNeedsYouEntry(date: pvNow, state: .ready(needs([]), stale: false))
+    let check = TodayChecklistEntry(date: pvNow, state: .ready(list(3, 4), interactive: true))
+    let day = TodayEntry(date: pvNow, state: .ready(pvGlance(), stale: false), titlesAtLoad: true, calendar: pvDay())
+    write("lock", [
+      Shot("calendar", rect, CalendarRectangularView(entry: .init(date: pvNow, state: .ready(pvDay(), stale: false)))),
+      Shot("calendar old", rect, CalendarRectangularView(entry: .init(date: pvNow, state: .ready(pvDay(), stale: true)))),
+      Shot("verdict", rect, FinanceVerdictRectangular(entry: money)),
+      Shot("verdict old", rect, FinanceVerdictRectangular(entry: oldMoney)),
+      Shot("bill", rect, FinanceNextBillRectangular(entry: money)),
+      Shot("mail", rect, MailNeedsYouRectangular(entry: mail)), Shot("mail none", rect, MailNeedsYouRectangular(entry: quiet)),
+      Shot("today", rect, TodayRectangular(entry: day)),
+      Shot("day", circ, TodayCircular(entry: day)), Shot("tasks", circ, TodayChecklistCircular(entry: check)),
+      Shot("mail c", circ, MailNeedsYouCircular(entry: mail)), Shot("mail none c", circ, MailNeedsYouCircular(entry: quiet)),
+      Shot("goal", circ, FinanceGoalCircular(entry: money)), Shot("ok", circ, FinanceVerdictCircular(entry: money)),
+    ], to: dir)
+    try! "done".write(to: dir.appendingPathComponent("done"), atomically: true, encoding: .utf8)
+  }
+}

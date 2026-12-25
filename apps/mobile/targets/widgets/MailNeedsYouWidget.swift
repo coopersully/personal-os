@@ -67,25 +67,24 @@ struct MailNeedsYouProvider: AppIntentTimelineProvider {
   }
 }
 
-private let mailAccent = Color("MailAccent")
-
-private func waited(_ row: MailGlanceNeedsReply, _ now: Date) -> some View {
-  Text(MailGlanceText.waited(row.waitingSince, now: now))
-    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-}
-
 struct MailNeedsYouView: View {
   let entry: MailNeedsYouEntry
   @Environment(\.widgetFamily) private var family
-  var body: some View {
-    content.containerBackground(.background, for: .widget).widgetURL(mailInboxURL)
+  private var state: MailWidgetState {
+    switch entry.state {
+    case .ready(let glance, let stale): return .ready(glance, stale: stale)
+    case .signedOut: return .signedOut
+    case .locked, .unavailable: return .message(message(entry.state) ?? "")
+    }
   }
-  @ViewBuilder private var content: some View {
+  var body: some View {
     switch family {
-    case .accessoryInline: MailNeedsYouInline(entry: entry)
-    case .accessoryRectangular: MailNeedsYouRectangular(entry: entry)
-    case .accessoryCircular: MailNeedsYouCircular(entry: entry)
-    default: MailNeedsYouHome(entry: entry, family: family)
+    case .accessoryInline: MailNeedsYouInline(entry: entry).widgetURL(mailInboxURL)
+    case .accessoryRectangular: MailNeedsYouRectangular(entry: entry).widgetURL(mailInboxURL)
+    case .accessoryCircular: MailNeedsYouCircular(entry: entry).widgetURL(mailInboxURL)
+    default:
+      MailNeedsYouContent(state: state, now: entry.date, family: family)
+        .widgetURL(MailNeedsYouContent.url(state, family: family))
     }
   }
 }
@@ -97,67 +96,6 @@ private func message(_ state: MailNeedsYouEntry.State) -> String? {
   case .signedOut: return "Open nohmi to sign in"
   case .locked: return "Unlock to check Mail"
   case .unavailable: return "Mail isn't available right now"
-  }
-}
-
-struct MailNeedsYouHome: View {
-  let entry: MailNeedsYouEntry
-  let family: WidgetFamily
-  private var limit: Int { family == .systemSmall ? 2 : family == .systemMedium ? 3 : 6 }
-  var body: some View {
-    VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
-      Text("Needs you").font(.headline).foregroundStyle(mailAccent)
-      switch entry.state {
-      case .ready(let glance, let stale):
-        if glance.needsReply.isEmpty {
-          Spacer(minLength: 0)
-          Text(glance.checkedAt == nil ? "Mail is still checking." : "Nothing needs you.")
-            .font(.title3.weight(.semibold))
-          Spacer(minLength: 0)
-        } else {
-          ForEach(glance.needsReply.prefix(limit)) { row in
-            Link(destination: mailThreadURL(row.threadId)) { homeRow(row) }
-          }
-          if family == .systemLarge, glance.counts.needReply > limit {
-            Text("and \(glance.counts.needReply - limit) more").font(.caption)
-              .foregroundStyle(.secondary)
-          }
-          Spacer(minLength: 0)
-        }
-        footer(glance, stale: stale)
-      default:
-        Spacer(minLength: 0)
-        Text(message(entry.state) ?? "").font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-  @ViewBuilder private func homeRow(_ row: MailGlanceNeedsReply) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 6) {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(row.from.display).font(.subheadline.weight(.semibold)).lineLimit(1)
-        Text(row.subject).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        if family == .systemLarge, let reason = row.reason {
-          Text(reason).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        }
-      }
-      Spacer(minLength: 4)
-      VStack(alignment: .trailing, spacing: 1) {
-        waited(row, entry.date)
-        if family == .systemLarge, row.draftReady {
-          Text("Draft ready").font(.caption2).foregroundStyle(.secondary)
-        }
-      }
-    }
-    .accessibilityElement(children: .combine)
-  }
-  @ViewBuilder private func footer(_ glance: MailGlance, stale: Bool) -> some View {
-    let line =
-      family == .systemSmall
-      ? (MailGlanceText.checked(glance.checkedAt) ?? "") : MailGlanceText.footer(glance)
-    Text(stale ? [line, "May be outdated"].filter { !$0.isEmpty }.joined(separator: " · ") : line)
-      .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
   }
 }
 
@@ -179,71 +117,66 @@ struct MailNeedsYouInline: View {
   }
 }
 
+/// Who has waited longest and everyone's initials.
 struct MailNeedsYouRectangular: View {
   let entry: MailNeedsYouEntry
+  @Environment(\.redactionReasons) private var redaction
   var body: some View {
-    VStack(alignment: .leading, spacing: 1) {
-      Text("Needs you").font(.headline).widgetAccentable()
-      switch entry.state {
-      case .ready(let glance, let stale):
-        if glance.needsReply.isEmpty {
-          Text(MailGlanceText.lockScreenEmpty(glance, stale: stale))
-            .font(.caption)
-        } else {
-          ForEach(glance.needsReply.prefix(2)) { row in
-            HStack(spacing: 4) {
-              Text(
-                entry.showSubjectsOnLockScreen
-                  ? "\(row.from.display) · \(row.subject)" : row.from.display
-              )
-              .lineLimit(1).privacySensitive()
-              Spacer(minLength: 2)
-              Text(MailGlanceText.waited(row.waitingSince, now: entry.date))
-                .monospacedDigit()
-            }
-            .font(.caption)
-          }
-        }
-      default:
-        Text(message(entry.state) ?? "").font(.caption)
+    switch entry.state {
+    case .ready(let glance, let stale):
+      if let first = glance.needsReply.first {
+        let hidden = redaction.contains(.privacy)
+        let since = MailStory.since(first.waitingSince, now: entry.date).map { "since \($0)" }
+        let said =
+          entry.showSubjectsOnLockScreen && !first.subject.isEmpty
+          ? "\(first.from.display): \(first.subject)"
+          : [first.from.display, since].compactMap { $0 }.joined(separator: ", ")
+        WidgetLockRectangle(
+          title: hidden ? "Mail" : count(glance), detail: hidden ? "Unlock to see who" : said,
+          note: stale ? "May be outdated" : nil,
+          marks: hidden
+            ? []
+            : WidgetArt.Lock.people(glance.needsReply.map { MailStory.initial($0.from.display) }),
+          isPrivate: !hidden)
+      } else {
+        WidgetLockRectangle(
+          title: MailGlanceText.lockScreenEmpty(glance, stale: stale),
+          detail: MailGlanceText.checked(glance.checkedAt))
       }
+    default: WidgetLockRectangle(title: "Mail", detail: message(entry.state))
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+  private func count(_ glance: MailGlance) -> String {
+    let count = max(glance.counts.needReply, glance.needsReply.count)
+    return count == 1 ? "1 waiting on you" : "\(count) waiting on you"
   }
 }
 
-/// The longest-waiting person's initials and how long; a check mark when nothing needs you.
+/// The letter that has waited longest; a check mark when nobody is waiting.
 struct MailNeedsYouCircular: View {
   let entry: MailNeedsYouEntry
+  @Environment(\.redactionReasons) private var redaction
   var body: some View {
-    ZStack {
-      AccessoryWidgetBackground()
-      switch entry.state {
-      case .ready(let glance, let stale):
-        if let first = glance.needsReply.first {
-          VStack(spacing: 0) {
-            Text(initials(first.from.display)).font(.headline).privacySensitive()
-            Text(MailGlanceText.waited(first.waitingSince, now: entry.date))
-              .font(.caption2.monospacedDigit())
-          }
-          .accessibilityLabel("\(first.from.display) needs you")
-        } else {
-          // A check mark only for a fresh all clear; an old one cannot vouch for now.
-          Image(
-            systemName: glance.checkedAt == nil ? "ellipsis" : stale ? "clock" : "checkmark"
-          )
-          .font(.title3.weight(.semibold))
-          .accessibilityLabel(MailGlanceText.lockScreenEmpty(glance, stale: stale))
-        }
-      default:
-        Image(systemName: "envelope").accessibilityLabel(message(entry.state) ?? "")
+    switch entry.state {
+    case .ready(let glance, let stale):
+      if let first = glance.needsReply.first {
+        let hidden = redaction.contains(.privacy)
+        WidgetLockCircle(
+          marks: WidgetArt.Lock.letter(hidden ? nil : MailStory.initial(first.from.display)),
+          label: hidden ? "Someone is waiting" : "\(first.from.display) is waiting",
+          isPrivate: !hidden)
+      } else {
+        // A check mark only for a fresh all clear; an old one cannot vouch for now.
+        WidgetLockCircle(
+          marks: glance.checkedAt == nil || stale
+            ? WidgetArt.Lock.letter(nil) : WidgetArt.Lock.check,
+          label: MailGlanceText.lockScreenEmpty(glance, stale: stale),
+          dim: glance.checkedAt == nil || stale)
       }
+    default:
+      WidgetLockCircle(
+        marks: WidgetArt.Lock.letter(nil), label: message(entry.state) ?? "", dim: true)
     }
-  }
-  private func initials(_ name: String) -> String {
-    let parts = name.split(separator: " ").prefix(2)
-    let letters = parts.compactMap(\.first).map(String.init).joined()
-    return letters.isEmpty ? String(name.prefix(1)).uppercased() : letters.uppercased()
   }
 }
 
@@ -261,6 +194,7 @@ struct MailNeedsYouWidget: Widget {
       .systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryRectangular,
       .accessoryCircular,
     ])
+    .contentMarginsDisabled()
   }
 }
 

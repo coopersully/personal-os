@@ -433,6 +433,19 @@ enum WidgetArt {
     return result
   }
 
+  /// The charge a question is about.
+  static func receipt(x: Double, y: Double) -> [ArtMark] {
+    let foot = (0...8).map { ArtPoint(x + 64 - Double($0) * 8, y + ($0 % 2 == 0 ? 78 : 71)) }
+    let paper = ArtColor(0x17603f)
+    return [
+      .fill(.rect(x, y, 64, 40, radius: 8), .white),
+      .fill(.lines([ArtPoint(x, y + 20), ArtPoint(x + 64, y + 20)] + foot, closed: true), .white),
+      .stroke(.lines([ArtPoint(x + 12, y + 18), ArtPoint(x + 52, y + 18)]), paper, 3),
+      .stroke(.lines([ArtPoint(x + 12, y + 31), ArtPoint(x + 38, y + 31)]), paper, 3),
+      .stroke(.lines([ArtPoint(x + 12, y + 52), ArtPoint(x + 30, y + 52)]), paper, 4.5),
+    ]
+  }
+
   // MARK: Mail
 
   static func rings(_ x: Double, _ y: Double, _ scale: Double = 1) -> [ArtMark] {

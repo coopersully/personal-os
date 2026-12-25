@@ -48,8 +48,13 @@ struct WidgetStory {
   static func message(_ title: String, _ detail: String?, sky: WidgetSky = .fog) -> WidgetStory {
     WidgetStory(title: title, detail: detail, sky: sky)
   }
-  var label: String {
-    [caption, title, detail, note, spoken].compactMap { $0 }.joined(separator: ". ")
+  var label: String { Self.sentence([caption, title, detail, note, spoken]) }
+  /// What VoiceOver may read while private words are covered.
+  var redactedLabel: String {
+    Self.sentence([caption, titleIsPrivate ? nil : title, detailIsPrivate ? nil : detail, note])
+  }
+  private static func sentence(_ parts: [String?]) -> String {
+    parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". ")
   }
 }
 
@@ -458,8 +463,6 @@ struct CalendarStory {
   var stale = false
   /// False where the widget is drawn too rarely for "in 42 min" to stay true.
   var countsDown = true
-  /// Titles are left out on a locked iPhone that hides them.
-  var locale: Locale = .current
 
   private var zone: String { today.timeZone }
   private func clock(_ at: Date) -> String { TodayHeadline.clock(at, timeZone: zone) }
@@ -512,7 +515,8 @@ struct CalendarStory {
       if moment.current == nil, hours >= 2, moment.hasCompleteAvailability, !stale {
         open = true
         story.title = "Free until \(clock(start))"
-        story.detail = medium ? "Then \(next.title). \(rest ?? "")" : "Then \(next.title)"
+        let then = next.title == "Busy" ? "Then you\u{2019}re busy" : "Then \(next.title)"
+        story.detail = medium ? "\(then). \(rest ?? "")" : then
       } else if medium {
         story.title = "\(next.title) \(when(start))"
         story.detail = rest

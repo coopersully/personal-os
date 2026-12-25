@@ -151,8 +151,7 @@ struct FinanceNeedsYouProvider: TimelineProvider {
     openQuestions: 1)
 }
 
-/// The layout, separate from WidgetKit's environment so it can be rendered and checked outside a
-/// widget host.
+/// The layout, separate from the provider so it can be rendered and checked outside a widget host.
 struct FinanceNeedsYouContent: View {
   let entry: FinanceNeedsYouEntry
   private var hides: Bool { FinanceWidgetBackend.hidesAmountsWhenLocked }
@@ -163,83 +162,68 @@ struct FinanceNeedsYouContent: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      switch entry.state {
-      case .ready(let needsYou):
-        heading(needsYou.heading)
-        if let question = needsYou.question {
-          ask(question)
-        } else {
-          note(needsYou.emptyTitle, needsYou.emptyDetail)
+    switch entry.state {
+    case .message(let message):
+      WidgetPicture(story: .message(message.title, message.detail), family: .systemMedium)
+    case .ready(let needsYou):
+      if let question = needsYou.question {
+        ask(question, open: needsYou.openQuestions)
+      } else {
+        WidgetPicture(
+          story: .message(needsYou.emptyTitle, needsYou.emptyDetail, sky: .okay),
+          family: .systemMedium
+        ) { frame in
+          if let answer = entry.answer { undo(answer, frame) }
         }
-        if let answer = entry.answer { undo(answer) }
-      case .message(let message):
-        heading("Needs you")
-        note(message.title, message.detail)
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 
-  private func heading(_ text: String) -> some View {
-    Text(text).font(.caption.weight(.semibold)).foregroundStyle(FinanceWidgetBackend.accent)
-      .lineLimit(1)
-  }
-
-  @ViewBuilder private func ask(_ question: FinanceQuestion) -> some View {
-    VStack(alignment: .leading, spacing: 1) {
-      Text(question.merchant).font(.headline)
-        .foregroundStyle(FinanceWidgetBackend.foreground).lineLimit(1)
-      Text(question.detail()).font(.caption.monospacedDigit())
-        .foregroundStyle(FinanceWidgetBackend.secondary).lineLimit(1)
-    }
-    .privacySensitive(hides)
-    .accessibilityElement(children: .combine)
-    Spacer(minLength: 0)
-    HStack(spacing: 8) {
-      Text("Is this \(question.category)?").font(.callout).lineLimit(2).minimumScaleFactor(0.8)
-        .privacySensitive(hides)
-      Spacer(minLength: 4)
-      button("No", "No, leave it as it is", question, accept: false)
-      button("Yes", "Yes, it is \(question.category)", question, accept: true)
+  private func ask(_ question: FinanceQuestion, open: Int) -> some View {
+    WidgetPicture(
+      story: WidgetStory(
+        title: open > 1 ? "\(open) quick ones" : "One quick one", sky: .okay,
+        // The charge itself, as a receipt. An answer to undo takes its place.
+        art: { [showsReceipt = entry.answer == nil] _, _ in
+          showsReceipt ? WidgetArt.receipt(x: 24, y: 74) : []
+        }),
+      family: .systemMedium, wordsWidth: 126
+    ) { frame in
+      if let answer = entry.answer { undo(answer, frame) }
+      WidgetQuestion(
+        title: "Is \(question.merchant) \(question.category)?", detail: question.detail(),
+        isPrivate: hides, frame: frame
+      ) {
+        button("No", "No, leave it as it is", question, accept: false, frame)
+        button("Yes", "Yes, it is \(question.category)", question, accept: true, frame)
+      }
     }
   }
 
   @ViewBuilder private func button(
-    _ title: String, _ label: String, _ question: FinanceQuestion, accept: Bool
+    _ title: String, _ label: String, _ question: FinanceQuestion, accept: Bool,
+    _ frame: WidgetFrame
   ) -> some View {
-    let text = Text(title).font(.caption.weight(.semibold)).frame(minWidth: 28)
+    let face = WidgetAnswer(
+      title: title, color: accept ? Color(hex: 0x007f3d) : nil, frame: frame)
     if let identity = entry.identity {
       Button(intent: AnswerFinanceQuestionIntent(question, accept: accept, identity: identity)) {
-        text
-      }
-      .buttonStyle(.bordered)
-      .accessibilityLabel(Text(label))
-    } else {
-      text.padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
-    }
-  }
-
-  @ViewBuilder private func note(_ title: String, _ detail: String) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(title).font(.headline).foregroundStyle(FinanceWidgetBackend.foreground).lineLimit(2)
-      Text(detail).font(.caption).foregroundStyle(FinanceWidgetBackend.secondary).lineLimit(2)
-    }
-    .accessibilityElement(children: .combine)
-    Spacer(minLength: 0)
-  }
-
-  private func undo(_ answer: FinanceAnswer) -> some View {
-    HStack(spacing: 6) {
-      Text(answer.summary).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        .privacySensitive(hides)
-      Button(intent: UndoFinanceAnswerIntent(answer)) {
-        Text("Undo").font(.caption2.weight(.semibold))
+        face
       }
       .buttonStyle(.plain)
-      .foregroundStyle(FinanceWidgetBackend.accent)
-      .accessibilityLabel(Text("Undo: \(answer.summary)"))
+      .accessibilityLabel(Text(label))
+    } else {
+      face
     }
+  }
+
+  private func undo(_ answer: FinanceAnswer, _ frame: WidgetFrame) -> some View {
+    WidgetUndo(summary: answer.summary, frame: frame) {
+      Button(intent: UndoFinanceAnswerIntent(answer)) { WidgetUndoLabel() }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Undo: \(answer.summary)"))
+    }
+    .privacySensitive(hides)
   }
 }
 
@@ -248,11 +232,11 @@ struct FinanceNeedsYouWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: FinanceNeedsYouProvider()) { entry in
       FinanceNeedsYouContent(entry: entry)
-        .containerBackground(.background, for: .widget)
         .widgetURL(FinanceWidgetBackend.url(FinanceNeedsYouContent.route(entry)))
     }
     .configurationDisplayName("Finances needs you")
     .description("Answer one Finances question with Yes or No, right from the widget.")
     .supportedFamilies([.systemMedium])
+    .contentMarginsDisabled()
   }
 }

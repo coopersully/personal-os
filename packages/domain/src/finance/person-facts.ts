@@ -114,6 +114,8 @@ export type FinancePersonFactInferenceInput = {
     expectedAmountCents: number;
     nextExpectedDate: string | null;
     anchorDate?: string | null;
+    /** Both days of the month when the person confirmed a twice-monthly schedule. */
+    semimonthlyDays?: readonly number[] | null;
   }[];
   /** End-of-day owned balance of every spending account, by planning day. */
   spendingBalances: readonly { accountId: string; date: string; balanceCents: number }[];
@@ -192,8 +194,18 @@ function occurrencesInWindow(
   from: string,
   until: string,
   anchorDate?: string | null,
+  semimonthlyDays?: readonly number[] | null,
 ): string[] {
   if (!nextDate) return [];
+  if (cadence === "semimonthly" && semimonthlyDays) {
+    const dates: string[] = [];
+    for (let date = nextDate > from ? nextDate : from; date < until; date = addDays(date, 1)) {
+      const lastDay = Number(addDays(firstOfNextMonth(date), -1).slice(8));
+      for (const day of semimonthlyDays)
+        if (Math.min(day, lastDay) === Number(date.slice(8))) dates.push(date);
+    }
+    return dates;
+  }
   const anchor = anchorDate ?? nextDate;
   let start = nextDate;
   for (let hop = 0; start < from && hop < 100; hop += 1) {
@@ -249,6 +261,7 @@ export function inferFinanceCommitments(
         input.today,
         until,
         row.anchorDate,
+        row.semimonthlyDays,
       ).map((date) => ({ date, name: row.displayName, cents: Math.abs(row.expectedAmountCents) })),
     )
     .toSorted((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));

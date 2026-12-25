@@ -44,6 +44,7 @@ import {
   isFinanceAccountSourceIdentified,
   serializeFinanceAccount,
 } from "./finance/account-source-current.js";
+import { withConfirmedBillTerms } from "./finance/confirmed-bill-terms.js";
 import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
 import { financePostingDay, ownerTransactionColumns } from "./finance/posting-day.js";
 import { spendingPeriodVerification } from "./finance/spending-coverage.js";
@@ -271,7 +272,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             and(eq(financeIncomeStreams.userId, userId), eq(financeIncomeStreams.status, "active")),
           )
           .orderBy(financeIncomeStreams.id);
-        const recurringObligations = await tx
+        const activeBills = await tx
           .select()
           .from(financeRecurringObligations)
           .where(
@@ -281,6 +282,12 @@ export function createFinanceStatusService({ db, now }: Options) {
             ),
           )
           .orderBy(financeRecurringObligations.id);
+        const recurringObligations = await withConfirmedBillTerms(
+          tx,
+          userId,
+          activeBills,
+          budgetPlanningDate(asOfDate, planContext.timezone),
+        );
         const reviews = await tx
           .select()
           .from(financeReviewCases)

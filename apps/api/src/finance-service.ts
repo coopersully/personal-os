@@ -180,6 +180,7 @@ import {
 import { readChangedPaycheck } from "./finance/changed-pay.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
 import { advanceConfirmedBills } from "./finance/confirmed-bill-refresh.js";
+import { withConfirmedBillTerms } from "./finance/confirmed-bill-terms.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
   executeFinanceAdmittedMutation,
@@ -1477,7 +1478,12 @@ export function createFinanceService({
     );
     let projectedProfile = profile ? { ...profile } : null;
     const projectedIncomeStreams = incomeStreams.map((item) => ({ ...item }));
-    const projectedRecurringObligations = recurringObligations.map((item) => ({ ...item }));
+    const projectedRecurringObligations = await withConfirmedBillTerms(
+      executor,
+      userId,
+      recurringObligations,
+      asOf,
+    );
     let matchedReimbursementIncome = 0;
     let workItems = 0;
     const proposedMatches: RecognitionInput["matches"] = [];

@@ -25,6 +25,7 @@ import {
 import { and, eq, gte, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
+import { withConfirmedBillTerms } from "./confirmed-bill-terms.js";
 import type { FinancePersonFactQuestions } from "./person-fact-questions.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 
@@ -113,8 +114,11 @@ export function createFinancePersonFactsService({
       })
       .from(financeIncomeStreams)
       .where(eq(financeIncomeStreams.userId, userId));
-    const obligations = await tx
+    const bills = await tx
       .select({
+        id: financeRecurringObligations.id,
+        revision: financeRecurringObligations.revision,
+        scheduleCarry: financeRecurringObligations.scheduleCarry,
         accountId: financeRecurringObligations.accountId,
         anchorTransactionId: financeRecurringObligations.anchorTransactionId,
         lastObservedDate: financeRecurringObligations.lastObservedDate,
@@ -124,7 +128,7 @@ export function createFinancePersonFactsService({
         kind: financeRecurringObligations.kind,
         status: financeRecurringObligations.status,
         cadence: financeRecurringObligations.cadence,
-        expectedAmountCents: financeRecurringObligations.expectedAmount,
+        expectedAmount: financeRecurringObligations.expectedAmount,
         nextExpectedDate: financeRecurringObligations.nextExpectedDate,
       })
       .from(financeRecurringObligations)
@@ -137,6 +141,7 @@ export function createFinancePersonFactsService({
         ),
       )
       .where(eq(financeRecurringObligations.userId, userId));
+    const obligations = await withConfirmedBillTerms(tx, userId, bills, today);
     const accounts = await tx
       .select()
       .from(financeAccounts)
@@ -172,6 +177,7 @@ export function createFinancePersonFactsService({
     const eligibleIncome = spendingIncome.length ? spendingIncome : usableIncome;
     const normalizedObligations = obligations.map((row) => ({
       ...row,
+      expectedAmountCents: row.expectedAmount,
       anchorDate: row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null,
       currencyCode:
         (

@@ -163,6 +163,12 @@ describe("finance routes", () => {
     let scopes = new Set<AccessScope>(["finances:read"]);
     const position = { revision: "position-1" };
     const readPosition = vi.fn(async () => position);
+    const getSafeToSpendBasis = vi
+      .fn()
+      .mockResolvedValueOnce({
+        left: { verdict: { state: "estimate", amountCents: 42_000, untilDate: "2026-09-30" } },
+      })
+      .mockResolvedValueOnce({ left: { verdict: { state: "unknown", reason: "no_payday" } } });
     app.use("*", async (context, next) => {
       context.set("principal", {
         actorId: id,
@@ -181,7 +187,7 @@ describe("finance routes", () => {
         typeof createFinancePositionService
       >,
       financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
-      finances: {} as ReturnType<typeof createFinanceService>,
+      finances: { getSafeToSpendBasis } as unknown as ReturnType<typeof createFinanceService>,
       mutationContext: (context) => ({
         principal: context.get("principal"),
         requestId: context.get("requestId"),
@@ -194,12 +200,22 @@ describe("finance routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    await expect(response.json()).resolves.toEqual({ position });
+    await expect(response.json()).resolves.toEqual({
+      position,
+      leftToSpend: { amountCents: 42_000, untilDate: "2026-09-30", unavailableReason: null },
+    });
+    expect(getSafeToSpendBasis).toHaveBeenCalledWith(id);
     expect(readPosition).toHaveBeenCalledWith(id, {
       accountIds: [id],
       from: "2026-09-01",
       through: "2026-09-30",
     });
+
+    const unknown = await app.request("/v1/finances/position?from=2026-09-01&through=2026-09-30");
+    await expect(unknown.json()).resolves.toMatchObject({
+      leftToSpend: { amountCents: null, untilDate: null, unavailableReason: "no_payday" },
+    });
+    readPosition.mockClear();
 
     const foreignTenant = await app.request(
       `/v1/finances/position?from=2026-09-01&through=2026-09-30&userId=22222222-2222-4222-8222-222222222222`,
@@ -207,14 +223,14 @@ describe("finance routes", () => {
     const reversed = await app.request("/v1/finances/position?from=2026-10-01&through=2026-09-30");
     expect(foreignTenant.status).toBe(400);
     expect(reversed.status).toBe(400);
-    expect(readPosition).toHaveBeenCalledTimes(1);
+    expect(readPosition).not.toHaveBeenCalled();
 
     scopes = new Set<AccessScope>(["finances:write"]);
     const missingReadScope = await app.request(
       "/v1/finances/position?from=2026-09-01&through=2026-09-30",
     );
     expect(missingReadScope.status).toBe(403);
-    expect(readPosition).toHaveBeenCalledTimes(1);
+    expect(readPosition).not.toHaveBeenCalled();
   });
 
   it("registers scoped budget policy reads and normalizes list pagination", async () => {

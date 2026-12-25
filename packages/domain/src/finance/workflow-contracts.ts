@@ -77,6 +77,22 @@ export const financePositionEvidenceSchema = z
   .strict();
 export type FinancePositionEvidence = z.infer<typeof financePositionEvidenceSchema>;
 
+/**
+ * The amount the person's own screens show, for all their spending accounts whatever scope was
+ * read. `spendable` above is a stricter check for budget changes and is never shown to them.
+ */
+export type FinancePositionLeftToSpend = {
+  amountCents: number | null;
+  untilDate: string | null;
+  /** Payday came and the paycheck hasn't, so `untilDate` is only today. */
+  waitingForPay?: true;
+  /** Why there is no amount, or null when there is one. */
+  unavailableReason: string | null;
+};
+export type FinancePositionRead = FinancePositionEvidence & {
+  leftToSpend: FinancePositionLeftToSpend;
+};
+
 export const financePositionFactNames = [
   "cash",
   "postedSpend",

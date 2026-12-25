@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, PanResponder, type Text } from "react-native";
 import {
   actionToast,
@@ -127,12 +127,13 @@ export function DecisionStack<T extends StackDecision>({
   const topKey = top?.key;
   const front = useRef<string | null | undefined>(enters ? null : topKey);
   // The button that was pressed leaves with its card, so VoiceOver moves on to the next question.
-  const heading = useRef<Text>(null);
+  const heading = useRef<ComponentRef<typeof Text>>(null);
   const pressed = useRef(false);
   useEffect(() => {
     const moves = pressed.current;
     pressed.current = false;
-    if (moves && heading.current) AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
+    if (moves && heading.current)
+      AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
   }, [topKey]);
   useLayoutEffect(() => {
     const before = front.current;

@@ -1,5 +1,5 @@
 import type { WorkspaceDecisionRef } from "@personal-os/domain";
-import { type ReactNode, type Ref, useState } from "react";
+import { type ComponentRef, type ReactNode, type Ref, useState } from "react";
 import {
   Animated,
   type GestureResponderHandlers,
@@ -113,7 +113,7 @@ export function DecisionCard({
   onAnswer: (side: DecisionSide) => void;
   swipes?: boolean;
   /** The question, so VoiceOver can be moved to it. */
-  heading?: Ref<Text>;
+  heading?: Ref<ComponentRef<typeof Text>>;
 }) {
   const t = useTheme();
   const { fill, onFill, wash } = useCardColors(face);

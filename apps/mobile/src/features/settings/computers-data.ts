@@ -1,7 +1,8 @@
 import type { Computer, ComputerAction, ComputerOverview } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { usePageFocused } from "../../components/page-focus";
 import { dayAndTime } from "../../components/when";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useShown, useShownInterval } from "../../navigation/shown";
@@ -10,7 +11,6 @@ import type { DecisionSide } from "../decisions/decision-stack";
 import { answerWords } from "./computers-look";
 import { useSettingsAction } from "./data";
 
-const alertId = "computers-read";
 export const isOpen = ({ status }: Pick<ComputerAction, "status">) =>
   status === "waiting" || status === "running";
 /** The action of one kind that is still going. */
@@ -49,18 +49,20 @@ export function useComputersAlert(query: ReturnType<typeof useComputers>) {
   const since = data && dayAndTime(data.asOf);
   const again = useRef(refetch);
   again.current = refetch;
-  const onScreen = useShown();
+  // The list stays under the computer opened from it, so each page has an alert of its own.
+  const alertId = `computers-read-${useId()}`;
+  const inFocus = usePageFocused();
+  const onScreen = useShown() && inFocus;
   useEffect(() => {
-    if (!onScreen) return;
-    if (stale)
+    if (!stale) dismissToast(alertId);
+    else if (onScreen)
       actionToast("Couldn’t reach nohmi").problem({
         id: alertId,
         description: `These numbers are from ${since?.replace(/^T/, "t").replace(/^Y/, "y")}.`,
         action: { label: "Retry", onClick: () => void again.current() },
       });
-    else dismissToast(alertId);
-  }, [onScreen, stale, since]);
-  useEffect(() => () => void dismissToast(alertId), []);
+  }, [alertId, onScreen, stale, since]);
+  useEffect(() => () => void dismissToast(alertId), [alertId]);
 }
 
 /** Changes to computers. Each one shows the list the server returned at once. */

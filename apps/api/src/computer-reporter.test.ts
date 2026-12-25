@@ -352,6 +352,17 @@ describe("the Mac reporter", () => {
     });
   });
 
+  it("looks for a cleanup again when nohmi could not be reached", () => {
+    const cleanups = [{ label: "old", folder: "/srv/copies", match: "." }];
+    const one = mac({ can: ["clear"], cleanups }, []);
+    const offline = {
+      ...one.host,
+      tried: (command: string) => (command.startsWith("curl") ? "" : one.host.tried(command)),
+    };
+    expect(reporter.tick(offline, now)).toBe("status 0");
+    expect(JSON.parse(one.files.get("state.json") ?? "")).toMatchObject({ cleanupAt: 0 });
+  });
+
   it("goes quiet for an hour after the person removes the computer", () => {
     const one = mac({ can: [] }, [{ status: 401 }, {}]);
     expect(reporter.tick(one.host, now)).toBe("refused");

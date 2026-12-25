@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mountPage, problemsOn, resetFeedback } from "../../components/feedback-store";
 import {
   answerWords,
   computerLine,
@@ -108,6 +109,7 @@ vi.mock("../../components/forms/use-dirty-dismiss", () => ({
     h.dirty = dirty;
   },
 }));
+vi.mock("../../components/page-focus", () => ({ usePageFocused: () => true }));
 vi.mock("../tasks/data", () => ({ errorMessage: (error: Error) => error.message }));
 vi.mock("../tasks/ui", () => ({ confirm: h.confirm, Choice: () => null }));
 
@@ -256,6 +258,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetFeedback();
   vi.useRealTimers();
 });
 
@@ -334,6 +337,33 @@ it("says so when it can no longer reach nohmi, and keeps the last numbers with t
     { timeout: 3_000 },
   );
   expect(screen.getByText("The Mac Mini is fine")).toBeInTheDocument();
+});
+
+it("keeps the alert on the list after a computer opened from it is closed", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const pages = (computer: boolean) => (
+    <QueryClientProvider client={client}>
+      <List />
+      {computer && <DeviceScreen />}
+    </QueryClientProvider>
+  );
+  // What the list's own page would show.
+  const page = { kind: "page" } as const;
+  const List = () => {
+    useEffect(() => mountPage(page), []);
+    return <DevicesScreen />;
+  };
+  const view = render(pages(false));
+  await screen.findByText("The Mac Mini is fine");
+  h.api.listComputers?.mockRejectedValue(new Error("No connection"));
+  await act(() => client.refetchQueries());
+  await waitFor(() =>
+    expect(problemsOn(page).map(({ title }) => title)).toEqual(["Couldn’t reach nohmi"]),
+  );
+  view.rerender(pages(true));
+  await screen.findByRole("heading", { name: "35 GB free" });
+  view.rerender(pages(false));
+  expect(problemsOn(page)).toHaveLength(1);
 });
 
 it("never says that nothing needs the person right above a question", async () => {

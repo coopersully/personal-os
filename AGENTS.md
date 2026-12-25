@@ -152,6 +152,16 @@ settings error must use Sonner.
   iPhone page that shows data has it; a form holding a draft and a chat do not.
 - Tests assert where the message shows, and that no toast appears when none should.
 
+## Menus and Choices
+
+- Before adding a menu, picker or dropdown, answer the six questions in `docs/design/menus.md`; the
+  first yes wins: one action is a button; on/off is a switch; two fixed short choices show side by
+  side (`EnumChoice` with `pair`); a view flipped all day is tabs; a list that grows gets a searchable
+  sheet; a short list of values, actions or places is a dropdown.
+- Every dropdown is `apps/mobile/src/components/dropdown.tsx`. Never draw another one or use a system menu.
+- Rows are one to three words and never repeat the record's name. Put destructive rows last. Color
+  belongs to a thing (a workspace, a calendar), never to a plain action.
+
 ## Frontend Icons
 
 - reicon is the only permitted icon pack. Import every glyph from

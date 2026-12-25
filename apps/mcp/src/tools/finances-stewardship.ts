@@ -347,7 +347,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: writeAnnotations,
       description:
-        "Accept or pause an inferred income stream using its reviewed revision from list_finance_recurring_items. Review changes before retrying.",
+        "Accept or pause an income stream, or correct when confirmed pay arrives, using its reviewed revision from list_finance_recurring_items. To correct it, send status active and a schedule with the cadence, the next payday and, for pay twice a month, both days of the month. Use what the person said or what several deposits show, never one odd deposit. Review changes before retrying.",
       inputSchema: z.object({ id, ...updateFinanceIncomeStreamInputSchema.shape }),
       title: "Update finance income stream",
     },

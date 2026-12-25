@@ -5,7 +5,8 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTodaySky } from "../features/briefing/sky-context";
 import { useTheme } from "../theme";
-import { DetailBar, type DetailBarProps, type HeaderPlace, WorkspaceBar } from "./workspace-bar";
+import type { HeaderPlace } from "./header-places";
+import { DetailBar, type DetailBarProps, WorkspaceBar } from "./workspace-bar";
 import {
   type HeroTone,
   WorkspaceHeaderInset,

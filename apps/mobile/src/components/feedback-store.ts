@@ -91,6 +91,8 @@ export function workOn(button: Place) {
   for (const item of work.values()) if (item.press?.button === button) title = item.title;
   return title;
 }
+/** The work under `id` now. Later work can take the same id, so a timer compares this. */
+export const currentWork = (id: FeedbackId) => work.get(id);
 /** Work whose button is gone or never was one, such as a menu item: nothing on screen shows it. */
 export function workUnseen(id: FeedbackId) {
   const item = work.get(id);
@@ -170,11 +172,9 @@ export function showOnPage(problem: Problem) {
   redraw(page);
   return true;
 }
-/** Takes back a problem no page has shown, for a toast. Undefined when it was shown or is over. */
-export function takeWaiting(id: FeedbackId) {
-  const problem = waiting.get(id);
-  waiting.delete(id);
-  return problem;
+/** Takes back a problem no page has shown, for a toast. False when it was shown, is over or was said anew. */
+export function takeWaiting(problem: Problem) {
+  return waiting.get(problem.id) === problem && waiting.delete(problem.id);
 }
 export function clearPageProblem(id?: FeedbackId) {
   if (id === undefined) waiting.clear();

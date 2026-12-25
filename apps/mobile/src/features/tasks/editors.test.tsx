@@ -470,11 +470,9 @@ it("confirms discarding drafts and changing between task and reminder", () => {
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(h.back).not.toHaveBeenCalled();
   more();
-  fireEvent.click(screen.getByRole("button", { name: "Item type, Task" }));
   fireEvent.click(screen.getByRole("radio", { name: "Reminder" }));
   expect(h.replace).not.toHaveBeenCalled();
   vi.mocked(window.confirm).mockReturnValue(true);
-  fireEvent.click(screen.getByRole("button", { name: "Item type, Task" }));
   fireEvent.click(screen.getByRole("radio", { name: "Reminder" }));
   expect(h.replace).toHaveBeenCalledWith({
     pathname: "/task-editor",
@@ -1458,7 +1456,7 @@ it("previews the next three dates of a new repeat and saves it", async () => {
   render(<TaskEditorScreen />);
   more();
   fireEvent.click(screen.getByRole("button", { name: "Repeat, Never" }));
-  fireEvent.click(screen.getByRole("radio", { name: "Every month" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Every month, Day 31" }));
   expect(
     screen.getByText("Every month. Next: Sun, Jan 31; Sun, Feb 28; Wed, Mar 31."),
   ).toBeVisible();

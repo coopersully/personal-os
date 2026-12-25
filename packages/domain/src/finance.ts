@@ -7,6 +7,7 @@ import { financeAccountReconciliationSchema } from "./finance/balance-reconcilia
 import { maxFinanceStoredAmount } from "./finance/common.js";
 import { financeForecastScorecardSchema } from "./finance/forecast-scorecard.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
+import { financePayScheduleSchema } from "./finance/setup-draft.js";
 
 export * from "./finance/account-role.js";
 export * from "./finance/balance-reconciliation.js";
@@ -762,6 +763,8 @@ export const financeIncomeStreamSchema = z.object({
   lastObservedDate: z.iso.date().nullable(),
   nextExpectedDate: z.iso.date().nullable(),
   payer: z.string(),
+  /** Both days of the month for semimonthly pay, one for monthly, otherwise null. */
+  payCalendarDays: z.array(z.number().int().min(1).max(31)).max(2).nullable().optional(),
   source: z.enum(["inferred", "user"]),
   status: z.enum(["active", "needs_review", "paused"]),
 });
@@ -825,6 +828,8 @@ export type ResolveFinanceAlertInput = z.infer<typeof resolveFinanceAlertInputSc
 export const updateFinanceIncomeStreamInputSchema = z.object({
   expectedRevision: z.int().positive(),
   status: z.enum(["active", "paused"]),
+  /** Corrects a confirmed schedule. Only with `status: "active"`. */
+  schedule: financePayScheduleSchema.optional(),
 });
 export type UpdateFinanceIncomeStreamInput = z.infer<typeof updateFinanceIncomeStreamInputSchema>;
 export const updateFinanceRecurringObligationInputSchema = z.object({

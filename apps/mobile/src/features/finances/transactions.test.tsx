@@ -392,8 +392,7 @@ it("adds a manual transaction once its required fields are valid", async () => {
   type("Date (ISO date/time)", "");
   expect(save()).toHaveProperty("disabled", true);
   type("Date (ISO date/time)", "2026-11-03");
-  press("Type, Expense");
-  choose("Income");
+  press("Income");
   type("Notes", " Refund for the cake ");
   fireEvent.click(save());
   await waitFor(() =>
@@ -1110,8 +1109,7 @@ it("filters by categories and review state and sorts on the server", async () =>
       expect.objectContaining({ sortBy: "amount", sortDirection: "desc" }),
     ),
   );
-  press("Order, Highest first");
-  choose("Lowest first");
+  press("Lowest first");
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
       expect.objectContaining({ sortBy: "amount", sortDirection: "asc", review: "needs_review" }),

@@ -50,6 +50,7 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: h.openURL },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
@@ -971,7 +972,7 @@ it("adds an event from one short page, naming a clash while it can still be chan
   expect(await screen.findByText("8:00 to 8:30 PM")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   await press("Calendar, Personal");
-  await press("Use Work");
+  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
   await press(/^Add place/);
   fireEvent.change(screen.getByRole("textbox", { name: "Place" }), {
     target: { value: "Olmsted" },

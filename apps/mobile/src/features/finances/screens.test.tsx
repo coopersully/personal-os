@@ -257,12 +257,12 @@ vi.mock("react-native", () => {
       onPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
-      accessibilityState?: { selected?: boolean };
+      accessibilityState?: { selected?: boolean; checked?: boolean };
     }>) => (
       <button
         type="button"
         aria-label={accessibilityLabel}
-        aria-pressed={accessibilityState?.selected}
+        aria-pressed={accessibilityState?.selected ?? accessibilityState?.checked}
         disabled={disabled}
         onClick={onPress}
       >
@@ -2993,8 +2993,7 @@ it("updates planning directly with an idempotent account mutation", async () => 
     data: { ...account, updatedAt: savedRevision, includeInPlanning: false },
   });
   mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Excluded" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Excluded" }));
   await waitFor(() =>
     expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(
       account.id,
@@ -3029,8 +3028,7 @@ it.each([true, false])(
       .mockResolvedValueOnce({ outcome: "completed", data: saved })
       .mockResolvedValueOnce({ outcome: "completed", data: restored ? account : saved });
     mount(<FinanceAccountScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /Ownership/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Joint" }));
     fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
     fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
     await waitFor(() =>
@@ -3063,8 +3061,7 @@ it("requires an explicit valid joint ownership share and reports failed outcomes
     communication: { headline: "Account changed elsewhere" },
   });
   mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Ownership/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Joint" }));
   fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "150" } });
   expect(screen.getByRole("button", { name: "Save ownership" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Save ownership" })).toHaveTextContent("Save");
@@ -3090,11 +3087,9 @@ it("retries an uncertain account change with the same idempotency key", async ()
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue({ outcome: "completed", data: account });
   mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Excluded" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Excluded" }));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   const first = h.api.updateFinanceAccount.mock.calls[0][1];
-  fireEvent.click(screen.getByRole("button", { name: /Planning.*Included/ }));
   fireEvent.click(screen.getByRole("button", { name: "Excluded" }));
   await waitFor(() => expect(h.api.updateFinanceAccount).toHaveBeenCalledTimes(2));
   expect(h.api.updateFinanceAccount.mock.calls[1][1]).toEqual(first);
@@ -3278,15 +3273,12 @@ it("lets unknown ownership be corrected to individual, cancels joint editing, an
   });
   h.api.updateFinanceAccount.mockResolvedValue({ outcome: "completed", data: account });
   mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Ownership.*Unknown/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Joint" }));
   expect(screen.getByLabelText("Ownership percentage")).toHaveProperty("value", "");
   fireEvent.click(screen.getByRole("button", { name: "Cancel ownership change" }));
   expect(screen.queryByLabelText("Ownership percentage")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Planning.*Included/ }));
   fireEvent.click(screen.getByRole("button", { name: "Included" }));
   expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: /Ownership.*Unknown/ }));
   fireEvent.click(screen.getByRole("button", { name: "Individual" }));
   await waitFor(() =>
     expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(
@@ -3309,8 +3301,11 @@ it("reports account approval requirements without claiming the ownership changed
     communication: { headline: "Approval is needed" },
   });
   mount(<FinanceAccountScreen />);
-  expect(await screen.findByRole("button", { name: /Ownership.*Joint.*50/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Planning.*Excluded/ }));
+  expect(await screen.findByRole("button", { name: "Joint" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "Edit ownership share" })).toHaveTextContent("50%");
   fireEvent.click(screen.getByRole("button", { name: "Included" }));
   await waitFor(() => expect(h.info).toHaveBeenCalledWith("Approval is needed", expect.anything()));
   expect(h.success).not.toHaveBeenCalled();
@@ -3331,8 +3326,7 @@ it.each(["resolve", "reject"])(
       }),
     );
     const view = mount(<FinanceAccountScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Excluded" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Excluded" }));
     view.unmount();
     await act(async () =>
       outcome === "resolve"
@@ -4077,8 +4071,7 @@ it.each([
       accounts: [{ ...account, ownershipType: "joint", ownershipShare: share }],
     });
     mount(<FinanceAccountScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /Ownership.*Joint/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Joint" }));
     expect(screen.queryByLabelText("Ownership percentage")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Edit ownership share" }));
     expect(screen.getByLabelText("Ownership percentage")).toHaveProperty("value", expected);

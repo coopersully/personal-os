@@ -25,7 +25,8 @@ therefore be top-aligned on a project card and vertically centered in a Project 
 - `TitleField` owns the prominent, growing record name/title input.
 - `Field` owns a persistent label and its text input. Stacked labels and multiline notes are one
   field block, not a key/value row; multiline text starts at the top of its input.
-- `Choice` owns finite single-selection choices using the shared app-drawn menu. `SearchableChoice` owns entity association selection with
+- `Choice` owns finite single-selection choices using the shared app-drawn menu, or both choices in the row
+  with `pair` when there are always two short ones ([menus](menus.md)). `SearchableChoice` owns entity association selection with
   the canonical entity icon, search, selection, cancellation, and a no-results state.
 - `ToggleRow` owns label/switch presentation. `DateField` owns the native date/time control.
 - `Section`/`Group` own rounded surfaces and inset seams. `FormBody` owns scroll and keyboard insets.
@@ -242,7 +243,7 @@ one compact label/value row that opens the shared menu on every platform. Compos
 `EnumChoice` (also exported as `Choice`); `components/dropdown.tsx` owns its surface, placement,
 dismissal and selection marks. Do not expand enum options below the row, open a second menu design
 or use Apple's SwiftUI Menu and Picker. Selection updates the visible value through the existing
-draft/autosave callback; do not change a screen's persistence or confirmation semantics.
+draft/autosave callback. Two fixed, short values use `pair` and open nothing. Do not change a screen's persistence or confirmation semantics.
 
 Vertically center the semantic field icon, leading label, trailing current value and accessory.
 Use neutral value foreground across workspaces and explicit field metadata for semantic icons;

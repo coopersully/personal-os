@@ -178,6 +178,27 @@ it("waits for a page that is still opening, and is a toast when none opens", () 
   }
 });
 
+it("never lets an earlier wait speak for later work or a later problem with the same name", () => {
+  vi.useFakeTimers();
+  try {
+    actionToast("Couldn’t load mail").problem({ id: "read" });
+    actionToast("Loading mail…").loading({ id: "work" });
+    vi.advanceTimersByTime(openingPageMs / 2);
+    actionToast("Couldn’t load mail again").problem({ id: "read" });
+    dismissToast("work");
+    h.toast.loading.mockClear();
+    actionToast("Loading more…").loading({ id: "work" });
+    vi.advanceTimersByTime(openingPageMs / 2);
+    expect(h.toast.error).not.toHaveBeenCalled();
+    expect(h.toast.loading).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(openingPageMs / 2);
+    expect(h.toast.error.mock.calls).toEqual([["Couldn’t load mail again", { id: "read" }]]);
+    expect(h.toast.loading.mock.calls).toEqual([["Loading more…", { id: "work" }]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("undoes once, and says nothing when the page shows the old value again", async () => {
   const revert = vi.fn(async () => "undone" as const);
   confirmWithUndo("Note updated", { id: "note" }, { revert, current: () => true });

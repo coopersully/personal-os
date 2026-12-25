@@ -131,16 +131,19 @@ vi.mock("react-native", () => {
       disabled,
       accessibilityLabel,
       accessibilityHint,
+      accessibilityState,
     }: PropsWithChildren<{
       onPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityHint?: string;
+      accessibilityState?: { checked?: boolean };
     }>) => (
       <button
         type="button"
         aria-label={accessibilityLabel}
         aria-description={accessibilityHint}
+        aria-pressed={accessibilityState?.checked}
         disabled={disabled}
         onClick={onPress}
       >
@@ -1138,7 +1141,7 @@ const save = (
 function fillSchedule() {
   press("Every two weeks");
   type("First date (ISO date/time)", "2026-01-09");
-  press("It changes");
+  press("Yes");
 }
 
 it("confirms a schedule for the item's own account and revision", async () => {
@@ -1309,7 +1312,7 @@ it("records a cost statement for the version that is open", async () => {
   expect(screen.getByLabelText("As of (ISO date/time)")).toHaveProperty("value", today);
   expect(screen.getByLabelText("How much")).toHaveProperty("value", "$1,800.00");
   expect(save()).toHaveProperty("disabled", true);
-  press("The same every time");
+  press("No");
   expect(save()).toHaveProperty("disabled", false);
   type("As of (ISO date/time)", "2999-01-01");
   expect(screen.getByText("The date can’t be in the future.")).toBeTruthy();
@@ -1345,7 +1348,7 @@ it("changes what a bill costs", async () => {
   h.api.manageFinanceRecurringItem.mockResolvedValue(completed(rent));
   open("cost", { id: "ob-1" });
   await screen.findByRole("button", { name: "Confirm cost" });
-  press("The same every time");
+  press("No");
   fireEvent.focus(screen.getByLabelText("How much"));
   for (const wrong of ["", "0", "12.345"]) {
     type("How much", wrong);
@@ -1384,7 +1387,7 @@ it("keeps the cost form open when the item changed elsewhere", async () => {
   h.api.manageFinanceRecurringItem.mockRejectedValue(rejection(409));
   open("cost", { id: "ob-1" });
   await screen.findByRole("button", { name: "Confirm cost" });
-  press("It changes");
+  press("Yes");
   fireEvent.click(save());
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
@@ -1410,7 +1413,7 @@ it("offers no cost form for savings, a paused item or an inexact amount", async 
   open("cost", { id: "ob-1" });
   expect(await screen.findByText(/isn’t exact to the cent/)).toBeTruthy();
   expect(screen.getByText(/Set your account timezone in Settings/)).toBeTruthy();
-  press("The same every time");
+  press("No");
   type("Currency", "USD");
   expect(save()).toHaveProperty("disabled", true);
 });
@@ -1827,7 +1830,7 @@ it("starts a revision from a twice-monthly variable schedule with no account", a
   expect(screen.getByLabelText("Second day of month")).toHaveProperty("value", "15");
   expect(screen.getByLabelText("How much")).toHaveProperty("value", "");
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "EUR");
-  expect(button("Does it change?, It changes")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
   view.unmount();
   h.timezone = undefined;
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
@@ -1859,7 +1862,7 @@ it("opens the cost form from an earlier statement and shows a cancelled item as 
   );
   const view = open("cost", { id: "ob-1" });
   expect(await screen.findByRole("button", { name: "Confirm cost" })).toBeTruthy();
-  expect(button("Does it change?, It changes")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "CAD");
   expect(screen.getByText("Unavailable")).toBeTruthy();
   view.unmount();
@@ -2027,12 +2030,12 @@ it("keeps an open schedule or cost draft when the item is paused elsewhere", asy
   h.api.manageFinanceRecurringItem.mockRejectedValue(rejection(409));
   open("cost", { id: "ob-1" });
   await screen.findByRole("button", { name: "Confirm cost" });
-  press("The same every time");
+  press("No");
   h.api.listFinanceRecurringItems.mockResolvedValue(items([], [{ ...rent, status: "paused" }]));
   fireEvent.click(save());
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(await screen.findByText(/so its cost can’t be confirmed/)).toBeTruthy();
-  expect(button("Does it change?, The same every time")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "No" })).toHaveAttribute("aria-pressed", "true");
   expect(save()).toHaveProperty("disabled", true);
 });
 
@@ -2203,5 +2206,5 @@ it("opens Change schedule with a cost stated after the schedule", async () => {
   h.api.listFinanceRecurringSchedules.mockResolvedValue([rentSchedule]);
   open("schedule", { kind: "obligation", id: "ob-1" });
   expect(await screen.findByLabelText("How much")).toHaveProperty("value", "$1,950.00");
-  expect(button("Does it change?, It changes")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
 });

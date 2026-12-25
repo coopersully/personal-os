@@ -4,6 +4,7 @@ import {
   announce,
   beginWork,
   clearPageProblem,
+  currentWork,
   endWork,
   type FeedbackAction,
   type FeedbackId,
@@ -86,8 +87,9 @@ export function actionToast(title: string) {
       // The notice whose button started this has been used.
       if (id !== undefined) toast.dismiss(id);
       const begun = beginWork(title, id);
+      const mine = currentWork(begun);
       setTimeout(() => {
-        if (workUnseen(begun)) toast.loading(title, { id: begun });
+        if (currentWork(begun) === mine && workUnseen(begun)) toast.loading(title, { id: begun });
       }, unseenWorkMs);
       return begun;
     },
@@ -108,10 +110,11 @@ export function actionToast(title: string) {
     message: emit(toast),
     problem(detail: ActionToastOptions & { id: ToastId }): void {
       endWork(detail.id);
-      if (showOnPage(problem(title, "error", detail.id, detail))) return;
+      const said = problem(title, "error", detail.id, detail);
+      if (showOnPage(said)) return;
       // The page may still be opening. Without one by then, a toast says it.
       setTimeout(() => {
-        if (takeWaiting(detail.id)) toast.error(title, detail);
+        if (takeWaiting(said)) toast.error(title, detail);
       }, openingPageMs);
     },
     /**

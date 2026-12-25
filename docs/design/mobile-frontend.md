@@ -32,8 +32,8 @@ conversation, whose own message field takes that place. In the browser Ask stays
 ## Shell, navigation and motion
 
 Keep shell chrome small and stable. On iPhone a main page starts with a pill naming where you are, a round
-search button and a round "…" button (Cooper, December 24, 2026). There is no search bar. The pill opens Go to;
-hold it and slide to jump to a workspace. "…" holds what the page can do, workspace settings and Log out. A
+search button and a round "…" button (Cooper, December 24, 2026). There is no search bar. The pill opens a menu
+of the workspaces, Memory, Agents and Settings ([menus](menus.md)); hold it and slide to jump to one. "…" holds what the page can do, workspace settings and Log out. A
 page adds its own items with the hooks in `components/header-page.ts`. Tasks, Accounts and Mail can still show
 only what matches: the words appear in the header with an X. Pages above a workspace have Back, a centered
 title and at most one round button.

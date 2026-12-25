@@ -85,7 +85,6 @@ vi.mock("../../components/workspace-header", () => ({
     h.compact = compact;
     return <p>{compact?.searching ? "workspace search" : "workspace header"}</p>;
   },
-  AccountMenuPanel: () => <p>account panel</p>,
 }));
 vi.mock("../../components/workspace-dock", () => ({ WorkspaceDock: () => <p>page dock</p> }));
 vi.mock("../../navigation/workspace-motion", () => ({
@@ -897,26 +896,15 @@ it("gives the Inbox list its own icon in the Tasks sidebar", async () => {
   expect(link.querySelector("[data-icon]")).toHaveAttribute("data-icon", "inbox");
 });
 
-it("opens the account menu from the rail and closes it with Escape or a new page", async () => {
+it("opens the account menu from the rail", async () => {
   h.me = () => json(200, { user: account() });
-  const view = shell();
+  shell();
   const button = await screen.findByRole("button", { name: "Account menu" });
   await settled();
   fireEvent.click(button);
-  expect(screen.getByText("account panel")).toBeInTheDocument();
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByText("account panel")).toBeNull();
-  fireEvent.click(button);
-  fireEvent.click(screen.getByLabelText("Dismiss account menu"));
-  expect(screen.queryByText("account panel")).toBeNull();
-  fireEvent.click(button);
-  h.path = "/calendar";
-  view.rerender(
-    <ExpoBrowserShell>
-      <p>routed screen</p>
-    </ExpoBrowserShell>,
-  );
-  expect(screen.queryByText("account panel")).toBeNull();
+  expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
 });
 
 it("opens the full conversation from the app bar on a narrow window", async () => {

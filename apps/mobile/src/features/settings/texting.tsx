@@ -296,6 +296,7 @@ function Texting() {
             <>
               <Choice
                 label="Country"
+                pair
                 value={country}
                 options={[
                   { value: "US", label: "United States" },

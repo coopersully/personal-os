@@ -51,6 +51,7 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
 vi.mock("react-native-svg", () => ({ default: "svg" }));
 vi.mock("../../components/workspace-chrome", () => ({
   WorkspaceChrome: ({ children }: PropsWithChildren) => children,
@@ -844,7 +845,7 @@ it("explains why a new event cannot be started", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
   // Without approved guidance the first writable calendar is used; twins are told apart.
   fireEvent.click(await screen.findByRole("button", { name: "Calendar, Work · Google" }));
-  expect(screen.getAllByRole("radio", { name: "Work · Google" })).toHaveLength(2);
+  expect(screen.getAllByRole("radio", { name: "Work, Google" })).toHaveLength(2);
   cleanup();
 
   h.timezone = undefined;
@@ -1326,7 +1327,6 @@ it("edits local event options and clears reminders without timing or guest chang
     reminders: [{ minutes: 10 }, { minutes: 90 }],
   });
   await openStandup();
-  press("Show time as, Busy");
   fireEvent.click(screen.getByRole("radio", { name: "Free" }));
   press("Reminder, 10 minutes before · 1 hour 30 minutes before");
   fireEvent.click(screen.getByRole("radio", { name: "None" }));

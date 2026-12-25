@@ -522,7 +522,7 @@ it("keeps pinned lists out of the directory, indicates permanent Inbox, and pers
   expect(screen.queryByRole("button", { name: "Open Garden" })).not.toBeInTheDocument();
   expect(screen.getByText("Permanent")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Garden" }));
-  fireEvent.click(screen.getByRole("button", { name: "Unpin Garden" }));
+  fireEvent.click(screen.getByRole("button", { name: "Unpin" }));
   await waitFor(() =>
     expect(h.updateWorkspaceSettings).toHaveBeenCalledWith("tasks", {
       expectedRevision: 3,
@@ -531,7 +531,7 @@ it("keeps pinned lists out of the directory, indicates permanent Inbox, and pers
   );
   await screen.findByRole("button", { name: "Open Garden" });
   expect(screen.queryByText("Pinned lists")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Pin Inbox" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pin" }));
   await waitFor(() =>
     expect(h.updateWorkspaceSettings).toHaveBeenLastCalledWith(
       "tasks",
@@ -560,7 +560,7 @@ it("opens and edits active projects while keeping archived and deleted records s
   expect(screen.queryByText("Old")).not.toBeInTheDocument();
   expect(screen.queryByText("Deleted")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Trip" }));
-  fireEvent.click(screen.getByRole("button", { name: "Edit Trip" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-container",
     params: { kind: "project", id: "trip" },
@@ -869,7 +869,7 @@ it("edits a pinned project through its actions while keeping the regular directo
   );
   await screen.findByRole("button", { name: "Open pinned project: Garden" });
   fireEvent.click(screen.getByRole("button", { name: "Actions for Garden" }));
-  fireEvent.click(screen.getByRole("button", { name: "Edit Garden" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/task-container",
     params: { kind: "project", id: "garden" },
@@ -1025,7 +1025,7 @@ it("retries pinned preferences independently and unpins a saved project", async 
   fireEvent.click(await screen.findByRole("button", { name: "Retry pins" }));
   await screen.findByRole("button", { name: "Open pinned project: Garden" });
   fireEvent.click(screen.getByRole("button", { name: "Actions for Garden" }));
-  fireEvent.click(screen.getByRole("button", { name: "Unpin Garden" }));
+  fireEvent.click(screen.getByRole("button", { name: "Unpin" }));
   await waitFor(() =>
     expect(h.updateWorkspaceSettings).toHaveBeenCalledWith("tasks", {
       expectedRevision: 3,

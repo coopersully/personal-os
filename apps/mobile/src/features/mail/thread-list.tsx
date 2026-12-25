@@ -613,6 +613,7 @@ export function MailThreadList({
         {
           id: "select",
           label: "Select messages",
+          short: "Select",
           icon: "check",
           onPress: () => setSelectMode(true),
         },
@@ -622,6 +623,7 @@ export function MailThreadList({
               {
                 id: "filters",
                 label: "Search filters",
+                short: "Filter",
                 icon: "search" as const,
                 onPress: () => setFiltersOpen(true),
               },

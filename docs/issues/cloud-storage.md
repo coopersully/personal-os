@@ -31,7 +31,10 @@ Owner: Cooper. Approved in full December 25, 2026, from the
       downloaded, and `"icloud": false` in the reporter's settings keeps it out.
 - [x] Agents move, rename and trash iCloud files under the same Off, Read or Change. The Mac makes the
       change only when the file is still the same, never replaces one, and puts it back on Undo.
-- [ ] Try it on a real Mac: the question macOS asks, a full list, a move, the trash and both undos.
+- [x] (Dec 25) Tried on a MacBook with macOS 27.2: a full list of 1,217 files in a second, a move onto a
+      taken name, the trash and both undos, also with a file that wasn't downloaded. Nothing was
+      downloaded. It found that the trash crashed the reporter, which is fixed.
+- [ ] The same through launchd, once the person answers macOS's question for osascript.
 
 ## After merging
 

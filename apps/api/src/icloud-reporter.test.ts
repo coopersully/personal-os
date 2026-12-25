@@ -61,7 +61,7 @@ function host(status = "204", settings: unknown = {}) {
     }
   };
   const trash = (path: string) => {
-    const went = join(home, ".Trash", path.split("/").at(-1) ?? "");
+    const went = join(home, "Library/Mobile Documents/.Trash", path.split("/").at(-1) ?? "");
     renameSync(path, went);
     return went;
   };
@@ -85,7 +85,11 @@ const change = (one: Host, asked: ICloudOrder) =>
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "nohmi-icloud-"));
   root = join(home, "Library/Mobile Documents/com~apple~CloudDocs");
-  for (const folder of [root, join(home, "nohmi reporter"), join(home, ".Trash")])
+  for (const folder of [
+    root,
+    join(home, "nohmi reporter"),
+    join(home, "Library/Mobile Documents/.Trash"),
+  ])
     mkdirSync(folder, { recursive: true });
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
@@ -194,7 +198,7 @@ describe("changing iCloud files", () => {
     );
     const again = { ...asked, id: list };
     change(one, again);
-    rmSync(join(home, ".Trash/notes.txt"));
+    rmSync(join(home, "Library/Mobile Documents/.Trash/notes.txt"));
     expect(change(one, { ...undo, id: list }).reason).toBe("It is no longer in the trash.");
   });
 

@@ -171,7 +171,8 @@ function machine() {
   /** Puts a file in the trash like Finder. Says where it went, "" when macOS doesn't tell, or null. */
   const trash = (path) => {
     ObjC.import("Foundation");
-    const went = Ref();
+    // Not Ref(): reading a file address out of one crashes osascript.
+    const went = $();
     const done = $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(
       $.NSURL.fileURLWithPath(path),
       went,
@@ -179,7 +180,7 @@ function machine() {
     );
     if (!done) return null;
     try {
-      return ObjC.unwrap(went[0].path) || "";
+      return ObjC.unwrap(went.path) || "";
     } catch {
       return "";
     }
@@ -578,7 +579,7 @@ function sendNames(host, list, now) {
 const inTrash = (host, file) =>
   host
     .tried(
-      `find ${[`${host.home}/.Trash`, `${icloudRoot(host)}/.Trash`].map(quoted).join(" ")} -maxdepth 1 -inum ${quoted(file)} -print 2>/dev/null; true`,
+      `find ${quoted(`${host.home}/Library/Mobile Documents/.Trash`)} -maxdepth 1 -inum ${quoted(file)} -print 2>/dev/null; true`,
     )
     .split("\n")[0];
 

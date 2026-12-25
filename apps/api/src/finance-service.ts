@@ -99,6 +99,7 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  type FinancePositionLeftToSpend,
   type FinanceProviderSourceAdmissionResult,
   financeChallengeExpiredCode,
   financeCheckInDayIndex,
@@ -180,6 +181,7 @@ import {
 import { readChangedPaycheck } from "./finance/changed-pay.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
 import { advanceConfirmedBills } from "./finance/confirmed-bill-refresh.js";
+import { withConfirmedBillTerms } from "./finance/confirmed-bill-terms.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
   executeFinanceAdmittedMutation,
@@ -202,6 +204,7 @@ import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
 import type { FinanceExecutionFence } from "./finance/execution-binding.js";
 import { assertFinanceDerivedCompletionClaim } from "./finance/execution-claim-fence.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
+import { readFinanceGlanceVerdict } from "./finance/glance-verdict.js";
 import { createInboxService } from "./finance/inbox-service.js";
 import {
   assertAllocationsMayBeReplaced,
@@ -1710,7 +1713,8 @@ export function createFinanceService({
           const current = projectedRecurringObligations.find(
             (obligation) => obligation.id === recurringObligationId,
           );
-          if (current) Object.assign(current, input);
+          // Saving the change gives the bill a new revision, which its confirmed schedule predates.
+          if (current) Object.assign(current, input, { revision: current.revision + 1 });
           break;
         }
         case "merchant":
@@ -1786,7 +1790,9 @@ export function createFinanceService({
           recurring: [],
         })
       : null;
-    const recurringCommittedOutflow = projectedRecurringObligations
+    const recurringCommittedOutflow = (
+      await withConfirmedBillTerms(executor, userId, projectedRecurringObligations, asOf)
+    )
       .filter((obligation) => obligation.status === "active")
       .reduce(
         (sum, obligation) =>
@@ -6665,6 +6671,18 @@ export function createFinanceService({
       return executor
         ? read(executor)
         : db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
+    },
+    /** What the screens say is left to spend, or why they show no amount. */
+    async getLeftToSpend(userId: string): Promise<FinancePositionLeftToSpend> {
+      const at = now();
+      const verdict = await db.transaction(
+        async (tx) =>
+          readFinanceGlanceVerdict(tx, userId, await readPaydayBasis(db, tx, userId, at)),
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
+      return verdict.leftToSpend
+        ? { ...verdict.leftToSpend, unavailableReason: null }
+        : { amountCents: null, untilDate: null, unavailableReason: verdict.reasonCode };
     },
     async getForecast(userId: string): Promise<FinanceForecast> {
       const { asOf, split, forecast, horizon, left, unreconciledAccounts } =

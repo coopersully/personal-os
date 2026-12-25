@@ -172,16 +172,18 @@ describe.sequential("verification email delivery", () => {
 
   it("gives up on a reset link nobody is waiting for any more", async () => {
     failing = true;
+    // An attempt counts before its email is sent. Its retry time says that the send has failed.
+    const failed = { attempts: 1, nextAttemptAt: new Date(clock.getTime() + 60_000) };
     expect((await send("/v1/auth/recovery", { email: owner })).status).toBe(204);
     await vi.waitFor(async () =>
-      expect(await database.db.select().from(accountEmails)).toMatchObject([{ attempts: 1 }]),
+      expect(await database.db.select().from(accountEmails)).toMatchObject([failed]),
     );
     // Asking again replaces the first request, whose retry would end the newer link.
     const [first] = await database.db.select().from(accountEmails);
     expect((await send("/v1/auth/recovery", { email: owner })).status).toBe(204);
     await vi.waitFor(async () => {
       const waiting = await database.db.select().from(accountEmails);
-      expect(waiting).toMatchObject([{ attempts: 1 }]);
+      expect(waiting).toMatchObject([failed]);
       expect(waiting[0]?.id).not.toBe(first?.id);
     });
     failing = false;

@@ -114,6 +114,8 @@ export type FinancePersonFactInferenceInput = {
     expectedAmountCents: number;
     nextExpectedDate: string | null;
     anchorDate?: string | null;
+    /** Due dates in [from, until) of a confirmed schedule that repeats unlike the bill itself. */
+    datesBetween?: ((from: string, until: string) => string[]) | undefined;
   }[];
   /** End-of-day owned balance of every spending account, by planning day. */
   spendingBalances: readonly { accountId: string; date: string; balanceCents: number }[];
@@ -222,7 +224,9 @@ export function inferFinanceCommitments(
   if (
     !input.obligations.some(
       (row) =>
-        row.status === "active" && row.nextExpectedDate !== null && row.cadence !== "irregular",
+        row.status === "active" &&
+        (row.nextExpectedDate !== null || row.datesBetween) &&
+        row.cadence !== "irregular",
     )
   )
     return null;
@@ -243,12 +247,9 @@ export function inferFinanceCommitments(
   const due = input.obligations
     .filter((row) => row.status === "active")
     .flatMap((row) =>
-      occurrencesInWindow(
-        row.nextExpectedDate,
-        row.cadence,
-        input.today,
-        until,
-        row.anchorDate,
+      (
+        row.datesBetween?.(input.today, until) ??
+        occurrencesInWindow(row.nextExpectedDate, row.cadence, input.today, until, row.anchorDate)
       ).map((date) => ({ date, name: row.displayName, cents: Math.abs(row.expectedAmountCents) })),
     )
     .toSorted((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));

@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — A switch that closes Google mail and events to agents
+
+- `GOOGLE_AGENT_ACCESS_WITHHELD` closes Mail, Calendar and Activity to agents on accounts where Google
+  supplies Mail or Calendar. It is off, so nothing changes until an operator sets it. See the
+  [checklist](../issues/google-agent-access.md).
+
 ## 2026-12-25 — The iPhone's workspaces are no longer blank
 
 - The iPhone's workspaces never told the tabs which pages to draw, so Today, Tasks, Mail, Finances and

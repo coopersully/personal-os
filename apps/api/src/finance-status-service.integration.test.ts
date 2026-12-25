@@ -1173,6 +1173,32 @@ describe.sequential("Finance status service", () => {
     expect(status.details.cashFlow.net).toBe(450);
   });
 
+  it("leaves money moved to savings out of how long cash would last", async () => {
+    const userId = await makeUser("Reserve runway");
+    const source = await account(userId, "current");
+    await database.db.insert(financeRecurringObligations).values(
+      [
+        { displayName: "Rent", expectedAmount: 100_000, kind: "bill" as const },
+        { displayName: "To savings", expectedAmount: 50_000, kind: "savings" as const },
+      ].map((values) => ({
+        accountId: source.id,
+        amountTolerance: 0,
+        cadence: "monthly" as const,
+        confidence: 10_000,
+        merchant: values.displayName,
+        source: "user" as const,
+        status: "active" as const,
+        userId,
+        ...values,
+      })),
+    );
+
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+
+    // $5,000 against $1,000 of rent. The $500 stays in cash, in another account.
+    expect(status.details.cashFlow.reserveRunwayMonths).toBe(5);
+  });
+
   it("returns planning evidence before asking for a first budget", async () => {
     const userId = await makeUser("Planning evidence Finance");
     const source = await account(userId, "current");

@@ -1133,11 +1133,14 @@ export function createFinanceStatusService({ db, now }: Options) {
           evidenceCurrent && cash !== null && incomeStreams.some((row) => row.setupPayReviewedAt)
             ? (await readPaydayBasis(db, tx, userId, asOfDate)).forecast
             : null;
-        const recurringMonthlyTotal = recurringObligations.reduce(
-          (sum, obligation) =>
-            sum + (monthlyAmount(obligation.expectedAmount, obligation.cadence) ?? 0) / 100,
-          0,
-        );
+        const recurringMonthlyTotal = recurringObligations
+          // Money moved to savings is still cash, so it does not use the reserve up.
+          .filter((obligation) => obligation.kind !== "savings")
+          .reduce(
+            (sum, obligation) =>
+              sum + (monthlyAmount(obligation.expectedAmount, obligation.cadence) ?? 0) / 100,
+            0,
+          );
         const reserveMonthlyOutflow =
           recurringMonthlyTotal > 0
             ? recurringMonthlyTotal

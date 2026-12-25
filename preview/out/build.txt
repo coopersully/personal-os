@@ -1,4 +1,3 @@
-    |               `- error: invalid redeclaration of 'init(hex:)'
-/Users/runner/work/personal-os/personal-os/apps/mobile/targets/widgets/RitualLiveActivity.swift:104:15: error: invalid redeclaration of 'init(hex:)'
 == iPhone type-check
 == Mac widgets
+iPhone widgets and Siri intents type-check

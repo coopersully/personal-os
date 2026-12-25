@@ -1,2 +1,5 @@
-    |               `- error: invalid redeclaration of 'init(hex:)'
-/tmp/pv/ios/RitualLiveActivity.swift:104:15: error: invalid redeclaration of 'init(hex:)'
+dev.preview.widgets: 7586
+done
+ios.png
+lock.png
+shared.png

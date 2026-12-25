@@ -10,12 +10,14 @@ import {
 import { expoNativeShell } from "../features/shell/flag";
 import { RoutePreload } from "../features/shell/route-preload";
 import { dispatch, type ExpoDispatch } from "../navigation/dispatch";
+import { leaveFirstPageOnBack } from "../navigation/web-back";
 import { loadWebHost } from "../navigation/web-host-loader";
 import { WebRootSlot } from "../navigation/web-workspace-slot";
 
 export { ErrorScreen as ErrorBoundary } from "../features/shell/error-screen";
 
 openLinksInSystemBrowser();
+leaveFirstPageOnBack();
 
 // The compatibility host renders the whole web shell; it loads only when the shell is off.
 const CompatWebHost = lazy(async () => {

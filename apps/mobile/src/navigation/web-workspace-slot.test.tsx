@@ -69,7 +69,7 @@ vi.mock("expo-router", async () => {
     const key = state.routes[state.index]?.key ?? "";
     return key === "tasks-1" ? <p>task list</p> : (descriptors[key]?.render() ?? null);
   }
-  return { Navigator: Object.assign(RootLevel, { useContext: useLevel }), Slot };
+  return { Navigator: Object.assign(RootLevel, { useContext: useLevel }), Slot, router: {} };
 });
 vi.mock("../features/shell/browser-shell", () => ({
   ExpoBrowserShell: ({ children }: PropsWithChildren) => <main>{children}</main>,

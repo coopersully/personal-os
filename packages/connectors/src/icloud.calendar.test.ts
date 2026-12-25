@@ -240,6 +240,34 @@ describe("iCloud repeating events", () => {
     expect(saved()).toContain("SUMMARY:Weekly");
   });
 
+  it("keeps its last occurrence when its time moves later or it becomes all-day", async () => {
+    // Outlook ends a series at the exact start of its last occurrence.
+    const ending = weekly.replace("RRULE:FREQ=WEEKLY", "RRULE:FREQ=WEEKLY;UNTIL=20260805T130000Z");
+    const later = icloud(ending);
+    await later.connector.updateEvent(credentials, calendarId, eventId, "etag-1", {
+      allDay: false,
+      endsAt: "2026-01-07T15:30:00.000Z",
+      startsAt: "2026-01-07T15:00:00.000Z",
+      timezone: "America/New_York",
+    });
+    expect(later.saved()).toContain("RRULE:FREQ=WEEKLY;UNTIL=20260805T140000Z");
+
+    const allDay = icloud(ending);
+    await allDay.connector.updateEvent(credentials, calendarId, eventId, "etag-1", {
+      allDay: true,
+      endsAt: "2026-01-08T00:00:00.000Z",
+      startsAt: "2026-01-07T00:00:00.000Z",
+      timezone: "America/New_York",
+    });
+    expect(allDay.saved()).toMatch(/RRULE:FREQ=WEEKLY;UNTIL=20260805\r\n/);
+
+    const titled = icloud(ending);
+    await titled.connector.updateEvent(credentials, calendarId, eventId, "etag-1", {
+      title: "Daily",
+    });
+    expect(titled.saved()).toContain("RRULE:FREQ=WEEKLY;UNTIL=20260805T130000Z");
+  });
+
   it("leaves its removed days alone when only its title changes", async () => {
     const { connector, saved } = icloud(weekly);
     await connector.updateEvent(credentials, calendarId, eventId, "etag-1", { title: "Daily" });

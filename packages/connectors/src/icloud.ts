@@ -1713,7 +1713,8 @@ function documentZone(event: ICAL.Event, requested: string | undefined) {
 
 /**
  * A removed day (EXDATE) and a changed occurrence (RECURRENCE-ID) are named by the time the series
- * gave them. When the series moves, the names move too; otherwise removed days come back.
+ * gave them, and its last day (UNTIL) is a time too. When the series moves, they move with it;
+ * otherwise removed days come back and the last one can be lost.
  */
 function moveOccurrenceNames(master: ICAL.Component, before: ICAL.Time, after: ICAL.Time): void {
   if (before.isDate === after.isDate && before.compare(after) === 0) return;
@@ -1741,6 +1742,18 @@ function moveOccurrenceNames(master: ICAL.Component, before: ICAL.Time, after: I
     else if (times[0]) property.setValue(times[0]);
   };
   for (const property of master.getAllProperties("exdate")) rename(property);
+  for (const property of master.getAllProperties("rrule")) {
+    const rule = property.getFirstValue();
+    if (!(rule instanceof ICAL.Recur) || !rule.until) continue;
+    // The last day moves too, or a later time would pass it and drop the last occurrence.
+    const until = moved(rule.until);
+    const next = rule.clone();
+    next.until =
+      until.isDate || until.zone?.tzid === "floating"
+        ? until
+        : until.convertToZone(ICAL.Timezone.utcTimezone);
+    property.setValue(next);
+  }
   for (const event of master.parent?.getAllSubcomponents("vevent") ?? [])
     for (const property of event.getAllProperties("recurrence-id")) rename(property);
 }

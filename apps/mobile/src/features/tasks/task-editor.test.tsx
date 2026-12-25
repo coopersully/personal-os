@@ -222,6 +222,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 it("reviews a move again when another list is chosen after the preview", async () => {
   h.api.previewTaskMove.mockImplementation(async (_id, { destinationListId }) => ({
@@ -246,4 +248,27 @@ it("reviews a move again when another list is chosen after the preview", async (
     task.id,
     expect.objectContaining({ destinationListId: kitchen.id, previewToken: kitchen.id }),
   );
+});
+
+it.each([
+  ["Repeat every", "0", "Repeat every needs a whole number from 1 to 366."],
+  ["Estimate (minutes)", "2", "Estimate needs a whole number of minutes from 5 to 1,440."],
+])("says what to correct in %s and keeps a new task open", async (label, wrong, message) => {
+  h.params = { kind: "task" };
+  h.record = undefined;
+  render(<TaskEditorScreen />);
+  type("Title", "Water plants");
+  press("More options");
+  press("Repeat, Never");
+  press("Every day");
+  type(label, wrong);
+  press("Add task");
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith(message));
+  expect(h.api.createTask).not.toHaveBeenCalled();
+  // Nothing was sent, so there is no creation to retry and the field can still be changed.
+  expect(screen.queryByRole("button", { name: /Retry the same/ })).not.toBeInTheDocument();
+  type(label, "5");
+  press("Add task");
+  await waitFor(() => expect(h.api.createTask).toHaveBeenCalledOnce());
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
 });

@@ -405,12 +405,22 @@ function TaskEditor({
       setUncertain(true);
   };
   const finish = () => leaveTaskEditor(router, destination, { close });
-  const save = () =>
+  /** What to correct before anything is sent. Nothing is uncertain, so the form stays open. */
+  const refusal = () => {
+    if (!timezone) return "Your account time zone is unavailable. Reopen nohmi to refresh it.";
+    if (kind === "reminder") return null;
+    if (repeatIntervalInvalid(repeat)) return "Repeat every needs a whole number from 1 to 366.";
+    return createTaskInputSchema.shape.estimateMinutes.safeParse(taskFields().estimateMinutes)
+      .success
+      ? null
+      : "Estimate needs a whole number of minutes from 5 to 1,440.";
+  };
+  const save = () => {
+    const refused = refusal();
+    if (refused) return void actionToast(refused).error();
     void action.run(
       "Saving…",
       async () => {
-        if (!timezone)
-          throw new Error("Your account time zone is unavailable. Reopen nohmi to refresh it.");
         if (kind === "reminder") {
           const values = createReminderInputSchema.parse(fields());
           return persisted
@@ -420,8 +430,6 @@ function TaskEditor({
               })
             : api.createReminder(values);
         }
-        if (repeatIntervalInvalid(repeat))
-          throw new Error("Repeat every needs a whole number from 1 to 366.");
         const values = createTaskInputSchema.parse({
           ...taskFields(),
           listId: listId || undefined,
@@ -450,7 +458,10 @@ function TaskEditor({
       handleError,
       (result) => ({ message: result ? "Saved" : "Review the move before saving" }),
     );
-  const commitMove = () =>
+  };
+  const commitMove = () => {
+    const refused = refusal();
+    if (refused) return void actionToast(refused).error();
     void action.run(
       "Moving task…",
       async () => {
@@ -481,6 +492,7 @@ function TaskEditor({
       handleError,
       (result) => ({ message: result ? "Saved" : "Task moved. Edits still in draft" }),
     );
+  };
   const completeTask = async (current: Task) => {
     const result = await completion.complete(current);
     if (!result) return;

@@ -105,7 +105,9 @@ test("command output is complete and failures never reveal stderr", async () => 
 
 test("a timeout settles even while a descendant holds the output open", async () => {
   const started = Date.now();
-  await assert.rejects(run("/bin/sh", ["-c", "sleep 5 & sleep 5"], { timeout: 50 }), /signal/);
+  const parent = `require("node:child_process").spawn("sleep", ["5"], { stdio: "inherit" });
+setTimeout(() => {}, 5000);`;
+  await assert.rejects(run(process.execPath, ["-e", parent], { timeout: 500 }), /signal/);
   assert.ok(Date.now() - started < 3_000);
 });
 

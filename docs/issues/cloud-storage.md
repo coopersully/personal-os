@@ -28,7 +28,7 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 
 - [ ] Register nohmi with Dropbox and set `DROPBOX_CLIENT_ID` and `DROPBOX_CLIENT_SECRET` in production.
       Until then Dropbox is not offered.
-- [ ] Turn on the Drive API in nohmi's Google project and declare the two Drive permissions.
+- [x] (Dec 25) Turn on the Drive API in nohmi's Google project and declare the two Drive permissions.
 - [ ] Set the reporter up again on the Macs, so they read iCloud.
 - [ ] Link each real account once and compare its numbers with the provider's own page.
 - [ ] See the pages in a new iPhone build.

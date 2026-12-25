@@ -9,6 +9,8 @@ import {
 } from "@personal-os/database";
 import {
   type AccessScope,
+  type AutomationHostSchedule,
+  type AutomationHostTrigger,
   automationHostScheduleSchema,
   type CoordinatorChannels,
   type LoadWorkspaceAgentInstructionsInput,
@@ -19,10 +21,9 @@ import {
   type WorkspaceAgentKey,
   workspaceAgents,
 } from "@personal-os/domain";
-import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant, workspaceHostSchedules } from "./automation-host-grant.js";
-import { coordinatorGrantScopes } from "./coordinator-grant.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 import { answeredByLabel, workspaceChat } from "./workspace-chat.js";
@@ -41,13 +42,12 @@ export type WorkspaceAgentHostConfig = {
    * its chat is the main Agent Chat and it runs no workspace maintenance.
    */
   workspace: SpecialistWorkspace | null;
-  /** Exact scope set that identifies this agent's host (see workspace-agents.ts). */
-  scopes: readonly AccessScope[];
   /**
-   * The calling grant must hold exactly `scopes`, no more. The coordinator and Calendar read other
-   * workspaces, so a broader grant could write where they must not.
+   * What this agent needs, and the set that identifies its schedule. The connection may hold more:
+   * one connection hosts every agent, and each run is kept to its own workspace by its instructions
+   * and by the schedule it writes through.
    */
-  exactGrant?: boolean;
+  scopes: readonly AccessScope[];
   /** Person-facing workspace noun used in messages, such as "Mail". */
   noun: string;
   /** Label saved on a new registration, such as "Mail agent". */
@@ -80,6 +80,26 @@ export type WorkspaceAgentHostConfig = {
   onChatSent?(tx: Tx, userId: string, text: string): Promise<void>;
 };
 
+export type ActiveSchedule = Extract<AutomationHostSchedule, { state: "active" }>;
+export type PlaceWorkspaceAgentInput = Pick<RegisterWorkspaceAgentHostInput, "hostSurface"> & {
+  trigger: AutomationHostTrigger;
+  hostAutomationId?: string | undefined;
+};
+
+/** Stands in for the scheduled task's own ID until its app gives one. */
+const unnamedPrefix = "nohmi-agent:";
+export const unnamedTask = (agent: WorkspaceAgentKey) => `${unnamedPrefix}${agent}`;
+export const taskId = (hostAutomationId: string | null) =>
+  hostAutomationId?.startsWith(unnamedPrefix) ? null : hostAutomationId;
+
+/** The next run at this cadence. An interval counts from the run that is happening now. */
+export function nextExpected(trigger: AutomationHostTrigger, at: Date) {
+  if (trigger.type === "scheduled") return nextScheduledAutomationHostSlot(trigger, at);
+  if (trigger.type === "recurring")
+    return new Date(at.getTime() + trigger.recurrence.everyMinutes * 60_000).toISOString();
+  throw new AppError("invalid_request", "Choose how often this agent runs.");
+}
+
 export function createWorkspaceAgentHostService(
   db: Database,
   now: () => Date,
@@ -93,13 +113,7 @@ export function createWorkspaceAgentHostService(
       throw new AppError("not_found", `The ${config.noun} agent has no workspace channel.`);
     return config.workspace;
   }
-  const exactGrant = config.key === "coordinator" || config.exactGrant === true;
-  const grantScopes =
-    config.key === "coordinator"
-      ? coordinatorGrantScopes
-      : exactGrant
-        ? sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb AND ${accessTokens.scopes} <@ ${JSON.stringify(config.scopes)}::jsonb`
-        : sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`;
+  const grantScopes = sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`;
   function liveGrant(at: Date) {
     return sql<boolean>`EXISTS (${db
       .select({ id: accessTokens.id })
@@ -121,7 +135,6 @@ export function createWorkspaceAgentHostService(
     if (
       principal.actorType !== "agent" ||
       !id ||
-      (exactGrant && principal.scopes.size !== config.scopes.length) ||
       !config.scopes.every((scope) => principal.scopes.has(scope))
     )
       throw new AppError("forbidden", config.accessMessage);
@@ -181,6 +194,8 @@ export function createWorkspaceAgentHostService(
     principal: Principal,
     scheduleId: string,
     reason: "owner_cancelled" | "host_unavailable",
+    /** The person turned the agent off, which doesn't wait for a run to let go. */
+    atOnce = false,
   ) {
     if (!config.workspace) return null;
     const [open] = await tx
@@ -199,7 +214,7 @@ export function createWorkspaceAgentHostService(
       )
       .for("update");
     if (!open) return null;
-    if (open.liveLease)
+    if (open.liveLease && !atOnce)
       throw new AppError(
         "conflict",
         `This ${config.noun} run is executing. Wait for it to finish or for its lease to expire.`,
@@ -273,6 +288,40 @@ export function createWorkspaceAgentHostService(
       if (live) return;
     }
     await retireRun(tx, principal, old.id, "host_unavailable");
+  }
+  /** Stop accepting runs from one registration. Its recorded work stays. */
+  async function end(
+    tx: Tx,
+    principal: Principal,
+    { id, schedule: saved }: typeof automationHostSchedules.$inferSelect,
+    requestId: string,
+    atOnce = false,
+  ) {
+    const retiredRunId = await retireRun(tx, principal, id, "owner_cancelled", atOnce);
+    const at = now();
+    const schedule = automationHostScheduleSchema.parse({
+      ...saved,
+      state: "revoked",
+      nextExpectedAt: null,
+      version: saved.version + 1,
+      updatedAt: at.toISOString(),
+    });
+    await tx
+      .update(automationHostSchedules)
+      .set({ schedule, updatedAt: at })
+      .where(eq(automationHostSchedules.id, id));
+    await tx.insert(auditEvents).values(
+      auditValues({
+        principal,
+        requestId,
+        action: `${config.audit.prefix}.disconnect`,
+        entityType: config.audit.host,
+        entityId: id,
+        before: { version: saved.version },
+        after: { version: schedule.version, retiredRunId },
+      }),
+    );
+    return { schedule, retiredRunId };
   }
   function nextSlot(next: string | undefined, at: Date) {
     if (!next || Date.parse(next) <= at.getTime())
@@ -494,7 +543,108 @@ export function createWorkspaceAgentHostService(
         return { schedule, bootstrap: config.bootstrap(id, schedule.version) };
       });
     },
-    async cancel(principal: Principal, id: string, expectedVersion: number, requestId: string) {
+    /**
+     * Make the calling connection this agent's one host, at this cadence. Turning an agent on
+     * again changes its schedule, moves it from another app, or picks it up after a reconnect;
+     * it never leaves two.
+     */
+    async place(
+      principal: Principal,
+      input: PlaceWorkspaceAgentInput,
+      requestId: string,
+    ): Promise<ActiveSchedule> {
+      return db.transaction(async (tx) => {
+        const at = now(),
+          connectionId = await connection(tx, principal, at);
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`agent-host:${principal.userId}:${config.key}`},0))`,
+        );
+        const rows = await tx
+          .select()
+          .from(automationHostSchedules)
+          .where(
+            and(
+              agentSchedules,
+              eq(automationHostSchedules.userId, principal.userId),
+              sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
+            ),
+          )
+          .orderBy(desc(automationHostSchedules.createdAt))
+          .for("update");
+        const own = rows.find(
+          (row) =>
+            row.authorizationConnectionId === connectionId &&
+            row.schedule.hostSurface === input.hostSurface,
+        );
+        for (const row of rows) if (row !== own) await end(tx, principal, row, requestId);
+        const saved = own?.schedule;
+        const same = saved && sameTrigger(saved.trigger, input.trigger);
+        const id = own?.id ?? randomUUID();
+        const schedule = automationHostScheduleSchema.parse({
+          id,
+          tenantAuthorizationConnectionId: connectionId,
+          label: config.label,
+          effectiveScopes: [...config.scopes],
+          version: saved ? saved.version + (same ? 0 : 1) : 1,
+          createdAt: saved?.createdAt ?? at.toISOString(),
+          updatedAt: at.toISOString(),
+          lastObservedAt: saved?.lastObservedAt ?? null,
+          hostSurface: input.hostSurface,
+          hostAutomationId:
+            input.hostAutomationId ?? saved?.hostAutomationId ?? unnamedTask(config.key),
+          trigger: input.trigger,
+          state: "active",
+          nextExpectedAt: nextExpected(input.trigger, at),
+        }) as ActiveSchedule;
+        if (own)
+          await tx
+            .update(automationHostSchedules)
+            .set({ schedule, updatedAt: at })
+            .where(eq(automationHostSchedules.id, id));
+        else
+          await tx.insert(automationHostSchedules).values({
+            id,
+            userId: principal.userId,
+            authorizationConnectionId: connectionId,
+            schedule,
+          });
+        if (!same)
+          await tx.insert(auditEvents).values(
+            auditValues({
+              principal,
+              requestId,
+              action: `${config.audit.prefix}.${own ? "reschedule" : "register"}`,
+              entityType: config.audit.host,
+              entityId: id,
+              before: saved ? { version: saved.version } : null,
+              after: { version: schedule.version, hostSurface: schedule.hostSurface },
+            }),
+          );
+        return schedule;
+      });
+    },
+    /** This agent's active schedules, newest first, and whether each connection still works. */
+    async active(userId: string) {
+      const rows = await db
+        .select({ schedule: automationHostSchedules.schedule, authorized: liveGrant(now()) })
+        .from(automationHostSchedules)
+        .where(
+          and(
+            agentSchedules,
+            eq(automationHostSchedules.userId, userId),
+            sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
+          ),
+        )
+        .orderBy(desc(automationHostSchedules.createdAt));
+      return rows as { schedule: ActiveSchedule; authorized: boolean }[];
+    },
+    async cancel(
+      principal: Principal,
+      id: string,
+      expectedVersion: number,
+      requestId: string,
+      atOnce = false,
+    ) {
       if (principal.actorType !== "user" || principal.userId !== principal.actorId)
         throw new AppError("forbidden", `Only the owner may disconnect a ${config.noun} agent.`);
       return db.transaction(async (tx) => {
@@ -534,31 +684,7 @@ export function createWorkspaceAgentHostService(
             "conflict",
             `This ${config.noun} agent’s registration changed. Refresh before disconnecting.`,
           );
-        const retiredRunId = await retireRun(tx, principal, id, "owner_cancelled");
-        const at = now();
-        const schedule = automationHostScheduleSchema.parse({
-          ...saved,
-          state: "revoked",
-          nextExpectedAt: null,
-          version: saved.version + 1,
-          updatedAt: at.toISOString(),
-        });
-        await tx
-          .update(automationHostSchedules)
-          .set({ schedule, updatedAt: at })
-          .where(eq(automationHostSchedules.id, id));
-        await tx.insert(auditEvents).values(
-          auditValues({
-            principal,
-            requestId,
-            action: `${config.audit.prefix}.disconnect`,
-            entityType: config.audit.host,
-            entityId: id,
-            before: { version: saved.version },
-            after: { version: schedule.version, retiredRunId },
-          }),
-        );
-        return { schedule, retiredRunId };
+        return end(tx, principal, row, requestId, atOnce);
       });
     },
     async beginRun(
@@ -690,13 +816,11 @@ export function createWorkspaceAgentHostService(
   };
 }
 
-function sameTrigger(
-  saved: import("@personal-os/domain").AutomationHostTrigger,
-  incoming: RegisterWorkspaceAgentHostInput["trigger"],
-) {
+function sameTrigger(saved: AutomationHostTrigger, incoming: AutomationHostTrigger) {
   if (saved.type === "scheduled" && incoming.type === "scheduled")
     return (
       saved.timeZone === incoming.timeZone &&
+      (saved.weekdays ?? []).join(",") === (incoming.weekdays ?? []).join(",") &&
       saved.localTimes.join(",") === incoming.localTimes.join(",")
     );
   return (

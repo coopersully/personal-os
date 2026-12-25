@@ -2,6 +2,7 @@ export * from "./active-reminders.js";
 
 export * from "./agent-account.js";
 export * from "./agent-overview.js";
+export * from "./agent-setup.js";
 export * from "./appearance.js";
 export * from "./assistant.js";
 export * from "./auth.js";

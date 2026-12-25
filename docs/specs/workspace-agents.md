@@ -78,7 +78,7 @@ Undo.
 A `workspaceAgents` registry in `packages/domain` lists each agent:
 
 - key: `mail`, `tasks`, `finances`, `calendar`, `coordinator`
-- exact scope set it registers with
+- the permissions it needs; one connection may hold them for every agent
 - its instruction pack: ordered steps, versioned, written by that workspace
 - its maintain tool, if any (`maintain_mail`, `maintain_finances`, later `maintain_calendar`)
 - its default cadence (hourly) and default level
@@ -144,9 +144,9 @@ It never acts inside a workspace itself; workspace agents do. Until a coordinato
 Today uses its fixed ordering (December 7 decision).
 
 It registers with `register_workspace_agent { workspace: "coordinator", ... }` and loads its
-instructions with `load_workspace_instructions` on a connection holding exactly
-`coordinatorHostScopes`. It has no workspace channel and runs no workspace maintenance. Codex uses a 60-minute interval. Claude declares 24 local times at the same minute each hour.
-The exact grant includes Reminders read because Today combines Tasks and Reminders. A live
+instructions with `load_workspace_instructions` on a connection that
+holds `coordinatorHostScopes`. It has no workspace channel and runs no workspace maintenance. It runs
+every hour, three times a day or once a day, as the person chose. The grant includes Reminders read because Today combines Tasks and Reminders. A live
 registration permits queuing specialist requests without granting claim, answer or workspace writes.
 Instruction loading includes up to eight recent messages per channel as separate, untrusted
 excerpts (500 characters each). Reading them never claims a delivery. Finance excerpts may
@@ -165,17 +165,18 @@ reply routine until that routine folds into the coordinator.
 The same four steps everywhere:
 
 1. The workspace works by hand with no agent.
-2. "Add an agent" shows one message to paste into the person's Claude or Codex.
-3. The agent creates its own hourly routine, registers itself, and posts its first message in
-   the channel.
+2. **Turn on** shows what the agent does and never does, where it runs and how often. Claude opens with
+   the request typed in; Codex gets it to paste.
+3. The agent creates its own scheduled task, tells nohmi, and does its first run in that chat. See
+   [turning an agent on](../product/automation-hosts.md#turning-an-agent-on).
 4. Agent surfaces appear. The first run's questions arrive as yes/no cards.
 
 The coordinator is the first agent, set up during first-run onboarding (decided December 8).
 Its first message in the main chat offers each workspace agent that isn't set up yet as a one-tap
 row, so connecting Claude or Codex once leads into every other agent.
 
-Shipped first (slice 6): Today setup asks "Add nohmi to your Claude or Codex?" right after the day,
-with one message to share, and the "You're set up" screen offers one row for each agent not yet
+Shipped first (slice 6): Today setup asks "Let Claude or Codex keep Today in order?" right after the
+day and opens the coordinator's turn-on page, and the "You're set up" screen offers one row for each agent not yet
 added (nohmi, Mail, Finances, Tasks, Calendar). `GET /v1/today/setup` reports which agents are
 added. The main-chat message follows when the coordinator
 answers the main chat itself; today the texting routine still does.
@@ -183,9 +184,9 @@ answers the main chat itself; today the texting routine still does.
 ### 7. The Calendar agent (slice 9)
 
 The Calendar agent registers with `register_workspace_agent { workspace: "calendar" }` on a
-connection holding exactly `calendarHostScopes`: Calendar read and write, Mail read, Tasks read
-and Reminders read. A broader grant is refused, so it can never write Mail or Tasks. It loads its
-hourly pack with `load_workspace_instructions` and answers the Calendar channel through
+connection that holds `calendarHostScopes`: Calendar read and write, Mail read, Tasks read
+and Reminders read. A broader connection is accepted since December 25, so its instructions, not the
+grant, keep it to Calendar. It loads its pack with `load_workspace_instructions` and answers the Calendar channel through
 `process_workspace_chat { workspace: "calendar" }`. Its label is "Calendar agent" and it speaks as
 `calendar`.
 
@@ -223,9 +224,9 @@ hourly pack with `load_workspace_instructions` and answers the Calendar channel 
 ### 8. The Tasks agent (slice 8)
 
 The Tasks agent registers with `register_workspace_agent { workspace: "tasks" }` on a connection
-holding exactly `tasksHostScopes`: Tasks read and write, Mail read, Calendar read and Reminders
-read. A broader grant is refused, so it can never write Mail, Calendar or Reminders. It loads its
-hourly pack with `load_workspace_instructions` and answers the Tasks channel through
+that holds `tasksHostScopes`: Tasks read and write, Mail read, Calendar read and Reminders
+read. A broader connection is accepted since December 25, so its instructions, not the grant, keep it
+to Tasks. It loads its pack with `load_workspace_instructions` and answers the Tasks channel through
 `process_workspace_chat { workspace: "tasks" }`. Its label is "Tasks agent" and it speaks as
 `tasks`. It is built on the registry and shared host, not on PR 466's copied host service.
 

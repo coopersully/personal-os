@@ -154,6 +154,11 @@ export function isCoordinatorHostScopeSet(scopes: readonly string[]) {
   return matchesScopes({ kind: "exact", scopes: coordinatorHostScopes }, scopes);
 }
 
+/** A broader connection can host the coordinator too; which agent a run is comes from its schedule. */
+export function holdsCoordinatorScopes(scopes: ReadonlySet<string>) {
+  return coordinatorHostScopes.every((scope) => scopes.has(scope));
+}
+
 export function isCalendarHostScopeSet(scopes: readonly string[]) {
   return matchesScopes(calendarScopeRule, scopes);
 }

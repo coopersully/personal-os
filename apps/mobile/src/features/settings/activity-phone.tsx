@@ -29,8 +29,8 @@ import {
   groupActivity,
   type UpkeepAgent,
 } from "./agent-activity";
-import { useAgentOverview } from "./agents-overview";
 import { type SettingsApi, useSettingsResource } from "./data";
+import { useAgentOverview } from "./overview-data";
 import { Initials } from "./phone-home";
 import { LoadState, PageNote, PhonePage } from "./phone-page";
 

@@ -54,6 +54,7 @@ import {
 import { createActiveReminderApiClient } from "./features/active-reminders.js";
 
 import { createAgentAccountApi } from "./features/agent-accounts.js";
+import { createAgentSetupApi } from "./features/agent-setup.js";
 import { createAppearancesApiClient } from "./features/appearances.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
@@ -268,6 +269,7 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceActivityApi(request),
     ...createAutomationHostApi(request),
     ...createAgentAccountApi(request),
+    ...createAgentSetupApi(request),
     ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
     ...createCalendarAgentApiClient(request),

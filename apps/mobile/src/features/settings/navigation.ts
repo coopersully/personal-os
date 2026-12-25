@@ -103,6 +103,13 @@ export const settingsDestinations = [
     keywords: "computers mac pc storage battery wake restart",
   },
   {
+    id: "cloud-storage",
+    label: "Cloud storage",
+    group: "Intelligence",
+    icon: "cloud",
+    keywords: "icloud google drive dropbox photos files full space plan",
+  },
+  {
     id: "notifications",
     label: "Notifications",
     group: "App",

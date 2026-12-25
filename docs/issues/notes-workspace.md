@@ -6,7 +6,7 @@ can show real records from every other workspace. The design and its reasons are
 
 ## Done
 
-- [x] **Storage and API**: pages, links and versions (migration `0289`, adds tables only), saves by
+- [x] **Storage and API**: pages, links and versions (migration `0293`, adds tables only), saves by
       revision, search, Trash, history, and records read live from their own workspace.
 - [x] **Markdown, HTML, CSS, JavaScript and TypeScript**: Markdown and HTML in and out, code with colors,
       and Run in an isolated frame.

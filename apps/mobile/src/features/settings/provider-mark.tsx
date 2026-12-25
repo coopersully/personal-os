@@ -22,6 +22,11 @@ const marks: Record<
     light: require("../../../assets/providers/icloud-light.png"),
     dark: require("../../../assets/providers/icloud-dark.png"),
   },
+  dropbox: {
+    title: "Dropbox",
+    light: require("../../../assets/providers/dropbox-light.png"),
+    dark: require("../../../assets/providers/dropbox-dark.png"),
+  },
   x: {
     title: "X",
     light: require("../../../assets/providers/x-light.png"),

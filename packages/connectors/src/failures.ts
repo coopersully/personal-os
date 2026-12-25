@@ -107,7 +107,7 @@ export class ConnectorError extends Error {
 
 export async function connectorHttpError(
   response: Response,
-  provider: "google" | "plaid" | "x",
+  provider: "dropbox" | "google" | "plaid" | "x",
 ): Promise<ConnectorError> {
   const retryAfterMs = retryAfter(response.headers.get("retry-after"));
   const safeProviderError =
@@ -119,7 +119,7 @@ export async function connectorHttpError(
   if (safeProviderError === null) {
     await response.body?.cancel().catch(() => undefined);
   }
-  const label = provider === "google" ? "Google" : provider === "plaid" ? "Plaid" : "X";
+  const label = { dropbox: "Dropbox", google: "Google", plaid: "Plaid", x: "X" }[provider];
   const prefix = provider;
   if (provider === "plaid" && safeProviderError === "INVALID_API_KEYS") {
     return new ConnectorError({

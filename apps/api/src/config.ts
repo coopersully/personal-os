@@ -94,6 +94,8 @@ const configSchema = z
     X_CLIENT_ID: z.string().default(""),
     X_CLIENT_SECRET: z.string().default(""),
     X_REDIRECT_URI: z.url(),
+    DROPBOX_CLIENT_ID: z.string().default(""),
+    DROPBOX_CLIENT_SECRET: z.string().default(""),
   })
   .superRefine((value, context) => {
     const sourceUrl =
@@ -341,6 +343,9 @@ export type AppConfig = {
   xClientId: string;
   xClientSecret: string;
   xRedirectUri: string;
+  /** Cloud storage offers Dropbox only when both are set. */
+  dropboxClientId?: string;
+  dropboxClientSecret?: string;
 };
 
 export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
@@ -446,5 +451,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     xClientId: value.X_CLIENT_ID,
     xClientSecret: value.X_CLIENT_SECRET,
     xRedirectUri: value.X_REDIRECT_URI,
+    dropboxClientId: value.DROPBOX_CLIENT_ID,
+    dropboxClientSecret: value.DROPBOX_CLIENT_SECRET,
   };
 }

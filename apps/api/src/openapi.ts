@@ -6,6 +6,7 @@ import {
   agentAccountRegistrationSchema,
   agentAccountSchema,
   agentAccountUpdateSchema,
+  answerCloudQuestionInputSchema,
   answerComputerQuestionSchema,
   answerFinancePaydaySchema,
   answerTasksAgentItemSchema,
@@ -17,11 +18,13 @@ import {
   calendarAgentEventSchema,
   calendarConflictResultSchema,
   calendarHostScopes,
+  changeCloudFilesInputSchema,
   changeFinancePaydaySchema,
   changeMailViewSchema,
   closeOutTaskSchema,
   computerReportSchema,
   confirmFinanceOpeningStatementInputSchema,
+  connectCloudInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
   createCustomAutomationSchema,
@@ -122,6 +125,7 @@ import {
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
   undoHabitSuggestionInputSchema,
+  updateCloudAccountInputSchema,
   updateComputerSchema,
   updateCustomAutomationSchema,
   updateFinanceAgentStepsInputSchema,
@@ -176,7 +180,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     queryParameter("cursor", { minLength: 1, type: "string" }),
     queryParameter("limit", { maximum: 100, minimum: 1, type: "integer" }),
   ];
-  const computerId = {
+  const recordId = {
     in: "path",
     name: "id",
     required: true,
@@ -527,6 +531,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccessChoice: z.toJSONSchema(agentAccessChoiceSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        AnswerCloudQuestionInput: z.toJSONSchema(answerCloudQuestionInputSchema, { io: "input" }),
+        ChangeCloudFilesInput: z.toJSONSchema(changeCloudFilesInputSchema, { io: "input" }),
+        ConnectCloudInput: z.toJSONSchema(connectCloudInputSchema, { io: "input" }),
+        UpdateCloudAccountInput: z.toJSONSchema(updateCloudAccountInputSchema, { io: "input" }),
         AnswerComputerQuestionInput: z.toJSONSchema(answerComputerQuestionSchema, { io: "input" }),
         ComputerReport: z.toJSONSchema(computerReportSchema, { io: "input" }),
         PairComputerInput: z.toJSONSchema(pairComputerSchema, { io: "input" }),
@@ -3578,6 +3586,151 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/cloud-storage": {
+        get: {
+          security,
+          description:
+            "Every storage account with how full it is, its cost, questions and recent changes. An agent the person directs needs storage:read and sees only the accounts they turned on.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/connect": {
+        post: {
+          security,
+          requestBody: jsonRequest("ConnectCloudInput"),
+          description:
+            "The person only. Returns the provider's sign-in address for the chosen reach, from totals only to changing files.",
+          responses: { 200: { description: "Sign-in address" } },
+        },
+      },
+      "/v1/cloud-storage/callback/dropbox": {
+        get: {
+          description:
+            "Where Dropbox returns after sign-in. Always goes on to Cloud storage in the app, with the account or the problem in the address.",
+          responses: { 303: { description: "Back to the app" } },
+        },
+      },
+      "/v1/cloud-storage/icloud": {
+        post: {
+          security,
+          description:
+            "The person only. Adds iCloud, which one of their Macs reads the next time it reports.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/refresh": {
+        post: {
+          security,
+          description: "Asks for new readings. Nothing is read twice within two minutes.",
+          responses: { 202: { description: "On its way" } },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}": {
+        patch: {
+          security,
+          parameters: [recordId],
+          requestBody: jsonRequest("UpdateCloudAccountInput"),
+          description:
+            "The person only. What agents may do in one account, up to what the sign-in allows, or iCloud's plan size.",
+          responses: {
+            200: { description: "Cloud storage" },
+            409: { description: "Needs a sign-in that allows more" },
+          },
+        },
+        delete: {
+          security,
+          parameters: [recordId],
+          description:
+            "The person only. Forgets everything read from the account and ends the access. Files stay as they are.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}/answers": {
+        post: {
+          security,
+          parameters: [recordId],
+          requestBody: jsonRequest("AnswerCloudQuestionInput"),
+          description: "The person only. Answers a question about one account.",
+          responses: {
+            200: { description: "Cloud storage" },
+            409: { description: "Already settled" },
+          },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}/answers/{kind}": {
+        delete: {
+          security,
+          parameters: [
+            recordId,
+            { in: "path", name: "kind", required: true, schema: { type: "string" } },
+          ],
+          description: "The person only. Takes an answer back, so the question can return.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}/file": {
+        get: {
+          security,
+          parameters: [recordId, queryParameter("file", { type: "string" })],
+          description:
+            "One file's contents: text up to 200 KB, and a link that works for four hours. Opening is written to the activity log.",
+          responses: { 200: { description: "The file" } },
+        },
+      },
+      "/v1/cloud-storage/files": {
+        get: {
+          security,
+          parameters: [
+            queryParameter("q", { type: "string", maxLength: 200 }),
+            queryParameter("accountId", { type: "string", format: "uuid" }),
+            queryParameter("sort", { type: "string", enum: ["best", "largest", "oldest"] }),
+            queryParameter("offset", { type: "integer", minimum: 0 }),
+            queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+          ],
+          description: "File names across accounts. `reading` lists accounts still being read.",
+          responses: { 200: { description: "Files" } },
+        },
+      },
+      "/v1/cloud-storage/changes": {
+        post: {
+          security,
+          requestBody: jsonRequest("ChangeCloudFilesInput"),
+          description:
+            "Moves, renames or trashes up to 200 files as one request. An agent's request to trash anything waits for the person's yes.",
+          responses: {
+            202: { description: "The change, asked or on its way" },
+            403: { description: "Changes are off for this account" },
+            409: { description: "A file already has a change waiting" },
+          },
+        },
+      },
+      "/v1/cloud-storage/changes/{id}": {
+        get: {
+          security,
+          parameters: [recordId],
+          description: "How far one request got, file by file.",
+          responses: { 200: { description: "The change" } },
+        },
+      },
+      "/v1/cloud-storage/changes/{id}/answer": {
+        post: {
+          security,
+          parameters: [recordId],
+          description: "The person only. Yes sends the files to the trash and no leaves them.",
+          responses: {
+            200: { description: "Cloud storage" },
+            409: { description: "Already answered" },
+          },
+        },
+      },
+      "/v1/cloud-storage/changes/{id}/undo": {
+        post: {
+          security,
+          parameters: [recordId],
+          description: "Puts every file of one request back, within 30 days.",
+          responses: { 202: { description: "The change, being undone" } },
+        },
+      },
       "/v1/computers": {
         get: {
           security,
@@ -3608,14 +3761,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/computers/{id}": {
         patch: {
           security,
-          parameters: [computerId],
+          parameters: [recordId],
           requestBody: jsonRequest("UpdateComputerInput"),
           description: "The person only. Renames a computer or says whether it stays on.",
           responses: { 200: { description: "Computers" } },
         },
         delete: {
           security,
-          parameters: [computerId],
+          parameters: [recordId],
           description: "The person only. Forgets the computer and refuses its reporter.",
           responses: { 200: { description: "Computers" } },
         },
@@ -3623,7 +3776,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/computers/{id}/access": {
         put: {
           security,
-          parameters: [computerId],
+          parameters: [recordId],
           requestBody: jsonRequest("SetComputerAccessInput"),
           description: "The person only. Off, Look or Run for one connected app on one computer.",
           responses: { 200: { description: "Computers" } },
@@ -3632,7 +3785,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/computers/{id}/actions": {
         post: {
           security,
-          parameters: [computerId],
+          parameters: [recordId],
           requestBody: jsonRequest("RunComputerActionInput"),
           description:
             "Wake, restart or clear. The person's own request starts at once. An agent needs Run on that computer: it may wake it, and anything else waits for the person's yes.",

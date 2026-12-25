@@ -56,6 +56,10 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/settings/computers-art.tsx",
     "apps/mobile/src/features/settings/device.tsx",
     "apps/mobile/src/features/settings/devices.tsx",
+    // Each storage account as a cloud filled as far as it is, and one account's use over time.
+    "apps/mobile/src/features/settings/cloud-account.tsx",
+    "apps/mobile/src/features/settings/cloud-art.tsx",
+    "apps/mobile/src/features/settings/cloud-storage.tsx",
     // The large page drawings; docs/design/pictures.md holds their rules.
     "apps/mobile/src/components/picture.tsx",
     "apps/mobile/src/features/calendar/away-picture.tsx",

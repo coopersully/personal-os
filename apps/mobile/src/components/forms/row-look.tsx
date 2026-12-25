@@ -19,6 +19,7 @@ export const rowTone = {
   orange: "#b8480b",
   night: "#31416e",
   memory: "#261c5c",
+  storage: "#1f6f9f",
   done: "#23784f",
 };
 

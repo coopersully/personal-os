@@ -248,6 +248,7 @@ beforeEach(() => {
     deciding: false,
   };
   h.api = {
+    getCloudStorage: vi.fn(async () => ({ accounts: [], questions: [], changes: [] })),
     listComputers: vi.fn(async () => ({
       computers: [],
       question: null,

@@ -14,6 +14,11 @@ export const accessAreas: Record<
   calendar: { label: "Calendar", icon: "calendar" },
   finances: { label: "Finances", icon: "finances" },
   notes: { label: "Notes", detail: "Never your private pages", icon: "note" },
+  storage: {
+    label: "Cloud storage",
+    detail: "Only in the accounts you turn on",
+    icon: "cloud",
+  },
   memory: {
     label: "Memory",
     detail: "About you, and saved X posts",
@@ -37,7 +42,9 @@ export function useAreaColor() {
         ? rowTone.orange
         : area === "texting"
           ? rowTone.gray
-          : t[area];
+          : area === "storage"
+            ? rowTone.storage
+            : t[area];
 }
 
 /** Short choices side by side, from off to the most an app may do. */

@@ -38,6 +38,7 @@ const names = [
   "Edit",
   "X",
   "Trash",
+  "Cloud",
   "Check",
   "House",
   "Star",

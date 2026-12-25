@@ -310,6 +310,8 @@ export const accessScopeSchema = z.enum([
   "finances:execute",
   "finances:maintain",
   "bookmarks:read",
+  "storage:read",
+  "storage:write",
   "texting:read",
   "texting:write",
   "texting:execute",

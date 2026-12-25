@@ -39,6 +39,8 @@ export const scopeLabels: Record<AccessScope, string> = {
   "mail:write": "Manage mail",
   "reminders:read": "Read reminders",
   "reminders:write": "Manage reminders",
+  "storage:read": "See and open files in cloud storage",
+  "storage:write": "Move, rename and trash files in cloud storage",
   "tasks:read": "Read tasks",
   "tasks:write": "Manage tasks",
   "texting:read": "Read text conversation",

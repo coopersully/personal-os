@@ -1,0 +1,31 @@
+# App icons people can pick
+
+Outcome: a person can choose how nohmi looks on their Home Screen, and can put a workspace there on
+its own. Cooper asked for the first on December 25, 2026, then for a better drawn set, then for the
+workspace icons.
+
+## Pick an icon
+
+- [x] 16 icons, counting today's Graphite, which stays the default
+- [x] Picker in Settings, Look, with a ring around the current icon
+- [x] Icon sets and their names added to the Xcode project on every prebuild
+- [x] Built in Xcode for the simulator, with every icon set in the app
+- [ ] Changed on a simulator
+- [ ] In a build on Cooper's iPhone
+
+## Workspaces on the Home Screen
+
+- [x] A page for each workspace (`/open/mail/`) with that workspace's icon, which opens the app there
+- [x] A setup page in the iPhone app (Settings, Look, Workspace icons) that opens each one to add
+- [x] The same guide on the public site at `/home-screen/`
+- [x] Both paths kept on nohmi.xyz when the app moves to app.nohmi.xyz
+- [x] Mail added from Safari on iOS 27: right icon and name, and the steps name the buttons iOS shows
+- [ ] Opened from the Home Screen on a simulator, with "Open as Web App" on and off
+
+## Acceptance
+
+- One tap changes the icon, and Graphite brings back the app's own.
+- When iOS refuses, the ring goes back and a toast says the icon is the same as before.
+- A workspace's page opens the app at that workspace on an iPhone, and the website anywhere else.
+- The guide never adds the steps page: its address drops `?add` before the person taps Share.
+- The picker is hidden where the icon can't change: the browser, the Mac and older iPhone builds.

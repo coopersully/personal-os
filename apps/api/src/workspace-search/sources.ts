@@ -31,20 +31,20 @@ const source = (value: SearchSource) => value;
 const merchant = "coalesce(m.display_name, t.merchant)";
 const postingDay =
   "CASE WHEN t.transaction_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' AND pg_input_is_valid(t.transaction_date, 'timestamp with time zone') THEN to_char(t.transaction_date::timestamptz AT TIME ZONE u.planning_timezone, 'YYYY-MM-DD') ELSE t.transaction_date END";
+/** A provider's all-day event is a date at UTC midnight; a local one starts at home's midnight. */
+const eventZone =
+  "CASE WHEN t.all_day AND t.provider <> 'local' THEN 'UTC' ELSE u.planning_timezone END";
 export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]> = {
   calendar: [
     source({
       from: "calendar_events t JOIN calendars c ON c.id = t.calendar_id AND c.user_id = t.user_id JOIN users u ON u.id = t.user_id",
       kind: "Event",
       title: "t.title",
-      preview:
-        "concat(to_char(t.starts_at AT TIME ZONE u.planning_timezone, 'Mon DD, YYYY HH24:MI'), ' · ', c.name, ' · ', coalesce(t.location, t.notes, ''))",
+      preview: `concat(to_char(t.starts_at AT TIME ZONE ${eventZone}, 'Mon DD, YYYY HH24:MI'), ' · ', c.name, ' · ', coalesce(t.location, t.notes, ''))`,
       text: "concat(t.title, ' ', t.notes, ' ', t.location, ' ', c.name)",
-      href: "'/calendar?follow=0&date=' || to_char(t.starts_at AT TIME ZONE u.planning_timezone, 'YYYY-MM-DD') || '&event=' || t.id",
+      href: `'/calendar?follow=0&date=' || to_char(t.starts_at AT TIME ZONE ${eventZone}, 'YYYY-MM-DD') || '&event=' || t.id`,
       state: "CASE WHEN NOT c.is_selected THEN 'Hidden calendar' ELSE NULL END",
-      // A provider's all-day event is a date at UTC midnight; a local one starts at home's midnight.
-      startsAt:
-        "CASE WHEN t.all_day THEN to_char(t.starts_at AT TIME ZONE CASE WHEN t.provider = 'local' THEN u.planning_timezone ELSE 'UTC' END, 'YYYY-MM-DD') ELSE to_char(t.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END",
+      startsAt: `CASE WHEN t.all_day THEN to_char(t.starts_at AT TIME ZONE ${eventZone}, 'YYYY-MM-DD') ELSE to_char(t.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') END`,
       at: "t.starts_at",
       where: "t.deleted_at IS NULL AND c.deleted_at IS NULL AND t.status <> 'cancelled'",
     }),

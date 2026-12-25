@@ -16,6 +16,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({
+  toast: vi.fn(),
   timezone: "America/New_York" as string | undefined,
   confirm: vi.fn(),
   error: vi.fn(),
@@ -103,6 +104,8 @@ vi.mock("../../components/forms/planning-picker", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
+vi.mock("sonner-native", () => ({ toast: { error: h.toast } }));
+vi.mock("../tasks/data", () => ({ errorMessage: () => "Couldn’t confirm the result." }));
 vi.mock("../../theme", () => ({
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, page: 20 },
   useTheme: () => ({}),
@@ -122,13 +125,19 @@ vi.mock("./data", () => ({
   }),
   useSettingsAction: () => ({
     pending: false,
-    run: async (action: (api: unknown) => Promise<unknown>, success?: string) => {
+    run: async (
+      action: (api: unknown) => Promise<unknown>,
+      success?: string,
+      _loading?: string,
+      explain?: (error: unknown) => string,
+    ) => {
       try {
         const value = await action(h.api);
         if (success) h.success(success);
         return { ok: true, value };
       } catch (error) {
         h.error(error);
+        if (explain) h.toast(explain(error));
         return { ok: false };
       }
     },
@@ -1073,6 +1082,31 @@ it("creates a partial payroll statement with unknown optional values and an acco
     nextPayday: null,
     effectiveDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
   });
+});
+
+it("keeps a mistyped payroll amount open to correct and says when a change waits for review", async () => {
+  h.resources["finance-configuration"] = {
+    income: { state: "loaded", value: payrollFixture() },
+    accounts: { state: "unavailable", reason: "not_connected" },
+  };
+  render(<PayrollSettingsScreen />);
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  change("Expected net paycheck", "2,615");
+  save();
+  expect(h.toast).toHaveBeenLastCalledWith(
+    "Enter a nonnegative amount with up to two decimal places.",
+  );
+  expect(h.payroll).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  h.payroll.mockResolvedValueOnce({ status: "pending_review" });
+  change("Expected net paycheck", "2615");
+  save();
+  await waitFor(() =>
+    expect(h.toast).toHaveBeenLastCalledWith(
+      expect.stringContaining("This payroll change is pending review."),
+    ),
+  );
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 });
 
 it("keeps payroll account selection unavailable while related account data is missing and uses explicit optional facts", async () => {

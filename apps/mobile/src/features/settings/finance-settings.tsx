@@ -20,6 +20,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
@@ -28,6 +29,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { byDisplayName } from "../../lib/display-order";
 import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
+import { errorMessage } from "../tasks/data";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
@@ -1133,33 +1135,51 @@ function PayrollEditor({
       <FormSave
         workspace="finances"
         disabled={!dirty || action.pending || blocked}
-        onPress={() =>
-          void action.run(async (api) => {
-            try {
-              const result = await api.updateFinanceProfile(
-                payrollInput(baseline, draft, state.user?.planningTimezone ?? "UTC"),
-              );
-              if ("status" in result) {
-                if (result.status !== "applied")
-                  throw new Error(
-                    result.status === "pending_review"
-                      ? "This payroll change is pending review. Your draft is retained; reload to check the saved state before changing it again."
-                      : "More information is required before this payroll change can apply.",
-                  );
-                setBaseline(result.result);
-                setDraft(forProfile(result.result));
-              } else {
-                setBaseline(result);
-                setDraft(forProfile(result));
+        onPress={() => {
+          let input: ReturnType<typeof payrollInput>;
+          try {
+            input = payrollInput(baseline, draft, state.user?.planningTimezone ?? "UTC");
+          } catch (error) {
+            // Nothing was sent, so the draft stays open to correct.
+            actionToast(
+              error instanceof Error && error.name !== "ZodError"
+                ? error.message
+                : "Check the payroll details and try again.",
+            ).error();
+            return;
+          }
+          // The server's own answer when it holds the change, not a request that failed.
+          let held: string | undefined;
+          void action.run(
+            async (api) => {
+              try {
+                const result = await api.updateFinanceProfile(input);
+                if ("status" in result) {
+                  if (result.status !== "applied") {
+                    held =
+                      result.status === "pending_review"
+                        ? "This payroll change is pending review. Your draft is retained; reload to check the saved state before changing it again."
+                        : "More information is required before this payroll change can apply.";
+                    throw new Error(held);
+                  }
+                  setBaseline(result.result);
+                  setDraft(forProfile(result.result));
+                } else {
+                  setBaseline(result);
+                  setDraft(forProfile(result));
+                }
+                await cache.invalidateQueries({ queryKey: ["settings"] });
+                await cache.invalidateQueries({ queryKey: ["finances"] });
+              } catch (error) {
+                setBlocked(true);
+                throw error;
               }
-              await cache.invalidateQueries({ queryKey: ["settings"] });
-              await cache.invalidateQueries({ queryKey: ["finances"] });
-            } catch (error) {
-              setBlocked(true);
-              throw error;
-            }
-          }, "Payroll details saved")
-        }
+            },
+            "Payroll details saved",
+            undefined,
+            (error) => held ?? errorMessage(error),
+          );
+        }}
       />
     </View>
   );

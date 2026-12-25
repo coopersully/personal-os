@@ -190,6 +190,23 @@ describe("the Mac reporter", () => {
     expect(sized).not.toMatch(/Desktop|Documents|Library|Trash/);
   });
 
+  it("counts a named folder inside the person's own home once", () => {
+    const one = mac(
+      { measure: [{ name: "Game server", path: "/Users/sam/server/world" }] },
+      [],
+      [
+        [/^ls -1A/, "server\ncode\n"],
+        [/sam\/server\/world'/, "10000000\ttotal"],
+        [/sam\/code'/, "30000000\ttotal"],
+      ],
+    );
+    reporter.measure(one.host, now);
+    expect(JSON.parse(one.files.get("measured.json") ?? "").items).toEqual([
+      { name: "Game server", bytes: 10_240_000_000 },
+      { name: "Projects and tools", bytes: 20_480_000_000 },
+    ]);
+  });
+
   it("refuses anything its own settings don't allow", () => {
     const orders = [
       { id, kind: "restart" },

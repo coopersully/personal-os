@@ -254,15 +254,22 @@ function measure(host, now) {
     /^\/Users\/[^/]+\/*$/.test(rule.path)
       ? partsOf(rule.path.replace(/\/+$/, ""), rule)
       : [rule.path];
+  const named = (settings.measure ?? []).map((rule) => ({
+    name: rule.name,
+    path: rule.path,
+    bytes: size(placesOf(rule), rule),
+  }));
+  const mine = partsOf(home);
+  // A folder with a name of its own isn't counted a second time with the rest of the home it is in.
+  const counted = named
+    .filter(({ path }) => mine.some((part) => path === part || path.startsWith(`${part}/`)))
+    .reduce((sum, { bytes }) => sum + bytes, 0);
   const items = [
-    ...(settings.measure ?? []).map((rule) => ({
-      name: rule.name,
-      bytes: size(placesOf(rule), rule),
-    })),
+    ...named.map(({ name, bytes }) => ({ name, bytes })),
     { name: "Apps", bytes: size(["/Applications"]) },
     {
       name: "Projects and tools",
-      bytes: size([...partsOf(home), `${home}/Library/Developer`, "/opt", "/usr/local"]),
+      bytes: size([...mine, `${home}/Library/Developer`, "/opt", "/usr/local"]) - counted,
     },
     {
       name: "macOS",

@@ -3,6 +3,7 @@
 // Expo export, the export test host (e2e/export-host.ts) and the release wiring (NOH-164) all
 // read it from here, so production nginx can be checked against one list.
 import { legacyGuideChapters } from "./guide-pages.js";
+import { homeScreenPaths } from "./home-screen.js";
 
 /** Directory pages rendered by the public generator, each served as `/<slug>/index.html`. */
 export const publicDocumentSlugs = [
@@ -15,16 +16,22 @@ export const publicDocumentSlugs = [
   "data-use",
   "sms",
   "support",
+  "home-screen",
 ] as const;
 
 /** Former per-workspace guide addresses; each is a static redirect page into the one guide. */
 export const legacyGuidePaths = legacyGuideChapters.map((chapter) => `docs/${chapter}`);
 
 /**
- * Every fixed directory page the generator writes, documents and legacy redirects together.
+ * Every fixed directory page the generator writes: documents, legacy redirects and the pages
+ * behind the workspace icons.
  * Design research essays (`docs/research/<slug>`) are added from content/public/research.json.
  */
-export const publicDirectoryPaths = [...publicDocumentSlugs, ...legacyGuidePaths];
+export const publicDirectoryPaths = [
+  ...publicDocumentSlugs,
+  ...legacyGuidePaths,
+  ...homeScreenPaths,
+];
 
 export const immutableCacheControl = "public, max-age=31536000, immutable";
 export const revalidateCacheControl = "no-cache";

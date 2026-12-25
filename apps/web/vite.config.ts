@@ -122,7 +122,7 @@ export default defineConfig(({ mode }) => {
           // Public policies must remain real HTML pages, including for installed PWAs.
           navigateFallbackDenylist: [
             /^\/previews\//,
-            /^\/(about|manifesto|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
+            /^\/(about|manifesto|docs|privacy|terms|data-use|sms|support|home-screen|open)(?:\/|$)/,
             /^\/active-cards-playground\.html(?:\?|$)/,
           ],
           runtimeCaching: [

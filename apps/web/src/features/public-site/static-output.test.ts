@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { legacyGuideChapters } from "./guide-pages.js";
+import { homeScreenWorkspaces } from "./home-screen.js";
 import { publicDocuments } from "./layout.js";
 import {
   activeCardPreviewFiles,
@@ -43,6 +44,7 @@ describe("static delivery contract", () => {
     expect(publicDirectoryPaths).toEqual([
       ...publicDocumentSlugs,
       ...legacyGuideChapters.map((chapter) => `docs/${chapter}`),
+      ...homeScreenWorkspaces.map(({ id }) => `open/${id}`),
     ]);
   });
 

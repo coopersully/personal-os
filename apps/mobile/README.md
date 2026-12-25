@@ -67,6 +67,11 @@ generated Xcode project. The artwork is `app-icons/artwork.mjs`; `pnpm app-icons
 icons and the pictures in the picker from it. iOS shows its own message when the icon changes. An
 older build without the module hides the picker, so a new icon needs a new native build.
 
+"Workspace icons" under the picker opens `/home-screen/` on the public site. From there a person adds
+`/open/<workspace>/` to the Home Screen: a page with that workspace's icon that opens
+`personal-os://<workspace>`. The pages are `apps/web/src/features/public-site/home-screen.ts`, and
+`pnpm app-icons` draws their icons too.
+
 ## Widgets and Siri
 
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated

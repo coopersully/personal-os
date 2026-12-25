@@ -14,11 +14,14 @@ workspace icons.
 
 ## Workspaces on the Home Screen
 
-- [ ] A page for each workspace with that workspace's icon, which opens the app there
-- [ ] A guide for adding them
+- [x] A page for each workspace (`/open/mail/`) with that workspace's icon, which opens the app there
+- [x] A guide for adding them at `/home-screen/`, linked from Settings, Look
+- [ ] Opened from the Home Screen on a simulator, with "Open as Web App" on and off
 
 ## Acceptance
 
 - One tap changes the icon, and Graphite brings back the app's own.
 - When iOS refuses, the ring goes back and a toast says the icon is the same as before.
+- A workspace's page opens the app at that workspace on an iPhone, and the website anywhere else.
+- The guide never adds the steps page: its address drops `?add` before the person taps Share.
 - The picker is hidden where the icon can't change: the browser, the Mac and older iPhone builds.

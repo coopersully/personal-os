@@ -194,6 +194,21 @@
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
   },
+  "/home-screen": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/home-screen/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/home-screen/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "A Home Screen icon for each workspace · nohmi | A Home Screen icon for each workspace. | https://nohmi.xyz/home-screen/ | "
+  },
   "/icon.svg": {
     "status": 200,
     "contentType": "image/svg+xml",
@@ -230,6 +245,81 @@
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
     "meaning": ""
+  },
+  "/open/calendar": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/open/calendar/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/open/calendar/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Calendar | Add Calendar to your Home Screen |  | "
+  },
+  "/open/finances": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/open/finances/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/open/finances/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Finances | Add Finances to your Home Screen |  | "
+  },
+  "/open/mail": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/open/mail/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/open/mail/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Mail | Add Mail to your Home Screen |  | "
+  },
+  "/open/tasks": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/open/tasks/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/open/tasks/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Tasks | Add Tasks to your Home Screen |  | "
+  },
+  "/open/today": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/open/today/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/open/today/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Today | Add Today to your Home Screen |  | "
   },
   "/previews/tasks/": {
     "status": 200,

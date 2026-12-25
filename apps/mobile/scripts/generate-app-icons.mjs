@@ -1,6 +1,8 @@
 // Draws the app icons a person can pick in Settings, Look, from app-icons/artwork.mjs:
 //   app-icons/<id>.png          1024px, opaque, for the asset catalog (plugins/with-app-icons.cjs)
 //   assets/app-icons/<id>.png   180px, the picture in the picker
+//   apps/web/public/brand/home-screen/<workspace>.png   512px, for the pages that put a workspace
+//                               on the Home Screen (apps/web/src/features/public-site/home-screen.ts)
 // Graphite is the app's own icon (assets/icon.png), so it only needs the small picture.
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -23,6 +25,14 @@ const catalog = JSON.parse(await readFile(resolve(mobile, "app-icons/catalog.jso
 const artwork = drawAppIcons({ serif, walnut });
 const graphite = await readFile(resolve(root, "apps/web/public/icon-maskable.svg"), "utf8");
 
+const workspaceIcons = {
+  Sunrise: "today",
+  Mail: "mail",
+  Tasks: "tasks",
+  Calendar: "calendar",
+  Finances: "finances",
+};
+
 const browser = await chromium.launch(
   process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
 );
@@ -33,15 +43,18 @@ try {
       ? graphite
       : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${artwork[id]}</svg>`;
     if (!primary && !artwork[id]) throw new Error(`No artwork for ${id}`);
-    for (const [folder, size] of [
-      ...(primary ? [] : [["app-icons", 1024]]),
-      ["assets/app-icons", 180],
+    for (const [file, size] of [
+      ...(primary ? [] : [[`app-icons/${id}.png`, 1024]]),
+      [`assets/app-icons/${id}.png`, 180],
+      ...(workspaceIcons[id]
+        ? [[`../web/public/brand/home-screen/${workspaceIcons[id]}.png`, 512]]
+        : []),
     ]) {
       const page = await browser.newPage({ viewport: { width: size, height: size } });
       await page.setContent(
         `<style>html,body{margin:0}body>svg{display:block;width:${size}px;height:${size}px}</style>${svg}`,
       );
-      await writeFile(resolve(mobile, folder, `${id}.png`), await page.screenshot());
+      await writeFile(resolve(mobile, file), await page.screenshot());
       await page.close();
     }
   }

@@ -32,6 +32,8 @@ const webOnly = new Set([
   "data-use",
   "sms",
   "support",
+  "home-screen",
+  "open",
   "sitemap.xml",
 ]);
 

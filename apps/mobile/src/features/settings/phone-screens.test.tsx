@@ -460,6 +460,15 @@ describe("The pages behind Settings", () => {
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
     expect(screen.queryByText("Couldn’t open iPhone settings")).toBeNull();
   });
+
+  it("opens the guide to workspace icons on the public site", async () => {
+    show(<PhoneLookScreen />);
+    fireEvent.click(await row("Workspace icons"));
+    expect(h.openURL).toHaveBeenCalledWith("https://nohmi.xyz/home-screen/");
+    h.openURL.mockRejectedValueOnce(new Error("no"));
+    fireEvent.click(await row("Workspace icons"));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  });
 });
 
 describe("Agents", () => {

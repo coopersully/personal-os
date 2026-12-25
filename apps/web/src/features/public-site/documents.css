@@ -986,6 +986,30 @@
 .public-prose a:focus-visible {
   background: var(--accent);
 }
+.public-prose .public-home-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 1.25rem 0.75rem;
+  margin: 1.25rem 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+.public-prose .public-home-icons li {
+  margin: 0;
+}
+.public-prose .public-home-icons a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.public-prose .public-home-icons img {
+  border-radius: 1.25rem;
+}
 .public-prose blockquote {
   margin: 1.5rem 0;
   padding: 1.5rem;

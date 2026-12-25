@@ -1197,7 +1197,13 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
           { syncedAccountIds },
           `Synchronized ${syncedAccountIds.length} of ${accountIds.length} accounts.`,
         ),
-        ...(issues.length ? { diagnostics: { issues } } : {}),
+        ...(issues.length
+          ? {
+              diagnostics: { issues },
+              outcome: syncedAccountIds.length ? ("work_remaining" as const) : ("failed" as const),
+              remainingWork: { categories: ["account_sync"], count: issues.length },
+            }
+          : {}),
       });
     },
   );

@@ -40,7 +40,6 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../../navigation/workspace-motion", () => ({
   useWorkspaceMotion: () => null,
-  regionMotion: vi.fn(),
 }));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 

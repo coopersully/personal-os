@@ -7,6 +7,7 @@ import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { LinkedConversation } from "../mail/linked-conversation";
 import { pendingLink, subscribeToLinks, takeLink } from "./pending";
+import { useQuickActions } from "./quick-actions";
 
 const feedback = "open-link";
 
@@ -15,6 +16,7 @@ const feedback = "open-link";
  * user, so a link that arrived earlier waits for sign-in. Outcomes are reported by Sonner alone.
  */
 export function LinkOpener() {
+  useQuickActions();
   const { session } = useAuth();
   const mail = useWorkspaceAccess().includes("mail");
   const ready = !!useRootNavigationState()?.key;

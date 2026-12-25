@@ -50,6 +50,7 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: h.openURL },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
@@ -972,7 +973,7 @@ it("adds an event from one short page, naming a clash while it can still be chan
   expect(await screen.findByText("8:00 to 8:30 PM")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   await press("Calendar, Personal");
-  await press("Use Work");
+  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
   await press(/^Add place/);
   fireEvent.change(screen.getByRole("textbox", { name: "Place" }), {
     target: { value: "Olmsted" },
@@ -1354,4 +1355,53 @@ it("says what is wrong with a calendar, and what an unnamed account is", async (
   mount(<CalendarsPage />);
   expect(await heading("Other calendars")).toBeVisible();
   expect(screen.getByText("Reconnect this account to update")).toBeVisible();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("joins, blocks, edits and deletes an event from its row", async () => {
+  const call = event("lunch", "Lunch", "18:00", "19:00", {
+    location: "12 Example Street",
+    conferenceUrl: "https://meet.example.test/call",
+  });
+  h.api.listEvents = vi.fn().mockResolvedValue([call]);
+  h.api.getEvent = vi.fn().mockResolvedValue(call);
+  h.api.deleteEvent = vi.fn().mockResolvedValue(undefined);
+  mount(<CalendarRoute />);
+  await press("Day");
+  const row = await button(/^Lunch, 1:00 PM/);
+  expect(held(row)).toEqual(["Join call", "Directions", "Block time", "Edit", "Delete"]);
+  await press("Join call");
+  await waitFor(() => expect(h.openURL).toHaveBeenLastCalledWith("https://meet.example.test/call"));
+  fireEvent.contextMenu(row);
+  await press("Block time");
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-blocks",
+    params: { id: "lunch" },
+  });
+  fireEvent.contextMenu(row);
+  await press("Edit");
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { id: "lunch" },
+  });
+});
+
+it("offers nothing to change on an event that is read only", async () => {
+  h.api.listEvents = vi
+    .fn()
+    .mockResolvedValue([
+      event("fair", "Street fair", "18:00", "19:00", { calendarId: "holidays" }),
+    ]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(held(await button(/^Street fair/))).toEqual(["Block time"]);
 });

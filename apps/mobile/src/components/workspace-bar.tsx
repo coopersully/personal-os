@@ -1,7 +1,16 @@
 import * as Haptics from "expo-haptics";
 import { type Href, router, useIsFocused, usePathname, useSegments } from "expo-router";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useWorkspaceAccess } from "../navigation/access";
 import { leaveTo } from "../navigation/leave-to";
@@ -10,6 +19,13 @@ import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
 import { Chevron } from "./chevron";
 import { useMenuWorkspaces, type Workspace, workspaceAt } from "./current-workspace";
+import {
+  type Anchor,
+  controlAnchor,
+  type DropdownItem,
+  DropdownMenu,
+  dropdownDetailWidth,
+} from "./dropdown";
 import {
   HeaderCircle,
   type HeaderSky,
@@ -23,21 +39,14 @@ import {
   useHeaderPage,
   workspaceHref,
 } from "./header-page";
+import { type HeaderPlace, headerPlaces } from "./header-places";
 import { Icon } from "./icons";
 import { usePageSearch } from "./page-search";
 import type { RowAction } from "./row-action-button";
 import { RowActions } from "./row-actions";
 import { useLogout } from "./use-logout";
-import { WorkspacePicker } from "./workspace-picker";
-import { workspaceRow } from "./workspace-row";
-import { useWorkspaceStatuses } from "./workspace-status";
-
-/** Pages with the workspace header that are not workspaces themselves. */
-export const headerPlaces = {
-  memory: { label: "Memory", icon: "memory", path: "/memory" },
-  agents: { label: "Agents", icon: "bolt", path: "/settings/agents" },
-} as const;
-export type HeaderPlace = keyof typeof headerPlaces;
+import { useWorkspaceMenu } from "./workspace-menu";
+import { type ItemPlace, WorkspacePicker } from "./workspace-picker";
 
 /** Pages inside a workspace that are opened from another one, so they go back instead. */
 const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
@@ -48,8 +57,8 @@ const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
 };
 
 /**
- * The iPhone header: where you are, search and "…". The name opens Go to; holding it and sliding
- * jumps straight to a workspace. A page adds to it with `useWorkspaceHeader`.
+ * The iPhone header: where you are, search and "…". The name opens the menu of workspaces;
+ * holding it and sliding jumps straight to one. A page adds to it with `useWorkspaceHeader`.
  */
 export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPlace }) {
   const t = useTheme();
@@ -82,9 +91,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   useEffect(() => {
     const request = active ? takeHeaderRequest() : null;
     if (!request) return;
-    if ("filter" in request) search.change(request.filter);
-    else if (motion) motion.switchWorkspace(request.workspace);
-    else router.replace(workspaceHref(request.workspace));
+    search.change(request.filter);
   }, [active, live]);
 
   const { logout, signingOut } = useLogout();
@@ -97,6 +104,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
           {
             id: "header-chat",
             label: "Agent chat",
+            short: "Chat",
             icon: "comment" as const,
             onPress: () => router.push(chat as Href),
           },
@@ -168,8 +176,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
             tone={tone}
             label={place ? headerPlaces[place].label : current.label}
             icon={place ? headerPlaces[place].icon : current.icon}
-            current={place ? null : current.id}
-            options={menuWorkspaces}
+            current={place ?? current.id}
             onPick={(id) =>
               motion ? motion.switchWorkspace(id) : router.dismissTo(workspaceHref(id))
             }
@@ -258,30 +265,34 @@ export function DetailBar({ sky, ...props }: DetailBarProps & { sky: HeaderSky }
   );
 }
 
-/** The workspace's name. A tap opens Go to; holding shows the workspaces to slide to. */
+/** The workspace's name. A tap opens the menu of places; holding shows it to slide over. */
 function PlacePill({
   label,
   icon,
   tone,
   current,
-  options,
   onPick,
 }: {
   label: string;
   icon: Workspace["icon"] | (typeof headerPlaces)[HeaderPlace]["icon"];
   tone: { ink: string; fill: string };
-  current: string | null;
-  options: readonly Workspace[];
-  onPick: (id: Workspace["id"]) => void;
+  current: string;
+  onPick: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
-  const statuses = useWorkspaceStatuses(open);
-  const menu = useRef<ComponentRef<typeof View>>(null);
-  const bounds = useRef({ x: 0, y: 0, width: 0 });
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const { width: windowWidth } = useWindowDimensions();
+  const groups = useWorkspaceMenu({
+    current,
+    open: open || anchor !== null,
+    onWorkspace: onPick,
+  });
+  const pill = useRef<ComponentRef<typeof View>>(null);
+  const places = useRef(new Map<string, ItemPlace>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holding = useRef(false);
-  const candidate = useRef<Workspace | null>(null);
+  const candidate = useRef<DropdownItem | null>(null);
   // Haptics are enhancement-only: unavailable hardware must never block navigation.
   const tick = () => void Haptics.selectionAsync().catch(() => {});
   const clearTimer = () => {
@@ -294,9 +305,9 @@ function PlacePill({
     },
     [],
   );
-  const goTo = () => {
+  const showMenu = () => {
     Keyboard.dismiss();
-    router.push("/go-to");
+    controlAnchor(pill.current, undefined, setAnchor);
   };
   const hold = () => {
     clearTimer();
@@ -309,15 +320,18 @@ function PlacePill({
     clearTimer();
     holding.current = false;
     candidate.current = null;
+    places.current.clear();
     setHovered(null);
     setOpen(false);
   };
   const pickAt = (x: number, y: number) => {
-    const { x: left, y: top, width } = bounds.current;
     const next =
-      width > 0 && x >= left && x <= left + width
-        ? (options[Math.floor((y - top - pickerPadding) / workspaceRow)] ?? null)
-        : null;
+      groups
+        .flatMap(({ items }) => items)
+        .find(({ id }) => {
+          const at = places.current.get(id);
+          return at && x >= at.x && x < at.x + at.width && y >= at.y && y < at.y + at.height;
+        }) ?? null;
     if (next && next.id !== candidate.current?.id) tick();
     candidate.current = next;
     setHovered(next?.id ?? null);
@@ -338,8 +352,8 @@ function PlacePill({
       if (held) pickAt(gesture.moveX, gesture.moveY);
       const chosen = candidate.current;
       close();
-      if (chosen) onPick(chosen.id);
-      else if (!held) goTo();
+      if (chosen) chosen.onPress();
+      else if (!held) showMenu();
     },
     onPanResponderTerminate: close,
     onPanResponderTerminationRequest: () => false,
@@ -348,11 +362,13 @@ function PlacePill({
     <View style={styles.pillArea}>
       <View {...pan.panHandlers}>
         <Pressable
+          ref={pill}
           accessibilityRole="button"
           accessibilityLabel={`${label}, go to another workspace`}
           accessibilityHint="Hold and slide to jump to a workspace."
-          onPress={goTo}
-          onAccessibilityTap={goTo}
+          accessibilityState={{ expanded: anchor !== null }}
+          onPress={showMenu}
+          onAccessibilityTap={showMenu}
           style={[styles.pill, { backgroundColor: tone.fill }]}
         >
           <Icon name={icon} size={20} color={tone.ink} />
@@ -368,31 +384,37 @@ function PlacePill({
       </View>
       {open && (
         <View
-          ref={menu}
           pointerEvents="none"
-          onLayout={() =>
-            menu.current?.measureInWindow((x, y, width) => {
-              bounds.current = { x, y, width };
-            })
-          }
-          style={styles.menu}
+          style={[styles.menu, { width: Math.min(dropdownDetailWidth, windowWidth - barSide * 2) }]}
         >
-          <WorkspacePicker selected={hovered ?? current} options={options} statuses={statuses} />
+          <WorkspacePicker
+            groups={groups}
+            hovered={hovered}
+            onPlace={(id, at) => places.current.set(id, at)}
+          />
         </View>
       )}
+      <DropdownMenu
+        anchor={anchor}
+        label="Go to"
+        groups={groups}
+        onClose={() => setAnchor(null)}
+        onClosed={() => {
+          if (pill.current) AccessibilityInfo.sendAccessibilityEvent?.(pill.current, "focus");
+        }}
+      />
     </View>
   );
 }
 
-/** Room the picker draws above its first row. */
-const pickerPadding = 6;
+const barSide = 18;
 const styles = StyleSheet.create({
   bar: {
     zIndex: 10,
     height: headerSize,
     marginTop: 6,
     marginBottom: 12,
-    marginHorizontal: 18,
+    marginHorizontal: barSide,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -420,5 +442,5 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   input: { flex: 1, minWidth: 0, fontSize: 16, height: headerSize, paddingVertical: 0 },
-  menu: { position: "absolute", top: headerSize + 8, left: 0, width: 256 },
+  menu: { position: "absolute", top: headerSize + 6, left: 0 },
 });

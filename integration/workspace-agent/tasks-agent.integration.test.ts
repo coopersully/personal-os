@@ -191,16 +191,22 @@ describe("Tasks agent", () => {
         nextExpectedAt: "2099-10-11T17:00:00Z",
       },
     );
-    expect(loaded.version).toBe(2);
+    expect(loaded.version).toBe(3);
     expect(loaded.instructions).toContain(
       JSON.stringify({ scheduleId: schedule.id, expectedVersion: schedule.version }),
     );
     expect(loaded.instructions).toContain("Mail never creates tasks; you find them");
     expect(loaded.instructions).toContain("close_out_task");
 
-    // A broader grant is not the Tasks agent, and neither is a Calendar grant.
+    // Another connection never loads this schedule, whatever else it holds.
     const broader = await f.connectAgent([...tasksHostScopes, "mail:write"]);
-    await expect(broader.api.registerTasksAgent(hourly)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      broader.api.loadTasksAgentInstructions({
+        scheduleId: schedule.id,
+        expectedVersion: schedule.version,
+        nextExpectedAt: "2099-10-11T17:00:00Z",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
     const calendar = await f.connectAgent([...calendarHostScopes]);
     await expect(
       calendar.api.loadTasksAgentInstructions({

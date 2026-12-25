@@ -8,7 +8,6 @@ import {
   type CreateTaskInput,
   createReminderInputSchema,
   createTaskInputSchema,
-  formatDateOnly,
   type Reminder,
   type Task,
   type TaskEditScope,
@@ -47,6 +46,7 @@ import { FocusPanel } from "./focus-panel";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
 import { TaskGoalLine } from "./goal-line";
+import { skipFeedback } from "./item-actions";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import {
@@ -54,6 +54,7 @@ import {
   repeatDraftFrom,
   repeatIntervalInvalid,
   repeatRuleFrom,
+  repeatStart,
   sameRepeat,
 } from "./repeat-draft";
 import { RepeatField, RepeatScopeField } from "./repeat-field";
@@ -227,16 +228,11 @@ function TaskEditor({
     markEdited,
   );
   const [applyTo, setApplyTo] = useState<TaskEditScope>("occurrence");
-  const repeatRule =
+  const repeatContext =
     kind === "task" && timezone
-      ? repeatRuleFrom(repeat, {
-          dueAt,
-          existing: task?.recurrence,
-          now: new Date(),
-          timeZone: timezone,
-          workDay,
-        })
+      ? { dueAt, existing: task?.recurrence, now: new Date(), timeZone: timezone, workDay }
       : null;
+  const repeatRule = repeatContext && repeatRuleFrom(repeat, repeatContext);
   const [listId, setListId, initializeListId] = useDraftField(
     task?.listId ?? params.listId ?? "",
     markEdited,
@@ -498,11 +494,7 @@ function TaskEditor({
       () => api.skipTask(current.id, { expectedRevision: current.revision }),
       finish,
       handleError,
-      ({ next }) => ({
-        message: next?.occurrenceDate
-          ? `Skipped. Next is ${formatDateOnly(next.occurrenceDate, { day: "numeric", month: "short", weekday: "short" })}`
-          : "Skipped. No more dates",
-      }),
+      skipFeedback,
       ({ task: skipped }) => api.reopenTask(skipped.id, { expectedRevision: skipped.revision }),
     );
   const transition = (operation: ItemAction) => {
@@ -797,6 +789,7 @@ function TaskEditor({
                 <RepeatField
                   draft={repeat}
                   rule={repeatRule}
+                  startsOn={repeatContext && repeatStart(repeatContext)}
                   onChange={setRepeat}
                   disabled={busy || readOnly}
                 />
@@ -833,6 +826,7 @@ function TaskEditor({
               <Section>
                 <Choice
                   label="Item type"
+                  pair
                   value={kind}
                   options={[
                     { value: "task", label: "Task" },

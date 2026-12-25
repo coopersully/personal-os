@@ -1,10 +1,41 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — The old web interface can no longer be built for release
+
+- The build switch that restored it, its Docker image output and its desktop overlay are gone. The website,
+  the Mac app and the Windows build all use the Expo interface.
+- Changing Calendar, Mail or other workspace preferences in a Settings page the shell loads from the web app
+  now refreshes the Expo pages at once.
+- No migration. Windows is compiled in CI but has not been opened. See the
+  [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
+## 2026-12-25 — Compact menus, and a menu for switching workspaces
+
+- The workspace's name opens a menu under it instead of the Go to page. Each workspace has its color and one
+  line about how it is doing; Memory, Agents and Settings are three buttons. Holding the name and sliding
+  still works on iPhone. The quiet hours switch that was on Go to is in Settings, under Notifications.
+- Every menu is smaller. Long "…" menus start with a row of the most used actions. Repeat says what each
+  choice means, and calendars show their own icon and color.
+- Fields with two fixed choices show both in the row. Rules are in [menus](../design/menus.md).
+- No migration. Needs a new iPhone build. See the [checklist](../issues/dropdown-redesign.md).
+
 ## 2026-12-25 — The website recovers when a script fails to download
 
 - If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi
   didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
 - Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
+## 2026-12-25 — Turn on really turns an agent on
+
+- **Turn on** says what an agent does and never does, where it runs and how often. Claude opens with the
+  request typed in. The page waits, says what to tap there, shows the first run's result, and says what
+  to check after ten minutes. Several agents turn on together.
+- One connection to nohmi now serves Mail, Tasks, Calendar and the coordinator. Before, a normal
+  connection was refused for all but Mail.
+- Each run reads from the last one that finished, so a missed or failed run is covered by the next.
+- Agents can put a question in their own channel, and Mail's inbox line no longer waits for Mail setup.
+- Migration 0280. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/agents-turn-on.md). Not yet released.
 
 ## 2026-12-24 — A tap never leaves an iPhone page half faded
 

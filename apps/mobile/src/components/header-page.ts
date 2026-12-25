@@ -1,4 +1,4 @@
-import { type Href, router, useFocusEffect } from "expo-router";
+import { type Href, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import type { RowAction } from "./row-action-button";
 
@@ -82,8 +82,8 @@ export function useWorkspaceHeader(page: HeaderPage) {
   }, [shape, trailing, show]);
 }
 
-/** What the Go to and Search pages ask of the workspace under them once they have closed. */
-export type HeaderRequest = { workspace: string } | { filter: string };
+/** What the Search page asks of the workspace under it once it has closed. */
+export type HeaderRequest = { filter: string };
 let request: HeaderRequest | null = null;
 export const askHeader = (next: HeaderRequest) => {
   request = next;
@@ -95,13 +95,3 @@ export const takeHeaderRequest = () => {
 };
 
 export const workspaceHref = (id: string) => (id === "index" ? "/" : `/${id}`) as Href;
-
-/**
- * Opens a workspace from Go to. The workspace under it makes the switch once Go to has closed, so
- * it slides as usual and nothing piles up behind it.
- */
-export function openWorkspace(id: string) {
-  if (!router.canDismiss()) return router.replace(workspaceHref(id));
-  askHeader({ workspace: id });
-  router.dismissAll();
-}

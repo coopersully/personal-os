@@ -307,6 +307,29 @@ export function useMailThreadRead() {
   };
 }
 
+/**
+ * The conversations behind rows that carry only an id, so those rows offer the same actions as the
+ * list. What the list already has is used as it is. A row that can't be read keeps its tap.
+ */
+export function useNamedThreads(ids: readonly string[], listed: readonly MailThreadSummary[]) {
+  const { api, owner } = useMail();
+  const known = new Map(listed.map((thread) => [thread.id, thread]));
+  const missing = ids.filter((id) => !known.has(id));
+  const read = useQuery({
+    queryKey: ["mail", owner, "named-threads", missing],
+    enabled: !!owner && missing.length > 0,
+    meta,
+    queryFn: async () => {
+      const results = await Promise.allSettled(missing.map((id) => api.getMailThread(id)));
+      return results.flatMap((result) =>
+        result.status === "fulfilled" ? [mailThreadSummarySchema.parse(result.value)] : [],
+      );
+    },
+  });
+  for (const thread of read.data ?? []) if (!known.has(thread.id)) known.set(thread.id, thread);
+  return known;
+}
+
 /** Native tabs stay mounted; revalidate stale Mail reads on return and on foreground. */
 export function useMailRevalidation() {
   const { owner } = useMail();

@@ -1,5 +1,5 @@
 import { accessTokens, automationHostSchedules, type Database } from "@personal-os/database";
-import { coordinatorHostScopes, isCoordinatorHostScopeSet } from "@personal-os/domain";
+import { coordinatorHostScopes, holdsCoordinatorScopes } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { activeHostConnectionGrant, workspaceHostSchedules } from "./automation-host-grant.js";
 import type { Principal } from "./types.js";
@@ -8,8 +8,7 @@ const coordinatorSchedules = workspaceHostSchedules({
   key: "coordinator",
   scopes: coordinatorHostScopes,
 });
-const expected = JSON.stringify(coordinatorHostScopes);
-export const coordinatorGrantScopes = sql`${accessTokens.scopes} @> ${expected}::jsonb AND ${accessTokens.scopes} <@ ${expected}::jsonb`;
+const coordinatorGrantScopes = sql`${accessTokens.scopes} @> ${JSON.stringify(coordinatorHostScopes)}::jsonb`;
 
 /** Agent writes must come from their own live registration. Human reads follow its lifetime. */
 export async function activeCoordinator(
@@ -19,10 +18,7 @@ export async function activeCoordinator(
   scheduleId?: string,
 ) {
   const connection = principal.authorizationConnectionId;
-  if (
-    principal.actorType === "agent" &&
-    (!connection || !isCoordinatorHostScopeSet([...principal.scopes]))
-  )
+  if (principal.actorType === "agent" && (!connection || !holdsCoordinatorScopes(principal.scopes)))
     return false;
   const [host] = await db
     .select({ id: automationHostSchedules.id })

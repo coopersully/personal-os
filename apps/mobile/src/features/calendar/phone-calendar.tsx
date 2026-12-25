@@ -92,6 +92,7 @@ export function PhoneCalendar() {
                 {
                   id: "calendar-today",
                   label: "Go to today",
+                  short: "Today",
                   icon: "today" as const,
                   onPress: () => setPicked(null),
                 },
@@ -99,6 +100,7 @@ export function PhoneCalendar() {
           {
             id: "calendar-jump",
             label: "Choose a date",
+            short: "Date",
             icon: "calendar" as const,
             onPress: () => setJumping(true),
           },

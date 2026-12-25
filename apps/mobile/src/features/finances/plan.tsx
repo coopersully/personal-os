@@ -230,9 +230,21 @@ function PlanPicturePage() {
   const edit = () => router.push({ pathname: "/finance-budget-plan", params: { view: "edit" } });
   useWorkspaceHeader({
     menu: [
-      { id: "details", label: "Plan details", icon: "views", onPress: open("Details") },
-      { id: "payday", label: "Payday", icon: "today", onPress: open("Payday") },
-      { id: "coming", label: "Coming up", icon: "calendar", onPress: open("Cash flow") },
+      {
+        id: "details",
+        label: "Plan details",
+        short: "Details",
+        icon: "views",
+        onPress: open("Details"),
+      },
+      { id: "payday", label: "Payday", short: "Payday", icon: "today", onPress: open("Payday") },
+      {
+        id: "coming",
+        label: "Coming up",
+        short: "Coming up",
+        icon: "calendar",
+        onPress: open("Cash flow"),
+      },
       { id: "wealth", label: "What you own and owe", icon: "finances", onPress: open("Wealth") },
       {
         id: "goal",

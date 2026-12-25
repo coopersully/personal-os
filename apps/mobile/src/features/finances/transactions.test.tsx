@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen, FinanceTransactionScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen, Transactions } from "./spending";
@@ -90,11 +91,13 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
       accessibilityState,
     }: PropsWithChildren<{
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityState?: { selected?: boolean; checked?: boolean };
@@ -105,6 +108,7 @@ vi.mock("react-native", () => {
         aria-pressed={accessibilityState?.selected ?? accessibilityState?.checked}
         disabled={disabled}
         onClick={onPress}
+        onContextMenu={onLongPress}
       >
         {children}
       </button>
@@ -389,8 +393,7 @@ it("adds a manual transaction once its required fields are valid", async () => {
   type("Date (ISO date/time)", "");
   expect(save()).toHaveProperty("disabled", true);
   type("Date (ISO date/time)", "2026-11-03");
-  press("Type, Expense");
-  choose("Income");
+  press("Income");
   type("Notes", " Refund for the cake ");
   fireEvent.click(save());
   await waitFor(() =>
@@ -1111,8 +1114,7 @@ it("filters by categories and review state and sorts on the server", async () =>
       expect.objectContaining({ sortBy: "amount", sortDirection: "desc" }),
     ),
   );
-  press("Order, Highest first");
-  choose("Lowest first");
+  press("Lowest first");
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
       expect.objectContaining({ sortBy: "amount", sortDirection: "asc", review: "needs_review" }),
@@ -2493,4 +2495,63 @@ it("points out a deposit that returns exactly one earlier purchase", async () =>
   mount(<FinanceTransactionScreen />);
   await screen.findByText("Message nohmi");
   expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("offers a transaction's own actions from its row, and selects from there too", async () => {
+  h.params = { mode: "Transactions" };
+  h.api.listFinanceTransactions.mockResolvedValue({
+    items: [
+      { ...transaction, manualEntry: true },
+      { ...other, direction: "income" },
+    ],
+    nextCursor: null,
+  });
+  mount(<FinanceSpendingScreen />);
+  const row = await screen.findByRole("button", { name: /Corner market/ });
+  // Only money in can be a refund, and only an entry made by hand can be removed.
+  expect(held(screen.getByRole("button", { name: /Harbor cafe/ }))).toEqual([
+    "Change category",
+    "Split transaction",
+    "This is a refund",
+    "Edit transaction",
+    "Select",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "This is a refund" }));
+  expect(held(row)).toEqual([
+    "Change category",
+    "Split transaction",
+    "Edit transaction",
+    "Select",
+    "Remove transaction",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Change category" }));
+  expect(h.push).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pathname: "/finance-transaction-edit" }),
+  );
+  fireEvent.contextMenu(row);
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
+  expect(
+    await screen.findByRole("button", { name: "Categorize 1 selected transaction" }),
+  ).toBeTruthy();
+});
+
+it("adds to and edits an account from its row", async () => {
+  mount(<FinanceAccountsScreen />);
+  const row = await screen.findByRole("button", { name: new RegExp(account.name) });
+  await waitFor(() => expect(held(row)).toEqual(["Add transaction", "Edit account"]));
+  fireEvent.click(screen.getByRole("button", { name: "Add transaction" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-transaction-edit",
+    params: { accountId: account.id },
+  });
 });

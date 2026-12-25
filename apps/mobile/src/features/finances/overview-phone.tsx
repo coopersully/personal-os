@@ -13,6 +13,7 @@ import { ownedBalance } from "./net-worth";
 import { FogPicture, fogHeight, RunwayPicture } from "./overview-picture";
 import { PaycheckQuestion, PaydayRow, usePayday } from "./payday";
 import { upcomingScope } from "./presentation";
+import { useRecurringHold } from "./recurring-item";
 import {
   buildRunway,
   incomeBeforePayday,
@@ -124,6 +125,7 @@ const dueWords = (date: string, today: string) => {
 /** The next bills and paycheck. "See all" has the whole month. */
 function Next({ today, tight }: { today: string; tight: boolean }) {
   const upcoming = useUpcoming();
+  const hold = useRecurringHold();
   const waiting = (upcoming.data?.occurrences ?? [])
     .filter(
       (item) =>
@@ -171,6 +173,7 @@ function Next({ today, tight }: { today: string; tight: boolean }) {
                   )
                 }
                 onPress={() => cashflowPage("item", { kind: item.source.kind, id: item.source.id })}
+                hold={hold(item.source.kind, item.source.id)}
               />
             );
           })}
@@ -257,10 +260,17 @@ export function OverviewPicturePage() {
       {
         id: "bills",
         label: "Bills & subscriptions",
+        short: "Bills",
         icon: "receipt",
         onPress: () => cashflowPage("bills"),
       },
-      { id: "income", label: "Income", icon: "wallet", onPress: () => cashflowPage("income") },
+      {
+        id: "income",
+        label: "Income",
+        short: "Income",
+        icon: "wallet",
+        onPress: () => cashflowPage("income"),
+      },
       {
         id: "activity",
         label: "What changed",

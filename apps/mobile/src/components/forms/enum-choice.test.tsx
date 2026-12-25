@@ -14,6 +14,7 @@ vi.mock("react", async () => {
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("../icons", () => ({ Icon: ({ name }: { name: string }) => <span data-icon={name} /> }));
 vi.mock("../../theme", () => ({
+  withAlpha: (color: string) => color,
   spacing: { md: 12, lg: 16, xl: 24 },
   radius: { panel: 16 },
   useTheme: () => ({ ink: "black", secondary: "gray", canvas: "white", surface: "white" }),
@@ -72,4 +73,19 @@ it("cancel and reselecting the current option never mutate the setting; disabled
   expect(screen.getByRole("button", { name: "List density, Compact" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "List density, Compact" }));
   expect(screen.queryByRole("radio")).toBeNull();
+});
+
+it("shows both of two fixed values in the row, and one tap changes it", () => {
+  const changed = vi.fn();
+  const pair = { label: "Order", value: "compact", options, onChange: changed, pair: true };
+  const { rerender } = render(<EnumChoice {...pair} />);
+  expect(screen.getByRole("radiogroup", { name: "Order" })).toBeVisible();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByRole("radio", { name: "Compact" })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "Compact" }));
+  expect(changed).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("radio", { name: "Comfortable" }));
+  expect(changed).toHaveBeenCalledExactlyOnceWith("comfortable");
+  rerender(<EnumChoice {...pair} label="Density" disabled />);
+  expect(screen.getByRole("radio", { name: "Comfortable" })).toBeDisabled();
 });

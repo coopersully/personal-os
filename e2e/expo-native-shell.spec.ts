@@ -8,7 +8,7 @@ import { renderer } from "./renderer.js";
 // Under the Vite renderer it records the current web shell for comparison; under the export host
 // it records the Expo shell. PERSONAL_OS_E2E_SHELL_SHOTS names the directory; without it the spec is skipped.
 const shots = process.env.PERSONAL_OS_E2E_SHELL_SHOTS;
-const flagged = renderer !== "vite" && process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL !== "0";
+const flagged = renderer !== "vite";
 const account = qaFixtureAccounts.find((candidate) => candidate.key === "demo-full");
 if (!account) throw new Error("The demo-full QA fixture is required.");
 
@@ -18,7 +18,7 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
   test.setTimeout(180_000);
   const directory = shots as string;
   mkdirSync(directory, { recursive: true });
-  const label = flagged ? "expo-shell" : renderer === "vite" ? "web-shell" : "expo-web-host";
+  const label = flagged ? "expo-shell" : "web-shell";
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/today");
   await expect(page).toHaveURL(/\/login\?next=%2Ftoday$/, { timeout: 60_000 });

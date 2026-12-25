@@ -127,11 +127,8 @@ vi.mock("./icons", () => ({
 vi.mock("./workspace-status", () => ({
   useWorkspaceStatuses: (open: boolean) => (open ? { tasks: "2 need you" } : {}),
 }));
-vi.mock("./workspace-picker", () => ({
-  WorkspacePicker: ({ selected }: { selected: string }) => (
-    <span data-testid="native-picker" data-selected={selected} />
-  ),
-}));
+vi.mock("./dropdown", () => import("../../test/dropdown"));
+vi.mock("./workspace-picker", () => ({ WorkspacePicker: () => null }));
 vi.mock("./row-actions", () => ({ RowActions: () => <span>menu</span> }));
 vi.mock("./page-bar-backdrop", () => ({
   PageBarBackdrop: ({ color, overlap }: { color: string; overlap: number }) => (
@@ -316,25 +313,59 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   const search = screen.getByLabelText("Search Today");
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
   expect(screen.getByLabelText("Search Today")).toBe(search);
-  fireEvent.click(screen.getByRole("button", { name: "Open Tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
   expect(h.replace).toHaveBeenCalledWith("/tasks");
-  expect(screen.queryByRole("button", { name: "Open Mail" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Mail" })).not.toBeInTheDocument();
+  for (const [label, path] of [
+    ["Memory", "/memory"],
+    ["Agents", "/settings/agents"],
+    ["Settings", "/settings"],
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(h.navigate).toHaveBeenLastCalledWith(path);
+  }
   for (const [label, path] of [
     ["Agent chat", "/agent-chat"],
     ["Settings", "/settings"],
-    ["Workspace settings", "/settings"],
     ["Agent settings", "/settings/agents"],
   ]) {
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    expect(screen.getByText("Test Person")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(h.navigate).toHaveBeenLastCalledWith(path);
-    expect(screen.queryByText("Test Person")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
   }
-  // Menu controls use sentence case; only the product name stays lowercase.
+  // Today has no settings of its own, so its menu doesn't list Settings twice.
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  expect(screen.queryByText("agent chat")).not.toBeInTheDocument();
-  expect(screen.getByText("Agent chat")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Today settings" })).not.toBeInTheDocument();
+});
+it("marks where the person is, and does nothing when that is picked", async () => {
+  h.path = "/calendar";
+  const { rerender } = render(<Shell />);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  fireEvent.click(screen.getByRole("button", { name: "Calendar settings" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/settings/calendar");
+  h.navigate.mockClear();
+  for (const [path, label, item] of [
+    ["/calendar", "Calendar", "Calendar"],
+    ["/memory", "Today", "Memory"],
+    ["/settings/agents", "Settings", "Agents"],
+    ["/settings", "Settings", "Settings"],
+  ]) {
+    h.path = path;
+    rerender(<Shell />);
+    fireEvent.click(screen.getByRole("button", { name: `Switch workspace, ${label}` }));
+    fireEvent.click(screen.getByRole("button", { name: item }));
+  }
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
+  // A page inside Settings is none of the menu's places, so Settings opens from it.
+  h.path = "/settings/mail";
+  rerender(<Shell />);
+  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(h.navigate).toHaveBeenCalledExactlyOnceWith("/settings");
 });
 /** The browser shell's title row, whose frame owns whether search is open. */
 function CompactShell() {
@@ -362,7 +393,7 @@ it("closes browser search from outside, returning focus to its button", async ()
   expect(field()).toBeNull();
   fireEvent.click(button());
   fireEvent.change(field() as HTMLElement, { target: { value: "dentist" } });
-  fireEvent.click(screen.getByLabelText("Dismiss navigation menu or search"));
+  fireEvent.click(screen.getByLabelText("Dismiss search"));
   expect(field()).toBeNull();
   expect(button()).toHaveFocus();
   // Escape works after focus has moved from the field into the results.
@@ -393,7 +424,7 @@ it("closes browser search with Escape in its field, but not with other keys", as
   fireEvent.keyDown(field, { key: "Escape" });
   expect(screen.queryByRole("textbox", { name: "Search Today" })).toBeNull();
 });
-it("keeps an active search when a menu over it is dismissed", async () => {
+it("keeps an active search when a menu over it closes", async () => {
   h.path = "/tasks";
   h.params = { q: "groceries" };
   render(
@@ -411,8 +442,7 @@ it("keeps an active search when a menu over it is dismissed", async () => {
   );
   await act(async () => {});
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  fireEvent.click(screen.getByLabelText("Dismiss navigation menu or search"));
-  expect(screen.queryByText("Test Person")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Agent chat" }));
   expect(h.setParams).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox", { name: "Search Tasks" })).toHaveValue("groceries");
 });
@@ -533,7 +563,7 @@ it("searches only the current workspace elsewhere and honors the archive prefere
     "aria-pressed",
     "true",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss navigation menu or search" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss search" }));
   expect(screen.queryByRole("heading", { name: "Calendar" })).not.toBeInTheDocument();
 });
 it("says which workspaces have no matches", async () => {
@@ -641,6 +671,7 @@ it("holds logout pending, reports a failure without claiming success, and allows
   render(<Shell />);
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
   expect(screen.getByRole("button", { name: "Log out" })).toBeDisabled();
   await act(async () => reject(new Error("offline")));
   expect(h.error).toHaveBeenCalledWith("Couldn’t sign out. Check your connection and try again.", {
@@ -650,65 +681,11 @@ it("holds logout pending, reports a failure without claiming success, and allows
   await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("session-toast"));
   expect(h.logout).toHaveBeenCalledTimes(2);
 });
-it("does not reopen the picker from a hold timer orphaned by a second grant", async () => {
-  h.platform.OS = "ios";
-  render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  const pan = h.responders[0];
-  act(() => pan.onPanResponderGrant?.(event(), gesture()));
-  await act(async () => vi.advanceTimersByTimeAsync(100));
-  // A second grant before the first hold elapsed must replace its timer, not add another.
-  act(() => pan.onPanResponderGrant?.(event(), gesture()));
-  act(() => pan.onPanResponderMove?.(event(), gesture(20, 144, 20)));
-  await act(async () => pan.onPanResponderRelease?.(event(), gesture()));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-  await act(async () => vi.advanceTimersByTimeAsync(300));
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-});
-it("drops a pending hold timer when the route changes", async () => {
-  h.platform.OS = "ios";
-  const view = render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  act(() => h.responders[0].onPanResponderGrant?.(event(), gesture()));
-  h.path = "/tasks";
-  view.rerender(<Shell />);
-  await act(async () => vi.advanceTimersByTimeAsync(300));
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-});
-it("supports quick slide, tap-open selection and cancellation without unintended navigation", async () => {
-  render(<Shell />);
-  await act(async () => {});
-  const pan = h.responders[0],
-    menu = h.responders[1];
-  act(() => {
-    pan.onPanResponderGrant?.(event(), gesture());
-    pan.onPanResponderMove?.(event(), gesture(20, 144, 20));
-  });
-  act(() => pan.onPanResponderTerminate?.(event(), gesture()));
-  expect(h.replace).not.toHaveBeenCalled();
-  act(() => {
-    pan.onPanResponderGrant?.(event(), gesture());
-    pan.onPanResponderRelease?.(event(), gesture());
-  });
-  expect(screen.getByRole("button", { name: "Open Tasks" })).toBeVisible();
-  expect(menu.onMoveShouldSetPanResponderCapture?.(event(), gesture())).toBe(true);
-  act(() => menu.onPanResponderGrant?.(event(), gesture()));
-  act(() => menu.onPanResponderMove?.(event(), gesture()));
-  act(() => menu.onPanResponderRelease?.(event(), gesture()));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
-  h.replace.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
-  act(() => menu.onPanResponderRelease?.(event(500, 500), gesture(500, 500)));
-  expect(h.replace).not.toHaveBeenCalled();
-});
 it("opens another workspace from the menu while the header and the bar hold still", async () => {
   render(<Shell />);
   await act(async () => {});
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
-  fireEvent.click(screen.getByRole("button", { name: "Open Tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
   expect(h.replace).toHaveBeenLastCalledWith("/tasks");
   expect(h.animations).toEqual([]);
 });
@@ -775,7 +752,7 @@ it("routes dock dragging to a page and ignores a release outside its bounds", as
   h.platform.OS = "ios";
   render(<Shell />);
   await act(async () => {});
-  const dock = h.responders[2];
+  const dock = h.responders[0];
   expect(dock.onMoveShouldSetPanResponderCapture?.(event(), gesture(100, 80, 10))).toBe(true);
   await act(async () => {
     dock.onPanResponderGrant?.(event(), gesture(100, 80));
@@ -892,7 +869,7 @@ it("routes Mail search to the server-backed list without a results list", async 
     expect(screen.queryByRole("heading")).toBeNull();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
     expect(h.searchWorkspace).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Dismiss navigation menu or search" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss search" })).toBeNull();
     // The header resolves the reference without placing any typed prefix in the route.
     h.params = { mailSearch: saved };
     view.rerender(
@@ -903,46 +880,6 @@ it("routes Mail search to the server-backed list without a results list", async 
     expect(screen.getByLabelText("Search Mail")).toHaveValue("Maya");
     view.unmount();
   }
-});
-
-it("supports accessibility activation, pointer preview and focus dismissal without replacing search", async () => {
-  render(<Shell />);
-  await act(async () => {});
-  const search = screen.getByLabelText("Search Today");
-  act(() => h.accessibilityTap?.());
-  const mail = screen.getByRole("button", { name: "Open Mail" });
-  fireEvent.mouseEnter(mail);
-  expect(mail.querySelector('[data-icon="mail"]')).toHaveAttribute("data-filled", "true");
-  fireEvent.mouseLeave(mail);
-  expect(mail.querySelector('[data-icon="mail"]')).toHaveAttribute("data-filled", "false");
-  fireEvent.focus(search);
-  expect(screen.queryByRole("button", { name: "Open Mail" })).toBeNull();
-  expect(screen.getByLabelText("Search Today")).toBe(search);
-  expect(h.responders[0].onPanResponderTerminationRequest?.(event(), gesture())).toBe(false);
-});
-it("cancels a pending workspace hold when the header unmounts", async () => {
-  h.platform.OS = "ios";
-  const view = render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  act(() => h.responders[0].onPanResponderGrant?.(event(), gesture()));
-  view.unmount();
-  await act(async () => vi.advanceTimersByTimeAsync(250));
-  expect(h.selection).not.toHaveBeenCalled();
-  expect(h.replace).not.toHaveBeenCalled();
-});
-it("does not select a workspace in Settings until a gesture resolves to a concrete menu row", async () => {
-  h.path = "/settings";
-  render(<Shell />);
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
-  const menu = h.responders[1];
-  act(() => menu.onPanResponderRelease?.(event(500, 500), gesture(0, 0)));
-  expect(h.replace).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button", { name: "Open Tasks" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
-  await act(async () => menu.onPanResponderRelease?.(event(20, 144), gesture(0, 0)));
-  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
 });
 
 it("leaves the iPhone Mail dock and its inset to Mail alone", async () => {
@@ -1118,7 +1055,7 @@ it("keeps the clock light while a sheet is over a dark sky", async () => {
 it("says how each workspace is doing while the switcher is open", async () => {
   render(<Shell />);
   await act(async () => {});
-  expect(screen.queryByText("2 need you")).toBeNull();
+  expect(screen.queryByRole("button", { name: /2 need you/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
-  expect(screen.getByText("2 need you")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Tasks, 2 need you" })).toBeVisible();
 });

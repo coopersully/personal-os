@@ -25,6 +25,9 @@ export function trackModal() {
   };
 }
 
+/** Asked once, from a gesture. */
+export const anyModalOpen = () => open > 0;
+
 /** Whether a modal is open or the person is typing, so nothing may open by itself. */
 export function useOccupied() {
   const modal = useSyncExternalStore(

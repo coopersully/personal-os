@@ -211,6 +211,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
                   />
                   <EnumChoice
                     label="Type"
+                    pair
                     value={direction}
                     disabled={locked}
                     options={directions}

@@ -32,8 +32,8 @@ conversation, whose own message field takes that place. In the browser Ask stays
 ## Shell, navigation and motion
 
 Keep shell chrome small and stable. On iPhone a main page starts with a pill naming where you are, a round
-search button and a round "…" button (Cooper, December 24, 2026). There is no search bar. The pill opens Go to;
-hold it and slide to jump to a workspace. "…" holds what the page can do, workspace settings and Log out. A
+search button and a round "…" button (Cooper, December 24, 2026). There is no search bar. The pill opens a menu
+of the workspaces, Memory, Agents and Settings ([menus](menus.md)); hold it and slide to jump to one. "…" holds what the page can do, workspace settings and Log out. A
 page adds its own items with the hooks in `components/header-page.ts`. Tasks, Accounts and Mail can still show
 only what matches: the words appear in the header with an X. Pages above a workspace have Back, a centered
 title and at most one round button.
@@ -141,7 +141,8 @@ contract for geometry, state and reset behavior. Do not scatter configuration th
 
 ### Task selection, counts and project header
 
-Long-pressing a task row starts a selection; its bar shows the number selected, Cancel, Select
+Holding a task row opens its menu, and Select there starts a selection
+([press and hold](press-and-hold.md)). Its bar shows the number selected, Cancel, Select
 all and the actions every selected item allows. Select all selects the loaded items that can
 change, up to the selection limit of 100, and replaces the current selection, so a read-only
 pick that was blocking the actions is dropped. It is not offered when nothing loaded can change

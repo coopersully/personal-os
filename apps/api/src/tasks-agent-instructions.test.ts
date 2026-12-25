@@ -8,11 +8,10 @@ import {
 import { tasksAgentHostConfig } from "./tasks-agent-service.js";
 
 describe("Tasks agent pack", () => {
-  it("registers on the exact Tasks grant as tasks", () => {
+  it("identifies its schedule by the Tasks agent’s own permissions", () => {
     expect(tasksAgentHostConfig).toMatchObject({
       key: "tasks",
       workspace: "tasks",
-      exactGrant: true,
       label: "Tasks agent",
     });
     expect(tasksAgentHostConfig.scopes).toEqual(tasksHostScopes);
@@ -46,10 +45,8 @@ describe("Tasks agent pack", () => {
     expect(tasksAgentBootstrap(id, 3)).toContain(
       `load_workspace_instructions with workspace tasks, scheduleId ${id} and expectedVersion 3`,
     );
-    expect(tasksAgentInstallInstructions).toContain("register_workspace_agent");
-    expect(tasksAgentInstallInstructions).toContain(
-      "exactly Tasks read and write, Mail read, Calendar read and Reminders read",
-    );
+    expect(tasksAgentInstallInstructions).toContain("Turn on my nohmi Tasks agent");
+    expect(tasksAgentInstallInstructions).toContain("get_agent_setup");
     const instructions = tasksAgentHostConfig.instructions({ scheduleId: id, expectedVersion: 3 });
     expect(instructions).toContain(JSON.stringify({ scheduleId: id, expectedVersion: 3 }));
     expect(instructions).toContain("close_out_task");

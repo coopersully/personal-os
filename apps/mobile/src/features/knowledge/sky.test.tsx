@@ -8,7 +8,7 @@ import type {
   KnowledgeRecord,
   KnowledgeSource,
 } from "@personal-os/domain";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryScreen } from "./screen";
@@ -808,4 +808,68 @@ it("other_kinds_of_memory_stay_under_more_options", async () => {
   press("More options");
   expect(button(/^Memory type, /)).toBeTruthy();
   expect(button(/^Workspace, /)).toBeTruthy();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("a_held_memory_is_confirmed_against_its_newest_revision", async () => {
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "214 things nohmi knows about you" });
+  press("People, 52 memories");
+  await screen.findByRole("heading", { name: "People" });
+  h.api.getKnowledge.mockResolvedValue(record({ revision: 9 }));
+  expect(held(button(/^Sam is a friend/))).toEqual(["That’s right", "Correct it", "Move to Trash"]);
+  press("That’s right");
+  await told("success", "Memory confirmed.");
+  expect(lastUpdate()).toMatchObject({ action: "confirm", recordId: sam, expectedRevision: 9 });
+  await waitFor(() => expect(h.api.getKnowledgeOverview).toHaveBeenCalledTimes(2));
+});
+
+it("a_held_memory_opens_its_editor_or_goes_to_trash_after_asking", async () => {
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "214 things nohmi knows about you" });
+  press("Health notes");
+  await screen.findByText("1 memory");
+  // The person already said this one, so there is nothing to confirm.
+  expect(held(button("Allergic to peanuts"))).toEqual(["Correct it", "Move to Trash"]);
+  press("Move to Trash");
+  await waitFor(() => expect(h.alerts).toHaveLength(1));
+  expect(h.api.updateKnowledge).not.toHaveBeenCalled();
+  await act(async () => h.alerts[0]?.buttons.find(({ text }) => text !== "Cancel")?.onPress?.());
+  await told("success", "Moved to Trash.");
+  expect(lastUpdate()).toMatchObject({ action: "trash", expectedRevision: 3 });
+  fireEvent.contextMenu(button("Allergic to peanuts"));
+  press("Correct it");
+  expect(await screen.findByRole("textbox", { name: /remember|Memory/i })).toBeTruthy();
+});
+
+it("a_held_memory_that_changed_or_is_gone_says_so", async () => {
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "214 things nohmi knows about you" });
+  press("People, 52 memories");
+  await screen.findByRole("heading", { name: "People" });
+  const confirmIt = () => {
+    fireEvent.contextMenu(button(/^Sam is a friend/));
+    press("That’s right");
+  };
+  h.api.updateKnowledge.mockRejectedValueOnce(failure(409));
+  confirmIt();
+  await told("error", "This memory changed. Look at it again before trying.");
+  h.api.getKnowledge.mockResolvedValueOnce(record({ trashedAt: "2026-11-14T15:00:00.000Z" }));
+  confirmIt();
+  await waitFor(() => expect(h.toast.info).toHaveBeenCalledWith("That memory is already gone."));
+  h.api.getKnowledge.mockRejectedValueOnce(new Error("offline"));
+  confirmIt();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t read this memory. Try again."),
+  );
+  expect(h.api.updateKnowledge).toHaveBeenCalledOnce();
 });

@@ -17,9 +17,11 @@ import {
   useTaskResources,
   useTaskSearch,
 } from "./data";
+import { useHabitMenu } from "./habit-actions";
 import { useHabitLog, useHabits } from "./habit-data";
 import { habitProgress, habitToday } from "./habit-logic";
 import { habitsLeft } from "./habits-left";
+import { useItemActions } from "./item-actions";
 import { listTint } from "./list-presentation";
 import { OlderPlans } from "./older-plans";
 import { CheckCircle, PageRow, Patch, RowButton, RowGroup, SectionTitle } from "./page-parts";
@@ -71,6 +73,7 @@ export function TodoScreen() {
   const { lists, projects } = useTaskResources();
   const shared = useSharedProjectNames();
   const { complete, pending } = useCompleteItem({ view: "tasks" });
+  const itemActions = useItemActions(complete, pending);
   const [sorting, setSorting] = useState(false);
   useWorkspaceHeader({
     menu: [
@@ -133,6 +136,7 @@ export function TodoScreen() {
                 accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
                 accessibilityValue={[detail, value].filter(Boolean).join(", ")}
                 onPress={() => openItem(item)}
+                {...itemActions(item)}
                 check={
                   <CheckCircle
                     label={`Complete ${item.record.title}`}
@@ -178,6 +182,7 @@ function HabitDue({ habit }: { habit: TrackedHabit }) {
   const t = useTheme();
   const look = recordLook("habit", habit, useLooks());
   const entries = useHabitLog();
+  const hold = useHabitMenu(habit, entries);
   const today = habitToday(habit);
   const open = () => router.push({ pathname: "/task-habit", params: { id: habit.id } });
   return (
@@ -192,6 +197,7 @@ function HabitDue({ habit }: { habit: TrackedHabit }) {
         />
       }
       onPress={open}
+      hold={hold}
       trailing={
         <RowButton
           label="Log"

@@ -265,7 +265,6 @@ it("opens an account on its balance, with a way back and plain rows", async () =
     expect(screen.queryByText(old)).toBeNull();
   press("Back");
   expect(h.router.back).toHaveBeenCalled();
-  press(/^In your totals/);
   fireEvent.click(screen.getByRole("radio", { name: "No" }));
   expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(
     "checking",
@@ -408,11 +407,14 @@ it("lists only what applies to the account: history, duplicates and notes", asyn
 
 it("asks whose an account is in plain words", async () => {
   openAccount([account({ ownershipType: "joint", ownershipShare: 0.5 })]);
-  expect(await screen.findByRole("button", { name: "Whose it is, Shared · 50%" })).toBeTruthy();
+  expect(await screen.findByRole("radio", { name: "Shared" })).toBeChecked();
   press("Edit ownership share");
   expect(screen.getByLabelText("Ownership percentage")).toHaveValue("50");
+  cleanup();
+  // Until it is answered, neither is chosen.
   openAccount([account({ ownershipType: "unknown", ownershipShare: null })]);
-  expect(await screen.findByRole("button", { name: "Whose it is, Not set" })).toBeTruthy();
+  expect(await screen.findByRole("radio", { name: "Shared" })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: "Just yours" })).not.toBeChecked();
 });
 
 it("keeps Back on an account that is loading, gone or can’t be read", async () => {
@@ -1067,16 +1069,15 @@ it("says when the attached transaction loads, or is not the one asked about", as
 
 it("changes whose an account is only when the answer is a new one", async () => {
   openAccount([account()]);
-  const choose = async (answer: string) => {
-    fireEvent.click(await screen.findByRole("button", { name: /^Whose it is/ }));
-    fireEvent.click(screen.getByRole("radio", { name: answer }));
-  };
+  const choose = async (answer: string) =>
+    fireEvent.click(await screen.findByRole("radio", { name: answer }));
   // Sharing asks for the part first, and going back to one owner leaves it as it was.
   await choose("Shared");
   expect(await screen.findByLabelText("Ownership percentage")).toBeTruthy();
   await choose("Just yours");
   await waitFor(() => expect(screen.queryByLabelText("Ownership percentage")).toBeNull());
   expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
+  cleanup();
   openAccount([account({ ownershipType: "joint", ownershipShare: 0.5 })]);
   await choose("Just yours");
   await waitFor(() =>

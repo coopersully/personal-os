@@ -425,6 +425,7 @@ it("moves nothing when a selection starts or is cancelled", async () => {
   act(() => h.scroll?.({ nativeEvent: { contentOffset: { y: 270 } } }));
   h.scrollTo.mockClear();
   fireEvent.contextMenu(row);
+  fireEvent.click(button("Select"));
   expect(await screen.findByText("1 selected")).toBeTruthy();
   // The page above the rows is all still there, so the list has nothing to correct.
   expect(head()).toBe(before);
@@ -444,6 +445,7 @@ it("puts the page above the rows out of reach during a selection", async () => {
   fireEvent.contextMenu(
     await screen.findByRole("button", { name: /^Maya Chen\. Board packet\. Can/ }),
   );
+  fireEvent.click(button("Select"));
   expect(reach()).toBe("none");
 });
 

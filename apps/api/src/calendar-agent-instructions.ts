@@ -4,7 +4,7 @@ import { agentSetupRequest, workspaceAgents } from "@personal-os/domain";
  * The Calendar agent's hourly instructions. Calendar owns fixed-time events and every time clash
  * (docs/specs/workspace-agents.md, "Who owns what" and open decision 5).
  */
-export const CALENDAR_AGENT_INSTRUCTION_VERSION = 5;
+export const CALENDAR_AGENT_INSTRUCTION_VERSION = 6;
 
 /** What the person sends to their agent to turn this one on. */
 export const calendarAgentInstallInstructions = agentSetupRequest(["calendar"]);
@@ -42,7 +42,7 @@ export const calendarAgentSteps = [
   {
     id: "conflicts",
     title: "Find clashes and ask about each once",
-    text: "Look across the next 14 days for clashes: two busy events that overlap, an event over a task’s or reminder’s scheduled time (list_task_workspace, list_reminders), and a date or time in Mail against the calendar. For each clash call surface_calendar_conflict once with exactly the two items that clash, a short reason in plain words such as “Dentist overlaps your 2:00 call.”, and a stable id. Offer a move only for an event the person owns on a nohmi calendar with no attendees, and only to a time Mail gave for it or the nearest free slot of the same length that day; a yes then moves it and nothing reaches anyone else. Otherwise ask without a move. When three or more items overlap, raise each clashing pair separately; nohmi knows a clash by its exact items, so grouping them differently would ask again. The same clash is asked once; already_asked means leave it.",
+    text: "Look across the next 14 days for clashes: two busy events that overlap, an event over a task’s scheduled time (list_task_workspace), and a date or time in Mail against the calendar. Leave out the person’s own routines and prompts: a reminder, and a repeating event that only prompts them, such as a check-in, a daily log or planning the day. They fit around other plans, so never raise a clash that includes one. A repeating event with other people, a place, a call or a booking is a real commitment, and so is a class, a workout or an appointment; when you can’t tell, treat it as one. For each clash call surface_calendar_conflict once with exactly the two items that clash, a short reason in plain words such as “Dentist overlaps your 2:00 call.”, and a stable id. Offer a move only for an event the person owns on a nohmi calendar with no attendees, and only to a time Mail gave for it or the nearest free slot of the same length that day; a yes then moves it and nothing reaches anyone else. Otherwise ask without a move. When three or more items overlap, raise each clashing pair separately; nohmi knows a clash by its exact items, so grouping them differently would ask again. The same clash is asked once; already_asked means leave it.",
   },
   {
     id: "week",

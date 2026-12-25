@@ -248,7 +248,7 @@ describe.sequential("one app, one connection", () => {
       userId,
       name: "Mac Mini",
       tokenHash: randomUUID(),
-      scopes: ["finances:read"],
+      scopes: ["finances:read", "finances:execute"],
       expiresAt: new Date(current.getTime() + 86_400_000),
       createdAt: current,
     });
@@ -262,12 +262,18 @@ describe.sequential("one app, one connection", () => {
           name: "Claude",
           returnsTo: "claude.example",
           access: { mail: "change", tasks: "read" },
+          actsAlone: [],
           live: true,
           expiresAt: null,
           agents: [],
         }),
         expect.objectContaining({ id: codex.connectionId, name: "Codex", agents: ["tasks"] }),
-        expect.objectContaining({ kind: "key", name: "Mac Mini", returnsTo: null }),
+        expect.objectContaining({
+          kind: "key",
+          name: "Mac Mini",
+          returnsTo: null,
+          actsAlone: ["finances"],
+        }),
       ]),
     );
     expect(await access().list(await person())).toEqual([]);

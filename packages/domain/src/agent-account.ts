@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AgentAccessChoice } from "./agent-access-choice.js";
+import type { AgentAccessArea, AgentAccessChoice } from "./agent-access-choice.js";
 import type { AccessScope } from "./auth.js";
 import type { WorkspaceAgentKey } from "./workspace-agents.js";
 
@@ -59,6 +59,8 @@ export type ConnectedApp = {
   account: AgentAccount | null;
   /** What it may do, per area it reaches. */
   access: AgentAccessChoice;
+  /** Where it may also do what cannot be undone, once the person stops being asked first. */
+  actsAlone: AgentAccessArea[];
   /** It works only with everything it has, so there is nothing to choose. */
   allOrNothing: boolean;
   /** False when it ran agents and its sign-in ended without the person disconnecting it. */

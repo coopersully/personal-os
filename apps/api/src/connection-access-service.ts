@@ -217,11 +217,11 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
       }
       const accountOf = new Map(accounts.map((row) => [row.connectionId, row.account]));
       const byConnection = new Map<string, typeof tokens>();
-      for (const token of tokens)
-        byConnection.set(token.connectionId, [
-          ...(byConnection.get(token.connectionId) ?? []),
-          token,
-        ]);
+      for (const token of tokens) {
+        const issued = byConnection.get(token.connectionId);
+        if (issued) issued.push(token);
+        else byConnection.set(token.connectionId, [token]);
+      }
       const apps = [...byConnection].flatMap(([id, issued]): ConnectedApp[] => {
         const live = issued.find((token) => token.live);
         const token = live ?? issued[0];
@@ -248,6 +248,11 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
             returnsTo: uri ? new URL(uri).host : null,
             account: account ? serializeAgentAccount(account) : null,
             access: agentAccessLevels(token.scopes),
+            actsAlone: [
+              ...new Set(
+                token.scopes.filter((scope) => scope.endsWith(":execute")).map(agentAccessArea),
+              ),
+            ],
             allOrNothing: textingOnly(token.scopes),
             live: !!live,
             connectedAt: (issued.at(-1) ?? token).createdAt.toISOString(),

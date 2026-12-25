@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { Friend, ProjectInvite, SharedProject, Task } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -377,7 +378,11 @@ it("opens an invite link as a decision and lands in the joined project", async (
   expect(h.back).toHaveBeenCalled();
   cleanup();
   h.api.previewProjectInvite = vi.fn(async () => {
-    throw new Error("This invite has expired. Ask for a new link.");
+    throw new ApiClientError({
+      status: 410,
+      code: "invite_expired",
+      message: "This invite has expired. Ask for a new link.",
+    });
   });
   await wrap(<ProjectInviteScreen />);
   expect(await screen.findByText("This invite has expired. Ask for a new link.")).toBeVisible();

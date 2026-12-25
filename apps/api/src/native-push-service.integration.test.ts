@@ -1074,6 +1074,9 @@ describe.sequential("private native Finance delivery", () => {
     const expired = await publish("completed_with_questions", {
       code: "finance_challenge_expired",
     });
+    // A run that started over under a newly approved budget needs nothing from the person.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const restarted = await publish("failed_terminal", { code: "finance_rulebook_changed" });
     // Neither does a run that only kept questions the person already has.
     clock = new Date(clock.getTime() + 60 * 60_000);
     const kept = await publish("completed_with_questions", {
@@ -1102,6 +1105,7 @@ describe.sequential("private native Finance delivery", () => {
     const events = await database.db.select().from(nativePushEvents);
     expect(events.filter((row) => row.sourceId === fact?.id)).toHaveLength(1);
     expect(events.filter((row) => row.sourceId === expired?.id)).toHaveLength(0);
+    expect(events.filter((row) => row.sourceId === restarted?.id)).toHaveLength(0);
     expect(events.filter((row) => row.sourceId === kept?.id)).toHaveLength(0);
     expect(events.filter((row) => row.sourceId === fresh?.id)).toHaveLength(1);
     expect(events.filter((row) => row.sourceId === asked?.id)).toHaveLength(1);

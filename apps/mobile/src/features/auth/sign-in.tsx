@@ -42,7 +42,7 @@ export function SignIn() {
     try {
       if (recovery) {
         await session.recover(email.trim());
-        actionToast("If an account exists, a recovery email is on its way.").success({ id });
+        actionToast("If an account exists, a recovery email is on its way.").unseen({ id });
       } else {
         await session.login({ email: email.trim(), password });
         setPassword("");

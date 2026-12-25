@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from "react-native";
+import { FormFeedback, usePressFeedback } from "../../components/feedback-places";
 import { ritualSheet } from "./ritual-palette";
 
 export type RitualButton = {
@@ -21,14 +22,17 @@ export function RitualAction({
   color?: string;
   grow?: number;
 }) {
-  const off = main && disabled;
+  const feedback = usePressFeedback(label);
+  const blocked = disabled || feedback.busy;
+  const off = main && blocked;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
+      accessibilityState={{ disabled: blocked, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={blocked}
+      onPress={feedback.press(onPress)}
       style={({ pressed }) => ({
         ...(grow ? { flex: grow } : {}),
         minHeight: 54,
@@ -37,7 +41,7 @@ export function RitualAction({
         justifyContent: "center",
         paddingHorizontal: grow ? 12 : 26,
         backgroundColor: off ? ritualSheet.off : fill,
-        opacity: pressed || (disabled && !main) ? 0.6 : 1,
+        opacity: pressed || (blocked && !main) ? 0.6 : 1,
       })}
     >
       <Text
@@ -46,7 +50,7 @@ export function RitualAction({
         maxFontSizeMultiplier={1.4}
         style={{ color: off ? ritualSheet.onOff : color, fontSize: 17, fontWeight: "600" }}
       >
-        {label}
+        {feedback.label}
       </Text>
     </Pressable>
   );
@@ -54,11 +58,13 @@ export function RitualAction({
 
 export function RitualButtons({ quiet, main }: { quiet: RitualButton[]; main: RitualButton }) {
   return (
-    <View style={{ flexDirection: "row", gap: 10 }}>
-      {quiet.map((button) => (
-        <RitualAction key={button.label} button={button} grow={1} />
-      ))}
-      <RitualAction button={main} main grow={quiet.length > 1 ? 1.2 : 1.7} />
-    </View>
+    <FormFeedback solid>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        {quiet.map((button) => (
+          <RitualAction key={button.label} button={button} grow={1} />
+        ))}
+        <RitualAction button={main} main grow={quiet.length > 1 ? 1.2 : 1.7} />
+      </View>
+    </FormFeedback>
   );
 }

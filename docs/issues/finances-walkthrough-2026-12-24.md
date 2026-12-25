@@ -103,13 +103,18 @@ disconnected bank end to end, and duplicate accounts.
       transfer or removed. Today the date stays advanced until the person edits it.
 - [x] **A confirmed bill stuck on its old date when the charge differed by a cent or the bank called it
       a transfer.** Once that date passes, "left to spend" goes blank.
-- [ ] **A confirmed bill still sticks when its price really changes or it is paid more than three days
-      off.** Ask "Is this the new price?" and widen the window for monthly bills.
+- [x] **A confirmed bill stuck when its price really changed or it was paid more than three days off.**
+      Monthly and longer bills now match a charge up to a week off, and the bill's page asks "Is this
+      the new price?".
+- [ ] Bring the new-price question to the person instead of waiting for them to open the bill.
 - [x] **Confirmed pay stuck on its old date when take-home changed slightly.**
 - [x] **Agents could not correct a pay schedule.** `update_finance_income_stream` now takes how often pay
       arrives, both paydays and the next date, with the same checks and history as setup. The person
       still confirms the pay itself.
-- [ ] **Pay that arrives more than three days off, or changes by more than 8%, still sticks.** Ask once.
+- [x] **Pay that changed by more than 8% stuck on its old date.** nohmi asks once whether it is the new
+      pay or just this once. Monthly pay also matches a deposit up to a week off.
+- [ ] Weekly, two-week and twice-monthly pay that arrives more than three days off still waits. A gap
+      that size usually means the schedule is wrong, so ask for the paydays.
 - [x] **Detected bills drift off their day.** The next date used an average gap, not the calendar.
 - [x] **"Over pace" compared all spending with only some limits.** Rent with no limit made every other
       limit look overspent.
@@ -140,6 +145,41 @@ disconnected bank end to end, and duplicate accounts.
 - [ ] **nohmi asks to confirm a transfer with no way to confirm one.**
 - [ ] **A Finances notification on iPhone sends the person to a browser.** Open the matching screen.
 - [ ] **Some questions ask for JSON.**
+
+### Upkeep and review
+
+Found while cleaning up a real account with a year of history.
+
+- [x] **A confirmed merchant rule skipped transactions already waiting.** Upkeep now applies it to them,
+      including purchases the bank labelled a transfer when nothing pairs with them.
+- [x] **Upkeep settled nothing.** One open question held back every prepared change in the run. Rules,
+      exact card payments and linked transfers now settle before questions are prepared.
+- [ ] Changes prepared from past answers, not from a rule, still wait while any question is open.
+- [x] **Older payments to people counted as nothing.** Payments through an app such as Venmo or Zelle were
+      stored as transfers, while newer ones counted. Upkeep now counts them as money out or in when no
+      other account shows the other side. It asks about one payment per app at a time.
+- [ ] Sort all payments to one person from one answer. The bank often sends only the app's name, so the
+      person has to come from the app's own export or the person's notes.
+- [x] **Exact card payments never matched.** A payment and its only matching receipt, up to six days
+      apart, now link by themselves.
+- [x] **Matched transfers stayed in review.** Linking now clears them, and upkeep clears older ones. A
+      question about something else stays open.
+- [x] **Returned wires were held as transfers.** Upkeep links a credit the bank calls a return to the one
+      payment of that amount that left the same account in the ten days before, as a reversal.
+- [x] **Setup's debts question had no answer for cards paid in full.** Entering them counted card spending
+      twice. It now has that answer and says to leave those cards out.
+- [x] **Approving a budget during upkeep ended the run.** Upkeep now starts over by itself and sends no
+      notice about it.
+- [x] **Budget status gave seven reasons, including a missing payday the glance shows.** Only one was
+      real: the budget's accounts were not confirmed for the month, so nothing else was read. It now
+      gives that reason and how to settle it.
+- [x] **Repayments stored as transfers could not be matched.** A credit the bank reports as money in is
+      now accepted while it still waits for another side, and is saved as money in.
+- [x] **Refused repayment matches left questions nobody could close.** They close when the
+      reimbursement is matched or cancelled, and upkeep closes any left from before.
+- [ ] Confirm the budget's accounts when the person approves a budget, so agents need no extra step.
+- [x] **The glance looked stale to agents after edits.** It is worked out on every read. Its time is the
+      oldest bank balance, and its count covers only questions already asked. The tool now says so.
 
 ### Correcting nohmi
 

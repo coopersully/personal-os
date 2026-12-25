@@ -11,11 +11,12 @@ async function login(page: Page, key: "demo-full" | "qa-loaded") {
   await page.getByLabel("Password", { exact: true }).fill(demo.password);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/today$/);
-  // Today opens on the briefing's one-line verdict, read from the shared glance.
+  // Today opens on a sentence about the day. The greeting shown while it loads has no full stop.
   await expect(
-    page.locator(".expo-workspace-content").getByRole("heading", {
-      name: /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|Nothing left for today|Set up a workspace|can't see your workspaces/,
-    }),
+    page
+      .locator(".expo-workspace-content")
+      .getByRole("heading", { name: /[.!?]$|Set up a workspace|can't see your workspaces/ })
+      .first(),
   ).toBeVisible({ timeout: 30_000 });
 }
 
@@ -218,9 +219,9 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
   await page.getByRole("button", { name: "Close event" }).click();
   await expect(page).toHaveURL(/\/calendar\?view=week$/);
 
-  // Alt+ArrowDown moves it fifteen minutes through one Sonner toast with Undo. sonner-native
-  // announces its toasts in a polite live region outside the workspace; the grid itself never
-  // shows an action result.
+  // Alt+ArrowDown moves it fifteen minutes through one toast with Undo. Toasts
+  // and results that need no toast are announced in polite live regions outside the workspace;
+  // the grid itself never shows an action result.
   const toasts = page.locator('[aria-live="polite"]:not(:has([data-calendar-grid]))');
   const actionCopy = /Moving event|Event moved|moved back|Couldn’t confirm|changed elsewhere/;
   const before = await focus.getAttribute("aria-label");
@@ -239,7 +240,8 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
   // sonner-native draws its action as a focusable view without a button role.
   await toasts.getByText("Undo", { exact: true }).click();
   expect((await undone).ok()).toBe(true);
-  await expect(toasts.getByText("Event moved back", { exact: true })).toBeVisible();
+  // The event is back where it was, so this is only announced.
+  await expect(toasts.getByText("Event moved back", { exact: true })).toHaveCount(1);
   await expect(grid.getByText(actionCopy)).toHaveCount(0);
   await expect(focus).toHaveAttribute("aria-label", before ?? "");
 });

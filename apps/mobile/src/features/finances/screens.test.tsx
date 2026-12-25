@@ -24,6 +24,7 @@ import FinanceChatRoute from "../../app/(workspaces)/finances/chat";
 import FinanceTransactionLinkRoute from "../../app/(workspaces)/finances/transactions.web";
 import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
+import { lastAnnouncement } from "../../components/feedback-store";
 import { relativeTime } from "../../components/when";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
@@ -677,7 +678,7 @@ it("saves explicit edits with the original revision and only reports confirmed s
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
       "Transaction updated",
-      expect.objectContaining({ id: "save", duration: 10_000 }),
+      expect.objectContaining({ id: "save" }),
     ),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
@@ -709,7 +710,7 @@ it("retains the draft and reports an uncertain save through Sonner", async () =>
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(screen.getByLabelText("Notes")).toHaveValue("Keep my draft");
-  expect(screen.queryByText(/Couldn’t confirm the save/)).toBeNull();
+  expect(screen.getAllByText(/Couldn’t confirm the save/)).toHaveLength(1);
 });
 
 it("does not navigate or announce a late save after leaving the editor", async () => {
@@ -2947,10 +2948,7 @@ it.each([true, false])(
     fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New" } });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     await waitFor(() =>
-      expect(h.success).toHaveBeenCalledWith(
-        "Note updated",
-        expect.objectContaining({ duration: 10000 }),
-      ),
+      expect(h.success).toHaveBeenCalledWith("Note updated", expect.objectContaining({})),
     );
     expect(screen.queryByText("Note updated")).toBeNull();
     const undo = h.success.mock.calls.at(-1)?.[1].action;
@@ -2983,7 +2981,7 @@ it("retains the inline note on a failed save", async () => {
     }),
   );
   expect(h.success).not.toHaveBeenCalled();
-  expect(screen.queryByText(/Couldn’t save note|Your note is still here/)).toBeNull();
+  expect(screen.getAllByText("Couldn’t save note")).toHaveLength(1);
   expect(screen.getByLabelText("Transaction note")).toHaveProperty("value", "Keep this");
 });
 it("updates planning directly with an idempotent account mutation", async () => {
@@ -3002,10 +3000,7 @@ it("updates planning directly with an idempotent account mutation", async () => 
       expect.objectContaining({ includeInPlanning: false, idempotencyKey: expect.any(String) }),
     ),
   );
-  expect(h.success).toHaveBeenCalledWith(
-    "Account updated",
-    expect.objectContaining({ duration: 10000 }),
-  );
+  expect(h.success).toHaveBeenCalledWith("Account updated", expect.objectContaining({}));
   expect(screen.queryByText("Account updated")).toBeNull();
   const undo = h.success.mock.calls.at(-1)?.[1].action;
   h.api.updateFinanceAccount.mockResolvedValueOnce({ outcome: "completed", data: account });
@@ -3015,11 +3010,8 @@ it("updates planning directly with an idempotent account mutation", async () => 
     expectedUpdatedAt: savedRevision,
     idempotencyKey: expect.any(String),
   });
-  expect(h.success).toHaveBeenLastCalledWith(
-    "Undo",
-    expect.objectContaining({ description: "Change undone." }),
-  );
-  expect(screen.queryByText("Change undone.")).toBeNull();
+  expect(lastAnnouncement().text).toBe("Change undone");
+  expect(screen.queryByText("Change undone")).toBeNull();
 });
 it.each([true, false])(
   "confirms ownership Undo only when both fields match (restored %s)",
@@ -3040,10 +3032,7 @@ it.each([true, false])(
     fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
     fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
     await waitFor(() =>
-      expect(h.success).toHaveBeenCalledWith(
-        "Account updated",
-        expect.objectContaining({ duration: 10_000 }),
-      ),
+      expect(h.success).toHaveBeenCalledWith("Account updated", expect.objectContaining({})),
     );
     await act(async () => h.success.mock.calls.at(-1)?.[1].action.onClick());
     expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
@@ -3056,12 +3045,10 @@ it.each([true, false])(
       h.api.updateFinanceAccount.mock.calls[0]?.[1].idempotencyKey,
     );
     const message = restored
-      ? "Change undone."
+      ? "Change undone"
       : "Couldn’t confirm the undo. Check it before trying again.";
-    expect(restored ? h.success : h.error).toHaveBeenLastCalledWith(
-      "Undo",
-      expect.objectContaining({ id: "save", description: message }),
-    );
+    if (restored) expect(lastAnnouncement().text).toBe(message);
+    else expect(h.error).toHaveBeenLastCalledWith(message, expect.objectContaining({ id: "save" }));
     expect(screen.queryByText(message)).toBeNull();
   },
 );
@@ -3377,8 +3364,8 @@ it("protects a stale category budget and retains the entered replacement limit",
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Monthly budget limit")).toHaveProperty("value", "720");
   expect(
-    screen.queryByText("This limit changed elsewhere. Close and reopen it before saving."),
-  ).toBeNull();
+    screen.getAllByText("This limit changed elsewhere. Close and reopen it before saving."),
+  ).toHaveLength(1);
 });
 
 it("preserves the budget bucket association and locks a limit awaiting more information", async () => {
@@ -3477,8 +3464,8 @@ it("keeps a failed budget save editable and reports failure only through Sonner"
   expect(screen.getByLabelText("Monthly budget limit")).toHaveProperty("value", "720");
   expect(screen.getByLabelText("Monthly budget limit")).toHaveProperty("disabled", false);
   expect(
-    screen.queryByText("Couldn’t confirm the save. Check the current limit before retrying."),
-  ).toBeNull();
+    screen.getAllByText("Couldn’t confirm the save. Check the current limit before retrying."),
+  ).toHaveLength(1);
 });
 
 it("opens the exact category and month from the budget progress row", async () => {

@@ -1,5 +1,5 @@
 import { readableText } from "@personal-os/domain";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useEffect, useRef } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
@@ -13,7 +13,6 @@ import { Screen } from "../../components/screen";
 import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme, workspaceColor } from "../../theme";
-import { confirm } from "../tasks/ui";
 import { AttendanceActions } from "./attendance";
 import {
   isNotFound,
@@ -21,11 +20,10 @@ import {
   useCalendarScope,
   useCalendars,
   useEventOccurrence,
-  useEventWrites,
 } from "./data";
-import { blockSummary, blockTargets, canBlockEvent } from "./event-blocks";
+import { canOfferBlock, openEventBlocks, useEventMenu } from "./event-actions";
+import { blockSummary } from "./event-blocks";
 import { EventConflicts } from "./event-conflicts";
-import { canChangeEvent, canRestoreFaithfully } from "./event-draft";
 import { EventPage } from "./event-page";
 import {
   attendeeLabel,
@@ -74,7 +72,6 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   const { timeZone = "UTC" } = useCalendarScope();
   const query = useCalendarEvent(typeof id === "string" ? id : undefined);
   const calendars = useCalendars();
-  const writes = useEventWrites();
   // A delete that settles after the person left this page must not close whatever is open now.
   const shown = useRef(true);
   useEffect(() => {
@@ -85,6 +82,14 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   }, []);
   // Blocks linked to the same occurrence on another calendar come with the list read.
   const { event } = useEventOccurrence(query.data);
+  // The list's copy may be stale; actions wait for the record the API confirms.
+  const confirmed = !query.isPlaceholderData;
+  const actions = useEventMenu(event, {
+    confirmed,
+    removed: () => {
+      if (shown.current) (close ?? (() => leaveTo("/calendar")))();
+    },
+  });
   if (!event) {
     const gone = !id || isNotFound(query.error);
     return (
@@ -114,66 +119,9 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   const notes = event.notes ? readableText(event.notes) : null;
   const reminders = event.reminders ?? [];
   const attendees = event.attendees ?? [];
-  // The list's copy may be stale; actions wait for the record the API confirms.
-  const confirmed = !query.isPlaceholderData;
-  const changeable = confirmed && canChangeEvent(event, calendar);
-  const blockable =
-    confirmed && canBlockEvent(event) && blockTargets(event, calendars.data ?? []).length > 0;
+  const blockable = confirmed && canOfferBlock(event, calendars.data ?? []);
   const blocks = blockSummary(event, calendars.data ?? []);
-  const openBlocks = () =>
-    router.push({ pathname: "/calendar-event-blocks", params: { id: event.id } });
-  const remove = () =>
-    confirm(
-      "Delete event?",
-      [
-        `“${event.title}” will be removed from ${calendar?.name}.`,
-        event.recurrence.length ? "Every occurrence of this repeating event is deleted." : null,
-        canRestoreFaithfully(event)
-          ? "You can undo this right after deleting."
-          : "This can’t be undone from nohmi.",
-      ]
-        .filter(Boolean)
-        .join(" "),
-      () =>
-        void writes.remove(event).then((result) => {
-          if (result.ok && shown.current) (close ?? (() => leaveTo("/calendar")))();
-        }),
-      true,
-    );
-  const actions: RowAction[] = [
-    ...(blockable
-      ? [
-          {
-            id: "block",
-            label: "Block time",
-            icon: "calendar" as const,
-            menuOnly: hasPictures,
-            disabled: writes.pending,
-            onPress: openBlocks,
-          },
-        ]
-      : []),
-    ...(changeable
-      ? [
-          {
-            id: "edit",
-            label: "Edit",
-            icon: "edit" as const,
-            disabled: writes.pending,
-            onPress: () =>
-              router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
-          },
-          {
-            id: "delete",
-            label: "Delete",
-            icon: "trash" as const,
-            destructive: true,
-            disabled: writes.pending,
-            onPress: remove,
-          },
-        ]
-      : []),
-  ];
+  const openBlocks = () => openEventBlocks(event);
   if (hasPictures)
     return (
       <Chrome menu={actions}>

@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { lastAnnouncement } from "../../components/feedback-store";
 import { FinanceDecisionStack } from "./finance-stack";
 
 vi.mock("react", async () => {
@@ -264,12 +265,7 @@ it("offers Undo while the answer can be undone and reopens the card through the 
   h.getFinanceReviewHistoryItem.mockResolvedValueOnce({ status: "open", revision: "4" });
   const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
   act(() => action.onClick());
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenLastCalledWith(
-      "Undo",
-      expect.objectContaining({ description: "Change undone." }),
-    ),
-  );
+  await waitFor(() => expect(lastAnnouncement().text).toBe("Change undone"));
   expect(h.undoFinanceReviewAnswer).toHaveBeenCalledWith("one", { expectedRevision: "3" });
   await screen.findByText("Market · $22.00");
   expect(screen.queryByText(/Change undone|Category accepted/)).toBeNull();

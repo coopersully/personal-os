@@ -7,6 +7,7 @@ import { AppState, Linking, Pressable, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { rowTone } from "../../components/forms/row-look";
 import { Icon } from "../../components/icons";
+import { plainReason } from "../../lib/plain-reason";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme, withAlpha } from "../../theme";
 import { useBankLink } from "../finances/bank-link";
@@ -25,9 +26,6 @@ export const setupPage = (step: AccountSetupStep): Page =>
     : step === "ready"
       ? "agent"
       : "connect";
-
-const failure = (error: unknown) =>
-  error instanceof Error && error.message ? error.message : "Try again in a moment.";
 
 /**
  * First setup on iPhone: what to look after, what to connect, and an agent. Progress is saved to
@@ -286,7 +284,7 @@ function Connect({
         description: "Then come back to nohmi.",
       });
     } catch (error) {
-      actionToast("Couldn’t open Google").error({ id, description: failure(error) });
+      actionToast("Couldn’t open Google").error({ id, description: plainReason(error) });
     } finally {
       setOpening(false);
     }
@@ -304,7 +302,7 @@ function Connect({
         description: `We sent another link to ${me.email}.`,
       });
     } catch (error) {
-      actionToast("Couldn’t check your email").error({ id, description: failure(error) });
+      actionToast("Couldn’t check your email").error({ id, description: plainReason(error) });
     }
   };
   const verified = user.emailVerified;
@@ -440,12 +438,14 @@ function AddAgent({ onBack, onNext }: { onBack: () => void; onNext: () => void }
     if (sharing) return;
     setSharing(true);
     try {
-      const { bootstrap } = await session.api().getCoordinatorHostSetup();
+      const { mcpUrl, skill } = await session.api().getAgentConnectionGuide();
       if (!shown.current) return;
-      const result = await Share.share({ message: bootstrap });
+      const result = await Share.share({
+        message: `Help me connect nohmi here. Tell me where to add it as a custom connector with this address: ${mcpUrl}\n\nOnce I’ve signed in and it’s connected: ${skill.setupPrompt}`,
+      });
       if (result.action !== Share.dismissedAction && shown.current) onNext();
     } catch (error) {
-      actionToast("Couldn’t share the message").error(failure(error));
+      actionToast("Couldn’t share the message").error(plainReason(error));
     } finally {
       setSharing(false);
     }

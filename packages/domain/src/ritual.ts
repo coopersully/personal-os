@@ -281,7 +281,7 @@ export const ritualActionInputSchema = z.object({
 });
 export type RitualActionInput = z.infer<typeof ritualActionInputSchema>;
 export type RitualActionResult = { outcome: "applied" | "conflict"; state: RitualState };
-/** Skip can be undone for this long, matching the Sonner Undo window. */
+/** Skip can be undone for this long, as the server measures it. The app’s notice leaves sooner. */
 export const ritualSkipUndoMs = 10_000;
 
 function boundary(definition: RitualDefinition, date: ReturnType<typeof localDateAt>): string {

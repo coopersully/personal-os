@@ -6,6 +6,7 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { ownReason } from "../../lib/plain-reason";
 import { mobileApiOrigin, useAuth } from "../auth/context";
 import { originStorageScope } from "../auth/origin";
 import { Section, ToggleRow } from "../tasks/ui";
@@ -244,9 +245,10 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       })
       .catch((error: unknown) => {
         if (session.epoch() === epoch)
-          actionToast(
-            error instanceof Error ? error.message : "Couldn’t update Finance notifications.",
-          ).error({ id });
+          actionToast(`Couldn’t update ${name} notifications`).error({
+            id,
+            description: ownReason(error),
+          });
         else dismissToast(id);
       })
       .finally(() => {

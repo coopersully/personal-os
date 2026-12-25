@@ -96,12 +96,10 @@ quietly clipping it. Layout checks cover both control bounds and internal option
 
 ## Feedback
 
-All settings errors and discrete action results use Sonner, including query errors and
-autosave failures. Use one loading toast updated to the confirmed result for asynchronous actions.
-Successful background saves are silent. Keep correction text and retry controls beside fields,
-but never duplicate action results in an inline Alert, paragraph, banner, or status row.
-Actual configuration, permission state, and consent requirements may remain inline.
-See [Feedback](../design/feedback.md), which takes precedence over generic Alert advice.
+Settings follow the same [five questions](../design/feedback.md#five-questions) as every other page.
+A changed setting shows its new value and nothing else. A saving button says so. What is wrong with a
+form shows under its field or above its button. A lasting problem is an alert on the page. Successful
+background saves are silent. Configuration, permission state and consent requirements are content.
 
 ## Forms & choice sets
 
@@ -109,7 +107,7 @@ See [Feedback](../design/feedback.md), which takes precedence over generic Alert
 - Give every logical group a visible label and keep peer groups separated with a consistent 16 px divider or gap.
 - Use a consistent selection treatment within a decision: radio cards for choices that need explanatory copy, and `ToggleGroup` for compact 2–7 option choices.
 - Use the same card treatment for appearance choices that carry equal weight. Do not mix a card selector with an unframed row selector without a clear complexity reason.
-- Persist only on an explicit save when multiple fields form one decision. For a single immediate setting, commit in place, retain the draft on failure, and announce the error through Sonner.
+- Persist only on an explicit save when multiple fields form one decision. For a single immediate setting, commit in place, put the control back on failure, and say so in a toast.
 
 ## Disclosure & availability
 
@@ -715,9 +713,8 @@ states; plain text styling is not zero-padding button styling.
 Follow the full state matrix in `../design/system.md#data-page-state-and-recovery-contract`.
 Compose shared `data-view-state` with domain query state; never infer global absence from
 one filtered/cursor page. Remove meaningless table controls for zero rows, retaining every
-escape from active criteria. Error details belong to Sonner in Settings. Initial unavailable
-data retains bounded neutral recovery in its own content area. Cached refresh failures use
-Sonner Retry and existing refresh controls without inserting rows, banners, or alerts into
+escape from active criteria. Initial unavailable
+data retains bounded neutral recovery in its own content area. Cached refresh failures use one alert with Retry at the top of the page, never in
 workspace chrome, navigation, sidebars, or bento layout. The sole account-wide verification
 exception uses the shared recovery dialog until confirmed query success; auth-denial routing
 and public/authentication flows remain usable. Test initial load, filtered/period emptiness, global emptiness, stale data, failure/retry,

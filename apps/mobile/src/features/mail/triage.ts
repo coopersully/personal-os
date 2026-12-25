@@ -338,7 +338,6 @@ export function useMailTriage() {
       undo && back
         ? {
             id,
-            duration: 10_000,
             ...(reminder && step.change.snoozedUntil
               ? {
                   description: snoozeTime(new Date(step.change.snoozedUntil), new Date(), timeZone),
@@ -402,7 +401,6 @@ export function useMailTriage() {
     const options = undo?.steps.length
       ? {
           id,
-          duration: 10_000,
           action: {
             label: "Undo",
             onClick: () => {

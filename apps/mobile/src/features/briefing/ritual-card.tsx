@@ -9,7 +9,6 @@ import {
   ritualPhase,
   ritualProgress,
   ritualShouldPresent,
-  ritualSkipUndoMs,
   ritualStepType,
   ritualStepWay,
   type TodayGlance,
@@ -19,15 +18,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
-import { type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
+import { plainReason } from "../../lib/plain-reason";
 import { useAuth } from "../auth/context";
 import { InboxStack } from "../decisions/inbox-stack";
 import { ritualDeviceId } from "../rituals/device";
-import { errorMessage } from "../tasks/data";
 import {
   type RitualLiveActivity,
   type RitualLiveActivityStep,
@@ -58,13 +57,20 @@ export const marksThatFit = (width: number) =>
 
 /**
  * The due ritual as a small landscape at the foot of Today's header. The whole card opens it; it never
- * opens itself. Inside, skip is one tap (Dec 8 rituals decision 6) with a ten-second Undo on its
- * Sonner result, and the ritual finishes on its own once every step is answered.
+ * opens itself. Inside, skip is one tap (Dec 8 rituals decision 6) with Undo on its
+ * toast, and the ritual finishes on its own once every step is answered.
  *
  * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
  */
-export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}) {
+export function TodayRitualCard({
+  style,
+  otherwise = null,
+}: {
+  style?: StyleProp<ViewStyle>;
+  /** What the header shows in the card's place when no ritual is due. */
+  otherwise?: ReactNode;
+} = {}) {
   const { session, state: auth } = useAuth();
   const api = session.api();
   const owner = auth.user?.id;
@@ -93,14 +99,14 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     refetchOnWindowFocus: "always",
     meta: { scopedReadFeedback: true },
   });
-  // A failed read never hides the card silently: one deduplicated, retryable Sonner error.
+  // A failed read never hides the card silently: one alert on the page with Retry.
   const feedbackId = `today-ritual-${owner}`;
   const failed = query.isError;
   const refetch = useRef(query.refetch);
   refetch.current = query.refetch;
   useEffect(() => {
     if (failed)
-      actionToast("Couldn’t check your check-in").error({
+      actionToast("Couldn’t check your check-in").problem({
         id: feedbackId,
         description: "Today will try again shortly.",
         action: { label: "Retry", onClick: () => void refetch.current() },
@@ -157,7 +163,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   );
   // Finished while open: the screen stays to say so until the person leaves it.
   const finished = open && occurrence?.status === "completed";
-  if (!snapshot || !occurrence || !now || !(due || finished)) return null;
+  if (!snapshot || !occurrence || !now || !(due || finished)) return otherwise;
   const current = occurrence;
   const name = ritualName(current);
   const accept = (next: RitualState) =>
@@ -226,7 +232,6 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       if (outcome === "applied" && kind === "skip") {
         actionToast(`${name} skipped`).success({
           id,
-          duration: ritualSkipUndoMs,
           action: { label: "Undo", onClick: () => void undoSkip() },
         });
         setOpen(false);
@@ -241,7 +246,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     } catch (error) {
       actionToast(
         kind === "skip" ? "Couldn’t skip this check-in" : "Couldn’t finish this check-in",
-      ).error({ id, description: errorMessage(error) });
+      ).error({ id, description: plainReason(error) });
       return false;
     } finally {
       setBusy(false);
@@ -267,7 +272,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     } catch (error) {
       actionToast("This ritual can no longer be reopened.").error({
         id,
-        description: errorMessage(error),
+        description: plainReason(error),
       });
     }
   }
@@ -300,7 +305,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         }
       } catch (error) {
         setUnsaved((all) => ({ ...all, [step.id]: value }));
-        actionToast("Couldn’t save this answer").error({ description: errorMessage(error) });
+        actionToast("Couldn’t save this answer").error({ description: plainReason(error) });
       } finally {
         forget(step.id, mine);
       }
@@ -340,7 +345,9 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   const marks = progress.steps.slice(0, total > fit ? fit - 1 : total);
   return (
     <>
-      {due && progress.current && (
+      {!(due && progress.current) ? (
+        otherwise
+      ) : (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${name}. ${left}. ${progress.steps.map(({ step, done }) => (done ? `${step.label}, done` : step.label)).join(". ")}`}
@@ -473,7 +480,8 @@ function CardMark({ fill, children }: PropsWithChildren<{ fill: string }>) {
 export function afterRitual(glance: TodayGlance | undefined, now: Date): string | null {
   if (!glance) return null;
   const { title, detail } = todayHeadline(glance, now);
-  return glance.tomorrowEvent && !glance.verdict.count && detail ? detail : `${title}.`;
+  const line = glance.tomorrowEvent && !glance.verdict.count && detail ? detail : title;
+  return /[.!?]$/.test(line) ? line : `${line}.`;
 }
 
 /** What the day still needs once the ritual is over. The Lock Screen gets a count, never a title. */

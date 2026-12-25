@@ -7,6 +7,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HeaderPage } from "../../components/header-page";
 import { shopEvidence, shopQuestions, TidyUp } from "./tidy-up";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -261,7 +264,7 @@ it("forgets the shop on Undo even when its charge can't be taken back, and says 
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());
   act(() => h.toast.success.mock.calls[0]?.[1].action.onClick());
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
-  expect(h.toast.error.mock.lastCall?.[1].description).toMatch(/^Couldn’t confirm the undo/);
+  expect(h.toast.error.mock.lastCall?.[0]).toMatch(/^Couldn’t confirm the undo/);
   expect(h.manageFinanceRule).toHaveBeenLastCalledWith(
     expect.objectContaining({ operation: "remove", ruleId: "rule" }),
   );

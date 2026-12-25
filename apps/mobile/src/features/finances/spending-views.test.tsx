@@ -330,7 +330,7 @@ const pressLast = (name: RegExp) =>
   fireEvent.click(screen.getAllByRole("button", { name }).at(-1) as HTMLElement);
 const requested = () => h.api.getFinanceSpending.mock.calls.map(([query]) => query);
 const lastScope = () => requested().at(-1).scope;
-/** Action results are Sonner's; none is written into the page. */
+/** A failed read is said once on the page, and a good one not at all. */
 function expectNoInlineResult() {
   for (const copy of [/loaded$/i, /could not load/i, /couldn.t load/i, /try again/i])
     expect(screen.queryByText(copy)).toBeNull();
@@ -1391,7 +1391,7 @@ it("loads further evidence through one toast and rejects a page that does not co
   );
   expect(h.api.getFinanceActivityEvidence).toHaveBeenCalledWith(ENTRY, { cursor: "next-1" });
   expect(screen.getByText("1 of 3 audited changes loaded · evidence incomplete")).toBeVisible();
-  expectNoInlineResult();
+  expect(screen.getAllByText(/could not load/i)).toHaveLength(1);
   h.api.getFinanceActivityEvidence.mockResolvedValueOnce({
     entryId: ENTRY,
     changes: [change("change-2", { notes: "a" }, { notes: "a" }), change("change-3", null, null)],

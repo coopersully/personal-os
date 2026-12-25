@@ -5,8 +5,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Modal } from "../../components/modal";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, tabular, useTheme } from "../../theme";
-import { actWithUndo, itemKey, planWithUndo, useTaskAction, useTaskApi } from "./data";
-import { dayAhead, dueWords, type LocalDay } from "./today-items";
+import { actWithUndo, itemKey, useTaskAction, useTaskApi } from "./data";
+import { moveItem } from "./item-actions";
+import { dueWords, type LocalDay } from "./today-items";
 
 type Answer = "today" | "later" | "done";
 /** Later means a week from today: far enough to leave To-do, near enough to come back. */
@@ -31,12 +32,6 @@ export function OlderPlans({
   const [top] = waiting;
   const [total] = useState(waiting.length);
 
-  const move = (item: TaskWorkspaceItem, days: number) => {
-    const target = dayAhead(day, days);
-    // A reminder has only its time, so today is an hour from now.
-    const at = days ? target.at : new Date(Date.now() + 3_600_000).toISOString();
-    return planWithUndo(api, item, { workDay: target.date }, { dueAt: at });
-  };
   const answer = (item: TaskWorkspaceItem, choice: Answer) => {
     const key = itemKey(item);
     void action.run<() => Promise<unknown>>(
@@ -44,7 +39,7 @@ export function OlderPlans({
       async () =>
         choice === "done"
           ? (await actWithUndo(api, item, "complete")).undo
-          : move(item, choice === "today" ? 0 : laterDays),
+          : moveItem(api, item, day, choice === "today" ? 0 : laterDays),
       () => {
         setAnswered((keys) => new Set([...keys, key]));
         if (waiting.length === 1) onClose();

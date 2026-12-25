@@ -6,13 +6,11 @@ import {
   type RitualState,
   type RitualStep,
   ritualIsFullyAnswered,
-  ritualSkipUndoMs,
   type TodayGlance,
 } from "@personal-os/domain";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { errorMessage } from "../tasks/data";
 import { afterRitual, marksThatFit, ritualLiveActivity, TodayRitualCard } from "./ritual-card";
 
 vi.mock("react", async () => {
@@ -514,16 +512,19 @@ it("ends on what the day needs, and starts clean when another ritual comes due",
   expect(afterRitual(undefined, new Date())).toBeNull();
   const glance = {
     verdict: { kind: "needs_you", count: 3 },
+    needsYou: [],
+    more: [{ workspace: "tasks", count: 3 }],
     nextEvent: null,
     agentConnected: false,
     timeZone: "UTC",
   } as unknown as TodayGlance;
-  expect(afterRitual(glance, new Date())).toBe("3 things need you.");
+  expect(afterRitual(glance, new Date())).toBe("Three tasks are due.");
   expect(
     afterRitual(
       {
         ...glance,
         verdict: { ...glance.verdict, kind: "clear", count: 0 },
+        more: [],
         tomorrowEvent: {
           recordId: "e",
           title: "Standup",
@@ -552,14 +553,14 @@ it("ends on what the day needs, and starts clean when another ritual comes due",
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("raises one Sonner error for an answer that fails for a reason other than a conflict", async () => {
+it("raises one toast for an answer that fails for a reason other than a conflict", async () => {
   h.api.saveRitualResponse.mockRejectedValueOnce(new Error("offline"));
   mount();
   const sheet = await openSheet();
   tap(sheet, "Drink water");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t save this answer", {
-      description: errorMessage(new Error("offline")),
+      description: "Try again in a moment.",
     }),
   );
   expect(h.api.getCurrentRitual).toHaveBeenCalledOnce();
@@ -616,7 +617,7 @@ it("reports a Skip that changed, kept conflicting or failed, keeping the card", 
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t skip this check-in", {
       id: "toast-1",
-      description: errorMessage(new Error("offline")),
+      description: "Try again in a moment.",
     }),
   );
   expect(h.toast.success).not.toHaveBeenCalled();
@@ -678,13 +679,13 @@ it("keeps the ritual open when finishing early fails", async () => {
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t finish this check-in", {
       id: "today-ritual-owner",
-      description: errorMessage(new Error("offline")),
+      description: "Try again in a moment.",
     }),
   );
   expect(tile(sheet, "Note")).toBeEnabled();
 });
 
-it("retries a failed ritual read from its Sonner error and clears it on recovery", async () => {
+it("retries a failed ritual read from its alert and clears it on recovery", async () => {
   h.api.getCurrentRitual.mockRejectedValueOnce(new Error("offline"));
   mount();
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
@@ -702,7 +703,6 @@ async function skipForUndo() {
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
       id: "toast-1",
-      duration: ritualSkipUndoMs,
       action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
@@ -717,7 +717,7 @@ async function skipForUndo() {
   return undo as Action;
 }
 
-it("reopens a skipped ritual from the ten-second Undo on its Sonner result", async () => {
+it("reopens a skipped ritual from the Undo on its toast", async () => {
   const undo = await skipForUndo();
   h.api.recordRitualAction.mockResolvedValueOnce({
     outcome: "applied",
@@ -737,7 +737,7 @@ it("reopens a skipped ritual from the ten-second Undo on its Sonner result", asy
   expect(screen.queryByText(/open again/)).toBeNull();
 });
 
-it("says through Sonner when a skipped ritual can no longer be reopened", async () => {
+it("says when a skipped ritual can no longer be reopened", async () => {
   const undo = await skipForUndo();
   h.api.recordRitualAction.mockResolvedValueOnce({
     outcome: "conflict",
@@ -757,7 +757,7 @@ it("says through Sonner when a skipped ritual can no longer be reopened", async 
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("This ritual can no longer be reopened.", {
       id: "toast-1",
-      description: errorMessage(new Error("offline")),
+      description: "Try again in a moment.",
     }),
   );
 

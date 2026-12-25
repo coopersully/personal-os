@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import { workspaceSettingsChangedEvent } from "@personal-os/client-features/query";
 import type { User } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
@@ -170,14 +171,11 @@ vi.mock("@personal-os/web/expo-host", () => ({
     workspace,
   }: {
     router: { location: string; navigate: (href: string, options: { replace: boolean }) => void };
-    workspace: { manager(): unknown; enter(href: string): void; onSignedOut(): void };
+    workspace: { manager(): unknown; onSignedOut(): void };
   }) => (
     <section aria-label="web host" data-location={router.location}>
       <button type="button" onClick={() => router.navigate("/today", { replace: false })}>
         web link
-      </button>
-      <button type="button" onClick={() => workspace.enter("/tasks?review=open")}>
-        web enter
       </button>
       <button type="button" onClick={() => workspace.onSignedOut()}>
         web sign out
@@ -489,8 +487,6 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
   // Its navigations go through Expo Router and the central dispatch.
   fireEvent.click(screen.getByRole("button", { name: "web link" }));
   expect(h.push).toHaveBeenCalledWith("/today");
-  fireEvent.click(screen.getByRole("button", { name: "web enter" }));
-  expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
   // Back to an Expo route: the frame returns and the same web cache serves the next web page.
   h.path = "/tasks";
   h.params = {};
@@ -537,7 +533,6 @@ it("offers account recovery while the account is unreachable and retries with So
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reconnect to your account.", {
       id: "account-reconnect",
-      duration: Number.POSITIVE_INFINITY,
     }),
   );
   h.toast.dismiss.mockClear();
@@ -568,7 +563,7 @@ it("clears a failed reconnect notice when the session turns out to have ended", 
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
 });
 
 it("blocks a signed-in account whose revalidation fails, until a retry succeeds", async () => {
@@ -584,7 +579,7 @@ it("blocks a signed-in account whose revalidation fails, until a retry succeeds"
   h.me = () => json(200, { user: account() });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
 });
 
 it("follows the system theme, not a stored account choice, and resets on sign-out", async () => {
@@ -752,6 +747,33 @@ it("names the signed-in account to web components that share Expo's cache", asyn
     </ExpoBrowserShell>,
   );
   expect(await screen.findByText(`account ${account().id}`)).toBeInTheDocument();
+});
+
+it("re-reads a workspace's settings after a web Settings page saves them", async () => {
+  h.me = () => json(200, { user: account() });
+  const key = ["settings", account().id, 1, "workspace-calendar"];
+  let client: QueryClient | undefined;
+  function Reader() {
+    client = useQueryClient();
+    client.setQueryDefaults(key, { gcTime: Number.POSITIVE_INFINITY });
+    return <p>reader</p>;
+  }
+  render(
+    <ExpoBrowserShell>
+      <Reader />
+    </ExpoBrowserShell>,
+  );
+  await screen.findByText("reader");
+  client?.setQueryData(key, { preferences: {} });
+  // The shell starts listening in an effect, which can run after the page is drawn.
+  await waitFor(() => {
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(workspaceSettingsChangedEvent, { detail: { workspace: "calendar" } }),
+      );
+    });
+    expect(client?.getQueryState(key)?.isInvalidated).toBe(true);
+  });
 });
 
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {

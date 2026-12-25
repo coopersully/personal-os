@@ -9,6 +9,7 @@ vi.mock("expo-haptics", () => ({}));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
 vi.mock("react-native-safe-area-context", () => ({}));
 vi.mock("../../components/glass-surface", () => ({ GlassSurface: () => null }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../auth/setup-buttons", () => ({ PressableFade: () => null }));
 
 it("spreads the steps along the arc, highest in the middle, and centers a lone one", () => {

@@ -16,7 +16,7 @@ records, or only show them?
 | nohmi | A personal harness. One private home where your mail, time, to-dos and money are kept true, so you look only when something needs you. People and agents both use it: agents act through nohmi's MCP tools, not through Gmail's or a bank's. | A dashboard, a chat app, or a thin layer over other apps | "Nothing needs you. 14 sorted today." |
 | Workspace | One of four areas that owns its own records and rules: Mail, Tasks, Calendar, Finances. Each works by hand with no agent. | Today, Settings, Agent Chat, or a ritual | Finances owns accounts, transactions and budgets |
 | Today | The one page that answers "what needs me today, and is everything else fine?" It owns no records. It owns only the briefing order, the morning and evening chart cards and the morning notification. | A fifth workspace or a timeline | Verdict, Needs you (5 max), checklist (3 max), next event, handled for you |
-| Verdict | The one-line answer a surface opens with. | A slogan or a count of unread items | "2 things need you", "You're clear" |
+| Verdict | The one-line answer a widget, notification or Siri opens with. Today itself opens on the day in a sentence. | A slogan or a count of unread items | "2 things need you", "You're clear" |
 | Needs you | The single list of decisions and attention items waiting on the person, ranked across workspaces. | An inbox of everything new | "Chase needs reconnecting" |
 
 ## People's side

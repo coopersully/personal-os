@@ -3,9 +3,8 @@ import {
   browserCookieJarFetch,
   createAuthenticatedReadFixture,
 } from "@personal-os/client-features/session/testing";
-import type { User } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
-import { createRendererSession } from "./renderer-session";
+import { createBrowserSession } from "../shell/browser-session";
 import { createSession } from "./session";
 
 const origin = "https://api.example.test";
@@ -57,50 +56,52 @@ describe("iPhone secure-session transport", () => {
   });
 });
 
-describe("Expo renderer transport inside a host", () => {
-  it("completes the same read through the host's cookie transport", async () => {
+describe("Expo shell transport in a browser and the Mac app", () => {
+  it("completes the same read with the browser's cookie", async () => {
     const fixture = createAuthenticatedReadFixture({
       origin,
       sessions: { "cookie-1": people.one },
     });
-    const renderer = createRendererSession(
-      { origin, fetch: browserCookieJarFetch(fixture, "cookie-1") },
-      people.one as User,
-      vi.fn(),
-    );
-    const transport = renderer.session.transport();
+    const session = createBrowserSession({
+      origin,
+      fetch: browserCookieJarFetch(fixture, "cookie-1"),
+      onChange: () => {},
+    });
+    await session.restore();
+    const transport = session.transport();
     expect(transport.kind).toBe("browser-cookie");
     await expect(readAuthenticatedScope(transport)).resolves.toEqual({
       accountId: "user-1",
       origin,
     });
-    expect(fixture.requests).toEqual([{ carrier: "cookie", path: "/v1/me" }]);
   });
 
-  it("keeps the Mac bridge kind and stops answering after the renderer closes", async () => {
+  it("keeps the Mac bridge kind and stops answering after sign-out", async () => {
     const fixture = createAuthenticatedReadFixture({
       origin,
       sessions: { "keychain-1": people.one },
     });
-    const reload = vi.fn();
-    const renderer = createRendererSession(
-      {
-        kind: "desktop-bridge",
-        origin,
-        // The native host attaches Keychain credentials; the renderer request has none.
-        fetch: (input) =>
-          fixture.handle(input, { headers: { authorization: "Session keychain-1" } }),
-      },
-      people.one as User,
-      reload,
-    );
-    const transport = renderer.session.transport();
+    let signedIn = true;
+    const session = createBrowserSession({
+      kind: "desktop-bridge",
+      origin,
+      // The native host attaches Keychain credentials; the renderer request has none.
+      fetch: async (input) =>
+        fixture.handle(
+          input,
+          signedIn ? { headers: { authorization: "Session keychain-1" } } : undefined,
+        ),
+      onChange: () => {},
+    });
+    await session.restore();
+    const transport = session.transport();
     expect(transport.kind).toBe("desktop-bridge");
     await expect(readAuthenticatedScope(transport)).resolves.toEqual({
       accountId: "user-1",
       origin,
     });
-    renderer.close();
+    signedIn = false;
+    await session.restore();
     await expect(readAuthenticatedScope(transport)).rejects.toThrow("Your session changed");
   });
 });

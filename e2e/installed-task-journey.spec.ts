@@ -60,9 +60,8 @@ function todayRow(page: Page, title: string) {
     : needsYou(page).getByRole("button", { name: new RegExp(`^${escapeRegExp(title)}(, |$)`) });
 }
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The Expo briefing's one-line verdict, whichever state the account is in. */
-const verdict =
-  /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|Nothing left for today|Set up a workspace|can't see your workspaces/;
+/** The Expo page's sentence about the day. The greeting shown while it loads has no full stop. */
+const verdict = /[.!?]$|Set up a workspace|can't see your workspaces/;
 
 test("Today → task → complete → return records one completion seen by a second session", async ({
   page,
@@ -112,7 +111,7 @@ test("Today → task → complete → return records one completion seen by a se
         .click();
     }
   }
-  // One Sonner toast reports the confirmed outcome.
+  // One toast reports the confirmed outcome.
   await expect(
     page.getByText(renderer === "vite" ? "Task completed." : "Task completed", { exact: true }),
   ).toBeVisible();
@@ -136,7 +135,7 @@ test("Today → task → complete → return records one completion seen by a se
     const reread = await assertSingleCompletion(reader(peer), before);
     expect(reread.task).toEqual(final.task);
     await expect(
-      peer.getByRole("heading", { name: renderer === "vite" ? "up next" : verdict }),
+      peer.getByRole("heading", { name: renderer === "vite" ? "up next" : verdict }).first(),
     ).toBeVisible({ timeout: 30_000 });
     await expect(todayRow(peer, title)).toHaveCount(0);
   } finally {

@@ -9,12 +9,16 @@ import type {
   AgentAccessWorkItemKind,
   AgentAccessWorkItemSummary,
   AgentMutationPolicy,
+  AgentRunOutcome,
   AppearanceKind,
   AssistantDomain,
   AttentionItemImportance,
   AttentionItemKind,
   AttentionItemStatus,
+  AutomationAccess,
   AutomationHostSchedule,
+  AutomationHostSurface,
+  AutomationHostTrigger,
   CalendarFinding,
   CalendarFindingEvidence,
   CalendarFindingKind,
@@ -34,6 +38,8 @@ import type {
   ConnectorSyncRecovery,
   ConnectorSyncStatus,
   ConnectorSyncTriggerReason,
+  CustomAutomationIcon,
+  CustomAutomationStep,
   DomainProfile,
   FinanceAccountRole,
   FinanceAttentionSnapshot,
@@ -47,6 +53,7 @@ import type {
   FinanceProvider,
   GoogleConnectionService,
   HomeLocation,
+  HostedAgentKey,
   LegacyMailRuleAction,
   MailAddress,
   MailAttachment,
@@ -7493,6 +7500,130 @@ export const automationHostSchedules = pgTable(
     index("automation_host_schedules_connection_idx").on(
       table.userId,
       table.authorizationConnectionId,
+    ),
+  ],
+);
+
+/** The person turned an agent on, or changed how often it runs, and its app has yet to follow. */
+export const agentSetups = pgTable(
+  "agent_setups",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agent: text("agent").$type<HostedAgentKey>().notNull(),
+    hostSurface: text("host_surface").$type<AutomationHostSurface>().notNull(),
+    trigger: jsonb("trigger").$type<AutomationHostTrigger>().notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.agent] })],
+);
+
+/** An automation the person made. Its app holds the schedule; nohmi holds the steps. */
+export const customAutomations = pgTable(
+  "custom_automations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    version: integer("version").notNull().default(1),
+    name: text("name").notNull(),
+    icon: text("icon").$type<CustomAutomationIcon>().notNull(),
+    request: text("request").notNull(),
+    steps: jsonb("steps").$type<CustomAutomationStep[]>().notNull(),
+    /** The request changed after these steps were written. */
+    stepsOutdated: boolean("steps_outdated").notNull().default(false),
+    access: jsonb("access").$type<AutomationAccess>().notNull(),
+    hostSurface: text("host_surface").$type<AutomationHostSurface>().notNull(),
+    trigger: jsonb("trigger")
+      .$type<Extract<AutomationHostTrigger, { type: "scheduled" }>>()
+      .notNull(),
+    paused: boolean("paused").notNull().default(false),
+    /** Its app still has to create or move the scheduled task. */
+    waitingSince: timestamp("waiting_since", { withTimezone: true }),
+    /** When it was last set up or resumed. Null until its app has created the scheduled task. */
+    activeSince: timestamp("active_since", { withTimezone: true }),
+    authorizationConnectionId: uuid("authorization_connection_id"),
+    hostAutomationId: text("host_automation_id"),
+    /** What the scheduled task was called when its app last set it up. */
+    taskName: text("task_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("custom_automations_owner_id_uq").on(table.userId, table.id),
+    check(
+      "custom_automations_active_check",
+      sql`${table.activeSince} IS NOT NULL OR ${table.waitingSince} IS NOT NULL`,
+    ),
+  ],
+);
+
+/** One run of the person's own automation. `since` works as it does in `agent_runs`. */
+export const customAutomationRuns = pgTable(
+  "custom_automation_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    automationId: uuid("automation_id").notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    since: timestamp("since", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    outcome: text("outcome").$type<AgentRunOutcome>(),
+    summary: text("summary"),
+  },
+  (table) => [
+    foreignKey({
+      name: "custom_automation_runs_owner_fk",
+      columns: [table.userId, table.automationId],
+      foreignColumns: [customAutomations.userId, customAutomations.id],
+    }).onDelete("cascade"),
+    index("custom_automation_runs_owner_idx").on(table.userId, table.automationId, table.startedAt),
+    check(
+      "custom_automation_runs_finished_check",
+      sql`(${table.finishedAt} IS NULL) = (${table.outcome} IS NULL) AND (${table.finishedAt} IS NULL) = (${table.summary} IS NULL)`,
+    ),
+    check(
+      "custom_automation_runs_outcome_check",
+      sql`${table.outcome} IS NULL OR ${table.outcome} IN ('changed', 'nothing', 'failed')`,
+    ),
+  ],
+);
+
+/** One invocation of an agent, from the moment it loaded its instructions to its own report. */
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agent: text("agent").$type<HostedAgentKey>().notNull(),
+    scheduleId: uuid("schedule_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    /** Where this run reads from. Only a run that finished moves the next one forward. */
+    since: timestamp("since", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    outcome: text("outcome").$type<AgentRunOutcome>(),
+    summary: text("summary"),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_runs_schedule_owner_fk",
+      columns: [table.userId, table.scheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }).onDelete("cascade"),
+    index("agent_runs_owner_agent_idx").on(table.userId, table.agent, table.startedAt),
+    check(
+      "agent_runs_finished_check",
+      sql`(${table.finishedAt} IS NULL) = (${table.outcome} IS NULL) AND (${table.finishedAt} IS NULL) = (${table.summary} IS NULL)`,
+    ),
+    check(
+      "agent_runs_outcome_check",
+      sql`${table.outcome} IS NULL OR ${table.outcome} IN ('changed', 'nothing', 'failed')`,
     ),
   ],
 );

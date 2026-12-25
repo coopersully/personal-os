@@ -497,12 +497,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS packages the Expo web export (apps/desktop/scripts/expo-renderer.mjs); Windows
-        # is a deferred platform and stays on the Vite renderer.
+        # Both package the Expo web export (apps/desktop/scripts/expo-renderer.mjs).
         os: [macos-15, windows-latest]
-        include:
-          - os: windows-latest
-            tauri_config: --config src-tauri/tauri.vite.conf.json
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -532,10 +528,10 @@ jobs:
           restore-keys: |
             rust-${{ matrix.os }}-${{ steps.rust.outputs.cachekey }}-
       - run: pnpm install --frozen-lockfile
-      # Tauri's beforeBuildCommand builds the renderer: the Expo desktop export, or Vite on Windows.
+      # Tauri's beforeBuildCommand builds the renderer: the Expo desktop export.
       - name: Compile native overlay
         working-directory: apps/desktop
-        run: pnpm exec tauri build --debug --no-bundle ${{ matrix.tauri_config }}
+        run: pnpm exec tauri build --debug --no-bundle
       # The static check plus a headless start: a bundle that throws during startup is a blank
       # window that compiles cleanly.
       - name: Check and start the Expo desktop export

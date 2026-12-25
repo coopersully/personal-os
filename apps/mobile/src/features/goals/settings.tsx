@@ -19,6 +19,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { plainReason } from "../../lib/plain-reason";
 import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -234,7 +235,10 @@ function PersonalEditor({
       permitDismiss();
       close();
     } catch (error) {
-      actionToast(error instanceof Error ? error.message : "Unable to save changes").error({ id });
+      actionToast(remove ? "Couldn’t delete this" : "Couldn’t save your changes").error({
+        id,
+        description: plainReason(error),
+      });
     } finally {
       lock.current = false;
       setPending(false);

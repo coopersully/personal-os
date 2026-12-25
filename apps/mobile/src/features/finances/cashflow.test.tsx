@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceCashflow, FinanceCashflowRoute } from "./cashflow";
@@ -128,12 +128,14 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
       accessibilityHint,
       accessibilityState,
     }: PropsWithChildren<{
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityHint?: string;
@@ -146,6 +148,7 @@ vi.mock("react-native", () => {
         aria-pressed={accessibilityState?.checked}
         disabled={disabled}
         onClick={onPress}
+        onContextMenu={onLongPress}
       >
         {children}
       </button>
@@ -410,11 +413,13 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 const items = (income: unknown[] = [payroll], obligations: unknown[] = [rent, streaming, vault]) =>
   completed({ income, obligations });
@@ -429,6 +434,7 @@ beforeEach(() => {
   h.keyboard = {};
   h.api.listFinanceRecurringItems.mockResolvedValue(items());
   h.api.listFinanceRecurringSchedules.mockResolvedValue([rentSchedule]);
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   h.api.listFinanceAccounts.mockResolvedValue({ accounts: [account] });
   h.api.listFinanceRecurringObligations.mockResolvedValue([rent]);
   h.api.listFinanceRecurringOccurrences.mockResolvedValue({
@@ -720,8 +726,8 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     press(name);
     expect(h.push).toHaveBeenLastCalledWith({ pathname: "/finance-cashflow", params: { view } });
   }
-  // The Plan tab reads nothing the other views need until they are opened.
-  expect(h.api.listFinanceRecurringItems).not.toHaveBeenCalled();
+  // Holding an expected item offers the actions of its bill, so the tab reads the bills once.
+  expect(h.api.listFinanceRecurringItems).toHaveBeenCalledOnce();
 });
 
 it("lists income streams with their status and opens one", async () => {
@@ -948,7 +954,7 @@ it("confirms an income pattern and reports it only after the item is re-read", a
   );
   expect(await screen.findByRole("button", { name: "Pause" })).toHaveProperty("disabled", false);
   expect(screen.getByText("Active")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows a bill's confirmed schedule and cost statement", async () => {
@@ -980,6 +986,42 @@ it("shows a bill's confirmed schedule and cost statement", async () => {
     pathname: "/finance-cashflow",
     params: { view: "cost", id: "ob-1" },
   });
+});
+
+it("asks whether a different charge is the bill's new price", async () => {
+  const charge = {
+    id: "tx-1",
+    merchant: "Rent",
+    amount: 1950,
+    currencyCode: "USD",
+    date: "2026-11-02",
+  };
+  const bill = { ...rent, nextExpectedDate: "2026-11-01", lastObservedDate: "2026-10-01" };
+  h.api.listFinanceRecurringItems.mockResolvedValue(items([], [bill]));
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [charge], nextCursor: null });
+  const view = open("item", { kind: "obligation", id: "ob-1" });
+  fireEvent.click(await screen.findByText("Is $1,950.00 the new price?"));
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: "acct-1", from: "2026-10-29", to: "2026-11-08" }),
+  );
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-cashflow",
+    params: { view: "cost", id: "ob-1", amount: "1950.00" },
+  });
+  view.unmount();
+  const cost = open("cost", { id: "ob-1", amount: "1950.00" });
+  expect(await screen.findByLabelText("How much")).toHaveProperty("value", "$1,950.00");
+  expect(screen.getByRole("button", { name: "Save new cost" })).toBeTruthy();
+  cost.unmount();
+  // The usual price, or two possible charges, asks nothing.
+  for (const list of [[{ ...charge, amount: 1800 }], [charge, { ...charge, id: "tx-2" }]]) {
+    h.api.listFinanceTransactions.mockClear().mockResolvedValue({ items: list, nextCursor: null });
+    const quiet = open("item", { kind: "obligation", id: "ob-1" });
+    await waitFor(() => expect(h.api.listFinanceTransactions).toHaveBeenCalled());
+    await screen.findByText("Expected amount");
+    expect(screen.queryByText(/the new price/)).toBeNull();
+    quiet.unmount();
+  }
 });
 
 it("says when a schedule no longer applies, and keeps cost off savings and closed items", async () => {
@@ -1048,7 +1090,7 @@ it("pauses and resumes, saying exactly what a refusal or a lost answer means", a
   expect(keys[2]).not.toBe(keys[1]);
   expect(keys[3]).toBe(keys[2]);
   expect(h.success).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("resumes a paused item and relays an answer that was not applied", async () => {
@@ -1080,7 +1122,7 @@ it("resumes a paused item and relays an answer that was not applied", async () =
   expect(h.api.manageFinanceRecurringItem).toHaveBeenLastCalledWith(
     expect.objectContaining({ operation: "resume", itemType: "obligation", itemId: "ob-2" }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("marks a bill cancelled only after a destructive confirmation", async () => {
@@ -1111,7 +1153,7 @@ it("marks a bill cancelled only after a destructive confirmation", async () => {
       expectedRevision: rent.revision,
     }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("drops the result of a change when the account changes meanwhile", async () => {
@@ -1189,7 +1231,7 @@ it("confirms a schedule for the item's own account and revision", async () => {
     idempotencyKey: expect.any(String),
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("revises a schedule from the previous statement and needs a later effective date", async () => {
@@ -1275,7 +1317,7 @@ it("keeps the schedule draft open when the save is refused or unanswered", async
   expect(keys[2]).not.toBe(keys[1]);
   expect(h.back).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText("First date (ISO date/time)")).toHaveProperty("value", "2026-01-09");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks before discarding an edited schedule and closes an untouched one at once", async () => {
@@ -1339,7 +1381,7 @@ it("records a cost statement for the version that is open", async () => {
     idempotencyKey: expect.any(String),
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("changes what a bill costs", async () => {
@@ -1364,7 +1406,7 @@ it("changes what a bill costs", async () => {
   // The server keeps the bill's dates, so there is nothing more to confirm.
   expect(h.back).toHaveBeenCalledOnce();
   expect(h.replace).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("pads the cost form's own rows and ends the form above its button", async () => {
@@ -1394,7 +1436,7 @@ it("keeps the cost form open when the item changed elsewhere", async () => {
   );
   expect(h.back).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers no cost form for savings, a paused item or an inexact amount", async () => {
@@ -1528,7 +1570,7 @@ it("matches part of a bill to a posted transaction, within what is still expecte
     idempotencyKey: expect.any(String),
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks which part of a split transaction covers the bill", async () => {
@@ -1601,7 +1643,7 @@ it("matches income without a part, and keeps the form open when the match is ref
     rationale: "November pay",
     idempotencyKey: calls[1].idempotencyKey,
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says when no posted transaction can be matched, and when an item cannot take a match", async () => {
@@ -1644,7 +1686,7 @@ it("reverses a whole match with a reason", async () => {
     idempotencyKey: expect.any(String),
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not reverse a match that is already reversed, and reports a refused reversal", async () => {
@@ -1662,7 +1704,7 @@ it("does not reverse a match that is already reversed, and reports a refused rev
     }),
   );
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // ── Scenarios ────────────────────────────────────────────────────────────────
@@ -1751,7 +1793,7 @@ it("compares scenarios, shows the server's result and marks it stale after an ed
   expect(screen.getByText(/previous entries/)).toBeTruthy();
   press("Remove alternative 1 spending 1");
   expect(screen.getByLabelText("Alternative 1 has no other monthly spending")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the entries when a comparison fails, and adds or removes alternatives", async () => {
@@ -1786,7 +1828,7 @@ it("keeps the entries when a comparison fails, and adds or removes alternatives"
   press("Remove alternative 2");
   expect(screen.queryByLabelText("Alternative 2 name")).toBeNull();
   expect(save("Compare")).toHaveProperty("disabled", false);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports categories that could not be read without blocking a comparison", async () => {
@@ -2082,8 +2124,6 @@ it("reports a full match and closes even though the item then takes no more matc
   );
   expect(h.success).toHaveBeenCalledTimes(1);
   expect(h.back).toHaveBeenCalledTimes(1);
-  // Only a read's own toast may be dismissed; the write's toast ends in its result.
-  expect(h.dismiss).not.toHaveBeenCalledWith("feedback");
 });
 
 it("reports a reversal and closes even though the match is then gone", async () => {
@@ -2103,7 +2143,6 @@ it("reports a reversal and closes even though the match is then gone", async () 
   expect(screen.queryByText(/This match is unavailable/)).toBeNull();
   expect(h.success).toHaveBeenCalledTimes(1);
   expect(h.back).toHaveBeenCalledTimes(1);
-  expect(h.dismiss).not.toHaveBeenCalledWith("feedback");
 });
 
 it("shows the day a match was recorded in the planning timezone", async () => {
@@ -2208,4 +2247,36 @@ it("opens Change schedule with a cost stated after the schedule", async () => {
   open("schedule", { kind: "obligation", id: "ob-1" });
   expect(await screen.findByLabelText("How much")).toHaveProperty("value", "$1,950.00");
   expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  // This suite draws every menu open, so the one just opened is the last.
+  const menu = screen.getAllByRole("dialog").at(-1) as HTMLElement;
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("changes a bill from its row in the same words as its page", async () => {
+  h.api.manageFinanceRecurringItem.mockResolvedValue(completed({ ...rent, status: "cancelled" }));
+  open("bills");
+  await screen.findByRole("button", { name: /^Rent/ });
+  const words = held(button(/^Rent/));
+  expect(words).toEqual([
+    expect.stringMatching(/cost/),
+    expect.stringMatching(/schedule/),
+    "Pause",
+    "Mark cancelled",
+  ]);
+  press("Mark cancelled");
+  confirm("Mark cancelled");
+  await waitFor(() =>
+    expect(h.api.manageFinanceRecurringItem).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "cancel" }),
+    ),
+  );
+  expect(held(button(/Streaming/))).toContain("Resume");
 });

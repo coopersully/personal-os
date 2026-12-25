@@ -130,7 +130,7 @@ the December 22 card and one-step-at-a-time screens in the Expo app.
   buttons: Back on the left, the main one at the bottom right. Saving returns to the tiles, and a
   finished tile shows its answer. Opening it again starts from that answer.
 - **Steps do the work.** The outside change happens first and the step counts only if it worked.
-  Each change is one toast with Undo.
+  Each change is one toast with Undo. A change that failed says so above the step’s button.
   - **Check it off** and **Time it.**
   - **Pick from To-do:** up to three, or something new. They become high priority for today.
   - **Sort today's tasks:** done, tomorrow (what happens if nothing is tapped), or dropped.
@@ -218,7 +218,7 @@ The editor is the ritual itself, not a form about it.
 - "Add step" asks one question first, "Ask, Show or Decide?", then offers the choices for that
   kind. Show and Decide list only what the connected workspaces can provide.
 - Time, days and window sit in one row at the top: "Weekdays at 7:30, until noon."
-- Changes save as you type. Successful saves are silent; a failed save is one Sonner toast.
+- Changes save as you type. Successful saves are silent; a failed save is one toast.
 - A change applies from the next time the ritual is due. A ritual that is due right now keeps the
   steps it started with.
 - Turning a ritual off is one switch. Deleting it asks once and keeps its history until you delete

@@ -13,21 +13,38 @@ deeper decision is needed.
 
 Cooper approved this [design](https://claude.ai/artifact/ENGKjo3wfVk6ecb9jyzJxj) for iPhone. It wins
 over the older sections below where they differ. The Expo page on the web shares it, and keeps
-the arrangeable cards for the checklist, schedule and weather.
+the arrangeable cards for the checklist, schedule and weather. Cooper revised the title, Needs you,
+the day's events and loading on December 25 ([mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep)).
 
 - **Header, on the sky:** the date and weather in one quiet line, then the title, one line of
-  detail, and the due ritual's landscape card last. The whole card opens the ritual.
-- **Title:** what the day needs, as the most important text on the page: “3 things need you before
-  10:30”, “2 quick decisions, then the dentist”, “You’re clear until 4:00”, “That’s everything for
-  today”. It is never a time something was checked. When a source fell behind and nothing is
-  known to need the person, it says “Nothing needs you so far”, which is not an all-clear.
+  detail, and the due ritual's landscape card last. The whole card opens the ritual. When no ritual is
+  due, the iPhone draws the day there: the sun where the day is now, and each event still ahead as a
+  bar in its calendar's color. The words say the same, so VoiceOver skips the drawing.
+- **Title:** the day in one sentence, such as “Three meetings, then a free evening. Dana is waiting
+  on the lease.” It never counts everything that needs the person and is never a time something was
+  checked. The coordinator writes it on its hourly run and says which records it rests on. nohmi
+  stops showing it when one of those is done, moved or no longer readable, or when its time is up.
+  Without one, nohmi puts a plainer sentence together from the calendar and the one need worth
+  naming: “Lunch with Maya at 12:30, then two more. Dana is waiting on you.” When a source fell
+  behind and nothing is known to need the person, it says “Nothing needs you so far.”, which is not
+  an all-clear.
 - **Alerts:** one at a time: setup first, then a connected source that fell behind, then the agent's
   order.
   Each has a title, one line on what it means, an X at the top right, and at most two buttons with
   the likelier one at the bottom right. A dismissed alert returns only for new trouble.
-- **Sections, in order:** Decide (with “1 of 2”), Needs you, Coming up (the next event, checkable
-  tasks, one money line), Tomorrow (evenings only) and Handled for you. A section with nothing in
-  it is left out, title included.
+- **Sections, in order:** Decide (with “1 of 2”), Needs you, Rest of today, one money line, Daily
+  checklist, Tomorrow (evenings only) and Handled for you. A section with nothing in it is left out,
+  title included. The browser keeps its Coming up card in place of Rest of today.
+- **Needs you:** every record looks as it does in its own workspace. Mail is the letter from Mail's
+  open envelope, without the envelope, in a row to swipe; a single letter takes the full width. Tasks
+  are Tasks' own rows at their shortest: a circle, the name and when it is due, with no icon and no
+  second line. An agent's reason for a letter or a task is read by VoiceOver and not shown.
+- **Rest of today:** Calendar's own event rows and free time, read from Calendar's own answer. If
+  only the calendar can't be read, the next event nohmi knows of stands in under “Next”.
+- **Loading:** the sky, the date and “Good morning, Cooper” are there from the first frame, over
+  shapes the size of the letters, tasks and events to come. An iPhone that already showed today
+  opens on that copy and reads it again behind it. The copy is for one account and one day, sits in
+  the app's cache, and is deleted on sign-out. A browser keeps none.
 - **Handled for you:** real rows. Mail's work opens its recap; a task an agent closed or an event it
   added can be undone in place.
 - **No check times at the bottom.** Workspaces that are not connected are offered only during
@@ -107,7 +124,7 @@ Coverage
 | Verdict | One line. A stale source replaces the verdict with “Last checked 6:10”. An unconnected or failed source is never counted as clear. |
 | Order without an agent | Overdue, then timed today, then due today. Mail rows follow Mail's plain rules. No per-row reasons and no decision stack until an agent is added. |
 | Order with an agent | Cross-workspace ranking with a reason per row, the single yes/no decision stack and ritual pre-fill. Hidden before an agent exists. |
-| Checklist | Up to three items from the Tasks daily checklist. Checking writes to Tasks and offers Undo. |
+| Checklist | Up to three items from the Tasks daily checklist: timed ones first, then tasks planned for today without a time or deadline, then ones planned earlier and still open. Checking writes to Tasks and offers Undo. |
 | Next event | Title, start time and leave-by time. No timeline. |
 | Ritual | A resting card at the top of Today, above needs you. Never full screen, never opens itself. Skip is one tap with Undo, no dialog. A quiet streak number, no streak warnings, no 7-day dots, no snooze (Dec 8 decisions 6, 7, 8). |
 | Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today and in its owning workspace (Dec 8 decision 11). |

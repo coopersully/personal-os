@@ -1,4 +1,4 @@
-    |                              |- error: value of optional type 'Double?' must be unwrapped to a value of type 'Double'
-/Users/runner/work/personal-os/personal-os/apps/mobile/targets/widgets/FinanceWidgets.swift:208:30: error: value of optional type 'Double?' must be unwrapped to a value of type 'Double'
+    |               `- error: invalid redeclaration of 'init(hex:)'
+/Users/runner/work/personal-os/personal-os/apps/mobile/targets/widgets/RitualLiveActivity.swift:104:15: error: invalid redeclaration of 'init(hex:)'
 == iPhone type-check
 == Mac widgets

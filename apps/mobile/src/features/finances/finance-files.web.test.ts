@@ -46,7 +46,7 @@ it.each([
   vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
     this: HTMLInputElement,
   ) {
-    attached = this.isConnected && this.hidden;
+    attached = this.isConnected && this.hidden === true;
     if (file) Object.defineProperty(this, "files", { value: [file] });
     this.dispatchEvent(new Event(file ? "change" : "cancel"));
   });

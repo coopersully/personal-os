@@ -176,6 +176,31 @@ describe("database client", () => {
     await close;
   });
 
+  it("gives back the place of a connection that ends before its transaction starts", async () => {
+    const pool = controlledPool();
+    const database = createDatabaseClientFromPool(pool, { onConnectionLost: () => undefined });
+    const error = new Error("Connection terminated unexpectedly");
+    const lost: HeldEndClient[] = [];
+    pool.on("acquire", (client) => {
+      const held = client as PoolClient & HeldEndClient;
+      lost.push(held);
+      Object.assign(held, {
+        query: async () => {
+          held.emit("error", error);
+          throw error;
+        },
+      });
+    });
+    // More failures than the pool has places: each one must leave room for the next.
+    for (let attempt = 0; attempt < 3; attempt++)
+      await expect(database.db.transaction(async () => undefined)).rejects.toThrow();
+    expect(lost).toHaveLength(3);
+    expect(pool.totalCount).toBe(0);
+    const close = database.close();
+    for (const client of lost) client.finishEnd();
+    await close;
+  });
+
   it("preserves a rejected pool close and never starts another close attempt", async () => {
     const pool = controlledPool();
     const database = createDatabaseClientFromPool(pool);

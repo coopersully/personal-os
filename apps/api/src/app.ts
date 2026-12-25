@@ -235,6 +235,7 @@ import { registerWeekPlanRoutes } from "./routes/week-plan.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
+import { hashToken } from "./security.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
@@ -426,6 +427,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   // A signed-in person types the address these go to; bound how many one account can send.
   const confirmationEmailRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
+  });
+  // Anyone can type an address here; bound how many reset emails one inbox can be sent.
+  const recoveryEmailRateLimiter = createFixedWindowRateLimiter({
     maxRequests: 5,
     now: () => now().getTime(),
     windowMs: 15 * 60_000,
@@ -1317,6 +1324,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.post("/v1/auth/recovery", async (context) => {
     const input = await parseBody(context, requestPasswordResetInputSchema);
+    // Counted before looking for an account, so a refusal doesn't say whether there is one.
+    const limit = recoveryEmailRateLimiter.check(hashToken(input.email));
+    if (!limit.allowed) {
+      context.header("retry-after", String(limit.retryAfterSeconds));
+      throw new AppError("rate_limited", "Too many reset emails. Try again in a few minutes.");
+    }
     const reset = await auth.createPasswordResetToken(input.email);
     if (reset) {
       try {

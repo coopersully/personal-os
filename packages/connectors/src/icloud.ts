@@ -440,7 +440,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       }
       const remoteEventId = new URL(filename, calendar.url).toString();
       const etag = response.headers.get("etag") ?? undefined;
-      return normalizeCalendarObject(
+      return ownCalendarEvent(
         { data, ...(etag ? { etag } : {}), url: remoteEventId },
         caldavTimezoneId(calendar.timezone) ?? input.timezone ?? "UTC",
       );
@@ -593,7 +593,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               Boolean(typeof object.data === "string" && object.data.includes("BEGIN:VEVENT")),
             )
             .map((object) => ({
-              event: normalizeCalendarObject(object, caldavTimezoneId(calendar.timezone) ?? "UTC"),
+              event: ownCalendarEvent(object, caldavTimezoneId(calendar.timezone) ?? "UTC"),
               kind: "upsert" as const,
             }));
           for (const [remoteEventId, state] of changedResources) {
@@ -1263,7 +1263,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         });
       }
       const updatedEtag = response.headers.get("etag") ?? existing.etag;
-      return normalizeCalendarObject(
+      return ownCalendarEvent(
         { data, ...(updatedEtag ? { etag: updatedEtag } : {}), url: remoteEventId },
         caldavTimezoneId(calendar.timezone) ?? input.timezone ?? "UTC",
       );
@@ -1328,7 +1328,7 @@ async function fullCalendarSync(
       Boolean(typeof object.data === "string" && object.data.includes("BEGIN:VEVENT")),
     )
     .map((object) => ({
-      event: normalizeCalendarObject(object, caldavTimezoneId(calendar.timezone) ?? "UTC"),
+      event: ownCalendarEvent(object, caldavTimezoneId(calendar.timezone) ?? "UTC"),
       kind: "upsert" as const,
     }));
   return {
@@ -1437,6 +1437,18 @@ export function readCalendarInvite(data: string, fallbackTimezone: string): Cale
   } catch {
     return null;
   }
+}
+
+/**
+ * An event on one of the person's calendars. nohmi writes times in UTC, which names no place, so
+ * such an event is shown and edited in its calendar's zone.
+ */
+function ownCalendarEvent(
+  object: DAVCalendarObject & { data: string },
+  calendarTimezone: string,
+): NormalizedRemoteEvent {
+  const event = normalizeCalendarObject(object, calendarTimezone);
+  return event.timezone === "UTC" ? { ...event, timezone: calendarTimezone } : event;
 }
 
 function normalizeCalendarObject(

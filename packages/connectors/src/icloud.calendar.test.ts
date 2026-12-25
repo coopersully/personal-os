@@ -304,4 +304,18 @@ describe("iCloud event time zones", () => {
       { event: { startsAt: new Date("2026-07-15T13:00:00.000Z"), timezone: "America/New_York" } },
     ]);
   });
+
+  it("keeps an event made in nohmi in its calendar's zone instead of UTC", async () => {
+    const { connector } = icloud();
+    const created = await connector.createEvent(credentials, calendarId, newEvent as never);
+    const { changes } = await connector.syncCalendar(credentials, calendarId, null);
+    const edited = await connector.updateEvent(credentials, calendarId, eventId, "etag-1", {
+      title: "Deep work",
+    });
+
+    const read = { startsAt: new Date("2026-07-15T13:00:00.000Z"), timezone: "America/New_York" };
+    expect(created).toMatchObject(read);
+    expect(changes).toMatchObject([{ event: read }]);
+    expect(edited).toMatchObject(read);
+  });
 });

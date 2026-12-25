@@ -7,6 +7,7 @@ import { RowTile, rowTone } from "../../components/forms/row-look";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { opensTour } from "../../navigation/tour-access";
 import { useTheme } from "../../theme";
+import { AppIconPicker } from "../appearance/app-icon-picker";
 import { useAuth } from "../auth/context";
 import { MorningBriefingSettings } from "../briefing/morning-settings";
 import { PageRow, RowGroup } from "../tasks/page-parts";
@@ -107,6 +108,7 @@ export function PhoneLookScreen() {
         />
       </RowGroup>
       <PageNote text="nohmi matches your iPhone. Change Light, Dark or Automatic in Display & Brightness." />
+      <AppIconPicker />
     </PhonePage>
   );
 }

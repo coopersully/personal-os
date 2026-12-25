@@ -163,6 +163,7 @@ vi.mock("../../components/forms/use-dirty-dismiss", () => ({
 vi.mock("../../components/forms/details-body", () => ({
   DetailsBody: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
+vi.mock("../appearance/app-icon-picker", () => ({ AppIconPicker: () => <p>App icons</p> }));
 vi.mock("../briefing/morning-settings", () => ({
   MorningBriefingSettings: () => <p>When your morning starts</p>,
 }));
@@ -451,6 +452,7 @@ describe("The pages behind Settings", () => {
 
   it("points to the iPhone for light and dark, with one toast when that fails", async () => {
     show(<PhoneLookScreen />);
+    expect(screen.getByText("App icons")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Widgets & Siri" }));
     expect(h.router.push).toHaveBeenCalledWith("/settings/widgets");
     h.openSettings.mockRejectedValueOnce(new Error("no"));

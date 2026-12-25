@@ -107,6 +107,15 @@ EB Garamond, upright, plain italic and large variants are retired; don't use the
 | Website header, covers, manifesto, sign-in masthead | The Baskervville wordmark |
 | Product screens | Neither, unless the person needs to identify the app. The content is the brand. |
 
+**Icons you can pick.** On iPhone, Settings, Look offers 16 app icons. Graphite stays the default and
+the only mark nohmi uses for itself; the rest are the person's choice for their own Home Screen, so
+they never appear in the App Store listing, on the website or in the product. Cooper asked for them on
+December 25, 2026. They are pictures, so they may use light, shadow and material. Each one is a
+different idea about the n, not a recolor, and it has to hold up at 60 points. The workspace icons
+share one white n, with what the workspace holds standing in its doorway. Draw a new one in
+`apps/mobile/app-icons/artwork.mjs`, name it in `catalog.json` there, then run
+`pnpm --filter @personal-os/mobile app-icons`.
+
 Give the tile at least a quarter tile of clear space. Give a mark-only link the accessible name of
 its destination, and give a decorative mark empty alternative text.
 

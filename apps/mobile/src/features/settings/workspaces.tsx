@@ -71,6 +71,38 @@ export function guidanceInput(
     summary: profile.summary,
   });
 }
+type Issue = NonNullable<
+  ReturnType<typeof mailProfilePreferencesSchema.safeParse>["error"]
+>["issues"][number];
+/** Why a typed number doesn't fit its field. */
+const numberProblem = (label: string, issue: Issue) =>
+  issue.code === "too_small"
+    ? `${label} must be ${issue.minimum} or more.`
+    : issue.code === "too_big"
+      ? `${label} must be ${issue.maximum} or less.`
+      : `Enter a whole number for ${label}.`;
+const guidanceNumbers: Record<string, string> = {
+  noiseRetentionDays: "Noise retention (days)",
+  beforeBufferMinutes: "Before-event buffer (minutes)",
+  afterBufferMinutes: "After-event buffer (minutes)",
+};
+/** What to correct before guidance can be saved. Nothing has been sent yet, so nothing failed. */
+function guidanceProblem(
+  profile: DomainProfile,
+  objective: string,
+  preferences: DomainProfile["preferences"],
+) {
+  if (!objective.trim()) return "Add an objective before saving.";
+  const schema =
+    profile.domain === "mail"
+      ? mailProfilePreferencesSchema
+      : calendarProfilePreferencesSchema.partial();
+  for (const issue of schema.safeParse(preferences).error?.issues ?? []) {
+    const label = guidanceNumbers[String(issue.path[0])];
+    if (label) return numberProblem(label, issue);
+  }
+  return null;
+}
 const preferenceGroups = [
   { title: "Swipe actions", keys: ["swipeLeft", "swipeRight"] },
   {
@@ -279,13 +311,7 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
             .safeParse({ ...queue.current.preferences, [key]: next })
             .error?.issues.find(({ path }) => path[0] === key);
           if (!issue) return save(key, next);
-          actionToast(
-            issue.code === "too_small"
-              ? `${label} must be ${issue.minimum} or more.`
-              : issue.code === "too_big"
-                ? `${label} must be ${issue.maximum} or less.`
-                : `Enter a whole number for ${label}.`,
-          ).error();
+          actionToast(numberProblem(label, issue)).error();
         }}
       />
     );
@@ -423,7 +449,12 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
           true,
         )
       : router.back();
-  const save = () =>
+  const save = () => {
+    const problem = guidanceProblem(baseline, objective, preferences);
+    if (problem) {
+      actionToast(problem).error();
+      return;
+    }
     confirm(
       "Save workspace guidance?",
       guidanceConfirmation(baseline, preferences),
@@ -457,6 +488,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
           return next;
         }, "Guidance saved"),
     );
+  };
   return (
     <View style={{ flex: 1 }}>
       <FormBody>

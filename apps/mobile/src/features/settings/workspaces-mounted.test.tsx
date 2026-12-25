@@ -628,6 +628,30 @@ it("saves Mail policy with explicit destructive consequences and preserves hidde
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(h.success).toHaveBeenCalledWith("Guidance saved");
 });
+it("says what to correct in guidance before asking to save it", () => {
+  h.guidance = { ...mailGuidance(), preferences: { noiseDisposition: "archive_after_days" } };
+  const view = render(<GuidanceSettingsScreen />);
+  const problem = (label: string, value: string) => {
+    edit(label, value);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    return h.error.mock.calls.at(-1)?.[0];
+  };
+  expect(problem("Objective", " ")).toBe("Add an objective before saving.");
+  edit("Objective", "Protect attention");
+  expect(problem("Noise retention (days)", "")).toBe("Noise retention (days) must be 1 or more.");
+  expect(problem("Noise retention (days)", "900")).toBe(
+    "Noise retention (days) must be 365 or less.",
+  );
+  view.unmount();
+  h.domain = "calendar";
+  h.guidance = calendarGuidance();
+  render(<GuidanceSettingsScreen />);
+  expect(problem("Before-event buffer (minutes)", "2000")).toBe(
+    "Before-event buffer (minutes) must be 1440 or less.",
+  );
+  expect(h.confirm).not.toHaveBeenCalled();
+  expect(h.saveGuidance).not.toHaveBeenCalled();
+});
 it("reloads conflicting guidance explicitly, retains failed reload drafts and guards both clean and dirty Back", async () => {
   h.guidance = mailGuidance();
   render(<GuidanceSettingsScreen />);

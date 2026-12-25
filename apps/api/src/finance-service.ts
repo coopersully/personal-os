@@ -201,6 +201,7 @@ import { createInboxService } from "./finance/inbox-service.js";
 import {
   assertAllocationsMayBeReplaced,
   assertSimpleClassification,
+  clearActiveAllocations,
   prepareBreakdown,
 } from "./finance/ledger-allocations.js";
 import {
@@ -3699,15 +3700,7 @@ export function createFinanceService({
         throw new AppError("conflict", "The transaction changed while it was being categorized.");
       }
       if (!updated.pending) {
-        await tx
-          .delete(financeTransactionAllocations)
-          .where(
-            and(
-              eq(financeTransactionAllocations.transactionId, updated.id),
-              eq(financeTransactionAllocations.userId, context.principal.userId),
-              eq(financeTransactionAllocations.state, "active"),
-            ),
-          );
+        await clearActiveAllocations(tx, updated, true, now);
         await tx.insert(financeTransactionAllocations).values({
           allocationOrder: 0,
           amount: updated.amount,
@@ -11478,14 +11471,7 @@ export function createFinanceService({
           "The transaction could not be updated.",
         );
         if (input.category !== undefined && !updated.pending) {
-          await tx
-            .delete(financeTransactionAllocations)
-            .where(
-              and(
-                eq(financeTransactionAllocations.transactionId, updated.id),
-                eq(financeTransactionAllocations.state, "active"),
-              ),
-            );
+          await clearActiveAllocations(tx, updated, categoryRecord !== null, now);
           if (categoryRecord) {
             await tx.insert(financeTransactionAllocations).values({
               allocationOrder: 0,

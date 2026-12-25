@@ -2,6 +2,7 @@ import {
   type Database,
   financeCategories,
   financeClassificationDecisions,
+  financeOccurrenceMatchEvents,
   financeReimbursementMatches,
   financeReimbursements,
   financeTransactionAllocations,
@@ -103,6 +104,61 @@ export async function assertAllocationsMayBeReplaced(
   );
 }
 
+/**
+ * Clears the active breakdown just before its replacement is written. Bill matches are append-only
+ * and keep pointing at the part they counted, so that part stays as invalidated history and the
+ * match reads as out of date. With nothing to replace it, the purchase would read as a split
+ * awaiting review and drop out of spending, so that asks for a category instead.
+ */
+export async function clearActiveAllocations(
+  tx: FinanceActionWriteExecutor,
+  row: Pick<Row, "id" | "userId">,
+  replaced: boolean,
+  now: () => Date,
+) {
+  const active = and(
+    eq(financeTransactionAllocations.userId, row.userId),
+    eq(financeTransactionAllocations.transactionId, row.id),
+    eq(financeTransactionAllocations.state, "active"),
+  );
+  const matched = await tx
+    .select({ id: financeTransactionAllocations.id })
+    .from(financeTransactionAllocations)
+    .innerJoin(
+      financeOccurrenceMatchEvents,
+      and(
+        eq(financeOccurrenceMatchEvents.userId, financeTransactionAllocations.userId),
+        eq(financeOccurrenceMatchEvents.allocationId, financeTransactionAllocations.id),
+      ),
+    )
+    .where(active);
+  if (matched.length) {
+    if (!replaced)
+      throw new AppError(
+        "conflict",
+        "This purchase is matched to a bill. Choose another category instead of clearing it.",
+      );
+    await tx
+      .update(financeTransactionAllocations)
+      .set({
+        state: "invalidated",
+        invalidatedAt: now(),
+        updatedAt: now(),
+        revision: sql`${financeTransactionAllocations.revision}+1`,
+      })
+      .where(
+        and(
+          active,
+          inArray(
+            financeTransactionAllocations.id,
+            matched.map((item) => item.id),
+          ),
+        ),
+      );
+  }
+  await tx.delete(financeTransactionAllocations).where(active);
+}
+
 // A category command must never replace an unseen split or turn somebody
 // else's share into personal spending. Editing parts is a separate command.
 export async function assertSimpleClassification(
@@ -185,14 +241,7 @@ export async function prepareBreakdown(
     .where(eq(financeTransactionAllocations.transactionId, before.id))
     .orderBy(financeTransactionAllocations.allocationOrder)
     .for("update");
-  await tx
-    .delete(financeTransactionAllocations)
-    .where(
-      and(
-        eq(financeTransactionAllocations.transactionId, before.id),
-        eq(financeTransactionAllocations.state, "active"),
-      ),
-    );
+  await clearActiveAllocations(tx, before, true, now);
   const categoryById = new Map(categories.map((category) => [category.id, category]));
 
   return {

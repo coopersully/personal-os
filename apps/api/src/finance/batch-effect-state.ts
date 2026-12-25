@@ -5,7 +5,6 @@ import {
   financeAccounts,
   financeCategories,
   financeClassificationDecisions,
-  financeOccurrenceMatchEvents,
   financeReviewCases,
   financeTransactionAllocations,
   financeTransactions,
@@ -16,6 +15,7 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
+import { clearActiveAllocations } from "./ledger-allocations.js";
 import { ownerTransactionColumns } from "./posting-day.js";
 
 type Executor = Pick<Database, "select" | "update" | "insert" | "execute">;
@@ -218,47 +218,9 @@ export async function restoreFinanceBatchEffect(
       );
   // A purchase left with only invalidated allocations reads as a split awaiting review and counts as
   // nothing. One that had no allocation before the batch gives up the batch's own rows instead.
-  const unallocated = ids.filter(
-    (id) => !before.allocations.some((row) => row.transactionId === id),
-  );
-  const added = unallocated.length
-    ? await tx
-        .select({ id: financeTransactionAllocations.id })
-        .from(financeTransactionAllocations)
-        .where(
-          and(
-            eq(financeTransactionAllocations.userId, context.principal.userId),
-            inArray(financeTransactionAllocations.transactionId, unallocated),
-            eq(financeTransactionAllocations.state, "active"),
-          ),
-        )
-    : [];
-  if (added.length) {
-    const addedIds = added.map((row) => row.id);
-    const [match] = await tx
-      .select({ id: financeOccurrenceMatchEvents.id })
-      .from(financeOccurrenceMatchEvents)
-      .where(
-        and(
-          eq(financeOccurrenceMatchEvents.userId, context.principal.userId),
-          inArray(financeOccurrenceMatchEvents.allocationId, addedIds),
-        ),
-      )
-      .limit(1);
-    if (match)
-      throw new AppError(
-        "conflict",
-        "This purchase was matched to a bill after the batch. Change its category instead.",
-      );
-    await tx
-      .delete(financeTransactionAllocations)
-      .where(
-        and(
-          eq(financeTransactionAllocations.userId, context.principal.userId),
-          inArray(financeTransactionAllocations.id, addedIds),
-        ),
-      );
-  }
+  for (const id of ids)
+    if (!before.allocations.some((row) => row.transactionId === id))
+      await clearActiveAllocations(tx, { id, userId: context.principal.userId }, false, () => at);
   // Retain replaced allocations as historical evidence instead of deleting the newer result.
   await tx
     .update(financeTransactionAllocations)

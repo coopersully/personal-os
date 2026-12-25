@@ -331,6 +331,102 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       }),
     ).toMatchObject([{ id: f.allocation.id, state: "active" }]);
   });
+  it("recategorizes, splits and refuses to clear a purchase already matched to a bill", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const owner = {
+      principal: {
+        actorId: userId,
+        actorType: "user" as const,
+        scopes: new Set(["finances:read", "finances:write"] as const),
+        userId,
+      },
+      requestId: randomUUID(),
+    };
+    const [home] = await database.db
+      .insert(financeCategories)
+      .values({ userId, name: "Home", slug: "home", group: "needs" })
+      .returning();
+    if (!home) throw new Error("Missing category");
+    const allocations = () =>
+      database.db.query.financeTransactionAllocations.findMany({
+        where: eq(financeTransactionAllocations.transactionId, f.actual.id),
+      });
+    const bill = async () =>
+      (
+        await f.service.listFinanceRecurringOccurrences(userId, {
+          from: "2026-03-01",
+          to: "2026-03-01",
+        })
+      ).occurrences.find((row) => row.scheduleVersionId === f.cost.data.id);
+    const spending = async () =>
+      (await f.service.listOverview(userId, "2026-03")).spendingThisMonth;
+    const first = await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    expect(await bill()).toMatchObject({ matchedAmountCents: 10000 });
+
+    // Clearing would leave only history behind, which spending reads as a split awaiting review.
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: null }, owner),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("bill") });
+    expect(await allocations()).toMatchObject([{ id: f.allocation.id, state: "active" }]);
+
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: "Home" }, owner),
+    ).resolves.toMatchObject({ category: "Home" });
+    expect((await allocations()).map((row) => [row.categoryId, row.state]).sort()).toEqual(
+      [
+        [f.allocation.categoryId, "invalidated"],
+        [home.id, "active"],
+      ].sort(),
+    );
+    // The match counted the old part, so the bill asks to be matched again.
+    expect(await bill()).toMatchObject({ matchState: "invalidated", matchedAmountCents: 0 });
+    expect(await spending()).toBe(100);
+
+    const current = await database.db.query.financeTransactions.findFirst({
+      where: eq(financeTransactions.id, f.actual.id),
+    });
+    const active = (await allocations()).find((row) => row.state === "active");
+    if (!current || !active) throw new Error("Missing recategorized purchase");
+    await f.service.manageFinanceOccurrenceMatch(
+      {
+        operation: "reverse",
+        matchId: first.data.id,
+        rationale: "The category changed",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await f.service.manageFinanceOccurrenceMatch(
+      {
+        ...f.match,
+        allocationId: active.id,
+        expectedAllocationRevision: active.revision,
+        expectedTransactionRevision: current.contextualRevision.toString(),
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await f.service.setTransactionBreakdown(
+      f.actual.id,
+      {
+        allocations: [
+          { amount: 60, categoryId: f.allocation.categoryId, rationale: "Rent" },
+          { amount: 40, categoryId: home.id, rationale: "Furniture" },
+        ],
+        expectedTransactionUpdatedAt: current.updatedAt.toISOString(),
+        rationale: "Part rent, part furniture",
+      },
+      owner,
+    );
+    expect(
+      (await allocations())
+        .filter((row) => row.state === "active")
+        .map((row) => row.amount)
+        .sort(),
+    ).toEqual([4000, 6000]);
+    expect(await spending()).toBe(100);
+  });
   it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
     const f = await fixture();
     const userId = f.user.id;

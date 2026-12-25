@@ -33,11 +33,11 @@ import { DecisionStack } from "./decision-stack";
 import { AllDecided } from "./decisions-page";
 import { useFinanceCards } from "./finance-cards";
 import { InboxReview } from "./inbox-review";
+import { heldReply } from "./mail-asking";
 import { refId, useMailQueue } from "./mail-queue";
 import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence, ruleWords } from "./mail-rule";
 import { scheduleFace } from "./schedule-card";
-import { heldReply } from "./send-managed-reply";
 import { decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 export {

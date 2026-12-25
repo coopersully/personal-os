@@ -14,6 +14,7 @@ import {
   WorkspaceDecisions,
 } from "./finance-decisions";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -51,6 +52,7 @@ vi.mock("react-native", async () => {
       </div>
     ),
     Animated: {
+      ...native.Animated,
       View: ({
         children,
         release,
@@ -72,12 +74,6 @@ vi.mock("react-native", async () => {
           )}
         </div>
       ),
-      Value: class {
-        interpolate() {
-          return 0;
-        }
-        setValue() {}
-      },
       timing: () => ({
         start: (complete?: (result: { finished: boolean }) => void) =>
           complete?.({ finished: true }),
@@ -100,14 +96,6 @@ vi.mock("react-native", async () => {
     },
   };
 });
-vi.mock("../../theme", () => ({
-  touchTarget: 44,
-  radius: { control: 8 },
-  spacing: { md: 12, sm: 8 },
-  useTheme: () => ({}),
-  withAlpha: (color: string) => color,
-  workspaceColor: () => "green",
-}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 const h = vi.hoisted(() => ({

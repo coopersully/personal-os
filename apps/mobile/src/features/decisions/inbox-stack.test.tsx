@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { InboxStack } from "./inbox-stack";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -85,7 +86,7 @@ function mount(props: Partial<Parameters<typeof InboxStack>[0]> = {}) {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <InboxStack workspaces={["calendar", "tasks", "finances"]} heading="Decide" {...props} />
+      <InboxStack workspaces={["calendar", "tasks", "finances"]} title="Decisions" {...props} />
     </QueryClientProvider>,
   );
 }
@@ -115,18 +116,18 @@ it("stacks every workspace's choices, the soonest to close on top, and undoes an
     answered = false;
   });
   mount();
-  expect(await screen.findByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
-  expect(screen.getByText("Choice event")).toBeVisible();
-  expect(screen.getByText(/^Currently /)).toBeVisible();
-  expect(screen.queryByText("Choice task")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Move: Choice event" }));
+  expect(await screen.findByRole("heading", { name: "Decisions" })).toBeVisible();
+  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByRole("heading", { name: /Choice event/ })).toBeVisible();
+  expect(screen.getByLabelText(/^Currently /)).toBeVisible();
+  expect(screen.queryByRole("heading", { name: /Choice task/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Move: Move “Choice event” to / }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", expect.anything()),
   );
   expect(h.answerScheduleProposal).toHaveBeenCalledWith("calendar", "event", "accept", "1");
   expect(screen.queryByText("Schedule updated")).toBeNull();
-  expect(await screen.findByRole("heading", { name: "Decide" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Schedule: Choice task" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^Schedule: Do “Choice task” / })).toBeVisible();
   const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
   act(() => action.onClick());
   await waitFor(() =>
@@ -152,7 +153,7 @@ it("asks what a paycheck is for ahead of filing and later choices, with no way t
     h.getFinancePayday.mockResolvedValue(payday());
     return { decisions: [] };
   });
-  mount({ workspaces: ["finances"], heading: "Decide" });
+  mount({ workspaces: ["finances"], title: "Decisions" });
   const hold = await screen.findByRole("button", {
     name: "Yes: Put $200 toward Emergency fund?",
   });
@@ -170,7 +171,7 @@ it("asks what a paycheck is for ahead of filing and later choices, with no way t
     amountCents: 20_000,
     answer: "hold",
   });
-  await waitFor(() => expect(screen.queryByRole("heading", { name: "Decide" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Decisions" })).toBeNull());
 });
 
 it("waits for a slower payday read, so its question still comes first", async () => {
@@ -205,7 +206,7 @@ it("waits for a slower payday read, so its question still comes first", async ()
   await waitFor(() => expect(h.getFinanceCategories).toHaveBeenCalled());
   expect(screen.queryByText(/Corner Cafe/)).toBeNull();
   await act(async () => arrive(payday("Emergency fund")));
-  expect(await screen.findByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+  expect(await screen.findByText("1 of 2")).toBeVisible();
   expect(screen.getByRole("button", { name: /^Yes: Put/ })).toBeVisible();
 });
 
@@ -233,15 +234,16 @@ it("keeps a choice the server refused and defers one by its exact revision", asy
   );
   h.answerScheduleProposal.mockRejectedValue(Object.assign(new Error("no"), { status: 409 }));
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Keep: Choice task" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Keep: Do “Choice task” / }));
   await waitFor(() =>
     expect(h.toast.info).toHaveBeenCalledWith(
       "The decision changed. Check the latest proposal.",
       expect.anything(),
     ),
   );
-  expect(screen.getByText("Choice task")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
+  expect(screen.getByRole("heading", { name: /Choice task/ })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "More decision actions" }));
+  fireEvent.click(screen.getByText("Remind me tomorrow"));
   await waitFor(() =>
     expect(h.deferWorkspaceDecision).toHaveBeenCalledWith({
       workspace: "tasks",
@@ -279,7 +281,7 @@ it("finishes an answer and keeps its Undo after the chart closes over it", async
   });
   const onWaiting = vi.fn();
   const view = mount({ onWaiting });
-  fireEvent.click(await screen.findByRole("button", { name: "Move: Choice event" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Move: Move “Choice event” to / }));
   expect(onWaiting).toHaveBeenLastCalledWith(1);
   await waitFor(() => expect(h.answerScheduleProposal).toHaveBeenCalled());
   view.unmount();

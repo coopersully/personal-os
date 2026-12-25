@@ -5,21 +5,22 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import JoinPage from "../../app/join";
+import { DecisionStack, decideOwn } from "../decisions/decision-stack";
 import { SharedTaskSection } from "./assign";
 import { Avatar, AvatarStack } from "./avatars";
 import { inviteUrl, usePeople, useSharedProject, useSharedProjectNames } from "./data";
 import { initials, inviteFacts, namesLine } from "./format";
 import { FriendSettingsScreen, FriendsSettingsScreen } from "./friends";
-import { InviteDecisionCard } from "./invite-card";
 import {
   openSharedProject,
-  PendingInviteStack,
   ProjectInviteScreen,
   SharedProjectsSection,
+  useInviteDecisions,
 } from "./invites";
 import { ProjectShareBar } from "./project-bar";
 import { ProjectShareScreen } from "./share-screen";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -323,40 +324,26 @@ it("reads shared projects, names and people, ignoring a malformed answer", async
   expect(read.names?.size).toBe(0);
 });
 
-it("shows an invite as one decision with No and Yes", () => {
-  const join = vi.fn();
-  const decline = vi.fn();
-  render(
-    <InviteDecisionCard
-      invite={invite}
-      waiting={2}
-      pending={false}
-      onJoin={join}
-      onDecline={decline}
-    />,
-  );
-  expect(screen.getByText("Join Weekend trip?")).toBeVisible();
-  expect(screen.getByText(/2 more waiting/)).toBeVisible();
-  expect(screen.getByText(/their agents can see these tasks/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Yes, join" }));
-  fireEvent.click(screen.getByRole("button", { name: "No, not now" }));
-  expect(join).toHaveBeenCalledOnce();
-  expect(decline).toHaveBeenCalledOnce();
-});
+function Invites() {
+  return <DecisionStack decisions={useInviteDecisions()} decide={decideOwn} />;
+}
 
-it("stacks pending invites and joins or declines the front one", async () => {
-  await wrap(<PendingInviteStack />);
+it("asks about each pending invite in Tasks' one stack, and joins or declines it", async () => {
+  await wrap(<Invites />);
   await screen.findByText("Join Weekend trip?");
-  fireEvent.click(screen.getByRole("button", { name: "Yes, join" }));
+  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText(/invited you$/)).toBeVisible();
+  expect(screen.getByText(/their agents can see these tasks/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Join: Join Weekend trip?" }));
   await waitFor(() =>
     expect(h.api.acceptProjectInvite).toHaveBeenCalledWith({ inviteId: invite.id }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "No, not now" }));
-  await waitFor(() => expect(h.api.declineProjectInvite).toHaveBeenCalledWith(invite.id));
-  expect(h.feedback).toEqual(["Joined Move to the new apartment", "Declined Weekend trip"]);
+  await waitFor(() => expect(screen.queryByText("1 of 2")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Not now: Join Weekend trip?" }));
+  await waitFor(() => expect(h.api.declineProjectInvite).toHaveBeenCalledWith("second"));
   cleanup();
   h.api.listProjectInvites = vi.fn(async () => []);
-  const { container } = await wrap(<PendingInviteStack />);
+  const { container } = await wrap(<Invites />);
   await waitFor(() => expect(h.api.listProjectInvites).toHaveBeenCalled());
   expect(container).toBeEmptyDOMElement();
 });
@@ -365,7 +352,7 @@ it("opens an invite link as a decision and lands in the joined project", async (
   h.params = { token: "tok_en-1" };
   await wrap(<ProjectInviteScreen />);
   await screen.findByText("Join Weekend trip?");
-  fireEvent.click(screen.getByRole("button", { name: "Yes, join" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Join: / }));
   await waitFor(() =>
     expect(h.replace).toHaveBeenCalledWith({
       pathname: "/task-browser",
@@ -376,7 +363,7 @@ it("opens an invite link as a decision and lands in the joined project", async (
   cleanup();
   await wrap(<ProjectInviteScreen />);
   await screen.findByText("Join Weekend trip?");
-  fireEvent.click(screen.getByRole("button", { name: "No, not now" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Not now: / }));
   expect(h.back).toHaveBeenCalled();
   cleanup();
   h.api.previewProjectInvite = vi.fn(async () => {
@@ -419,7 +406,7 @@ it("reads an invite link again after a lost connection, without calling the link
   expect(screen.queryByText("Failed to fetch")).toBeNull();
   h.api.previewProjectInvite.mockImplementation(async () => invite);
   fireEvent.click(retry);
-  expect(await screen.findByRole("button", { name: /^Yes/ })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^Join: / })).toBeVisible();
 });
 
 it("routes a web invite link to the invite screen", () => {

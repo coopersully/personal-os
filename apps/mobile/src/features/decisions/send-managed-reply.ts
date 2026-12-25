@@ -11,6 +11,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { managedMailKey, type useMail } from "../mail/data";
 import { sendNotAccepted } from "../mail/draft-logic";
 import { holdSend } from "../mail/held-send";
+import { heldReply } from "./mail-asking";
 import { matchesManagedReply, replyDelivery } from "./managed-reply-delivery";
 
 /** The candidate that holds the person's own reply. Only this one is ever sent. */
@@ -20,8 +21,6 @@ export const ownReply = (value = ""): ManagedMailCandidate => ({
   label: "Write my own",
   segments: [{ kind: "freeform", value, label: "Your reply" }],
 });
-/** While a reply waits out its ten seconds, no surface asks about it. */
-export const heldReply = (threadId: string) => `managed-reply:${threadId}`;
 
 /** The first person a reply goes to, by name when the conversation gives one. */
 export function replyTo({

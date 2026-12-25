@@ -8,8 +8,9 @@ import { useAuth } from "../auth/context";
 import { managedMailKey, useMail } from "../mail/data";
 import { useHeldSends } from "../mail/held-send";
 import type { OwnDecision } from "./decision-stack";
+import { heldReply } from "./mail-asking";
 import { firstReply, replyComplete, replyFace } from "./mail-reply-card";
-import { heldReply, sendManagedReply, syncReplies } from "./send-managed-reply";
+import { sendManagedReply, syncReplies } from "./send-managed-reply";
 
 /**
  * The replies Today can finish with one answer: every word is written and Today already lists the

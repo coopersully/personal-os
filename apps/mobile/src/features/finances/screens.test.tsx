@@ -149,7 +149,8 @@ vi.mock("../../components/placeholder", () => ({
   Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
 }));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import("../../../test/native");
   const Box = ({
     children,
     ref,
@@ -172,12 +173,11 @@ vi.mock("react-native", () => {
     );
   };
   return {
+    Easing,
+    PanResponder,
+    AccessibilityInfo,
     Animated: {
-      Value: class {
-        interpolate() {
-          return 0;
-        }
-      },
+      ...Animated,
       timing: () => ({ start: () => {}, stop: () => {} }),
       View: ({
         children,

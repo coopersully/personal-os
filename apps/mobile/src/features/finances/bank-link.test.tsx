@@ -8,6 +8,7 @@ import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
@@ -55,13 +56,17 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("react-native-plaid-link-sdk", () => ({ createPlaidLinkSession: h.link.create }));
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import("../../../test/native");
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
   );
   return {
     StyleSheet: { create: (value: unknown) => value },
-    Animated: { View: Box },
+    Animated,
+    Easing,
+    PanResponder,
+    AccessibilityInfo,
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     Keyboard: { addListener: () => ({ remove: vi.fn() }) },
     useWindowDimensions: () => ({ height: 852, width: 393 }),

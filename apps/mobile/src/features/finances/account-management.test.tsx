@@ -65,11 +65,16 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import("../../../test/native");
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
   );
   return {
+    Animated,
+    Easing,
+    PanResponder,
+    AccessibilityInfo,
     StyleSheet: { create: (value: unknown) => value },
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     Keyboard: { addListener: () => ({ remove: vi.fn() }) },

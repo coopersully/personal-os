@@ -3,7 +3,7 @@ import { router, usePathname } from "expo-router";
 import { type ComponentRef, type PropsWithChildren, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useMailDecisionCount } from "../features/decisions/mail-decisions";
+import { useMailDecisionCount } from "../features/decisions/mail-asking";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
 import { useStablePan } from "../navigation/use-stable-pan";
 import {

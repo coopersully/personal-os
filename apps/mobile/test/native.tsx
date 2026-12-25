@@ -268,6 +268,7 @@ export function FlatList<T>({
 // Motion stand-ins: gestures are exercised through each component's buttons and accessibility actions.
 export const Animated = {
   View,
+  Text,
   Value: class {
     setValue() {}
     interpolate() {

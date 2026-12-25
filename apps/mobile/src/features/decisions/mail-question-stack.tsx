@@ -1,6 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { MailStewardshipQuestion } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -13,9 +13,9 @@ import { SenderAvatar } from "../mail/sender-avatar";
 import type { WaitingCard } from "./decision-card";
 import { LetterPicture } from "./decision-pictures";
 import { DecisionStack, type StackDecision } from "./decision-stack";
+import { useMailQuestions } from "./mail-asking";
 import { useReadFailure } from "./read-failure";
 
-type Api = ReturnType<typeof useFinance>["api"];
 /** The most answers one request takes. */
 const batchSize = 100;
 
@@ -29,31 +29,17 @@ const revision = (question: MailStewardshipQuestion) => `${question.id}:${questi
 const asRead = ({ conversation }: MailStewardshipQuestion) =>
   conversation ? { expectedReceivedAt: conversation.receivedAt } : {};
 
-/** Every open Mail question, oldest first. */
-async function readMailQuestions(api: Api) {
-  const items: MailStewardshipQuestion[] = [];
-  let cursor: string | null | undefined;
-  do {
-    const page = await api.listMailQuestions({ limit: 100, ...(cursor ? { cursor } : {}) });
-    items.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return items;
-}
-/** The open Mail questions, shared by the stack that asks them and the page that counts them. */
-export function useMailQuestions(enabled = true) {
-  const { api, owner } = useFinance();
-  return useQuery({
-    queryKey: ["decisions", owner, "mail-questions"],
-    queryFn: () => readMailQuestions(api),
-    enabled: !!owner && enabled,
-    refetchOnMount: "always",
-    meta: { scopedReadFeedback: true },
-  });
-}
 /** Whether this one asks where a conversation belongs, so its subject says what it is about. */
 const isFiling = (question: MailStewardshipQuestion) =>
   question.kind === "needs_disposition" && question.options.length > 0;
+
+/** A question with two short answers is answered by its two buttons, a plain No on the left. */
+function twoAnswers(question: MailStewardshipQuestion) {
+  const [first, second, ...rest] = question.options;
+  if (isFiling(question) || !first || !second || rest.length) return;
+  if (first.label.length > 20 || second.label.length > 20) return;
+  return /^no\b/i.test(first.label) ? { yes: second, no: first } : { yes: first, no: second };
+}
 
 /**
  * What nohmi asks about mail, one card at a time. A conversation it can't file alone comes with the
@@ -187,7 +173,8 @@ export function MailQuestionStack({
   }
 
   const cards = waiting.map((question): StackDecision & { source: MailStewardshipQuestion } => {
-    const chosen = answerTo(question);
+    const pair = twoAnswers(question);
+    const chosen = pair?.yes ?? answerTo(question);
     const about = question.conversation;
     const filing = isFiling(question);
     const subject = about?.subject.trim() || "No subject";
@@ -205,9 +192,9 @@ export function MailQuestionStack({
             words={subject}
           />
         ),
-        more: "Read it",
-        onMore: () => openConversation(question.threadId),
       }),
+      more: "Read it",
+      onMore: () => openConversation(question.threadId),
       reason: !filing
         ? null
         : question.suggestion && chosen?.value === question.suggestion.answer
@@ -218,9 +205,20 @@ export function MailQuestionStack({
           ? "Yes"
           : "Choose a place"
         : (chosen?.label ?? (question.options.length ? "Choose an answer" : "Send answer")),
-      noLabel: "Later",
+      noLabel: pair?.no.label ?? "Later",
       canYes: !!chosen && !saving,
+      ...(pair && {
+        actions: [
+          {
+            id: "later",
+            label: "Later",
+            icon: "clock" as const,
+            onPress: () => setLater((current) => new Set(current).add(question.id)),
+          },
+        ],
+      }),
       ...(question.options.length > 0 &&
+        !pair &&
         chosen &&
         choosing !== question.id && {
           actions: [
@@ -278,11 +276,12 @@ export function MailQuestionStack({
           {...(behind ? { behind } : {})}
           {...(enters ? { enters } : {})}
           decide={async ({ source }, side) => {
-            if (side === "no") {
+            const pair = twoAnswers(source);
+            if (side === "no" && !pair) {
               setLater((current) => new Set(current).add(source.id));
               return { outcome: "applied", title: "Left for later" };
             }
-            const chosen = answerTo(source);
+            const chosen = pair ? pair[side] : answerTo(source);
             if (!chosen || busy.current) return { outcome: "unconfirmed" };
             setAnswering((count) => count + 1);
             try {
@@ -304,7 +303,7 @@ export function MailQuestionStack({
             if (!currentSession()) return { outcome: "abandoned" };
             setAnswered((current) => new Set(current).add(revision(source)));
             void refresh();
-            return { outcome: "applied", title: "typed" in chosen ? "Answer sent" : chosen.label };
+            return { outcome: "applied", title: isFiling(source) ? chosen.label : "Answer sent" };
           }}
         />
         {ready.length > 1 && (

@@ -3,8 +3,11 @@ import type { TasksAgentItem } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { TasksAgentScreen, tasksAgentQuestion, undoOutcome } from "./agent-screen";
+import { undoOutcome } from "../decisions/undo-outcome";
+import { TasksAgentScreen } from "./agent-screen";
+import { tasksAgentQuestion } from "./task-decisions";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -60,6 +63,8 @@ const h = vi.hoisted(() => ({
   cancel: vi.fn(async () => ({})),
 }));
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
+vi.mock("../sharing/invites", () => ({ useInviteDecisions: () => [] }));
 vi.mock("expo-router", () => ({ router: { push: h.push }, Stack: { Screen: () => null } }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));

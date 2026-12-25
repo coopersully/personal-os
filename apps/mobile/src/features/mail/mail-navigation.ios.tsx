@@ -7,7 +7,7 @@ import { Dock, DockInsets } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
 import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
-import { useMailDecisionCount } from "../decisions/mail-decisions";
+import { useMailDecisionCount } from "../decisions/mail-asking";
 import { useSettingsResource } from "../settings/data";
 import { inboxName } from "./account-identity";
 import { MailComposer } from "./composer";

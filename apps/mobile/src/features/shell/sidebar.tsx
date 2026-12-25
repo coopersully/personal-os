@@ -6,7 +6,7 @@ import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
 import type { WorkspaceWithPages } from "../../navigation/workspace-pages";
 import { radius, tabular, useTheme, withAlpha, workspaceColor, workspaces } from "../../theme";
-import { useMailDecisionCount } from "../decisions/mail-decisions";
+import { useMailDecisionCount } from "../decisions/mail-asking";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailAccounts } from "../mail/data";
 import { containerDirectory } from "../tasks/container-directory";

@@ -18,6 +18,7 @@ import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 import { scheduleQuestion, untilStart } from "./today";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

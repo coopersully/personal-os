@@ -1,45 +1,12 @@
-import { isPreparedManagedReply } from "@personal-os/domain";
 import { useCallback, useRef, useState } from "react";
-import { useMail, useMailUpkeep } from "../mail/data";
-import { useHeldSends } from "../mail/held-send";
 import { NewSenderStack } from "../mail/new-sender-card";
 import { useMailSenderScreening, useScreenSender } from "../mail/rules";
 import type { WaitingCard } from "./decision-card";
 import { DecisionsTitle } from "./decisions-page";
 import { type DecisionContext, type QueueState, WorkspaceDecisions } from "./finance-decisions";
 import { openConversation } from "./item-review";
-import { MailQuestionStack, useMailQuestions } from "./mail-question-stack";
-import { useMailQueue } from "./mail-queue";
-import { heldReply } from "./send-managed-reply";
-
-/** Whether Mail's agent is on. Without one, only new senders can ask anything. */
-export function useMailAgent() {
-  const hosts = useMailUpkeep();
-  return {
-    pending: hosts.isPending,
-    active: hosts.data?.schedules.some((schedule) => schedule.state === "active") === true,
-  };
-}
-
-/** How many things Mail asks right now, for the badge on the way to them. */
-export function useMailDecisionCount() {
-  const agent = useMailAgent();
-  const mail = useMail();
-  const queue = useMailQueue(mail, agent.active);
-  const questions = useMailQuestions(agent.active);
-  const screening = useMailSenderScreening(true);
-  const held = useHeldSends();
-  const written = (queue.managed.data?.decisions ?? []).filter(
-    (reply) => isPreparedManagedReply(reply) && !held.has(heldReply(reply.threadId)),
-  );
-  return {
-    agent,
-    count:
-      (queue.deferrals.data ? queue.rows.length + written.length : 0) +
-      (questions.data?.length ?? 0) +
-      (screening.data?.pending ?? 0),
-  };
-}
+import { useMailAgent, useMailQuestions } from "./mail-asking";
+import { MailQuestionStack } from "./mail-question-stack";
 
 const cards = (count: number, kind: string): WaitingCard[] =>
   Array.from({ length: count }, (_, index) => ({ key: `${kind}-${index}`, workspace: "mail" }));

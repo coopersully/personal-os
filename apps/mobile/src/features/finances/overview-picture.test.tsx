@@ -12,6 +12,7 @@ import { PaydayPhone } from "./payday-phone";
 import { upcomingScope } from "./presentation";
 import { addDays } from "./runway";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

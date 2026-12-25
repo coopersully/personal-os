@@ -10,6 +10,7 @@ import { FinanceConversationReference } from "./conversation-reference";
 import { FinanceTransactionScreen } from "./details";
 import { FinanceReviewsScreen } from "./reviews";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
@@ -68,11 +69,16 @@ const h = vi.hoisted(() => ({
     answerFinanceContextualQuestion: vi.fn(),
   },
 }));
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import("../../../test/native");
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
   );
   return {
+    Animated,
+    Easing,
+    PanResponder,
+    AccessibilityInfo,
     StyleSheet: { create: (value: unknown) => value },
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     Keyboard: { addListener: () => ({ remove: vi.fn() }) },

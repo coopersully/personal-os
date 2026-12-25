@@ -56,8 +56,6 @@ type Props = {
   workspaces: readonly InboxWorkspace[];
   /** Questions from elsewhere on the page, which come before these in the same stack. */
   lead?: readonly OwnDecision[];
-  /** Shown only while something waits, and dropped with the last card. */
-  heading?: string;
   /** The page's own section title, shown while something waits. */
   title?: string;
   /** What to say when nothing waits; omit it to show nothing at all. */
@@ -75,7 +73,7 @@ export function InboxStack(props: Props) {
   return <Inbox key={owner} {...props} />;
 }
 
-function Inbox({ workspaces, lead = [], heading, title, empty, onWaiting }: Props) {
+function Inbox({ workspaces, lead = [], title, empty, onWaiting }: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
@@ -282,17 +280,7 @@ function Inbox({ workspaces, lead = [], heading, title, empty, onWaiting }: Prop
     // Kept mounted when the last card leaves, so its Undo still works.
     <View style={decisions.length || (settled && empty) ? { gap: 8 } : { display: "none" }}>
       {!!title && decisions.length > 0 && <SectionTitle title={title} />}
-      {!!heading && decisions.length > 0 && (
-        <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
-          {decisions.length > 1 ? `${heading} · 1 of ${decisions.length}` : heading}
-        </Text>
-      )}
-      <DecisionStack
-        decisions={decisions}
-        decide={decideOwn}
-        current={current}
-        {...(heading ? { count: null } : {})}
-      />
+      <DecisionStack decisions={decisions} decide={decideOwn} current={current} />
       {settled && !!empty && <Text style={{ color: t.secondary, padding: 8 }}>{empty}</Text>}
     </View>
   );

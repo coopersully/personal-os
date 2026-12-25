@@ -15,6 +15,7 @@ import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
 import { rememberPendingConnect } from "./pending-connect";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));

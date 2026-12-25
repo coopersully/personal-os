@@ -29,10 +29,10 @@ import {
   DecisionStack,
   type StackDecision,
 } from "../decisions/decision-stack";
+import { undoOutcome } from "../decisions/undo-outcome";
 import { managerDraft } from "../manager/conversation-draft";
 import { errorMessage } from "./data";
 import { PageRow, Patch, RowGroup } from "./page-parts";
-import { undoOutcome } from "./task-decisions";
 import { weekLoad, weekRange, weekTitle, weekWords } from "./week-load";
 import { WeekTowers, weekPictureHeight } from "./week-picture";
 

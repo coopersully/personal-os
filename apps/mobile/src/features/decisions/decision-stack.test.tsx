@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { colorRoles } from "@personal-os/design-tokens/native";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { lastAnnouncement } from "../../components/feedback-store";
 import { type DecisionResult, DecisionStack, type StackDecision } from "./decision-stack";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -357,7 +358,9 @@ it.each(["light", "dark"] as const)(
     ] as const) {
       view.rerender(<DecisionStack decisions={[card(1, { workspace })]} decide={vi.fn()} />);
       expect(button("Yes: Use Groceries 1?").parentElement).toHaveStyle({ backgroundColor: fill });
-      expect(screen.getByText("Yes")).toHaveStyle({ color: "#ffffff" });
+      expect(within(button("Yes: Use Groceries 1?")).getByText("Yes")).toHaveStyle({
+        color: "#ffffff",
+      });
     }
   },
 );
@@ -400,7 +403,9 @@ it("draws a question no workspace owns in ink, under the name of who asks", () =
   const yes = button("Yes: Use Groceries 1?");
   const roles = colorRoles.light;
   expect(yes.parentElement).toHaveStyle({ backgroundColor: roles.foreground });
-  expect(screen.getByText("Yes")).toHaveStyle({ color: roles.canvas });
+  expect(within(button("Yes: Use Groceries 1?")).getByText("Yes")).toHaveStyle({
+    color: roles.canvas,
+  });
 });
 it("answers a button at once, and keeps the next card coming when a refresh follows", async () => {
   h.reduceMotion = false;

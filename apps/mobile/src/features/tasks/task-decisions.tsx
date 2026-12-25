@@ -1,10 +1,10 @@
 import type { HabitList, TasksAgentItem } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { UndoOutcome } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { offeredWeek } from "../decisions/decision-picture-logic";
 import { DayPicture, ThingPicture, WeekPicture, WhenPicture } from "../decisions/decision-pictures";
 import { DecisionStack, decideOwn, type OwnDecision } from "../decisions/decision-stack";
+import { undoOutcome } from "../decisions/undo-outcome";
 import { useInviteDecisions } from "../sharing/invites";
 import { refreshTaskReads, useTaskApi } from "./data";
 import { useHabits } from "./habit-data";
@@ -34,15 +34,6 @@ const answered: Record<TasksAgentItem["action"], { yes: string; no: string }> = 
   drop: { yes: "Task dropped", no: "Kept as it is" },
   reschedule: { yes: "Due date moved", no: "Kept as it is" },
 };
-
-/** How a refused Undo reads: changed since, not allowed, or unknown. */
-export function undoOutcome(error: unknown): UndoOutcome {
-  const status =
-    typeof error === "object" && error !== null && "status" in error ? error.status : null;
-  if (status === 409) return "changed";
-  if (status === 403) return "refused";
-  return "failed";
-}
 
 /** What the Tasks agent found, closed and asks about. */
 export function useTasksAgentItems() {

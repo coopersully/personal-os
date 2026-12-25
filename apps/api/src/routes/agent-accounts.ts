@@ -29,6 +29,17 @@ export function registerAgentAccountRoutes({
   app.get("/v1/agent-accounts", requireHuman, async (c) =>
     c.json(await accounts.list(c.get("principal"))),
   );
+  app.get("/v1/agent-accounts/connections", requireHuman, async (c) =>
+    c.json({ apps: await access.list(c.get("principal")) }),
+  );
+  app.delete("/v1/agent-accounts/connections/:id", requireHuman, async (c) => {
+    await access.disconnect(
+      c.get("principal"),
+      idSchema.parse(c.req.param("id")),
+      c.get("requestId"),
+    );
+    return c.body(null, 204);
+  });
   app.patch("/v1/agent-accounts/:id", requireHuman, async (c) =>
     c.json(
       await accounts.update(

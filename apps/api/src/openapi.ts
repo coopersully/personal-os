@@ -1226,7 +1226,23 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Updated profile; connection authority unchanged" } },
         },
       },
+      "/v1/agent-accounts/connections": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "List every app and key that can reach nohmi, with what each may do",
+          responses: { 200: { description: "Connected apps, the most recently used first" } },
+        },
+      },
       "/v1/agent-accounts/connections/{id}": {
+        delete: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          parameters: [taskIdParameter],
+          summary: "Sign one app out, or end one key",
+          responses: {
+            204: { description: "Its sign-in no longer works" },
+            404: { description: "It was already disconnected" },
+          },
+        },
         put: {
           security: [{ cookieAuth: [] }, { sessionAuth: [] }],
           parameters: [taskIdParameter],

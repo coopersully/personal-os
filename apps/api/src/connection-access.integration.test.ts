@@ -3,12 +3,13 @@ import { resolve } from "node:path";
 import {
   accessTokens,
   auditEvents,
+  automationHostSchedules,
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import type { AccessScope } from "@personal-os/domain";
+import { type AccessScope, managedMailHostScopes, tasksHostScopes } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, isNull } from "drizzle-orm";
 import {
@@ -90,6 +91,34 @@ describe.sequential("one app, one connection", () => {
     const [live] = await liveTokens(userId, clientId);
     if (!live) throw new Error("No live token");
     return { clientId, connectionId: live.authorizationConnectionId, exchange, refresh };
+  }
+  /** The schedule an app keeps for one of nohmi's agents. */
+  async function runAgent(userId: string, connectionId: string, key: "mail" | "tasks") {
+    const id = randomUUID();
+    const effectiveScopes = [...(key === "mail" ? managedMailHostScopes : tasksHostScopes)];
+    await database.db.insert(automationHostSchedules).values({
+      id,
+      userId,
+      authorizationConnectionId: connectionId,
+      schedule: {
+        id,
+        tenantAuthorizationConnectionId: connectionId,
+        label: key,
+        effectiveScopes,
+        lastObservedAt: null,
+        version: 1,
+        createdAt: current.toISOString(),
+        updatedAt: current.toISOString(),
+        hostSurface: "codex_desktop",
+        hostAutomationId: `${key}-fixture`,
+        trigger: {
+          type: "recurring",
+          recurrence: { type: "interval", everyMinutes: 60, timeZone: "UTC" },
+        },
+        state: "active",
+        nextExpectedAt: current.toISOString(),
+      },
+    });
   }
   const liveTokens = (userId: string, clientId: string) =>
     database.db
@@ -205,5 +234,82 @@ describe.sequential("one app, one connection", () => {
     expect(await liveTokens(owner.userId, app.clientId)).toEqual([]);
     expect(onConnectionEnded).toHaveBeenCalledOnce();
     await expect(app.refresh()).rejects.toMatchObject({ code: "unauthorized" });
+  });
+
+  it("lists each app and key once, with what it may do and the agents it runs", async () => {
+    const owner = await person();
+    const { userId } = owner;
+    const claude = await connect(userId);
+    const codex = await connect(userId, { name: "Codex", scopes: ["tasks:read"] });
+    await runAgent(userId, codex.connectionId, "tasks");
+    later(1_000);
+    await claude.refresh();
+    await database.db.insert(accessTokens).values({
+      userId,
+      name: "Mac Mini",
+      tokenHash: randomUUID(),
+      scopes: ["finances:read"],
+      expiresAt: new Date(current.getTime() + 86_400_000),
+      createdAt: current,
+    });
+    const listed = await access().list(owner);
+    expect(listed).toHaveLength(3);
+    expect(listed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: claude.connectionId,
+          kind: "app",
+          name: "Claude",
+          returnsTo: "claude.example",
+          access: { mail: "change", tasks: "read" },
+          live: true,
+          expiresAt: null,
+          agents: [],
+        }),
+        expect.objectContaining({ id: codex.connectionId, name: "Codex", agents: ["tasks"] }),
+        expect.objectContaining({ kind: "key", name: "Mac Mini", returnsTo: null }),
+      ]),
+    );
+    expect(await access().list(await person())).toEqual([]);
+    await expect(access().list({ ...owner, actorType: "agent" })).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
+
+  it("disconnects one app and keeps showing one that signed out by itself", async () => {
+    const owner = await person();
+    const { userId } = owner;
+    const app = await connect(userId);
+    const other = await connect(userId, { name: "Codex" });
+    await runAgent(userId, app.connectionId, "mail");
+    await runAgent(userId, other.connectionId, "tasks");
+    await oauth().revokeAuthorizedClient(userId, other.clientId);
+    const shown = async () =>
+      (await access().list(owner)).map(({ name, live }) => [name, live]).sort();
+    expect(await shown()).toEqual([
+      ["Claude", true],
+      ["Codex", false],
+    ]);
+    const end = (connectionId: string, principal = owner) =>
+      access().disconnect(principal, connectionId, randomUUID());
+    await expect(end(app.connectionId, await person())).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await end(app.connectionId);
+    await expect(app.refresh()).rejects.toMatchObject({ code: "unauthorized" });
+    expect(await shown()).toEqual([["Codex", false]]);
+    await end(other.connectionId);
+    expect(await shown()).toEqual([]);
+  });
+
+  it("stops asking for an app back once another one runs its agents", async () => {
+    const owner = await person();
+    const old = await connect(owner.userId);
+    await runAgent(owner.userId, old.connectionId, "mail");
+    await oauth().revokeAuthorizedClient(owner.userId, old.clientId);
+    expect(await access().list(owner)).toMatchObject([{ live: false }]);
+    const next = await connect(owner.userId, { name: "Codex" });
+    await runAgent(owner.userId, next.connectionId, "mail");
+    expect(await access().list(owner)).toMatchObject([{ id: next.connectionId, live: true }]);
   });
 });

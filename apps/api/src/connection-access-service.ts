@@ -1,6 +1,9 @@
 import {
   accessTokens,
+  agentAccountConnections,
+  agentAccounts,
   auditEvents,
+  automationHostSchedules,
   type Database,
   oauthClients,
   oauthRefreshTokens,
@@ -10,10 +13,15 @@ import {
   type AgentAccessChoice,
   agentAccessArea,
   agentAccessLevels,
+  automationHostOwner,
+  type ConnectedApp,
   changedAccessScopes,
+  generatedAgentName,
+  type WorkspaceAgentKey,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { requireCredentialIssuance } from "./account-entitlements.js";
+import { serializeAgentAccount } from "./agent-account-service.js";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { AppError } from "./errors.js";
@@ -137,8 +145,155 @@ export async function findReturningConnection(
   };
 }
 
+const human = (principal: Principal) => {
+  if (principal.actorType !== "user" || principal.actorId !== principal.userId)
+    throw new AppError("forbidden", "Only you can change what an app may do.");
+};
+/** The texting connector works only with its exact scope set. */
+const textingOnly = (scopes: readonly AccessScope[]) =>
+  scopes.length > 0 && scopes.every((scope) => agentAccessArea(scope) === "texting");
+const newest = (dates: (Date | null)[]) =>
+  dates.reduce((last, date) => (date && (!last || date > last) ? date : last), null);
+/** A sign-in that ended longer ago than this is history, not something to reconnect. */
+const lapsedMs = 30 * 24 * 60 * 60_000;
+const disconnected = "agent_connection.disconnected";
+
 export function createConnectionAccessService({ db, now }: { db: Database; now: () => Date }) {
   return {
+    /** Every live app and key, and those that ran agents until their sign-in ended by itself. */
+    async list(principal: Principal): Promise<ConnectedApp[]> {
+      human(principal);
+      const { userId } = principal;
+      const [tokens, schedules, accounts, endings] = await Promise.all([
+        db
+          .select({
+            connectionId: accessTokens.authorizationConnectionId,
+            clientId: accessTokens.clientId,
+            name: accessTokens.name,
+            scopes: accessTokens.scopes,
+            createdAt: accessTokens.createdAt,
+            lastUsedAt: accessTokens.lastUsedAt,
+            expiresAt: accessTokens.expiresAt,
+            clientName: oauthClients.name,
+            redirectUris: oauthClients.redirectUris,
+            live: sql<boolean>`coalesce(${activeHostConnectionGrant(now())}, false)`,
+          })
+          .from(accessTokens)
+          .leftJoin(oauthClients, eq(oauthClients.id, accessTokens.clientId))
+          .where(eq(accessTokens.userId, userId))
+          .orderBy(desc(accessTokens.createdAt), accessTokens.id),
+        db
+          .select({
+            connectionId: automationHostSchedules.authorizationConnectionId,
+            schedule: automationHostSchedules.schedule,
+          })
+          .from(automationHostSchedules)
+          .where(eq(automationHostSchedules.userId, userId)),
+        db
+          .select({
+            connectionId: agentAccountConnections.authorizationConnectionId,
+            account: agentAccounts,
+          })
+          .from(agentAccountConnections)
+          .innerJoin(
+            agentAccounts,
+            and(
+              eq(agentAccounts.id, agentAccountConnections.agentAccountId),
+              eq(agentAccounts.userId, agentAccountConnections.userId),
+            ),
+          )
+          .where(eq(agentAccountConnections.userId, userId)),
+        db
+          .select({ connectionId: auditEvents.entityId, at: auditEvents.createdAt })
+          .from(auditEvents)
+          .where(and(eq(auditEvents.userId, userId), eq(auditEvents.action, disconnected))),
+      ]);
+      const agents = new Map<string, Set<WorkspaceAgentKey>>();
+      for (const { connectionId, schedule } of schedules) {
+        const agent = automationHostOwner(schedule);
+        if (!agent || agent === "texting") continue;
+        if (!["active", "paused", "setup_pending"].includes(schedule.state)) continue;
+        agents.set(connectionId, (agents.get(connectionId) ?? new Set()).add(agent));
+      }
+      const accountOf = new Map(accounts.map((row) => [row.connectionId, row.account]));
+      const byConnection = new Map<string, typeof tokens>();
+      for (const token of tokens)
+        byConnection.set(token.connectionId, [
+          ...(byConnection.get(token.connectionId) ?? []),
+          token,
+        ]);
+      const apps = [...byConnection].flatMap(([id, issued]): ConnectedApp[] => {
+        const live = issued.find((token) => token.live);
+        const token = live ?? issued[0];
+        if (!token) return [];
+        const runs = [...(agents.get(id) ?? [])];
+        const lastUsedAt = newest(issued.map((row) => row.lastUsedAt));
+        if (!live) {
+          const ended = endings.some((row) => row.connectionId === id && row.at >= token.createdAt);
+          const recent = (lastUsedAt ?? token.createdAt).getTime() > now().getTime() - lapsedMs;
+          if (ended || !recent || !runs.length || !token.clientId) return [];
+        }
+        const account = accountOf.get(id);
+        const [uri] = token.redirectUris ?? [];
+        return [
+          {
+            id,
+            kind: token.clientId ? "app" : "key",
+            name:
+              (account && account.displayName !== generatedAgentName(account.id)
+                ? account.displayName
+                : null) ||
+              token.clientName ||
+              token.name,
+            returnsTo: uri ? new URL(uri).host : null,
+            account: account ? serializeAgentAccount(account) : null,
+            access: agentAccessLevels(token.scopes),
+            allOrNothing: textingOnly(token.scopes),
+            live: !!live,
+            connectedAt: (issued.at(-1) ?? token).createdAt.toISOString(),
+            lastUsedAt: lastUsedAt?.toISOString() ?? null,
+            expiresAt: token.clientId ? null : (token.expiresAt?.toISOString() ?? null),
+            agents: runs,
+          },
+        ];
+      });
+      // An agent that already runs somewhere else is not waiting for its old app to come back.
+      const covered = new Set(apps.flatMap((app) => (app.live ? app.agents : [])));
+      return apps
+        .filter((app) => app.live || app.agents.some((agent) => !covered.has(agent)))
+        .sort((a, b) =>
+          (b.lastUsedAt ?? b.connectedAt).localeCompare(a.lastUsedAt ?? a.connectedAt),
+        );
+    },
+    /** Signs one connection out for good. The person can connect the app again at any time. */
+    async disconnect(principal: Principal, connectionId: string, requestId: string) {
+      human(principal);
+      const { userId } = principal;
+      await db.transaction(async (tx) => {
+        await lockConnectionGrants(tx, userId, connectionId);
+        const [known] = await tx
+          .select({ scopes: accessTokens.scopes })
+          .from(accessTokens)
+          .where(ofConnection(userId, connectionId))
+          .orderBy(desc(accessTokens.createdAt))
+          .limit(1);
+        if (!known) throw new AppError("not_found", "This app is no longer connected.");
+        await retireConnection(tx, userId, connectionId, now());
+        // Also recorded for one that had already lapsed: the person is done with it.
+        await tx.insert(auditEvents).values({
+          ...auditValues({
+            principal,
+            requestId,
+            action: disconnected,
+            entityType: "agent_connection",
+            entityId: connectionId,
+            before: agentAccessLevels(known.scopes),
+            after: null,
+          }),
+          createdAt: now(),
+        });
+      });
+    },
     /** The person raises or lowers what a connected app may do. It applies to its next request. */
     async change(
       principal: Principal,
@@ -146,8 +301,7 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
       choice: AgentAccessChoice,
       requestId: string,
     ) {
-      if (principal.actorType !== "user" || principal.actorId !== principal.userId)
-        throw new AppError("forbidden", "Only you can change what an app may do.");
+      human(principal);
       const { userId } = principal;
       return db.transaction(async (tx) => {
         await lockConnectionGrants(tx, userId, connectionId);
@@ -160,8 +314,7 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
           .for("update");
         const before = tokens[0]?.scopes;
         if (!before) throw new AppError("not_found", "This app is no longer connected.");
-        // The texting connector works only with its exact scope set.
-        if (before.every((scope) => agentAccessArea(scope) === "texting"))
+        if (textingOnly(before))
           throw new AppError("invalid_request", "Texting needs all of its access to work.");
         const after = changedAccessScopes(before, choice);
         if (!after.length)

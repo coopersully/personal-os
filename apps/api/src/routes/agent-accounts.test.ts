@@ -42,6 +42,8 @@ function fixture(actorType: Principal["actorType"] = "agent") {
     })),
   };
   const access = {
+    list: vi.fn<Access["list"]>(async () => []),
+    disconnect: vi.fn<Access["disconnect"]>(async () => {}),
     change: vi.fn<Access["change"]>(async () => ({ access: { mail: "read" }, scopes: [] })),
   };
   const app = new Hono<AppEnv>();
@@ -72,6 +74,25 @@ describe("agent account routes", () => {
       person.principal,
       connectionId,
       { mail: "read" },
+      "agent-accounts-route-test",
+    );
+  });
+  it("lets only the person list and disconnect what is connected", async () => {
+    const path = "/v1/agent-accounts/connections";
+    const agent = fixture();
+    expect((await agent.app.request(path)).status).toBe(403);
+    expect((await agent.app.request(`${path}/${connectionId}`, { method: "DELETE" })).status).toBe(
+      403,
+    );
+    expect(agent.access.disconnect).not.toHaveBeenCalled();
+    const person = fixture("user");
+    expect(await (await person.app.request(path)).json()).toEqual({ apps: [] });
+    expect((await person.app.request(`${path}/${connectionId}`, { method: "DELETE" })).status).toBe(
+      204,
+    );
+    expect(person.access.disconnect).toHaveBeenCalledWith(
+      person.principal,
+      connectionId,
       "agent-accounts-route-test",
     );
   });

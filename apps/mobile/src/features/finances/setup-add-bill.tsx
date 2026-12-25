@@ -9,6 +9,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useCurrentSession } from "./budget-write";
@@ -311,7 +312,7 @@ export function AddBillStep({
               <Text style={{ color: t.ink, fontSize: 16 }}>
                 {formatMoney(Math.abs(group.latest.amount), group.latest.currencyCode)}
               </Text>
-              <Icon name="chevron" size={16} color={t.secondary} />
+              <Chevron />
             </Pressable>
           ))}
         </View>

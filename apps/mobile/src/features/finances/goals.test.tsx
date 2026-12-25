@@ -18,6 +18,7 @@ import { FinanceGoalScreen, FinanceGoals } from "./goals";
 import { localToday } from "./mutations";
 import { formatMoney } from "./presentation";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -37,7 +38,9 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The pages are chosen once, as they load: these are the browser's. The iPhone's are in
+  // money-details.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
@@ -49,6 +52,7 @@ const h = vi.hoisted(() => ({
     manageFinanceGoal: vi.fn(),
   },
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
@@ -375,7 +379,6 @@ it("shows a goal's confirmed progress, target, deadline, priority and status", a
     .getAllByRole("button")
     .map((button) => button.textContent);
   expect(labels).toEqual([
-    "",
     "Edit goal",
     "Confirm progress",
     "Pause goal",

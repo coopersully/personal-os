@@ -178,6 +178,11 @@ async function openSheet(name = "Morning") {
 }
 const press = (sheet: ReturnType<typeof within>, name: string) =>
   fireEvent.click(sheet.getByRole("button", { name }));
+/** What sits under Later, or under "…" beside the X when another button has Later's place. */
+const pressMore = (sheet: ReturnType<typeof within>, name: string) => {
+  press(sheet, sheet.queryByRole("button", { name: "Later" }) ? "Later" : "More");
+  press(sheet, name);
+};
 /** Saves like the API: the answer lands, and the ritual completes once every step has one. */
 function serve(first: RitualOccurrence, streak = 4) {
   let current = first;
@@ -285,12 +290,26 @@ it("goes one step at a time and says so when the last answer finishes it", async
   expect(h.api.recordRitualAction).not.toHaveBeenCalled();
 });
 
+it("shows only the X on top, with the ways to put a step off under Later", async () => {
+  serve(morning);
+  mount();
+  const sheet = await openSheet();
+  for (const name of ["Skip today", "Undo", "More"])
+    expect(sheet.queryByRole("button", { name })).toBeNull();
+  press(sheet, "Later");
+  expect(sheet.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
+  press(sheet, "Do this step later");
+  expect(sheet.getByRole("heading", { name: "Pick one thing" })).toBeVisible();
+  expect(sheet.queryByRole("button", { name: "Skip today" })).toBeNull();
+});
+
 it("takes the last answer back with Undo", async () => {
   serve(morning);
   mount();
   const sheet = await openSheet();
   press(sheet, "Done");
-  press(sheet, "Undo");
+  pressMore(sheet, "Undo");
   expect(sheet.getByRole("heading", { name: "Drink water" })).toBeVisible();
   await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(2));
   expect(saved(1)[2]).toEqual(expect.objectContaining({ value: false }));
@@ -316,7 +335,7 @@ it("answers a question with one choice", async () => {
   expect(sheet.getByRole("heading", { name: "Brush teeth" })).toBeVisible();
   await waitFor(() => expect(saved(0)[2]).toEqual(expect.objectContaining({ value: "Good" })));
   // Undo brings the question back with its answer in place.
-  press(sheet, "Undo");
+  pressMore(sheet, "Undo");
   expect(sheet.getByRole("radio", { name: "Good" })).toHaveAttribute("aria-checked", "true");
   // Closing drops that second look: it opens again on the step the card names.
   press(sheet, "Close");
@@ -370,8 +389,10 @@ it("runs a timer step on its own clock and keeps Skip in reach", async () => {
   press(sheet, "Pause");
   expect(sheet.getByRole("timer", { name: "4:00 left" })).toBeVisible();
   expect(sheet.getByRole("button", { name: "Resume" })).toBeVisible();
-  // Start holds the left button, so skipping sits at the top.
+  // Start holds the left button, so skipping sits in the menu beside the X.
+  press(sheet, "More");
   expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
+  press(sheet, "Close menu");
   press(sheet, "Done");
   expect(sheet.getByRole("heading", { name: "Eat" })).toBeVisible();
   press(sheet, "Done");
@@ -405,7 +426,7 @@ it("offers today's open tasks as the one thing, or the person's own words", asyn
   expect(sheet.getByText("Checking your tasks…")).toBeVisible();
   expect(sheet.getByRole("button", { name: "None today" })).toBeDisabled();
   fireEvent.click(await sheet.findByRole("radio", { name: "Sign the lease, Due today" }));
-  expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
+  expect(sheet.getByRole("button", { name: "More" })).toBeVisible();
   expect(sheet.getAllByRole("radio")).toHaveLength(2);
   press(sheet, "Choose");
   await waitFor(() =>
@@ -442,7 +463,7 @@ it("shows a longer ritual whole, with every step tappable in any order", async (
   expect(sheet.getAllByRole("checkbox")).toHaveLength(6);
   fireEvent.click(sheet.getByRole("checkbox", { name: "Eat" }));
   expect(sheet.getByRole("checkbox", { name: "Eat" })).toHaveAttribute("aria-checked", "true");
-  press(sheet, "Later");
+  pressMore(sheet, "Do this step later");
   press(sheet, "Done");
   expect(sheet.getByRole("checkbox", { name: "Shower" })).toHaveAttribute("aria-checked", "true");
   // Tapping a finished step reopens it.
@@ -637,9 +658,8 @@ it("drops a queued answer once the occurrence it was given for has been replaced
 it("reports a Skip that changed, kept conflicting or failed, keeping the card", async () => {
   mount();
   const sheet = await openSheet();
-  const skip = sheet.getByRole("button", { name: "Skip today" });
   h.api.recordRitualAction.mockResolvedValue({ outcome: "conflict", state: state(morning) });
-  fireEvent.click(skip);
+  pressMore(sheet, "Skip today");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("This check-in changed", {
       id: "toast-1",
@@ -650,8 +670,10 @@ it("reports a Skip that changed, kept conflicting or failed, keeping the card", 
   expect(h.api.recordRitualAction).toHaveBeenCalledTimes(2);
 
   h.api.recordRitualAction.mockRejectedValueOnce(new Error("offline"));
-  await waitFor(() => expect(skip).toBeEnabled());
-  fireEvent.click(skip);
+  press(sheet, "Later");
+  await waitFor(() => expect(sheet.getByRole("button", { name: "Skip today" })).toBeEnabled());
+  press(sheet, "Close menu");
+  pressMore(sheet, "Skip today");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t skip this check-in", {
       id: "toast-1",
@@ -741,7 +763,7 @@ it("retries a failed ritual read from its Sonner error and clears it on recovery
 /** Skips the card and returns the Undo action from the Sonner success. */
 async function skipForUndo() {
   mount();
-  press(await openSheet(), "Skip today");
+  pressMore(await openSheet(), "Skip today");
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
       id: "toast-1",
@@ -880,7 +902,7 @@ it("shows the due ritual as a Live Activity and ends it once the ritual is skipp
       endsAt: "2026-12-07T23:00:00Z",
     }),
   );
-  press(await openSheet(), "Skip today");
+  pressMore(await openSheet(), "Skip today");
   await waitFor(() => expect(h.live).toHaveBeenLastCalledWith(null));
   expect(screen.queryByRole("button", { name: "Open morning" })).toBeNull();
 });

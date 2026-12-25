@@ -250,7 +250,7 @@ describe("addresses", () => {
     expect(list().browser.query).toBe("invoice from:ada");
     list().browser.open(thread);
     const opened = String(h.navigate.mock.calls.at(-1)?.[0]);
-    expect(opened).not.toMatch(/invoice|ada/);
+    expect(opened).not.toMatch(/invoice|from/);
     expect(new URL(opened, "https://example.test").searchParams.get("q")).toBe(
       url.searchParams.get("q"),
     );

@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
     revokeAutomationHostSchedule: vi.fn(),
   },
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({
     children,

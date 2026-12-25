@@ -71,6 +71,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h, epoch: () => 1 },
   }),
 }));
+vi.mock("../../components/header-page", () => ({ useWorkspaceHeader: () => {} }));
 vi.mock("expo-router", () => ({
   router: { push: h.push, back: h.back },
   useLocalSearchParams: () => h.params,
@@ -188,7 +189,7 @@ it("asks one question for a habit that is behind and sends the answer once", asy
   h.answerHabitSuggestion.mockResolvedValue({ status: "accepted", taskId: "task" });
   h.undoHabitSuggestion.mockResolvedValue(undefined);
   show(<HabitsScreen />);
-  const question = "Plan “Walk” for Thursday at 6:00 PM?";
+  const question = "Walk Thursday at 6 PM?";
   fireEvent.click(await screen.findByRole("button", { name: `Yes: ${question}` }));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Added to your tasks", expect.anything()),
@@ -417,7 +418,7 @@ it("skips a suggestion for the week, and drops one that changed", async () => {
     endsAt: "2026-12-17T18:30:00.000Z",
     timeZone: "UTC",
   };
-  const question = "Plan “Walk” for Thursday at 6:00 PM?";
+  const question = "Walk Thursday at 6 PM?";
   h.data.suggestions = [suggestion];
   h.answerHabitSuggestion.mockResolvedValueOnce({ status: "dismissed", taskId: null });
   h.undoHabitSuggestion.mockResolvedValue(undefined);
@@ -515,5 +516,5 @@ it("keeps drafts, amounts and suggestion copy exact", () => {
       endsAt: "2026-12-17T23:30:00.000Z",
       timeZone: "America/New_York",
     }).question,
-  ).toBe("Plan “Walk” for Thursday at 6:00 PM?");
+  ).toBe("Walk Thursday at 6 PM?");
 });

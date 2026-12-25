@@ -12,6 +12,7 @@ export const icons = {
   search: require("../../assets/navigation/Search.png"),
   location: require("../../assets/navigation/MapPin.png"),
   send: require("../../assets/navigation/CircleArrowUp.png"),
+  arrowUp: require("../../assets/navigation/ArrowUp.png"),
   categoryTags: require("../../assets/navigation/Tags.png"),
   categoryLayers: require("../../assets/navigation/Layers.png"),
   categoryCircleHelp: require("../../assets/navigation/CircleHelp.png"),
@@ -72,6 +73,10 @@ export const icons = {
   hidePassword: require("../../assets/navigation/EyeOff.png"),
   floatChat: require("../../assets/navigation/FloatChat.png"),
   dockChat: require("../../assets/navigation/DockChat.png"),
+  more: require("../../assets/navigation/MoreHorizontalFilled.png"),
+  memory: require("../../assets/navigation/Sparkle.png"),
+  bolt: require("../../assets/navigation/Bolt.png"),
+  lock: require("../../assets/navigation/Lock.png"),
 
   briefcase: require("../../assets/navigation/Briefcase.png"),
   music: require("../../assets/navigation/Music.png"),
@@ -165,49 +170,3 @@ export function Icon({
     />
   );
 }
-
-// Full-color assets for SwiftUI menus, whose UIImage path does not apply template tint.
-export const menuIcons = {
-  trash: {
-    Light: require("../../assets/navigation/TrashMenuLight.png"),
-    Dark: require("../../assets/navigation/TrashMenuDark.png"),
-    DestructiveLight: require("../../assets/navigation/TrashMenuDestructiveLight.png"),
-    DestructiveDark: require("../../assets/navigation/TrashMenuDestructiveDark.png"),
-  },
-  archive: {
-    Light: require("../../assets/navigation/ArchiveMenuLight.png"),
-    Dark: require("../../assets/navigation/ArchiveMenuDark.png"),
-    DestructiveLight: require("../../assets/navigation/ArchiveMenuDestructiveLight.png"),
-    DestructiveDark: require("../../assets/navigation/ArchiveMenuDestructiveDark.png"),
-  },
-  cancel: {
-    Light: require("../../assets/navigation/XMenuLight.png"),
-    Dark: require("../../assets/navigation/XMenuDark.png"),
-    DestructiveLight: require("../../assets/navigation/XMenuDestructiveLight.png"),
-    DestructiveDark: require("../../assets/navigation/XMenuDestructiveDark.png"),
-  },
-  pin: {
-    Light: require("../../assets/navigation/PinMenuLight.png"),
-    Dark: require("../../assets/navigation/PinMenuDark.png"),
-    DestructiveLight: require("../../assets/navigation/PinMenuDestructiveLight.png"),
-    DestructiveDark: require("../../assets/navigation/PinMenuDestructiveDark.png"),
-  },
-  settings: {
-    Light: require("../../assets/navigation/SettingsMenuLight.png"),
-    Dark: require("../../assets/navigation/SettingsMenuDark.png"),
-    DestructiveLight: require("../../assets/navigation/SettingsMenuDestructiveLight.png"),
-    DestructiveDark: require("../../assets/navigation/SettingsMenuDestructiveDark.png"),
-  },
-  check: {
-    Light: require("../../assets/navigation/CircleCheckMenuLight.png"),
-    Dark: require("../../assets/navigation/CircleCheckMenuDark.png"),
-    DestructiveLight: require("../../assets/navigation/CircleCheckMenuDestructiveLight.png"),
-    DestructiveDark: require("../../assets/navigation/CircleCheckMenuDestructiveDark.png"),
-  },
-  history: {
-    Light: require("../../assets/navigation/HistoryMenuLight.png"),
-    Dark: require("../../assets/navigation/HistoryMenuDark.png"),
-    DestructiveLight: require("../../assets/navigation/HistoryMenuDestructiveLight.png"),
-    DestructiveDark: require("../../assets/navigation/HistoryMenuDestructiveDark.png"),
-  },
-} as const;

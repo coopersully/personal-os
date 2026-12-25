@@ -4,9 +4,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { HeaderPage } from "../../components/header-page";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceOverviewScreen } from "./overview";
-import { FinancePaydayScreen, paydayPicture } from "./payday";
+import { paydayPicture } from "./payday";
+import { PaydayPhone } from "./payday-phone";
 import { upcomingScope } from "./presentation";
 import { addDays } from "./runway";
 
@@ -30,6 +32,12 @@ const h = vi.hoisted(() => ({
   link: vi.fn(),
   router: { navigate: vi.fn(), push: vi.fn() },
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  page: undefined as HeaderPage | undefined,
+}));
+vi.mock("../../components/header-page", () => ({
+  useWorkspaceHeader: (page: HeaderPage) => {
+    h.page = page;
+  },
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
@@ -218,15 +226,22 @@ it("opens on the verdict and the hill, and keeps every section below", async () 
   expect(hill.textContent).toContain("Electric $84");
   expect(hill.textContent).toContain("Payday");
   expect(screen.getByRole("main").getAttribute("data-refresh")).toBe("finances");
-  await screen.findByText("$42.00");
-  const order = ["Next", "Spent this month", "Cash", "Net worth", "What changed"].map((text) =>
-    screen.getByText(text),
-  );
-  for (const [index, node] of order.slice(1).entries())
-    expect(
-      (order[index] as HTMLElement).compareDocumentPosition(node) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+  expect(await screen.findByText("Next")).toBeTruthy();
+  expect(screen.getByText("$84")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "See upcoming income and bills" }));
+  expect(h.router.navigate).toHaveBeenLastCalledWith({
+    pathname: "/finances/plan",
+    params: { view: "Cash flow" },
+  });
+  // What left the page is in the "…" menu.
+  expect(h.page?.menu?.map(({ label }) => label)).toEqual([
+    "Bills & subscriptions",
+    "Income",
+    "What changed",
+    "Reviews and approvals",
+  ]);
+  for (const row of h.page?.menu ?? []) row.onPress();
+  expect(h.router.navigate).toHaveBeenCalledTimes(3);
   expect(screen.queryByText(/Stack for/)).toBeNull();
 });
 
@@ -239,7 +254,8 @@ it("turns amber with the server's reason when bills leave too little", async () 
     leftToSpend: { amountCents: -12_100, untilDate: until },
   });
   open();
-  await screen.findByRole("heading", { name: "Bills leave you $121 short" });
+  await screen.findByRole("heading", { name: /^It’s tight until/ });
+  expect(screen.getByText("$121")).toBeTruthy();
   await screen.findByRole("image", { name: /It goes below what must stay/ });
 });
 
@@ -257,7 +273,7 @@ it("stays in fog with the reason and the cash it can see", async () => {
   open();
   await screen.findByRole("heading", { name: "Can’t tell yet" });
   await screen.findByText(
-    "nohmi hasn’t found a regular payday yet. Your accounts last showed $1,948.00 in cash, without Savings.",
+    "nohmi hasn’t found a regular payday yet. You have $1,948 in cash now, without Savings.",
   );
   expect(screen.queryByRole("image")).toBeNull();
 });
@@ -340,17 +356,17 @@ it("asks one question at a time, the paycheck first", async () => {
   h.api.listFinanceAccounts?.mockResolvedValue(accountList([account, dropped]));
   h.api.getFinancePayday?.mockResolvedValue({ ...payday, suggestedPaycheck });
   open();
-  await screen.findByText("Is Harbor payroll your paycheck?");
-  await screen.findByText("$42.00");
-  expect(screen.queryByText(/stopped sharing/)).toBeNull();
+  await screen.findByText("Is this your paycheck?");
+  await waitFor(() => expect(h.api.listFinanceAccounts).toHaveBeenCalled());
+  expect(screen.queryByText(/Did you close/)).toBeNull();
   cleanup();
   h.api.getFinancePayday?.mockResolvedValue(payday);
   open();
-  await screen.findByText("Example bank stopped sharing Closing A. Is it closed?");
+  await screen.findByText("Did you close Closing A?");
   expect(screen.queryByText(/Stack for/)).toBeNull();
   const answers = screen.getAllByRole("button", { name: /^(Reconnect )?Closing A/ });
   // The main answer is at the bottom right.
-  expect(answers.map((button) => button.textContent)).toEqual(["Reconnect", "It’s closed"]);
+  expect(answers.map((button) => button.textContent)).toEqual(["Reconnect", "Yes, closed"]);
   fireEvent.click(answers[0] as HTMLElement);
   expect(h.link).toHaveBeenCalledWith(expect.objectContaining({ id: "dropped" }));
   fireEvent.click(answers[1] as HTMLElement);
@@ -367,15 +383,47 @@ it("asks one question at a time, the paycheck first", async () => {
 
 it("raises the sun when the paycheck arrives, with the bills and the rest below", async () => {
   h.api.getFinancePayday?.mockResolvedValue({ ...payday, state: "ready", paycheck });
-  open(<FinancePaydayScreen />);
+  open(<PaydayPhone />);
   expect(screen.getByText("Checking your payday")).toBeTruthy();
   await screen.findByRole("heading", { name: "It’s payday" });
-  expect(screen.getByText("$2,000.00")).toBeTruthy();
-  expect(screen.getByText("Harbor payroll landed in Checking today.")).toBeTruthy();
-  expect(screen.getByText("$84.00")).toBeTruthy();
-  expect(screen.getByText("$900.00")).toBeTruthy();
+  expect(screen.getByText("$2,000")).toBeTruthy();
+  expect(screen.getByText("Landed in Checking today")).toBeTruthy();
+  expect(await screen.findByText("Electric is covered")).toBeTruthy();
+  expect(screen.getByText("Everyday money is set")).toBeTruthy();
+  expect(screen.getByText(/^\$100 a day until/)).toBeTruthy();
   // The sky already names the paycheck, so no row repeats it.
   expect(screen.queryByText("Harbor payroll")).toBeNull();
+});
+
+it("counts the bills it can't name, and says how long the rest lasts", async () => {
+  const show = async (values: Partial<FinancePayday>) => {
+    cleanup();
+    h.api.getFinancePayday?.mockResolvedValue({
+      ...payday,
+      state: "ready",
+      paycheck,
+      ...values,
+    });
+    open(<PaydayPhone />);
+    await screen.findByRole("heading", { name: "It’s payday" });
+  };
+  await show({ billsBeforePaydayCents: 90_000, billsBeforePaydayCount: 2 });
+  expect(await screen.findByText("Electric is covered")).toBeTruthy();
+  expect(screen.getByText("1 more bill is covered")).toBeTruthy();
+  h.api.listFinanceRecurringOccurrences?.mockRejectedValue(new Error("offline"));
+  await show({ billsBeforePaydayCents: 90_000, billsBeforePaydayCount: 2 });
+  expect(screen.getByText("2 bills are covered")).toBeTruthy();
+  await show({ billsBeforePaydayCents: 90_000, billsBeforePaydayCount: 1 });
+  expect(screen.getByText("1 bill is covered")).toBeTruthy();
+  await show({ nextPayday: addDays(today, 1), safeToSpendCents: 9_000 });
+  // One day isn't "a day until": the whole amount is.
+  expect(screen.getByText(/^\$90 until/)).toBeTruthy();
+  await show({ safeToSpendCents: 0 });
+  expect(screen.queryByText("Everyday money is set")).toBeNull();
+  await show({ safeToSpendCents: -5_000, heldCents: 0 });
+  expect(screen.getByText("After bills")).toBeTruthy();
+  await show({ safeToSpendCents: null });
+  expect(screen.queryByText(/^Short before/)).toBeNull();
 });
 
 it("says plainly what the payday page knows before a paycheck, or without one", async () => {
@@ -388,10 +436,118 @@ it("says plainly what the payday page knows before a paycheck, or without one", 
   const earlier = { ...paycheck, accountName: "", receivedDate: "2026-12-11" };
   expect(paydayPicture({ ...payday, paycheck: earlier }, false)).toMatchObject({
     title: "Your paycheck arrived",
-    detail: "Harbor payroll landed on Dec 11.",
+    detail: "Landed on Dec 11",
   });
   h.api.getFinancePayday?.mockRejectedValue(new Error("offline"));
-  open(<FinancePaydayScreen />);
+  open(<PaydayPhone />);
   await screen.findByText("Can’t check your payday right now");
   await waitFor(() => expect(screen.getByText("Retry loading")).toBeTruthy());
+});
+
+it("offers what would close the gap when money is tight", async () => {
+  h.api.getFinanceGlance?.mockResolvedValue({
+    ...glance,
+    state: "heads_up",
+    reason: "Bills leave you $121 below zero",
+    leftToSpend: { amountCents: -12_100, untilDate: until },
+  });
+  h.api.listFinanceRecurringObligations?.mockResolvedValue([
+    {
+      id: "stream",
+      kind: "subscription",
+      status: "active",
+      displayName: "Streaming",
+      cadence: "monthly",
+      nextExpectedDate: addDays(today, 1),
+      expectedAmount: 18,
+    },
+  ]);
+  h.api.listFinanceAccounts?.mockResolvedValue(
+    accountList([
+      account,
+      { ...account, id: "savings", name: "Savings", balance: 900, confirmedRole: "savings" },
+    ]),
+  );
+  open();
+  fireEvent.click(await screen.findByText("Pause Streaming"));
+  expect(screen.getByText("Renews tomorrow")).toBeTruthy();
+  fireEvent.click(await screen.findByText("Move $121 from Savings"));
+  expect(screen.getByText("You’d still have $779. Move it at your bank.")).toBeTruthy();
+  expect(h.router.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-account",
+    params: { id: "savings" },
+  });
+  expect(screen.queryByText("See all")).toBeNull();
+});
+
+it("keeps holds and skipped goals on the payday page until they are settled", async () => {
+  const goal = { id: "hold", revision: 1, goalName: "Trip", amountCents: 20_000 };
+  h.api.markFinancePaydayMoved = vi.fn().mockResolvedValue(payday);
+  h.api.undoFinancePaydayAnswer = vi.fn().mockResolvedValue(payday);
+  h.api.getFinancePayday?.mockResolvedValue({
+    ...payday,
+    state: "ready",
+    paycheck,
+    safeToSpendCents: -5_000,
+    heldCents: 20_000,
+    holds: [{ ...goal, untilDate: until }],
+    settled: [{ ...goal, id: "skipped", goalName: "Car", status: "declined" }],
+  });
+  open(<PaydayPhone />);
+  await screen.findByText(/^Short before/);
+  expect(screen.getByText("After bills and what you’re holding")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "I moved the money for Trip" }));
+  await waitFor(() =>
+    expect(h.api.markFinancePaydayMoved).toHaveBeenCalledWith({ id: "hold", expectedRevision: 1 }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Stop holding for Trip" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Stop holding for Trip" }));
+  await waitFor(() => expect(h.api.undoFinancePaydayAnswer).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Stop holding for Trip" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Car/ }));
+  await waitFor(() =>
+    expect(h.api.undoFinancePaydayAnswer).toHaveBeenLastCalledWith({
+      id: "skipped",
+      expectedRevision: 1,
+    }),
+  );
+});
+
+it("shows a hold on Overview, and says when pay lands in savings", async () => {
+  h.api.getFinancePayday?.mockResolvedValue({
+    ...payday,
+    heldCents: 20_000,
+    holds: [{ id: "hold", revision: 1, goalName: "Trip", amountCents: 20_000, untilDate: until }],
+    suggestedPaycheck: {
+      ...suggestedPaycheck,
+      landsInSavings: true,
+      recentDeposits: [{ date: "2026-12-04", amountCents: 210_000 }],
+    },
+  });
+  open();
+  fireEvent.click(await screen.findByText("Holding for 1 goal"));
+  expect(h.router.navigate).toHaveBeenLastCalledWith({
+    pathname: "/finances/plan",
+    params: { view: "Payday" },
+  });
+  expect(screen.getByText("It lands in Savings")).toBeTruthy();
+  expect(screen.getByText("Dec 4")).toBeTruthy();
+  expect(screen.getByText("$2,100")).toBeTruthy();
+});
+
+it("opens the conversation to ask about a paycheck", async () => {
+  h.api.getFinancePayday?.mockResolvedValue({ ...payday, suggestedPaycheck });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: /^Ask about this/ }));
+  expect(h.router.navigate).toHaveBeenLastCalledWith("/finances/assistant?view=Conversation");
 });

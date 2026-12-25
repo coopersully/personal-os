@@ -1,5 +1,5 @@
 import type { calendarEvents } from "@personal-os/database";
-import { deduplicateEvents } from "./calendar-duplicates.js";
+import { deduplicateEvents, foldedCopies } from "./calendar-duplicates.js";
 
 type Record = typeof calendarEvents.$inferSelect;
 
@@ -45,6 +45,16 @@ describe("events that reach nohmi more than once", () => {
     expect(shown(named, dinner)).toEqual(["dinner"]);
     const identity = deduplicateEvents([copy, dinner], accounts);
     expect(identity.canonicalIdBySourceId.get("copy")).toBe("dinner");
+  });
+
+  it("lists the records folded into each event, and nothing for an event without copies", () => {
+    const copy = event("copy", "work", { title: "Busy", notes: notionNotes });
+    const dinner = event("dinner", "personal", { title: "Dinner" });
+    const lunch = event("lunch", "personal", { startsAt: new Date("2026-12-10T17:00:00.000Z") });
+    const records = [lunch, copy, dinner];
+    expect(foldedCopies(records, deduplicateEvents(records, accounts))).toEqual([
+      { eventId: "dinner", records: [copy] },
+    ]);
   });
 
   it("keeps a copy that has no original to speak for it", () => {

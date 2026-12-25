@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { listTint, normalizedListColor } from "./list-presentation";
+import { listTint, normalizedListColor, projectSky } from "./list-presentation";
 
 function contrast(hex: string, surface: [number, number, number]) {
   const lum = (rgb: number[]) =>
@@ -37,4 +37,12 @@ it("darkens a pale glyph on light surfaces and lightens a dim glyph on dark surf
   const dark = listTint("#202024", true, "#fff");
   expect(dark).not.toBe("#202024");
   expect(contrast(dark, [39, 39, 43])).toBeGreaterThanOrEqual(3);
+});
+
+it("makes a sky that white can be read on from any color", () => {
+  for (const color of ["#b8480b", "#facc15", "#ffffff", null]) {
+    const { top, middle } = projectSky(color, "#7928ff");
+    expect(contrast(top, [255, 255, 255])).toBeGreaterThan(4.5);
+    expect(contrast(middle, [255, 255, 255])).toBeGreaterThan(4.5);
+  }
 });

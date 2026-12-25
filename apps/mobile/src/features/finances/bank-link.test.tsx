@@ -8,6 +8,7 @@ import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
@@ -276,7 +277,9 @@ it("connects a bank through Plaid Link and reports the accounts the server confi
   await screen.findByRole("button", { name: /Everyday checking/ });
   press("Connect a bank or card with Plaid");
   expect(h.loading).toHaveBeenCalledWith("Opening bank sign-in…");
-  expect(screen.getByRole("button", { name: /Connect a bank/ })).toHaveProperty("disabled", true);
+  // A second tap while the bank page opens starts nothing more.
+  press("Connect a bank or card with Plaid");
+  expect(h.loading).toHaveBeenCalledTimes(1);
   await finishLink("success");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Connected 2 accounts.", { id: "feedback" }),
@@ -444,7 +447,7 @@ it("offers no bank connection outside the iPhone build", async () => {
   expect(screen.queryByRole("button", { name: /Connect a bank/ })).toBeNull();
   view.unmount();
   mount(<FinanceAccountScreen />);
-  await screen.findByText("Reconnect needed");
+  await screen.findByText("Updates are paused");
   expect(screen.queryByRole("button", { name: /Reconnect account/ })).toBeNull();
 });
 
@@ -492,7 +495,7 @@ it("reconnects an account the bank stopped sharing from its question", async () 
     synchronizationScheduled: true,
   });
   mount(<FinanceAccountScreen />);
-  await screen.findByText(/stopped sharing .+ Is it closed\?/);
+  await screen.findByText(/^Did you close Everyday checking/);
   // The question is the only way to reconnect here, so the action never shows twice.
   expect(screen.queryByText("Reconnect account")).toBeNull();
   press(/^Reconnect /);

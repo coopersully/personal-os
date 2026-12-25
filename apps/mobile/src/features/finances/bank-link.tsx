@@ -9,6 +9,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
+import { hasPictures } from "../../components/picture-screen";
 import { relativeTime } from "../../components/when";
 import { useAuth } from "../auth/context";
 import { useFinance } from "./data";
@@ -19,6 +20,7 @@ import {
   trackingStopped,
 } from "./mutations";
 import { canLinkBank, type LinkedBank, openBankLink } from "./plaid-link";
+import { IconTile, moneyTone, SheetRow } from "./sheet";
 import { FinanceRow } from "./ui";
 
 /** The server's own reason for a refusal, when it gave one. */
@@ -239,6 +241,15 @@ export function needsBankSignIn(account: FinanceAccount) {
 export function ReconnectBank({ account }: { account: FinanceAccount }) {
   const link = useBankLink();
   if (!canLinkBank() || !needsBankSignIn(account)) return null;
+  if (hasPictures)
+    return (
+      <SheetRow
+        title="Reconnect account"
+        detail={`Sign in with ${account.institution} again to resume updates.`}
+        leading={<IconTile icon="refresh" tone={moneyTone.gold} />}
+        onPress={() => void link.start(account)}
+      />
+    );
   return (
     <FinanceRow
       centered

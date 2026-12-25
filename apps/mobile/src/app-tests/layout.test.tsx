@@ -6,6 +6,9 @@ import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import RootLayout from "../app/_layout";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -21,7 +24,10 @@ vi.mock("../components/launch-mark", () => ({
     ),
   LaunchMarkStill: () => null,
 }));
-vi.mock("react-native", () => import("../../test/native"));
+vi.mock("react-native", async () => ({
+  ...(await import("../../test/native")),
+  Platform: { OS: "ios" },
+}));
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
@@ -33,6 +39,7 @@ const h = vi.hoisted(() => ({
   restore: vi.fn(),
   error: vi.fn(),
   mounts: [] as string[],
+  options: {} as Record<string, unknown>,
 }));
 vi.mock("../features/auth/context", () => ({
   useOptionalAuth: () => null,
@@ -63,7 +70,10 @@ vi.mock("expo-router", () => ({
   Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {
     Protected: ({ guard, children }: PropsWithChildren<{ guard: boolean }>) =>
       guard ? <>{children}</> : null,
-    Screen: ({ name }: { name: string }) => <span data-testid="route">{name}</span>,
+    Screen: ({ name, options }: { name: string; options: unknown }) => {
+      h.options[name] = options;
+      return <span data-testid="route">{name}</span>;
+    },
   }),
 }));
 afterEach(() => {
@@ -130,4 +140,22 @@ it("opens onto the app once per session check", () => {
   h.status = "signedIn";
   rerender(<RootLayout />);
   expect(screen.getByRole("button", { name: "Opening" })).toBeVisible();
+});
+it("hides the bar of a page with its own header before the page mounts", () => {
+  h.status = "signedIn";
+  h.user = { id: "one" };
+  render(<RootLayout />);
+  const shown = (name: string, params: object) => {
+    const options = h.options[name] as (props: object) => { headerShown?: boolean };
+    return options({ route: { params } }).headerShown !== false;
+  };
+  for (const name of ["task-container", "task-habit", "task-goal"]) {
+    expect(shown(name, {})).toBe(false);
+    expect(shown(name, { id: "saved" })).toBe(true);
+  }
+  expect(shown("finance-budget-plan", { view: "edit" })).toBe(false);
+  expect(shown("finance-budget-plan", { view: "bucket" })).toBe(false);
+  expect(shown("finance-cashflow", { view: "add-bill" })).toBe(false);
+  expect(shown("task-browser", { projectId: "a" })).toBe(false);
+  expect(shown("tasks/plan", {})).toBe(false);
 });

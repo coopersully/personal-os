@@ -4,8 +4,10 @@ import {
   financeAccountBalances,
 } from "@personal-os/domain";
 import { router } from "expo-router";
+import { hasPictures } from "../../components/picture-screen";
 import { byDisplayName } from "../../lib/display-order";
 import { csvFed } from "./csv-import";
+import { IconTile, moneyTone, SheetRow, SheetRows } from "./sheet";
 import { Card, FinanceRow } from "./ui";
 
 export function balancesFor(value: FinanceAccountList) {
@@ -52,30 +54,47 @@ export function BalanceAttention({ data }: { data: FinanceAccountList }) {
   const issues = balancesFor(data).netWorth.issues;
   const ids = new Set(issues.flatMap((issue) => issue.accountIds));
   if (!issues.length) return null;
-  return (
-    <Card rows>
-      {byDisplayName(data.accounts, (account) => account.name)
-        .filter((a) => ids.has(a.id))
-        .map((account) => (
-          <FinanceRow
-            key={account.id}
-            title={account.name}
-            icon="attention"
-            subtitle={
-              // A CSV account cannot be reconnected; say what it is instead.
-              csvFed(account)
-                ? "CSV account · not counted in this total"
-                : balanceHint({
-                    amount: null,
-                    currency: null,
-                    issues: issues.filter((issue) => issue.accountIds.includes(account.id)),
-                  })
-            }
-            onPress={() =>
-              router.push({ pathname: "/finance-account", params: { id: account.id } })
-            }
+  const rows = byDisplayName(data.accounts, (account) => account.name)
+    .filter((account) => ids.has(account.id))
+    .map((account) => ({
+      id: account.id,
+      name: account.name,
+      detail:
+        // A CSV account cannot be reconnected; say what it is instead.
+        csvFed(account)
+          ? "CSV account · not counted in this total"
+          : balanceHint({
+              amount: null,
+              currency: null,
+              issues: issues.filter((issue) => issue.accountIds.includes(account.id)),
+            }),
+      open: () => router.push({ pathname: "/finance-account", params: { id: account.id } }),
+    }));
+  if (hasPictures)
+    return rows.length ? (
+      <SheetRows>
+        {rows.map((row) => (
+          <SheetRow
+            key={row.id}
+            title={row.name}
+            detail={row.detail}
+            leading={<IconTile icon="attention" tone={moneyTone.gold} />}
+            onPress={row.open}
           />
         ))}
+      </SheetRows>
+    ) : null;
+  return (
+    <Card rows>
+      {rows.map((row) => (
+        <FinanceRow
+          key={row.id}
+          title={row.name}
+          icon="attention"
+          subtitle={row.detail}
+          onPress={row.open}
+        />
+      ))}
       {!ids.size && (
         <FinanceRow
           title="No included accounts"

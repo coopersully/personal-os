@@ -10,6 +10,7 @@ import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 import { MultiChoice } from "./transaction-filters";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({
   randomUUID: () => crypto.randomUUID(),
@@ -61,6 +62,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../components/placeholder", () => ({
   Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
@@ -349,7 +351,7 @@ it("opens the new transaction form from Summary, the Transactions action row and
   h.params = { id: account.id };
   mount(<FinanceAccountScreen />);
   await openActions("Account actions");
-  press("Add transaction");
+  await chooseLoaded("Add transaction");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-transaction-edit",
     params: { accountId: account.id },
@@ -613,6 +615,10 @@ it("creates a category from the editor and selects it for the transaction", asyn
   mount(<FinanceTransactionEditor />);
   fireEvent.click(await screen.findByRole("button", { name: "New category" }));
   expect(screen.getByRole("button", { name: "Add category" })).toHaveProperty("disabled", true);
+  // The keyboard covers everything below the name, so its buttons share the name's own row.
+  const nameRow = screen.getByLabelText("New category name").parentElement as HTMLElement;
+  for (const name of ["Cancel new category", "Add category"])
+    expect(nameRow.contains(screen.getByRole("button", { name }))).toBe(true);
   type("New category name", "  Pet care ");
   press("Add category");
   await waitFor(() =>

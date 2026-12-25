@@ -48,3 +48,27 @@ export function listTint(color: string | null | undefined, dark: boolean, fallba
   }
   return `#${channels.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 }
+
+const mix = (hex: string, toward: number, share: number) =>
+  `#${[1, 3, 5]
+    .map((at) => {
+      const value = Number.parseInt(hex.slice(at, at + 2), 16);
+      return Math.round(value + (toward - value) * share)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
+/** An opened project's sky, from its own color. Dark enough at the top for white words. */
+export function projectSky(color: string | null | undefined, fallback: string) {
+  let base = listTint(color, false, fallback);
+  // A pale color deepens until white on it can be read.
+  while (contrastWithWhite(base) < 4.5) base = mix(base, 0, 0.1);
+  return { top: mix(base, 0, 0.5), middle: mix(base, 0, 0.1), bottom: mix(base, 255, 0.12) };
+}
+function contrastWithWhite(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const s = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}

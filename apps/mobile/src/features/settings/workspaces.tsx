@@ -22,8 +22,10 @@ import { FloatingAdd, FormSave, FormSaveSpace } from "../../components/forms/for
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
+import { CalendarsPage } from "../calendar/calendars-page";
 import { useScreenSender } from "../mail/rules";
 import { MailPushSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
@@ -39,7 +41,13 @@ import {
 } from "./mail-rule-preview";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
 import { SettingsActionRow, SettingsDetailRow, SettingsRow } from "./settings-row";
-import { choiceLabels, choices, labels, preferenceIcons } from "./workspace-preference-options";
+import {
+  choiceLabels,
+  choices,
+  chosenOption,
+  labels,
+  preferenceIcons,
+} from "./workspace-preference-options";
 
 /** Preserve hidden policy fields and the version the human actually reviewed. */
 export function guidanceInput(
@@ -242,7 +250,7 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
           key={key}
           icon={preferenceIcons[key]}
           label={label}
-          value={String(value)}
+          value={chosenOption(key, String(value))}
           disabled={disabled || (key === "followSnapSensitivity" && !draft.snapToFollow)}
           options={choices[key].map((value) => ({
             value,
@@ -701,7 +709,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         {workspace === "calendar" && (
           <>
             <CalendarWidgetSettings />
-            <CalendarSources />
+            {!hasPictures && <CalendarSources />}
           </>
         )}
         {guidance.data ? (
@@ -728,10 +736,14 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
           )}
         </Section>
       </FormBody>
-      {workspace === "calendar" && (
+      {workspace === "calendar" && !hasPictures && (
         <>
           <FormSaveSpace always />
-          <FloatingAdd label="Add calendar" onPress={() => router.push("/settings/calendar/new")} />
+          <FloatingAdd
+            workspace="calendar"
+            label="Add calendar"
+            onPress={() => router.push("/settings/calendar/new")}
+          />
         </>
       )}
     </View>
@@ -742,6 +754,16 @@ export function MailSettingsScreen() {
   return <WorkspaceSettingsScreen key={`${state.user?.id}-${session.epoch()}`} workspace="mail" />;
 }
 export function CalendarSettingsScreen() {
+  const { state, session } = useAuth();
+  const key = `${state.user?.id}-${session.epoch()}`;
+  return hasPictures ? (
+    <CalendarsPage key={key} />
+  ) : (
+    <WorkspaceSettingsScreen key={key} workspace="calendar" />
+  );
+}
+/** What the iPhone's Calendars page leaves out: preferences, widgets and guidance. */
+export function CalendarPreferencesScreen() {
   const { state, session } = useAuth();
   return (
     <WorkspaceSettingsScreen key={`${state.user?.id}-${session.epoch()}`} workspace="calendar" />

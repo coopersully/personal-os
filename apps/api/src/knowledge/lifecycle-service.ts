@@ -160,6 +160,33 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
   }
 
   /**
+   * A replacement is never easier for agents to reach than the memory it replaces: a sensitive or
+   * blocked original makes it sensitive or blocked. The person can lower either afterwards.
+   */
+  async function keepProtection(
+    tx: KnowledgeTransaction,
+    principal: Principal,
+    original: Pick<KnowledgeRevision, "agentAccess"> & Pick<KnowledgeRecordSnapshot, "sensitivity">,
+    replacement: KnowledgeRevision,
+  ): Promise<{ write: RevisionWrite; before: KnowledgeRecordSnapshot }[]> {
+    const { snapshot, agentAccess } = replacement;
+    const sensitive = original.sensitivity === "sensitive" && snapshot.sensitivity !== "sensitive";
+    const blocked = original.agentAccess === "blocked" && agentAccess !== "blocked";
+    if (!sensitive && !blocked) return [];
+    const derivations = await knowledgeRevisionDerivations(tx, principal.userId, replacement);
+    if (!replacement.hasSidecar)
+      await saveKnowledgeSidecar(tx, principal.userId, replacement, derivations);
+    const write = nextRevision(replacement, derivations);
+    if (sensitive) {
+      write.snapshot.sensitivity = "sensitive";
+      // The core never loads sensitive memory.
+      write.record = { ...write.record, core: false };
+    }
+    if (blocked) write.record = { ...write.record, agentAccess: "blocked" };
+    return [{ write, before: snapshot }];
+  }
+
+  /**
    * Activate the proposal and supersede every record it proposed to change. The accepted record
    * keeps the narrowest privacy settings of the proposal and its originals (R21): the person may
    * have blocked, marked sensitive or restricted the original while the proposal waited.
@@ -230,7 +257,7 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
 
         const current = await ownedKnowledgeRevision(tx, principal, input.recordId, true);
         const { snapshot, metadata } = current;
-        await access.disclose(tx, principal, current);
+        const { effectiveSensitivity } = await access.disclose(tx, principal, current);
         if (snapshot.revision !== input.expectedRevision)
           throw new AppError("conflict", "The knowledge revision changed.", {
             current: await access.present(tx, principal, current),
@@ -316,6 +343,12 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
             }
             write.snapshot.status = "superseded";
             write.metadata.supersededBy = replacement.snapshot.id;
+            related = await keepProtection(
+              tx,
+              principal,
+              { sensitivity: effectiveSensitivity, agentAccess: current.agentAccess },
+              replacement,
+            );
             break;
           }
           case "restrict":

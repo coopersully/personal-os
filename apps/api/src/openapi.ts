@@ -26,6 +26,7 @@ import {
   executeFinanceReviewBatchInputSchema,
   financeAgentStepsSchema,
   financeAttentionSnapshotSchema,
+  financeBalanceHistoryResponseSchema,
   financeBudgetRolloverResponseSchema,
   financeBudgetStartPolicySchema,
   financeBudgetStartPreviewSchema,
@@ -401,6 +402,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         }),
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceGlanceNeedsYou: z.toJSONSchema(financeGlanceNeedsYouSchema, { io: "input" }),
+        FinanceBalanceHistory: z.toJSONSchema(financeBalanceHistoryResponseSchema, { io: "input" }),
         FinancePayday: z.toJSONSchema(financePaydayResponseSchema, { io: "input" }),
         AnswerFinancePayday: z.toJSONSchema(answerFinancePaydaySchema, { io: "input" }),
         ChangeFinancePayday: z.toJSONSchema(changeFinancePaydaySchema, { io: "input" }),
@@ -752,6 +754,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: workspaceOperation(
           "The next Finance question a yes or no settles, for the Needs you widget: one proposed category with the revisions its answer needs, or null, and how many questions are open. Served with Cache-Control: no-store; reading it changes nothing",
           "FinanceGlanceNeedsYou",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/balance-history": {
+        get: workspaceOperation(
+          "The last balance each bank reported per account and day, up to 400 days back. Days with no change are left out and manual accounts have no history. Reading it changes nothing",
+          "FinanceBalanceHistory",
           ["finances:read"],
         ),
       },
@@ -1584,6 +1593,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           summary:
             "Read the shared Today glance: verdict, needs-you rows, checklist, next event, money line, handled count and per-source coverage",
+          parameters: [
+            {
+              ...queryParameter("timeZone", { maxLength: 100, minLength: 1, type: "string" }),
+              description:
+                "Where the person is now. Sets the day and every time in the answer; the account's planning time zone by default.",
+            },
+          ],
           responses: {
             200: {
               description:
@@ -1594,6 +1610,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
                 },
               },
             },
+            400: { description: "Unknown time zone" },
             403: { description: "Requires today:read" },
           },
         },
@@ -2778,6 +2795,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
               enum: ["any", "none", "scheduled"],
               default: "any",
             }),
+            queryParameter("workDay", { type: "string", enum: ["any", "none"] }),
             ...["dueAfter", "dueBefore", "scheduledAfter", "scheduledBefore"].map((name) =>
               queryParameter(name, { format: "date-time", type: "string" }),
             ),
@@ -2965,6 +2983,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/events": {
         get: { security, responses: { 200: { description: "Unified events" } } },
         post: { security, responses: { 201: { description: "Event created" } } },
+      },
+      "/v1/events/copies": {
+        get: {
+          security,
+          responses: { 200: { description: "Records folded into the events shown in a range" } },
+        },
       },
       "/v1/events/{id}": {
         delete: { security, responses: { 204: { description: "Event deleted" } } },
@@ -3756,10 +3780,43 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/agents/overview": {
+        get: {
+          security,
+          parameters: [
+            {
+              in: "query",
+              name: "since",
+              required: true,
+              schema: { type: "string", format: "date-time" },
+            },
+          ],
+          responses: {
+            200: {
+              description:
+                "Each agent's state, steps, runs and changes since a moment at most two days ago, for the workspaces this account can open; interactive user only",
+            },
+          },
+        },
+      },
       "/v1/audit": {
         get: {
           security,
-          parameters: paginationParameters,
+          parameters: [
+            ...paginationParameters,
+            {
+              description: "Only what the person did, or only what was done for them",
+              in: "query",
+              name: "actor",
+              schema: { type: "string", enum: ["agent", "user"] },
+            },
+            {
+              description: "Leave out routine syncs and check-ins",
+              in: "query",
+              name: "changes",
+              schema: { type: "string", enum: ["true"] },
+            },
+          ],
           responses: {
             200: {
               description: "Activity history, newest first, with nextCursor for older events",

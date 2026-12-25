@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   buttons: [] as { text: string; onPress?: () => void }[],
 }));
+vi.mock("./phone-editor", () => ({ PhoneRitualEditor: () => null }));
 vi.mock("../appearance/data", () => ({
   useLooks: () => () => ({ icon: null, color: null, description: null }),
   useRecordLook: () => ({ look: {}, drafted: false, saveFor: async () => {} }),

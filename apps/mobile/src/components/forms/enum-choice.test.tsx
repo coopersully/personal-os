@@ -4,6 +4,9 @@ import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { EnumChoice } from "./enum-choice";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -52,7 +55,7 @@ it("cancel and reselecting the current option never mutate the setting; disabled
     <EnumChoice label="List density" value="compact" options={options} onChange={changed} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "List density, Compact" }));
-  fireEvent.click(screen.getByRole("button", { name: "Cancel list density" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
   expect(changed).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "List density, Compact" }));
   fireEvent.click(screen.getByRole("radio", { name: "Compact" }));

@@ -40,6 +40,7 @@ import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 import { FinanceScreen } from "./ui";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
@@ -143,6 +144,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../components/placeholder", () => ({
   Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({
     children,

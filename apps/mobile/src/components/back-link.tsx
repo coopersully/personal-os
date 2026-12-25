@@ -1,6 +1,6 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text } from "react-native";
 import { spacing, touchTarget, useTheme } from "../theme";
-import { Icon } from "./icons";
+import { Chevron } from "./chevron";
 
 /**
  * The in-page way back to a parent list that is shown in place rather than pushed on a stack
@@ -37,9 +37,7 @@ export function BackLink({
         opacity: pressed ? 0.6 : 1,
       })}
     >
-      <View testID="back-link-chevron" style={{ transform: [{ rotate: "180deg" }] }}>
-        <Icon name="chevron" size={16} color={tint} />
-      </View>
+      <Chevron testID="back-link-chevron" direction="left" color={tint} />
       <Text style={{ color: tint, fontSize: 17 }}>{label}</Text>
     </Pressable>
   );

@@ -82,6 +82,7 @@ export function TodaySetupPanel({
           // A cached check-in may belong to the definition that just changed; reread it now, so a
           // later failure cannot leave this saved change showing stale.
           void client.invalidateQueries({ queryKey: currentRitualKey(state.user?.id) });
+          void client.invalidateQueries({ queryKey: ["personal-rituals", state.user?.id] });
         } catch (error) {
           actionToast(
             `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
@@ -103,7 +104,7 @@ export function TodaySetupPanel({
       <TodayAlert
         label="Today setup"
         title="Here's your day"
-        detail="This is your real briefing. Add any workspace you haven't set up at the end."
+        detail="This is your real briefing. You can add more in Settings anytime."
         primary={{ label: "Next", onPress: () => void onStep(stepAfterDay(setup)) }}
       />
     );

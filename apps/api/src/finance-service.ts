@@ -7334,6 +7334,10 @@ export function createFinanceService({
           idempotencyKey: input.idempotencyKey,
           operation: "finance.recurring.manage",
           payload: input,
+          // A new cost records the bill's schedule again, after whatever is already matched.
+          ...(input.operation === "confirm_cost" && input.newAmountCents !== undefined
+            ? { lockLedgerTopology: true as const }
+            : {}),
         },
         async (tx) => {
           if (input.operation === "confirm_cost") {

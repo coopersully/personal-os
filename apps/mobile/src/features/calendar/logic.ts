@@ -136,6 +136,8 @@ export function layoutDayEvents(
   events: CalendarEvent[],
   day: LocalDate,
   timeZone: string,
+  /** The least time an event is given, so a short one has room for its name. */
+  leastMinutes = 15,
 ): DayEventLayout[] {
   const intervals = events
     .filter((event) => !event.allDay)
@@ -149,8 +151,8 @@ export function layoutDayEvents(
       // A repeated daylight-saving hour can end at an earlier wall-clock minute; use elapsed time.
       const minimum =
         startsToday && endsToday && endMinute <= startMinute
-          ? Math.max(15, (endsAt.getTime() - startsAt.getTime()) / 60_000)
-          : 15;
+          ? Math.max(leastMinutes, (endsAt.getTime() - startsAt.getTime()) / 60_000)
+          : leastMinutes;
       return {
         endMinute: Math.min(1440, Math.max(endMinute, startMinute + minimum)),
         event,
@@ -187,11 +189,16 @@ export function layoutDayEvents(
   return result;
 }
 
-export function dayEvents(events: CalendarEvent[], day: LocalDate, timeZone: string): DayEvents {
+export function dayEvents(
+  events: CalendarEvent[],
+  day: LocalDate,
+  timeZone: string,
+  leastMinutes?: number,
+): DayEvents {
   const today = events.filter((event) => eventOccursOnDay(event, day, timeZone));
   return {
     allDay: today.filter((event) => event.allDay).sort(byStart),
-    timed: layoutDayEvents(today, day, timeZone),
+    timed: layoutDayEvents(today, day, timeZone, leastMinutes),
   };
 }
 

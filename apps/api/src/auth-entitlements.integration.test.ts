@@ -516,6 +516,8 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       "/v1/goals",
       "/v1/habits",
       "/v1/knowledge/export",
+      "/v1/knowledge/overview",
+      `/v1/knowledge/${crypto.randomUUID()}/usage`,
       "/v1/today/dashboard",
       "/v1/manager/chat",
       "/v1/decisions/schedule/tasks",
@@ -538,6 +540,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       "/v1/finances/status",
       "/v1/finances/transactions",
       "/v1/finances/person-facts",
+      "/v1/finances/balance-history",
       "/v1/workspaces/finances/settings",
       "/v1/workspaces/finances/search?q=rent",
       "/v1/assistant/context",
@@ -547,6 +550,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       "/v1/assistant/attention?domain=finances",
     ];
     for (const path of closed) expect(await status(session, path), path).toBe(403);
+    expect(await status("Session unknown", "/v1/agents/overview")).toBe(401);
     for (const path of [
       ...finance,
       "/v1/me",
@@ -555,6 +559,10 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       "/v1/appearances",
     ])
       expect(await status(session, path), path).toBe(200);
+    const agents = await request(session, "/v1/agents/overview?since=2026-07-14T04:00:00.000Z");
+    expect(agents.status).toBe(200);
+    const overview = await agents.json();
+    expect(overview.agents.map(({ agent }: { agent: string }) => agent)).toEqual(["finances"]);
     expect(await status(session, "/v1/me", "PATCH", { displayName: "Renamed" })).toBe(200);
 
     // The person can give an agent Finances and nothing else.

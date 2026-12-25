@@ -13,7 +13,6 @@ import {
   spendingLevel,
   streamBands,
   wholeMoney,
-  wholeParts,
 } from "./money-pictures";
 
 it("writes whole amounts without a negative zero", () => {
@@ -23,12 +22,6 @@ it("writes whole amounts without a negative zero", () => {
   expect(wholeMoney(12, "EUR")).toMatch(/EUR/);
   // What is owed reads the same with and without its sign.
   expect([wholeMoney(1247.5), wholeMoney(-1247.5)]).toEqual(["$1,248", "−$1,248"]);
-});
-
-it("shares rounded dollars out so the parts add up to the total", () => {
-  expect(wholeParts([10.4, 10.4, 10.4], 31)).toEqual([11, 10, 10]);
-  expect(wholeParts([10.5, 4.5], 15)).toEqual([11, 4]);
-  expect(wholeParts([3, 2], 4)).toEqual([3, 2]);
 });
 
 it("says a share in words", () => {
@@ -159,51 +152,72 @@ const layer = (key: "cash" | "investing" | "retirement" | "other", amount: numbe
   label: key,
   amount,
 });
+/** The y of each point on a drawn edge. */
+const points = (path = "") =>
+  [...path.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map(([, , y]) => Number(y));
+
 it("stacks what is owned on the ground and puts what is owed below, on one scale", () => {
   const drawn = netWorthLayers(
     [layer("cash", 100), layer("investing", 300), layer("other", 0)],
-    200,
+    { amount: 200 },
     236,
   );
   expect(drawn?.layers.map((item) => item.key)).toEqual(["cash", "investing"]);
-  const [cash, investing] = drawn?.layers ?? [];
-  expect(investing.height).toBeCloseTo(cash.height * 3);
-  expect(cash.y).toBeCloseTo(8);
-  expect(investing.y + investing.height).toBeCloseTo(drawn?.ground ?? 0);
-  expect(drawn?.owed?.height).toBeCloseTo(cash.height * 2);
+  const [cash = 0, investing = 0] = (drawn?.layers ?? []).map((item) => points(item.edge)[0]);
+  const ground = drawn?.ground ?? 0;
+  expect(cash).toBeCloseTo(8, 0);
+  expect(ground - investing).toBeCloseTo((ground - cash) * 0.75, 0);
+  // What is owed is half as deep as what is owned is tall.
+  expect(Math.max(...points(drawn?.owed?.path)) - ground).toBeCloseTo((ground - cash) / 2, 0);
   expect(drawn?.owed?.inside).toBe(true);
 });
+it("draws a layer over time only from the values it was given", () => {
+  const drawn = netWorthLayers(
+    [{ ...layer("cash", 200), values: [100, 150, 200] }, layer("other", 100)],
+    { amount: 0 },
+    236,
+    [0, 0.5, 1],
+  );
+  const [cash, other] = (drawn?.layers ?? []).map((item) => points(item.edge));
+  expect(cash?.[0]).toBeGreaterThan(cash?.[1] ?? 0);
+  expect(cash?.[1]).toBeGreaterThan(cash?.[2] ?? 0);
+  // Without a history of its own the layer below stays level.
+  expect(new Set(other).size).toBe(1);
+});
 it("leaves words off a sliver, and handles only debt, no debt and nothing", () => {
-  const sliver = netWorthLayers([layer("cash", 1), layer("other", 9999)], 10, 236);
+  const sliver = netWorthLayers([layer("cash", 1), layer("other", 9999)], { amount: 10 }, 236);
   expect(sliver?.layers.map((item) => item.written)).toEqual([false, true]);
-  expect(sliver?.owed).toMatchObject({ height: 4, inside: false });
-  expect(netWorthLayers([], 500, 236)).toMatchObject({ ground: 8, layers: [] });
-  expect(netWorthLayers([layer("cash", 5)], 0, 236)).toMatchObject({ ground: 204, owed: null });
-  expect(netWorthLayers([], 0, 236)).toBeNull();
+  expect(sliver?.owed?.inside).toBe(false);
+  expect(netWorthLayers([], { amount: 500 }, 236)).toMatchObject({ ground: 8, layers: [] });
+  expect(netWorthLayers([layer("cash", 5)], { amount: 0 }, 236)?.owed).toBeNull();
+  expect(netWorthLayers([], { amount: 0 }, 236)).toBeNull();
 });
 
-it("makes a cash block as tall as its share, with room for words in the smallest", () => {
-  expect(cashBlockHeights([300, 100])).toEqual([150, 135]);
-  expect(cashBlockHeights([12_000])).toEqual([150]);
-  expect(cashBlockHeights([0, -5])).toEqual([68, 68]);
-  expect(cashBlockHeights(Array.from({ length: 10 }, () => 10))[0]).toBe(82);
+it("sizes cash blocks by share, with room for words in the smallest", () => {
+  expect(cashBlockHeights([300, 100])).toEqual([303, 101]);
+  expect(cashBlockHeights([12_000])).toEqual([404]);
+  expect(cashBlockHeights([1_000, 1])).toEqual([340, 64]);
+  expect(cashBlockHeights([0, -5])).toEqual([64, 64]);
+  // More blocks than fit make the drawing taller instead of the blocks unreadable.
+  for (const height of cashBlockHeights(Array.from({ length: 10 }, () => 10)))
+    expect(height).toBeGreaterThanOrEqual(64);
 });
 
 it("groups charges under one shop name", () => {
   const charge = (transactionId: string, netCents: number) => ({ transactionId, netCents });
-  expect(
-    shopTotals(
-      [charge("a", 500), charge("b", 700), charge("b", 100), charge("c", 9000), charge("gone", 1)],
-      [
-        { id: "a", merchant: "Corner Coffee" },
-        { id: "b", merchant: "corner coffee " },
-        { id: "c", merchant: "Olmsted" },
-      ],
-    ),
-  ).toEqual([
+  const shops = shopTotals(
+    [charge("a", 500), charge("b", 700), charge("b", 100), charge("c", 9000), charge("gone", 1)],
+    [
+      { id: "a", merchant: "Corner Coffee" },
+      { id: "b", merchant: "corner coffee " },
+      { id: "c", merchant: "Olmsted" },
+    ],
+  );
+  expect(shops.map(({ name, cents, visits }) => ({ name, cents, visits }))).toEqual([
     { name: "Olmsted", cents: 9000, visits: 1 },
     { name: "Corner Coffee", cents: 1300, visits: 2 },
   ]);
+  expect(shops[1]?.charges.map((item) => item.netCents)).toEqual([500, 700, 100]);
 });
 
 it("places today in the current budget month only", () => {

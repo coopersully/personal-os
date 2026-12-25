@@ -50,6 +50,12 @@ vi.mock("../../components/keyboard-avoiding-page", () => ({
     <div data-testid="keyboard-avoiding">{children}</div>
   ),
 }));
+vi.mock("../../components/editor-header", () => ({ editorActionsOptions: () => ({}) }));
+vi.mock("./week-reply", () => ({
+  useWeekPlan: () => undefined,
+  weekReplyId: () => null,
+  WeekReply: () => null,
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   const { useImperativeHandle } = await import("react");

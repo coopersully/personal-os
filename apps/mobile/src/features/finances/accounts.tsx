@@ -1,8 +1,14 @@
-import type { FinanceAccount, FinanceAccountStructure } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  type FinanceAccountStructure,
+  financeAccountFeedsSpending,
+  financeGlanceMoneyWords,
+} from "@personal-os/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
-import { Action } from "../../components/forms/form-rows";
+import { useWorkspaceHeader } from "../../components/header-page";
+import type { IconName } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
@@ -17,10 +23,20 @@ import { useFinanceRead } from "./data";
 import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
 import { useManualCreation } from "./manual-creation";
+import { wholeMoney } from "./money-pictures";
 import { trackingStopped } from "./mutations";
-import { cashPicture, netWorthPicture, ownedBalance } from "./net-worth";
+import { cashPicture, lastKnownBalance, netWorthPicture, ownedBalance } from "./net-worth";
 import { canLinkBank } from "./plaid-link";
 import { formatMoney } from "./presentation";
+import {
+  IconTile,
+  iconTone,
+  moneyTone,
+  namedIcon,
+  SheetRow,
+  SheetRows,
+  SheetSection,
+} from "./sheet";
 import {
   Card,
   Copy,
@@ -29,7 +45,6 @@ import {
   FinanceScreen,
   financeReads,
   ReadState,
-  Section,
   Segments,
   useFinancePageRefresh,
 } from "./ui";
@@ -44,7 +59,7 @@ function AccountIcon({ account }: { account: FinanceAccount }) {
   );
 }
 
-type AccountTab = "All" | "Cash" | "Investments" | "Debt" | "Other";
+type AccountTab = "Cash" | "Investments" | "Debt" | "Other";
 const tabKind = { Cash: "cash", Investments: "investment", Debt: "debt", Other: "other" } as const;
 
 /** Where the balance comes from and anything wrong with it. */
@@ -99,8 +114,8 @@ function AccountRows({
   );
 }
 
-function useAccountTab(initial: AccountTab) {
-  const [tab, setTab] = useState<AccountTab>(initial);
+function useAccountTab() {
+  const [tab, setTab] = useState<AccountTab>("Cash");
   const { accountSearch = "" } = useLocalSearchParams<{ accountSearch?: string }>();
   const search = accountSearch.trim();
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
@@ -108,7 +123,7 @@ function useAccountTab(initial: AccountTab) {
   const visible = byDisplayName(
     all.filter(
       (account) =>
-        (tab === "All" || account.kind === tabKind[tab]) &&
+        account.kind === tabKind[tab] &&
         `${account.name} ${account.institution}`.toLowerCase().includes(search.toLowerCase()),
     ),
     (account) => account.name,
@@ -126,11 +141,11 @@ function useAccountTab(initial: AccountTab) {
       </Copy>
     </Card>
   );
-  return { tab, setTab, search, query, visible, options, empty, structure: accountStructure(all) };
+  return { tab, setTab, query, visible, options, empty, structure: accountStructure(all) };
 }
 
 function AccountList({ canAddAccount }: { canAddAccount: boolean }) {
-  const { tab, setTab, query, visible, options, empty, structure } = useAccountTab("Cash");
+  const { tab, setTab, query, visible, options, empty, structure } = useAccountTab();
   return (
     <FinanceScreen title="Accounts" tabBar>
       <Segments value={tab} options={options} onChange={setTab} />
@@ -143,93 +158,254 @@ function AccountList({ canAddAccount }: { canAddAccount: boolean }) {
   );
 }
 
-/** Each cash account as a block, when their balances can share one scale. */
-function Blocks({ accounts }: { accounts: readonly FinanceAccount[] }) {
+const roleTile = {
+  savings: { icon: "shield", tone: moneyTone.leaf },
+  vault: { icon: "shield", tone: moneyTone.leaf },
+  checking: { icon: "wallet", tone: moneyTone.green },
+  investment: { icon: "categorySparkles", tone: moneyTone.teal },
+  retirement: { icon: "plant", tone: moneyTone.teal },
+  credit_card: { icon: "receipt", tone: moneyTone.gray },
+  loan: { icon: "receipt", tone: moneyTone.gray },
+  other: { icon: "wallet", tone: moneyTone.green },
+} as const satisfies Record<string, { icon: IconName; tone: string }>;
+const roleByKind = {
+  cash: "checking",
+  investment: "investment",
+  debt: "loan",
+  other: "other",
+} as const;
+/** Names that only say what kind of account it is, so its role picks the icon. */
+const plainName =
+  /\b(checking|savings|card|brokerage|account|bank|cash|investment|loan|ira|401)\b/i;
+
+export function useAccountTile(structure: Map<string, FinanceAccountStructure>) {
+  const looks = useLooks();
+  return (account: FinanceAccount): { icon: IconName; tone: string } => {
+    const look = looks("finance_account", account.id);
+    const role = roleTile[structure.get(account.id)?.role ?? roleByKind[account.kind]];
+    if (look.icon) return { icon: lookIcon(look, "", role.icon), tone: look.color ?? role.tone };
+    const icon = plainName.test(account.name) ? role.icon : namedIcon(account.name, role.icon);
+    return { icon, tone: look.color ?? (icon === role.icon ? role.tone : iconTone(icon)) };
+  };
+}
+
+/** Whole units, with a debt below zero. The account's own page has the cents. */
+const rowMoney = (account: FinanceAccount) =>
+  account.balance == null
+    ? accountValue(account)
+    : wholeMoney(
+        account.kind === "debt" ? -account.balance : account.balance,
+        account.currencyCode,
+      );
+
+/** When the bank last answered, or whatever is wrong instead. */
+function freshness(account: FinanceAccount) {
+  const state = accountState(account);
+  if (!account.lastSyncedAt || !state.startsWith("Updated")) return state;
+  const at = new Date(account.lastSyncedAt);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+const rowDetail = (account: FinanceAccount) =>
+  [account.institution, freshness(account), account.includeInPlanning ? null : "Not in your totals"]
+    .filter(Boolean)
+    .join(" · ");
+
+const kindOrder = ["cash", "investment", "other", "debt"];
+/** Spending money first, then savings and investments, and what is owed last. */
+function byKind(
+  accounts: readonly FinanceAccount[],
+  structure: Map<string, FinanceAccountStructure>,
+) {
+  const rank = (account: FinanceAccount) =>
+    kindOrder.indexOf(account.kind) * 2 +
+    (account.kind === "cash" && structure.get(account.id)?.role !== "checking" ? 1 : 0);
+  return byDisplayName(accounts, (account) => account.name).sort((a, b) => rank(a) - rank(b));
+}
+
+function AccountsSheet({ accounts }: { accounts: readonly FinanceAccount[] }) {
+  const structure = accountStructure(accounts);
+  const tile = useAccountTile(structure);
   return (
-    <CashBlocks
-      onOpen={openAccount}
-      blocks={accounts.map((account) => ({
-        id: account.id,
-        name: account.name,
-        detail: accountDetail(account, null),
-        // An account left out of planning is not part of the total, so it has no share of it.
-        amount: account.includeInPlanning ? ownedBalance(account) : null,
-        value: accountValue(account),
-        leading: <AccountIcon account={account} />,
-      }))}
-    />
+    <SheetRows>
+      {byKind(accounts, structure).map((account) => (
+        <SheetRow
+          key={account.id}
+          title={account.name}
+          detail={rowDetail(account)}
+          value={rowMoney(account)}
+          leading={<IconTile {...tile(account)} />}
+          onPress={() => openAccount(account.id)}
+        />
+      ))}
+    </SheetRows>
   );
 }
 
-/** Accounts on iPhone: what you have, drawn, then every account with a way to add one above it. */
+/** Accounts on iPhone: net worth over time, then every account, with Connect beside the heading. */
 function AccountsPicturePage({ canAddAccount }: { canAddAccount: boolean }) {
   useFinancePageRefresh("Accounts");
-  const { tab, setTab, search, query, visible, options, empty, structure } = useAccountTab("All");
+  const { accountSearch = "" } = useLocalSearchParams<{ accountSearch?: string }>();
+  const search = accountSearch.trim().toLowerCase();
+  const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
+  const history = useFinanceRead(["balance-history"], (api) => api.getFinanceBalanceHistory());
   const link = useBankLink();
-  const cash = tab === "Cash";
-  const plan = useFinanceRead(["budget"], (api) => api.getFinanceBudget(), cash);
-  const dropped = droppedAccounts(query.data?.accounts);
+  const all = query.data?.accounts ?? [];
+  const visible = all.filter((account) =>
+    `${account.name} ${account.institution}`.toLowerCase().includes(search),
+  );
+  const dropped = droppedAccounts(all);
   const byHand = () => router.push("/finance-account-edit");
-  const comparable = new Set(visible.map((account) => account.currencyCode)).size === 1;
+  const connect = canLinkBank();
+  useWorkspaceHeader({
+    menu: [
+      {
+        id: "cash",
+        label: "Cash",
+        icon: "wallet",
+        onPress: () => router.setParams({ view: "Cash" }),
+      },
+      {
+        id: "wealth",
+        label: "What you own and owe",
+        icon: "finances",
+        onPress: () => router.navigate({ pathname: "/finances/plan", params: { view: "Wealth" } }),
+      },
+      ...(canAddAccount
+        ? [{ id: "add", label: "Add account by hand", icon: "add" as const, onPress: byHand }]
+        : []),
+    ],
+  });
   return (
     <PictureScreen
       refreshScope={financeReads}
-      picture={
-        cash
-          ? cashPicture(query.data, query.isError, plan.data?.data)
-          : netWorthPicture(query.data, query.isError)
-      }
+      picture={netWorthPicture(query.data, query.isError, history.data)}
     >
       {dropped[0] ? (
-        <DroppedAccountQuestion key={dropped[0].id} account={dropped[0]} waiting={dropped.length} />
+        <DroppedAccountQuestion
+          key={dropped[0].id}
+          account={dropped[0]}
+          waiting={dropped.length}
+          lastBalance={lastKnownBalance(dropped[0], history.data)}
+        />
       ) : (
-        !!query.data?.accounts.length &&
+        !!all.length &&
+        !!query.data &&
         !!balancesFor(query.data).netWorth.issues.length && <BalanceAttention data={query.data} />
       )}
-      <Section
+      <SheetSection
         title="Accounts"
         action={
-          (canLinkBank() || canAddAccount) && (
-            <SettingsAccentProvider workspace="finances">
-              {canLinkBank() ? (
-                <Action
-                  label="Connect"
-                  accessibilityLabel="Connect a bank or card with Plaid"
-                  disabled={link.pending}
-                  onPress={() => void link.start()}
-                />
-              ) : (
-                <Action label="Add" accessibilityLabel="Add account" onPress={byHand} />
-              )}
-            </SettingsAccentProvider>
-          )
+          connect
+            ? {
+                label: "Connect",
+                accessibilityLabel: "Connect a bank or card with Plaid",
+                onPress: () => {
+                  if (!link.pending) void link.start();
+                },
+              }
+            : canAddAccount
+              ? { label: "Add", accessibilityLabel: "Add account", onPress: byHand }
+              : undefined
         }
       >
-        <Segments value={tab} options={["All", ...options]} onChange={setTab} />
-      </Section>
-      <ReadState query={query}>
-        {empty ||
-          (cash && !search && comparable ? (
-            <Blocks accounts={visible} />
+        <ReadState query={query}>
+          {visible.length ? (
+            <AccountsSheet accounts={visible} />
           ) : (
-            <AccountRows accounts={visible} structure={structure} />
-          ))}
-      </ReadState>
+            <Copy secondary>
+              {search ? "No matching accounts." : "Connect a bank and your accounts show up here."}
+            </Copy>
+          )}
+        </ReadState>
+      </SheetSection>
       <SettingsAccentProvider workspace="finances">
         <ConnectBank connect={false} />
       </SettingsAccentProvider>
-      {canAddAccount && canLinkBank() && (
-        <Card rows>
-          <FinanceRow centered title="Add an account by hand" icon="add" onPress={byHand} />
-        </Card>
-      )}
     </PictureScreen>
+  );
+}
+
+/** Where the cash is: one block per account, as tall as its share. */
+function CashPicturePage() {
+  useFinancePageRefresh("Accounts");
+  const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
+  const plan = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
+  const glance = useFinanceRead(["glance"], (api) => api.getFinanceGlance());
+  const back = () => router.setParams({ view: "" });
+  useWorkspaceHeader({
+    detail: { title: "", onBack: back },
+    menu: [{ id: "accounts", label: "All accounts", icon: "finances", onPress: back }],
+  });
+  const accounts = (query.data?.accounts ?? []).filter((account) => account.kind === "cash");
+  const structure = accountStructure(query.data?.accounts ?? []);
+  const tile = useAccountTile(structure);
+  const spending = accounts.filter(
+    (account) => account.includeInPlanning && financeAccountFeedsSpending(account),
+  );
+  const left = glance.data?.leftToSpend?.amountCents;
+  const total = accounts.reduce(
+    (sum, account) =>
+      sum + (account.includeInPlanning ? Math.max(0, ownedBalance(account) ?? 0) : 0),
+    0,
+  );
+  const detail = (account: FinanceAccount) => {
+    // Left after bills is one number for all spending money, so only a lone account can claim it.
+    if (spending.length === 1 && spending[0]?.id === account.id && left !== undefined && left >= 0)
+      return `${financeGlanceMoneyWords(left, glance.data?.currencyCode ?? null, "down")} left after bills`;
+    const part = account.includeInPlanning ? (ownedBalance(account) ?? 0) / total : 0;
+    return [
+      part > 0 && part < 1
+        ? `${part < 0.01 ? "Under 1" : Math.round(part * 100)}% of your cash`
+        : null,
+      rowDetail(account),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  return (
+    <PictureScreen
+      refreshScope={financeReads}
+      picture={cashPicture(query.data, query.isError, plan.data?.data)}
+    >
+      <ReadState query={query}>
+        {!accounts.length ? (
+          <Copy secondary>No cash accounts yet.</Copy>
+        ) : new Set(accounts.map((account) => account.currencyCode)).size === 1 ? (
+          <CashBlocks
+            onOpen={openAccount}
+            blocks={accounts.map((account) => ({
+              id: account.id,
+              name: account.name,
+              detail: detail(account),
+              // An account left out of planning is not part of the total, so it has no share of it.
+              amount: account.includeInPlanning ? ownedBalance(account) : null,
+              value: rowMoney(account),
+              icon: tile(account).icon,
+            }))}
+          />
+        ) : (
+          // Two currencies have no common scale to draw.
+          <AccountsSheet accounts={accounts} />
+        )}
+      </ReadState>
+    </PictureScreen>
+  );
+}
+
+function AccountsPicture({ canAddAccount }: { canAddAccount: boolean }) {
+  const { view } = useLocalSearchParams<{ view?: string }>();
+  return view === "Cash" ? (
+    <CashPicturePage />
+  ) : (
+    <AccountsPicturePage canAddAccount={canAddAccount} />
   );
 }
 
 export function FinanceAccountsScreen() {
   const { canAddAccount } = useManualCreation();
-  if (hasPictures) return <AccountsPicturePage canAddAccount={canAddAccount} />;
+  if (hasPictures) return <AccountsPicture canAddAccount={canAddAccount} />;
   return (
     <View style={{ flex: 1 }}>
       <AccountList canAddAccount={canAddAccount} />

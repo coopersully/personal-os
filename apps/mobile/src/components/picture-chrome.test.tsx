@@ -12,12 +12,17 @@ vi.mock("react", async () => {
 });
 vi.mock("react-native-svg", () => import("../../test/svg"));
 vi.mock("react-native", () => import("../../test/native"));
-const h = vi.hoisted(() => ({ bar: "", tone: vi.fn() }));
+const h = vi.hoisted(() => ({ bar: "", edge: "", tone: vi.fn() }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   Stack: {
-    Screen: ({ options }: { options: { statusBarStyle: string } }) => {
+    Screen: ({
+      options,
+    }: {
+      options: { statusBarStyle: string; scrollEdgeEffects: { top: string } };
+    }) => {
       h.bar = options.statusBarStyle;
+      h.edge = options.scrollEdgeEffects.top;
       return null;
     },
   },
@@ -44,11 +49,13 @@ afterEach(cleanup);
 it("follows the sky until it leaves the header, then the app", () => {
   const view = render(page(true));
   expect([tone(), h.bar]).toEqual(["dark", "light"]);
+  expect(h.edge).toBe("hidden");
   act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 361 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 354 } } }));
   expect(h.tone.mock.calls.at(-1)?.slice(1)).toEqual(["dark", picturePalette.okay.top]);
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 362 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 355 } } }));
   expect([tone(), h.bar]).toEqual([null, "dark"]);
+  expect(h.edge).toBe("automatic");
   act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
   view.rerender(page(false));
   expect([tone(), h.bar]).toEqual(["light", "dark"]);

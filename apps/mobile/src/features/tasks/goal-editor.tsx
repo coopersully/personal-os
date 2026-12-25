@@ -9,8 +9,10 @@ import { editorDismissOptions, editorOppositeActionsOptions } from "../../compon
 import { MoreOptions } from "../../components/forms/more-options";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon, type IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
+import { standardColor } from "../appearance/look-colors";
 import { LookButton } from "../appearance/look-editor";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
@@ -26,6 +28,7 @@ import {
   priorityOptions,
 } from "./goal-logic";
 import { useHabits } from "./habit-data";
+import { NewGoal } from "./new-goal-page";
 import { SearchableChoice } from "./searchable-choice";
 import {
   Action,
@@ -60,7 +63,7 @@ export function GoalEditorScreen() {
         <AppToaster editor />
       </>
     );
-  return <GoalForm key={id ?? "new"} goal={goal} />;
+  return !id && hasPictures ? <NewGoal /> : <GoalForm key={id ?? "new"} goal={goal} />;
 }
 
 function GoalForm({ goal }: { goal?: Goal | undefined }) {
@@ -190,6 +193,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
                 record={look}
                 name={draft.title}
                 fallback="target"
+                standard={opened && { color: standardColor(opened.id) }}
                 disabled={action.pending}
               />
             }
@@ -276,7 +280,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
         </MoreOptions>
         {goal && <Connections goal={goal} />}
       </FormBody>
-      <FormSaveSpace />
+      <FormSaveSpace always />
       <FormSave
         label={opened ? "Save changes" : "Add goal"}
         disabled={!dirty || !goalReady(draft) || action.pending}

@@ -67,6 +67,10 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   const owner = auth.user?.id;
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (!open) setOpened(false);
+  }, [open]);
   const [busy, setBusy] = useState(false);
   // Answers show at once and settle in order behind the screen; each is dropped when its save ends.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -414,11 +418,13 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
             />
             <View>
               <Text
+                maxFontSizeMultiplier={1.6}
                 style={[tabular, { color: palette.secondary, fontSize: 14, fontWeight: "500" }]}
               >
                 {streak > 1 ? `${count} · ${streak}-day streak` : count}
               </Text>
               <Text
+                maxFontSizeMultiplier={1.6}
                 numberOfLines={2}
                 style={{
                   color: palette.ink,
@@ -431,6 +437,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
                 {progress.current.label}
               </Text>
               <Text
+                maxFontSizeMultiplier={1.6}
                 numberOfLines={2}
                 style={{ color: palette.secondary, fontSize: 14, marginTop: 2 }}
               >
@@ -445,8 +452,10 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         animationType="slide"
         presentationStyle="fullScreen"
         onRequestClose={close}
+        onShow={() => setOpened(true)}
       >
         <RitualScreen
+          opened={opened}
           name={name}
           template={template}
           progress={progress}
@@ -457,14 +466,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
           }
           palette={ritualPalette(phase)}
           after={afterRitual(client.getQueryData<TodayGlance>(glanceKey(owner)), now)}
-          choices={
-            choices ? (
-              <InboxStack
-                workspaces={chartWorkspaces(template)}
-                captionColor={ritualPalette(phase).secondary}
-              />
-            ) : null
-          }
+          choices={choices ? <InboxStack workspaces={chartWorkspaces(template)} /> : null}
           busy={busy}
           onUndo={undoable ? () => reopen(last) : undefined}
           onAnswer={(done, value) => finish(done, () => answer(done, value))}

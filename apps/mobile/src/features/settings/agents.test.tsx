@@ -41,6 +41,7 @@ const h = vi.hoisted(() => ({
   dismiss: undefined as undefined | (() => void),
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   Image: ({ source }: { source: string }) => <img alt="" src={source} />,
   Linking: { openURL: h.openURL },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,

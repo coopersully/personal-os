@@ -16,6 +16,7 @@ import type {
   TodayGlanceMoney,
   TodayGlanceNextEvent,
   TodayGlanceSource,
+  TodayGlanceTomorrowItem,
   TodayGlanceWorkspace,
 } from "@personal-os/domain";
 import {
@@ -23,9 +24,12 @@ import {
   financeAccountDropped,
   financeAccountFeedsSpending,
   isTodayEvening,
+  localDateAt,
+  localDateToIso,
   localDayRange,
   scheduleActBy,
   TODAY_GLANCE_CHECKLIST_LIMIT,
+  TODAY_GLANCE_TOMORROW_LIMIT,
   TODAY_GLANCE_VERSION,
   todayGlanceSchema,
   todayGlanceVerdict,
@@ -82,8 +86,14 @@ export type TodayGlanceRange = { from: string; to: string };
 
 export type TodayGlanceServiceOptions = {
   now: () => Date;
-  /** Open tasks due before the end of today or reserved today (the Tasks "today" view). */
-  listTasks: (userId: string, signal?: AbortSignal) => Promise<TodayGlanceCommitment[]>;
+  /** Open tasks due before the end of today in `zone`, or reserved today there. */
+  listTasks: (
+    userId: string,
+    zone: string,
+    signal?: AbortSignal,
+  ) => Promise<TodayGlanceCommitment[]>;
+  /** Open tasks after today in `zone`, soonest first, for what tomorrow holds. */
+  listUpcomingTasks?: (userId: string, zone: string) => Promise<TodayGlanceCommitment[]>;
   /** Open reminders due before `dueBefore`. Paged; no page starts once `signal` aborts. */
   listReminders: (
     userId: string,
@@ -109,15 +119,16 @@ export type TodayGlanceServiceOptions = {
   coordinator?: (
     principal: Principal,
     at: Date,
-    zone: string,
   ) => Promise<{ rows: CoordinatorRanking["rows"] } | null>;
   agentConnected: (principal: Principal) => Promise<boolean>;
-  /** Pending yes/no schedule proposals for one workspace. */
+  /**
+   * Pending yes/no schedule proposals for one workspace, without those put off for the day. That
+   * day is the account's own, as saved, so the caller's zone has no part in it.
+   */
   listScheduleDecisions: (
     userId: string,
     workspace: "tasks" | "calendar",
     at: Date,
-    zone: string,
   ) => Promise<ScheduleProposal[]>;
   /** Whether the person has at least one task or reminder (open, done or archived). */
   hasCommitmentRecords: (userId: string) => Promise<boolean>;
@@ -206,9 +217,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     }
 
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
-    const [tasks, calendar, upcoming, mail, finances, agent] = await Promise.all([
+    const [tasks, calendar, upcoming, upcomingTasks, mail, finances, agent] = await Promise.all([
       readable("tasks")
-        ? read("tasks", () => readTasks(userId, today.to, signal))
+        ? read("tasks", () => readTasks(userId, timeZone, today.to, signal))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
         ? read("calendar", () => readCalendar(userId, today))
@@ -217,6 +228,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       tomorrow && readable("calendar")
         ? read("calendar", () => options.listEvents(userId, tomorrow))
         : skip<Awaited<ReturnType<typeof options.listEvents>>>(),
+      tomorrow && readable("tasks") && options.listUpcomingTasks
+        ? read("tasks", () => options.listUpcomingTasks?.(userId, timeZone) ?? Promise.resolve([]))
+        : skip<TodayGlanceCommitment[]>(),
       readable("mail")
         ? read("mail", () => readMail(userId, signal))
         : skip<Awaited<ReturnType<typeof readMail>>>(),
@@ -298,9 +312,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else if (agentConnected) {
       const decisions = await Promise.all(
         decisionWorkspaces.map((workspace) =>
-          read(workspace, () =>
-            options.listScheduleDecisions(userId, workspace, current, timeZone),
-          ),
+          read(workspace, () => options.listScheduleDecisions(userId, workspace, current)),
         ),
       );
       decisions.forEach((result, index) => {
@@ -319,7 +331,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       });
     }
     const glanceRead = await financeGlance;
-    if (glanceRead?.ok) money = moneyLine(glanceRead.value);
+    if (glanceRead?.ok) money = moneyLine(glanceRead.value, current, timeZone);
     // Payday needs no agent: its questions come from the person's own schedule, bills and goals.
     // An unread one may be waiting unseen, so Finances is failed rather than clear.
     const paydayRead = await paydayGlance;
@@ -331,11 +343,18 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       }
     }
 
+    const ahead = tomorrow
+      ? tomorrowItems(
+          upcoming?.ok ? upcoming.value : [],
+          upcomingTasks?.ok ? upcomingTasks.value : [],
+          tomorrow,
+        )
+      : [];
     const selection = selectToday(items, agentConnected, dayClock(current, today.to, nextEvent));
     const { coordinator } = options;
     const coordination =
       agentConnected && coordinator
-        ? await read("agent", () => coordinator(principal, current, timeZone))
+        ? await read("agent", () => coordinator(principal, current))
         : null;
     const ranking = coordination?.ok ? coordination.value : null;
     // Only a person can retain the full workspace queue without a live coordinator grant.
@@ -373,6 +392,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       needsYou,
       nextEvent,
       ...(tomorrowEvent ? { tomorrowEvent } : {}),
+      ...(ahead.length ? { tomorrow: ahead } : {}),
       sources,
       timeZone,
       verdict: todayGlanceVerdict(
@@ -384,9 +404,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     });
   }
 
-  async function readTasks(userId: string, endOfToday: string, signal?: AbortSignal) {
+  async function readTasks(userId: string, zone: string, endOfToday: string, signal?: AbortSignal) {
     const [tasks, reminders] = await Promise.all([
-      options.listTasks(userId, signal),
+      options.listTasks(userId, zone, signal),
       options.listReminders(userId, endOfToday, signal),
     ]);
     return [...tasks, ...reminders];
@@ -692,6 +712,48 @@ function nextTimedEvent(
   };
 }
 
+/** Tomorrow's timed events and tasks in time order. All-day events have no moment to show. */
+function tomorrowItems(
+  events: readonly CalendarEvent[],
+  tasks: readonly TodayGlanceCommitment[],
+  range: TodayGlanceRange,
+): TodayGlanceTomorrowItem[] {
+  const within = (at: string | null): at is string =>
+    at !== null &&
+    Date.parse(at) >= Date.parse(range.from) &&
+    Date.parse(at) < Date.parse(range.to);
+  return [
+    ...events
+      .filter((event) => !event.allDay && event.status !== "cancelled" && within(event.startsAt))
+      .map((event) => ({
+        at: event.startsAt,
+        kind: "event" as const,
+        location: event.location,
+        path: `/calendar?event=${encodeURIComponent(event.id)}`,
+        recordId: event.id,
+        title: event.title,
+      })),
+    ...tasks.flatMap((task) => {
+      const kind = within(task.scheduledAt) ? "planned" : "due";
+      const at = kind === "planned" ? task.scheduledAt : task.dueAt;
+      return within(at)
+        ? [
+            {
+              at,
+              kind,
+              location: null,
+              path: commitmentPath(task),
+              recordId: task.id,
+              title: task.title,
+            } as const,
+          ]
+        : [];
+    }),
+  ]
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
+    .slice(0, TODAY_GLANCE_TOMORROW_LIMIT);
+}
+
 function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayGlanceItem {
   return {
     action: "open",
@@ -701,6 +763,7 @@ function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayG
     id: `mail_thread:${thread.threadId}`,
     kind: "mail_thread",
     path: `/mail?thread=${encodeURIComponent(thread.threadId)}`,
+    person: thread.from.name || thread.from.address,
     reason: agentConnected ? oneLine(thread.reason) : null,
     recordId: thread.threadId,
     title: thread.subject.trim() || "(No subject)",
@@ -780,9 +843,28 @@ function decisionItem(
  * Finance's own left-to-spend sentence ("$420 left until Friday", "You're $80 short until
  * Friday"). Today computes no money of its own; when Finance can't tell, there is no line.
  */
-function moneyLine(glance: FinanceGlance | null): TodayGlanceMoney | null {
+function moneyLine(
+  glance: FinanceGlance | null,
+  current: Date,
+  timeZone: string,
+): TodayGlanceMoney | null {
   if (!glance?.leftToSpend || !glance.reason) return null;
-  return { path: "/finances", text: glance.reason };
+  const { amountCents, untilDate } = glance.leftToSpend;
+  const today = localDateToIso(localDateAt(current, timeZone));
+  const days = Math.round((Date.parse(untilDate) - Date.parse(today)) / 86_400_000);
+  // Rounded down, so spending it every day never ends short.
+  const each = days > 1 ? Math.floor(amountCents / days / 100) : 0;
+  const amount = new Intl.NumberFormat("en-US", {
+    currency: glance.currencyCode ?? "USD",
+    maximumFractionDigits: 0,
+    style: "currency",
+  }).format(each);
+  return {
+    path: "/finances",
+    text: glance.reason,
+    ...(each > 0 && glance.currencyCode ? { daily: `${amount} a day until payday` } : {}),
+    verdict: glance.headline,
+  };
 }
 
 function oneLine(value: string | null): string | null {

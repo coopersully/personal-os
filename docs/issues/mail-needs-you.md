@@ -58,4 +58,6 @@ including that Got it archives in Gmail.
 - [x] Read an event's end when written "5:00 p.m. - 7:30 p.m.", and the address under the time.
 - [x] Deploy the API with #749, then install a new build on Cooper's iPhone (December 24).
 - [x] Leave "Having trouble viewing this email?" out of the opening, and stop it counting as a question.
-- [ ] See the new screens on an iPhone.
+- [x] See the new screens in an iPhone simulator with sample data (December 24).
+- [x] Give an event's day and hours a line each, so a time never breaks in two.
+- [ ] See photo and PDF previews, and Got it archiving, with a real mailbox on an iPhone.

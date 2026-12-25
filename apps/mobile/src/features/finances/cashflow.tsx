@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-screen";
 import { useTheme } from "../../theme";
 import { lookIcon } from "../appearance/record-icon";
 import {
@@ -23,8 +24,10 @@ import {
   shiftDate,
 } from "./cashflow-rules";
 import { useCategoryIcon } from "./category-look";
+import { MoneyCreateWaiting } from "./create-page";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { localToday } from "./mutations";
+import { NewBill } from "./new-bill";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
 import {
   expectedAmount,
@@ -235,6 +238,8 @@ function AddBillPage() {
   const linked = accounts.data?.accounts.filter((account) => account.provider === "plaid") ?? [];
   // Undo can finish after this page has closed, so the lists are re-read through the client.
   const refresh = () => void client.invalidateQueries({ queryKey: ["finances", owner] });
+  if (hasPictures && timezone && linked.length)
+    return <NewBill asOf={localToday(timezone)} accounts={linked} />;
   if (timezone && linked.length)
     return (
       <AddBillStep
@@ -250,23 +255,28 @@ function AddBillPage() {
         cancel={() => router.back()}
       />
     );
-  return (
-    <FinanceScreen title="Add a bill">
-      <ReadState query={{ ...accounts, configurationMissing: !timezone }}>
-        <Card>
-          <Copy>Link a bank or card first</Copy>
-          <Copy secondary>nohmi adds a bill from a charge in one of your linked accounts.</Copy>
-        </Card>
-        <Card rows>
-          <FinanceRow
-            centered
-            title="Open Accounts"
-            icon="finances"
-            onPress={() => router.navigate("/finances/accounts")}
-          />
-        </Card>
-      </ReadState>
-    </FinanceScreen>
+  const link = (
+    <ReadState query={{ ...accounts, configurationMissing: !timezone }}>
+      <Card>
+        <Copy>Link a bank or card first</Copy>
+        <Copy secondary>nohmi adds a bill from a charge in one of your linked accounts.</Copy>
+      </Card>
+      <Card rows>
+        <FinanceRow
+          centered
+          title="Open Accounts"
+          icon="finances"
+          onPress={() => router.navigate("/finances/accounts")}
+        />
+      </Card>
+    </ReadState>
+  );
+  return hasPictures ? (
+    <MoneyCreateWaiting title="New bill" onClose={() => router.back()}>
+      {link}
+    </MoneyCreateWaiting>
+  ) : (
+    <FinanceScreen title="Add a bill">{link}</FinanceScreen>
   );
 }
 
@@ -339,7 +349,7 @@ export function FinanceCashflowRoute() {
     case "add-bill":
       return (
         <>
-          <Stack.Screen options={{ title: "" }} />
+          {!hasPictures && <Stack.Screen options={{ title: "" }} />}
           <AddBillPage />
         </>
       );

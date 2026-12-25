@@ -267,7 +267,6 @@ it("applies progressive filters and sorting, displays active chips and resets th
   show({ standalone: true, initialFilters: { due: "today" } });
   await loaded();
   openOptions();
-  fireEvent.click(screen.getByRole("button", { name: "Sort by, Recommended" }));
   fireEvent.click(screen.getByRole("radio", { name: "Priority" }));
   await waitFor(() =>
     expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(

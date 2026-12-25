@@ -15,6 +15,7 @@ import type {
   CalendarCommitmentProposal,
   CalendarEvent,
   CalendarEventBlock,
+  CalendarEventCopies,
   CalendarEventMutationRevision,
   CreateEventBlockInput,
   CreateEventInput,
@@ -47,7 +48,7 @@ import {
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { repairableAllDayProviders, repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
-import { deduplicateEvents } from "./calendar-duplicates.js";
+import { deduplicateEvents, foldedCopies } from "./calendar-duplicates.js";
 import { invalidateCalendarProfileSources } from "./calendar-profile.js";
 import { buildCalendarCommitmentProposal } from "./calendar-proposal.js";
 import {
@@ -624,6 +625,230 @@ export function createCalendarService({
           }
         : null,
     });
+  }
+
+  /**
+   * `includeRepeating` also returns every repeating series that starts before `to`, wherever
+   * its first occurrence ended, so a caller can expand its occurrences in the range.
+   */
+  async function readEvents(
+    userId: string,
+    query: EventListQuery,
+    options: { includeRepeating?: boolean } = {},
+  ): Promise<{ events: CalendarEvent[]; copies: CalendarEventCopies[] }> {
+    const from = new Date(query.from);
+    const to = new Date(query.to);
+    const endsAfterFrom = options.includeRepeating
+      ? or(
+          gt(calendarEvents.endsAt, from),
+          sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
+        )
+      : gt(calendarEvents.endsAt, from);
+    // Only provider DATE mirrors need a margin before read repair. Preserve the normal
+    // window for timed rows and the expansion caller's older repeating roots.
+    const candidates = or(
+      and(lt(calendarEvents.startsAt, to), endsAfterFrom),
+      and(
+        inArray(calendarEvents.provider, [...repairableAllDayProviders]),
+        eq(calendarEvents.allDay, true),
+        lt(calendarEvents.startsAt, new Date(to.getTime() + 86400000)),
+        gt(calendarEvents.endsAt, new Date(from.getTime() - 86400000)),
+      ),
+    );
+    const calendarConditions = [eq(calendars.userId, userId), isNull(calendars.deletedAt)];
+    if (query.calendarIds) {
+      calendarConditions.push(inArray(calendars.id, query.calendarIds));
+    }
+    const allCalendarRecords = await db
+      .select()
+      .from(calendars)
+      .where(and(eq(calendars.userId, userId), isNull(calendars.deletedAt)))
+      .orderBy(
+        desc(calendars.isPrimary),
+        desc(calendars.isWritable),
+        asc(calendars.name),
+        asc(calendars.id),
+      );
+    const requestedCalendarIds = query.calendarIds ? new Set(query.calendarIds) : null;
+    const calendarRecords = requestedCalendarIds
+      ? allCalendarRecords.filter((calendar) => requestedCalendarIds.has(calendar.id))
+      : allCalendarRecords;
+    const calendarIds = deduplicateCalendars(calendarRecords)
+      .filter((calendar) => calendar.isSelected)
+      .map((calendar) => calendar.id);
+    const accountIdByCalendarId = new Map(
+      allCalendarRecords.map((calendar) => [calendar.id, calendar.accountId]),
+    );
+    const repairAndFilter = (records: Array<{ event: typeof calendarEvents.$inferSelect }>) =>
+      records
+        .map(({ event }) => ({ ...event, ...repairCalendarAllDayRange(event) }))
+        .filter(
+          (event) =>
+            event.startsAt < to &&
+            (event.endsAt > from || (options.includeRepeating && event.recurrence.length > 0)),
+        );
+    const conditions = [
+      eq(calendarEvents.userId, userId),
+      isNull(calendarEvents.deletedAt),
+      candidates,
+      inArray(calendarEvents.calendarId, calendarIds),
+    ];
+    if (query.query) {
+      const searchCondition = or(
+        ilike(calendarEvents.title, `%${query.query}%`),
+        ilike(calendarEvents.notes, `%${query.query}%`),
+        ilike(calendarEvents.location, `%${query.query}%`),
+      );
+      if (searchCondition) {
+        conditions.push(searchCondition);
+      }
+    }
+    const records = await db
+      .select({ event: calendarEvents })
+      .from(calendarEvents)
+      .innerJoin(
+        calendars,
+        and(
+          eq(calendars.id, calendarEvents.calendarId),
+          eq(calendars.isSelected, true),
+          isNull(calendars.deletedAt),
+        ),
+      )
+      .where(and(...conditions))
+      .orderBy(asc(calendarEvents.startsAt));
+    const eventRecords = repairAndFilter(records).sort(
+      (left, right) =>
+        left.startsAt.getTime() - right.startsAt.getTime() ||
+        calendarIds.indexOf(left.calendarId) - calendarIds.indexOf(right.calendarId) ||
+        left.id.localeCompare(right.id),
+    );
+    const identityRecords = await db
+      .select({ event: calendarEvents })
+      .from(calendarEvents)
+      .innerJoin(
+        calendars,
+        and(eq(calendars.id, calendarEvents.calendarId), isNull(calendars.deletedAt)),
+      )
+      .where(
+        and(
+          eq(calendarEvents.userId, userId),
+          isNull(calendarEvents.blockSourceEventId),
+          isNull(calendarEvents.deletedAt),
+          candidates,
+        ),
+      );
+    const selectedCalendarPriority = new Map(
+      calendarIds.map((calendarId, index) => [calendarId, index]),
+    );
+    const identityEvents = repairAndFilter(identityRecords).sort((left, right) => {
+      const leftPriority = selectedCalendarPriority.get(left.calendarId);
+      const rightPriority = selectedCalendarPriority.get(right.calendarId);
+      return (
+        left.startsAt.getTime() - right.startsAt.getTime() ||
+        (leftPriority ?? Number.MAX_SAFE_INTEGER) - (rightPriority ?? Number.MAX_SAFE_INTEGER) ||
+        left.createdAt.getTime() - right.createdAt.getTime() ||
+        left.id.localeCompare(right.id)
+      );
+    });
+    const identity = deduplicateEvents(identityEvents, accountIdByCalendarId);
+    const identityCalendarIdsByCanonicalId = new Map<string, Set<string>>();
+    for (const record of identityEvents) {
+      const canonicalId = identity.canonicalIdBySourceId.get(record.id) ?? record.id;
+      const calendarIdsForIdentity = identityCalendarIdsByCanonicalId.get(canonicalId) ?? new Set();
+      calendarIdsForIdentity.add(record.calendarId);
+      identityCalendarIdsByCanonicalId.set(canonicalId, calendarIdsForIdentity);
+    }
+    const linkedSourceIds = Array.from(
+      new Set(
+        eventRecords.flatMap((record) =>
+          record.blockSourceEventId ? [record.blockSourceEventId] : [],
+        ),
+      ),
+    );
+    const linkedSources =
+      linkedSourceIds.length > 0
+        ? await db
+            .select()
+            .from(calendarEvents)
+            .where(
+              and(
+                eq(calendarEvents.userId, userId),
+                inArray(calendarEvents.id, linkedSourceIds),
+                isNull(calendarEvents.deletedAt),
+              ),
+            )
+        : [];
+    const sourcesById = new Map(linkedSources.map((record) => [record.id, record]));
+    const visibleCalendarIds = new Set(calendarIds);
+    const visibleRecords = eventRecords.filter((record) => {
+      if (!record.blockSourceEventId) return true;
+      const source = sourcesById.get(record.blockSourceEventId);
+      if (!source) return true;
+      const canonicalId = identity.canonicalIdBySourceId.get(source.id) ?? source.id;
+      return ![...(identityCalendarIdsByCanonicalId.get(canonicalId) ?? [])].some((calendarId) =>
+        visibleCalendarIds.has(calendarId),
+      );
+    });
+    const deduplicated = deduplicateEvents(visibleRecords, accountIdByCalendarId);
+    const sourceCalendarIdsByCanonicalId = new Map<string, Set<string>>();
+    const visibleCanonicalIdBySourceId = new Map<string, string>();
+    for (const canonical of deduplicated.records) {
+      if (canonical.blockSourceEventId) continue;
+      const identityCanonicalId = identity.canonicalIdBySourceId.get(canonical.id) ?? canonical.id;
+      sourceCalendarIdsByCanonicalId.set(
+        canonical.id,
+        new Set(
+          identityCalendarIdsByCanonicalId.get(identityCanonicalId) ?? [canonical.calendarId],
+        ),
+      );
+      for (const sourceRecord of identityEvents) {
+        if (identity.canonicalIdBySourceId.get(sourceRecord.id) === identityCanonicalId) {
+          visibleCanonicalIdBySourceId.set(sourceRecord.id, canonical.id);
+        }
+      }
+    }
+    const displayedSourceIds = [...visibleCanonicalIdBySourceId.keys()];
+    const blockRecords =
+      displayedSourceIds.length > 0
+        ? await db
+            .select()
+            .from(calendarEvents)
+            .where(
+              and(
+                eq(calendarEvents.userId, userId),
+                inArray(calendarEvents.blockSourceEventId, displayedSourceIds),
+                isNull(calendarEvents.deletedAt),
+              ),
+            )
+            .orderBy(asc(calendarEvents.createdAt), asc(calendarEvents.id))
+        : [];
+    const blocksBySource = new Map<string, CalendarEventBlock[]>();
+    for (const block of blockRecords) {
+      const sourceId = block.blockSourceEventId as string;
+      const canonicalId = visibleCanonicalIdBySourceId.get(sourceId) ?? sourceId;
+      blocksBySource.set(canonicalId, [
+        ...(blocksBySource.get(canonicalId) ?? []),
+        eventBlock(block),
+      ]);
+    }
+    const show = (record: CalendarEventRecord, sourceIds?: string[]) =>
+      serializeEvent(
+        record,
+        blocksBySource.get(record.id) ?? [],
+        accountIdByCalendarId.get(record.calendarId) ?? null,
+        sourceIds,
+      );
+    return {
+      events: deduplicated.records.map((record) =>
+        show(record, [
+          ...(sourceCalendarIdsByCanonicalId.get(record.id) ?? new Set([record.calendarId])),
+        ]),
+      ),
+      copies: foldedCopies(visibleRecords, deduplicated).map(({ eventId, records }) => ({
+        eventId,
+        copies: records.map((record) => show(record)),
+      })),
+    };
   }
 
   const service = {
@@ -1402,220 +1627,17 @@ export function createCalendarService({
       });
     },
 
-    /**
-     * `includeRepeating` also returns every repeating series that starts before `to`, wherever
-     * its first occurrence ended, so a caller can expand its occurrences in the range.
-     */
     async listEvents(
       userId: string,
       query: EventListQuery,
       options: { includeRepeating?: boolean } = {},
     ): Promise<CalendarEvent[]> {
-      const from = new Date(query.from);
-      const to = new Date(query.to);
-      const endsAfterFrom = options.includeRepeating
-        ? or(
-            gt(calendarEvents.endsAt, from),
-            sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
-          )
-        : gt(calendarEvents.endsAt, from);
-      // Only provider DATE mirrors need a margin before read repair. Preserve the normal
-      // window for timed rows and the expansion caller's older repeating roots.
-      const candidates = or(
-        and(lt(calendarEvents.startsAt, to), endsAfterFrom),
-        and(
-          inArray(calendarEvents.provider, [...repairableAllDayProviders]),
-          eq(calendarEvents.allDay, true),
-          lt(calendarEvents.startsAt, new Date(to.getTime() + 86400000)),
-          gt(calendarEvents.endsAt, new Date(from.getTime() - 86400000)),
-        ),
-      );
-      const calendarConditions = [eq(calendars.userId, userId), isNull(calendars.deletedAt)];
-      if (query.calendarIds) {
-        calendarConditions.push(inArray(calendars.id, query.calendarIds));
-      }
-      const allCalendarRecords = await db
-        .select()
-        .from(calendars)
-        .where(and(eq(calendars.userId, userId), isNull(calendars.deletedAt)))
-        .orderBy(
-          desc(calendars.isPrimary),
-          desc(calendars.isWritable),
-          asc(calendars.name),
-          asc(calendars.id),
-        );
-      const requestedCalendarIds = query.calendarIds ? new Set(query.calendarIds) : null;
-      const calendarRecords = requestedCalendarIds
-        ? allCalendarRecords.filter((calendar) => requestedCalendarIds.has(calendar.id))
-        : allCalendarRecords;
-      const calendarIds = deduplicateCalendars(calendarRecords)
-        .filter((calendar) => calendar.isSelected)
-        .map((calendar) => calendar.id);
-      const accountIdByCalendarId = new Map(
-        allCalendarRecords.map((calendar) => [calendar.id, calendar.accountId]),
-      );
-      const repairAndFilter = (records: Array<{ event: typeof calendarEvents.$inferSelect }>) =>
-        records
-          .map(({ event }) => ({ ...event, ...repairCalendarAllDayRange(event) }))
-          .filter(
-            (event) =>
-              event.startsAt < to &&
-              (event.endsAt > from || (options.includeRepeating && event.recurrence.length > 0)),
-          );
-      const conditions = [
-        eq(calendarEvents.userId, userId),
-        isNull(calendarEvents.deletedAt),
-        candidates,
-        inArray(calendarEvents.calendarId, calendarIds),
-      ];
-      if (query.query) {
-        const searchCondition = or(
-          ilike(calendarEvents.title, `%${query.query}%`),
-          ilike(calendarEvents.notes, `%${query.query}%`),
-          ilike(calendarEvents.location, `%${query.query}%`),
-        );
-        if (searchCondition) {
-          conditions.push(searchCondition);
-        }
-      }
-      const records = await db
-        .select({ event: calendarEvents })
-        .from(calendarEvents)
-        .innerJoin(
-          calendars,
-          and(
-            eq(calendars.id, calendarEvents.calendarId),
-            eq(calendars.isSelected, true),
-            isNull(calendars.deletedAt),
-          ),
-        )
-        .where(and(...conditions))
-        .orderBy(asc(calendarEvents.startsAt));
-      const eventRecords = repairAndFilter(records).sort(
-        (left, right) =>
-          left.startsAt.getTime() - right.startsAt.getTime() ||
-          calendarIds.indexOf(left.calendarId) - calendarIds.indexOf(right.calendarId) ||
-          left.id.localeCompare(right.id),
-      );
-      const identityRecords = await db
-        .select({ event: calendarEvents })
-        .from(calendarEvents)
-        .innerJoin(
-          calendars,
-          and(eq(calendars.id, calendarEvents.calendarId), isNull(calendars.deletedAt)),
-        )
-        .where(
-          and(
-            eq(calendarEvents.userId, userId),
-            isNull(calendarEvents.blockSourceEventId),
-            isNull(calendarEvents.deletedAt),
-            candidates,
-          ),
-        );
-      const selectedCalendarPriority = new Map(
-        calendarIds.map((calendarId, index) => [calendarId, index]),
-      );
-      const identityEvents = repairAndFilter(identityRecords).sort((left, right) => {
-        const leftPriority = selectedCalendarPriority.get(left.calendarId);
-        const rightPriority = selectedCalendarPriority.get(right.calendarId);
-        return (
-          left.startsAt.getTime() - right.startsAt.getTime() ||
-          (leftPriority ?? Number.MAX_SAFE_INTEGER) - (rightPriority ?? Number.MAX_SAFE_INTEGER) ||
-          left.createdAt.getTime() - right.createdAt.getTime() ||
-          left.id.localeCompare(right.id)
-        );
-      });
-      const identity = deduplicateEvents(identityEvents, accountIdByCalendarId);
-      const identityCalendarIdsByCanonicalId = new Map<string, Set<string>>();
-      for (const record of identityEvents) {
-        const canonicalId = identity.canonicalIdBySourceId.get(record.id) ?? record.id;
-        const calendarIdsForIdentity =
-          identityCalendarIdsByCanonicalId.get(canonicalId) ?? new Set();
-        calendarIdsForIdentity.add(record.calendarId);
-        identityCalendarIdsByCanonicalId.set(canonicalId, calendarIdsForIdentity);
-      }
-      const linkedSourceIds = Array.from(
-        new Set(
-          eventRecords.flatMap((record) =>
-            record.blockSourceEventId ? [record.blockSourceEventId] : [],
-          ),
-        ),
-      );
-      const linkedSources =
-        linkedSourceIds.length > 0
-          ? await db
-              .select()
-              .from(calendarEvents)
-              .where(
-                and(
-                  eq(calendarEvents.userId, userId),
-                  inArray(calendarEvents.id, linkedSourceIds),
-                  isNull(calendarEvents.deletedAt),
-                ),
-              )
-          : [];
-      const sourcesById = new Map(linkedSources.map((record) => [record.id, record]));
-      const visibleCalendarIds = new Set(calendarIds);
-      const visibleRecords = eventRecords.filter((record) => {
-        if (!record.blockSourceEventId) return true;
-        const source = sourcesById.get(record.blockSourceEventId);
-        if (!source) return true;
-        const canonicalId = identity.canonicalIdBySourceId.get(source.id) ?? source.id;
-        return ![...(identityCalendarIdsByCanonicalId.get(canonicalId) ?? [])].some((calendarId) =>
-          visibleCalendarIds.has(calendarId),
-        );
-      });
-      const deduplicated = deduplicateEvents(visibleRecords, accountIdByCalendarId);
-      const sourceCalendarIdsByCanonicalId = new Map<string, Set<string>>();
-      const visibleCanonicalIdBySourceId = new Map<string, string>();
-      for (const canonical of deduplicated.records) {
-        if (canonical.blockSourceEventId) continue;
-        const identityCanonicalId =
-          identity.canonicalIdBySourceId.get(canonical.id) ?? canonical.id;
-        sourceCalendarIdsByCanonicalId.set(
-          canonical.id,
-          new Set(
-            identityCalendarIdsByCanonicalId.get(identityCanonicalId) ?? [canonical.calendarId],
-          ),
-        );
-        for (const sourceRecord of identityEvents) {
-          if (identity.canonicalIdBySourceId.get(sourceRecord.id) === identityCanonicalId) {
-            visibleCanonicalIdBySourceId.set(sourceRecord.id, canonical.id);
-          }
-        }
-      }
-      const displayedSourceIds = [...visibleCanonicalIdBySourceId.keys()];
-      const blockRecords =
-        displayedSourceIds.length > 0
-          ? await db
-              .select()
-              .from(calendarEvents)
-              .where(
-                and(
-                  eq(calendarEvents.userId, userId),
-                  inArray(calendarEvents.blockSourceEventId, displayedSourceIds),
-                  isNull(calendarEvents.deletedAt),
-                ),
-              )
-              .orderBy(asc(calendarEvents.createdAt), asc(calendarEvents.id))
-          : [];
-      const blocksBySource = new Map<string, CalendarEventBlock[]>();
-      for (const block of blockRecords) {
-        const sourceId = block.blockSourceEventId as string;
-        const canonicalId = visibleCanonicalIdBySourceId.get(sourceId) ?? sourceId;
-        blocksBySource.set(canonicalId, [
-          ...(blocksBySource.get(canonicalId) ?? []),
-          eventBlock(block),
-        ]);
-      }
-      return deduplicated.records.map((record) =>
-        serializeEvent(
-          record,
-          blocksBySource.get(record.id) ?? [],
-          accountIdByCalendarId.get(record.calendarId) ?? null,
-          [...(sourceCalendarIdsByCanonicalId.get(record.id) ?? new Set([record.calendarId]))],
-        ),
-      );
+      return (await readEvents(userId, query, options)).events;
+    },
+
+    /** The records folded into the events `listEvents` shows, so a person can see and split them. */
+    async listEventCopies(userId: string, query: EventListQuery): Promise<CalendarEventCopies[]> {
+      return (await readEvents(userId, query)).copies;
     },
 
     async restoreEvent(

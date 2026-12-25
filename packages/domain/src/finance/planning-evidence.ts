@@ -54,6 +54,8 @@ export const financeConfirmObligationPlanningEvidenceInputSchema = z
     currencyCode: financePlanningEvidenceCurrencySchema,
     fixedness: z.enum(["fixed", "variable"]),
     asOf: z.iso.date(),
+    /** What the bill costs now, when it is not `expectedAmountCents`. Only the owner may say so. */
+    newAmountCents: financePlanningEvidenceCentsSchema.positive().max(2_147_483_647).optional(),
   })
   .strict();
 export const financeConfirmGoalPlanningEvidenceInputSchema = z

@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import {
   Action,
   NavigationRow,
@@ -155,7 +156,11 @@ export function MailboxesScreen({
       }
     >
       <View style={{ gap: spacing.lg, paddingTop: spacing.sm, paddingBottom: 100 }}>
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
+        <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={1.6}
+          style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+        >
           Mailboxes
         </Text>
         <Section>
@@ -244,7 +249,7 @@ export function MailboxesScreen({
                             leading={<Icon name={mailboxIcon(mailbox.role)} color={accent} />}
                           />
                         </View>
-                        <Icon name="chevron" size={16} color={t.secondary} />
+                        <Chevron />
                       </Pressable>
                     </SectionItem>
                   ))

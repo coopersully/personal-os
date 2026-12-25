@@ -97,7 +97,9 @@ export function GuidedSetupPage({
               onPress={secondary}
               style={[s.control, { backgroundColor: t.surface }]}
             >
-              <Text style={[s.label, { color: t.ink }]}>{secondaryLabel}</Text>
+              <Text maxFontSizeMultiplier={1.6} style={[s.label, { color: t.ink }]}>
+                {secondaryLabel}
+              </Text>
             </Pressable>
           )}
           <Pressable
@@ -107,7 +109,9 @@ export function GuidedSetupPage({
             accessibilityState={{ disabled }}
             style={[s.control, { backgroundColor: primaryColor, opacity: disabled ? 0.5 : 1 }]}
           >
-            <Text style={[s.label, { color: "white" }]}>{nextLabel}</Text>
+            <Text maxFontSizeMultiplier={1.6} style={[s.label, { color: "white" }]}>
+              {nextLabel}
+            </Text>
           </Pressable>
         </View>
       </View>

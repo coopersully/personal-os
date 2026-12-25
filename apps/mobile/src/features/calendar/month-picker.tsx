@@ -3,7 +3,7 @@ import { sameLocalDate } from "@personal-os/domain";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Icon } from "../../components/icons";
+import { Chevron } from "../../components/chevron";
 import { Modal } from "../../components/modal";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
@@ -67,10 +67,9 @@ export function MonthPicker({
                   height: touchTarget,
                   alignItems: "center",
                   justifyContent: "center",
-                  transform: by < 0 ? [{ rotate: "180deg" }] : [],
                 }}
               >
-                <Icon name="chevron" color={t.ink} />
+                <Chevron direction={by < 0 ? "left" : "right"} size="button" color={t.ink} />
               </Pressable>
             ))}
           </View>
@@ -80,6 +79,7 @@ export function MonthPicker({
                 key={date.day}
                 accessible={false}
                 importantForAccessibility="no"
+                maxFontSizeMultiplier={1.3}
                 style={{ flex: 1, textAlign: "center", color: t.secondary, fontSize: 12 }}
               >
                 {formatDay(date, "weekday")}

@@ -10,6 +10,7 @@ import { Platform, Pressable, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
+import { hasPictures } from "../../components/picture-chrome";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -17,6 +18,7 @@ import { useTaskAction, useTaskApi, useTaskResources } from "../tasks/data";
 import { Action, confirm, Group, Section, State, styles } from "../tasks/ui";
 import { Avatar } from "./avatars";
 import { inviteUrl, sharingPrivacyLine, useSharedProjects } from "./data";
+import { ProjectSharePage } from "./share-page";
 
 export function ProjectShareScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -104,6 +106,14 @@ function ProjectShare({ projectId }: { projectId: string }) {
           () => ({ message: `You left ${current.name}` }),
         ),
       true,
+    );
+  if (hasPictures)
+    return (
+      <ProjectSharePage
+        {...{ project, own, members, me, owner, full, leave, remove, invite, sendLink }}
+        friends={invitable}
+        pending={action.pending}
+      />
     );
   return (
     <DetailsBody refreshScope={["tasks"]}>

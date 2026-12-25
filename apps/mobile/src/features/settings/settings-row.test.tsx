@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CSSProperties, PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { RowTiles } from "../../components/forms/row-look";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import {
   SettingsActionRow,
@@ -186,4 +187,19 @@ it("gives large-text metadata both full-width lines without losing attention col
     }),
   ).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
+});
+it("starts rows with a white glyph on a solid tile, and drops the chevrons, in iPhone Settings", () => {
+  render(
+    <RowTiles.Provider value>
+      <SettingsRow label="Security" icon="people" onPress={() => {}} />
+      <SettingsRow label="Mail" icon="mail" workspace="mail" onPress={() => {}} />
+      <SettingsActionRow label="Sync now" icon="refresh" onPress={() => {}} />
+      <SettingsActionRow label="Disconnect" icon="disconnected" destructive onPress={() => {}} />
+      <SettingsDetailRow label="Status" value="Connected" icon="attention" />
+    </RowTiles.Provider>,
+  );
+  for (const icon of ["people", "mail", "refresh", "disconnected", "attention"])
+    expect(screen.getByTestId(`icon-${icon}`)).toHaveStyle({ color: "#ffffff" });
+  expect(screen.queryByTestId("icon-chevron")).toBeNull();
+  expect(screen.getByText("Disconnect")).toHaveStyle({ color: "#ba2944" });
 });

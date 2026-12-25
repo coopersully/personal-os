@@ -12,6 +12,7 @@ import {
 import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
@@ -118,9 +119,7 @@ export function BackRow({ title, onPress }: { title: string; onPress: () => void
         opacity: pressed ? 0.6 : 1,
       })}
     >
-      <View testID="back-arrow" style={{ transform: [{ rotate: "180deg" }] }}>
-        <Icon name="chevron" size={18} color={t.ink} />
-      </View>
+      <Chevron testID="back-arrow" direction="left" size="button" color={t.ink} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
     </Pressable>
   );
@@ -302,6 +301,18 @@ function retryRead(key: string) {
   void readHosts.get(key)?.values().next().value?.();
 }
 
+/** Whether a read has something to show, rather than its placeholder or a way to try again. */
+export function readShown(query: {
+  isPending: boolean;
+  isError: boolean;
+  error?: unknown;
+  data: unknown;
+}) {
+  const unavailable =
+    query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
+  return !query.isPending && !(query.isError && (!query.data || unavailable));
+}
+
 export function ReadState({
   query,
   children,
@@ -390,9 +401,7 @@ export function ReadState({
       />
     );
   if (query.isPending) return <Placeholder label="Loading finance data" />;
-  const unavailable =
-    query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
-  if (query.isError && (!query.data || unavailable))
+  if (!readShown(query))
     return <FinanceRow title="Retry loading" icon="disconnected" onPress={() => void retry()} />;
   return <>{children}</>;
 }

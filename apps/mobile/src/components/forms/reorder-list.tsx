@@ -1,12 +1,20 @@
 import { type ReactNode, useState } from "react";
-import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  Platform,
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useTheme } from "../../theme";
 import { Icon } from "../icons";
 import { separatorWidth } from "../separator";
 import { formRow } from "./form-rows";
 
-const rowHeight = 60;
+const phone = Platform.OS !== "web";
+const rowHeight = phone ? 64 : 60;
 
 /** Where a row dragged by `offset` points would land. */
 export function dropIndex(from: number, offset: number, count: number) {
@@ -141,7 +149,18 @@ function Row({
           ]}
         >
           <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
-          <Icon name="reorder" size={20} color={t.secondary} />
+          {phone ? (
+            <View style={{ width: 20, alignItems: "center", gap: 4 }}>
+              {[0, 1].map((line) => (
+                <View
+                  key={line}
+                  style={{ width: 14, height: 1.5, borderRadius: 1, backgroundColor: t.secondary }}
+                />
+              ))}
+            </View>
+          ) : (
+            <Icon name="reorder" size={20} color={t.secondary} />
+          )}
         </Pressable>
       </View>
     </GestureDetector>

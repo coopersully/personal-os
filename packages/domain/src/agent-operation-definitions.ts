@@ -2232,6 +2232,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  list_event_copies: {
+    readOnly: true,
+    legacyScopes: ["calendar:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "calendar",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   get_event: {
     readOnly: true,
     legacyScopes: ["calendar:read"],

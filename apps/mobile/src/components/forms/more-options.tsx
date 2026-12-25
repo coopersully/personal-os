@@ -1,7 +1,7 @@
 import { type PropsWithChildren, useState } from "react";
 import { Pressable, View } from "react-native";
-import { spacing, useTheme } from "../../theme";
-import { Icon } from "../icons";
+import { spacing } from "../../theme";
+import { Chevron } from "../chevron";
 import { SettingLabel } from "../settings-row-content";
 import { formRow, Group } from "./form-rows";
 
@@ -10,7 +10,6 @@ import { formRow, Group } from "./form-rows";
  * pass `open` when one of them already holds a value the person should see.
  */
 export function MoreOptions({ open = false, children }: PropsWithChildren<{ open?: boolean }>) {
-  const t = useTheme();
   const [shown, setShown] = useState(open);
   // A value set from elsewhere, such as a date read from the title, is never left hidden.
   if (open && !shown) setShown(true);
@@ -26,9 +25,7 @@ export function MoreOptions({ open = false, children }: PropsWithChildren<{ open
           style={formRow}
         >
           <SettingLabel>More options</SettingLabel>
-          <View style={{ transform: [{ rotate: "90deg" }] }}>
-            <Icon name="chevron" size={16} color={t.secondary} />
-          </View>
+          <Chevron direction="down" />
         </Pressable>
       </Group>
     </View>

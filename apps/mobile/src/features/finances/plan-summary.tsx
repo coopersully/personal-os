@@ -2,9 +2,17 @@ import type { FinanceBudgetVersion, FinanceRecurringOccurrence } from "@personal
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { openOccurrences } from "./cashflow-rules";
-import { monthName, planBands, wholeMoney } from "./money-pictures";
+import { bandTargets, monthName, type PlanBand, planBands, wholeMoney } from "./money-pictures";
 import { PaycheckStream, planArtHeight } from "./plan-picture";
-import { formatLocalDate } from "./presentation";
+
+const longDate = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+
+const bandWords = (band: PlanBand) => `${band.label} ${wholeMoney(band.amount)}`;
 
 /** What the plan's money is for. The plan is monthly, so the sentence is about the month. */
 export function planPicture({
@@ -12,6 +20,7 @@ export function planPicture({
   month,
   nextPayday,
   failed,
+  onBand,
 }: {
   /** Undefined while it loads, null when there is none. */
   plan: FinanceBudgetVersion | null | undefined;
@@ -19,6 +28,8 @@ export function planPicture({
   month: string | undefined;
   nextPayday: string | null | undefined;
   failed: boolean;
+  /** Opens the part of the plan that was tapped. */
+  onBand?: (key: PlanBand["key"]) => void;
 }): PictureProps {
   if (!plan)
     return {
@@ -30,7 +41,7 @@ export function planPicture({
             ? "I couldn’t load your plan"
             : "Getting your plan",
       detail: plan === null ? "Make one, and each dollar gets a job before it lands." : undefined,
-      art: null,
+      art: () => null,
       artHeight: plan === null ? 80 : planArtHeight,
     };
   const bands = planBands(plan.allocations);
@@ -53,14 +64,23 @@ export function planPicture({
         spare > 0 ? `${wholeMoney(spare)} still needs a job.` : null,
         spare < 0 ? `That’s ${wholeMoney(-spare)} more than comes in.` : null,
         !spare && bands.length > 1 && bands[0].key === "bills" ? "Bills first, then you." : null,
-        nextPayday ? `Next payday is ${formatLocalDate(nextPayday)}.` : null,
+        nextPayday ? `The next paycheck lands ${longDate(nextPayday)}.` : null,
       ]
         .filter(Boolean)
         .join(" ") || undefined,
-    art: <PaycheckStream bands={bands} />,
+    art: (height) => <PaycheckStream bands={bands} height={height} />,
     artHeight: planArtHeight,
-    artLabel:
-      bands.map((band) => `${band.label} ${wholeMoney(band.amount)}`).join(", ") || undefined,
+    ...(onBand && bands.length
+      ? {
+          spots: (height: number) =>
+            bandTargets(bands, height).map(({ key, ...place }, index) => ({
+              ...place,
+              id: key,
+              label: `Change ${bandWords(bands[index])}`,
+              onPress: () => onBand(key),
+            })),
+        }
+      : { artLabel: bands.map(bandWords).join(", ") || undefined }),
   };
 }
 

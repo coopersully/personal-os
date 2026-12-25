@@ -103,6 +103,40 @@ export function spendingComparisonScopes(
   return { current, previous: { ...scope, from: previousFrom, through: previousThrough }, label };
 }
 
+/**
+ * The same days in the two months before last month. With last month's they make a usual pace,
+ * which one month alone can't.
+ */
+export function earlierMonthScopes(scope: FinanceSpendingScope, today: string) {
+  const { current } = spendingComparisonScopes(scope, "month", today);
+  const whole = current.through === scope.through;
+  const days = daysBetween(current.from, current.through);
+  return [2, 3].map((back) => {
+    const start = date(scope.from);
+    const at = (month: number, day: number) =>
+      iso(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + month, day, 12)));
+    const from = at(-back, 1);
+    const end = at(1 - back, 0);
+    return {
+      ...scope,
+      from,
+      through: whole ? end : shiftDate(from, Math.min(days, daysBetween(from, end)) - 1),
+    };
+  });
+}
+
+/** The `count` whole months before the one `today` is in, the latest first. */
+export const wholeMonthsBefore = (today: string, count: number) =>
+  Array.from({ length: count }, (_, index) => {
+    const at = (month: number, day: number) =>
+      iso(
+        new Date(
+          Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + month, day, 12),
+        ),
+      );
+    return { from: at(-index - 1, 1), through: at(-index, 0) };
+  });
+
 export type SpendingBin = {
   date: string;
   through: string;

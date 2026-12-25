@@ -726,7 +726,7 @@ it("shows filing questions as one card at a time and saves the suggested place",
   expect(screen.getByText(/Sender 1 · /)).toBeVisible();
   expect(screen.getByText("It came from an automated address.")).toBeVisible();
   expect(screen.queryByText("Subject 2")).toBeNull();
-  expect(screen.getByText("1 more waiting")).toBeVisible();
+  expect(screen.getByText("1 of 2")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
   expect(h.push).toHaveBeenCalledWith(`/mail?thread=${filing(1).threadId}`);
   fireEvent.click(screen.getByRole("button", { name: "Keep for reference: Subject 1" }));

@@ -24,6 +24,7 @@ export function Screen({
 }: PropsWithChildren<{
   chrome?: boolean;
   scroll?: boolean;
+  /** The page reaches under the header. Without `scroll`, only its top does. */
   edgeToEdge?: boolean;
   contentMaxWidth?: number | undefined;
   backgroundColor?: string;
@@ -108,7 +109,7 @@ export function Screen({
                   {
                     flex: 1,
                     minHeight: 0,
-                    paddingTop: headerInset,
+                    paddingTop: edgeToEdge ? 0 : headerInset,
                     paddingBottom: bottom,
                   },
                 ]}

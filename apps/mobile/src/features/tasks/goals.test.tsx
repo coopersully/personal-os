@@ -93,6 +93,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 type Header = { headerRight?: () => ReactNode };
+vi.mock("../../components/header-page", () => ({ useWorkspaceHeader: () => {} }));
 vi.mock("expo-router", () => ({
   router: { push: h.push, back: h.back },
   useLocalSearchParams: () => h.params,
@@ -441,7 +442,7 @@ it("reads amounts strictly and sends only what changed", () => {
   });
 });
 
-it("ends a new goal above its button while the keyboard is open", async () => {
+it("ends a new goal above its button, with and without the keyboard", async () => {
   const frames = new Set<(event: KeyboardEvent) => void>();
   const listen = vi.spyOn(Keyboard, "addListener").mockImplementation(((
     name: string,
@@ -451,7 +452,7 @@ it("ends a new goal above its button while the keyboard is open", async () => {
     return { remove: () => frames.delete(listener) };
   }) as never);
   show(<GoalEditorScreen />);
-  expect(screen.queryByTestId("form-save-space")).not.toBeInTheDocument();
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
   act(() => {
     for (const listener of frames) listener({ endCoordinates: { screenY: 0 } } as KeyboardEvent);
   });

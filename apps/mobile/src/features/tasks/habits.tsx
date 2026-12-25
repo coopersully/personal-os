@@ -1,19 +1,27 @@
 import type { HabitSuggestion, TrackedHabit } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
 import { Screen } from "../../components/screen";
-import { radius, spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
+import {
+  radius,
+  spacing,
+  tabular,
+  touchTarget,
+  useTheme,
+  withAlpha,
+  workspaceColor,
+} from "../../theme";
 import { useLooks } from "../appearance/data";
-import { lookIcon, RecordIcon } from "../appearance/record-icon";
+import { lookIcon, RecordIcon, recordLook } from "../appearance/record-icon";
 import {
   type DecisionResult,
   DecisionStack,
   type StackDecision,
 } from "../decisions/decision-stack";
-import { BackToBrowse } from "./back-to-browse";
 import { refreshTaskReads, useTaskAction, useTaskApi, useTaskSearch } from "./data";
 import { useHabitLog, useHabits, useHabitTimers } from "./habit-data";
 import {
@@ -25,6 +33,7 @@ import {
   timerDetail,
 } from "./habit-logic";
 import { listTint } from "./list-presentation";
+import { PageTitle, Patch, RowGroup, SectionTitle } from "./page-parts";
 import { habitsTitle } from "./picture-logic";
 import { Action, Group, PageHeading, Section, State } from "./ui";
 
@@ -78,14 +87,55 @@ export function HabitsScreen() {
       },
     };
   }
+  const refresh = () => Promise.all([query.refetch(), timed && timers.refetch()]);
+  const newHabit = () => router.push("/task-habit");
+  useWorkspaceHeader({
+    // The page says its own name, in a sentence.
+    detail: { title: "" },
+  });
+  if (hasPictures)
+    return (
+      <Screen chrome tabBar onRefresh={refresh}>
+        <View style={{ gap: 12 }}>
+          <PageTitle title={term ? "Habits" : habitsTitle(active)} />
+          {!term && decisions.length > 0 && <DecisionStack decisions={decisions} decide={decide} />}
+          {active.map((habit) => (
+            <HabitCard
+              key={habit.id}
+              habit={habit}
+              timer={timerDetail(timers.data?.sessions ?? [], habit.trackerId)}
+            />
+          ))}
+          {!active.length && (
+            <State
+              loading={query.isPending}
+              retry={query.isError && !query.data ? () => void query.refetch() : undefined}
+              empty={
+                term
+                  ? "No matching habits."
+                  : "What would you like to do more often? Add it with a number of days a week."
+              }
+            />
+          )}
+          {query.isSuccess && !active.length && !term && (
+            <Action label="New habit" onPress={newHabit} />
+          )}
+          {archived.length > 0 && (
+            <>
+              <SectionTitle title="Archived" />
+              <RowGroup>
+                {archived.map((habit) => (
+                  <ArchivedRow key={habit.id} habit={habit} />
+                ))}
+              </RowGroup>
+            </>
+          )}
+        </View>
+      </Screen>
+    );
   return (
-    <Screen
-      chrome
-      tabBar
-      onRefresh={() => Promise.all([query.refetch(), timed && timers.refetch()])}
-    >
-      <BackToBrowse />
-      <PageHeading title={hasPictures && !term ? habitsTitle(active) : "Habits"} />
+    <Screen chrome tabBar onRefresh={refresh}>
+      <PageHeading title="Habits" />
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday
       </Text>
@@ -94,17 +144,7 @@ export function HabitsScreen() {
           <DecisionStack decisions={decisions} decide={decide} />
         </View>
       )}
-      {active.length > 0 && hasPictures ? (
-        <View style={{ gap: spacing.md }}>
-          {active.map((habit) => (
-            <HabitCard
-              key={habit.id}
-              habit={habit}
-              timer={timerDetail(timers.data?.sessions ?? [], habit.trackerId)}
-            />
-          ))}
-        </View>
-      ) : active.length > 0 ? (
+      {active.length > 0 ? (
         <Group>
           {active.map((habit) => (
             <HabitRow
@@ -142,7 +182,7 @@ export function HabitsScreen() {
 function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
   const t = useTheme();
   const entries = useHabitLog();
-  const look = useLooks()("habit", habit.id);
+  const look = recordLook("habit", habit, useLooks());
   const color = listTint(look.color, t.dark, workspaceColor(t, "tasks"));
   const today = habitToday(habit);
   const [entry] = today?.entries ?? [];
@@ -198,81 +238,118 @@ function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
     accessibilityHint: "Opens the habit",
     onPress: open,
   };
-  return { t, look, color, detail, check, link };
+  return { t, look, color, detail, check, link, press, checked, pending: entries.pending };
 }
 
 type HabitRowProps = { habit: TrackedHabit; timer?: string | undefined };
 
-/** A habit on iPhone: one bead for each day planned, filled as days are logged, in any order. */
+/**
+ * A habit on iPhone: one bead for each day planned, filled as days are logged, in any order.
+ * Tapping the next empty bead logs today; opening the card logs any day of the week.
+ */
 function HabitCard({ habit, timer }: HabitRowProps) {
-  const { t, look, color, detail, check, link } = useHabitRow(habit, timer);
+  const { t, look, detail, link, press, checked, pending } = useHabitRow(habit, timer);
+  const color = listTint(look.color, t.dark, t.tasks);
+  // At accessibility sizes the count takes a line of its own, so the name keeps whole words.
+  const large = useWindowDimensions().fontScale > 1.4;
+  const count = (
+    <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 14, ...tabular }}>
+      {habitProgress(habit)}
+    </Text>
+  );
   return (
-    <View
-      style={{
+    <Pressable
+      {...link}
+      // VoiceOver needs the bead as a control of its own, so the words are the card's control.
+      accessible={false}
+      style={({ pressed }) => ({
         borderRadius: 22,
         borderCurve: "continuous",
         backgroundColor: t.surface,
-      }}
+        paddingHorizontal: 16,
+        paddingVertical: 13,
+        gap: 11,
+        opacity: pressed ? 0.6 : 1,
+      })}
     >
-      <Pressable
-        {...link}
-        style={({ pressed }) => ({
-          padding: spacing.lg,
-          gap: spacing.md,
-          opacity: pressed ? 0.6 : 1,
-        })}
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={link.accessibilityLabel}
+        accessibilityValue={link.accessibilityValue}
+        accessibilityHint={link.accessibilityHint}
+        onAccessibilityTap={link.onPress}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
       >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing.md,
-            paddingRight: touchTarget - spacing.md,
-          }}
-        >
-          <RecordIcon
-            icon={lookIcon(look, habit.name, "refresh")}
-            color={color}
-            shape="round"
-            size={36}
-            solid
-          />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>{habit.name}</Text>
-            {!!detail && (
-              <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
-                {detail}
-              </Text>
-            )}
-          </View>
-          <Text style={{ color: t.secondary, fontSize: 15, fontVariant: ["tabular-nums"] }}>
-            {habitProgress(habit)}
+        <Patch round icon={lookIcon(look, habit.name, "refresh")} color={color} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            maxFontSizeMultiplier={1.6}
+            style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}
+          >
+            {habit.name}
           </Text>
+          {!!detail && (
+            <Text
+              numberOfLines={large ? 2 : 1}
+              maxFontSizeMultiplier={1.6}
+              style={{ color: t.secondary, fontSize: 13 }}
+            >
+              {detail}
+            </Text>
+          )}
+          {large && count}
         </View>
-        {!habit.paused && (
-          <View testID={`habit-progress-${habit.id}`} style={{ flexDirection: "row", gap: 7 }}>
-            {habit.week.days.slice(0, habit.daysPerWeek).map(({ date }, index) => {
-              const filled = index < habit.week.completed;
+        {!large && count}
+      </View>
+      {!habit.paused && (
+        <View testID={`habit-progress-${habit.id}`} style={{ flexDirection: "row", gap: 7 }}>
+          {habit.week.days.slice(0, habit.daysPerWeek).map(({ date }, index) => {
+            const filled = index < habit.week.completed;
+            if (index === habit.week.completed && !checked)
               return (
-                <View
+                <Pressable
                   key={date}
-                  testID={filled ? "bead-filled" : "bead-open"}
-                  style={{
+                  testID="bead-open"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Log ${habit.name} today`}
+                  accessibilityState={{ disabled: pending }}
+                  disabled={pending}
+                  onPress={press}
+                  hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
+                  style={({ pressed }) => ({
                     flex: 1,
                     height: 30,
                     borderRadius: 15,
-                    borderWidth: filled ? 0 : 2,
-                    borderColor: withAlpha(color, 0.4),
-                    backgroundColor: filled ? color : "transparent",
-                  }}
-                />
+                    borderWidth: 2,
+                    borderColor: withAlpha(color, 0.35),
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: pressed ? withAlpha(color, 0.35) : "transparent",
+                    opacity: pending ? 0.6 : 1,
+                  })}
+                >
+                  <Icon name="add" size={16} color={color} />
+                </Pressable>
               );
-            })}
-          </View>
-        )}
-      </Pressable>
-      <View style={{ position: "absolute", top: 12, right: spacing.sm }}>{check}</View>
-    </View>
+            return (
+              <View
+                key={date}
+                testID={filled ? "bead-filled" : "bead-open"}
+                style={{
+                  flex: 1,
+                  height: 30,
+                  borderRadius: 15,
+                  borderWidth: filled ? 0 : 2,
+                  borderColor: withAlpha(color, 0.35),
+                  backgroundColor: filled ? color : "transparent",
+                }}
+              />
+            );
+          })}
+        </View>
+      )}
+    </Pressable>
   );
 }
 

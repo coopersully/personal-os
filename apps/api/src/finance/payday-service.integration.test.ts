@@ -285,7 +285,16 @@ describe.sequential("Payday", () => {
       setupPayReviewedAt: null,
       status: "needs_review",
     });
+    // Only the pay itself counts as evidence: not a pending copy, nor an unrelated deposit.
+    for (const transactionDate of ["2026-10-23", "2026-11-06", "2026-11-20", "2026-12-04"])
+      await paycheck(userId, savings.id, { transactionDate });
+    await paycheck(userId, savings.id, { pending: true });
+    await paycheck(userId, savings.id, { merchant: "Interest earned", amount: 1_200 });
     const before = await service().read(userId);
+    expect(before.suggestedPaycheck?.recentDeposits).toEqual(
+      ["2026-11-06", "2026-11-20", "2026-12-04"].map((date) => ({ date, amountCents: 200_000 })),
+    );
+    expect(before.suggestedPaycheck?.landsInSavings).toBe(true);
     expect(before).toMatchObject({
       state: "unavailable",
       unavailableReason: "no_payday",

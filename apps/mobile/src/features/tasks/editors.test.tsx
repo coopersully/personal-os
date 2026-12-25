@@ -69,6 +69,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 // Native primitives are rendered as accessible DOM controls; real form/state/action modules run.
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
@@ -1283,7 +1284,7 @@ it("gives a new list the look chosen for it once the list exists", async () => {
   await waitFor(() =>
     expect(h.api.setAppearance).toHaveBeenCalledWith("task_list", garden.id, {
       icon: "repair",
-      color: "#22c55e",
+      color: "#007f3d",
     }),
   );
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
@@ -1613,7 +1614,7 @@ it.each([
   }
 });
 
-it("ends a new project above its button while the keyboard is open", async () => {
+it("ends a new project above its button, with and without the keyboard", async () => {
   const frames = new Set<(event: KeyboardEvent) => void>();
   const listen = vi.spyOn(Keyboard, "addListener").mockImplementation(((
     name: string,
@@ -1624,10 +1625,47 @@ it("ends a new project above its button while the keyboard is open", async () =>
   }) as never);
   h.params = { kind: "project" };
   render(<ContainerEditorScreen />);
-  expect(screen.queryByTestId("form-save-space")).not.toBeInTheDocument();
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
   act(() => {
     for (const listener of frames) listener({ endCoordinates: { screenY: 0 } } as KeyboardEvent);
   });
   expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
   listen.mockRestore();
+});
+
+it("ends the form above Save while there is no keyboard, so no value sits under it", () => {
+  h.params = { kind: "task", id: existingTask().id };
+  h.record = { ...existingTask(), scheduledAt: "2026-12-01T11:00:00Z" };
+  render(<TaskEditorScreen />);
+  const space = screen.getByTestId("form-save-space");
+  const following = (a: Element, b: Element) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(following(screen.getByLabelText("Reserved time (ISO date/time)"), space)).toBeTruthy();
+  expect(following(space, save())).toBeTruthy();
+});
+
+it("carries what the New task sheet had filled in into the full editor", async () => {
+  h.params = {
+    kind: "task",
+    title: "dentist",
+    workDay: "2026-12-25",
+    dueAt: "2026-12-25T19:00:00.000Z",
+    estimate: "45",
+    listId: garden.id,
+  };
+  h.api.createTask.mockResolvedValueOnce({ id: "new" });
+  render(<TaskEditorScreen />);
+  expect(screen.getByLabelText("Title")).toHaveValue("dentist");
+  // It is already a draft, so it can be saved as it is.
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "dentist",
+        workDay: "2026-12-25",
+        dueAt: "2026-12-25T19:00:00.000Z",
+        estimateMinutes: 45,
+      }),
+    ),
+  );
 });

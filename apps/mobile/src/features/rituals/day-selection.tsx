@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { formRow, Group } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
@@ -45,7 +46,7 @@ export function DaySelection({
       >
         <SettingLabel>{label}</SettingLabel>
         <SettingValue>{daysLabel(selected)}</SettingValue>
-        <Icon name="chevron" color={t.secondary} size={16} />
+        <Chevron />
       </Pressable>
       <Modal
         visible={expanded}

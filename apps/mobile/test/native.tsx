@@ -3,6 +3,9 @@ import {
   type PropsWithChildren,
   type ReactNode,
   type Ref,
+  useEffect,
+  useImperativeHandle,
+  useRef,
   useState,
 } from "react";
 
@@ -22,7 +25,7 @@ export const StyleSheet = {
 };
 export const useColorScheme = () => "light";
 export const useWindowDimensions = () => ({ width: 390, height: 844, fontScale: 1, scale: 3 });
-export const Keyboard = { addListener: () => ({ remove: () => {} }) };
+export const Keyboard = { addListener: () => ({ remove: () => {} }), dismiss: () => {} };
 export const View = ({
   children,
   testID,
@@ -104,6 +107,17 @@ export function Pressable({
   style?: unknown;
 }) {
   const [pressed, setPressed] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref, () => {
+    const element = button.current as HTMLButtonElement;
+    // A menu opens where its control is.
+    if (!("measureInWindow" in element))
+      Object.assign(element, {
+        measureInWindow: (done: (x: number, y: number, width: number, height: number) => void) =>
+          done(20, 100, 200, 44),
+      });
+    return element;
+  });
   if (typeof style === "function") style({ pressed });
   const semantics = {
     role: accessibilityRole ?? "button",
@@ -115,7 +129,7 @@ export function Pressable({
   };
   return (
     <button
-      ref={ref}
+      ref={button}
       type="button"
       aria-label={accessibilityLabel}
       aria-description={accessibilityHint}
@@ -181,8 +195,19 @@ export function TextInput({
     />
   );
 }
-export const Modal = ({ visible, children }: Props & { visible: boolean }) =>
-  visible ? <div role="dialog">{children}</div> : null;
+export function Modal({
+  visible,
+  children,
+  onDismiss,
+}: Props & { visible: boolean; onDismiss?: () => void }) {
+  const was = useRef(false);
+  // iOS says when a modal has left the screen.
+  useEffect(() => {
+    if (was.current && !visible) onDismiss?.();
+    was.current = visible;
+  });
+  return visible ? <div role="dialog">{children}</div> : null;
+}
 export const Switch = ({
   value,
   onValueChange,

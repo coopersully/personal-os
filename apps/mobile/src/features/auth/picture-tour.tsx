@@ -159,7 +159,10 @@ function TourButton({
         opacity: pressed ? 0.6 : 1,
       })}
     >
-      <Text style={{ color: primary ? t.canvas : t.ink, fontSize: 17, fontWeight: "600" }}>
+      <Text
+        maxFontSizeMultiplier={1.6}
+        style={{ color: primary ? t.canvas : t.ink, fontSize: 17, fontWeight: "600" }}
+      >
         {label}
       </Text>
     </Pressable>

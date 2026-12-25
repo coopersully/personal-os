@@ -1,29 +1,49 @@
+import type { FinanceAccount } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import { View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
+import type { PictureProps } from "../../components/picture";
+import { picturePalette } from "../../components/picture-palette";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
+import type { RowAction } from "../../components/row-action-button";
 import { relativeTime } from "../../components/when";
 import { useTheme } from "../../theme";
-import { AccountActions } from "./account-actions";
+import { AccountActions, useAccountActions } from "./account-actions";
 import { accountKindLabel, accountStructure } from "./account-kind";
 import { AccountPreferences } from "./account-preferences";
-import { ReconnectBank } from "./bank-link";
+import { useAccountTile } from "./accounts";
+import { needsBankSignIn, ReconnectBank } from "./bank-link";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
 import { csvFed, csvSourceLabel } from "./csv-import";
 import { useFinanceRead } from "./data";
 import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
+import { wholeMoney } from "./money-pictures";
 import { trackingStopped } from "./mutations";
+import { canLinkBank } from "./plaid-link";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
+import { PushedPage } from "./pushed-page";
+import { IconTile, moneyTone, SheetRow, SheetSection } from "./sheet";
 import { Transactions } from "./spending";
 import { activeAllocations, isSplit } from "./splits";
 import { TransactionActions } from "./transaction-actions";
 import { TransactionCategory } from "./transaction-category";
 import { TransactionNotes } from "./transaction-notes";
-import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
+import {
+  Card,
+  Copy,
+  FinanceRow,
+  FinanceScreen,
+  financeReads,
+  Metric,
+  ReadState,
+  Section,
+} from "./ui";
 
-export function FinanceAccountScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+/** One account's read, and what else is known about it. */
+function useAccountRecord(id: string) {
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const account = query.data?.accounts.find((item) => item.id === id);
   const structure = accountStructure(query.data?.accounts ?? []);
@@ -35,12 +55,167 @@ export function FinanceAccountScreen() {
   );
   const dropped = droppedAccounts(account ? [account] : []).length > 0;
   const stopped = !!account && trackingStopped(account);
+  return { query, account, structure, parent, duplicates: !!duplicates, dropped, stopped };
+}
+type AccountRecord = ReturnType<typeof useAccountRecord>;
+
+/** What the account holds or owes. Its cents are in the rows below. */
+export function accountPicture(
+  { account, structure, parent }: Pick<AccountRecord, "account" | "structure" | "parent">,
+  state: "loading" | "failed" | "missing",
+): PictureProps {
+  const plain = { palette: picturePalette.fog, art: null, artHeight: 44 };
+  if (!account)
+    return {
+      ...plain,
+      title: {
+        loading: "Opening your account",
+        failed: "I couldn’t load this account",
+        missing: "This account is gone",
+      }[state],
+      detail: state === "missing" ? "It may have been removed." : undefined,
+    };
+  const { balance, currencyCode } = account;
+  const kind = parent
+    ? `Vault inside ${parent.name}`
+    : accountKindLabel(account, structure.get(account.id));
+  const debt = account.kind === "debt" && balance !== null;
+  const detail = [
+    debt ? kind : null,
+    account.institution,
+    account.accountMask ? `••${account.accountMask}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (balance === null) return { ...plain, title: "No balance yet", detail: `${kind} · ${detail}` };
+  return {
+    ...plain,
+    palette: account.kind === "cash" ? picturePalette.okay : picturePalette.ground,
+    titleSize: "small",
+    // A card paid past zero holds the person's money.
+    title: !debt ? kind : balance < 0 ? "In credit" : "You owe",
+    figure: wholeMoney(debt ? Math.abs(balance) : balance, currencyCode),
+    detail,
+  };
+}
+
+/** Where the balance comes from and how fresh it is, in one line. */
+function accountSource({ account, dropped, stopped }: AccountRecord & { account: FinanceAccount }) {
+  if (csvFed(account))
+    return { title: "Added by CSV import", detail: csvSourceLabel(account.provider) };
+  if (account.provider === "manual")
+    return { title: "Kept by hand", detail: "Edit it to change the balance" };
+  const seen = account.lastSyncedAt ? relativeTime(account.lastSyncedAt) : null;
+  const last = seen ? `Last updated ${seen}` : "Never updated";
+  if (stopped) return { title: "Not tracked any more", detail: "Its history stays here" };
+  if (dropped) return { title: "Not shared by your bank", detail: last };
+  if (account.status === "needs_reauth") return { title: "Updates are paused", detail: last };
+  if (!seen) return { title: "Not updated yet", detail: `Waiting for ${account.institution}` };
+  return account.synchronization && account.synchronization.state !== "current"
+    ? { title: "Waiting for an update", detail: last }
+    : { title: `Updated ${seen}`, detail: `From ${account.institution}` };
+}
+
+/** One account on iPhone: its balance, anything it needs, then its transactions. */
+function AccountPicturePage() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const record = useAccountRecord(id);
+  const { query, account, structure, duplicates, dropped } = record;
+  const [listMenu, setListMenu] = useState<readonly RowAction[]>([]);
+  const actions = useAccountActions(account, duplicates);
+  const tile = useAccountTile(structure);
+  const source = account && accountSource({ ...record, account });
+  return (
+    <PushedPage
+      title={account?.name ?? "Account"}
+      menu={[...listMenu, ...actions]}
+      parent="/finances/accounts"
+    >
+      <PictureScreen
+        tabBar={false}
+        refreshScope={financeReads}
+        picture={accountPicture(
+          record,
+          query.isPending ? "loading" : query.isError ? "failed" : "missing",
+        )}
+      >
+        <ReadState query={query}>
+          {account && source && (
+            <>
+              {dropped && <DroppedAccountQuestion account={account} />}
+              <AccountPreferences key={account.id} account={account}>
+                {!dropped && needsBankSignIn(account) && canLinkBank() && (
+                  <ReconnectBank account={account} />
+                )}
+                <SheetRow {...source} leading={<IconTile {...tile(account)} />} />
+                {account.synchronization?.failureCode === "plaid_account_history_gap" && (
+                  <SheetRow
+                    title="Some history is missing"
+                    detail={account.synchronization.message}
+                    leading={<IconTile icon="attention" tone={moneyTone.gold} />}
+                  />
+                )}
+                {account.synchronization?.failureCode === "plaid_account_history_gap" &&
+                  account.currencyCode === "USD" && (
+                    <SheetRow
+                      title="Check statements"
+                      leading={<IconTile icon="receipt" tone={moneyTone.gray} />}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/finances/spending",
+                          params: { mode: "Statements" },
+                        })
+                      }
+                    />
+                  )}
+                {account.balance !== null && !Number.isInteger(account.balance) && (
+                  <SheetRow
+                    title="Exact balance"
+                    value={formatMoney(account.balance, account.currencyCode)}
+                    leading={<IconTile icon="finances" tone={moneyTone.leaf} />}
+                  />
+                )}
+                {duplicates && (
+                  <SheetRow
+                    title="Review possible duplicate"
+                    detail="Check for unique history before you stop tracking an account."
+                    leading={<IconTile icon="categoryLayers" tone={moneyTone.gold} />}
+                    onPress={() =>
+                      router.push({ pathname: "/finance-account-duplicate", params: { id } })
+                    }
+                  />
+                )}
+                {!!account.notes && (
+                  <SheetRow
+                    title="Notes for nohmi"
+                    detail={account.notes}
+                    leading={<IconTile icon="note" tone={moneyTone.gray} />}
+                  />
+                )}
+              </AccountPreferences>
+              <SheetSection title="Transactions">
+                <Transactions accountId={id} onMenu={setListMenu} />
+              </SheetSection>
+            </>
+          )}
+        </ReadState>
+      </PictureScreen>
+    </PushedPage>
+  );
+}
+
+export function FinanceAccountScreen() {
+  return hasPictures ? <AccountPicturePage /> : <AccountPage />;
+}
+function AccountPage() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { query, account, structure, parent, duplicates, dropped, stopped } = useAccountRecord(id);
   return (
     <FinanceScreen title={account?.name ?? "Account"}>
       <ReadState query={query}>
         {account ? (
           <>
-            <AccountActions account={account} duplicate={!!duplicates} />
+            <AccountActions account={account} duplicate={duplicates} />
             <Metric
               label={account.institution}
               value={

@@ -19,6 +19,7 @@ import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { hasPictures } from "../../components/picture-chrome";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { expoBrowserHref, nativeDestination } from "../../navigation/destinations";
@@ -55,6 +56,8 @@ import {
 } from "./event-draft";
 import { EventFieldsPanel, hasLocalOptions } from "./event-fields-panel";
 import { calendarSourceLabel, timeZoneName } from "./logic";
+import { NewEventFields } from "./new-event-fields";
+import { BottomRight, CalendarPill } from "./phone-parts";
 import { titleSuggestion, withSuggestion } from "./title-suggestion";
 
 /** Create an event, or change one on a calendar the person can write to. */
@@ -396,6 +399,83 @@ function EventForm({
   ]
     .filter(Boolean)
     .join(" ");
+  const takeSuggestion = () => {
+    if (!suggestion) return;
+    setEdited(true);
+    setDraft((current) => withSuggestion(current, suggestion, timeZone));
+  };
+  const when = (
+    <>
+      <ToggleRow
+        label="All day"
+        value={draft.allDay}
+        onChange={(allDay) => {
+          setEdited(true);
+          setDraft((current) => withAllDay(current, allDay, timeZone));
+        }}
+        disabled={locked}
+      />
+      <PlanningPicker
+        label="Starts"
+        mode="date"
+        value={draft.startDate}
+        timeZone={timeZone}
+        disabled={locked}
+        onChange={(startDate) => moveStart({ startDate })}
+      />
+      {!draft.allDay && (
+        <CalendarTimePicker
+          label="Start time"
+          value={draft.startTime}
+          disabled={locked}
+          onChange={(startTime) => moveStart({ startTime })}
+        />
+      )}
+      {repeatedTime("start")}
+      <PlanningPicker
+        label="Ends"
+        mode="date"
+        value={draft.endDate}
+        timeZone={timeZone}
+        disabled={locked}
+        onChange={(endDate) => editEnd({ endDate })}
+      />
+      {!draft.allDay && (
+        <CalendarTimePicker
+          label="End time"
+          value={draft.endTime}
+          disabled={locked}
+          onChange={(endTime) => editEnd({ endTime })}
+        />
+      )}
+      {repeatedTime("end")}
+      {!blocked && <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />}
+    </>
+  );
+  const notes = (
+    <Field
+      label="Notes"
+      value={draft.notes}
+      onChangeText={(notes) => edit({ notes })}
+      placeholder="Add notes"
+      multiline
+      maxLength={50000}
+      editable={!locked}
+    />
+  );
+  const fields = (open: boolean) => (
+    <EventFieldsPanel
+      draft={draft}
+      calendar={calendar}
+      editing={!!event}
+      locked={locked}
+      open={open}
+      onChange={edit}
+    />
+  );
+  // The iPhone opens a new event on the few things it needs; an existing one keeps its full form.
+  const compact = hasPictures && !event && !sheet;
+  const unready = (!edited && !sheet) || locked || !draft.title.trim() || !draft.calendarId;
   return (
     <SettingsAccentProvider workspace="calendar">
       <View style={{ flex: 1 }}>
@@ -420,119 +500,83 @@ function EventForm({
         )}
         <FormBody>
           <View pointerEvents={locked ? "none" : "auto"}>
-            <Section>
-              <TitleField
-                label="Event title"
-                value={draft.title}
-                onChangeText={(title) => edit({ title })}
-                placeholder="Add title"
-                maxLength={500}
-                editable={!locked}
-                autoFocus={!event && !sheet}
-              />
-              {suggestion && (
-                <Action
-                  label={suggestion.label}
-                  accessibilityLabel={`Use ${suggestion.label}`}
-                  onPress={() => {
-                    setEdited(true);
-                    setDraft((current) => withSuggestion(current, suggestion, timeZone));
-                  }}
-                />
-              )}
-            </Section>
-            <Section title="When">
-              <ToggleRow
-                label="All day"
-                value={draft.allDay}
-                onChange={(allDay) => {
-                  setEdited(true);
-                  setDraft((current) => withAllDay(current, allDay, timeZone));
-                }}
-                disabled={locked}
-              />
-              <PlanningPicker
-                label="Starts"
-                mode="date"
-                value={draft.startDate}
+            {compact ? (
+              <NewEventFields
+                draft={draft}
+                span={span}
                 timeZone={timeZone}
-                disabled={locked}
-                onChange={(startDate) => moveStart({ startDate })}
+                calendars={calendars}
+                locked={locked}
+                suggestion={suggestion}
+                onSuggestion={takeSuggestion}
+                onChange={edit}
+                when={
+                  <>
+                    {when}
+                    {!!footnote && <SectionFootnote>{footnote}</SectionFootnote>}
+                  </>
+                }
+                more={
+                  <>
+                    <Section title="Notes">{notes}</Section>
+                    {fields(true)}
+                  </>
+                }
+                moreOpen={!!draft.notes || hasLocalOptions(draft)}
               />
-              {!draft.allDay && (
-                <CalendarTimePicker
-                  label="Start time"
-                  value={draft.startTime}
-                  disabled={locked}
-                  onChange={(startTime) => moveStart({ startTime })}
-                />
-              )}
-              {repeatedTime("start")}
-              <PlanningPicker
-                label="Ends"
-                mode="date"
-                value={draft.endDate}
-                timeZone={timeZone}
-                disabled={locked}
-                onChange={(endDate) => editEnd({ endDate })}
-              />
-              {!draft.allDay && (
-                <CalendarTimePicker
-                  label="End time"
-                  value={draft.endTime}
-                  disabled={locked}
-                  onChange={(endTime) => editEnd({ endTime })}
-                />
-              )}
-              {repeatedTime("end")}
-              {!blocked && (
-                <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />
-              )}
-            </Section>
-            {!!footnote && <SectionFootnote>{footnote}</SectionFootnote>}
-            <Section title="Calendar">
-              <EnumChoice
-                label="Calendar"
-                icon="calendar"
-                value={draft.calendarId}
-                // An event stays on its calendar; the API has no move.
-                disabled={!!event || locked}
-                options={calendars.map((candidate) => ({
-                  value: candidate.id,
-                  label:
-                    names.filter((name) => name === candidate.name).length > 1
-                      ? `${candidate.name} · ${calendarSourceLabel(candidate)}`
-                      : candidate.name,
-                }))}
-                onChange={(calendarId) => edit({ calendarId })}
-              />
-            </Section>
-            <Section title="Details">
-              <Field
-                label="Location"
-                value={draft.location}
-                onChangeText={(location) => edit({ location })}
-                placeholder="Add a place"
-                maxLength={1000}
-                editable={!locked}
-              />
-              <Field
-                label="Notes"
-                value={draft.notes}
-                onChangeText={(notes) => edit({ notes })}
-                placeholder="Add notes"
-                multiline
-                maxLength={50000}
-                editable={!locked}
-              />
-            </Section>
-            <EventFieldsPanel
-              draft={draft}
-              calendar={calendar}
-              editing={!!event}
-              locked={locked}
-              onChange={edit}
-            />
+            ) : (
+              <>
+                <Section>
+                  <TitleField
+                    label="Event title"
+                    value={draft.title}
+                    onChangeText={(title) => edit({ title })}
+                    placeholder="Add title"
+                    maxLength={500}
+                    editable={!locked}
+                    autoFocus={!event && !sheet}
+                  />
+                  {suggestion && (
+                    <Action
+                      label={suggestion.label}
+                      accessibilityLabel={`Use ${suggestion.label}`}
+                      onPress={takeSuggestion}
+                    />
+                  )}
+                </Section>
+                <Section title="When">{when}</Section>
+                {!!footnote && <SectionFootnote>{footnote}</SectionFootnote>}
+                <Section title="Calendar">
+                  <EnumChoice
+                    label="Calendar"
+                    icon="calendar"
+                    value={draft.calendarId}
+                    // An event stays on its calendar; the API has no move.
+                    disabled={!!event || locked}
+                    options={calendars.map((candidate) => ({
+                      value: candidate.id,
+                      label:
+                        names.filter((name) => name === candidate.name).length > 1
+                          ? `${candidate.name} · ${calendarSourceLabel(candidate)}`
+                          : candidate.name,
+                    }))}
+                    onChange={(calendarId) => edit({ calendarId })}
+                  />
+                </Section>
+                <Section title="Details">
+                  <Field
+                    label="Location"
+                    value={draft.location}
+                    onChangeText={(location) => edit({ location })}
+                    placeholder="Add a place"
+                    maxLength={1000}
+                    editable={!locked}
+                  />
+                  {notes}
+                </Section>
+                {fields(false)}
+              </>
+            )}
           </View>
           {blocked === "landed" && (
             <Section title="Recovery">
@@ -571,12 +615,18 @@ function EventForm({
           )}
         </FormBody>
         <FormSaveSpace />
-        <FormSave
-          label={event ? "Save changes" : sheet ? "Add to calendar" : "Create event"}
-          workspace="calendar"
-          disabled={(!edited && !sheet) || locked || !draft.title.trim() || !draft.calendarId}
-          onPress={() => void save()}
-        />
+        {compact ? (
+          <BottomRight>
+            <CalendarPill label="Add event" disabled={unready} onPress={() => void save()} />
+          </BottomRight>
+        ) : (
+          <FormSave
+            label={event ? "Save changes" : sheet ? "Add to calendar" : "Create event"}
+            workspace="calendar"
+            disabled={unready}
+            onPress={() => void save()}
+          />
+        )}
       </View>
     </SettingsAccentProvider>
   );

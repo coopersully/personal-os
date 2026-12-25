@@ -18,6 +18,11 @@ const h = vi.hoisted(() => ({
   timezone: "America/New_York",
   close: undefined as undefined | (() => void),
 }));
+vi.mock("../calendar/new-calendar", () => ({
+  NewCalendarPage: () => null,
+  newCalendarColor: "#005be6",
+}));
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("react-native", () => ({
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));

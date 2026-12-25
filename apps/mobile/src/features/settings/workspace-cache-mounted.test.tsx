@@ -42,6 +42,7 @@ vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
@@ -61,6 +62,8 @@ vi.mock("../../components/forms/form-save", () => ({
   FormSave: () => null,
   FloatingAdd: () => null,
 }));
+vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("./finance-settings", () => ({ FinanceConfigurationSettings: () => null }));
 vi.mock("../tasks/preferences", () => ({ TaskPreferencesScreen: () => null }));
 vi.mock("./settings-row", () => ({

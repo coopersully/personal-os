@@ -20,6 +20,10 @@ const h = vi.hoisted(() => ({
   setAmounts: vi.fn(),
   redraw: vi.fn(async () => true),
 }));
+// The other iPhone screens have tests of their own.
+vi.mock("./activity-phone", () => ({ PhoneActivityScreen: () => null }));
+vi.mock("./agents-overview", () => ({ AgentsOverviewScreen: () => null }));
+vi.mock("./texting-chat", () => ({ PhoneTextingScreen: () => null }));
 vi.mock("../widgets/finance-widget-settings", () => ({
   showAmountsWhenLocked: () => false,
   setShowAmountsWhenLocked: (value: boolean) => {
@@ -93,7 +97,7 @@ afterEach(cleanup);
 
 it("is an iPhone-only settings screen", () => {
   expect(platformSettingsScreens).toEqual({});
-  expect(iosScreens).toEqual({ widgets: WidgetsSettingsScreen });
+  expect(iosScreens.widgets).toBe(WidgetsSettingsScreen);
 });
 
 it("keeps titles off a locked phone by default and saves the opt-in silently", () => {

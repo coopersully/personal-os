@@ -19,6 +19,9 @@ import {
 import { ProjectShareBar } from "./project-bar";
 import { ProjectShareScreen } from "./share-screen";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -31,6 +34,9 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Share: { share: (...args: unknown[]) => h.share(...args) },
 }));
+// The iPhone page has its own tests in share-page.test.tsx.
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
+vi.mock("./share-page", () => ({ ProjectSharePage: () => null }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 
 const h = vi.hoisted(() => ({

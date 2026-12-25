@@ -6,17 +6,30 @@ import type {
 import { router } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
-import { Action } from "../../components/forms/form-rows";
+import type { IconName } from "../../components/icons";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
-import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useCategoryIcon } from "./category-look";
 import { monthName, roomWords, shareWords, shopTotals, wholeMoney } from "./money-pictures";
 import { formatLocalDate, formatMoney } from "./presentation";
+import {
+  IconTile,
+  iconTone,
+  moneyTone,
+  SheetNote,
+  SheetRow,
+  SheetRows,
+  SheetSection,
+} from "./sheet";
 import { daysBetween, type SpendingPeriod } from "./spending-math";
-import { BucketTile, SpendingClimb, SpendingWater, spendingArtHeight } from "./spending-picture";
+import {
+  BucketTile,
+  bucketArtHeight,
+  SpendingClimb,
+  SpendingWater,
+  spendingArtHeight,
+} from "./spending-picture";
 import type { OpenSpendingEvidence } from "./spending-views";
-import { Card, Copy, FinanceRow, Section } from "./ui";
 
 /** The approved budget for exactly the month on screen, once all of its spending is in. */
 export function monthBudget(dashboard: FinanceSpendingDashboard) {
@@ -69,6 +82,7 @@ function comparisonWords(
 export function spendingPicture({
   dashboard,
   previous,
+  earlier = [],
   compared,
   period,
   groupId,
@@ -79,6 +93,8 @@ export function spendingPicture({
   /** The whole period, so its budget matches and the days still to come are known. */
   dashboard: FinanceSpendingDashboard | undefined;
   previous: FinanceSpendingDashboard | undefined;
+  /** The same days of the months before `previous`. Together they make a usual month. */
+  earlier?: readonly (FinanceSpendingDashboard | undefined)[];
   compared: Pick<FinanceSpendingScope, "from" | "through"> | undefined;
   period: SpendingPeriod;
   /** The bucket that is open, if one is. */
@@ -127,14 +143,27 @@ export function spendingPicture({
       : (budget?.totals?.usedCents ?? netCents);
   const spent = spentCents / 100;
   const shownCents = group ? group.netCents : netCents;
-  const words = compared && comparisonWords(period, compared, soFar, !daysToCome);
+  // Months with no spending at all are from before the accounts were connected.
+  const months = [previous, ...earlier].filter(
+    (item) => item && counted(item) && item.snapshot.netCents > 0,
+  ) as FinanceSpendingDashboard[];
+  const usualPace = period === "month" && counted(previous ?? dashboard) && months.length > 1;
+  const words =
+    compared &&
+    (usualPace
+      ? {
+          title: "your usual pace",
+          line: soFar && daysToCome ? `Usual by ${formatLocalDate(today)}` : "A usual month",
+        }
+      : comparisonWords(period, compared, soFar, !daysToCome));
+  const centsIn = (item: FinanceSpendingDashboard) =>
+    group ? (findGroup(item, group.id)?.netCents ?? 0) : item.snapshot.netCents;
   // A budget may count other accounts than this page does. Then the two can't share a drawing.
-  const previousCents = group
-    ? (findGroup(previous ?? dashboard, group.id)?.netCents ?? 0)
-    : (previous?.snapshot.netCents ?? 0);
   const usual =
     previous && words && complete && counted(previous) && Math.abs(shownCents - spentCents) < 100
-      ? previousCents / 100
+      ? (usualPace
+          ? months.reduce((sum, item) => sum + centsIn(item), 0) / months.length
+          : centsIn(previous)) / 100
       : null;
   const left = limit === null ? null : limit / 100 - spent;
   const used = limit ? spentCents / limit : 0;
@@ -168,7 +197,9 @@ export function spendingPicture({
       ? null
       : change === 0
         ? `The same as ${words.title}`
-        : `${wholeMoney(Math.abs(change))} ${change < 0 ? "less" : "more"} than ${words.title}`;
+        : usualPace
+          ? `${wholeMoney(Math.abs(change))} ${change < 0 ? "under" : "over"} ${words.title}`
+          : `${wholeMoney(Math.abs(change))} ${change < 0 ? "less" : "more"} than ${words.title}`;
   // With no limit, an open bucket is shown as its part of everything spent.
   const part = name && limit === null && netCents > 0 ? shareWords(spentCents / netCents) : null;
   const whole =
@@ -206,6 +237,7 @@ export function spendingPicture({
         ? `${wholeMoney(spent)}, ${part}`
         : `${wholeMoney(spent)}${soFar ? " so far" : ""}`;
   const drawn = ceiling !== null || (usual !== null && Math.max(usual, spent) > 0);
+  const height = name ? bucketArtHeight : spendingArtHeight;
   return {
     palette,
     title,
@@ -214,6 +246,7 @@ export function spendingPicture({
       .join(" "),
     art: drawn ? (
       <SpendingWater
+        height={height}
         spent={spent}
         limit={ceiling}
         usual={usual}
@@ -230,7 +263,7 @@ export function spendingPicture({
         dark={dark}
       />
     ),
-    artHeight: spendingArtHeight,
+    artHeight: height,
     artLabel: drawn
       ? [
           share ? `${wholeMoney(spent)}, ${share}` : spentLabel,
@@ -244,6 +277,13 @@ export function spendingPicture({
 
 /** Buckets shown before "Show more": three full rows. */
 const preview = 6;
+
+const notes = {
+  leftOut: (amount: string) => `Uncategorized spending left out: ${amount}`,
+  moves: "Moves between your own accounts never count as spending.",
+  none: "No spending in this period.",
+  partial: "Some spending is still missing, so I can’t say how much room each one has.",
+};
 
 /** Every bucket or category as a tile that fills as its money is used. */
 export function SpendingBuckets({
@@ -270,22 +310,17 @@ export function SpendingBuckets({
   return (
     <>
       {ranked.length ? (
-        <Section
+        <SheetSection
           title={dashboard.effectiveGrouping === "buckets" ? "Buckets" : "Where it went"}
-          action={
-            <SettingsAccentProvider workspace="finances">
-              <Action
-                label="Edit"
-                accessibilityLabel="Edit budget buckets"
-                onPress={() =>
-                  router.push({
-                    pathname: "/finance-budget-plan",
-                    params: { view: "buckets", month: from.slice(0, 7) },
-                  })
-                }
-              />
-            </SettingsAccentProvider>
-          }
+          action={{
+            label: "Edit",
+            accessibilityLabel: "Edit budget buckets",
+            onPress: () =>
+              router.push({
+                pathname: "/finance-budget-plan",
+                params: { view: "buckets", month: from.slice(0, 7) },
+              }),
+          }}
         >
           <View
             style={{
@@ -310,37 +345,37 @@ export function SpendingBuckets({
               );
             })}
           </View>
-        </Section>
+        </SheetSection>
       ) : (
-        <Card>
-          <Copy secondary>No spending in this period.</Copy>
-        </Card>
+        <SheetNote>{notes.none}</SheetNote>
       )}
       {hidden > 0 && (
-        <Card rows>
-          <FinanceRow
+        <SheetRows>
+          <SheetRow
             title={expanded ? "Show fewer" : `Show ${hidden} more`}
-            icon="views"
+            leading={<IconTile icon="views" tone={moneyTone.gray} />}
             onPress={() => setExpanded(!expanded)}
           />
-        </Card>
+        </SheetRows>
       )}
-      {plan && !budget && (
-        <Copy secondary>
-          Some spending is still missing, so I can’t say how much room each one has.
-        </Copy>
-      )}
+      {plan && !budget && <SheetNote>{notes.partial}</SheetNote>}
       {dashboard.excludedUncategorizedCents !== 0 && (
-        <Copy secondary>
-          Uncategorized spending left out:{" "}
-          {formatMoney(dashboard.excludedUncategorizedCents / 100, "USD")}
-        </Copy>
+        <SheetNote>
+          {notes.leftOut(formatMoney(dashboard.excludedUncategorizedCents / 100, "USD"))}
+        </SheetNote>
       )}
     </>
   );
 }
 
-/** The open part of the summary by shop, before the list of every charge. */
+/** Places a person walks into are visited; everything else is charged. */
+const visited = new Set<IconName>(["coffee", "categoryDining", "categoryGroceryCart"]);
+const times = (count: number, icon: IconName) =>
+  `${count} ${visited.has(icon) ? "visit" : "charge"}${count === 1 ? "" : "s"}`;
+/** Shops listed before the small ones are added up. */
+const listed = 5;
+
+/** An open bucket by shop, under one readable name each. A shop opens into its charges. */
 export function SpendingShops({
   title,
   dashboard,
@@ -350,8 +385,11 @@ export function SpendingShops({
   dashboard: FinanceSpendingDashboard;
   reference: FinanceSpendingReferenceFilter;
 }) {
-  const icon = useCategoryIcon()(title);
+  const categoryIcon = useCategoryIcon();
+  const [open, setOpen] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   const group = findGroup(dashboard, reference.groupId);
+  const icon = categoryIcon(title, group?.visual?.icon, group?.kind ?? "category");
   const ids = group && new Set(group.drillDown?.contributionIds);
   const shops = shopTotals(
     dashboard.snapshot.contributions.filter(
@@ -360,31 +398,53 @@ export function SpendingShops({
     ),
     dashboard.transactions,
   );
-  const rest = shops.slice(shops.length > 6 ? 5 : 6);
-  const count = (charges: number) => `${charges} ${charges === 1 ? "charge" : "charges"}`;
+  // One small shop is not worth hiding.
+  const rest = all || shops.length <= listed + 1 ? [] : shops.slice(listed);
+  if (!shops.length) return <SheetNote>{notes.none}</SheetNote>;
+  const tile = <IconTile icon={icon} tone={iconTone(icon)} />;
   return (
-    <Section title={title}>
-      {shops.length > 0 && (
-        <Card rows>
-          {shops.slice(0, rest.length ? 5 : 6).map((shop) => (
-            <FinanceRow
-              key={shop.name}
-              title={shop.name}
-              subtitle={count(shop.visits)}
-              icon={icon}
-              value={formatMoney(shop.cents / 100, "USD")}
-            />
-          ))}
-          {rest.length > 0 && (
-            <FinanceRow
-              title={`${rest.length} more`}
-              subtitle={count(rest.reduce((sum, shop) => sum + shop.visits, 0))}
-              icon={icon}
-              value={formatMoney(rest.reduce((sum, shop) => sum + shop.cents, 0) / 100, "USD")}
-            />
-          )}
-        </Card>
-      )}
-    </Section>
+    <SheetSection title="Where it went">
+      <SheetRows>
+        {shops.slice(0, shops.length - rest.length).flatMap((shop) => [
+          <SheetRow
+            key={shop.name}
+            title={shop.name}
+            detail={times(shop.visits, icon)}
+            value={shopMoney(shop.cents)}
+            leading={tile}
+            accessibilityHint={open === shop.name ? "Hides its charges" : "Shows its charges"}
+            onPress={() => setOpen(open === shop.name ? null : shop.name)}
+          />,
+          ...(open === shop.name
+            ? shop.charges.map((charge) => (
+                <SheetRow
+                  key={charge.id}
+                  title={formatLocalDate(charge.date)}
+                  value={formatMoney(charge.netCents / 100, "USD")}
+                  leading={<View style={{ width: 36 }} />}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/finance-transaction",
+                      params: { id: charge.transactionId },
+                    })
+                  }
+                />
+              ))
+            : []),
+        ])}
+        {rest.length > 0 && (
+          <SheetRow
+            title={`${rest.length} more`}
+            value={shopMoney(rest.reduce((sum, shop) => sum + shop.cents, 0))}
+            leading={tile}
+            onPress={() => setAll(true)}
+          />
+        )}
+      </SheetRows>
+      <SheetNote>{notes.moves}</SheetNote>
+    </SheetSection>
   );
 }
+/** Whole dollars, except where that would read as nothing. */
+const shopMoney = (cents: number) =>
+  Math.abs(cents) < 100 ? formatMoney(cents / 100, "USD") : wholeMoney(cents / 100);

@@ -10,6 +10,7 @@ import { BudgetPlanDestinations, FinanceBudgetPlanScreen } from "./budget-plan";
 import { monthName } from "./budget-write";
 import { spendingMonth } from "./spending-math";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
@@ -30,7 +31,8 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The full editors. iPhone has forms of its own, tested in money-forms.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
@@ -53,6 +55,7 @@ const h = vi.hoisted(() => ({
     getFinanceBudgetPace: vi.fn(),
   },
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({
     children,
@@ -130,7 +133,9 @@ vi.mock("react-native", () => {
       value,
       onChangeText,
       editable = true,
+      autoFocus,
     }: {
+      autoFocus?: boolean;
       accessibilityLabel?: string;
       value: string;
       onChangeText: (value: string) => void;
@@ -138,6 +143,7 @@ vi.mock("react-native", () => {
     }) => (
       <input
         aria-label={accessibilityLabel}
+        data-autofocus={autoFocus}
         disabled={!editable}
         value={value}
         onChange={(event) => onChangeText(event.target.value)}
@@ -154,6 +160,7 @@ vi.mock("../../components/icons", () => ({
 vi.mock("../../components/glass-surface", () => ({
   GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("../../components/app-toaster", () => ({ AppToaster: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
@@ -1390,4 +1397,25 @@ it("reopens a saved debt, goal and uncategorized spending line with their links"
     { key: "Card payment", kind: "debt", amount: 400, accountId: CARD },
     { key: "Reserve", kind: "goal", amount: 2000, goalId: GOAL },
   ]);
+});
+
+it("says a bucket without a limit has none, and never marks it as over", async () => {
+  const data = taxonomy([bucket(ESSENTIALS, "Essentials", [GROCERIES])]);
+  data.taxonomy.rollups[1] = {
+    ...data.taxonomy.rollups[1],
+    budgeted: 0,
+    spent: 1234.5,
+    remaining: -1234.5,
+  };
+  h.api.listFinanceBudgetBuckets.mockResolvedValue(data);
+  open({ view: "buckets", month: "2026-11" });
+  expect(await screen.findByText("$1,234.50 spent, no limit")).toBeTruthy();
+  expect(screen.getByText("$200.00 of $600.00")).toBeTruthy();
+  expect(screen.queryByText(/of \$0\.00/)).toBeNull();
+});
+
+it("opens Add bucket at its title, without the keyboard scrolling it away", async () => {
+  open({ view: "bucket", month: "2026-11" });
+  expect((await screen.findByLabelText("Name")).getAttribute("data-autofocus")).toBeNull();
+  expect(screen.getAllByText("Add bucket").length).toBeGreaterThan(1);
 });

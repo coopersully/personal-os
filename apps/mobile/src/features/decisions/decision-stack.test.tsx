@@ -131,7 +131,7 @@ it("answers the top card with Yes and No buttons and counts the cards waiting be
   expect(screen.getByText("Use Groceries 1?")).toBeVisible();
   expect(screen.getByText("Finances")).toBeVisible();
   expect(screen.getByText("Every Market charge 1 was groceries")).toBeVisible();
-  expect(screen.getByText("2 more waiting")).toBeVisible();
+  expect(screen.getByText("1 of 3")).toBeVisible();
   expect(screen.queryByText("Use Groceries 2?")).toBeNull();
 
   fireEvent.click(button("Yes: Use Groceries 1?"));
@@ -139,13 +139,13 @@ it("answers the top card with Yes and No buttons and counts the cards waiting be
   await screen.findByText("Use Groceries 2?");
   expect(h.toast.loading).toHaveBeenCalledWith("Saving decision…");
   expect(h.toast.success).toHaveBeenCalledWith("Category accepted", { id: "toast-1" });
-  expect(screen.getByText("1 more waiting")).toBeVisible();
+  expect(screen.getByText("1 of 2")).toBeVisible();
 
   fireEvent.click(button("No: Use Groceries 2?"));
   expect(decide).toHaveBeenLastCalledWith(card(2), "no");
   await screen.findByText("Use Groceries 3?");
   expect(h.toast.success).toHaveBeenLastCalledWith("Proposal declined", { id: "toast-1" });
-  expect(screen.queryByText(/more waiting/)).toBeNull();
+  expect(screen.queryByText(/of \d/)).toBeNull();
   expect(screen.queryByText(inlineResults)).toBeNull();
 });
 
@@ -391,6 +391,21 @@ it.each([true, false])(
   },
 );
 
+it("draws a question no workspace owns in ink, under the name of who asks", () => {
+  render(
+    <DecisionStack
+      decisions={[card(1, { from: { label: "From a chat", icon: "comment" }, helper: "Tasks" })]}
+      decide={vi.fn()}
+      count={null}
+    />,
+  );
+  expect(screen.getByText("From a chat · Tasks")).toBeVisible();
+  expect(screen.queryByText(/Finances/)).toBeNull();
+  const yes = button("Yes: Use Groceries 1?");
+  const roles = colorRoles.light;
+  expect(yes.parentElement).toHaveStyle({ backgroundColor: roles.foreground });
+  expect(screen.getByText("Yes")).toHaveStyle({ color: roles.canvas });
+});
 it("answers a button at once, and keeps the next card coming when a refresh follows", async () => {
   h.reduceMotion = false;
   h.animate.mockImplementation(() => {});

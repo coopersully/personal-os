@@ -86,6 +86,7 @@ vi.mock("../../components/screen", () => ({
 }));
 
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   AppState: { addEventListener: () => ({ remove: vi.fn() }) },
   Linking: { openURL: vi.fn() },
   ScrollView: ({ children }: PropsWithChildren) => <div>{children}</div>,

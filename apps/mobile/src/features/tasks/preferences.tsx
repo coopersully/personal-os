@@ -3,13 +3,13 @@ import { router, Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
-import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useContainerOption } from "./container-options";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { SearchableChoice } from "./searchable-choice";
 import { Action, Choice, confirm, FormBody, NavigationRow, Section, State, ToggleRow } from "./ui";
 export function TaskPreferencesScreen({ relatedSettings }: { relatedSettings?: ReactNode } = {}) {
@@ -281,7 +281,7 @@ function Preferences({
           />
         )}
       </FormBody>
-      <FormSaveSpace />
+      <FormSaveSpace always />
       <FormSave
         disabled={!edited || action.pending || needsReview}
         onPress={() =>

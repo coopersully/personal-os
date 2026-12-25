@@ -19,6 +19,8 @@ import {
 import { CashflowForm } from "./cashflow-form";
 import {
   cashflowDate,
+  costStatement,
+  isObligation,
   latestSchedule,
   parseCents,
   type RecurringItem,
@@ -50,6 +52,11 @@ function ScheduleForm(props: {
   const write = useFinanceWrite();
   // The statement is made about the versions that were open; a refresh never moves them.
   const [{ item, kind, previous, account, timezone }] = useState(props);
+  // A cost stated after the schedule replaces the schedule's own amount.
+  const cost = previous && isObligation(item) ? costStatement(item) : null;
+  const known = cost
+    ? { basis: cost.fixedness, cents: cost.expectedAmountCents }
+    : { basis: previous?.amountBasis, cents: previous?.amountCents };
   const [draft, setDraft] = useState<ScheduleDraft>({
     cadence: previous?.cadence ?? "",
     timezone: previous?.timezone ?? timezone ?? "",
@@ -57,8 +64,8 @@ function ScheduleForm(props: {
     effectiveFrom: null,
     day1: previous?.semimonthlyDays ? String(previous.semimonthlyDays[0]) : "",
     day2: previous?.semimonthlyDays ? String(previous.semimonthlyDays[1]) : "",
-    amountBasis: previous?.amountBasis ?? "",
-    amount: previous?.amountCents == null ? "" : (previous.amountCents / 100).toFixed(2),
+    amountBasis: known.basis ?? "",
+    amount: known.cents == null ? "" : (known.cents / 100).toFixed(2),
     currencyCode: account?.currencyCode ?? previous?.currencyCode ?? "",
   });
   const [edited, setEdited] = useState(false);

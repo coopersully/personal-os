@@ -20,7 +20,7 @@ export function SegmentedControl({
   const { fontScale } = useWindowDimensions();
   const tabWidth =
     width && options.length <= 3 && options.every((option) => option.label.length <= 32)
-      ? Math.max(76 * fontScale, (width - 2 * spacing.xs) / options.length)
+      ? Math.max(76 * Math.min(fontScale, 1.6), (width - 2 * spacing.xs) / options.length)
       : undefined;
   return (
     <View
@@ -60,6 +60,7 @@ export function SegmentedControl({
                 }}
               >
                 <Text
+                  maxFontSizeMultiplier={1.6}
                   style={{
                     textAlign: "center",
                     fontSize: 14,

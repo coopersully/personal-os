@@ -15,13 +15,19 @@ const h = vi.hoisted(() => ({
   dismiss: vi.fn(),
   toaster: {} as Record<string, unknown>,
   overlay: {} as Record<string, unknown>,
+  keyboard: 0,
+  window: { width: 390, height: 844, fontScale: 1, scale: 3 },
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../test/native")),
   Platform: h.platform,
+  useWindowDimensions: () => h.window,
 }));
 vi.mock("expo-router", () => ({ usePathname: () => h.path }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 50 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 50, bottom: 34 }),
+}));
+vi.mock("./forms/form-save", () => ({ useFormKeyboardOffset: () => h.keyboard }));
 vi.mock("react-native-screens", () => ({
   FullWindowOverlay: ({ children, ...props }: PropsWithChildren) => {
     h.overlay = props;
@@ -40,6 +46,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.platform.OS = "ios";
   h.path = "/tasks";
+  h.keyboard = 0;
   h.dismiss.mockClear();
 });
 afterEach(() => {
@@ -54,10 +61,12 @@ const show = (props: Record<string, unknown>) => (
 );
 const after = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
-it("sits below the header buttons and leaves the page to VoiceOver on iPhone", () => {
+it("rests above the dock and round button and leaves the page to VoiceOver on iPhone", () => {
   render(<AppToaster />);
   expect(h.toaster).toMatchObject({
-    offset: 126,
+    position: "bottom-center",
+    // The home indicator, the dock, then the 56-point button with its space.
+    offset: 34 + 56 + 80,
     ToasterOverlayWrapper: ToastOverlay,
     ToastWrapper: BriefToast,
   });
@@ -66,15 +75,36 @@ it("sits below the header buttons and leaves the page to VoiceOver on iPhone", (
   expect(h.overlay).toEqual({ unstable_accessibilityContainerViewIsModal: false });
 });
 
-it.each(["/tasks/habits", "/tasks/goals"])("clears the way back to Browse on %s", (path) => {
-  h.path = path;
+it("rests lower without a dock, and above an open keyboard", () => {
+  h.path = "/settings";
   render(<AppToaster />);
-  // The header, up to 20 points of page, the 44-point link.
-  expect(h.toaster.offset).toBeGreaterThanOrEqual(126 + 20 + 44);
-  h.platform.OS = "web";
+  expect(h.toaster.offset).toBe(34 + 80);
+  h.path = "/tasks";
+  h.keyboard = 336;
   render(<AppToaster />);
-  expect(h.toaster.offset).toBe(62);
+  expect(h.toaster.offset).toBe(336 + 80);
 });
+
+it.each([
+  [1, 844],
+  [3.1, 844],
+  [3.1, 667],
+])(
+  "keeps a notice's words to a third of the screen at text size %s on %s points",
+  (scale, height) => {
+    h.window = { ...h.window, height, fontScale: scale };
+    render(<AppToaster />);
+    h.window = { ...h.window, height: 844, fontScale: 1 };
+    expect(h.toaster.maxFontSizeMultiplier).toBe(1.6);
+    const { titleStyle } = h.toaster.toastOptions as {
+      titleStyle: { maxHeight: number; lineHeight: number };
+    };
+    expect(titleStyle.maxHeight).toBeLessThanOrEqual(height / 3);
+    // Whole lines only, so no line is cut through.
+    const line = titleStyle.lineHeight * Math.min(1.6, scale);
+    expect(titleStyle.maxHeight / line).toBeCloseTo(Math.round(titleStyle.maxHeight / line));
+  },
+);
 
 it("shows newer notices beside one that must keep its Undo", () => {
   render(<AppToaster />);
@@ -94,9 +124,16 @@ it("shows newer notices beside one that must keep its Undo", () => {
 it("keeps the browser's place and time", () => {
   h.platform.OS = "web";
   render(<AppToaster />);
-  expect(h.toaster).toMatchObject({ offset: 62, duration: 5000 });
+  expect(h.toaster).toMatchObject({ position: "top-center", offset: 62, duration: 5000 });
   expect(h.toaster).not.toHaveProperty("ToasterOverlayWrapper");
   expect(h.toaster).not.toHaveProperty("ToastWrapper");
+});
+
+it("marks a problem with an icon, and never plain news", () => {
+  render(<AppToaster />);
+  const icons = h.toaster.icons as Record<string, unknown>;
+  expect(icons.info).toBeNull();
+  expect(icons.error).toBeTruthy();
 });
 
 it.each(["success", "info"])("ends a plain %s after three seconds", (variant) => {

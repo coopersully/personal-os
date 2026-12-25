@@ -37,3 +37,12 @@ it("refuses to overwrite unreadable preferences", async () => {
   await expect(saveCalendarSet("owner-a", { name: "Everyday", selectedIds: [] })).rejects.toThrow();
   expect(h.values.get("calendar-sets-v1.owner-a")).toBe("broken");
 });
+
+it.each([
+  ["something that isn’t a list", "{}"],
+  ["more sets than there are names", JSON.stringify(Array(6).fill({ name: "Work" }))],
+  ["a set that isn’t one", "[null]"],
+])("refuses %s", async (_name, raw) => {
+  h.values.set("calendar-sets-v1.owner-a", raw);
+  await expect(readCalendarSets("owner-a")).rejects.toThrow("Invalid saved set");
+});

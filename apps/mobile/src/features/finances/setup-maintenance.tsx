@@ -171,7 +171,7 @@ export function SetupMaintenance() {
             <FinanceRow
               title="Answer in Review"
               icon="check"
-              onPress={() => router.navigate("/finances/assistant")}
+              onPress={() => router.navigate("/finances/assistant?view=For+you")}
             />
           )}
           {unchecked && !pending && (

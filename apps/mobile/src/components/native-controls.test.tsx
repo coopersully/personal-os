@@ -1,22 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import {
-  Fragment,
-  type PropsWithChildren,
-  type ReactElement,
-  type ReactNode,
-  useState,
-} from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DateField } from "../features/tasks/date-field.ios";
-import { OptionsMenu } from "../features/tasks/options-menu.ios";
-import { buildViewOptions } from "../features/tasks/view-options";
-import { workspaces } from "../theme";
 import { AppToaster } from "./app-toaster";
 import { EditorClose } from "./editor-close";
 import { Icon } from "./icons";
-import { RowActions } from "./row-actions.ios";
-import { WorkspacePicker } from "./workspace-picker.ios";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -29,9 +18,6 @@ const h = vi.hoisted(() => {
     dark: false,
     path: "/tasks",
     timezone: "America/New_York" as string | undefined,
-    reduced: false,
-    assetsReady: true,
-    sources: [] as unknown[][],
     toaster: {} as Record<string, unknown>,
     change: vi.fn(),
   };
@@ -65,13 +51,6 @@ vi.mock("sonner-native", () => ({
     );
   },
 }));
-vi.mock("expo-asset", () => ({
-  useAssets: (sources: unknown[]) => {
-    h.sources.push(sources);
-    return [h.assetsReady ? sources.map((source) => ({ localUri: `asset:${source}` })) : undefined];
-  },
-}));
-vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => h.reduced }));
 vi.mock("@expo/ui/community/datetime-picker", () => ({
   default: ({
     value,
@@ -100,102 +79,11 @@ vi.mock("@expo/ui/community/datetime-picker", () => ({
     </div>
   ),
 }));
-type Modifier = { kind: string; value: unknown };
-vi.mock("@expo/ui/swift-ui/modifiers", () => {
-  const modifier =
-    (kind: string) =>
-    (value?: unknown, ...rest: unknown[]) => ({ kind, value, rest });
-  return Object.fromEntries([
-    ..."accessibilityLabel disabled font lineLimit foregroundStyle frame pickerStyle tag accessibilityHidden animation glassEffect offset padding resizable buttonStyle buttonBorderShape"
-      .split(" ")
-      .map((name) => [name, modifier(name)]),
-    ["Animation", { snappy: modifier("snappy") }],
-  ]);
-});
-vi.mock("@expo/ui/swift-ui", async () => {
-  const { Children } = await import("react");
-  const Box = ({ children }: PropsWithChildren) => <div>{children}</div>;
-  const Text = ({ children, modifiers }: PropsWithChildren<{ modifiers?: Modifier[] }>) => (
-    <span data-modifiers={JSON.stringify(modifiers)}>{children}</span>
-  );
-  return {
-    Host: Box,
-    HStack: Box,
-    VStack: Box,
-    ZStack: Box,
-    GlassEffectContainer: Box,
-    Section: Box,
-    Text,
-    Rectangle: ({ modifiers }: { modifiers: Modifier[] }) => (
-      <div data-testid="glass-shape" data-modifiers={JSON.stringify(modifiers)} />
-    ),
-    Image: ({ uiImage }: { uiImage?: string }) => <img alt="Menu icon" src={uiImage} />,
-    Menu: ({ children, modifiers }: PropsWithChildren<{ modifiers?: Modifier[] }>) => (
-      <section
-        aria-label={String(
-          modifiers?.find((m) => m.kind === "accessibilityLabel")?.value ?? "Menu",
-        )}
-      >
-        {children}
-      </section>
-    ),
-    Button: ({
-      children,
-      label,
-      onPress,
-      modifiers,
-      role,
-    }: PropsWithChildren<{
-      label?: string;
-      onPress?: () => void;
-      modifiers?: Modifier[];
-      role?: string;
-    }>) => (
-      <button
-        type="button"
-        disabled={!!modifiers?.find((m) => m.kind === "disabled")?.value}
-        data-native-role={role}
-        onClick={onPress}
-      >
-        {label ?? children}
-      </button>
-    ),
-    Picker: ({
-      children,
-      label,
-      selection,
-      onSelectionChange,
-    }: PropsWithChildren<{
-      label: string;
-      selection: string;
-      onSelectionChange: (value: string) => void;
-    }>) => (
-      <select
-        aria-label={label}
-        value={selection}
-        onChange={(event) => onSelectionChange(event.target.value)}
-      >
-        {Children.toArray(children).map((child) => {
-          const element = child as ReactElement<{ modifiers: Modifier[]; children: string }>;
-          const value = String(element.props.modifiers.find((m) => m.kind === "tag")?.value);
-          return (
-            <option key={value} value={value}>
-              {element.props.children}
-            </option>
-          );
-        })}
-      </select>
-    ),
-  };
-});
 beforeEach(() => {
   vi.clearAllMocks();
   h.dark = false;
   h.path = "/tasks";
   h.timezone = "America/New_York";
-  h.reduced = false;
-  h.assetsReady = true;
-  h.sources = [];
 });
 afterEach(() => {
   cleanup();
@@ -283,104 +171,6 @@ it("does not invent a timezone before the account is available", () => {
   const { container } = render(<DateForm />);
   expect(container).toBeEmptyDOMElement();
 });
-it("provides native view pickers and keeps detailed filters separate", () => {
-  const change = vi.fn(),
-    advanced = vi.fn(),
-    reset = vi.fn();
-  render(
-    <OptionsMenu
-      choices={buildViewOptions({ sort: "auto" }, { view: "all" })}
-      onChange={change}
-      onAdvanced={advanced}
-      onReset={reset}
-    />,
-  );
-  fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "priority" } });
-  expect(change).toHaveBeenCalledWith("sort", "priority");
-  fireEvent.change(screen.getByLabelText("Group by"), { target: { value: "project" } });
-  expect(change).toHaveBeenCalledWith("group", "project");
-  fireEvent.click(screen.getByRole("button", { name: "Filters…" }));
-  expect(advanced).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "Reset view" }));
-  expect(reset).toHaveBeenCalledOnce();
-  expect(screen.queryByLabelText("Priority")).not.toBeInTheDocument();
-});
-it("puts destructive native actions last with matching colored icon assets", () => {
-  const trash = vi.fn(),
-    pin = vi.fn();
-  const { rerender } = render(
-    <RowActions
-      label="Task actions"
-      actions={[
-        { id: "trash", label: "Move to Trash", icon: "trash", destructive: true, onPress: trash },
-        { id: "pin", label: "Pin", icon: "pin", onPress: pin },
-      ]}
-    />,
-  );
-  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
-    "Pin",
-    "Move to Trash",
-  ]);
-  expect(screen.getByRole("button", { name: /Move to Trash/ })).toHaveAttribute(
-    "data-native-role",
-    "destructive",
-  );
-  expect(screen.getAllByRole("img")[1]).toHaveAttribute(
-    "src",
-    expect.stringContaining("TrashMenuDestructiveLight.png"),
-  );
-  fireEvent.click(screen.getByRole("button", { name: /Move to Trash/ }));
-  expect(trash).toHaveBeenCalledOnce();
-  h.dark = true;
-  rerender(
-    <RowActions
-      label="Task actions"
-      placement="header"
-      actions={[
-        {
-          id: "trash",
-          label: "Move to Trash",
-          icon: "trash",
-          destructive: true,
-          disabled: true,
-          onPress: trash,
-        },
-        { id: "pin", label: "Pin", icon: "pin", onPress: pin },
-      ]}
-    />,
-  );
-  expect(screen.getAllByRole("img")[1]).toHaveAttribute(
-    "src",
-    expect.stringContaining("TrashMenuDestructiveDark.png"),
-  );
-  expect(screen.getByRole("button", { name: /Move to Trash/ })).toBeDisabled();
-  h.assetsReady = false;
-  rerender(
-    <RowActions
-      label="Task actions"
-      actions={[
-        { id: "edit", label: "Edit", icon: "target", onPress: pin },
-        { id: "pin", label: "Pin", icon: "pin", onPress: pin },
-      ]}
-    />,
-  );
-  expect(screen.queryAllByRole("img")).toHaveLength(0);
-});
-it("uses a direct action for one choice and omits an empty action menu", () => {
-  const press = vi.fn();
-  const { rerender } = render(
-    <RowActions
-      label="Actions"
-      placement="header"
-      actions={[{ id: "save", label: "Save", icon: "save", onPress: press }]}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(press).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("region", { name: "Actions" })).not.toBeInTheDocument();
-  rerender(<RowActions label="Actions" actions={[]} />);
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
-});
 it("preserves native close accessibility and the disabled state", () => {
   const press = vi.fn();
   const { rerender } = render(<EditorClose label="Close" onPress={press} />);
@@ -388,25 +178,6 @@ it("preserves native close accessibility and the disabled state", () => {
   expect(press).toHaveBeenCalledOnce();
   rerender(<EditorClose label="Cancel" disabled onPress={press} />);
   expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-});
-it("passes native glass modifiers for vertical selection and respects Reduce Motion", () => {
-  const { rerender } = render(<WorkspacePicker selected="tasks" options={workspaces} />);
-  expect(screen.getAllByTestId("glass-shape")).toHaveLength(2);
-  expect(screen.getAllByTestId("glass-shape")[1].getAttribute("data-modifiers")).toContain(
-    '"kind":"glassEffect"',
-  );
-  expect(screen.getAllByTestId("glass-shape")[1].getAttribute("data-modifiers")).toContain(
-    '"kind":"animation"',
-  );
-  h.reduced = true;
-  h.dark = true;
-  rerender(<WorkspacePicker selected="mail" options={workspaces} />);
-  expect(screen.getAllByTestId("glass-shape")[1].getAttribute("data-modifiers")).not.toContain(
-    '"kind":"animation"',
-  );
-  h.assetsReady = false;
-  rerender(<WorkspacePicker selected={null} options={workspaces} />);
-  expect(screen.getAllByTestId("glass-shape")).toHaveLength(1);
 });
 it("selects filled icons when available and keeps unsupported glyphs as outlines", () => {
   const { rerender } = render(<Icon name="tasks" filled color="purple" />);

@@ -7,6 +7,7 @@ import {
   knowledgeLifecycleInputSchema,
   knowledgeMutationInputSchema,
   knowledgeMutationResultSchema,
+  knowledgeOverviewSchema,
   knowledgePageSchema,
   knowledgeQueryObjectSchema,
   knowledgeQuerySchema,
@@ -18,6 +19,7 @@ import {
   knowledgeTagMergeInputSchema,
   knowledgeTagMergeSchema,
   knowledgeTagUnmergeInputSchema,
+  knowledgeUsageSummarySchema,
   recordMemoryUseSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
@@ -182,6 +184,26 @@ export function registerKnowledgeRoutes({
       parseKnowledgeResponse(
         knowledgeTagMergeSchema,
         await tags.unmerge(context.get("principal"), input),
+      ),
+    );
+  });
+  // Person only: the service refuses agents.
+  app.get("/v1/knowledge/overview", async (context) =>
+    context.json(
+      parseKnowledgeResponse(
+        knowledgeOverviewSchema,
+        await contextService.overview(context.get("principal")),
+      ),
+    ),
+  );
+  app.get("/v1/knowledge/:id{[0-9a-fA-F-]{36}}/usage", async (context) => {
+    const { id } = knowledgeReadInputSchema.parse(
+      pathInput(queryParameters(context), "id", context.req.param("id")),
+    );
+    return context.json(
+      parseKnowledgeResponse(
+        knowledgeUsageSummarySchema,
+        await contextService.usage(context.get("principal"), id),
       ),
     );
   });

@@ -1,9 +1,9 @@
 import type { MailGlance } from "@personal-os/domain";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
-import { Icon } from "../../components/icons";
+import { Chevron } from "../../components/chevron";
 import { Picture, pictureOverlap, pictureWidth } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
-import { spacing, touchTarget, useTheme } from "../../theme";
+import { touchTarget, useTheme } from "../../theme";
 import { inboxLetter, inboxSentence, subjectText } from "./inbox-glance";
 import { InboxArt, inboxPictureHeight, letterBounds } from "./inbox-picture";
 import { senderName } from "./logic";
@@ -54,15 +54,17 @@ export function InboxHero({
                   alignSelf: "flex-start",
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: spacing.xs,
+                  gap: 6,
                   opacity: pressed ? 0.6 : 1,
                 })}
               >
-                <Text style={{ color: "#ffffff", fontSize: 16 }}>{handled} handled today</Text>
-                <Icon name="chevron" size={14} color="#ffffff" />
+                <Text maxFontSizeMultiplier={1.6} style={{ color: "#ffffff", fontSize: 16 }}>
+                  {handled} handled today
+                </Text>
+                <Chevron size="text" color="#ffffff" />
               </Pressable>
             ) : glance && !known ? (
-              <Text style={{ color: "#ffffff", fontSize: 16 }}>
+              <Text maxFontSizeMultiplier={1.6} style={{ color: "#ffffff", fontSize: 16 }}>
                 The first check hasn’t finished yet.
               </Text>
             ) : null}

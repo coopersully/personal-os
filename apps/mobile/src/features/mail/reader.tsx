@@ -65,7 +65,7 @@ import {
 import { sendUnconfirmed, useMailDrafts, useUnconfirmedSendsRestored } from "./drafts";
 import { EARLIER_SHOWN, EarlierMessages, FoldedMessage } from "./folded-message";
 import { useHeldSends } from "./held-send";
-import { actionsKey, senderName } from "./logic";
+import { senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { readableMail } from "./message-content";
 import { useExpectNoReply } from "./rules";
@@ -212,7 +212,6 @@ function ConversationReader({
   actions,
   compose = false,
   replying,
-  inline = false,
   sheet,
   needsYou,
   leave,
@@ -586,7 +585,7 @@ function ConversationReader({
             leading={
               offered.length ? (
                 <RowActions
-                  key={inline ? thread.id : actionsKey(offered)}
+                  key={thread.id}
                   placement="header"
                   label="Conversation actions"
                   actions={[...offered, ...(waiting && done ? [done] : []), ...other]}
@@ -612,6 +611,7 @@ function ConversationReader({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text
               accessibilityRole="header"
+              maxFontSizeMultiplier={1.6}
               style={{ flex: 1, color: t.ink, fontWeight: "700", fontSize: 26 }}
             >
               {decodeHTMLStrict(thread.subject) || "No subject"}

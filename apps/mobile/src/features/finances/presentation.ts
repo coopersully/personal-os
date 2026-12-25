@@ -10,13 +10,6 @@ export function formatMoney(
     currencyDisplay: currency === "USD" ? "symbol" : "code",
   }).format(value);
 }
-/** A legacy aggregate is displayable only when its source currencies agree. */
-export function currencyForTotals(
-  accounts: readonly { currencyCode: string | null }[],
-): string | null {
-  const codes = new Set(accounts.map((account) => account.currencyCode));
-  return codes.size === 1 ? ([...codes][0] ?? null) : null;
-}
 export function upcomingScope(timezone: string, now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
@@ -31,24 +24,6 @@ export function upcomingScope(timezone: string, now = new Date()) {
   return { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
 }
 
-export function aggregateCurrency(
-  value:
-    | {
-        accounts: {
-          balance: number | null;
-          currencyCode: string | null;
-          includeInPlanning: boolean;
-        }[];
-        accountSemantics: { trustworthy: boolean };
-      }
-    | undefined,
-) {
-  if (!value?.accountSemantics.trustworthy) return null;
-  const included = value.accounts.filter((account) => account.includeInPlanning);
-  if (included.some((account) => account.balance == null || !Number.isFinite(account.balance)))
-    return null;
-  return currencyForTotals(included);
-}
 export function expectedAmount(item: {
   source: { kind: "income" | "obligation" };
   remainingExpectedCents: number | null;

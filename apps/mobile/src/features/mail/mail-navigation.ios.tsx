@@ -134,7 +134,11 @@ function MailPages() {
           toggle: () => setFolder(key),
         }))}
       />
-      <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: theme.secondary }}>
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.4}
+        style={{ fontSize: 14, fontWeight: "600", color: theme.secondary }}
+      >
         {selected.length === 1 && !all ? "in" : "across"}
       </Text>
       <MailFilterMenu

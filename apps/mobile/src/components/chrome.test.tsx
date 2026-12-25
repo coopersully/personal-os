@@ -403,6 +403,15 @@ describe("stack header options", () => {
       headerBackButtonDisplayMode: "minimal",
     });
   });
+  it("draws the trailing control in the ink the bar has over a picture", () => {
+    for (const actions of [[action("Edit")], [action("Edit"), action("Share")]]) {
+      const { headerRight } = editorActionsOptions("Actions", actions, theme);
+      const color = (item?: { tintColor?: string }) =>
+        (headerRight?.(item) as ReactElement<{ color?: string }> | undefined)?.props;
+      expect(color({ tintColor: "#ffffff" })).toMatchObject({ color: "#ffffff" });
+      expect(color()).toMatchObject({ color: undefined });
+    }
+  });
   it("keeps a single destructive action red in the screen's theme", () => {
     const archive = action("Archive", true);
     const light = editorActionsOptions("Record actions", [archive], theme);
@@ -436,7 +445,8 @@ describe("BackLink", () => {
     expect(link.textContent).toBe("Mailboxes");
     expect(styleOf(link)).toMatchObject({ minHeight: 44, flexDirection: "row", opacity: 1 });
     const chevron = screen.getByTestId("back-link-chevron");
-    expect(styleOf(chevron)).toEqual({ transform: [{ rotate: "180deg" }] });
+    // The box is the drawn arrow's own size, so the gap beside it is the one a person sees.
+    expect(styleOf(chevron)).toMatchObject({ width: (16 * 11) / 24, height: (16 * 20) / 24 });
     expect(chevron.querySelector('[data-icon="chevron"]')).not.toBeNull();
     expect(h.icons).toEqual([expect.objectContaining({ name: "chevron", size: 16 })]);
     fireEvent.click(link);

@@ -53,6 +53,7 @@ vi.mock("../finances/data", () => ({
     return { api: h, owner, currentSession: () => h.owner === owner };
   },
 }));
+vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 afterEach(() => {
   cleanup();
@@ -101,7 +102,7 @@ it("stacks Finance category decisions and accepts the top one through the review
   });
   mount();
   await screen.findByText("Market · $22.00");
-  expect(screen.getByText("1 more waiting")).toBeVisible();
+  expect(screen.getByText("1 of 2")).toBeVisible();
   expect(screen.queryByText("Cafe · $22.00")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Accept: Use Groceries?" }));
   await waitFor(() =>
@@ -314,7 +315,7 @@ it("keeps a note on the same purchase during a reorder and drops it when another
     await act(() => client.invalidateQueries({ queryKey: ["decisions", "demo", "finances"] }));
   }
   await poll([cafe, market]);
-  await screen.findByText("1 more waiting");
+  await screen.findByText("1 of 2");
   expect(screen.getByText("Market · $22.00")).toBeVisible();
   expect(screen.getByLabelText("Transaction note")).toHaveValue("Company card");
   await poll([cafe]);
@@ -396,7 +397,7 @@ it("settles several records with one answer, leaving out what the person uncheck
   mount();
   expect(await screen.findByText("Use Travel for 3 transactions?")).toBeVisible();
   expect(screen.getByText("Air Co · $66.00")).toBeVisible();
-  expect(screen.queryByText(/more waiting/)).toBeNull();
+  expect(screen.queryByText(/1 of 2/)).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
   expect(screen.getByText("Air Co · $44.00")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 2 transactions?" }));

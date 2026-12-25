@@ -4,6 +4,7 @@ import {
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
   type FinanceSetupPay,
+  financePayScheduleSchema,
   financeSetupBudgetStart,
   financeSetupChargeIsBill,
   financeSetupDraftSchema,
@@ -1076,4 +1077,20 @@ describe("reviewed pay contract", () => {
         .unavailableReason,
     ).toBe("missing_source");
   });
+});
+
+it("accepts only pay schedules whose next date is one of their paydays", () => {
+  const valid = (value: object) => financePayScheduleSchema.safeParse(value).success;
+  const twice = { cadence: "semimonthly", nextDate: "2026-12-31" };
+  expect(valid({ ...twice, semimonthlyDays: [15, 31] })).toBe(true);
+  // The 31st means the last day of a shorter month.
+  expect(valid({ ...twice, nextDate: "2027-02-28", semimonthlyDays: [15, 31] })).toBe(true);
+  expect(valid(twice)).toBe(false);
+  expect(valid({ ...twice, semimonthlyDays: [1, 15] })).toBe(false);
+  expect(valid({ ...twice, semimonthlyDays: [31, 15] })).toBe(false);
+  expect(valid({ cadence: "weekly", nextDate: "2026-12-31" })).toBe(true);
+  expect(valid({ cadence: "weekly", nextDate: "2026-12-31", semimonthlyDays: [15, 31] })).toBe(
+    false,
+  );
+  expect(valid({ cadence: "irregular", nextDate: "2026-12-31" })).toBe(false);
 });

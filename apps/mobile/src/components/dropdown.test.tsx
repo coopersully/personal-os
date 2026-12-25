@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   dark: false,
   still: true,
   measures: true,
+  pressed: false,
+  window: { width: 390, height: 844, fontScale: 1, scale: 3 },
   frame: [300, 200, 44, 44] as [number, number, number, number],
   touch: {} as Record<string, number>,
   focus: vi.fn(),
@@ -49,7 +51,7 @@ vi.mock("react-native", () => {
       },
     },
     StyleSheet: { hairlineWidth: 1, absoluteFill: {} },
-    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
+    useWindowDimensions: () => h.window,
     AccessibilityInfo: { sendAccessibilityEvent: h.focus },
     Animated: {
       View,
@@ -74,7 +76,12 @@ vi.mock("react-native", () => {
       h.modal = props as typeof h.modal;
       return props.visible ? <div role="dialog">{children}</div> : null;
     },
-    Pressable: ({ children, ref, style, ...props }: Props & { ref?: Ref<unknown> }) => {
+    Pressable: ({
+      children,
+      ref,
+      style,
+      ...props
+    }: Omit<Props, "children"> & { children?: unknown; ref?: Ref<unknown> }) => {
       const state = props.accessibilityState as
         | { checked?: boolean; expanded?: boolean }
         | undefined;
@@ -97,7 +104,7 @@ vi.mock("react-native", () => {
           disabled={props.disabled as boolean}
           onClick={() => (props.onPress as (event: unknown) => void)({ nativeEvent: h.touch })}
         >
-          {children}
+          {typeof children === "function" ? children({ pressed: h.pressed }) : children}
         </button>
       );
     },
@@ -108,7 +115,13 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("./icons", () => ({ Icon: ({ name }: { name: string }) => <i data-icon={name} /> }));
 vi.mock("./motion", () => ({ motionIsStill: () => h.still, settle: (value: number) => value }));
+vi.mock("./color-tile", () => ({
+  ColorTile: ({ icon, tile }: { icon: string; tile: string }) => (
+    <b data-icon={icon} title={tile} />
+  ),
+}));
 vi.mock("../theme", () => ({
+  withAlpha: (color: string, alpha: number) => `${color} ${alpha.toFixed(2)}`,
   motion: { leave: 200, feedback: 100 },
   spacing: { xs: 4, sm: 8, md: 12, lg: 16 },
   useTheme: () => ({
@@ -130,6 +143,8 @@ beforeEach(() => {
     dark: false,
     still: true,
     measures: true,
+    pressed: false,
+    window: { width: 390, height: 844, fontScale: 1, scale: 3 },
     frame: [300, 200, 44, 44],
     touch: {},
     timing: [],
@@ -206,6 +221,9 @@ const groups = (act = vi.fn()): DropdownGroup[] => [
     ],
   },
 ];
+/** How the inside of one row is drawn: the view after its control. */
+const face = (label: string) =>
+  h.views[h.views.findLastIndex((view) => view.accessibilityLabel === label) + 1]?.style;
 const show = (act = vi.fn()) => {
   render(
     <Dropdown label="Actions" hint="Opens a menu" groups={groups(act)}>
@@ -231,10 +249,10 @@ it("draws the app's own rows, groups and values, and says what each one is", () 
   expect(screen.getByRole("radio", { name: "Name" }).querySelector("[data-icon=save]")).toBeNull();
   expect(screen.getByRole("checkbox", { name: "Unread" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Archive" })).toHaveProperty("disabled", true);
-  const style = (label: string) =>
-    h.views.findLast((view) => view.accessibilityLabel === label)?.style;
-  expect(style("Edit")).toMatchObject({ minHeight: dropdownRow, backgroundColor: "pressed" });
-  expect(style("Archive")).toMatchObject({ opacity: 0.4 });
+  expect(face("Edit")).toMatchObject({ minHeight: dropdownRow, backgroundColor: "transparent" });
+  // The value that is set stands on a tint, and what can't be used is faint.
+  expect(face("Date")).toMatchObject({ backgroundColor: "pressed" });
+  expect(face("Archive")).toMatchObject({ opacity: 0.4 });
   // One hairline between two groups that hold rows, and none for the empty one.
   const lines = h.views.filter(
     ({ style }) => (style as { backgroundColor?: string }).backgroundColor === "line",
@@ -378,10 +396,10 @@ it("opens a long list at the value that is set", () => {
     const row = h.views.findLast((view) => view.accessibilityLabel === label);
     (row?.onLayout as undefined | ((event: unknown) => void))?.({ nativeEvent: { layout: { y } } });
   };
-  lay("Zone 2", 96);
+  lay("Zone 2", 80);
   expect(h.scrollTo).not.toHaveBeenCalled();
   lay("Zone 30", 1440);
-  expect(h.scrollTo).toHaveBeenCalledWith({ y: 1440 - 96, animated: false });
+  expect(h.scrollTo).toHaveBeenCalledWith({ y: 1440 - dropdownRow * 2, animated: false });
 });
 
 it("does not open while it is off", () => {
@@ -392,4 +410,69 @@ it("does not open while it is off", () => {
   );
   press("Actions");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const places: DropdownGroup[] = [
+  {
+    id: "workspaces",
+    items: [
+      { id: "mail", label: "Mail", icon: "mail", tile: "rose", here: "rose", onPress: vi.fn() },
+      { id: "tasks", label: "Tasks", icon: "tasks", detail: "3 left today", onPress: vi.fn() },
+    ],
+  },
+  {
+    id: "elsewhere",
+    buttons: true,
+    items: [
+      { id: "memory", label: "Memory", icon: "memory", onPress: vi.fn() },
+      { id: "all", label: "Select", spoken: "Select messages", icon: "check", onPress: vi.fn() },
+    ],
+  },
+];
+const menuOf = (groups: DropdownGroup[]) =>
+  render(
+    <DropdownMenu
+      anchor={{ x: 0, y: 100, width: 100, height: 44 }}
+      label="Go to"
+      groups={groups}
+      onClose={vi.fn()}
+    />,
+  );
+
+it("shows a thing's own color, where the person is, and a short note beside a name", () => {
+  menuOf(places);
+  expect(document.querySelector("[data-icon=mail]")?.getAttribute("title")).toBe("rose");
+  expect(face("Mail")).toMatchObject({ backgroundColor: "rose 0.13" });
+  expect(screen.getByRole("button", { name: "Tasks, 3 left today" })).toBeTruthy();
+  cleanup();
+  h.pressed = true;
+  h.dark = true;
+  menuOf(places);
+  expect(face("Mail")).toMatchObject({ backgroundColor: "rose 0.32" });
+  expect(face("Tasks, 3 left today")).toMatchObject({ backgroundColor: "pressed" });
+});
+
+it("puts one-word items side by side, and back in rows for larger text", () => {
+  menuOf(places);
+  expect(face("Memory")).toMatchObject({ height: 58, backgroundColor: "ink 0.05" });
+  expect(face("Select messages")).toMatchObject({ height: 58 });
+  cleanup();
+  h.dark = true;
+  menuOf(places);
+  expect(face("Memory")).toMatchObject({ backgroundColor: "ink 0.08" });
+  cleanup();
+  h.pressed = true;
+  menuOf(places);
+  expect(face("Memory")).toMatchObject({ backgroundColor: "ink 0.14" });
+  cleanup();
+  h.window = { ...h.window, fontScale: 2 };
+  menuOf(places);
+  expect(face("Memory")).toMatchObject({ minHeight: dropdownRow });
+});
+
+it("sits closer in a wide browser window, where there is a pointer", () => {
+  h.os = "web";
+  h.window = { width: 1280, height: 800, fontScale: 1, scale: 2 };
+  menuOf(places);
+  expect(face("Tasks, 3 left today")).toMatchObject({ minHeight: 32 });
 });

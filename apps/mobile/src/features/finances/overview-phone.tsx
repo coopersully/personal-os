@@ -255,10 +255,17 @@ export function OverviewPicturePage() {
       {
         id: "bills",
         label: "Bills & subscriptions",
+        short: "Bills",
         icon: "receipt",
         onPress: () => cashflowPage("bills"),
       },
-      { id: "income", label: "Income", icon: "wallet", onPress: () => cashflowPage("income") },
+      {
+        id: "income",
+        label: "Income",
+        short: "Income",
+        icon: "wallet",
+        onPress: () => cashflowPage("income"),
+      },
       {
         id: "activity",
         label: "What changed",

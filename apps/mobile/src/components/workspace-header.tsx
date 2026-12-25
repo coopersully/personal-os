@@ -1,114 +1,19 @@
-import { router, usePathname } from "expo-router";
-import { type ComponentRef, Fragment, useEffect, useRef, useState } from "react";
-import {
-  Keyboard,
-  Pressable,
-  type StyleProp,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type ViewStyle,
-} from "react-native";
-import { useAuth } from "../features/auth/context";
+import { usePathname } from "expo-router";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { Keyboard, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
-import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useWorkspaceAccess } from "../navigation/access";
-import { useStablePan } from "../navigation/use-stable-pan";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme, workspaceColor } from "../theme";
-import { useMenuWorkspaces, type Workspace, workspaceAt } from "./current-workspace";
-import { GlassSurface } from "./glass-surface";
+import { useAccountMenu } from "./account-menu";
+import { Chevron } from "./chevron";
+import { useMenuWorkspaces, workspaceAt } from "./current-workspace";
+import { Dropdown } from "./dropdown";
 import { Icon } from "./icons";
 import { NohmiAvatar } from "./nohmi-mark";
 import { usePageSearch } from "./page-search";
-import { useLogout } from "./use-logout";
-import { useWorkspaceStatuses } from "./workspace-status";
-
-/** The signed-in account with its settings and sign-out, shown under an account button. */
-export function AccountMenuPanel({
-  onClose,
-  style,
-}: {
-  onClose: () => void;
-  style: StyleProp<ViewStyle>;
-}) {
-  const t = useTheme();
-  const { state: auth } = useAuth();
-  const access = useWorkspaceAccess();
-  const current = workspaceAt(usePathname(), useMenuWorkspaces());
-  const { logout, signingOut } = useLogout();
-  return (
-    <View style={[styles.accountMenu, style]}>
-      <GlassSurface glassEffectStyle="regular" style={styles.material}>
-        <View style={{ padding: 14 }}>
-          <Text maxFontSizeMultiplier={1.4} style={[styles.label, { color: t.ink }]}>
-            {auth.user?.displayName}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={1.4}
-            style={{ color: t.secondary, fontSize: 12, marginTop: 4 }}
-          >
-            {auth.user?.email}
-          </Text>
-        </View>
-        {(
-          [
-            {
-              label: "Agent chat",
-              icon: "comment",
-              path: access.full ? "/agent-chat" : "/finances/chat",
-              divided: true,
-            },
-            { label: "Settings", icon: "settings", path: "/settings", divided: true },
-            {
-              label: "Workspace settings",
-              icon: current.icon,
-              path: workspaceSettingsPath(current.id),
-              divided: false,
-            },
-            { label: "Agent settings", icon: "agent", path: "/settings/agents", divided: false },
-          ] as const
-        )
-          .filter((item) => access.opens(item.path))
-          .map((item) => (
-            <Fragment key={item.label}>
-              {item.divided && <View style={[styles.divider, { backgroundColor: t.line }]} />}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                onPress={() => {
-                  onClose();
-                  router.navigate(item.path);
-                }}
-                style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
-              >
-                <Icon name={item.icon} color={t.secondary} size={21} />
-                <Text maxFontSizeMultiplier={1.4} style={[styles.label, { color: t.ink }]}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            </Fragment>
-          ))}
-        <View style={[styles.divider, { backgroundColor: t.line }]} />
-        <Pressable
-          disabled={signingOut}
-          onPress={() => void logout()}
-          accessibilityRole="button"
-          accessibilityLabel="Log out"
-          accessibilityState={{ disabled: signingOut }}
-          style={styles.option}
-        >
-          <Icon name="logout" color={t.secondary} size={21} />
-          <Text maxFontSizeMultiplier={1.4} style={[styles.label, { color: t.secondary }]}>
-            Log out
-          </Text>
-        </Pressable>
-      </GlassSurface>
-    </View>
-  );
-}
+import { useWorkspaceMenu } from "./workspace-menu";
 
 /**
  * The browser shell's header: buttons in the page's title row instead of the iPhone search pill.
@@ -147,121 +52,34 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
   const isSettings = path === "/settings" || path.startsWith("/settings/");
   const search = usePageSearch(path, current, isSettings);
   const inPage = search.text !== undefined;
-  const [open, setOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
-  const statuses = useWorkspaceStatuses(open);
-  const [hovered, setHovered] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
   const [query, setQuery] = useState("");
-  const menu = useRef<ComponentRef<typeof View>>(null);
-  const geometry = useRef({ x: 0, y: 0, width: 0, rows: [] as { y: number; height: number }[] });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const holding = useRef(false);
-  const candidate = useRef<Workspace | null>(null);
-  const clearTimer = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
-  const close = () => {
-    clearTimer();
-    setOpen(false);
-    setAccountOpen(false);
-    setHovered(null);
-    candidate.current = null;
-  };
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-  // Screen instances remain mounted in native tabs; dismiss transient state when leaving one.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: route changes dismiss transient header UI.
+  const place =
+    path === "/memory"
+      ? "memory"
+      : path === "/settings/agents"
+        ? "agents"
+        : path === "/settings"
+          ? "settings"
+          : isSettings
+            ? null
+            : current.id;
+  const places = useWorkspaceMenu({
+    current: place,
+    open: switching,
+    onWorkspace: (id) => motion?.switchWorkspace(id),
+  });
+  const accountMenu = useAccountMenu();
+  // Screen instances remain mounted in native tabs; end a search when leaving one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a move to another page ends its search.
   useEffect(() => {
-    close();
-    holding.current = false;
     setQuery("");
     search.settle();
     search.clearTasks();
     compact.onSearching(false);
   }, [path]);
-  const color = (workspace: Workspace) => workspaceColor(t, workspace.id);
-  const choose = (workspace: Workspace) => {
-    close();
-    setQuery("");
-    Keyboard.dismiss();
-    if (isSettings || workspace.id !== current.id) {
-      motion?.switchWorkspace(workspace.id);
-    }
-  };
-  const pickAt = (x: number, y: number) => {
-    const rect = geometry.current;
-    const index =
-      x >= rect.x && x <= rect.x + rect.width
-        ? rect.rows.findIndex((row) => y >= rect.y + row.y && y < rect.y + row.y + row.height)
-        : -1;
-    const next = index >= 0 ? menuWorkspaces[index] : null;
-    candidate.current = next;
-    setHovered(candidate.current?.id ?? null);
-  };
-  const pan = useStablePan({
-    onStartShouldSetPanResponderCapture: () => true,
-    onPanResponderGrant: () => {
-      // Only one hold timer may be pending; an earlier one left running could open the menu later.
-      clearTimer();
-      setAccountOpen(false);
-      holding.current = false;
-      candidate.current = null;
-      timer.current = setTimeout(() => {
-        holding.current = true;
-        setOpen(true);
-        setQuery("");
-        Keyboard.dismiss();
-      }, 220);
-    },
-    onPanResponderMove: (_event, gesture) => {
-      if (holding.current) pickAt(gesture.moveX, gesture.moveY);
-      else if (Math.abs(gesture.dx) + Math.abs(gesture.dy) > 14) {
-        clearTimer();
-        holding.current = true;
-        setOpen(true);
-        setQuery("");
-        Keyboard.dismiss();
-      }
-    },
-    onPanResponderRelease: (event, gesture) => {
-      clearTimer();
-      if (holding.current) {
-        pickAt(gesture.moveX || event.nativeEvent.pageX, gesture.moveY || event.nativeEvent.pageY);
-        const selected = candidate.current;
-        if (selected) choose(selected);
-        else close();
-      } else {
-        Keyboard.dismiss();
-        setQuery("");
-        setOpen((value) => !value);
-      }
-      holding.current = false;
-    },
-    onPanResponderTerminate: () => {
-      holding.current = false;
-      close();
-    },
-    onPanResponderTerminationRequest: () => false,
-  });
-  const menuPan = useStablePan({
-    onMoveShouldSetPanResponderCapture: () => true,
-    onPanResponderGrant: (event) => pickAt(event.nativeEvent.pageX, event.nativeEvent.pageY),
-    onPanResponderMove: (_event, gesture) => pickAt(gesture.moveX, gesture.moveY),
-    onPanResponderRelease: (event, gesture) => {
-      pickAt(gesture.moveX || event.nativeEvent.pageX, gesture.moveY || event.nativeEvent.pageY);
-      if (candidate.current) choose(candidate.current);
-      else close();
-    },
-    onPanResponderTerminate: close,
-  });
   const searchText = search.text ?? query;
   const changeSearch = (value: string) => {
-    close();
     if (inPage) search.change(value);
     else setQuery(value);
   };
@@ -298,31 +116,22 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
     return () => window.removeEventListener("keydown", onKey);
   }, [overlay]);
   const switcher = (
-    <View {...pan.panHandlers}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Switch workspace, ${isSettings ? "Settings" : current.label}`}
-        accessibilityHint="Tap for workspaces, or hold and slide to a workspace."
-        accessibilityState={{ expanded: open }}
-        onPress={() => {
-          setAccountOpen(false);
-          setOpen((value) => !value);
-          setQuery("");
-        }}
-        onAccessibilityTap={() => {
-          setAccountOpen(false);
-          setOpen((value) => !value);
-        }}
-        style={styles.workspaceButton}
-      >
-        <Icon
-          name={isSettings ? "settings" : current.icon}
-          size={23}
-          filled
-          color={isSettings ? t.secondary : color(current)}
-        />
-      </Pressable>
-    </View>
+    <Dropdown
+      label={`Switch workspace, ${isSettings ? "Settings" : current.label}`}
+      menuLabel="Go to"
+      groups={places}
+      onOpen={() => setSwitching(true)}
+      onClosed={() => setSwitching(false)}
+      style={styles.workspaceButton}
+    >
+      <Icon
+        name={isSettings ? "settings" : current.icon}
+        size={23}
+        filled
+        color={isSettings ? t.secondary : workspaceColor(t, current.id)}
+      />
+      <Chevron direction="down" size="text" />
+    </Dropdown>
   );
   const field = (
     <TextInput
@@ -330,7 +139,6 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
       value={searchText}
       onChangeText={changeSearch}
       onFocus={() => {
-        close();
         // Emptying a field that already held text must not take it away mid-edit.
         compact.onSearching(true);
       }}
@@ -353,31 +161,17 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
     />
   );
   const account = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Account menu"
-      accessibilityState={{ expanded: accountOpen }}
-      onPress={() => {
-        close();
-        setQuery("");
-        Keyboard.dismiss();
-        setAccountOpen(!accountOpen);
-      }}
-      style={styles.accountButton}
-    >
+    <Dropdown label="Account menu" groups={accountMenu} style={styles.accountButton}>
       <NohmiAvatar size={30} />
-    </Pressable>
+    </Dropdown>
   );
   return (
     <View style={styles.layer}>
-      {(open || accountOpen || overlay) && (
+      {overlay && (
         <Pressable
-          accessibilityLabel="Dismiss navigation menu or search"
+          accessibilityLabel="Dismiss search"
           onPress={() => {
-            close();
-            // Closing a menu leaves an active search alone; only its own results end it.
-            if (overlay) endSearch();
-            else setQuery("");
+            endSearch();
             Keyboard.dismiss();
           }}
           style={styles.dismiss}
@@ -410,7 +204,6 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
             accessibilityRole="button"
             accessibilityLabel={searchLabel}
             onPress={() => {
-              close();
               refocusSearch.current = false;
               compact.onSearching(true);
             }}
@@ -424,78 +217,6 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
         ) : null}
         {compact.account ? account : null}
       </View>
-      {open && (
-        <View
-          {...menuPan.panHandlers}
-          ref={menu}
-          onLayout={() =>
-            menu.current?.measureInWindow((x, y, width) => {
-              geometry.current = { ...geometry.current, x, y, width };
-            })
-          }
-          style={styles.menu}
-        >
-          <View>
-            <GlassSurface pointerEvents="none" style={[StyleSheet.absoluteFill, styles.material]} />
-            <View style={{ padding: 6 }}>
-              {menuWorkspaces.map((workspace, index) => (
-                <Pressable
-                  key={workspace.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${workspace.label}`}
-                  accessibilityHint={statuses[workspace.id]}
-                  accessibilityState={{ selected: !isSettings && current.id === workspace.id }}
-                  onLayout={(event) => {
-                    geometry.current.rows[index] = event.nativeEvent.layout;
-                  }}
-                  onPress={() => choose(workspace)}
-                  onHoverIn={() => setHovered(workspace.id)}
-                  onHoverOut={() => setHovered(null)}
-                  style={({ pressed }) => [
-                    styles.option,
-                    (pressed ||
-                      hovered === workspace.id ||
-                      (!isSettings && current.id === workspace.id)) && {
-                      backgroundColor: t.pressed,
-                    },
-                  ]}
-                >
-                  <View style={[styles.mark, { backgroundColor: `${color(workspace)}18` }]}>
-                    <Icon
-                      name={workspace.icon}
-                      filled={
-                        hovered === workspace.id || (!isSettings && current.id === workspace.id)
-                      }
-                      color={
-                        hovered === workspace.id || (!isSettings && current.id === workspace.id)
-                          ? color(workspace)
-                          : t.secondary
-                      }
-                      size={21}
-                    />
-                  </View>
-                  <View style={{ flex: 1, gap: 1 }}>
-                    <Text style={{ fontSize: 17, fontWeight: "500", color: t.ink }}>
-                      {workspace.label}
-                    </Text>
-                    {!!statuses[workspace.id] && (
-                      <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
-                        {statuses[workspace.id]}
-                      </Text>
-                    )}
-                  </View>
-                  {workspace.id === current.id && (
-                    <Icon name="check" size={17} color={t.secondary} />
-                  )}
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        </View>
-      )}
-      {accountOpen && (
-        <AccountMenuPanel onClose={close} style={[styles.menu, { left: undefined, right: 0 }]} />
-      )}
       {!inPage && overlay && (
         <WorkspaceSearchResults
           scope={searchScope}
@@ -531,8 +252,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  accountMenu: { width: 276 },
-  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 14, marginVertical: 4 },
   workspaceButton: {
     width: 50,
     height: 50,
@@ -549,25 +268,4 @@ const styles = StyleSheet.create({
     marginRight: 3,
   },
   dismiss: { position: "absolute", top: -100, left: -40, right: -40, height: 1800 },
-  menu: {
-    position: "absolute",
-    top: 52,
-    left: 0,
-    width: 256,
-    maxWidth: "100%",
-    borderRadius: 24,
-    boxShadow: "0px 12px 30px rgba(0,0,0,0.14)",
-  },
-  material: { borderRadius: 24, overflow: "hidden", padding: 6 },
-  option: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 18,
-  },
-  mark: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 17, fontWeight: "500", flex: 1 },
 });

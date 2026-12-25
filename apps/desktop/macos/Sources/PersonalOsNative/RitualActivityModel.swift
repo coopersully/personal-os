@@ -218,7 +218,7 @@ enum RitualActivitySave {
             "requestId": requestId().uuidString.lowercased(), "deviceId": "ios-live-activity",
             "expectedRevision": ritual.revision,
             "observedAt": ISO8601DateFormatter().string(from: now),
-            "value": true, "submitted": true,
+            "value": true, "submitted": true, "tracksReading": true,
           ])
         // Finishing can bring the next ritual forward, so a different one also means done.
         guard let saved = try JSONDecoder().decode(Remote.self, from: data).current,

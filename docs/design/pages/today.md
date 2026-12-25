@@ -17,7 +17,7 @@ the arrangeable cards for the checklist, schedule and weather. Cooper revised th
 the day's events and loading on December 25 ([mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep)).
 
 - **Header, on the sky:** the date and weather in one quiet line, then the title, one line of
-  detail, and the due ritual's glass card last. The whole card opens the ritual. When no ritual is
+  detail, and the due ritual's landscape card last. The whole card opens the ritual. When no ritual is
   due, the iPhone draws the day there: the sun where the day is now, and each event still ahead as a
   bar in its calendar's color. The words say the same, so VoiceOver skips the drawing.
 - **Title:** the day in one sentence, such as “Three meetings, then a free evening. Dana is waiting

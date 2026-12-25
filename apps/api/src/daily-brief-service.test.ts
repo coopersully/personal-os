@@ -204,4 +204,23 @@ describe("listAllIncompleteReminders", () => {
     const brief = await service.dailyBrief("owner", "America/New_York");
     expect(brief.reminderCoverage).toEqual({ read: 0, truncated: true });
   });
+
+  it("reads only the parts a connection may see, and names the rest", async () => {
+    const listEvents = vi.fn(async () => []);
+    const listReminders = vi.fn(async () => []);
+    const listTasks = vi.fn(async () => []);
+    const service = createDailyBriefService({
+      db: planningDatabase(),
+      listEvents,
+      listReminders,
+      listTasks,
+      now: () => new Date("2026-10-12T16:00:00Z"),
+    });
+    const limited = await service.dailyBrief("owner", "UTC", new Set(["automations:read"]));
+    expect(limited.withheld).toEqual(["calendar", "reminders", "tasks"]);
+    for (const read of [listEvents, listReminders, listTasks]) expect(read).not.toHaveBeenCalled();
+    expect(await service.dailyBrief("owner", "UTC")).not.toHaveProperty("withheld");
+    expect(listEvents).toHaveBeenCalled();
+    expect(listReminders).toHaveBeenCalled();
+  });
 });

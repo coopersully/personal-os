@@ -208,6 +208,29 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
       await expect(refresh(token.refresh_token)).rejects.toMatchObject({ code: "unauthorized" });
     await expect(refresh(delivered.refresh_token)).resolves.toHaveProperty("access_token");
   });
+  it("ends only the sign-in whose replaced token comes back late", async () => {
+    const f = await fixture();
+    const renewed = await f.rotate();
+    await use(renewed.access_token);
+    const other = await fixture();
+    const renew = (refreshToken: string) =>
+      service().refresh({ clientId: f.clientId, refreshToken, resource });
+    // The same client renewing twice at once is refused and keeps its connection.
+    current = new Date(current.getTime() + 30_000);
+    await expect(f.rotate()).rejects.toMatchObject({ code: "unauthorized" });
+    const next = await renew(renewed.refresh_token);
+    await use(next.access_token);
+    current = new Date(current.getTime() + 60_000);
+    await expect(f.rotate()).rejects.toMatchObject({ code: "unauthorized" });
+    await expect(renew(next.refresh_token)).rejects.toMatchObject({ code: "unauthorized" });
+    const rows = await database.db
+      .select({ revokedAt: accessTokens.revokedAt })
+      .from(accessTokens)
+      .where(eq(accessTokens.userId, f.userId));
+    expect(rows).toHaveLength(3);
+    expect(rows.every(({ revokedAt }) => revokedAt !== null)).toBe(true);
+    await expect(other.rotate()).resolves.toHaveProperty("access_token");
+  });
   it("gives two refreshes that race one working grant each time", async () => {
     const f = await fixture();
     const [first, second] = await Promise.all([f.rotate(), f.rotate()]);

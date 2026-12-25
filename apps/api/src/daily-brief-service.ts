@@ -95,13 +95,19 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
     const todayRange = localDayRange(current, timeZone);
     const localToday = localDateAt(current, timeZone);
     const localTomorrow = addLocalDays(localToday, 1);
-    const canReadTasks = scopes?.has("tasks:read") ?? true;
+    const canRead = (scope: AccessScope) => scopes?.has(scope) ?? true;
+    const canReadTasks = canRead("tasks:read");
+    const withheld = (["calendar", "reminders", "tasks"] as const).filter(
+      (part) => !canRead(`${part}:read`),
+    );
     const [eventCandidates, reminders, tasks, completedTasks, planning] = await Promise.all([
-      options.listEvents(
-        userId,
-        localDateRange(localToday, addLocalDays(localTomorrow, 1), timeZone),
-      ),
-      options.listReminders(userId),
+      canRead("calendar:read")
+        ? options.listEvents(
+            userId,
+            localDateRange(localToday, addLocalDays(localTomorrow, 1), timeZone),
+          )
+        : Promise.resolve([]),
+      canRead("reminders:read") ? options.listReminders(userId) : Promise.resolve([]),
       canReadTasks
         ? listAllTasks(options, userId, { lifecycle: "open", limit: 100 })
         : Promise.resolve([]),
@@ -160,6 +166,7 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
       recommendedTasks,
       reminderCoverage: { read: reminderPage.items.length, truncated: reminderPage.truncated },
       timeZone,
+      ...(withheld.length ? { withheld } : {}),
       tasks: openTasks,
       completedTasks: completedTasks.filter(
         (task) =>

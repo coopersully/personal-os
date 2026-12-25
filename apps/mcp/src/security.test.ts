@@ -1,5 +1,7 @@
 import {
+  addressSource,
   createFixedWindowRateLimiter,
+  createNewTokenLimiter,
   isAllowedOrigin,
   loadMcpSecurityConfig,
   requestIp,
@@ -104,5 +106,35 @@ describe("MCP HTTP security", () => {
     const limiter = createFixedWindowRateLimiter({ maxRequests: 1, windowMs: 1_000 });
     expect(limiter.check("default")).toEqual({ allowed: true });
     vi.restoreAllMocks();
+  });
+
+  it("limits new tokens by address without holding back an accepted one", () => {
+    const limiter = createNewTokenLimiter({
+      maxAccepted: 1,
+      maxRequests: 2,
+      now: () => 0,
+      windowMs: 1_000,
+    });
+    expect(limiter.check("mine", "192.0.2.1")).toEqual({ allowed: true });
+    limiter.accept("mine");
+    expect(limiter.check("made-up-1", "192.0.2.1")).toEqual({ allowed: true });
+    expect(limiter.check("made-up-2", "192.0.2.1").allowed).toBe(false);
+    expect(limiter.check("mine", "192.0.2.1")).toEqual({ allowed: true });
+    expect(limiter.check("made-up-2", "192.0.2.2")).toEqual({ allowed: true });
+    limiter.refuse("mine");
+    expect(limiter.check("mine", "192.0.2.1").allowed).toBe(false);
+    limiter.accept("a");
+    limiter.accept("b");
+    expect(limiter.check("a", "192.0.2.1").allowed).toBe(false);
+  });
+
+  it("counts one IPv6 network as one source", () => {
+    expect(addressSource("192.0.2.1")).toBe("192.0.2.1");
+    expect(addressSource("::ffff:192.0.2.1")).toBe("::ffff:192.0.2.1");
+    expect(addressSource("2001:db8:0:1::5")).toBe("2001:db8:0:1::/64");
+    expect(addressSource("2001:0DB8:0:1:a:b:c:d")).toBe("2001:db8:0:1::/64");
+    expect(addressSource("2001:db8::5")).toBe("2001:db8:0:0::/64");
+    expect(addressSource("::1")).toBe("0:0:0:0::/64");
+    expect(addressSource("2001:db8::")).toBe("2001:db8:0:0::/64");
   });
 });

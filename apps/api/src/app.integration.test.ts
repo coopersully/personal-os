@@ -6103,6 +6103,19 @@ describe.sequential("Personal OS API", () => {
     const limitedRecovery = await recovery();
     expect(limitedRecovery.status).toBe(429);
     expect(limitedRecovery.headers.get("retry-after")).toBe("300");
+    const connectApp = () =>
+      recoveryApp.request("/oauth/register", {
+        body: JSON.stringify({ client_name: "App", redirect_uris: ["https://app.example/cb"] }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+    expect((await connectApp()).status).toBe(201);
+    expect((await connectApp()).status).toBe(429);
+    const renewal = () => recoveryApp.request("/oauth/token", { method: "POST" });
+    for (let attempt = 0; attempt < 20; attempt += 1) expect((await renewal()).status).toBe(400);
+    const limitedRenewal = await renewal();
+    expect(limitedRenewal.status).toBe(429);
+    expect(limitedRenewal.headers.get("retry-after")).toBe("300");
   });
 
   it("loads repeatable QA fixture personas without Task organization collisions", async () => {

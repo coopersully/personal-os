@@ -36,6 +36,8 @@ export const dailyBriefSchema = z.object({
    */
   reminderCoverage: z.object({ read: z.int().nonnegative(), truncated: z.boolean() }).optional(),
   timeZone: timeZoneSchema,
+  /** Parts this connection may not read. Their lists are empty because of that, not a free day. */
+  withheld: z.array(z.enum(["calendar", "reminders", "tasks"])).optional(),
   tasks: z.array(taskSchema),
   completedTasks: z.array(taskSchema),
   today: z.array(reminderSchema),

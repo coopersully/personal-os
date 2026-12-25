@@ -47,6 +47,46 @@ export function tokenFingerprint(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** An IPv6 network hands one subscriber a whole /64, so its addresses count as one source. */
+export function addressSource(address: string): string {
+  if (!address.includes(":") || address.toLowerCase().startsWith("::ffff:")) return address;
+  const [head = "", tail] = address.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const gap = tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  const groups = [...left, ...Array<string>(gap).fill("0"), ...right];
+  return `${groups
+    .slice(0, 4)
+    .map((group) => group.toLowerCase().replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
+/**
+ * Bounds how many tokens nohmi has not yet accepted one address may try. Accepted tokens are
+ * remembered and exempt, so an address shared by many people never locks out a working connection.
+ */
+export function createNewTokenLimiter(options: {
+  maxAccepted?: number;
+  maxRequests: number;
+  now?: () => number;
+  windowMs: number;
+}) {
+  const limiter = createFixedWindowRateLimiter(options);
+  const accepted = new Set<string>();
+  const maxAccepted = options.maxAccepted ?? 10_000;
+  return {
+    check: (fingerprint: string, address: string): RateLimitResult =>
+      accepted.has(fingerprint) ? { allowed: true } : limiter.check(addressSource(address)),
+    accept(fingerprint: string) {
+      accepted.delete(fingerprint);
+      accepted.add(fingerprint);
+      const oldest = accepted.values().next().value;
+      if (accepted.size > maxAccepted && oldest !== undefined) accepted.delete(oldest);
+    },
+    refuse: (fingerprint: string) => void accepted.delete(fingerprint),
+  };
+}
+
 export function createFixedWindowRateLimiter(options: {
   maxEntries?: number;
   maxRequests: number;

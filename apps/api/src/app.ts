@@ -371,7 +371,7 @@ const GMAIL_PUSH_BODY_LIMIT_BYTES = 32_768;
 
 const oauthRegisterSchema = z.object({
   client_name: z.string().trim().min(1).max(120),
-  redirect_uris: z.array(z.url()).min(1).max(20),
+  redirect_uris: z.array(z.url().max(2_048)).min(1).max(20),
 });
 const xCallbackSchema = googleCallbackSchema;
 const xBookmarkListQuerySchema = z.object({
@@ -418,6 +418,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     });
   const authRateLimiter = createFixedWindowRateLimiter({
     maxRequests: dependencies.config.authRateLimitMaxRequests ?? 20,
+    now: () => now().getTime(),
+    windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
+  });
+  // Every connected app renews hourly, often from a few shared addresses, so this has more room.
+  const tokenRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 20 * (dependencies.config.authRateLimitMaxRequests ?? 20),
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
   });
@@ -1217,15 +1223,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   const waitlist = createWaitlist(dependencies, email, now);
-  const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
-    const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
-    const result = authRateLimiter.check(`${context.req.path}:${source}`);
-    if (!result.allowed) {
-      context.header("retry-after", String(result.retryAfterSeconds));
-      throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
-    }
-    await next();
-  };
+  const rateLimitBy =
+    (limiter: ReturnType<typeof createFixedWindowRateLimiter>): MiddlewareHandler<AppEnv> =>
+    async (context, next) => {
+      const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
+      const result = limiter.check(`${context.req.path}:${source}`);
+      if (!result.allowed) {
+        context.header("retry-after", String(result.retryAfterSeconds));
+        throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
+      }
+      await next();
+    };
+  const rateLimitAuth = rateLimitBy(authRateLimiter);
+  app.use("/oauth/register", rateLimitAuth, bodyLimit({ maxSize: 32 * 1024 }));
+  app.use("/oauth/token", rateLimitBy(tokenRateLimiter), bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/v1/waitlist", rateLimitAuth);
   app.use("/v1/waitlist/confirm", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);

@@ -52,12 +52,14 @@ import type {
   UpdateEventInput,
 } from "@personal-os/domain";
 import {
+  localDateRange,
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
   mailProfilePreferencesSchema,
   mailRuleActionSchema,
   mailRuleActionsMatchRetentionPreferences,
   mailServerPreset,
   matchesMailRule,
+  parseLocalDate,
   resolveStoredMailRule,
 } from "@personal-os/domain";
 import {
@@ -210,6 +212,8 @@ function providerEventInput(input: CreateEventInput | UpdateEventInput) {
 /**
  * A provider reads start, end, zone and all-day together. A caller may change only one of them, so
  * the rest come from the event; otherwise moving an all-day event would give it a clock time.
+ * A provider's all-day dates are stored at UTC midnight, so an event that gets clock times instead
+ * takes its days from midnight in its own zone, not from the evening before.
  */
 function completeTiming(event: EventRow, input: UpdateEventInput): UpdateEventInput {
   if (
@@ -219,12 +223,19 @@ function completeTiming(event: EventRow, input: UpdateEventInput): UpdateEventIn
     input.timezone === undefined
   )
     return input;
+  const allDay = input.allDay ?? event.allDay;
+  const timezone = input.timezone ?? event.timezone;
+  const day = (value: Date) => parseLocalDate(value.toISOString().slice(0, 10));
+  const stored =
+    event.allDay && !allDay
+      ? localDateRange(day(event.startsAt), day(event.endsAt), timezone)
+      : { from: event.startsAt.toISOString(), to: event.endsAt.toISOString() };
   return {
     ...input,
-    allDay: input.allDay ?? event.allDay,
-    endsAt: input.endsAt ?? event.endsAt.toISOString(),
-    startsAt: input.startsAt ?? event.startsAt.toISOString(),
-    timezone: input.timezone ?? event.timezone,
+    allDay,
+    endsAt: input.endsAt ?? stored.to,
+    startsAt: input.startsAt ?? stored.from,
+    timezone,
   };
 }
 

@@ -394,4 +394,32 @@ describe.sequential("events on a connected calendar", () => {
     await service.deleteEvent(sale.id, context());
     await service.deleteEvent(review.id, context());
   });
+
+  it("gives an all-day event that stops being all-day its own days, not the evening before", async () => {
+    const allDay = {
+      allDay: true,
+      endsAt: new Date("2026-08-05T00:00:00.000Z"),
+      startsAt: new Date("2026-08-04T00:00:00.000Z"),
+      timezone: "America/New_York",
+    };
+    changes = { home: [{ event: remoteEvent("offsite", allDay), kind: "upsert" }] };
+    await sync();
+    const [event] = await shown();
+    if (!event) throw new Error("The offsite is missing.");
+    updateEvent.mockImplementation(async (value) => ({
+      credentials: value,
+      value: remoteEvent("offsite", { ...allDay, etag: "offsite-2" }),
+    }));
+
+    clock += 1_000;
+    await service.updateEvent(event.id, { allDay: false }, context());
+    expect(updateEvent.mock.lastCall?.[4]).toEqual({
+      allDay: false,
+      endsAt: "2026-08-05T04:00:00.000Z",
+      startsAt: "2026-08-04T04:00:00.000Z",
+      timezone: "America/New_York",
+    });
+    changes = { home: [{ kind: "delete", remoteEventId: "offsite" }] };
+    await sync();
+  });
 });

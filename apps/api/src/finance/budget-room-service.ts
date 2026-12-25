@@ -38,6 +38,39 @@ import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-
 import { readScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { createFinanceSpendingService } from "./spending-service.js";
 
+/** The pay the budget was made with, or the next confirmed regular pay once that one has ended. */
+export async function currentBudgetPayday(
+  tx: Pick<Database, "select">,
+  userId: string,
+  selected: string | null,
+  fundingAccountIds: readonly string[],
+  today: string,
+) {
+  if (!selected) return null;
+  const streams = await tx
+    .select()
+    .from(financeIncomeStreams)
+    .where(eq(financeIncomeStreams.userId, userId));
+  if (streams.find((row) => row.id === selected)?.status !== "paused") return selected;
+  const next = streams
+    .filter(
+      (row) =>
+        row.status === "active" &&
+        row.setupPayReviewedAt &&
+        row.cadence !== "irregular" &&
+        row.accountId &&
+        fundingAccountIds.includes(row.accountId) &&
+        row.nextExpectedDate &&
+        row.nextExpectedDate > today,
+    )
+    .toSorted(
+      (a, b) =>
+        String(a.nextExpectedDate).localeCompare(String(b.nextExpectedDate)) ||
+        a.id.localeCompare(b.id),
+    )[0];
+  return next?.id ?? selected;
+}
+
 /** Private read composition for canonical budget status. All ports use the caller's
  * transaction and one observation instant; no nested transaction or financial effect. */
 export async function readFinanceBudgetRoom(input: {
@@ -189,8 +222,16 @@ export async function readFinanceBudgetRoom(input: {
     tx,
     scoped.ledger,
   );
-  // Only the exact income identity explicitly attached to the approved resources is eligible.
-  const selectedIncomeStreamId = selectedBudgetPayday(budget.resources);
+  // Only the exact income identity explicitly attached to the approved resources is eligible,
+  // until that pay ends. Then the next confirmed pay into a funding account takes its place.
+  const selectedIncomeStreamId = await currentBudgetPayday(
+    tx,
+    userId,
+    selectedBudgetPayday(budget.resources),
+    sources.fundingAccountIds,
+    today,
+  );
+  sources.selectedPayday = selectedIncomeStreamId;
   const occurrences = createFinanceRecurringOccurrenceService({ db, now });
   sources.cashflow = await createFinanceBalanceBasisService({
     db,

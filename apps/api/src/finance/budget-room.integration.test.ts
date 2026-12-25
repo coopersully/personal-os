@@ -9,6 +9,7 @@ import {
   financeBudgetVersions,
   financeCategories,
   financeEconomicEvents,
+  financeIncomeStreams,
   financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
@@ -26,7 +27,7 @@ import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
 import { readCashflowActuals } from "./balance-basis-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
-import { readFinanceBudgetRoom } from "./budget-room-service.js";
+import { currentBudgetPayday, readFinanceBudgetRoom } from "./budget-room-service.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinancePositionService } from "./position-service.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
@@ -361,6 +362,50 @@ describe.sequential("Canonical budget status category room", () => {
     expect(persisted.categories[0]?.observedCents).toBe(0);
     expect(persisted.revision).not.toBe(afterRevision);
   });
+  it("moves to the next confirmed pay only after the budget's own pay ends", async () => {
+    const { owner, account } = await qualifiedFixture();
+    const add = async (values: Partial<typeof financeIncomeStreams.$inferInsert>) =>
+      required(
+        (
+          await database.db
+            .insert(financeIncomeStreams)
+            .values({
+              userId: owner.id,
+              accountId: account.id,
+              payer: crypto.randomUUID(),
+              displayName: "Pay",
+              cadence: "biweekly",
+              expectedAmount: 1000,
+              amountTolerance: 0,
+              nextExpectedDate: "2026-11-27",
+              confidence: 10000,
+              source: "user",
+              status: "active",
+              setupPayReviewedAt: new Date("2026-11-01T12:00:00Z"),
+              ...values,
+            })
+            .returning()
+        )[0],
+      );
+    const old = await add({ nextExpectedDate: "2026-11-20" });
+    const read = (selected: string | null) =>
+      currentBudgetPayday(database.db, owner.id, selected, [account.id], "2026-11-18");
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ status: "paused" })
+      .where(eq(financeIncomeStreams.id, old.id));
+    // Unconfirmed, irregular and past pay cannot take its place.
+    await add({ setupPayReviewedAt: null });
+    await add({ cadence: "irregular" });
+    await add({ nextExpectedDate: "2026-11-13" });
+    await expect(read(old.id)).resolves.toBe(old.id);
+    const later = await add({ nextExpectedDate: "2026-11-28" });
+    const next = await add({});
+    await expect(read(old.id)).resolves.toBe(next.id);
+    await expect(read(later.id)).resolves.toBe(later.id);
+    await expect(read(null)).resolves.toBeNull();
+  });
+
   it("reads qualification in the same caller transaction and restores it after rollback", async () => {
     const f = await qualifiedFixture();
     await expect(

@@ -32,14 +32,23 @@ type PersonPaymentRow = {
 };
 const day = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00Z`) / 86_400_000;
 
+const checkDeposit = /\bcheck deposit\b/i;
+// A row already sorted, or already matched to something else, can't be the other side too.
+const settled = new Set(["confirmed", "matched", "not_applicable"]);
+
 /**
- * Payments through an app that an older import stored as transfers, so they counted as neither
- * spending nor income. The bank's direction is right unless another account shows the other side,
- * or the person connected that app as an account of their own.
+ * App payments, check deposits and credit card charges that an older import stored as transfers,
+ * so they counted as neither spending nor income. The bank's direction is right unless another
+ * account shows the other side, or the person connected that app as an account of their own.
  */
 export function misfiledPersonPayments<T extends PersonPaymentRow>(
   rows: readonly T[],
-  accounts: readonly { institution: string; name: string }[],
+  accounts: readonly {
+    confirmedRole?: string | null;
+    id: string;
+    institution: string;
+    name: string;
+  }[],
   today: string,
   windowDays = 6,
 ): T[] {
@@ -48,11 +57,18 @@ export function misfiledPersonPayments<T extends PersonPaymentRow>(
       [account.institution, account.name].flatMap((name) => paymentApp(name) ?? []),
     ),
   );
+  const cards = new Set(
+    accounts.filter((row) => row.confirmedRole === "credit_card").map((row) => row.id),
+  );
   return rows.filter((row) => {
     const app = paymentApp(row.merchant);
+    const outside = app
+      ? !ownApps.has(app)
+      : row.providerDirection === "income"
+        ? checkDeposit.test(row.merchant)
+        : cards.has(row.accountId);
     if (
-      !app ||
-      ownApps.has(app) ||
+      !outside ||
       row.pending ||
       row.direction !== "transfer" ||
       !row.providerDirection ||
@@ -66,6 +82,8 @@ export function misfiledPersonPayments<T extends PersonPaymentRow>(
     return !rows.some(
       (other) =>
         other.accountId !== row.accountId &&
+        !other.transferGroupId &&
+        !settled.has(other.reconciliationStatus ?? "") &&
         other.amount === row.amount &&
         (other.providerDirection ?? other.direction) !== row.providerDirection &&
         Math.abs(day(other.transactionDate) - day(row.transactionDate)) <= windowDays,

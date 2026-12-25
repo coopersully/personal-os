@@ -21,7 +21,7 @@ import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 
 type Executor = Pick<Database, "select" | "insert" | "update" | "execute">;
-const serialize = (row: typeof agentAccounts.$inferSelect): AgentAccount => ({
+export const serializeAgentAccount = (row: typeof agentAccounts.$inferSelect): AgentAccount => ({
   ...row,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
@@ -52,7 +52,7 @@ export async function findAgentAccount(
       ),
     )
     .limit(1);
-  return row ? serialize(row.account) : null;
+  return row ? serializeAgentAccount(row.account) : null;
 }
 async function lockConnection(db: Executor, userId: string, connectionId: string) {
   await db.execute(
@@ -121,7 +121,7 @@ export async function ensureAgentAccount(
           { connectionId, platform: updated.platform },
           requestId,
         );
-        return serialize(updated);
+        return serializeAgentAccount(updated);
       }
       return (await findAgentAccount(db, userId, connectionId)) ?? existing;
     }
@@ -156,7 +156,7 @@ export async function ensureAgentAccount(
     { connectionId, agentAccountId: id, platform: account.platform },
     requestId,
   );
-  return serialize(account);
+  return serializeAgentAccount(account);
 }
 export function createAgentAccountService({
   db,
@@ -215,7 +215,10 @@ export function createAgentAccountService({
               : used,
         });
       }
-      return { accounts: accounts.map(serialize), connections: [...connections.values()] };
+      return {
+        accounts: accounts.map(serializeAgentAccount),
+        connections: [...connections.values()],
+      };
     },
     async update(p: Principal, id: string, raw: unknown) {
       human(p);
@@ -249,7 +252,7 @@ export function createAgentAccountService({
           },
           input,
         );
-        return serialize(after);
+        return serializeAgentAccount(after);
       });
     },
     async link(p: Principal, connectionId: string, raw: unknown) {
@@ -286,7 +289,7 @@ export function createAgentAccountService({
             before.platform !== target.platform
           )
             throw new AppError("invalid_request", "Choose an account on the same platform.");
-          account = serialize(target);
+          account = serializeAgentAccount(target);
         } else {
           const id = randomUUID();
           const [target] = await tx
@@ -302,7 +305,7 @@ export function createAgentAccountService({
             })
             .returning();
           if (!target) throw new AppError("internal_error", "Could not create the agent account.");
-          account = serialize(target);
+          account = serializeAgentAccount(target);
         }
         await tx
           .insert(agentAccountConnections)

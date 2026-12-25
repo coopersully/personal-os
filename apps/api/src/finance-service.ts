@@ -2620,7 +2620,7 @@ export function createFinanceService({
       return paired;
     });
   }
-  /** Counts older app payments as money out or in. What each was for stays a question. */
+  /** Counts older payments held as transfers as money out or in. What each was for stays a question. */
   async function countPersonPayments(userId: string, context: MutationContext) {
     await db.transaction(async (tx) => {
       await lockReimbursementTopology(tx, userId);

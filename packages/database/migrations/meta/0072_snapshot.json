@@ -1,5 +1,5 @@
 {
-  "id": "2861b7c9-ce67-459c-83ec-73eb5e341b7e",
+  "id": "f9860570-6ff5-4582-a2bd-fad10a0fdddb",
   "prevId": "7657db1a-e285-4f20-bc1d-9e000b204058",
   "version": "7",
   "dialect": "postgresql",
@@ -3614,89 +3614,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.credential_revocations": {
-      "name": "credential_revocations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "encrypted_credentials": {
-          "name": "encrypted_credentials",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "credential_revocations_due_idx": {
-          "name": "credential_revocations_due_idx",
-          "columns": [
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "credential_revocations_provider_check": {
-          "name": "credential_revocations_provider_check",
-          "value": "\"credential_revocations\".\"provider\" in ('google', 'plaid', 'x')"
-        },
-        "credential_revocations_attempts_check": {
-          "name": "credential_revocations_attempts_check",
-          "value": "\"credential_revocations\".\"attempts\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.custom_automation_runs": {
       "name": "custom_automation_runs",
       "schema": "",
@@ -6527,21 +6444,6 @@
         }
       },
       "indexes": {
-        "fin_balance_inclusion_transaction_lookup_idx": {
-          "name": "fin_balance_inclusion_transaction_lookup_idx",
-          "columns": [
-            {
-              "expression": "transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "fin_balance_inclusion_owner_id_idx": {
           "name": "fin_balance_inclusion_owner_id_idx",
           "columns": [
@@ -13299,36 +13201,6 @@
         }
       },
       "indexes": {
-        "finance_event_transactions_transaction_lookup_idx": {
-          "name": "finance_event_transactions_transaction_lookup_idx",
-          "columns": [
-            {
-              "expression": "transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_event_transactions_event_idx": {
-          "name": "finance_event_transactions_event_idx",
-          "columns": [
-            {
-              "expression": "economic_event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "finance_event_transactions_event_transaction_idx": {
           "name": "finance_event_transactions_event_transaction_idx",
           "columns": [
@@ -16587,36 +16459,6 @@
         }
       },
       "indexes": {
-        "fin_occ_match_income_idx": {
-          "name": "fin_occ_match_income_idx",
-          "columns": [
-            {
-              "expression": "income_transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fin_occ_match_allocation_idx": {
-          "name": "fin_occ_match_allocation_idx",
-          "columns": [
-            {
-              "expression": "allocation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "fin_occ_match_owner_id_idx": {
           "name": "fin_occ_match_owner_id_idx",
           "columns": [
@@ -21470,21 +21312,6 @@
         }
       },
       "indexes": {
-        "finance_review_cases_transaction_idx": {
-          "name": "finance_review_cases_transaction_idx",
-          "columns": [
-            {
-              "expression": "transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "finance_review_cases_action_owner_unique": {
           "name": "finance_review_cases_action_owner_unique",
           "columns": [
@@ -22222,21 +22049,6 @@
         }
       },
       "indexes": {
-        "finance_transaction_allocations_transaction_idx": {
-          "name": "finance_transaction_allocations_transaction_idx",
-          "columns": [
-            {
-              "expression": "transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "finance_transaction_allocations_user_category_idx": {
           "name": "finance_transaction_allocations_user_category_idx",
           "columns": [
@@ -27477,36 +27289,6 @@
         }
       },
       "indexes": {
-        "mail_obligations_thread_idx": {
-          "name": "mail_obligations_thread_idx",
-          "columns": [
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mail_obligations_source_message_idx": {
-          "name": "mail_obligations_source_message_idx",
-          "columns": [
-            {
-              "expression": "source_message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "mail_obligations_user_state_idx": {
           "name": "mail_obligations_user_state_idx",
           "columns": [
@@ -32492,6 +32274,12 @@
           "primaryKey": true,
           "notNull": true,
           "default": "gen_random_uuid()"
+        },
+        "authorization_connection_id": {
+          "name": "authorization_connection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "client_id": {
           "name": "client_id",

@@ -11318,7 +11318,7 @@ Read a bounded page of budget policy definitions. Policy management is available
 
 ## list_finance_goals
 
-List versioned financial goals used by budget allocations and advice.
+List versioned financial goals used by budget allocations and advice. A null currentAmount means nobody has confirmed how much is saved. It does not mean zero, so ask before working out what is left.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

@@ -430,7 +430,9 @@ export async function qualifyPayday(
   if (unreconciledAccounts.length) return unavailable("balance_review");
   const { pay, landsInSavings } = financePaydaySources(left.pay, split);
   const approved = await selectApplicableBudgetVersion(tx, userId, today.slice(0, 7));
-  const selected = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
+  const chosen = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
+  // A budget outlives the job it was made with. Once that pay ends, the next confirmed payday counts.
+  const selected = left.pastPay.some((row) => row.id === chosen) ? null : chosen;
   const awaited = pay.filter((row) => isAwaitedPay(row, today));
   const awaitedIds = new Set(awaited.map((row) => row.id));
   const waitingForPay = selected ? awaitedIds.has(selected) : awaited.length > 0;

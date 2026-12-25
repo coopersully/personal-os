@@ -9779,9 +9779,10 @@ describe.sequential("Personal OS API", () => {
       request: Record<string, string>,
       access: Record<string, string>,
       account = oauthUser.id,
+      sameAs?: string,
     ) =>
       app.request("/v1/oauth/approval", {
-        body: JSON.stringify({ request, access, account }),
+        body: JSON.stringify({ request, access, account, sameAs }),
         headers: { ...consentHeaders, "content-type": "application/json" },
         method: "POST",
       });
@@ -9796,6 +9797,7 @@ describe.sequential("Personal OS API", () => {
         { area: "finances", levels: ["off", "change"] },
       ],
       allOrNothing: false,
+      earlier: null,
     });
     expect((await (await askedFor({ scope: null })).json()).approval.options).toContainEqual({
       area: "memory",
@@ -9814,6 +9816,8 @@ describe.sequential("Personal OS API", () => {
     expect((await approve(signIn, { mail: "change" })).status).toBe(400);
     // Reading alone must not carry the maintenance permission the app also asked for.
     expect((await approve(signIn, { finances: "read" })).status).toBe(400);
+    const strange = await approve(signIn, { tasks: "read" }, oauthUser.id, crypto.randomUUID());
+    expect(strange.status).toBe(400);
     // The page showed one account while another tab signed in as this one.
     expect((await approve(signIn, { tasks: "read" }, crypto.randomUUID())).status).toBe(403);
     const answer = await codeFrom(await approve(signIn, { tasks: "read", finances: "change" }));

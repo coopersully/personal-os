@@ -28,6 +28,7 @@ import {
 import { defaultNotificationPreferences } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
+import { AppError } from "../errors.js";
 import { createFinanceActionService } from "../finance-action-service.js";
 import { createFinanceService } from "../finance-service.js";
 import { createFinanceSmsAcknowledgementDispatcher } from "../finance-sms-acknowledgement.js";
@@ -172,6 +173,39 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       expect(await database.db.select().from(financeMutationRecords)).toEqual([]);
     },
   );
+  it("does not confirm a days-old reply when texts are turned back on", async () => {
+    const receivedHoursAgo = async (hours: number) => {
+      const { claim } = await fixture(undefined, true);
+      const createdAt = new Date(now().getTime() - hours * 60 * 60_000);
+      await database.db.insert(textInboundClaims).values({ ...claim, createdAt });
+      await dispatch()();
+    };
+    const ack = acknowledge();
+    await receivedHoursAgo(25);
+    await ack.run();
+    expect(ack.send).not.toHaveBeenCalled();
+    await receivedHoursAgo(1);
+    await ack.run();
+    expect(ack.send).toHaveBeenCalledTimes(1);
+  });
+  it("still confirms the next person's reply when the first one is refused", async () => {
+    const people = [await fixture("Finance: \u200B"), await fixture("Finance: \u200B")];
+    const [first, second] = people.map((person) => person.userId).sort();
+    await dispatch()();
+    const sendNotification = vi.fn(async (userId: string) => {
+      if (userId === first) throw new AppError("rate_limited", "The text limit was reached.");
+      return null;
+    });
+    const run = createFinanceSmsAcknowledgementDispatcher({
+      db: database.db,
+      recovery: { inspectClaim: async () => null },
+      texting: { sendNotification } as unknown as ReturnType<typeof createTextingService>,
+      enabled: () => true,
+      now,
+    });
+    await run();
+    expect(sendNotification.mock.calls.map(([userId]) => userId)).toEqual([first, second]);
+  });
   it("captures verbatim prospective context once with SMS provenance and no inferred financial fields", async () => {
     const f = await fixture();
     const run = dispatch();

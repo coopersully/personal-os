@@ -154,6 +154,28 @@ describe("database client", () => {
     await close;
   });
 
+  it("reports a lost connection instead of stopping a process that listens for it", async () => {
+    const onConnectionLost = vi.fn();
+    const pool = controlledPool();
+    const database = createDatabaseClientFromPool(pool, { onConnectionLost });
+    const error = new Error("terminating connection due to administrator command");
+    const idle = await connection(pool);
+    idle.release();
+    expect(() => idle.emit("error", error)).not.toThrow();
+    expect(onConnectionLost).toHaveBeenCalledTimes(1);
+    expect(pool.totalCount).toBe(0);
+    // A transaction holds its connection outside the pool when PostgreSQL ends it.
+    const held = await connection(pool);
+    expect(held).not.toBe(idle);
+    expect(() => held.emit("error", error)).not.toThrow();
+    expect(onConnectionLost).toHaveBeenCalledTimes(2);
+    held.release(error);
+    const close = database.close();
+    idle.finishEnd();
+    held.finishEnd();
+    await close;
+  });
+
   it("preserves a rejected pool close and never starts another close attempt", async () => {
     const pool = controlledPool();
     const database = createDatabaseClientFromPool(pool);

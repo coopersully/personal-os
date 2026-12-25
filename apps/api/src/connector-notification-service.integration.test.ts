@@ -655,6 +655,33 @@ describe.sequential("connector notification service", () => {
     await expect(database.db.select().from(connectorSyncTriggers)).resolves.toEqual([]);
   });
 
+  it("accepts the first change on a renewed Calendar channel after a busy earlier one", async () => {
+    await service.renewDueSubscriptions();
+    const calendarList = and(
+      eq(connectorSubscriptions.accountId, accountId),
+      eq(connectorSubscriptions.kind, "google_calendar_list"),
+    );
+    await database.db
+      .update(connectorSubscriptions)
+      .set({ providerCursor: "5000", renewAfter: timestamp })
+      .where(calendarList);
+    await service.renewDueSubscriptions();
+    const watchCalendarList = google.watchCalendarList;
+    if (!watchCalendarList) throw new Error("Calendar list watch fixture is missing.");
+    const channel = vi.mocked(watchCalendarList).mock.calls.at(-1)?.[1];
+    if (!channel) throw new Error("The Calendar channel was not renewed.");
+    await expect(
+      service.receiveCalendarNotification({
+        channelId: channel.id,
+        messageNumber: "2",
+        resourceId: `resource-${channel.id}`,
+        resourceState: "exists",
+        token: channel.token,
+      }),
+    ).resolves.toBe("accepted");
+    expect(await database.db.select().from(connectorSyncTriggers)).toHaveLength(1);
+  });
+
   it("stops an iCloud IDLE subscription that cannot decrypt account credentials", async () => {
     const [owner] = await database.db
       .select({ userId: calendarAccounts.userId })

@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { unpackAuthorizeRequest } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
@@ -133,23 +134,44 @@ describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
     });
   });
 
-  it("requires a verified signed-in person before showing MCP consent", async () => {
-    const query = new URLSearchParams({
-      client_id: "client",
+  it("sends an app's sign-in to the approval page, which needs a verified person", async () => {
+    const redirectUri = "https://client.example.com/callback";
+    const registered = await app.request("/oauth/register", {
+      body: JSON.stringify({ client_name: "Edge client", redirect_uris: [redirectUri] }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    const { client_id } = (await registered.json()) as { client_id: string };
+    const fields = {
+      client_id,
       code_challenge: "a".repeat(43),
       code_challenge_method: "S256",
-      redirect_uri: "https://client.example.com/callback",
+      redirect_uri: redirectUri,
       resource: "http://localhost:8787/mcp",
+      state: "s1",
+    };
+    const query = new URLSearchParams(fields);
+    const opened = await app.request(`/oauth/authorize?${query}&response_type=code&next=evil`);
+    expect(opened.status).toBe(302);
+    const page = new URL(opened.headers.get("location") ?? "");
+    expect(page.origin + page.pathname).toBe(`${new URL(config.appBaseUrl).origin}/connect`);
+    expect([...page.searchParams.keys()]).toEqual(["request"]);
+    expect(unpackAuthorizeRequest(page.searchParams.get("request"))).toEqual(fields);
+    // An address the app never registered must not reach the approval page.
+    const foreign = new URLSearchParams({ ...fields, redirect_uri: "https://evil.example.com/" });
+    expect((await app.request(`/oauth/authorize?${foreign}`)).status).toBe(400);
+
+    expect((await app.request(`/v1/oauth/approval?${query}`)).status).toBe(401);
+    const unverified = { cookie: `${config.sessionCookieName}=${unverifiedToken}` };
+    expect((await app.request(`/v1/oauth/approval?${query}`, { headers: unverified })).status).toBe(
+      403,
+    );
+    const approve = await app.request("/v1/oauth/approval", {
+      body: JSON.stringify({ request: fields, access: { mail: "read" } }),
+      headers: { ...unverified, "content-type": "application/json" },
+      method: "POST",
     });
-    const anonymous = await app.request(`/oauth/authorize?${query}`);
-    expect(anonymous.status).toBe(401);
-    const cookie = await app.request(`/oauth/authorize?${query}`, {
-      headers: { cookie: `${config.sessionCookieName}=${unverifiedToken}` },
-    });
-    expect(cookie.status).toBe(403);
-    expect(await cookie.json()).toMatchObject({
-      error: { message: "Verify your email before authorizing an MCP client." },
-    });
+    expect(approve.status).toBe(403);
   });
 
   it("rejects texting-audience bearer tokens without the internal connector key", async () => {

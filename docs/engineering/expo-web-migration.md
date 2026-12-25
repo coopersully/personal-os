@@ -419,7 +419,7 @@ extension, a missing `/.well-known/` file, and a missing file under `/assets/`, 
 `public, max-age=31536000, immutable`. A directory page without its trailing slash gets nginx's
 relative 301 (`/privacy` → `/privacy/`). MIME types come from the nginx 1.29 image plus
 `.webmanifest`, `.md`, `.yaml` and `.ttf`. The apple-app-site-association file is JSON,
-`/health/live` is answered locally, and every response carries `nosniff`, `no-referrer` and
+`/health/live` is answered locally, and every response carries `nosniff`, `no-referrer`, `X-Frame-Options` and
 `Permissions-Policy`. A spec test asserts these rules.
 
 Deliberate differences from production, for the performance and public delivery work:

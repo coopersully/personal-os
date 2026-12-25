@@ -13,6 +13,9 @@ import type {
   Invitation,
   LoginInput,
   MorningTime,
+  OAuthApproval,
+  OAuthApprovalInput,
+  OAuthAuthorizeRequest,
   PinterestPin,
   PinterestWallpaperSettings,
   RegisterInput,
@@ -356,6 +359,24 @@ export function createApiClient(options: ClientOptions) {
 
     async deleteAccessToken(id: string): Promise<void> {
       await request<void>(`/v1/access-tokens/${id}`, { method: "DELETE" });
+    },
+
+    /** What an app that opened nohmi to sign in asks for. */
+    async getOAuthApproval(input: OAuthAuthorizeRequest): Promise<OAuthApproval> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(input))
+        if (value !== undefined) query.set(key, value);
+      const response = await request<{ approval: OAuthApproval }>(`/v1/oauth/approval?${query}`);
+      return response.approval;
+    },
+
+    /** Approves the app with this access and returns the address that finishes its sign-in. */
+    async approveOAuth(input: OAuthApprovalInput): Promise<string> {
+      const response = await request<{ redirectTo: string }>("/v1/oauth/approval", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.redirectTo;
     },
 
     async revokeOAuthClient(id: string): Promise<void> {

@@ -160,6 +160,9 @@ vi.mock("../manager/conversation", () => ({
     />
   ),
 }));
+vi.mock("./connect-app", () => ({
+  ConnectAppScreen: ({ search }: { search: string }) => <p>approve {search}</p>,
+}));
 vi.mock("@personal-os/web/expo-host", () => ({
   createWebQueryClient: () => {
     h.webClients += 1;

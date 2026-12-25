@@ -18,6 +18,7 @@ import { AuthField } from "../auth/auth-field";
 import { SignIn } from "../auth/sign-in";
 import type { BrowserSession } from "./browser-session";
 import { DesktopServerSettings } from "./desktop-window";
+import { fillWindow } from "./fill-window";
 import { shellNavigate } from "./navigate";
 import { PolicyLinks } from "./policy-links";
 
@@ -294,19 +295,6 @@ export function ResetPasswordScreen({
     </SessionFrame>
   );
 }
-
-/**
- * Fills the browser window. These screens open before the shell frame gives the page a height, so
- * an absolute fill would collapse onto the top edge. React Native Web draws `fixed`, which React
- * Native's types leave out.
- */
-const fillWindow = {
-  position: "fixed" as "absolute",
-  top: 0,
-  right: 0,
-  bottom: 0,
-  left: 0,
-};
 
 const styles = StyleSheet.create({
   container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },

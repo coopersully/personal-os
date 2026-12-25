@@ -854,8 +854,8 @@ profile-only fallback, and hosts must not infer executable behavior from a
 different domain's support level.
 
 Remote MCP OAuth is the recommended connection. The host dynamically registers,
-the user signs in to nohmi, and the consent page lists the requested permissions
-before issuing audience-bound access and rotating refresh tokens. Provider
+the user signs in to nohmi, picks Off, Read or Change per workspace on /connect
+and returns with audience-bound access and rotating refresh tokens. Provider
 credentials remain inside nohmi. Local or manual hosts that cannot complete OAuth
 can use an explicitly scoped personal access token from the advanced section.
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createApiClient } from "@personal-os/api-client";
 import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
@@ -129,6 +130,60 @@ test("a Google return lands in setup, and exiting setup opens Today", async ({ p
   await expect(page).toHaveURL(/\/setup$/);
   await page.getByRole("button", { name: "Exit setup", exact: true }).click();
   await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test("an app that connects while signed out gets only the access the person picks", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = pageErrors(page);
+  const api = `http://127.0.0.1:${apiPort}`;
+  const redirectUri = "https://client.example.com/callback";
+  await page.route("https://client.example.com/**", (route) =>
+    route.fulfill({ body: "Back in the app", contentType: "text/html" }),
+  );
+  const registered = await page.request.post(`${api}/oauth/register`, {
+    data: { client_name: "Fixture app", redirect_uris: [redirectUri] },
+  });
+  const { client_id } = (await registered.json()) as { client_id: string };
+  const verifier = "v".repeat(64);
+  const resource = `${api}/mcp`;
+  const request = new URLSearchParams({
+    response_type: "code",
+    client_id,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    redirect_uri: redirectUri,
+    resource,
+    scope: "mail:read mail:write tasks:read tasks:write finances:read finances:write",
+    state: "a+b c",
+  });
+  await page.goto(`${api}/oauth/authorize?${request}`);
+  await expect(page).toHaveURL(/\/login\?next=/, { timeout: 30_000 });
+  await signIn(page, fixture("demo-full"));
+  await expect(
+    page.getByRole("heading", { name: "What can Fixture app do in nohmi?" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("client.example.com")).toBeVisible();
+  await page.getByRole("radio", { name: "Mail: Off" }).click();
+  await page.getByRole("radio", { name: "Finances: Read" }).click();
+  await expect(page.getByRole("radio", { name: "Finances: Read" })).toBeChecked();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByText("Back in the app")).toBeVisible();
+  const back = new URL(page.url()).searchParams;
+  expect(back.get("state")).toBe("a+b c");
+  const token = await page.request.post(`${api}/oauth/token`, {
+    form: {
+      grant_type: "authorization_code",
+      client_id,
+      code: back.get("code") ?? "",
+      code_verifier: verifier,
+      redirect_uri: redirectUri,
+      resource,
+    },
+  });
+  expect((await token.json()).scope).toBe("tasks:read tasks:write finances:read");
   expect(errors).toEqual([]);
 });
 

@@ -203,7 +203,7 @@ export function useRecurringHold() {
 /** One income stream, bill, subscription or savings pattern: its status, schedule and cost. */
 export function FinanceRecurringItemScreen() {
   const { kind, id } = useLocalSearchParams<{ kind?: string; id?: string }>();
-  const { query, accounts, item, account, kind: itemKind } = useRecurringItem(kind, id);
+  const { query, accounts, item, account, kind: itemKind, today } = useRecurringItem(kind, id);
   const open = item?.status === "active" || item?.status === "needs_review";
   const schedules = useRecurringSchedules(!!item);
   const schedule = item ? latestSchedule(schedules.data, { kind: itemKind, id: item.id }) : null;
@@ -220,7 +220,7 @@ export function FinanceRecurringItemScreen() {
             <Metric
               label="Expected amount"
               value={recurringAmount(item, accounts.data?.accounts)}
-              hint={recurringSummary(item)}
+              {...(open ? { hint: recurringSummary(item, today) } : {})}
             />
             {isObligation(item) && <PriceSuggestion item={item} />}
             <Card rows>

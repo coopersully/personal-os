@@ -768,7 +768,7 @@ it("rejects a chosen Calendar source that disappears before Save and exposes a r
   await approve();
   expect(h.saveGuidance).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith(
-    expect.objectContaining({ message: expect.stringContaining("Choose a writable calendar") }),
+    "Choose a writable calendar from the configured guidance sources.",
   );
   h.resources["calendar-sources"] = undefined;
   h.errors.add("calendar-sources");

@@ -455,39 +455,38 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
       actionToast(problem).error();
       return;
     }
-    confirm(
-      "Save workspace guidance?",
-      guidanceConfirmation(baseline, preferences),
-      () =>
-        void action.run(async (api) => {
-          if (
-            baseline.domain === "calendar" &&
-            preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
-            !calendarSources.data?.some(
-              (calendar) =>
-                calendar.id === preferences.defaultCalendarId &&
-                calendar.isWritable &&
-                baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
-            )
-          )
-            throw new Error("Choose a writable calendar from the configured guidance sources.");
-          const next = await api.upsertDomainProfile(
-            guidanceInput(
-              baseline,
-              objective,
-              instructions,
-              validateGuidancePreferences(baseline, preferences),
-            ),
-          );
-          setBaseline(next);
-          setPreferences(next.preferences);
-          setObjective(next.objective);
-          setInstructions(next.instructions.join("\n"));
-          await cache.invalidateQueries({ queryKey: ["settings"] });
-          await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
-          return next;
-        }, "Guidance saved"),
-    );
+    confirm("Save workspace guidance?", guidanceConfirmation(baseline, preferences), () => {
+      if (
+        baseline.domain === "calendar" &&
+        preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
+        !calendarSources.data?.some(
+          (calendar) =>
+            calendar.id === preferences.defaultCalendarId &&
+            calendar.isWritable &&
+            baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
+        )
+      ) {
+        actionToast("Choose a writable calendar from the configured guidance sources.").error();
+        return;
+      }
+      void action.run(async (api) => {
+        const next = await api.upsertDomainProfile(
+          guidanceInput(
+            baseline,
+            objective,
+            instructions,
+            validateGuidancePreferences(baseline, preferences),
+          ),
+        );
+        setBaseline(next);
+        setPreferences(next.preferences);
+        setObjective(next.objective);
+        setInstructions(next.instructions.join("\n"));
+        await cache.invalidateQueries({ queryKey: ["settings"] });
+        await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
+        return next;
+      }, "Guidance saved");
+    });
   };
   return (
     <View style={{ flex: 1 }}>

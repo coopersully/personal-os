@@ -21,6 +21,7 @@ import type { MailRuleAction } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createConnectorService } from "./connector-service.js";
+import { createMailService } from "./mail-service.js";
 import { encryptJson } from "./security.js";
 
 const start = new Date("2026-07-13T12:00:00.000Z");
@@ -80,6 +81,7 @@ describe.sequential("connector service Mail synchronization", () => {
   const trashMailThread = vi.fn(async () => credentials);
   const icloudSyncMail = vi.fn();
   let service: ReturnType<typeof createConnectorService>;
+  let mail: ReturnType<typeof createMailService>;
   let serial = 0;
 
   const value = (overrides: Partial<MailSyncResult["value"]>): MailSyncResult["value"] => ({
@@ -152,6 +154,12 @@ describe.sequential("connector service Mail synchronization", () => {
       google: { syncMail, trashMailThread, updateMailThread } as unknown as GoogleConnector,
       icloud: { syncMail: icloudSyncMail } as unknown as ICloudConnector,
       now: () => clock,
+    });
+    mail = createMailService({
+      db: database.db,
+      gateway: service.mailGateway,
+      now: () => clock,
+      reviewSigningKey: "mail-sync-test",
     });
   }, 120_000);
 
@@ -259,5 +267,98 @@ describe.sequential("connector service Mail synchronization", () => {
     await service.dispatchDueMailRuleWork();
     expect(updateMailThread).toHaveBeenCalledTimes(2);
     expect((await storedThread(owned.account.id)).remoteMailboxIds).not.toContain("INBOX");
+  });
+
+  describe("while a sync is reading the provider", () => {
+    const person = (userId: string) => ({ actorId: userId, actorType: "user" as const });
+
+    /** Runs `change` after the provider copy was taken and before it is saved. */
+    async function syncDuring(
+      { account, user }: Awaited<ReturnType<typeof fixture>>,
+      thread: NormalizedRemoteMailThread,
+      change: () => Promise<unknown>,
+    ) {
+      clock = new Date(clock.getTime() + 10 * 60_000);
+      syncMail.mockImplementationOnce(async () => {
+        clock = new Date(clock.getTime() + 1_000);
+        await change();
+        clock = new Date(clock.getTime() + 1_000);
+        return { credentials, value: value({ threads: [thread] }) };
+      });
+      await service.syncAccount(user.id, account.id);
+    }
+
+    it("keeps an archive, a star and a read the person made meanwhile", async () => {
+      const owned = await fixture();
+      const stale = remoteThread("busy", start, { arrivals: [] });
+      await sync(owned, [stale]);
+      const before = await storedThread(owned.account.id);
+      await syncDuring(owned, stale, () =>
+        mail.updateThread(
+          owned.user.id,
+          before.id,
+          { mailboxIds: [], starred: true, unread: false },
+          person(owned.user.id),
+          "archive-during-sync",
+        ),
+      );
+      expect(await storedThread(owned.account.id)).toMatchObject({
+        remoteMailboxIds: expect.not.arrayContaining(["INBOX"]),
+        starred: true,
+        unread: false,
+      });
+
+      // The next pass reads the provider after the change, so its state counts again.
+      await sync(owned, [
+        remoteThread("busy", start, { arrivals: [], mailboxIds: ["INBOX"], unread: false }),
+      ]);
+      expect(await storedThread(owned.account.id)).toMatchObject({
+        remoteMailboxIds: ["INBOX"],
+        starred: false,
+        unread: false,
+      });
+    });
+
+    it("still shows a new message in a conversation archived meanwhile", async () => {
+      const owned = await fixture();
+      await sync(owned, [remoteThread("busy", start)]);
+      const before = await storedThread(owned.account.id);
+      const newer = remoteThread("busy", new Date(clock.getTime() + 60_000));
+      await syncDuring(owned, newer, () =>
+        mail.updateThread(
+          owned.user.id,
+          before.id,
+          { mailboxIds: [], unread: false },
+          person(owned.user.id),
+          "archive-before-arrival",
+        ),
+      );
+      expect(await storedThread(owned.account.id)).toMatchObject({
+        remoteMailboxIds: ["INBOX", "UNREAD"],
+        unread: true,
+      });
+    });
+  });
+
+  it("keeps a conversation's revision when a sync changes nothing", async () => {
+    const owned = await fixture();
+    const same = remoteThread("quiet", start, { arrivals: [] });
+    await sync(owned, [same]);
+    const listed = await storedThread(owned.account.id);
+    await sync(owned, [same]);
+    expect((await storedThread(owned.account.id)).updatedAt).toEqual(listed.updatedAt);
+    // An inbox loaded before that sync can still act on the conversation.
+    await expect(
+      mail.updateThread(
+        owned.user.id,
+        listed.id,
+        { expectedUpdatedAt: listed.updatedAt.toISOString(), unread: false },
+        { actorId: owned.user.id, actorType: "user" },
+        "read-after-quiet-sync",
+      ),
+    ).resolves.toMatchObject({ unread: false });
+
+    await sync(owned, [remoteThread("quiet", start, { arrivals: [], starred: true })]);
+    expect((await storedThread(owned.account.id)).updatedAt).toEqual(clock);
   });
 });

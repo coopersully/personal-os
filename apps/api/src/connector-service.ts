@@ -1512,6 +1512,7 @@ export function createConnectorService({
       if (account.mailEnabled && !options.skipMail) {
         await runCapability("mail", async () => {
           let mail: MailSyncResult["value"];
+          const readStartedAt = now();
           if (account.provider === "google" && googleCredentials && google.syncMail) {
             const result = await google.syncMail(
               googleCredentials,
@@ -1576,6 +1577,7 @@ export function createConnectorService({
             requestId,
             googleCredentials,
             syncClaim,
+            readStartedAt,
             pendingMailState ? { ...capabilityStates, mail: pendingMailState } : undefined,
           );
           // The batch commits this state with its mail. Adopt it here only once the rule handoff is
@@ -2440,9 +2442,30 @@ export function createConnectorService({
     requestId: string,
     initialGoogleCredentials: GoogleCredentials | null,
     syncClaim: SyncClaim,
+    readStartedAt: Date,
     pendingCapabilities?: NonNullable<AccountRow["syncCapabilities"]>,
   ): Promise<{ changed: number; credentials: GoogleCredentials | null }> {
     const provider = mailProviderOf(account.provider);
+    // The person can archive, star or read a conversation while the provider is still being read.
+    // That confirmed change is newer than this copy, so it stays; the provider reports it on the
+    // next pass. A newer message still shows the provider's state at once.
+    const changedSinceRead = sql`(${mailThreads.updatedAt} > ${readStartedAt}
+      and ${mailThreads.deletedAt} is null
+      and ${mailThreads.receivedAt} >= excluded.received_at)`;
+    const mailboxState = {
+      remoteMailboxIds: sql`case when ${changedSinceRead} then ${mailThreads.remoteMailboxIds} else excluded.remote_mailbox_ids end`,
+      starred: sql`case when ${changedSinceRead} then ${mailThreads.starred} else excluded.starred end`,
+      unread: sql`case when ${changedSinceRead} then ${mailThreads.unread} else excluded.unread end`,
+    };
+    // Reading the same conversation again keeps its revision, so an open list can still act on it
+    // and a prepared reply stays valid.
+    const conversationUnchanged = sql`(${mailThreads.deletedAt} is null
+      and (${mailThreads.bodyText}, ${mailThreads.from}, ${mailThreads.messageCount}, ${mailThreads.receivedAt},
+        ${mailThreads.snippet}, ${mailThreads.subject}, ${mailThreads.to}, ${mailThreads.remoteMailboxIds},
+        ${mailThreads.starred}, ${mailThreads.unread})
+      is not distinct from (excluded.body_text, excluded.from_address, excluded.message_count, excluded.received_at,
+        excluded.snippet, excluded.subject, excluded.to_addresses, ${mailboxState.remoteMailboxIds},
+        ${mailboxState.starred}, ${mailboxState.unread}))`;
     const mailboxIds = value.mailboxes.map((mailbox) => mailbox.id);
     // Threads removed because a mailbox was rebuilt are a real change even when the provider
     // reports no thread changes, so they keep the sync's activity entry.
@@ -2584,6 +2607,7 @@ export function createConnectorService({
             subject: thread.subject,
             to: thread.to,
             unread: thread.unread,
+            updatedAt: now(),
             userId: account.userId,
           })
           .onConflictDoUpdate({
@@ -2593,13 +2617,11 @@ export function createConnectorService({
               from: thread.from,
               messageCount: thread.messageCount,
               receivedAt: thread.receivedAt,
-              remoteMailboxIds: thread.mailboxIds,
+              ...mailboxState,
               snippet: thread.snippet,
-              starred: thread.starred,
               subject: thread.subject,
               to: thread.to,
-              unread: thread.unread,
-              updatedAt: now(),
+              updatedAt: sql`case when ${conversationUnchanged} then ${mailThreads.updatedAt} else ${now()} end`,
             },
             target: [mailThreads.accountId, mailThreads.remoteThreadId],
           })

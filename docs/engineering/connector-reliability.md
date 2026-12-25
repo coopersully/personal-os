@@ -158,7 +158,10 @@ Every caller, including manual and triggered requests, honors that reservation a
 failure, projection rollback, or process interruption. Failed attempts retain the persisted retry
 deadline for every caller, including a provider's longer rate-limit deadline. Shutdown renews the
 cooldown from interruption time before releasing the claim, even after a long Mail attempt.
-Each projected batch and continuation then commit together under that same fence. Pending Mail
+Each projected batch and continuation then commit together under that same fence. A mailbox, star
+or read change confirmed after the provider read began outranks that read, unless the read brings a
+newer message. Reading an unchanged conversation keeps its revision, so open lists and prepared
+replies stay valid. Pending Mail
 health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
 than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
 message was read and only older history is left. The new timestamp commits with the batch. A

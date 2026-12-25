@@ -1,6 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { passwordSchema } from "@personal-os/domain";
-import { router } from "expo-router";
+import { type Href, router } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -20,6 +20,7 @@ import type { BrowserSession } from "./browser-session";
 import { DesktopServerSettings } from "./desktop-window";
 import { fillWindow } from "./fill-window";
 import { shellNavigate } from "./navigate";
+import { takePendingConnect } from "./pending-connect";
 import { PolicyLinks } from "./policy-links";
 
 /** The full-screen frame of every session screen: the nohmi wordmark over one short form. */
@@ -186,7 +187,7 @@ const failure = (error: unknown, fallback: string) =>
       ? "This link is invalid or has expired."
       : fallback;
 
-/** Confirms the email of the account a verification link names, then opens Today. */
+/** Confirms the email a verification link names, then opens Today or the app connection it held up. */
 export function VerifyEmailScreen({ token, session }: { token: string; session: BrowserSession }) {
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
@@ -196,7 +197,7 @@ export function VerifyEmailScreen({ token, session }: { token: string; session: 
     try {
       await session.confirmEmail(token);
       actionToast("Email confirmed").success({ id });
-      router.replace("/today");
+      router.replace((takePendingConnect() ?? "/today") as Href);
     } catch (error) {
       actionToast("Couldn’t confirm your email").error({
         id,

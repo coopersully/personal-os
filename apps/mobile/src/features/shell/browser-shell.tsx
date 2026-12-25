@@ -208,7 +208,7 @@ function ShellAccount({
           {mode === "setup" ? (
             <AccountSetupScreen user={user} search={search} />
           ) : mode === "connect" ? (
-            <ConnectAppScreen key={search} email={user.email} search={search} />
+            <ConnectAppScreen key={search} user={user} search={search} />
           ) : mode === "app" ? (
             <WorkspaceMotion>
               <ShellFrame>

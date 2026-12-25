@@ -35,8 +35,14 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
   beforeEach(() => {
     current = new Date("2026-10-18T23:00:00Z");
   });
+  const onConnectionEnded = vi.fn();
   const service = (audience = resource) =>
-    createOAuthService({ db: database.db, now: () => current, resource: audience });
+    createOAuthService({
+      db: database.db,
+      now: () => current,
+      onConnectionEnded,
+      resource: audience,
+    });
   async function fixture() {
     const userId = randomUUID();
     await database.db.insert(users).values({
@@ -220,8 +226,10 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
     await expect(f.rotate()).rejects.toMatchObject({ code: "unauthorized" });
     const next = await renew(renewed.refresh_token);
     await use(next.access_token);
+    expect(onConnectionEnded).not.toHaveBeenCalled();
     current = new Date(current.getTime() + 60_000);
     await expect(f.rotate()).rejects.toMatchObject({ code: "unauthorized" });
+    expect(onConnectionEnded).toHaveBeenCalledOnce();
     await expect(renew(next.refresh_token)).rejects.toMatchObject({ code: "unauthorized" });
     const rows = await database.db
       .select({ revokedAt: accessTokens.revokedAt })

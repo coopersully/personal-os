@@ -600,6 +600,11 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect((await asked.json()).approval.options).toEqual([
       { area: "finances", levels: ["off", "read", "change"] },
     ]);
+    const withoutAny = await app.request(
+      `/v1/oauth/approval?${new URLSearchParams({ ...query, scope: "mail:read" })}`,
+      { headers: { cookie } },
+    );
+    expect((await withoutAny.json()).approval.options).toEqual([]);
     const approve = (scope?: string) =>
       app.request("/v1/oauth/approval", {
         method: "POST",
@@ -607,6 +612,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
         body: JSON.stringify({
           request: { ...query, ...(scope ? { scope } : {}) },
           access: { finances: "change", mail: "change" },
+          account: user.id,
         }),
       });
     expect((await approve("mail:read")).status).toBe(403);

@@ -219,7 +219,10 @@ describe("listAllIncompleteReminders", () => {
     const limited = await service.dailyBrief("owner", "UTC", new Set(["automations:read"]));
     expect(limited.withheld).toEqual(["calendar", "reminders", "tasks"]);
     for (const read of [listEvents, listReminders, listTasks]) expect(read).not.toHaveBeenCalled();
-    expect(await service.dailyBrief("owner", "UTC")).not.toHaveProperty("withheld");
+    expect(limited).not.toHaveProperty("capacity");
+    const full = await service.dailyBrief("owner", "UTC");
+    expect(full).not.toHaveProperty("withheld");
+    expect(full).toHaveProperty("capacity.availableMinutes");
     expect(listEvents).toHaveBeenCalled();
     expect(listReminders).toHaveBeenCalled();
   });

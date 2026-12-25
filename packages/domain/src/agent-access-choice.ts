@@ -107,6 +107,8 @@ export function unpackAuthorizeRequest(token: string | null): OAuthAuthorizeRequ
 export const oauthApprovalInputSchema = z.object({
   request: oauthAuthorizeRequestSchema,
   access: agentAccessChoiceSchema,
+  /** The account the page showed. The approval fails if another one is signed in by now. */
+  account: z.uuid(),
 });
 export type OAuthApprovalInput = z.infer<typeof oauthApprovalInputSchema>;
 
@@ -116,6 +118,7 @@ export type OAuthApproval = {
   returnsTo: string;
   /** Where to go when the person says no. */
   cancelUrl: string;
+  /** Empty when this account has nothing of what the app asked for. */
   options: AgentAccessOption[];
   /** The app works only with everything it asked for, so there is nothing to choose. */
   allOrNothing: boolean;

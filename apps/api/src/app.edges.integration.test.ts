@@ -157,6 +157,8 @@ describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
     expect(page.origin + page.pathname).toBe(`${new URL(config.appBaseUrl).origin}/connect`);
     expect([...page.searchParams.keys()]).toEqual(["request"]);
     expect(unpackAuthorizeRequest(page.searchParams.get("request"))).toEqual(fields);
+    const unknown = await app.request(`/oauth/authorize?${query}&scope=mail%3Aeverything`);
+    expect(unknown.headers.get("location")).toBe(`${redirectUri}?error=invalid_scope&state=s1`);
     // An address the app never registered must not reach the approval page.
     const foreign = new URLSearchParams({ ...fields, redirect_uri: "https://evil.example.com/" });
     expect((await app.request(`/oauth/authorize?${foreign}`)).status).toBe(400);
@@ -167,7 +169,11 @@ describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
       403,
     );
     const approve = await app.request("/v1/oauth/approval", {
-      body: JSON.stringify({ request: fields, access: { mail: "read" } }),
+      body: JSON.stringify({
+        request: fields,
+        access: { mail: "read" },
+        account: crypto.randomUUID(),
+      }),
       headers: { ...unverified, "content-type": "application/json" },
       method: "POST",
     });

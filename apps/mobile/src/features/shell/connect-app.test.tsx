@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import { type OAuthApproval, packAuthorizeRequest } from "@personal-os/domain";
+import { type OAuthApproval, packAuthorizeRequest, type User } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectAppScreen } from "./connect-app";
+import { rememberPendingConnect, takePendingConnect } from "./pending-connect";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -19,7 +20,13 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   assign: vi.fn(),
   toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
-  api: { getOAuthApproval: vi.fn(), approveOAuth: vi.fn() },
+  acceptUserUpdate: vi.fn(),
+  api: {
+    getOAuthApproval: vi.fn(),
+    approveOAuth: vi.fn(),
+    getMe: vi.fn(),
+    resendEmailVerification: vi.fn(),
+  },
 }));
 vi.mock("react-native", async () => await import("../../../test/native"));
 vi.mock("react-native-safe-area-context", () => ({
@@ -39,7 +46,7 @@ vi.mock("./navigate", () => ({ shellNavigate: h.navigate }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
     state: { user: { id: "owner" } },
-    session: { api: () => h.api, epoch: () => 1 },
+    session: { api: () => h.api, epoch: () => 1, acceptUserUpdate: h.acceptUserUpdate },
   }),
 }));
 
@@ -61,16 +68,20 @@ const approval: OAuthApproval = {
   ],
   allOrNothing: false,
 };
-const open = (search = `?request=${packAuthorizeRequest(fields)}`) => {
+const link = `?request=${packAuthorizeRequest(fields)}`;
+const open = (search = link, emailVerified = true) => {
+  const user = { id: "owner", email: "sam@example.test", emailVerified } as User;
   const client = new QueryClient();
   const Wrapper = ({ children }: PropsWithChildren) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  render(<ConnectAppScreen email="sam@example.test" search={search} />, { wrapper: Wrapper });
+  render(<ConnectAppScreen user={user} search={search} />, { wrapper: Wrapper });
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
+  h.toast.loading.mockReturnValue("toast-id");
   h.api.getOAuthApproval.mockResolvedValue(approval);
   h.api.approveOAuth.mockResolvedValue("https://claude.ai/callback?code=c&state=s1");
   vi.stubGlobal("location", { ...window.location, assign: h.assign });
@@ -93,7 +104,14 @@ it("grants what the person chose and returns to the app", async () => {
   expect(h.api.approveOAuth).toHaveBeenCalledWith({
     request: fields,
     access: { mail: "change", finances: "read" },
+    account: "owner",
   });
+  expect(h.toast.loading).toHaveBeenCalledWith("Connecting Claude…");
+  expect(h.toast.success).toHaveBeenCalledWith("Claude is connected", { id: "toast-id" });
+  // Coming back to the page as it was left lets the person choose again.
+  expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+  fireEvent(window, new Event("pageshow"));
+  expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
 });
 
 it("needs something on, and Cancel tells the app no", async () => {
@@ -130,6 +148,7 @@ it("offers no choice when an app needs everything it asked for", async () => {
     expect(h.api.approveOAuth).toHaveBeenCalledWith({
       request: fields,
       access: { texting: "change" },
+      account: "owner",
     }),
   );
 });
@@ -146,10 +165,10 @@ it("reports a failed approval in a toast and lets the person try again", async (
 
 it("explains a refused or broken link instead of asking for access", async () => {
   h.api.getOAuthApproval.mockRejectedValueOnce(
-    new ApiClientError({ code: "forbidden", message: "Verify your email first.", status: 403 }),
+    new ApiClientError({ code: "invalid_request", message: "This app is unknown.", status: 400 }),
   );
   open();
-  expect(await screen.findByText("Verify your email first.")).toBeInTheDocument();
+  expect(await screen.findByText("This app is unknown.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("button", { name: "Connect" })).toBeInTheDocument();
   cleanup();
@@ -157,4 +176,53 @@ it("explains a refused or broken link instead of asking for access", async () =>
   expect(screen.getByText(/Part of the link is missing/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Open nohmi" }));
   expect(h.navigate).toHaveBeenCalledWith("/", { replace: true });
+});
+
+it("tells the app when the account has nothing it asked for", async () => {
+  h.api.getOAuthApproval.mockResolvedValue({ ...approval, options: [] });
+  open();
+  expect(
+    await screen.findByRole("heading", { name: "Claude can’t use this account" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+  expect(h.assign).toHaveBeenCalledWith(approval.cancelUrl);
+});
+
+it("holds the request until the email is confirmed, for this tab and the emailed link", async () => {
+  open(link, false);
+  expect(
+    screen.getByRole("heading", { name: "Confirm your email to connect this app" }),
+  ).toBeInTheDocument();
+  expect(h.api.getOAuthApproval).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Send another" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Sent to sam@example.test", { id: "toast-id" }),
+  );
+  h.api.getMe.mockResolvedValueOnce({ id: "owner", emailVerified: false });
+  fireEvent.click(screen.getByRole("button", { name: "I confirmed it" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Not confirmed yet. Open the link we sent.", {
+      id: "toast-id",
+    }),
+  );
+  expect(h.acceptUserUpdate).not.toHaveBeenCalled();
+  const confirmed = { id: "owner", emailVerified: true };
+  h.api.getMe.mockResolvedValue(confirmed);
+  fireEvent.click(screen.getByRole("button", { name: "I confirmed it" }));
+  await waitFor(() => expect(h.acceptUserUpdate).toHaveBeenCalledWith(confirmed, 1));
+  expect(takePendingConnect()).toBe(`/connect${link}`);
+  expect(takePendingConnect()).toBeUndefined();
+});
+
+it("forgets a waiting request once it is shown, expired or unreadable", async () => {
+  rememberPendingConnect(link);
+  open();
+  await screen.findByRole("button", { name: "Connect" });
+  expect(takePendingConnect()).toBeUndefined();
+  rememberPendingConnect("?request=cut");
+  expect(takePendingConnect()).toBeUndefined();
+  rememberPendingConnect(link);
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 60 * 60_000);
+  expect(takePendingConnect()).toBeUndefined();
+  vi.restoreAllMocks();
 });

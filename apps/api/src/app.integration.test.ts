@@ -9319,7 +9319,7 @@ describe.sequential("Personal OS API", () => {
       ).recommendedTasks.map((recommendation) => recommendation.urgency),
     ).toEqual(["overdue", "due_today", "next", "next", "next"]);
     const fallbackPlanningBrief = await capacityBriefService.dailyBrief(crypto.randomUUID(), "UTC");
-    expect(fallbackPlanningBrief.capacity.workdayStartsAt).toBe("2026-07-13T09:00:00.000Z");
+    expect(fallbackPlanningBrief.capacity?.workdayStartsAt).toBe("2026-07-13T09:00:00.000Z");
 
     const googleCredentials: GoogleCredentials = {
       accessToken: "access",
@@ -9720,7 +9720,8 @@ describe.sequential("Personal OS API", () => {
       },
     });
     expect(userRegistration.status).toBe(201);
-    const oauthSessionToken = (await userRegistration.json()).sessionToken as string;
+    const { sessionToken: oauthSessionToken, user: oauthUser } =
+      (await userRegistration.json()) as { sessionToken: string; user: { id: string } };
     const verificationUrl = deliveredEmails.at(-1)?.text.match(/https:\/\/[^\s]+/)?.[0];
     const verificationToken = verificationUrl
       ? new URL(verificationUrl).searchParams.get("verifyEmail")
@@ -9765,9 +9766,13 @@ describe.sequential("Personal OS API", () => {
         else query.set(key, value);
       return app.request(`/v1/oauth/approval?${query}`, { headers: consentHeaders });
     };
-    const approve = (request: Record<string, string>, access: Record<string, string>) =>
+    const approve = (
+      request: Record<string, string>,
+      access: Record<string, string>,
+      account = oauthUser.id,
+    ) =>
       app.request("/v1/oauth/approval", {
-        body: JSON.stringify({ request, access }),
+        body: JSON.stringify({ request, access, account }),
         headers: { ...consentHeaders, "content-type": "application/json" },
         method: "POST",
       });
@@ -9800,6 +9805,8 @@ describe.sequential("Personal OS API", () => {
     expect((await approve(signIn, { mail: "change" })).status).toBe(400);
     // Reading alone must not carry the maintenance permission the app also asked for.
     expect((await approve(signIn, { finances: "read" })).status).toBe(400);
+    // The page showed one account while another tab signed in as this one.
+    expect((await approve(signIn, { tasks: "read" }, crypto.randomUUID())).status).toBe(403);
     const answer = await codeFrom(await approve(signIn, { tasks: "read", finances: "change" }));
     expect(answer.get("state")).toBe("test-state");
     const code = answer.get("code");

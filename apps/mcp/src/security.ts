@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { addressSource } from "@personal-os/domain";
 import type { Request } from "express";
 import { z } from "zod";
 
@@ -45,20 +46,6 @@ export function requestIp(request: Pick<Request, "header">, trustProxy: boolean)
 /** Keep only a non-reversible token fingerprint in process memory and rate-limit keys. */
 export function tokenFingerprint(token: string): string {
   return createHash("sha256").update(token).digest("hex");
-}
-
-/** An IPv6 network hands one subscriber a whole /64, so its addresses count as one source. */
-export function addressSource(address: string): string {
-  if (!address.includes(":") || address.toLowerCase().startsWith("::ffff:")) return address;
-  const [head = "", tail] = address.split("::");
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  const gap = tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
-  const groups = [...left, ...Array<string>(gap).fill("0"), ...right];
-  return `${groups
-    .slice(0, 4)
-    .map((group) => group.toLowerCase().replace(/^0+(?=.)/, ""))
-    .join(":")}::/64`;
 }
 
 /**

@@ -129,15 +129,19 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
     const currentTime = current.getTime();
     const endOfToday = new Date(todayRange.to).getTime();
     const openTasks = tasks.filter((task) => task.lifecycle === "open" && task.deletedAt === null);
-    const capacity = calculateCapacity({
-      current,
-      events: todayEvents,
-      planningWindow: planning[0] ?? { end: 17 * 60, start: 9 * 60 },
-      tasks: openTasks,
-      timeZone,
-    });
+    // Without the calendar or tasks a full day would look free.
+    const capacity =
+      canRead("calendar:read") && canReadTasks
+        ? calculateCapacity({
+            current,
+            events: todayEvents,
+            planningWindow: planning[0] ?? { end: 17 * 60, start: 9 * 60 },
+            tasks: openTasks,
+            timeZone,
+          })
+        : undefined;
     const recommendedTasks = recommendTasks({
-      availableMinutes: capacity.availableMinutes,
+      availableMinutes: capacity?.availableMinutes,
       current,
       endOfToday,
       tasks: openTasks,
@@ -145,7 +149,7 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
     return {
       allDay: todayEvents.filter((event) => event.allDay),
       anytime: openReminders.filter((reminder) => reminder.dueAt === null),
-      capacity,
+      ...(capacity ? { capacity } : {}),
       generatedAt: current.toISOString(),
       laterToday: todayEvents.filter(
         (event) => !event.allDay && new Date(event.startsAt).getTime() > currentTime,
@@ -191,7 +195,8 @@ function recommendTasks({
   endOfToday,
   tasks,
 }: {
-  availableMinutes: number;
+  /** Undefined when free time is unknown. */
+  availableMinutes: number | undefined;
   current: Date;
   endOfToday: number;
   tasks: DailyBrief["tasks"];
@@ -218,6 +223,8 @@ function recommendTasks({
           urgency: taskUrgency(task, current, endOfToday),
         };
       }
+      if (remainingMinutes === undefined)
+        return { capacity: "unknown", task, urgency: taskUrgency(task, current, endOfToday) };
       const fits = estimate <= remainingMinutes;
       if (fits) remainingMinutes -= estimate;
       return {

@@ -34,6 +34,12 @@ picks Off, Read or Change per area; the code never carries a permission the app 
 account cannot grant, or the person turned off. The app's name is its own claim, so the page always
 shows the return address and gives a brand's mark only to that brand's address.
 
+The approval names the account the page showed and is refused when another one is signed in by then.
+A scope nohmi does not support goes back to the app as `invalid_scope`; an account with nothing the
+app asked for goes back as `access_denied`. A person whose email is not confirmed confirms it first:
+the request waits in that browser, so the tab, or the emailed link opened in the same browser, carries
+on with it. A link opened in another browser confirms the email, and the first tab continues.
+
 A committed refresh whose response is lost does not end the connection. The client still holds the
 token it presented, so presenting it again renews from the newest successor: that successor's refresh
 is retired, and a fresh pair and rotation edge follow it in the same transaction. This works only

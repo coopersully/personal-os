@@ -79,6 +79,8 @@ const maxUndeliveredRenewals = 8;
 export function createOAuthService(options: {
   db: Database;
   now: () => Date;
+  /** Called after a sign-in ended because its replaced refresh token came back late. */
+  onConnectionEnded?: () => void;
   resource: string;
   supportedScopes?: readonly AccessScope[];
   tokenName?: string;
@@ -227,7 +229,7 @@ export function createOAuthService(options: {
       .from(accessTokens)
       .where(eq(accessTokens.id, presented.accessTokenId))
       .limit(1);
-    if (!origin) return;
+    if (!origin) return false;
     const ended = await transaction
       .update(accessTokens)
       .set({ revokedAt: now() })
@@ -241,7 +243,7 @@ export function createOAuthService(options: {
         ),
       )
       .returning({ id: accessTokens.id });
-    if (!ended.length) return;
+    if (!ended.length) return false;
     await transaction
       .update(oauthRefreshTokens)
       .set({ replacedAt: now() })
@@ -254,6 +256,7 @@ export function createOAuthService(options: {
           isNull(oauthRefreshTokens.replacedAt),
         ),
       );
+    return true;
   };
   return {
     getAuthorizationClient,
@@ -470,6 +473,7 @@ export function createOAuthService(options: {
         )
         .limit(1);
       if (!record) throw new AppError("unauthorized", "The refresh token is invalid or expired.");
+      let ended = false;
       const renewed = await db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, record.userId, record.clientId, resource);
         const requireGrantedScopes = await requireCredentialIssuance(transaction, record.userId);
@@ -491,7 +495,7 @@ export function createOAuthService(options: {
           : await retireUndeliveredRenewal(transaction, record);
         if (!accessTokenId) {
           if (record.replacedAt && now().getTime() - record.replacedAt.getTime() > renewalOverlapMs)
-            await endConnection(transaction, record);
+            ended = await endConnection(transaction, record);
           return null;
         }
         const [access] = await transaction
@@ -521,6 +525,7 @@ export function createOAuthService(options: {
         return issued.response;
       });
       // Thrown after the commit, so ending the connection is not rolled back with the refusal.
+      if (ended) options.onConnectionEnded?.();
       if (!renewed) throw new AppError("unauthorized", "The refresh token has already been used.");
       return renewed;
     },

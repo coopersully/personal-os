@@ -119,6 +119,7 @@ export type RequestLog = TransportDiagnostics & {
     | "mail_search_failed"
     | "knowledge_workflow_memory_failed"
     | "knowledge_core_failed"
+    | "oauth_connection_ended_on_reuse"
     | "request";
   section?: "profile" | "preferences" | "income" | "budget" | "accounts" | "guidance" | "execution";
   failureCount?: number;

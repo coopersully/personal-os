@@ -11,6 +11,7 @@ import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/databas
 import {
   type AgentConnectionGuide,
   activityVolumeQuerySchema,
+  addressSource,
   agentAccessOptions,
   assistantDomains,
   chosenAccessScopes,
@@ -442,15 +443,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     sessionTtlDays: dependencies.config.sessionTtlDays,
   });
   const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
+  const oauthConnectionEnded = () =>
+    dependencies.log?.({
+      durationMs: 0,
+      event: "oauth_connection_ended_on_reuse",
+      method: "POST",
+      path: "/oauth/token",
+      requestId: randomUUID(),
+      status: 400,
+    });
   // Preserve the exact stored audience of existing grants. Canonicalize the texting URL for discovery.
   const createResourceGrants = (general: string) => {
     const texting = new URL(`${general.replace(/\/$/, "")}/texting`).href;
     return {
-      general: createOAuthService({ db: dependencies.db, now, resource: general }),
+      general: createOAuthService({
+        db: dependencies.db,
+        now,
+        onConnectionEnded: oauthConnectionEnded,
+        resource: general,
+      }),
       generalResource: general,
       texting: createOAuthService({
         db: dependencies.db,
         now,
+        onConnectionEnded: oauthConnectionEnded,
         resource: texting,
         supportedScopes: textingAgentScopes,
         tokenName: "nohmi Texting",
@@ -1227,7 +1243,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     (limiter: ReturnType<typeof createFixedWindowRateLimiter>): MiddlewareHandler<AppEnv> =>
     async (context, next) => {
       const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
-      const result = limiter.check(`${context.req.path}:${source}`);
+      const result = limiter.check(`${context.req.path}:${addressSource(source)}`);
       if (!result.allowed) {
         context.header("retry-after", String(result.retryAfterSeconds));
         throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
@@ -1473,9 +1489,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       (await getAccountEntitlements(dependencies.db, userId))?.workspaces ?? [],
     );
     // The texting connector works only with its exact scope set.
-    if (!granted.length || (isTextingGrant(grant) && granted.length !== scopes.length))
-      throw new AppError("forbidden", "This account cannot grant the requested access.");
-    return granted;
+    return isTextingGrant(grant) && granted.length !== scopes.length ? [] : granted;
   };
   app.get("/.well-known/oauth-authorization-server", (context) => {
     // Discovery requires the issuer to match the origin it was read from. The endpoints are the
@@ -1501,10 +1515,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   // The app's own page asks for approval, so its sign-in works for a person who is signed out.
   app.get("/oauth/authorize", async (context) => {
     const query = oauthAuthorizeRequestSchema.parse(context.req.query());
-    await oauthForResource(query.resource).getAuthorizationClient(
-      query.client_id,
-      query.redirect_uri,
-    );
+    const grant = oauthForResource(query.resource);
+    await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
+    try {
+      grant.parseScopes(query.scope);
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return context.redirect(oauthReturnUrl(query, "error", "invalid_scope"));
+    }
     const approval = new URL("/connect", dependencies.config.appBaseUrl);
     approval.searchParams.set("request", packAuthorizeRequest(query));
     return context.redirect(approval.href);
@@ -1868,10 +1886,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     });
   });
   app.post("/v1/oauth/approval", async (context) => {
-    const { request, access } = await parseBody(context, oauthApprovalInputSchema);
+    const { request, access, account } = await parseBody(context, oauthApprovalInputSchema);
     const { userId } = context.get("principal");
+    // Another tab can sign in as someone else while this page still shows the first account.
+    if (account !== userId)
+      throw new AppError("forbidden", "Your account changed. Reload this page and try again.");
     const grant = oauthForResource(request.resource);
     const requested = await grantableScopes(grant, userId, request.scope);
+    if (!requested.length)
+      throw new AppError("forbidden", "This account cannot grant the requested access.");
     const scopes = chosenAccessScopes(requested, access);
     if (!scopes.length)
       throw new AppError("invalid_request", "Choose at least one thing this app can read.");

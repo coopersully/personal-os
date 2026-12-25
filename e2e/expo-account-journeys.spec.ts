@@ -133,16 +133,10 @@ test("a Google return lands in setup, and exiting setup opens Today", async ({ p
   expect(errors).toEqual([]);
 });
 
-test("an app that connects while signed out gets only the access the person picks", async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
-  const errors = pageErrors(page);
+/** An app that registered itself and opens nohmi to sign in. */
+async function appSignIn(page: Page) {
   const api = `http://127.0.0.1:${apiPort}`;
   const redirectUri = "https://client.example.com/callback";
-  await page.route("https://client.example.com/**", (route) =>
-    route.fulfill({ body: "Back in the app", contentType: "text/html" }),
-  );
   const registered = await page.request.post(`${api}/oauth/register`, {
     data: { client_name: "Fixture app", redirect_uris: [redirectUri] },
   });
@@ -159,7 +153,26 @@ test("an app that connects while signed out gets only the access the person pick
     scope: "mail:read mail:write tasks:read tasks:write finances:read finances:write",
     state: "a+b c",
   });
-  await page.goto(`${api}/oauth/authorize?${request}`);
+  return {
+    api,
+    client_id,
+    redirectUri,
+    resource,
+    verifier,
+    address: `${api}/oauth/authorize?${request}`,
+  };
+}
+
+test("an app that connects while signed out gets only the access the person picks", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = pageErrors(page);
+  await page.route("https://client.example.com/**", (route) =>
+    route.fulfill({ body: "Back in the app", contentType: "text/html" }),
+  );
+  const { api, client_id, redirectUri, resource, verifier, address } = await appSignIn(page);
+  await page.goto(address);
   await expect(page).toHaveURL(/\/login\?next=/, { timeout: 30_000 });
   await signIn(page, fixture("demo-full"));
   await expect(
@@ -184,6 +197,23 @@ test("an app that connects while signed out gets only the access the person pick
     },
   });
   expect((await token.json()).scope).toBe("tasks:read tasks:write finances:read");
+  expect(errors).toEqual([]);
+});
+
+test("a new account confirms its email before an app connects", async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = pageErrors(page);
+  const email = `connect-${Date.now()}@example.test`;
+  await page.goto("/signup");
+  await register(page, email);
+  await page.goto((await appSignIn(page)).address);
+  await expect(
+    page.getByRole("heading", { name: "Confirm your email to connect this app" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(`Open the link we sent to ${email}.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send another" })).toBeInViewport();
+  await page.getByRole("button", { name: "I confirmed it" }).click();
+  await expect(page.getByText("Not confirmed yet. Open the link we sent.")).toBeVisible();
   expect(errors).toEqual([]);
 });
 

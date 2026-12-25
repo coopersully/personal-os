@@ -3,10 +3,11 @@ import {
   type AgentAccessChoice,
   type AgentAccessLevel,
   type OAuthAuthorizeRequest,
+  type User,
   unpackAuthorizeRequest,
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FootButton } from "../../components/forms/foot-buttons";
 import { RowTile, rowTone } from "../../components/forms/row-look";
@@ -21,15 +22,20 @@ import { ProviderMark } from "../settings/provider-mark";
 import { errorMessage } from "../tasks/data";
 import { fillWindow } from "./fill-window";
 import { shellNavigate } from "./navigate";
+import { rememberPendingConnect, takePendingConnect } from "./pending-connect";
 
 const areas: Record<AgentAccessArea, { label: string; detail?: string; icon: IconName }> = {
   mail: { label: "Mail", icon: "mail" },
   tasks: { label: "Tasks", detail: "Goals and reminders too", icon: "tasks" },
   calendar: { label: "Calendar", icon: "calendar" },
   finances: { label: "Finances", icon: "finances" },
-  memory: { label: "Memory", detail: "What nohmi knows about you", icon: "memory" },
-  today: { label: "Today", detail: "Daily brief and activity", icon: "today" },
-  texting: { label: "Texting", detail: "Your texts with nohmi", icon: "reply" },
+  memory: {
+    label: "Memory",
+    detail: "What nohmi knows about you, and saved X posts",
+    icon: "memory",
+  },
+  today: { label: "Today", detail: "Daily brief, activity and upkeep", icon: "today" },
+  texting: { label: "Texting", detail: "Your texts with nohmi and their settings", icon: "reply" },
 };
 const levels: Record<AgentAccessLevel, string> = { off: "Off", read: "Read", change: "Change" };
 
@@ -45,28 +51,64 @@ const placeOf = (host: string) =>
   /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host) ? "an app on this computer" : host;
 
 /** An app opened nohmi to sign in: what it may read and change, then back to where it waits. */
-export function ConnectAppScreen({ email, search }: { email: string; search: string }) {
+export function ConnectAppScreen({ user, search }: { user: User; search: string }) {
   const request = unpackAuthorizeRequest(new URLSearchParams(search).get("request"));
   if (!request)
     return (
       <Refused message="Part of the link is missing. Go back to the app and connect it again." />
     );
-  return <Approval email={email} request={request} />;
+  if (!user.emailVerified) return <ConfirmEmailFirst email={user.email} search={search} />;
+  return <Approval user={user} request={request} />;
 }
 
-function Refused({ message, retry }: { message: string; retry?: () => void }) {
+const notConfirmed = new Error("The email is not confirmed yet.");
+
+/** Coming back to this tab re-reads the account, so a confirmed email moves on by itself. */
+function ConfirmEmailFirst({ email, search }: { email: string; search: string }) {
   const t = useTheme();
+  const { session } = useAuth();
+  const action = useSettingsAction();
+  useEffect(() => rememberPendingConnect(search), [search]);
+  const check = async () => {
+    const epoch = session.epoch();
+    const result = await action.run(
+      async (api) => {
+        const me = await api.getMe();
+        if (!me.emailVerified) throw notConfirmed;
+        return me;
+      },
+      "Email confirmed",
+      "Checking your email…",
+      (error) =>
+        error === notConfirmed ? "Not confirmed yet. Open the link we sent." : errorMessage(error),
+    );
+    if (result.ok) session.acceptUserUpdate(result.value, epoch);
+  };
   return (
     <View style={styles.page}>
       <SetupPage
-        title="This app can’t connect yet"
-        detail={message}
+        title="Confirm your email to connect this app"
+        detail={`Open the link we sent to ${email}. You come back here afterwards.`}
         foot={
           <>
-            <FootButton label="Open nohmi" onPress={() => shellNavigate("/", { replace: true })} />
-            {retry && (
-              <FootButton label="Try again" color={t.primary} ink={t.onPrimary} onPress={retry} />
-            )}
+            <FootButton
+              label="Send another"
+              disabled={action.pending}
+              onPress={() =>
+                void action.run(
+                  (api) => api.resendEmailVerification(),
+                  `Sent to ${email}`,
+                  "Sending another email…",
+                )
+              }
+            />
+            <FootButton
+              label="I confirmed it"
+              color={t.primary}
+              ink={t.onPrimary}
+              disabled={action.pending}
+              onPress={() => void check()}
+            />
           </>
         }
       />
@@ -74,7 +116,32 @@ function Refused({ message, retry }: { message: string; retry?: () => void }) {
   );
 }
 
-function Approval({ email, request }: { email: string; request: OAuthAuthorizeRequest }) {
+function Refused({
+  title = "This app can’t connect yet",
+  message,
+  action,
+}: {
+  title?: string;
+  message: string;
+  action?: ReactNode;
+}) {
+  return (
+    <View style={styles.page}>
+      <SetupPage
+        title={title}
+        detail={message}
+        foot={
+          <>
+            <FootButton label="Open nohmi" onPress={() => shellNavigate("/", { replace: true })} />
+            {action}
+          </>
+        }
+      />
+    </View>
+  );
+}
+
+function Approval({ user, request }: { user: User; request: OAuthAuthorizeRequest }) {
   const t = useTheme();
   const { session } = useAuth();
   const action = useSettingsAction();
@@ -87,16 +154,52 @@ function Approval({ email, request }: { email: string; request: OAuthAuthorizeRe
     retry: false,
     refetchOnWindowFocus: false,
   });
+  useEffect(() => void takePendingConnect(), []);
+  useEffect(() => {
+    // Back from an app that did not open can restore this page exactly as it was left.
+    const restored = () => setLeaving(false);
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+  const leave = (url: string) => {
+    setLeaving(true);
+    window.location.assign(url);
+  };
   const approval = asked.data;
   if (!approval)
     return asked.isError ? (
-      <Refused message={errorMessage(asked.error)} retry={() => void asked.refetch()} />
+      <Refused
+        message={errorMessage(asked.error)}
+        action={
+          <FootButton
+            label="Try again"
+            color={t.primary}
+            ink={t.onPrimary}
+            onPress={() => void asked.refetch()}
+          />
+        }
+      />
     ) : (
       <View style={styles.page}>
         <SetupPage title="Connect an app" foot={null}>
           <Placeholder label="Loading what the app asks for" />
         </SetupPage>
       </View>
+    );
+  if (!approval.options.length)
+    return (
+      <Refused
+        title={`${approval.clientName} can’t use this account`}
+        message={`${user.email} doesn’t have the parts of nohmi it asked for.`}
+        action={
+          <FootButton
+            label="Go back"
+            color={t.primary}
+            ink={t.onPrimary}
+            onPress={() => leave(approval.cancelUrl)}
+          />
+        }
+      />
     );
 
   // Everything the app asked for, until the person lowers it.
@@ -105,12 +208,12 @@ function Approval({ email, request }: { email: string; request: OAuthAuthorizeRe
   );
   const nothing = Object.values(access).every((level) => level === "off");
   const busy = action.pending || leaving;
-  const leave = (url: string) => {
-    setLeaving(true);
-    window.location.assign(url);
-  };
   const connect = async () => {
-    const result = await action.run((api) => api.approveOAuth({ request, access }));
+    const result = await action.run(
+      (api) => api.approveOAuth({ request, access, account: user.id }),
+      `${approval.clientName} is connected`,
+      `Connecting ${approval.clientName}…`,
+    );
     if (result.ok) leave(result.value);
   };
   const asks = [
@@ -165,7 +268,7 @@ function Approval({ email, request }: { email: string; request: OAuthAuthorizeRe
               : "Turn off anything it doesn’t need."}
         </Text>
         <Text style={[styles.note, { color: t.secondary }]}>
-          Signed in as {email}. Sends you back to{" "}
+          Signed in as {user.email}. Sends you back to{" "}
           <Text style={{ color: t.ink, fontWeight: "600" }}>{placeOf(approval.returnsTo)}</Text>.
         </Text>
       </SetupPage>

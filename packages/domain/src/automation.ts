@@ -7,15 +7,18 @@ import { taskSchema } from "./task.js";
 export const dailyBriefSchema = z.object({
   allDay: z.array(calendarEventSchema),
   anytime: z.array(reminderSchema),
-  capacity: z.object({
-    availableMinutes: z.int().nonnegative(),
-    busyMinutes: z.int().nonnegative(),
-    flexibleTaskMinutes: z.int().nonnegative(),
-    overcommitted: z.boolean(),
-    scheduledTaskMinutes: z.int().nonnegative(),
-    workdayEndsAt: isoDateTimeSchema,
-    workdayStartsAt: isoDateTimeSchema,
-  }),
+  /** Left out when the calendar or tasks are withheld, because free time is then unknown. */
+  capacity: z
+    .object({
+      availableMinutes: z.int().nonnegative(),
+      busyMinutes: z.int().nonnegative(),
+      flexibleTaskMinutes: z.int().nonnegative(),
+      overcommitted: z.boolean(),
+      scheduledTaskMinutes: z.int().nonnegative(),
+      workdayEndsAt: isoDateTimeSchema,
+      workdayStartsAt: isoDateTimeSchema,
+    })
+    .optional(),
   generatedAt: isoDateTimeSchema,
   laterToday: z.array(calendarEventSchema),
   next: calendarEventSchema.nullable(),
@@ -24,7 +27,7 @@ export const dailyBriefSchema = z.object({
   recommendedTasks: z
     .array(
       z.object({
-        capacity: z.enum(["does_not_fit", "fits_remaining_time", "needs_estimate"]),
+        capacity: z.enum(["does_not_fit", "fits_remaining_time", "needs_estimate", "unknown"]),
         task: taskSchema,
         urgency: z.enum(["due_today", "inbox", "next", "overdue"]),
       }),

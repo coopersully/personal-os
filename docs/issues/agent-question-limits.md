@@ -11,7 +11,8 @@ about five old tasks in each run while the first five were still waiting, leavin
 
 - [x] The Calendar instructions raise each clash as exactly two items.
 - [x] The Tasks instructions keep at most five stale-task questions waiting, counting the ones already
-      there. To-dos found in Mail are not limited.
+      there. To-dos found in Mail are not limited. The tool that counts them is in the agents' everyday
+      tool list.
 
 ## Decisions
 

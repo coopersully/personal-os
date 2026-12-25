@@ -27,8 +27,8 @@ migrations and schedulers; starting API permits writes immediately.
 
 Cloudflare operator access uses the official `cloudflared tunnel login` flow and
 the operator account's owner-only `~/.cloudflared/cert.pem`. This long-lived
-credential can manage account tunnels and DNS routes for the authorized
-`coopersully.me` zone; it is not an application credential. Revoke it through
+credential can manage account tunnels and DNS routes only for its authorized zone.
+The application uses the `nohmi.xyz` zone and the previous names use `coopersully.me`; it is not an application credential. Revoke it through
 Cloudflare's profile API-token settings when no longer needed. The dedicated
 remotely managed tunnel is `nohmi-mac-mini-production`. Its separate `tunnel-token`
 may run only that tunnel and must be the only Cloudflare credential mounted in
@@ -41,6 +41,24 @@ These single-level names fit the zone's free Universal SSL wildcard; no Advanced
 Certificate Manager subscription is needed. Verify actual TLS after provisioning
 the new proxied tunnel CNAMEs. Keep the live sender verification records in place.
 
+### Previous addresses
+
+nohmi moved from `nohmi.coopersully.me`, `nohmi-api.coopersully.me` and
+`nohmi-mcp.coopersully.me`. Installed apps, agent connections and provider callbacks still use
+those names, so keep their DNS records and tunnel ingress.
+
+- The previous API and MCP names keep serving. OAuth tokens issued for them stay valid for
+  their original audience; Settings lists and revokes them with the current ones.
+- The gateway sends browser sign-in and provider callbacks on the previous API name to
+  `api.nohmi.xyz`, because the website session cookie belongs to that host.
+- The previous website name redirects to `nohmi.xyz` with the path and query. It still serves
+  `/.well-known/` and the worker scripts directly, which cannot follow a redirect.
+- `compose.mjs` sets the `LEGACY_*` values and allows both website origins.
+
+Remove the previous names only after App Store review of build 21 ends, every tester has a
+build that uses `api.nohmi.xyz`, provider consoles list only the new callbacks, and no agent
+connection uses the previous MCP address.
+
 Prepare with the recorded Mac production configuration, including the canonical public
 origins, registered provider callbacks, and the verified sender. Preserve the encryption key.
 `PLAID_IOS_REDIRECT_URI` is forwarded to the API only when present. Leave it unset until the URI is
@@ -52,8 +70,8 @@ so no tunnel or gateway change is needed. See "Plaid transaction webhooks and sy
 `docs/engineering/external-boundary-reliability.md` for the rollout order.
 Check any configured Plaid return URL, webhooks, and push audiences separately;
 rewriting a local value does not change provider registrations. Existing provider
-credentials and data remain intact; browser sessions and MCP connections must be
-re-established at the new origins. Finish any in-flight OAuth attempt before the
+credentials and data remain intact. People sign in to the website again after an origin
+change; agent connections on a previous address listed above keep working. Finish any in-flight OAuth attempt before the
 writer freeze, or restart it after cutover.
 
 All newly provisioned Mac runtime identities use `nohmi-production`: the macOS

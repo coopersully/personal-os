@@ -14,8 +14,9 @@ security boundaries.
 The MCP server and OAuth resource name are **nohmi**. Discover `get_nohmi_context` and
 `get_nohmi_setup`, read resources from `nohmi://` and `ui://nohmi/`, and use the
 versioned `nohmi-setup` skill for optional setup guidance. Tool results include `_nohmi`
-metadata. The Mac production target is `https://mcp.nohmi.xyz/mcp`. Reconnect
-clients after an origin change so discovery and audience-bound authorization use the new deployment.
+metadata. The Mac production target is `https://mcp.nohmi.xyz/mcp`. Connect
+new clients there. Clients connected at the previous address keep working, because the server
+still accepts tokens issued for that audience.
 
 ## Week plan
 

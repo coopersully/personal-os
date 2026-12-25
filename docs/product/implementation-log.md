@@ -17,6 +17,8 @@
 - Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a
   narrow, tall shape with no room for the words. The fix is in the app, so it needs a new iPhone build. See
   the [checklist](../issues/toast-redesign.md).
+- A toast leaves as soon as its button is used, sits level with the round button above the dock, and has more
+  room around longer words. Checked in an iPhone simulator.
 
 ## 2026-12-25 — Cloud storage: iCloud, Google and Dropbox in one place
 

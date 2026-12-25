@@ -6,10 +6,6 @@ import WidgetKit
 // with the desktop app's signed-in session, and which sizes the Mac offers.
 
 enum FinanceWidgetBackend {
-  static var accent: Color { DesignTokens.Role.workspaceFinances }
-  static var foreground: Color { DesignTokens.Role.foreground }
-  static var secondary: Color { DesignTokens.Role.foregroundSecondary }
-  static var track: Color { DesignTokens.Role.separator }
   /// Amounts are always redacted on a locked or shared screen.
   static var hidesAmountsWhenLocked: Bool { true }
 
@@ -123,7 +119,6 @@ struct FinanceWidgetView: View {
   @Environment(\.widgetFamily) private var family
   var body: some View {
     FinanceWidgetContent(entry: entry, kind: kind, family: family)
-      .containerBackground(.background, for: .widget)
       .widgetURL(FinanceWidgetBackend.url(FinanceWidgetContent.route(entry, kind: kind)))
   }
 }
@@ -138,6 +133,7 @@ struct FinanceVerdictWidget: Widget {
     .configurationDisplayName("Am I okay?")
     .description("Your Finances verdict in one line. Turn on Finances in nohmi Desktop settings.")
     .supportedFamilies([.systemSmall])
+    .contentMarginsDisabled()
   }
 }
 
@@ -149,6 +145,7 @@ struct FinanceLeftToSpendWidget: Widget {
     .configurationDisplayName("Left to spend")
     .description("What's left in your flexible categories until payday. Never rent or bills.")
     .supportedFamilies([.systemSmall, .systemMedium])
+    .contentMarginsDisabled()
   }
 }
 
@@ -162,6 +159,7 @@ struct FinanceNextBillWidget: Widget {
     .configurationDisplayName("Next bill")
     .description("Your next bill and whether it's covered before payday.")
     .supportedFamilies([.systemSmall])
+    .contentMarginsDisabled()
   }
 }
 
@@ -173,5 +171,6 @@ struct FinanceGoalWidget: Widget {
     .configurationDisplayName("Goal")
     .description("Progress on your top savings goal.")
     .supportedFamilies([.systemSmall])
+    .contentMarginsDisabled()
   }
 }

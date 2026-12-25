@@ -3,8 +3,8 @@ import WidgetKit
 
 // Calendar on the iPhone: "next" (Home Screen small, Lock Screen inline and rectangular) and "now"
 // (Home Screen medium). Both read Calendar's redacted today answer, so private events are "Busy";
-// with "Hide titles on the Lock Screen" on, Lock Screen widgets show every event as Busy. The
-// layout mirrors the Mac's Calendar now widget (#507). No agent content.
+// with "Hide titles on the Lock Screen" on, a locked iPhone shows every event as Busy. What they say
+// and draw is decided in CalendarStory (WidgetStory.swift), shared with the Mac. No agent content.
 
 struct CalendarEntry: TimelineEntry {
   enum State {
@@ -34,7 +34,7 @@ struct CalendarProvider: TimelineProvider {
     }
   }
   /// One entry per event, free-block and check boundary left today, plus one a minute until the
-  /// next event so "in N min" on the Lock Screen stays right; the Home Screen counts with a timer.
+  /// next event so "in 42 min" stays right.
   private func entries(now: Date) async -> [CalendarEntry] {
     let state: CalendarEntry.State
     do {
@@ -59,107 +59,39 @@ struct CalendarProvider: TimelineProvider {
   }
 }
 
-private let calendarAccent = Color("CalendarAccent")
-
 private func time(_ date: Date?) -> String {
   date?.formatted(date: .omitted, time: .shortened) ?? ""
 }
 
-/// Messages for every state but a ready answer, matching the Mac widget.
+/// Messages for every state but a ready answer.
 private func message(_ state: CalendarEntry.State) -> String? {
   switch state {
   case .ready: return nil
-  case .signedOut: return "sign in to see your day"
-  case .locked: return "unlock to see your calendar"
-  case .unavailable: return "can't read your calendar"
+  case .signedOut: return "Sign in to see your day"
+  case .locked: return "Unlock to see your calendar"
+  case .unavailable: return "nohmi can\u{2019}t read your calendar"
   }
 }
 
-/// "next" with a live countdown, or "now" with time left, then the title and its span.
-struct CalendarHeadline: View {
-  let event: CalendarNow.Event
-  let next: Bool
-  let now: Date
-  let titleLines: Int
-  var body: some View {
-    let start = event.start ?? now
-    let end = event.end ?? now
-    HStack(alignment: .firstTextBaseline) {
-      Text(next ? "next" : "now").font(.caption.weight(.semibold)).foregroundStyle(calendarAccent)
-      Spacer(minLength: 4)
-      // A system timer keeps counting without a timeline refresh.
-      Group {
-        if next {
-          Text("in ") + Text(timerInterval: now...max(start, now), countsDown: true)
-        } else {
-          Text("ends in ") + Text(timerInterval: now...max(end, now), countsDown: true)
-        }
-      }
-      .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-    }
-    Text(event.title).font(.headline).lineLimit(titleLines)
-    HStack(spacing: 8) {
-      Text("\(time(event.start)) – \(time(event.end))").font(.caption)
-        .foregroundStyle(.secondary).lineLimit(1)
-      if let url = calendarJoinURL(event.joinUrl) {
-        Link(destination: url) {
-          Text("join").font(.caption.weight(.semibold)).foregroundStyle(calendarAccent)
-        }
-      }
-    }
-  }
+private func story(_ today: CalendarNow, stale: Bool, now: Date) -> CalendarStory {
+  CalendarStory(today: today, moment: today.at(now), now: now, stale: stale)
 }
 
 struct CalendarHomeView: View {
   let entry: CalendarEntry
-  let medium: Bool
+  let family: WidgetFamily
+  @Environment(\.redactionReasons) private var redaction
   var body: some View {
-    VStack(alignment: .leading, spacing: 5) {
-      switch entry.state {
-      case .ready(let today, let stale):
-        let m = today.at(entry.date)
-        if let next = m.next {
-          CalendarHeadline(event: next, next: true, now: entry.date, titleLines: medium ? 1 : 2)
-        } else if let current = m.current {
-          CalendarHeadline(event: current, next: false, now: entry.date, titleLines: medium ? 1 : 2)
-        } else {
-          Text("calendar").font(.caption.weight(.semibold)).foregroundStyle(calendarAccent)
-          Text(m.noNextLabel).font(.callout).foregroundStyle(.secondary)
-        }
-        if medium {
-          ForEach(Array(m.rows.prefix(m.flag == nil ? 3 : 2))) { row in
-            switch row {
-            case .event(let e):
-              HStack(spacing: 6) {
-                Text(time(e.start)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                  .frame(width: 62, alignment: .leading)
-                Text(e.title).font(.caption).lineLimit(1)
-              }
-            case .free(let until, let minutes):
-              Text("\(calendarDurationText(minutes: minutes)) free until \(time(until))")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-          }
-        }
-        Spacer(minLength: 0)
-        if medium, let flag = m.flag {
-          Group {
-            switch flag {
-            case .noMealRoom(let meal): Text("no room for \(meal)")
-            case .noBreak(let minutes, let until):
-              Text("\(calendarDurationText(minutes: minutes)) with no break, until \(time(until))")
-            }
-          }
-          .font(.caption2.weight(.medium)).foregroundStyle(calendarAccent).lineLimit(1)
-        }
-        if stale { Text("may be outdated").font(.caption2).foregroundStyle(.secondary) }
-      default:
-        Text("calendar").font(.caption.weight(.semibold)).foregroundStyle(calendarAccent)
-        Text(message(entry.state) ?? "").font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
-      }
+    if case .ready(let read, let stale) = entry.state {
+      let hidden = redaction.contains(.privacy) && entry.hideLockScreenTitles
+      let today = hidden ? read.busyTitles : read
+      let moment = today.at(entry.date)
+      CalendarPicture(
+        story: story(today, stale: stale, now: entry.date).story(medium: family == .systemMedium),
+        family: family, join: calendarJoinURL((moment.next ?? moment.current)?.joinUrl))
+    } else {
+      WidgetPicture(story: .message(message(entry.state) ?? "", nil), family: family)
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 }
 
@@ -194,35 +126,24 @@ struct CalendarInlineView: View {
   }
 }
 
-/// The next event and its time, then the free time after it.
+/// The next event and when, over the hours that are left.
 struct CalendarRectangularView: View {
   let entry: CalendarEntry
+  @Environment(\.redactionReasons) private var redaction
   var body: some View {
-    VStack(alignment: .leading, spacing: 1) {
-      if let (today, stale) = lockScreenToday(entry) {
-        let m = today.at(entry.date)
-        if let event = m.next ?? m.current {
-          Text(event.title).font(.headline).lineLimit(1).privacySensitive().widgetAccentable()
-          Text(
-            m.next == nil
-              ? "now · until \(time(event.end))" : "\(time(event.start)) – \(time(event.end))"
-          )
-          .font(.caption).lineLimit(1)
-        } else {
-          Text(m.noNextLabel).font(.headline).widgetAccentable()
-        }
-        if stale {
-          Text("may be outdated").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        } else if let free = m.free.first {
-          Text("\(calendarDurationText(minutes: free.minutes)) free until \(time(free.until))")
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-      } else {
-        Text("calendar").font(.headline).widgetAccentable()
-        Text(message(entry.state) ?? "").font(.caption)
-      }
+    if let (read, stale) = lockScreenToday(entry) {
+      let hidden = redaction.contains(.privacy)
+      let calendar = story(hidden ? read.busyTitles : read, stale: stale, now: entry.date)
+      let said = calendar.story(medium: false)
+      let hour = TodayHeadline.hour(entry.date, timeZone: read.timeZone)
+      let from = min(14, hour.rounded(.down))
+      WidgetLockRectangle(
+        title: said.title, detail: said.detail, note: said.note,
+        marks: WidgetArt.Lock.day(from: from, to: from + 10, now: hour, bars: calendar.bars),
+        isPrivate: !hidden && !entry.hideLockScreenTitles)
+    } else {
+      WidgetLockRectangle(title: "Calendar", detail: message(entry.state))
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -234,10 +155,10 @@ struct CalendarNextView: View {
       switch family {
       case .accessoryInline: CalendarInlineView(entry: entry)
       case .accessoryRectangular: CalendarRectangularView(entry: entry)
-      default: CalendarHomeView(entry: entry, medium: false)
+      default: CalendarHomeView(entry: entry, family: .systemSmall)
       }
     }
-    .containerBackground(.background, for: .widget).widgetURL(calendarURL)
+    .widgetURL(calendarURL)
   }
 }
 
@@ -245,9 +166,10 @@ struct CalendarNextWidget: Widget {
   let kind = "app.personal-os.mobile.calendar-next"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: CalendarProvider()) { CalendarNextView(entry: $0) }
-      .configurationDisplayName("calendar next")
-      .description("Your next event, how long until it starts and a way to join.")
+      .configurationDisplayName("Calendar next")
+      .description("Your next event, on a picture of the hours ahead.")
       .supportedFamilies([.systemSmall, .accessoryInline, .accessoryRectangular])
+      .contentMarginsDisabled()
   }
 }
 
@@ -255,12 +177,12 @@ struct CalendarNowWidget: Widget {
   let kind = "app.personal-os.mobile.calendar-now"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: CalendarProvider()) { entry in
-      CalendarHomeView(entry: entry, medium: true)
-        .containerBackground(.background, for: .widget).widgetURL(calendarURL)
+      CalendarHomeView(entry: entry, family: .systemMedium).widgetURL(calendarURL)
     }
-    .configurationDisplayName("calendar now")
-    .description("Your next event, then the rest of today and its free time.")
+    .configurationDisplayName("Calendar now")
+    .description("Your next event, the rest of today and its free time, with a way to join.")
     .supportedFamilies([.systemMedium])
+    .contentMarginsDisabled()
   }
 }
 
@@ -271,12 +193,18 @@ extension CalendarNow {
     func at(_ minutes: Double) -> String {
       ISO8601DateFormatter().string(from: now.addingTimeInterval(minutes * 60))
     }
-    return CalendarNow(
-      generatedAt: at(0), timeZone: TimeZone.current.identifier, date: "",
-      next: Event(id: "a", title: "design review", startsAt: at(12), endsAt: at(42)),
+    var sample = CalendarNow(
+      generatedAt: at(0), timeZone: TimeZone.current.identifier,
+      date: CalendarTodayLoader.localDate(TimeZone.current.identifier, now: now),
+      next: Event(id: "a", title: "Design review", startsAt: at(42), endsAt: at(87)),
       happeningNow: [],
-      later: [Event(id: "b", title: "Busy", startsAt: at(180), endsAt: at(210))],
-      freeBlocks: [Span(startsAt: at(42), endsAt: at(180), minutes: 138)], meals: [],
+      later: [
+        Event(id: "b", title: "Lunch", startsAt: at(150), endsAt: at(195)),
+        Event(id: "c", title: "Standup", startsAt: at(300), endsAt: at(330)),
+      ],
+      freeBlocks: [Span(startsAt: at(330), endsAt: at(510), minutes: 180)], meals: [],
       overload: nil, nothingLeft: false)
+    sample.coverage = Coverage(complete: true, reasons: [])
+    return sample
   }
 }

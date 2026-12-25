@@ -1,6 +1,7 @@
 import { nextPayCalendarDate } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import { payCadenceFromDates } from "../finance-cashflow.js";
+import { resolvePayrollLinks } from "./payroll-links.js";
 import { observedPayAdvance } from "./schedule-revision.js";
 
 const source = {
@@ -83,5 +84,32 @@ describe("reviewed payroll calendar", () => {
     expect(observedPayAdvance({ ...source, sourceCurrencyCode: null }, history)).toBeNull();
     expect(observedPayAdvance(source, [{ ...pay("2026-01-16"), currencyCode: "EUR" }])).toBeNull();
     expect(observedPayAdvance(source, [{ ...pay("2026-01-16"), amount: 50000 }])).toBeNull();
+    // Small pay gets the same 8%, not a fixed few dollars.
+    const small = { ...source, expectedAmount: 1000 };
+    expect(observedPayAdvance(small, [{ ...pay("2026-01-16"), amount: 500 }])).toBeNull();
+    expect(observedPayAdvance(small, [{ ...pay("2026-01-16"), amount: 950 }])).toMatchObject({
+      state: "advanced",
+    });
+  });
+  it("checks split pay against the corrected frequency", () => {
+    const leg = (id: string, payrollTransition: object | null) => ({
+      ...source,
+      id,
+      accountId: `account-${id}`,
+      nextExpectedDate: "2026-12-15",
+      payrollTransition,
+    });
+    const legs = [
+      leg("main", null),
+      leg("rest", { kind: "split_deposit", previousId: "main", currentId: "rest" }),
+    ] as unknown as Parameters<typeof resolvePayrollLinks>[0];
+    const correct = (...ids: string[]) =>
+      resolvePayrollLinks(
+        legs,
+        { pay: ids.map((id) => ({ id, revision: 5, keep: true, semimonthlyDays: [15, 31] })) },
+        "2026-12-06",
+      );
+    expect(() => correct("rest")).toThrow("same payday and frequency");
+    expect(correct("main", "rest").get("rest")?.payrollJobId).toBe("main");
   });
 });

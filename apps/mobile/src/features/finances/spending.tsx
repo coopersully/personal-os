@@ -550,50 +550,51 @@ export function Transactions({
                 <Copy secondary>Transaction amounts below show the full records.</Copy>
               </>
             )}
-            {rows.length === 0 ? (
-              <Copy secondary>
-                {term
-                  ? `Nothing matches “${term}” in these dates.`
-                  : "No transactions in this view."}
-              </Copy>
-            ) : (
-              rows.map((item) => {
-                const chosen = !!selection && selection.includes(item.id);
-                return (
-                  <FinanceRow
-                    key={item.id}
-                    title={item.merchant}
-                    icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
-                    subtitle={[
-                      // State is written out, so it is not carried by the glyph or colour alone.
-                      selection ? (chosen ? "Selected" : "Not selected") : null,
-                      formatLocalDate(item.date),
-                      categoryLabel(item.category),
-                      item.matchingCategoryAmount === undefined
-                        ? null
-                        : "Category share " +
-                          recordAmount(item.matchingCategoryAmount, item.currencyCode),
-                      item.pending ? "Pending" : null,
-                      item.needsReview ? "Needs review" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    value={`${item.direction === "expense" ? "−" : item.direction === "income" ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
-                    onPress={
-                      selection
-                        ? bulk.pending
-                          ? undefined
-                          : () => toggle(item.id)
-                        : () =>
-                            router.push({
-                              pathname: "/finance-transaction",
-                              params: { id: item.id },
-                            })
-                    }
-                  />
-                );
-              })
-            )}
+            {rows.length === 0
+              ? // Rows kept from the last search say nothing about this one.
+                !query.isPlaceholderData && (
+                  <Copy secondary>
+                    {term
+                      ? `Nothing matches “${term}” in these dates.`
+                      : "No transactions in this view."}
+                  </Copy>
+                )
+              : rows.map((item) => {
+                  const chosen = !!selection && selection.includes(item.id);
+                  return (
+                    <FinanceRow
+                      key={item.id}
+                      title={item.merchant}
+                      icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
+                      subtitle={[
+                        // State is written out, so it is not carried by the glyph or colour alone.
+                        selection ? (chosen ? "Selected" : "Not selected") : null,
+                        formatLocalDate(item.date),
+                        categoryLabel(item.category),
+                        item.matchingCategoryAmount === undefined
+                          ? null
+                          : "Category share " +
+                            recordAmount(item.matchingCategoryAmount, item.currencyCode),
+                        item.pending ? "Pending" : null,
+                        item.needsReview ? "Needs review" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      value={`${item.direction === "expense" ? "−" : item.direction === "income" ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
+                      onPress={
+                        selection
+                          ? bulk.pending
+                            ? undefined
+                            : () => toggle(item.id)
+                          : () =>
+                              router.push({
+                                pathname: "/finance-transaction",
+                                params: { id: item.id },
+                              })
+                      }
+                    />
+                  );
+                })}
             {query.hasNextPage && !query.isPlaceholderData && (
               <FinanceRow
                 title={query.isFetchingNextPage ? "Loading…" : "Load more transactions"}

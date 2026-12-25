@@ -61,8 +61,11 @@ export function carrySchedule(
 }
 
 /** Tax and benefit changes move take-home pay a little without making it a different paycheck. */
+const payDrift = 0.08;
+
+/** Detection also allows a few dollars on small deposits. Confirmed pay does not. */
 export function payTolerance(amount: number) {
-  return Math.max(500, Math.round(amount * 0.08));
+  return Math.max(500, Math.round(amount * payDrift));
 }
 
 /** Advance only a contiguous chain of unambiguous posted deposits. Preserve the
@@ -76,7 +79,8 @@ export function observedPayAdvance<
   if (!expected || source.status !== "active" || source.sourceCurrencyCode !== "USD") return null;
   const byDate = history.filter(
     (row) =>
-      Math.abs(row.amount - source.expectedAmount) <= payTolerance(source.expectedAmount) &&
+      Math.abs(row.amount - source.expectedAmount) <=
+        Math.round(source.expectedAmount * payDrift) &&
       row.currencyCode === source.sourceCurrencyCode,
   );
   for (let i = 0; i < byDate.length; i++) {

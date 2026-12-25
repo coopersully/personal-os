@@ -98,6 +98,8 @@ disconnected bank end to end, and duplicate accounts.
 - [ ] Refunds still count as income until someone links them. Suggest exact matches from the same shop.
 - [ ] A linked refund comes off the deposit's own category. Use the purchase's category instead.
 - [ ] Let a person undo a refund link.
+- [ ] Decide whether a bill should step back when the charge that advanced it is later linked as a
+      transfer or removed. Today the date stays advanced until the person edits it.
 - [x] **A confirmed bill stuck on its old date when the charge differed by a cent or the bank called it
       a transfer.** Once that date passes, "left to spend" goes blank.
 - [ ] **A confirmed bill still sticks when its price really changes or it is paid more than three days

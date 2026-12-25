@@ -1,13 +1,13 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { FinanceTransaction } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import type { FinanceTransaction, FinanceTransactionQuery } from "@personal-os/domain";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
 import { editorDismissOptions } from "../../components/editor-header";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance } from "./data";
 import { confirmedRejection } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { shopName } from "./shops";
@@ -19,8 +19,7 @@ export function canBeRefund(item: FinanceTransaction) {
     !item.pending &&
     !!item.editRevision &&
     (item.providerDirection ?? item.direction) === "income" &&
-    item.reconciliationStatus !== "matched" &&
-    item.reconciliationStatus !== "confirmed"
+    !linked(item)
   );
 }
 
@@ -29,6 +28,35 @@ const daysBefore = (date: string, days: number) => {
   day.setUTCDate(day.getUTCDate() - days);
   return day.toISOString().slice(0, 10);
 };
+
+const linked = (item: FinanceTransaction) =>
+  item.reconciliationStatus === "matched" || item.reconciliationStatus === "confirmed";
+
+function usePurchases(record: FinanceTransaction, filters: Partial<FinanceTransactionQuery>) {
+  const { api, owner } = useFinance();
+  const query = useInfiniteQuery({
+    meta: { scopedReadFeedback: true },
+    queryKey: ["finances", owner, "refund-purchases", record.id, filters],
+    enabled: !!owner,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.listFinanceTransactions({
+        flow: "out",
+        // A refund is never larger than its purchase, and never earlier.
+        minAmount: record.amount,
+        pending: false,
+        to: record.date,
+        limit: 50,
+        ...filters,
+        cursor: pageParam,
+      }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+  const items = (query.data?.pages ?? [])
+    .flatMap((page) => page.items)
+    .filter((item) => !!item.editRevision && !linked(item));
+  return { query, items };
+}
 
 /** Picks the purchase a deposit refunds. Linking the two takes it out of income. */
 export function TransactionRefund({ record }: { record: FinanceTransaction }) {
@@ -44,31 +72,14 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
       active.current = undefined;
     };
   }, [owner]);
-  // A refund is never larger than its purchase, and never earlier.
-  const scope = {
-    flow: "out" as const,
-    minAmount: record.amount,
-    pending: false,
-    to: record.date,
-    limit: 50,
-  };
   const shop = shopName(record.merchant);
-  const same = useFinanceRead(["refund-shop", record.id, record.updatedAt], (read) =>
-    read.listFinanceTransactions({
-      ...scope,
-      ...(record.merchantId ? { merchantIds: [record.merchantId] } : { search: shop }),
-    }),
+  const same = usePurchases(
+    record,
+    record.merchantId ? { merchantIds: [record.merchantId] } : { search: shop },
   );
-  const recent = useFinanceRead(["refund-recent", record.id, record.updatedAt], (read) =>
-    read.listFinanceTransactions({ ...scope, from: daysBefore(record.date, 90) }),
-  );
-  const usable = (item: FinanceTransaction) =>
-    !!item.editRevision &&
-    item.reconciliationStatus !== "matched" &&
-    item.reconciliationStatus !== "confirmed";
-  const fromShop = (same.data?.items ?? []).filter(usable);
-  const shown = new Set(fromShop.map((item) => item.id));
-  const others = (recent.data?.items ?? []).filter((item) => usable(item) && !shown.has(item.id));
+  const recent = usePurchases(record, { from: daysBefore(record.date, 90) });
+  const shown = new Set(same.items.map((item) => item.id));
+  const others = recent.items.filter((item) => !shown.has(item.id));
 
   async function link(purchase: FinanceTransaction) {
     if (!owner || !record.editRevision || !purchase.editRevision || busy.current) return;
@@ -111,10 +122,9 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
       ).error({ id });
     } finally {
       busy.current = false;
-      if (active.current === owner) {
-        setPending(false);
-        void client.invalidateQueries({ queryKey: ["finances", owner] });
-      }
+      if (active.current === owner) setPending(false);
+      // Closing the page does not undo a link the server saved.
+      void client.invalidateQueries({ queryKey: ["finances", owner] });
     }
   }
 
@@ -141,6 +151,28 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
       }
     />
   );
+  const section = (
+    title: string,
+    query: ReturnType<typeof usePurchases>["query"],
+    items: FinanceTransaction[],
+  ) => (
+    <Section title={title}>
+      <ReadState query={query}>
+        <Card rows={items.length > 0 || query.hasNextPage}>
+          {items.map(row)}
+          {query.hasNextPage ? (
+            <FinanceRow
+              title={query.isFetchingNextPage ? "Loading…" : "Show more"}
+              icon="views"
+              onPress={query.isFetchingNextPage ? undefined : () => void query.fetchNextPage()}
+            />
+          ) : (
+            !items.length && <Copy secondary>No purchase here is large enough.</Copy>
+          )}
+        </Card>
+      </ReadState>
+    </Section>
+  );
   return (
     <>
       <Stack.Screen
@@ -155,22 +187,8 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
             <Copy secondary>
               {`${shop} sent ${money(record)} on ${formatLocalDate(record.date)}.`}
             </Copy>
-            <ReadState query={same}>
-              <Section title={`From ${shop}`}>
-                <Card rows={fromShop.length > 0}>
-                  {fromShop.length ? (
-                    fromShop.map(row)
-                  ) : (
-                    <Copy secondary>No purchase here is large enough.</Copy>
-                  )}
-                </Card>
-              </Section>
-            </ReadState>
-            {others.length > 0 && (
-              <Section title="Other purchases in the 90 days before">
-                <Card rows>{others.map(row)}</Card>
-              </Section>
-            )}
+            {section(`From ${shop}`, same.query, same.items)}
+            {section("Other purchases in the 90 days before", recent.query, others)}
           </>
         ) : (
           <Copy secondary>This transaction can’t be marked as a refund.</Copy>

@@ -4751,6 +4751,9 @@ export function createFinanceService({
             last.transactionDate,
             cadence.cadence,
             dateAfter(last.transactionDate, 1),
+            // A short month pulls a charge on the 30th back to the 28th only once.
+            rows.findLast((row) => row.transactionDate.slice(8) > last.transactionDate.slice(8))
+              ?.transactionDate,
           ),
           source: "inferred" as const,
           status:

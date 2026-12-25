@@ -45,7 +45,7 @@ import { detectBill, expectedBillAmount } from "./bill-detection.js";
 import { isCreditCardPaymentMovement } from "./card-payment.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
-import { resolvePayrollLinks } from "./payroll-links.js";
+import { correctedPayCadence, resolvePayrollLinks } from "./payroll-links.js";
 import { appendFinanceProfile } from "./profile-writer.js";
 import { resolveFinanceSpendingEvidence } from "./recognition.js";
 import { carrySchedule } from "./schedule-revision.js";
@@ -782,11 +782,16 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             const dateOf = (row: typeof current) =>
               input.pay.find((decision) => decision.id === row.id)?.nextDate ??
               row.nextExpectedDate;
+            const cadenceOf = (row: typeof current) =>
+              correctedPayCadence(
+                row,
+                input.pay.find((decision) => decision.id === row.id),
+              );
             if (
               !previous.accountId ||
               !current.accountId ||
               previous.accountId === current.accountId ||
-              previous.cadence !== current.cadence ||
+              cadenceOf(previous) !== cadenceOf(current) ||
               dateOf(previous) !== dateOf(current) ||
               !dateOf(current)
             )
@@ -827,9 +832,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               throw new AppError("invalid_request", "Choose an upcoming payday.");
             const correctedDays = decision.semimonthlyDays;
             const anchor = decision.nextDate ?? before.nextExpectedDate;
-            // Two calendar paydays correct pay that was read as every two weeks.
-            const cadence =
-              correctedDays && before.cadence === "biweekly" ? "semimonthly" : before.cadence;
+            const cadence = correctedPayCadence(before, decision);
             if (
               (correctedDays && (!input.payReview || cadence !== "semimonthly")) ||
               (input.payReview &&

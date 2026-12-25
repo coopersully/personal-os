@@ -2425,3 +2425,38 @@ it("links the chosen purchase after confirming, and keeps the key when the outco
   expect(h.back).toHaveBeenCalled();
   expectNoInlineResult();
 });
+
+it("reaches later purchases, says when a list failed, and refreshes after closing mid-save", async () => {
+  h.params = { id: credit.id, field: "refund" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  h.api.listFinanceTransactions.mockImplementation(
+    async (query: { from?: string; cursor?: string }) => {
+      if (query.from) throw new Error("offline");
+      return query.cursor
+        ? { items: [other], nextCursor: null }
+        : { items: [], nextCursor: "page-2" };
+    },
+  );
+  let finish!: (value: unknown) => void;
+  h.api.linkFinanceTransactions.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const view = mount(<FinanceTransactionEditor />);
+  const more = await screen.findByText("Show more");
+  // Neither list may claim there is nothing: one has more, the other never loaded.
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(screen.queryByText("No purchase here is large enough.")).toBeNull();
+  fireEvent.click(more.closest("button") as HTMLElement);
+  const purchase = await screen.findByText("Harbor cafe");
+  fireEvent.click(purchase.closest("button") as HTMLElement);
+  const [, , buttons] = h.alert.mock.lastCall as [string, string, { onPress?: () => void }[]];
+  await act(async () => buttons[1].onPress?.());
+  const refreshed = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  view.unmount();
+  await act(async () => finish({ outcome: "completed", data: {} }));
+  expect(refreshed).toHaveBeenCalledWith({ queryKey: ["finances", "owner-a"] });
+  expect(h.success).not.toHaveBeenCalled();
+  refreshed.mockRestore();
+});

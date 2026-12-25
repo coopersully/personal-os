@@ -8543,6 +8543,38 @@ describe.sequential("finance service", () => {
     ).toEqual(confirmed);
   });
 
+  it("keeps a month-end bill on its day after a shorter month", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Month end",
+      email: `month-end-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const account = await service.createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      { principal: financePrincipal(userId), requestId: "month-end" },
+    );
+    await database.db.insert(financeTransactions).values(
+      ["2026-03-31", "2026-04-30", "2026-05-31", "2026-06-30"].map((transactionDate) => ({
+        accountId: account.id,
+        amount: 8_400,
+        category: "Utilities",
+        currencyCode: "USD",
+        direction: "expense" as const,
+        merchant: "Example Power",
+        transactionDate,
+        userId,
+      })),
+    );
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listRecurringObligations(userId)).toEqual([
+      expect.objectContaining({ cadence: "monthly", nextExpectedDate: "2026-07-31" }),
+    ]);
+  });
+
   it("keeps real bills and withdraws ones that were habits, ended or left with their account", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

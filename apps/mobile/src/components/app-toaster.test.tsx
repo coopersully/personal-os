@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { keepNotices } from "./action-toast";
@@ -113,6 +113,8 @@ it.each([
 it("keeps one height on every page and rises only above an open keyboard", () => {
   render(<AppToaster />);
   const resting = h.toaster.offset;
+  // Level with the round button: 34 - 12 of inset, a row of 56, its gap of 16 and half of 56 - 48.
+  expect(resting).toBe(34 - 12 + 56 + 16 + 4);
   h.path = "/settings";
   render(<AppToaster />);
   expect(h.toaster.offset).toBe(resting);
@@ -134,12 +136,13 @@ it.each([
     h.window = { ...h.window, height: 844, fontScale: 1 };
     expect(h.toaster.maxFontSizeMultiplier).toBe(1.6);
     const { titleStyle } = h.toaster.toastOptions as {
-      titleStyle: { maxHeight: number; lineHeight: number };
+      titleStyle: { maxHeight: number; lineHeight: number; paddingVertical: number };
     };
     expect(titleStyle.maxHeight).toBeLessThanOrEqual(height / 3);
     // Whole lines only, so no line is cut through.
     const line = titleStyle.lineHeight * Math.min(1.6, scale);
-    expect(titleStyle.maxHeight / line).toBeCloseTo(Math.round(titleStyle.maxHeight / line));
+    const shown = (titleStyle.maxHeight - titleStyle.paddingVertical * 2) / line;
+    expect(shown).toBeCloseTo(Math.round(shown));
   },
 );
 
@@ -233,6 +236,34 @@ it("marks how it went, with a ring while Undo is still possible", () => {
   expect(screen.getByTestId("ring")).toBeTruthy();
   rerender(show({ variant: "info" }));
   expect(screen.queryByTestId("mark")).toBeNull();
+});
+
+it("leaves once its button was used, unless the press could not act or gave it new words", () => {
+  const Pressed = ({ action }: { action?: { onClick(): void } }) => (
+    <button type="button" onClick={action?.onClick}>
+      Undo
+    </button>
+  );
+  const withAction = (action?: object) => (
+    <TimedToast toastId="saved">
+      <Pressed {...(action && { action: action as { onClick(): void } })} />
+    </TimedToast>
+  );
+  const undone = vi.fn();
+  const view = render(withAction({ label: "Undo", onClick: undone }));
+  fireEvent.click(screen.getByRole("button"));
+  expect(undone).toHaveBeenCalledOnce();
+  expect(h.dismiss).toHaveBeenCalledExactlyOnceWith("saved");
+
+  h.dismiss.mockClear();
+  view.rerender(withAction({ label: "Undo", onClick: () => false }));
+  fireEvent.click(screen.getByRole("button"));
+  expect(h.dismiss).not.toHaveBeenCalled();
+
+  // "Not sent" takes the place of "Sending…" under the same id.
+  view.rerender(withAction({ label: "Undo", onClick: () => view.rerender(withAction()) }));
+  fireEvent.click(screen.getByRole("button"));
+  expect(h.dismiss).not.toHaveBeenCalled();
 });
 
 it("shows a child it can't read as it is", () => {

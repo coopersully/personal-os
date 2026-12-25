@@ -54,6 +54,7 @@ was, so nothing else would explain why.
 - **One place.** On a phone it rests at the left of the round button’s row and never covers that
   button. In a browser and on the Mac it is centered above the bar. It is at the same height on every
   page; only an open keyboard moves it. Never position one toast by hand.
+- **Using its button ends it.** Its words are out of date once Undo is pressed.
 - **One at a time.** A newer toast replaces the last. Swipe down to dismiss; there is no X.
 - **Nothing essential lives only in a toast.** It is gone in seconds. A lasting problem is an alert,
   and a correction belongs in the form.

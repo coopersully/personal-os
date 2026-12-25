@@ -569,7 +569,8 @@ it("clears a failed reconnect notice when the session turns out to have ended", 
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
+  // The notice clears just after the screen goes, not with it.
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
 });
 
 it("blocks a signed-in account whose revalidation fails, until a retry succeeds", async () => {

@@ -82,11 +82,14 @@ repository. Keep this table in step when one changes. State as of December 25, 2
 | Connector authorization failure | any in 5 minutes | Alerting | 15 more minutes |
 | Connector freshness over 24 hours | an eligible connection has not synced for a day | Alerting | until fixed |
 
-- Only "Monitoring data missing" speaks for an outage of the whole host. The others treat missing
-  samples as OK, so one outage sends one alert instead of four.
+- Only "Monitoring data missing" speaks for an outage of the whole host, so one outage sends one alert
+  instead of four. The other metric rules treat missing samples as OK. The log rules (5xx, connector
+  failures, authorization, freshness) count zero when there are no logs, so their no-data setting
+  does not come into play.
 - An alert that stays open emails once a day. The extra 15 minutes stops a problem that comes and
   goes from sending a new pair of emails each time.
-- Freshness leaves out a connection waiting for its owner to reconnect: nohmi asks the owner instead.
+- Freshness leaves out a connection waiting for its owner to reconnect, because nohmi asks the owner
+  instead. It also leaves out one the provider forbids, which the authorization rule reports.
 
 ## Privacy, retention and verification
 

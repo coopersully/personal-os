@@ -1549,6 +1549,30 @@ describe("iCloud Calendar sign-in", () => {
     });
   });
 
+  it("still asks to reconnect when a refusal is followed by a missing page", async () => {
+    const seen: string[] = [];
+    await expect(
+      listWith(async (input) => {
+        const { pathname } = new URL(String(input));
+        seen.push(pathname);
+        if (pathname === "/.well-known/caldav")
+          return new Response(null, { status: 301, headers: { Location: "/dav/" } });
+        return new Response("", { status: pathname === "/dav/" ? 401 : 404 });
+      }),
+    ).rejects.toMatchObject({ disposition: "reconnect", status: 401 });
+    expect(seen.at(-1)).not.toBe("/dav/");
+  });
+
+  it("reports a forbidden calendar as denied, not as a network failure", async () => {
+    await expect(
+      listWith(async () => new Response("", { status: 403, statusText: "Forbidden" })),
+    ).rejects.toMatchObject({
+      code: "icloud_calendar_permission_denied",
+      disposition: "operator",
+      status: 403,
+    });
+  });
+
   it("keeps retrying when Apple is unavailable or the network fails", async () => {
     await expect(
       listWith(async () => new Response("", { status: 503, statusText: "Unavailable" })),

@@ -150,7 +150,8 @@ const IMAP_SCAN_UIDS_PER_FOLDER = 2_000;
 /**
  * Signs in to iCloud Calendar. tsdav reports a refused sign-in as a plain Error without a status, so
  * a wrong app password would look like a network failure and be retried forever. Keep the status of
- * the last answer and attach it to the failure.
+ * the last answer and attach it to the failure. tsdav tries several addresses, so a refusal at one
+ * stands when the next only lacks the page.
  */
 async function signInToICloudCalendar(
   credentials: ICloudCredentials,
@@ -158,6 +159,7 @@ async function signInToICloudCalendar(
   davFetch: typeof globalThis.fetch,
 ): Promise<DavClient> {
   let lastStatus: number | null = null;
+  let refused = false;
   try {
     return await createDAVClient({
       authMethod: "Basic",
@@ -167,9 +169,12 @@ async function signInToICloudCalendar(
       },
       defaultAccountType: "caldav",
       fetch: async (input, init) => {
+        const refusedBefore = refused;
         lastStatus = null;
+        refused = false;
         const response = await davFetch(input, init);
         lastStatus = response.status;
+        refused = response.status === 401 || (refusedBefore && response.status === 404);
         return response;
       },
       ...(operation?.signal ? { fetchOptions: { signal: operation.signal } } : {}),
@@ -178,7 +183,7 @@ async function signInToICloudCalendar(
   } catch (error) {
     if (lastStatus === null || lastStatus < 400) throw error;
     throw Object.assign(new Error("iCloud Calendar refused the sign-in.", { cause: error }), {
-      status: lastStatus,
+      status: refused ? 401 : lastStatus,
     });
   }
 }

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FinanceBudgetEditor } from "./budget-category";
 import { FinanceBudgetPlanScreen } from "./budget-plan";
 
 vi.mock("react", async () => {
@@ -95,4 +96,32 @@ it("reads Spending again after a bucket in it changed", async () => {
     expect(h.toast.success).toHaveBeenCalledWith("Bucket saved", expect.anything()),
   );
   expect(client.getQueryState(spending)?.isInvalidated).toBe(true);
+});
+
+it("reads the buckets and the month's pace again after a category limit changed", async () => {
+  const budget = {
+    id: "limit",
+    category: "Groceries",
+    limit: 500,
+    month: "2026-11",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  };
+  h.params = { id: budget.id, month: budget.month };
+  h.api.getFinanceBudgetStatus = vi.fn().mockResolvedValue([{ budget }]);
+  h.api.createFinanceBudget = vi.fn().mockResolvedValue({ ...budget, limit: 600 });
+  const client = mount(<FinanceBudgetEditor />);
+  // Both add up the month's limits, and neither is on screen while one is edited.
+  const totals = [
+    ["finances", "owner", "budget-buckets", budget.month],
+    ["finances", "owner", "budget-pace", "month"],
+  ];
+  for (const key of totals) client.setQueryData(key, {});
+  fireEvent.change(await screen.findByLabelText("Monthly budget limit"), {
+    target: { value: "600" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Budget limit updated", expect.anything()),
+  );
+  expect(totals.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true]);
 });

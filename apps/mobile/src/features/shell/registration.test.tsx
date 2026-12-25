@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserSession } from "./browser-session";
 import { RegisterScreen } from "./registration";
 
@@ -12,7 +12,8 @@ vi.mock("react", async () => {
 vi.mock("react-native", () => import("../../../test/native"));
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
-  validateInvitation: vi.fn(),
+  invitationDetails: vi.fn(),
+  verifyInvitationPhone: vi.fn(),
   register: vi.fn(),
   toast: {
     loading: vi.fn(() => "create"),
@@ -28,7 +29,8 @@ vi.mock("./navigate", () => ({ shellNavigate: h.navigate }));
 vi.mock("./desktop-host", () => ({ isDesktopHost: () => false }));
 
 const session = {
-  validateInvitation: h.validateInvitation,
+  invitationDetails: h.invitationDetails,
+  verifyInvitationPhone: h.verifyInvitationPhone,
   register: h.register,
 } as unknown as BrowserSession;
 const enter = (label: string, value: string) =>
@@ -43,15 +45,16 @@ const complete = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.validateInvitation.mockReset().mockResolvedValue(true);
+  h.invitationDetails.mockReset().mockResolvedValue({ valid: true });
+  h.verifyInvitationPhone.mockReset();
   h.register.mockReset().mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
 it("creates nothing when the person leaves while the invitation is still being checked", async () => {
-  let answer: (valid: boolean) => void = () => {};
-  h.validateInvitation.mockReturnValue(
-    new Promise<boolean>((resolve) => {
+  let answer: (details: { valid: boolean }) => void = () => {};
+  h.invitationDetails.mockReturnValue(
+    new Promise<{ valid: boolean }>((resolve) => {
       answer = resolve;
     }),
   );
@@ -63,7 +66,7 @@ it("creates nothing when the person leaves while the invitation is still being c
   expect(h.navigate).toHaveBeenCalledWith("/login");
   // The shell shows sign-in, so registration unmounts before the check answers.
   view.unmount();
-  await act(async () => answer(true));
+  await act(async () => answer({ valid: true }));
   expect(h.register).not.toHaveBeenCalled();
   expect(h.toast.dismiss).toHaveBeenCalledWith("create");
   expect(h.toast.error).not.toHaveBeenCalled();
@@ -95,7 +98,7 @@ it("checks the name against the registration contract before sending anything", 
   fireEvent.click(screen.getByRole("button", { name: "Create account" }));
   expect(screen.getByText("Use 80 characters or fewer.")).toBeVisible();
   expect(screen.getByLabelText("Name")).toHaveFocus();
-  expect(h.validateInvitation).not.toHaveBeenCalled();
+  expect(h.invitationDetails).not.toHaveBeenCalled();
   expect(h.toast.loading).not.toHaveBeenCalled();
 });
 
@@ -110,4 +113,133 @@ it("registers once the invitation is confirmed, with one toast", async () => {
   );
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("create"));
   expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+describe("an invitation emailed to someone from the waitlist", () => {
+  const waitlist = { email: "invitee@example.test", displayName: "Alex Rivera" };
+  const boot = window as Window & { nohmiSignupCode?: string };
+  const refuse = (status: number, message: string) =>
+    new ApiClientError({ code: status === 409 ? "conflict" : "invalid_request", status, message });
+  const create = () => fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  /** Opens the emailed link, fills in both passwords, and texts a code to `phone`. */
+  const openWithCode = async (phone: string) => {
+    boot.nohmiSignupCode = "ABCD2345";
+    render(<RegisterScreen session={session} />);
+    await screen.findByDisplayValue(waitlist.displayName);
+    enter("Password", "N3w-password!");
+    enter("Confirm password", "N3w-password!");
+    enter("Phone number", phone);
+    fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+    await screen.findByLabelText("Verification code");
+  };
+
+  beforeEach(() => {
+    h.invitationDetails.mockResolvedValue({ valid: true, waitlist });
+    h.verifyInvitationPhone
+      .mockResolvedValueOnce({ challenge: "first" })
+      .mockResolvedValueOnce({ challenge: "second" });
+  });
+  afterEach(() => {
+    delete boot.nohmiSignupCode;
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("opens with its code, name and email, and asks for a phone number before it is used", async () => {
+    boot.nohmiSignupCode = "ABCD2345";
+    render(<RegisterScreen session={session} />);
+    expect(await screen.findByDisplayValue("Alex Rivera")).toBeDisabled();
+    expect(boot).not.toHaveProperty("nohmiSignupCode");
+    expect(screen.getByLabelText("Invitation code")).toHaveValue("ABCD2345");
+    expect(screen.getByLabelText("Email")).toHaveValue("invitee@example.test");
+    expect(h.invitationDetails).toHaveBeenCalledExactlyOnceWith("ABCD2345");
+    enter("Password", "N3w-password!");
+    enter("Confirm password", "N3w-password!");
+    create();
+    expect(screen.getByLabelText("Phone number")).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+    expect(h.verifyInvitationPhone).not.toHaveBeenCalled();
+    expect(h.register).not.toHaveBeenCalled();
+  });
+
+  it("creates the account with the newest phone code", async () => {
+    await openWithCode("(202) 555-0123");
+    expect(h.verifyInvitationPhone).toHaveBeenLastCalledWith("ABCD2345", "+12025550123");
+    // A different number needs its own code.
+    enter("Phone number", "(202) 555-0199");
+    expect(screen.queryByLabelText("Verification code")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+    await screen.findByLabelText("Verification code");
+    create();
+    expect(screen.getByLabelText("Verification code")).toHaveFocus();
+    expect(h.register).not.toHaveBeenCalled();
+    enter("Verification code", "123456");
+    create();
+    await waitFor(() =>
+      expect(h.register).toHaveBeenCalledExactlyOnceWith({
+        ...waitlist,
+        inviteCode: "ABCD2345",
+        password: "N3w-password!",
+        phoneChallenge: "second",
+        phoneCode: "123456",
+        planningTimezone: expect.any(String),
+      }),
+    );
+    expect(h.toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      refuse(409, "This phone is already in use."),
+      "Phone number",
+      "Another account uses this phone number. Enter a different number.",
+    ],
+    [
+      refuse(400, "Check the verification code and try again."),
+      "Verification code",
+      "That code didn’t match. Check the code from your text message.",
+    ],
+    [
+      refuse(400, "Request a new phone verification code."),
+      "Verification code",
+      "This code can no longer be used. Select Send another code.",
+    ],
+  ])("says what to correct beside its field: %s", async (error, field, message) => {
+    h.register.mockRejectedValue(error);
+    await openWithCode("(202) 555-0123");
+    enter("Verification code", "123456");
+    create();
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByLabelText(field)).toHaveAccessibleDescription(message);
+    expect(screen.getByLabelText("Email")).not.toHaveAccessibleDescription();
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t create your account", {
+      id: "create",
+      description: message,
+    });
+  });
+
+  it("asks for a phone code when the emailed code is typed instead of opened", async () => {
+    render(<RegisterScreen session={session} />);
+    complete();
+    create();
+    expect(await screen.findByLabelText("Phone number")).toBeVisible();
+    expect(screen.getByLabelText("Email")).toHaveValue("invitee@example.test");
+    expect(h.register).not.toHaveBeenCalled();
+    expect(h.toast.dismiss).toHaveBeenCalledWith("create");
+  });
+
+  it("says why a phone code could not be sent", async () => {
+    h.verifyInvitationPhone.mockReset().mockRejectedValue(refuse(429, "Too many requests"));
+    boot.nohmiSignupCode = "ABCD2345";
+    render(<RegisterScreen session={session} />);
+    await screen.findByDisplayValue(waitlist.displayName);
+    enter("Phone number", "(202) 555-0123");
+    fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith("Couldn’t send a verification code", {
+        id: "create",
+        description: "Too many codes were requested. Try again in 15 minutes.",
+      }),
+    );
+    expect(screen.queryByLabelText("Verification code")).toBeNull();
+  });
 });

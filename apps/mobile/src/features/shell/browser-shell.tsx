@@ -35,6 +35,7 @@ import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./b
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { useDocumentTheme } from "./document-theme";
 import { shellDraws, shellGate, type WrittenLocation } from "./gate";
+import { discardInvitationLink } from "./invitation-link";
 import { ManagerPaneProvider } from "./manager-pane";
 import { shellNavigate } from "./navigate";
 import { RegisterScreen } from "./registration";
@@ -249,6 +250,15 @@ function ShellGateView({
   useEffect(() => {
     if (target) router.replace(target as Href);
   }, [target]);
+  // An emailed invitation is for the sign-up it opened. Anything else that settles first (an
+  // account already signed in, a recovery link, another page) ends it.
+  const mayRegister =
+    gate.kind === "checking" ||
+    gate.kind === "unavailable" ||
+    (gate.kind === "sign-in" && gate.screen === "register");
+  useEffect(() => {
+    if (!mayRegister) discardInvitationLink();
+  }, [mayRegister]);
   // The web host decided the account ended (its own 401, or its sign-out): learn it here too.
   const signedOut = useCallback(() => void session.restore().catch(() => {}), [session]);
   const signedOutOnWeb = useRef(false);

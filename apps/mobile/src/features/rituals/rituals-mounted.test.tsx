@@ -423,14 +423,18 @@ it("retains the selected occurrence and private responses after a transient500 r
   render(wrap(<RitualHistoryScreen />));
   fireEvent.click(await screen.findByText(/Private ritual/));
   expect(screen.getByText(/Private reflection answer/)).toBeVisible();
-  h.history.mockRejectedValueOnce(
-    new ApiClientError({ status: 500, code: "internal_error", message: "Temporary failure" }),
-  );
+  const failure = new ApiClientError({
+    status: 500,
+    code: "internal_error",
+    message: "Temporary failure",
+  });
+  h.history.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
   fireEvent.click(screen.getByText("Refresh records"));
-  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+  // The read is asked once more, a second later, before the failure is reported.
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce(), { timeout: 3_000 });
   expect(screen.getByText(/Private reflection answer/)).toBeVisible();
   expect(screen.getByText(/Private ritual/)).toBeVisible();
-  expect(h.history).toHaveBeenCalledTimes(2);
+  expect(h.history).toHaveBeenCalledTimes(3);
   expect(h.loading).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
 });

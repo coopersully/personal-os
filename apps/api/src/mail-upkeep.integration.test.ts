@@ -780,6 +780,53 @@ describe.sequential("Mail follow-up and correction", () => {
     await change(code, { receivedAt: new Date(current.getTime() - 60 * 60_000) });
     expect(await inbox(code)).toBe(false);
   });
+  it("counts recent and starred mail from people, but never one mass email", async () => {
+    const needed = async () => (await service.glance(owner.userId)).counts.needReply;
+    const before = await needed();
+    const { thread } = await fixture("writer@example.com");
+    const change = (set: Partial<typeof mailThreads.$inferInsert>) =>
+      client.db.update(mailThreads).set(set).where(eq(mailThreads.id, thread.id));
+    const old = new Date(current.getTime() - 31 * 86_400_000);
+    try {
+      await change({ unread: true });
+      expect(await needed()).toBe(before + 1);
+      await change({ bodyText: "News for you. Click here to unsubscribe." });
+      expect(await needed()).toBe(before);
+      // An answered conversation is no mass email, whatever its text says.
+      await change({ messageCount: 2 });
+      expect(await needed()).toBe(before + 1);
+      await change({ messageCount: 1, bodyText: "Hello", receivedAt: old });
+      expect(await needed()).toBe(before);
+      await change({ starred: true });
+      expect(await needed()).toBe(before + 1);
+    } finally {
+      await client.db.delete(mailThreads).where(eq(mailThreads.id, thread.id));
+    }
+  });
+  it("finds a wait by its newest message, even when the conversation carries an older date", async () => {
+    const { thread, msg } = await fixture("owner@example.com");
+    const waits = async () =>
+      (await service.glance(owner.userId)).waitingOn.some((item) => item.threadId === thread.id);
+    const daysAgo = (days: number) => new Date(current.getTime() - days * 86_400_000);
+    const written = (receivedAt: Date) =>
+      client.db.update(mailMessages).set({ receivedAt }).where(eq(mailMessages.id, msg.id));
+    try {
+      await client.db
+        .update(mailThreads)
+        .set({ receivedAt: daysAgo(40) })
+        .where(eq(mailThreads.id, thread.id));
+      await written(daysAgo(13));
+      expect(await waits()).toBe(true);
+      await written(daysAgo(15));
+      expect(await waits()).toBe(false);
+    } finally {
+      await client.db.delete(mailThreads).where(eq(mailThreads.id, thread.id));
+    }
+  });
+  it("reads without compiling queries, which cost short reads more than it saved", async () => {
+    const { rows } = await client.db.execute<{ jit: string }>(sql`show jit`);
+    expect(rows).toEqual([{ jit: "off" }]);
+  });
   it("guards recap Undo when a newer manual snooze commits during the delete", async () => {
     const { thread } = await fixture();
     await service.snoozeThread(owner.userId, thread.id, at(1), {

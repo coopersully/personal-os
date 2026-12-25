@@ -1856,3 +1856,16 @@ it("keeps a Mail rule a review link named in the deck after it was deferred", as
   expect(await screen.findByText("Turn on Newsletters?")).toBeVisible();
   expect(screen.queryByText("Turn on Receipts?")).toBeNull();
 });
+
+it.each([
+  ["calendar", /^Move to today at \d+:\d\d [AP]M\?$/],
+  ["tasks", /^Schedule for today at \d+:\d\d [AP]M\?$/],
+] as const)("asks about a %s time in a sentence that reads naturally", async (workspace, title) => {
+  const at = new Date().toISOString();
+  h.listScheduleProposals.mockResolvedValue([
+    { id: "one", title: "Draft talk", workspace, timezone: "UTC", scheduledAt: at, previousAt: at },
+  ]);
+  mountWorkspace(workspace);
+  expect(await screen.findByText(title)).toBeVisible();
+  expect(screen.getByText(/^Currently today at /)).toBeVisible();
+});

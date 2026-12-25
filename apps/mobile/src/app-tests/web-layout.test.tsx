@@ -37,7 +37,10 @@ vi.mock("expo-router", () => ({
   Navigator: Object.assign(
     ({ children }: PropsWithChildren) => <div data-testid="expo-navigator">{children}</div>,
     {
-      useContext: () => ({ state: { index: 0, routes: [{ name: h.name }] } }),
+      useContext: () => ({
+        state: { index: 0, routes: [{ key: h.name, name: h.name }] },
+        descriptors: { [h.name]: { render: () => <main>routed workspace</main> } },
+      }),
     },
   ),
   Unmatched: () => <p>unmatched</p>,

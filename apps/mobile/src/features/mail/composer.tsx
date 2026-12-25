@@ -102,6 +102,14 @@ export function MailComposer({
   const stage = draft ? draftStage(draft) : "editable";
   const locked = unknown || stage !== "editable";
   const dirty = !locked && !same(form, saved ?? opened);
+  const losable = dirty || writes.pending;
+  // In a browser a refresh or a closed tab would drop the message without asking.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !losable) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [losable]);
   const edit = (change: Partial<DraftForm>) => {
     if (change.body !== undefined) setSelection(null);
     setForm((current) => ({ ...current, ...change }));

@@ -672,7 +672,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           ? await createNextOccurrence(transaction, after, changedAt, context)
           : null;
       if (undoSkip && occurrenceDate) {
-        await removeUntouchedSuccessor(transaction, after, occurrenceDate, context);
+        await removeUntouchedSuccessor(transaction, after, context);
       }
       await transaction.insert(auditEvents).values(
         auditValues({
@@ -693,6 +693,18 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   }
 
   /**
+   * The occurrences its series added after this one. A repeat made shorter can plan the next one
+   * for an earlier date than this one had, so they are told apart by when they were added.
+   */
+  function addedAfter(row: TaskRow) {
+    return and(
+      eq(reminders.taskSeriesId, row.taskSeriesId ?? row.id),
+      ne(reminders.id, row.id),
+      gt(reminders.createdAt, row.createdAt),
+    );
+  }
+
+  /**
    * Undoing a skip takes back the occurrence the skip added, but only while nobody has changed it.
    * An edited one stays beside the reopened Task. The row is deleted rather than trashed so its
    * date is free when the reopened Task is completed or skipped again.
@@ -700,7 +712,6 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   async function removeUntouchedSuccessor(
     transaction: DbTransaction,
     reopened: TaskRow,
-    occurrenceDate: string,
     context: MutationContext,
   ): Promise<void> {
     const [successor] = await transaction
@@ -709,8 +720,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       .where(
         and(
           eq(reminders.userId, reopened.userId),
-          eq(reminders.taskSeriesId, reopened.taskSeriesId ?? reopened.id),
-          gt(reminders.taskOccurrenceDate, occurrenceDate),
+          addedAfter(reopened),
           isNull(reminders.deletedAt),
         ),
       )
@@ -801,8 +811,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       .where(
         and(
           eq(reminders.userId, completed.userId),
-          eq(reminders.taskSeriesId, seriesId),
-          gt(reminders.taskOccurrenceDate, completed.taskOccurrenceDate ?? rule.startsOn),
+          addedAfter(completed),
           eq(reminders.taskLifecycle, "open"),
           isNull(reminders.deletedAt),
         ),
@@ -810,7 +819,29 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       .orderBy(asc(reminders.taskOccurrenceDate))
       .limit(1);
     if (following) return following;
-    const next = nextTaskOccurrence(rule, completed.taskOccurrenceDate, changedAt);
+    const finishedAhead =
+      rule.basis === "completion"
+        ? await transaction
+            .select({ date: reminders.taskOccurrenceDate })
+            .from(reminders)
+            .where(
+              and(
+                eq(reminders.userId, completed.userId),
+                or(eq(reminders.taskSeriesId, seriesId), eq(reminders.id, seriesId)),
+                eq(reminders.taskLifecycle, "completed"),
+                gt(
+                  reminders.taskOccurrenceDate,
+                  localDateToIso(localDateAt(changedAt, rule.timeZone)),
+                ),
+              ),
+            )
+        : [];
+    const next = nextTaskOccurrence(
+      rule,
+      completed.taskOccurrenceDate,
+      changedAt,
+      finishedAhead.flatMap(({ date }) => date ?? []),
+    );
     if (!next) return null;
     const content = seriesContent(completed);
     const dueAt = content.dueAt ? new Date(content.dueAt) : null;

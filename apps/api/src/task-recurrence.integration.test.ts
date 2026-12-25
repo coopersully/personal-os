@@ -192,6 +192,49 @@ describe.sequential("repeating tasks", { timeout: 30_000 }, () => {
     ]);
   });
 
+  it("counts from the day it was done when the repeat was made shorter", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const first = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(90, "2027-01-18"), title: "Filter" }),
+      as(),
+    );
+    await tasks.complete(first.id, {}, as());
+    const [planned] = await series(first.id);
+    expect(planned?.taskOccurrenceDate).toBe("2027-04-18");
+    await edit(
+      { id: planned?.id as string, revision: 1 },
+      { recurrence: afterDone(30, "2027-01-18") },
+    );
+    clock = new Date("2027-01-25T15:00:00.000Z");
+    await tasks.complete(planned?.id as string, {}, as());
+    const open = async () =>
+      (await series(first.id))
+        .filter((row) => row.taskLifecycle === "open")
+        .map((row) => row.taskOccurrenceDate);
+    expect(await open()).toEqual(["2027-02-24"]);
+
+    // The earlier date is still the next one when this one is reopened and done another day.
+    await tasks.reopen(planned?.id as string, {}, as());
+    clock = new Date("2027-01-26T15:00:00.000Z");
+    await tasks.complete(planned?.id as string, {}, as());
+    expect(await open()).toEqual(["2027-02-24"]);
+  });
+
+  it("keeps going when several are done early on the same day", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(1, "2027-01-19"), title: "Stretch" }),
+      as(),
+    );
+    let id = task.id;
+    for (const expected of ["2027-01-20", "2027-01-21", "2027-01-22"]) {
+      await tasks.complete(id, {}, as());
+      const open = (await series(task.id)).filter((row) => row.taskLifecycle === "open");
+      expect(open.map((row) => row.taskOccurrenceDate)).toEqual([expected]);
+      id = open[0]?.id as string;
+    }
+  });
+
   it("adds no second one when a reopened repeat is completed on a later day", async () => {
     clock = new Date("2027-01-18T15:00:00.000Z");
     const task = await tasks.create(

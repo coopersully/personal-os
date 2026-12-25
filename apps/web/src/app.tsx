@@ -413,7 +413,6 @@ import {
 } from "./features/mail/mail.js";
 import { MailAppBarControls, MailAppBarTitle } from "./features/mail/workspace-header.js";
 import { isAuthenticationPath } from "./features/public-site/auth-navigation.js";
-import { ProductLanding } from "./features/public-site/landing.js";
 import { RemindersCreateButton } from "./features/reminders/page.js";
 import { ReviewFlowHost } from "./features/reviews/flow.js";
 import { ReviewNavigation, ReviewsInChat } from "./features/reviews/navigation.js";
@@ -704,10 +703,7 @@ function SessionApp() {
       <AccountRecoveryDialog
         query={me}
         enabled={
-          !isUnauthorized(me.error) &&
-          !tokens.get("verifyEmail") &&
-          !tokens.get("resetPassword") &&
-          (location.pathname !== "/" || isTauri() || Boolean(me.data))
+          !isUnauthorized(me.error) && !tokens.get("verifyEmail") && !tokens.get("resetPassword")
         }
       >
         {isTauri() ? <DesktopSettingsPanel connectionOnly /> : null}
@@ -732,9 +728,6 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
       Reflect.deleteProperty(window, "nohmiSignupCode");
   }, [hasAuthToken, location.pathname, me.data]);
   if (hasAuthToken) return <AuthScreen />;
-  // The prerendered landing stays on screen while the session check runs, so a visitor never
-  // sees it replaced by a spinner.
-  if (me.isPending && location.pathname === "/" && !isTauri()) return <ProductLanding />;
   if (me.isPending) {
     return (
       <main className="center-screen">
@@ -742,9 +735,7 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
       </main>
     );
   }
-  if (location.pathname === "/" && !isTauri()) {
-    return me.data ? <Navigate replace to="/today" /> : <ProductLanding playIntro={signedOut} />;
-  }
+  if (me.data && location.pathname === "/" && !isTauri()) return <Navigate replace to="/today" />;
   if (signedOut) {
     if (isAuthenticationPath(location.pathname)) return <AuthScreen />;
     return <Navigate replace to={signInRedirect(location)} />;

@@ -165,31 +165,11 @@ describe("Personal OS web app", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
-  it("keeps the landing page on screen while the session check is still running", () => {
-    mocks.getMe.mockReturnValue(new Promise(() => {}));
-    setup("/");
-    expect(
-      screen.getByRole("heading", { name: "a little less to keep in your head." }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Opening nohmi")).not.toBeInTheDocument();
-  });
-  it("renders the public landing page for a visitor after checking their session", async () => {
+  it("opens sign-in, not a public page, for a signed-out visit to the app", async () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
-    setup("/");
-    expect(
-      await screen.findByRole("heading", { name: "a little less to keep in your head." }),
-    ).toBeInTheDocument();
-    expect(mocks.getMe).toHaveBeenCalled();
+    const view = setup("/");
+    await waitFor(() => expect(view.location.value).toBe("/login"));
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
-    expect(
-      within(screen.getByRole("navigation", { name: "product navigation" })).getByRole("link", {
-        name: "sign in",
-      }),
-    ).toHaveAttribute("href", "/login");
-    expect(screen.getAllByRole("link", { name: "use invite code" })[0]).toHaveAttribute(
-      "href",
-      "/signup",
-    );
   });
 
   it.each(["/", "/login", "/signup", "/forgot-password"])(

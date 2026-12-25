@@ -72,10 +72,8 @@ const cleanup = {
   count: 2,
   files: [],
 };
-const ask = (
-  computers: AskableComputer[],
-  answers: Parameters<typeof computerQuestion>[1] = [],
-) => computerQuestion(computers, answers, now, today);
+const ask = (computers: AskableComputer[], answers: Parameters<typeof computerQuestion>[1] = []) =>
+  computerQuestion(computers, answers, now, today);
 
 it("says sizes the way a computer does", () => {
   expect([900_000, 6.25 * gb, 34.6 * gb, 2_000 * gb, 1_995 * gb].map(byteWords)).toEqual([

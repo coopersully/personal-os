@@ -1069,6 +1069,32 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
   expect(screen.queryByRole("button", { name: "Move: Proposal 2" })).toBeNull();
 });
 
+it("asks about a computer in the same stack, so a quiet day never reads as all clear", async () => {
+  const question = {
+    computerId: "mini",
+    computerName: "Mac Mini",
+    id: "room:mini",
+    title: "Clear 23 GB of old game backups?",
+    detail: "12 GB is left.",
+    yes: "Clear 23 GB",
+    no: "Keep them",
+    files: false,
+  };
+  const overview = { computers: [], question, lately: [], asOf: "2026-12-07T08:00:00Z" };
+  h.api.listComputers = vi.fn(async () => overview);
+  h.api.answerComputerQuestion = vi.fn(async () => ({ ...overview, question: null }));
+  h.data = data(glance());
+  mount();
+  expect(
+    await screen.findByRole("heading", { name: "One question, about the Mac Mini." }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /Clear 23 GB: / }));
+  await waitFor(() =>
+    expect(h.api.answerComputerQuestion).toHaveBeenCalledWith({ id: "room:mini", answer: "yes" }),
+  );
+  expect(await screen.findByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
+});
+
 it("stacks decisions beyond the first five needs and counts only what is left out", () => {
   const choices = [6, 7].map((index) =>
     item(index, {

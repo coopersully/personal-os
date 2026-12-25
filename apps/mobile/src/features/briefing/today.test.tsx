@@ -227,6 +227,7 @@ function data(value?: TodayGlance) {
     deciding: false,
   };
 }
+const noComputers = { computers: [], question: null, lately: [], asOf: "2026-12-07T07:00:00Z" };
 const occurrence = {
   id: "occurrence",
   ritualId: "ritual",
@@ -306,6 +307,8 @@ beforeEach(() => {
     })),
     saveRitualResponse: vi.fn(async () => ritual(occurrence)),
     getMailRecap: vi.fn(async () => ({ counts: { ...noMail } })),
+    listComputers: vi.fn(async () => noComputers),
+    getCloudStorage: vi.fn(async () => ({ accounts: [], questions: [], changes: [] })),
     listTasksAgentItems: vi.fn(async () => ({ items: [] })),
     listCalendarAgentEvents: vi.fn(async () => ({ events: [] })),
     undoTasksAgentItem: vi.fn(async () => ({})),
@@ -1138,9 +1141,7 @@ it("asks about cloud storage last, and names what a quiet day is about", async (
     await screen.findByRole("heading", { name: "2 questions, about your storage." }),
   ).toBeVisible();
   show([google]);
-  expect(
-    await screen.findByRole("heading", { name: "One question, about Google." }),
-  ).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "One question, about Google." })).toBeVisible();
   h.api.answerCloudQuestion = vi.fn(async () => storage([]));
   fireEvent.click(screen.getByRole("button", { name: /^Leave it: / }));
   await waitFor(() =>
@@ -1519,3 +1520,13 @@ it("says how long until something starts in the fewest words", () => {
   expect(untilStart("2026-12-07T11:15:00Z", now)).toBe("2 hr 15 min");
   expect(untilStart("2026-12-07T08:59:00Z", now)).toBe("0 min");
 });
+
+it.each(["listComputers", "getCloudStorage"] as const)(
+  "gives no all-clear while %s fails",
+  async (read) => {
+    h.api[read].mockRejectedValue(new Error("offline"));
+    h.data = data(glance());
+    mount();
+    expect(await screen.findByText("Nothing needs you so far.")).toBeVisible();
+  },
+);

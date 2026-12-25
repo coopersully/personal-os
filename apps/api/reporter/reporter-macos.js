@@ -69,7 +69,11 @@ function updatesOf(json, version) {
   }
   if (!Array.isArray(found)) return null;
   return found
-    .filter((update) => update["Display Version"] !== version)
+    .filter(
+      (update) =>
+        !String(update["Display Name"]).startsWith("macOS") ||
+        update["Display Version"] !== version,
+    )
     .map((update) => {
       const name = String(update["Display Name"] ?? "").trim();
       const number = String(update["Display Version"] ?? "");
@@ -130,6 +134,8 @@ function plainFolder(path) {
   const plain =
     parts.length > 1 &&
     parts[0] === "" &&
+    // The system's own second name for every folder on the disk.
+    parts[1].toLowerCase() !== "system" &&
     parts.slice(1).every((part) => part && part !== "." && part !== "..");
   // Two spellings that differ only in case are the same folder on most Macs.
   return plain ? parts.join("/").toLowerCase() : null;
@@ -282,9 +288,25 @@ function storageOf(measured, disk) {
   };
 }
 
+/** Where a folder really is, past any link on the way there, or "" when it can't be opened. */
+const reallyAt = (host, rule, path) =>
+  host
+    .tried(`${asUser(rule)}/bin/sh -c 'cd "$1" && pwd -P' sh ${quoted(path)} 2>/dev/null`)
+    .replace(/\n$/, "");
+
+/** The settings name folders; a link could make a harmless name lead to one to leave alone. */
+function allowedPlace(host, rule, never = []) {
+  if (!allowedRule(rule, never)) return false;
+  if (plainFolder(reallyAt(host, rule, rule.folder)) !== plainFolder(rule.folder)) return false;
+  return allowedRule(
+    rule,
+    never.map((path) => reallyAt(host, rule, path) || path),
+  );
+}
+
 /** What one rule would clear right now, newest first. */
 const found = (host, settings, rule, now) =>
-  allowedRule(rule, settings.never)
+  allowedPlace(host, rule, settings.never)
     ? clearable(
         filesOf(
           host.tried(
@@ -296,6 +318,8 @@ const found = (host, settings, rule, now) =>
       )
     : [];
 
+const mostFiles = 200;
+
 /** The best cleanup on offer, with its exact list kept here under the list's own fingerprint. */
 function findCleanup(host, settings, now) {
   const { sh, tried, folder } = host;
@@ -303,8 +327,8 @@ function findCleanup(host, settings, now) {
   for (const rule of settings.cleanups ?? []) {
     let files = [];
     try {
-      // The oldest few hundred at a time, so the list fits in one command.
-      files = found(host, settings, rule, now).slice(-500);
+      // The oldest 200 at a time: as many as nohmi shows, so the person can read every name.
+      files = found(host, settings, rule, now).slice(-mostFiles);
     } catch (error) {
       note(host, now, `The cleanup "${rule.label}" can't be read: ${error}`);
     }
@@ -323,10 +347,8 @@ function findCleanup(host, settings, now) {
     label: String(rule.label ?? "old files").slice(0, 60),
     keeps: rule.keeps ? String(rule.keeps).slice(0, 120) : null,
     bytes,
-    count: files.length,
     files: [...files]
       .sort((a, b) => b.bytes - a.bytes)
-      .slice(0, 200)
       .map((file) => ({
         name: file.path.split("/").pop().slice(0, 255),
         bytes: file.bytes,
@@ -337,7 +359,8 @@ function findCleanup(host, settings, now) {
 
 function abilities(host, settings) {
   const wanted = new Set(settings.can ?? []);
-  if (!settings.nohmi?.restart) wanted.delete("restart_nohmi");
+  // Without a way to check that nohmi came back, there is no telling whether it did.
+  if (!settings.nohmi?.restart || !settings.nohmi.check) wanted.delete("restart_nohmi");
   if (!(settings.cleanups ?? []).length) wanted.delete("clear");
   // With FileVault on, a restarted Mac waits for a password that nobody is there to type.
   // Without automatic sign-in it waits too, and the reporter only runs once someone is signed in.
@@ -363,11 +386,15 @@ const doing = {
       'use IO::Socket::INET; my ($m,$b)=@ARGV; $m=~s/://g; my $p=("\\xff" x 6).(pack("H12",$m) x 16); my $s=IO::Socket::INET->new(Proto=>"udp",Broadcast=>1) or die; my $sent=0; for (1..3) { for my $to ($b,"255.255.255.255") { my $at=pack_sockaddr_in(9,inet_aton($to)); $sent++ if $s->send($p,0,$at) } select(undef,undef,undef,0.2) } exit($sent ? 0 : 1)';
     // macOS lets only root and Terminal talk to the home network without asking the person.
     const root = canSudo(host) ? "sudo -n " : "";
+    // Only this Mac's own networks. An address from somewhere else gets the local one instead.
+    const near = wakeOf(host.tried("ifconfig")).map(({ broadcast }) => broadcast);
     const sent = (order.wake ?? [])
       .filter(({ mac, broadcast }) => /^[0-9a-f:]{17}$/.test(mac) && /^[\d.]+$/.test(broadcast))
       .filter(({ mac, broadcast }) =>
         host
-          .tried(`${root}/usr/bin/perl -e ${quoted(perl)} ${mac} ${broadcast} && echo sent`)
+          .tried(
+            `${root}/usr/bin/perl -e ${quoted(perl)} ${mac} ${near.includes(broadcast) ? broadcast : "255.255.255.255"} && echo sent`,
+          )
           .includes("sent"),
       );
     if (!sent.length) throw told("macOS didn’t let it reach the home network.");
@@ -376,7 +403,7 @@ const doing = {
   restart_nohmi(host, settings) {
     host.sh(settings.nohmi.restart);
     for (let attempt = 0; attempt < 30; attempt += 1) {
-      if (host.tried(`${settings.nohmi.check ?? "true"} >/dev/null 2>&1 && echo up`).includes("up"))
+      if (host.tried(`${settings.nohmi.check} >/dev/null 2>&1 && echo up`).includes("up"))
         return {};
       host.sh("sleep 10");
     }
@@ -402,7 +429,12 @@ const doing = {
     let freedBytes = 0;
     for (const file of list.files) {
       if (!still.has(same(file))) continue;
-      const gone = host.tried(`${as}rm -f ${quoted(file.path)} && echo gone`).includes("gone");
+      // Looked at once more in the same breath, since the files before it may have taken a while.
+      const gone = host
+        .tried(
+          `${as}/bin/sh -c '[ "$(stat -f "%z %m" "$1")" = "$2" ] && rm -f "$1" && echo gone' sh ${quoted(file.path)} '${file.bytes} ${file.changed}'`,
+        )
+        .includes("gone");
       if (gone) freedBytes += file.bytes;
     }
     if (!freedBytes) throw told("The files were already gone, had changed or couldn’t be cleared.");
@@ -536,7 +568,9 @@ function tick(host, now) {
     const { orders = [] } = JSON.parse(text);
     if (!orders.length) return "ok";
     for (const order of orders) {
-      const result = perform(host, settings, able, order, now);
+      // The person may have changed the settings while an earlier order ran.
+      const today = json("settings.json", {});
+      const result = perform(host, today, abilities(host, today), order, now);
       if (!result) return "restarting";
       state.results.push(result);
       // Saved before it is sent, so an answer isn't lost while nohmi itself restarts.

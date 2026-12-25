@@ -21227,7 +21227,7 @@ Needs Run for that computer. wake starts right away. restart_nohmi, restart and 
 
 - Domain: assistant; stage: commit; policy: approve_each.
 - Grants (any): orientation only.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/computers.ts); typed API methods: `runComputerAction`.
 
 ```json

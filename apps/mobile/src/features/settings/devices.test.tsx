@@ -187,7 +187,6 @@ const cleanupList = {
   label: "old game backups",
   keeps: "Your world stays.",
   bytes: 23 * gb,
-  count: 3,
   files: [{ name: "one.tar", bytes: 12 * gb, changedAt: ago(5000) }],
 };
 const question = {
@@ -246,6 +245,7 @@ beforeEach(() => {
     listComputers: vi.fn(async () => overview()),
     listConnectedApps: vi.fn(async () => [claude, { ...claude, id: "gone", live: false }]),
     startComputerPairing: vi.fn(async () => ({
+      id: "added-line",
       expiresAt: ago(-30),
       commands: { macos: "curl mac", windows: "irm windows" },
     })),
@@ -509,7 +509,6 @@ describe("The files", () => {
     only({ ...mini, cleanup: cleanupList });
     show(<DeviceFilesScreen />);
     expect(await screen.findByText("one.tar")).toBeInTheDocument();
-    expect(screen.getByText("And 2 smaller files.")).toBeInTheDocument();
     fireEvent.click(await button("Clear 23 GB"));
     await waitFor(() =>
       expect(h.api.runComputerAction).toHaveBeenCalledWith("mini", {
@@ -535,9 +534,13 @@ describe("Who can use it", () => {
     show(<DeviceAccessScreen />);
     expect(await screen.findByRole("radio", { name: "Claude: Off" })).toBeChecked();
     expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
-    h.api.setComputerAccess?.mockResolvedValue(
-      overview({ computers: [{ ...mini, access: [{ connectionId: "claude", level: "run" }] }] }),
-    );
+    const saved = { ...mini, access: [{ connectionId: "claude", level: "run" as const }] };
+    // Another app's save was on its way too, so this answer doesn't speak for it.
+    const other = { connectionId: "other", level: "look" as const };
+    h.api.setComputerAccess?.mockImplementation(async () => {
+      only({ ...saved, access: [...saved.access, other] });
+      return overview({ computers: [{ ...saved, name: "Old name" }] });
+    });
     fireEvent.click(screen.getByRole("radio", { name: "Claude: Run" }));
     expect(await screen.findByText("Claude can run things on the Mac Mini")).toBeInTheDocument();
     expect(h.api.setComputerAccess).toHaveBeenCalledWith("mini", {
@@ -565,8 +568,8 @@ describe("Who can use it", () => {
 });
 
 describe("Adding one", () => {
-  const added = (computerId: string, minutes: number) => ({
-    id: `added-${computerId}`,
+  const added = (computerId: string, minutes: number, id = "added-line") => ({
+    id,
     computerId,
     kind: "added" as const,
     title: "Added",
@@ -574,8 +577,8 @@ describe("Adding one", () => {
     at: ago(minutes),
   });
   it("gives a line for each kind and moves on once the computer is in, even without numbers", async () => {
-    // Added last week, so it isn't the one this page waits for.
-    const before = overview({ lately: [added("mini", 7 * 1440)] });
+    // Added with a line from another page, so it isn't the one this page waits for.
+    const before = overview({ lately: [added("mini", -1, "another-line")] });
     h.api.listComputers?.mockResolvedValueOnce(before);
     h.api.listComputers?.mockResolvedValue({
       ...before,

@@ -75,7 +75,7 @@ function Get-Reading($state) {
     disk = @{ totalBytes = [long]$disk.Size; freeBytes = [long]$disk.FreeSpace }
     heat = $null
     battery = $(if ($battery) {
-        @{ percent = [math]::Min(100, [int]$battery.EstimatedChargeRemaining); onPower = ($battery.BatteryStatus -ne 1); healthPercent = $null }
+        @{ percent = [math]::Min(100, [int]$battery.EstimatedChargeRemaining); onPower = ($battery.BatteryStatus -in 2, 3, 6, 7, 8, 9); healthPercent = $null }
       } else { $null })
     updates = $updates
     copy = $null
@@ -84,13 +84,16 @@ function Get-Reading($state) {
 }
 
 function Send-WakeUp($order) {
+  # Only this PC's own networks. An address from somewhere else gets the local one instead.
+  $near = @(Try-Get { Get-WakeAddresses } | ForEach-Object { $_.broadcast })
   foreach ($to in $order.wake) {
     if ($to.mac -notmatch '^([0-9a-f]{2}:){5}[0-9a-f]{2}$') { continue }
+    $where = $(if ($to.broadcast -in $near) { $to.broadcast } else { '255.255.255.255' })
     [byte[]]$mac = $to.mac.Split(':') | ForEach-Object { [Convert]::ToByte($_, 16) }
     [byte[]]$packet = (, [byte]255 * 6) + ($mac * 16)
     $udp = New-Object Net.Sockets.UdpClient
     $udp.EnableBroadcast = $true
-    1..3 | ForEach-Object { [void]$udp.Send($packet, $packet.Length, $to.broadcast, 9) }
+    1..3 | ForEach-Object { [void]$udp.Send($packet, $packet.Length, $where, 9) }
     $udp.Close()
   }
 }

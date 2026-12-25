@@ -248,6 +248,13 @@ beforeEach(() => {
     deciding: false,
   };
   h.api = {
+    getCloudStorage: vi.fn(async () => ({ accounts: [], questions: [], changes: [] })),
+    listComputers: vi.fn(async () => ({
+      computers: [],
+      question: null,
+      lately: [],
+      asOf: "2026-12-07T07:00:00Z",
+    })),
     getTodaySetup: vi.fn(async () => saved),
     recordTodaySetupStep: vi.fn(async (step: string) => {
       saved = {

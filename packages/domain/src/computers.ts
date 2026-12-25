@@ -74,8 +74,7 @@ export const computerCleanupSchema = z.strictObject({
   /** What stays, as a sentence. */
   keeps: z.string().trim().min(1).max(120).nullable(),
   bytes: bytes.positive(),
-  count: z.number().int().positive(),
-  /** The largest files first. `count` is the whole list. */
+  /** Every file the digest covers, the largest first, so a yes is about names the person could read. */
   files: z
     .array(
       z.strictObject({
@@ -145,6 +144,8 @@ export type PairComputerInput = z.infer<typeof pairComputerSchema>;
 /** How long a setup line works. */
 export const computerPairingMs = 30 * 60_000;
 export const computerPairingSchema = z.strictObject({
+  /** Also the id of the "added" event once a computer has used the line. */
+  id: idSchema,
   expiresAt: isoDateTimeSchema,
   /** The one line to run on each kind of computer. It works once. */
   commands: z.strictObject({ macos: z.string(), windows: z.string() }),
@@ -322,7 +323,10 @@ export function computerRoom(
   const usedBytes = totalBytes - freeBytes;
   const past = [...days]
     .filter(
-      (entry) => entry.totalBytes === totalBytes && dayNumber(entry.day) > dayNumber(today) - 30,
+      (entry) =>
+        entry.totalBytes === totalBytes &&
+        entry.day <= today &&
+        dayNumber(entry.day) > dayNumber(today) - 30,
     )
     .sort((a, b) => (a.day < b.day ? -1 : 1));
   let start = 0;

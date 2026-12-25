@@ -223,12 +223,22 @@ export function createOAuthService(options: {
     }
     return null;
   };
+  /** Ends a connection because someone else may hold it, and what it could do on computers with it. */
+  const endSignIn = async (
+    transaction: Pick<Database, "delete" | "update">,
+    userId: string,
+    connectionId: string,
+  ) => {
+    const ended = await retireConnection(transaction, userId, connectionId, now());
+    if (ended) await endComputerAccess(transaction, [connectionId], now());
+    return ended;
+  };
   /**
    * Ends the sign-in a token belongs to, and no other connection of the same app. A token that
    * already ended says nothing about the sign-in that may have replaced it on the same connection.
    */
   const endConnection = async (
-    transaction: Pick<Database, "select" | "update">,
+    transaction: Pick<Database, "delete" | "select" | "update">,
     presented: { accessTokenId: string; userId: string },
   ) => {
     const [origin] = await transaction
@@ -240,7 +250,7 @@ export function createOAuthService(options: {
       .where(eq(accessTokens.id, presented.accessTokenId))
       .limit(1);
     if (!origin || origin.revokedAt) return false;
-    return retireConnection(transaction, presented.userId, origin.connectionId, now());
+    return endSignIn(transaction, presented.userId, origin.connectionId);
   };
   return {
     getAuthorizationClient,
@@ -444,7 +454,7 @@ export function createOAuthService(options: {
               .orderBy(desc(oauthAuthorizationCodes.usedAt))
               .limit(1);
             if (newest?.id !== code.id) return false;
-            return retireConnection(transaction, code.userId, connectionId, now());
+            return endSignIn(transaction, code.userId, connectionId);
           });
           if (ended) options.onConnectionEnded?.();
         }

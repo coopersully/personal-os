@@ -68,8 +68,8 @@ describe.sequential("schema baseline migration", () => {
         // text_inbound_deliveries (0243), and tracker_definitions and
         // observation_records (0245), week_plans (0250), tracker_sessions (0266), and
         // finance_payday_choices (0251), and record_appearances (0271), and
-        // mail_thread_clears (0272), and mail_thread_summaries (0273),
-        // the computer tables (0288) and the cloud storage tables (0290).
+        // mail_thread_clears (0272), and mail_thread_summaries (0273), and
+        // the seven tables behind Devices (0288) and the five behind Cloud storage (0290).
       ).toEqual([{ count: 266 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);

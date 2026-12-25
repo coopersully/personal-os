@@ -69,7 +69,6 @@ const cleanup = {
   label: "old game backups",
   keeps: "Your world stays.",
   bytes: 23 * gb,
-  count: 2,
   files: [],
 };
 const ask = (computers: AskableComputer[], answers: Parameters<typeof computerQuestion>[1] = []) =>

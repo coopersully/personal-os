@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
   accessTokens,
+  computerAccess,
+  computers,
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
@@ -349,6 +351,45 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
       gate.release();
       await issuer.client.close();
     }
+  });
+
+  it("keeps what a renewed app may do on a computer when only its old login is revoked", async () => {
+    const f = await fixture();
+    const connectionId = f.actor.authorizationConnectionId;
+    const [computer] = await database.db
+      .insert(computers)
+      .values({
+        userId: f.userId,
+        name: "Mac",
+        platform: "macos",
+        kind: "laptop",
+        machineHash: randomUUID(),
+        tokenHash: randomUUID(),
+      })
+      .returning();
+    if (!computer) throw new Error("Computer was not created");
+    await database.db
+      .insert(computerAccess)
+      .values({ computerId: computer.id, connectionId, level: "run" });
+    const result = await f.rotate();
+    const auth = createAuthService({
+      db: database.db,
+      now: () => current,
+      sessionTtlDays: 30,
+    });
+    const reach = () =>
+      database.db
+        .select()
+        .from(computerAccess)
+        .where(eq(computerAccess.connectionId, connectionId));
+    await auth.revokeAccessToken(f.userId, f.actor.id);
+    expect(await reach()).toHaveLength(1);
+    const [next] = await database.db
+      .select()
+      .from(accessTokens)
+      .where(eq(accessTokens.tokenHash, hashToken(result.access_token)));
+    await auth.revokeAccessToken(f.userId, next?.id ?? "");
+    expect(await reach()).toEqual([]);
   });
 
   it("individual revoke wins before old-access SHARE: waiting rotation rejects and retires nothing", async () => {

@@ -4,8 +4,8 @@ import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
 import { relativeTime, shortDate } from "../../components/when";
 import { PageRow, RowGroup } from "../tasks/page-parts";
-import { openAction, useComputerChange } from "./computers-data";
-import { computerVitals, localDay, longDay, updatesWords } from "./computers-look";
+import { openAction, useComputerChange, useComputerDay } from "./computers-data";
+import { computerVitals, longDay, updatesWords } from "./computers-look";
 import { PageButton, PageNote } from "./phone-page";
 
 type Fact = {
@@ -37,15 +37,14 @@ export function FactRows({ facts }: { facts: readonly Fact[] }) {
 const from = ({ on, lastSeenAt }: Computer) =>
   !on && lastSeenAt ? `On ${longDay(lastSeenAt)}` : undefined;
 
-export function storageFact(computer: Computer): Fact {
+export function storageFact(computer: Computer, today: string): Fact {
   const { room } = computer;
   return {
     icon: "drive",
     title: "Storage",
     value: room && `${byteWords(room.freeBytes)} free`,
     detail:
-      from(computer) ??
-      (room?.low || room?.fullOn ? roomSentence(computer, localDay(new Date())) : undefined),
+      from(computer) ?? (room?.low || room?.fullOn ? roomSentence(computer, today) : undefined),
   };
 }
 export function nowFacts(computer: Computer): Fact[] {
@@ -92,6 +91,7 @@ export function safetyFacts(computer: Computer): Fact[] {
 
 /** The few numbers worth seeing without opening a computer. */
 export function DeviceFacts({ computer }: { computer: Computer }) {
+  const today = useComputerDay();
   const now = nowFacts(computer).filter(({ title }) =>
     ["Processor", "Memory", "Battery"].includes(title),
   );
@@ -99,8 +99,8 @@ export function DeviceFacts({ computer }: { computer: Computer }) {
     <FactRows
       facts={
         computer.on
-          ? [storageFact(computer), ...now, backupFact(computer)]
-          : [storageFact(computer), updateFact(computer)]
+          ? [storageFact(computer, today), ...now, backupFact(computer)]
+          : [storageFact(computer, today), updateFact(computer)]
       }
     />
   );

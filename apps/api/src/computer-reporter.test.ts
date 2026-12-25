@@ -77,6 +77,7 @@ function mac(
     [/^ifconfig/, ifconfig],
     [/sudo -n true/, "yes"],
     [/^fdesetup/, "FileVault is Off."],
+    [/pwd -P/, "="],
     [/shasum/, `${digest}  -`],
   ];
   const sh = (command: string): string => {
@@ -99,6 +100,8 @@ function mac(
     }
     const found = [...printed, ...plain].find(([pattern]) => pattern.test(command));
     if (!found) return "";
+    // Without links in the way, a folder is where its name says.
+    if (found[1] === "=") return `${/ sh '(.*)' 2>/.exec(command)?.[1]}\n`;
     return typeof found[1] === "function" ? found[1]() : found[1];
   };
   const tried = (command: string) => {
@@ -199,6 +202,14 @@ describe("the Mac reporter", () => {
     );
     expect(one.sent[1]?.results).toEqual([{ id, ok: true }]);
 
+    // An address on a network this Mac isn't on never gets a packet of its own.
+    const elsewhere = [{ mac: "02:00:00:00:00:09", broadcast: "198.51.100.7" }];
+    const away = mac({ can: ["wake"] }, [{ orders: [{ id, kind: "wake", wake: elsewhere }] }, {}]);
+    reporter.tick(away.host, now);
+    const packet = away.commands.find((command) => command.includes("perl"));
+    expect(packet).toContain("02:00:00:00:00:09 255.255.255.255 && echo sent");
+    expect(packet).not.toContain("198.51.100.7");
+
     const blocked = mac(
       { can: ["wake"] },
       [{ orders: [{ id, kind: "wake", wake }] }, {}],
@@ -212,7 +223,12 @@ describe("the Mac reporter", () => {
 
   it("sends a wake-up packet for real, and says so when nothing could be sent", () => {
     const wake = [{ mac: "02:00:00:00:00:09", broadcast: "127.255.255.255" }];
-    const one = mac({ can: ["wake"] }, [{ orders: [{ id, kind: "wake", wake }] }, {}]);
+    const loop = ifconfig.replace("192.0.2.255", "127.255.255.255");
+    const one = mac(
+      { can: ["wake"] },
+      [{ orders: [{ id, kind: "wake", wake }] }, {}],
+      [[/^ifconfig/, loop]],
+    );
     reporter.tick(one.host, now);
     const command = one.commands.find((line) => line.includes("perl"))?.replace(/^sudo -n /, "");
     expect(execFileSync("sh", ["-c", command ?? ""], { encoding: "utf8" })).toBe("sent\n");
@@ -227,6 +243,9 @@ describe("the Mac reporter", () => {
     const signedOut = mac({ can: ["restart"] }, [{}], [[/autoLoginUser/, ""]]);
     reporter.tick(signedOut.host, now);
     expect(signedOut.sent[0]?.can).toEqual([]);
+    const unchecked = mac({ can: ["restart_nohmi"], nohmi: { restart: "again" } }, [{}]);
+    reporter.tick(unchecked.host, now);
+    expect(unchecked.sent[0]?.can).toEqual([]);
     const open = mac({ can: ["restart"] }, [{ orders: [{ id, kind: "restart" }] }]);
     expect(reporter.tick(open.host, now)).toBe("restarting");
     expect(open.commands).toContain("sudo -n /sbin/shutdown -r now");
@@ -294,14 +313,13 @@ describe("the Mac reporter", () => {
     expect(one.sent[0]?.cleanup).toMatchObject({
       digest,
       label: "old copies",
-      count: 2,
       bytes: 17_000_000_000,
       files: [{ name: "it's old.tar" }, { name: "older.tar" }],
     });
-    expect(one.commands.filter((command) => command.startsWith("rm"))).toEqual([
-      "rm -f '/srv/copies/it'\\''s old.tar' && echo gone",
-    ]);
-    expect(one.commands.join("\n")).not.toContain("/srv/keep");
+    const removals = one.commands.filter((command) => command.includes("rm -f"));
+    expect(removals).toHaveLength(1);
+    expect(removals[0]).toMatch(/ sh '\/srv\/copies\/it'\\''s old\.tar' '9000000000 \d+'$/);
+    expect(one.commands.filter((command) => /^find .*srv\/keep/.test(command))).toEqual([]);
     expect(one.sent[1]?.results).toEqual([{ id, ok: true, freedBytes: 9_000_000_000 }]);
   });
 
@@ -334,6 +352,72 @@ describe("the Mac reporter", () => {
       expect(clear({ can: ["clear"], cleanups: [rule], never: ["/srv/Copies/"] })).toEqual([
         { id, ok: false, reason: "There is no such list." },
       ]);
+    });
+
+    it("won't follow a link to a folder that must be left alone", () => {
+      const nothing = [{ id, ok: false, reason: expect.stringContaining("already gone") }];
+      const strict = { can: ["clear"], cleanups: [rule], never: ["/srv/world"] };
+      // The folder on offer is a link into the protected one, or the protected name leads to it.
+      for (const [name, place] of [
+        ["copies", "/srv/world/backups"],
+        ["world", "/srv/copies"],
+      ] as const) {
+        let links = false;
+        const one = mac(
+          { ...strict, never: [] },
+          [{}, { orders: [{ id, kind: "clear", digest }] }, {}],
+          [
+            [new RegExp(`pwd -P.*/srv/${name}'`), () => (links ? `${place}\n` : `/srv/${name}\n`)],
+            [/^find .*copies/, listed],
+          ],
+        );
+        reporter.tick(one.host, now);
+        links = true;
+        one.files.set("settings.json", JSON.stringify(strict));
+        reporter.tick(one.host, now + 60);
+        expect(one.sent.flatMap(({ results }) => results)).toEqual(nothing);
+        expect(one.commands.join("\n")).not.toContain("rm -f");
+      }
+    });
+
+    it("goes by settings the person changed while an earlier order ran", () => {
+      const one = mac(
+        { can: ["wake", "clear"], cleanups: [rule] },
+        [
+          {
+            orders: [
+              { id, kind: "wake", wake: [] },
+              { id, kind: "clear", digest },
+            ],
+          },
+          {},
+        ],
+        [[/^find .*copies/, listed]],
+      );
+      const { sh } = one.host;
+      const changed = {
+        ...one.host,
+        sh: (command: string) => {
+          // The first result is saved right after the first order.
+          if (command.includes('"ok":false')) one.files.set("settings.json", '{"can":["wake"]}');
+          return sh(command);
+        },
+      };
+      reporter.tick(changed, now);
+      expect(one.sent[1]?.results).toMatchObject([
+        { ok: false },
+        { ok: false, reason: "This Mac isn’t set up to do that." },
+      ]);
+    });
+
+    it("offers at most as many files as the person can read", () => {
+      const many = Array.from(
+        { length: 260 },
+        (_, n) => `100000000 ${now - (20 + n) * day} /srv/copies/${n}.tar`,
+      ).join("\n");
+      const one = mac({ can: ["clear"], cleanups: [rule] }, [{}], [[/^find .*copies/, many]]);
+      reporter.tick(one.host, now);
+      expect(one.sent[0]?.cleanup?.files).toHaveLength(200);
     });
 
     it("says what it freed when one file couldn't be cleared", () => {
@@ -381,11 +465,16 @@ describe("the Mac reporter", () => {
     const updates = JSON.stringify([
       { "Display Name": "Safari", "Display Version": "26.6" },
       { "Display Name": "Tools", "Display Version": "9.1" },
+      { "Display Name": "macOS Tahoe 26.6", "Display Version": "26.6" },
       { "Display Name": "macOS Tahoe 26.7", "Display Version": "26.7" },
     ]);
-    expect(reporter.updatesOf(updates, "26.6")).toEqual(["macOS Tahoe 26.7", "Tools 9.1"]);
+    expect(reporter.updatesOf(updates, "26.6")).toEqual([
+      "macOS Tahoe 26.7",
+      "Safari 26.6",
+      "Tools 9.1",
+    ]);
     expect(reporter.updatesOf("", "26.6")).toBeNull();
-    for (const folder of ["/", "/Users", "relative/x", "/srv/../etc"])
+    for (const folder of ["/", "/Users", "relative/x", "/srv/../etc", "/System/Volumes/Data/x"])
       expect(reporter.allowedRule({ folder }), folder).toBe(false);
     expect(reporter.allowedRule({ folder: "/srv/a" }, ["/srv/a/world"])).toBe(false);
     expect(reporter.allowedRule({ folder: "/srv/ab" }, ["/srv/a"])).toBe(true);

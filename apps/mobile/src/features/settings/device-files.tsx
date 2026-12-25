@@ -28,7 +28,6 @@ function Files({ computer }: { computer: Computer }) {
         <PageNote text={`nohmi looks for old files on ${theComputer(name)} every hour.`} />
       </PhonePage>
     );
-  const more = cleanup.count - cleanup.files.length;
   return (
     <PhonePage
       refreshScope={["settings"]}
@@ -75,7 +74,6 @@ function Files({ computer }: { computer: Computer }) {
           />
         ))}
       </RowGroup>
-      {more > 0 && <PageNote text={`And ${more} smaller ${more === 1 ? "file" : "files"}.`} />}
     </PhonePage>
   );
 }

@@ -1,5 +1,5 @@
 import type { Computer, ComputerDay, ComputerQuestion, ComputerRoom } from "@personal-os/domain";
-import { byteWords } from "@personal-os/domain";
+import { byteWords, localDateAt, localDateToIso } from "@personal-os/domain";
 import { type PicturePalette, picturePalette } from "../../components/picture-palette";
 
 const day = 86_400_000;
@@ -19,8 +19,10 @@ export const computerTone = ({ on, room }: Pick<Computer, "on" | "room">): Compu
 export const storageShare = (room: ComputerRoom | null) =>
   room ? Math.min(1, Math.max(0, room.usedBytes / room.totalBytes)) : 0;
 
-/** The person's own calendar day, as the server writes days. */
-export const localDay = (now: Date) => now.toLocaleDateString("en-CA");
+/** The day it is in the person's time zone, as the server writes days, wherever this device is. */
+export const localDay = (now: Date, timeZone?: string) =>
+  localDateToIso(localDateAt(now, timeZone ?? deviceTimeZone()));
+const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** "December 19", for a number that is no longer fresh. */
 export const longDay = (value: string) =>
   new Date(value).toLocaleDateString("en-US", { month: "long", day: "numeric" });

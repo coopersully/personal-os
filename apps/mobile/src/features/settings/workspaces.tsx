@@ -71,6 +71,38 @@ export function guidanceInput(
     summary: profile.summary,
   });
 }
+type Issue = NonNullable<
+  ReturnType<typeof mailProfilePreferencesSchema.safeParse>["error"]
+>["issues"][number];
+/** Why a typed number doesn't fit its field. */
+const numberProblem = (label: string, issue: Issue) =>
+  issue.code === "too_small"
+    ? `${label} must be ${issue.minimum} or more.`
+    : issue.code === "too_big"
+      ? `${label} must be ${issue.maximum} or less.`
+      : `Enter a whole number for ${label}.`;
+const guidanceNumbers: Record<string, string> = {
+  noiseRetentionDays: "Noise retention (days)",
+  beforeBufferMinutes: "Before-event buffer (minutes)",
+  afterBufferMinutes: "After-event buffer (minutes)",
+};
+/** What to correct before guidance can be saved. Nothing has been sent yet, so nothing failed. */
+function guidanceProblem(
+  profile: DomainProfile,
+  objective: string,
+  preferences: DomainProfile["preferences"],
+) {
+  if (!objective.trim()) return "Add an objective before saving.";
+  const schema =
+    profile.domain === "mail"
+      ? mailProfilePreferencesSchema
+      : calendarProfilePreferencesSchema.partial();
+  for (const issue of schema.safeParse(preferences).error?.issues ?? []) {
+    const label = guidanceNumbers[String(issue.path[0])];
+    if (label) return numberProblem(label, issue);
+  }
+  return null;
+}
 const preferenceGroups = [
   { title: "Swipe actions", keys: ["swipeLeft", "swipeRight"] },
   {
@@ -273,7 +305,14 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
         label={label}
         value={Number(value)}
         disabled={disabled}
-        onSave={(next) => save(key, next)}
+        onSave={(next) => {
+          // A number that doesn't fit is a typo to correct, not a save that failed.
+          const issue = workspacePreferenceSchemas[initial.workspace]
+            .safeParse({ ...queue.current.preferences, [key]: next })
+            .error?.issues.find(({ path }) => path[0] === key);
+          if (!issue) return save(key, next);
+          actionToast(numberProblem(label, issue)).error();
+        }}
       />
     );
   };
@@ -410,40 +449,45 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
           true,
         )
       : router.back();
-  const save = () =>
-    confirm(
-      "Save workspace guidance?",
-      guidanceConfirmation(baseline, preferences),
-      () =>
-        void action.run(async (api) => {
-          if (
-            baseline.domain === "calendar" &&
-            preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
-            !calendarSources.data?.some(
-              (calendar) =>
-                calendar.id === preferences.defaultCalendarId &&
-                calendar.isWritable &&
-                baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
-            )
-          )
-            throw new Error("Choose a writable calendar from the configured guidance sources.");
-          const next = await api.upsertDomainProfile(
-            guidanceInput(
-              baseline,
-              objective,
-              instructions,
-              validateGuidancePreferences(baseline, preferences),
-            ),
-          );
-          setBaseline(next);
-          setPreferences(next.preferences);
-          setObjective(next.objective);
-          setInstructions(next.instructions.join("\n"));
-          await cache.invalidateQueries({ queryKey: ["settings"] });
-          await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
-          return next;
-        }, "Guidance saved"),
-    );
+  const save = () => {
+    const problem = guidanceProblem(baseline, objective, preferences);
+    if (problem) {
+      actionToast(problem).error();
+      return;
+    }
+    confirm("Save workspace guidance?", guidanceConfirmation(baseline, preferences), () => {
+      if (
+        baseline.domain === "calendar" &&
+        preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
+        !calendarSources.data?.some(
+          (calendar) =>
+            calendar.id === preferences.defaultCalendarId &&
+            calendar.isWritable &&
+            baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
+        )
+      ) {
+        actionToast("Choose a writable calendar from the configured guidance sources.").error();
+        return;
+      }
+      void action.run(async (api) => {
+        const next = await api.upsertDomainProfile(
+          guidanceInput(
+            baseline,
+            objective,
+            instructions,
+            validateGuidancePreferences(baseline, preferences),
+          ),
+        );
+        setBaseline(next);
+        setPreferences(next.preferences);
+        setObjective(next.objective);
+        setInstructions(next.instructions.join("\n"));
+        await cache.invalidateQueries({ queryKey: ["settings"] });
+        await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
+        return next;
+      }, "Guidance saved");
+    });
+  };
   return (
     <View style={{ flex: 1 }}>
       <FormBody>

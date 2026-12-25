@@ -45,6 +45,7 @@ records, or only show them?
 | Coordinator | The recommended automation that reads every workspace channel and combines them into one agent you talk to (Agent Chat). It ranks Today, keeps the decision stack, decides across workspaces and prepares the Sunday plan. Texting reaches it too. | The old "manager" dashboard or a workspace | "Your flight moved and your 9:00 task is now impossible" |
 | Channel | A workspace's single conversation, where its agent, its runs and the person talk. Agent Chat is the coordinator's channel. | Several chats per workspace | The Finances channel |
 | Device | One of the person's own computers, watched by a small reporter that calls out to nohmi. | A place they are signed in, which is a sign-in; a phone | The Mac Mini on Settings, Devices |
+| Cloud storage | An account where the person keeps files, such as iCloud, Google or Dropbox, linked so nohmi can say how full it is. | A Connection, which feeds Mail or Calendar; a Device | Dropbox on Settings, Cloud storage |
 | Reporter | The small program on a device that sends its vitals and carries out the few things the device's own settings allow. | A terminal, or a way into the device | It clears one saved list of files after a yes |
 | Sunday plan | The coordinator's weekly job: Tasks picks what, Calendar picks when, the coordinator refines, and the result arrives as decisions. | A ritual | "7 cards for next week" |
 | Payday | The Finances upkeep job that runs when a paycheck lands and proposes where money goes. | A ritual | "Move $200 to Car fund?" |

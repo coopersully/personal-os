@@ -308,6 +308,7 @@ beforeEach(() => {
     saveRitualResponse: vi.fn(async () => ritual(occurrence)),
     getMailRecap: vi.fn(async () => ({ counts: { ...noMail } })),
     listComputers: vi.fn(async () => noComputers),
+    getCloudStorage: vi.fn(async () => ({ accounts: [], questions: [], changes: [] })),
     listTasksAgentItems: vi.fn(async () => ({ items: [] })),
     listCalendarAgentEvents: vi.fn(async () => ({ events: [] })),
     undoTasksAgentItem: vi.fn(async () => ({})),
@@ -1103,6 +1104,55 @@ it("asks about a computer in the same stack, and keeps the day's own title when 
   expect(await screen.findByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
 });
 
+it("asks about cloud storage last, and names what a quiet day is about", async () => {
+  const question = (kind: "empty_trash" | "stop_paying", provider: "google" | "dropbox") => ({
+    accountId: provider,
+    kind,
+    provider,
+    title: `About ${provider}?`,
+    reason: "It costs money.",
+    yesLabel: "Open it",
+    noLabel: "Leave it",
+    url: "https://example.com/storage",
+    batchId: null,
+  });
+  const storage = (questions: ReturnType<typeof question>[]) => ({
+    accounts: [],
+    questions,
+    changes: [],
+    available: [],
+    googleAddresses: [],
+  });
+  const google = question("empty_trash", "google");
+  const show = (questions: ReturnType<typeof question>[]) => {
+    cleanup();
+    h.api.getCloudStorage = vi.fn(async () => storage(questions));
+    h.data = data(glance());
+    mount();
+  };
+  h.api.listComputers = vi.fn(async () => ({
+    computers: [],
+    question: null,
+    lately: [],
+    asOf: "2026-12-07T08:00:00Z",
+  }));
+  show([google, question("stop_paying", "dropbox")]);
+  expect(
+    await screen.findByRole("heading", { name: "2 questions, about your storage." }),
+  ).toBeVisible();
+  show([google]);
+  expect(await screen.findByRole("heading", { name: "One question, about Google." })).toBeVisible();
+  h.api.answerCloudQuestion = vi.fn(async () => storage([]));
+  fireEvent.click(screen.getByRole("button", { name: /^Leave it: / }));
+  await waitFor(() =>
+    expect(h.api.answerCloudQuestion).toHaveBeenCalledWith("google", {
+      kind: "empty_trash",
+      yes: false,
+    }),
+  );
+  expect(await screen.findByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
+});
+
 it("stacks decisions beyond the first five needs and counts only what is left out", () => {
   const choices = [6, 7].map((index) =>
     item(index, {
@@ -1471,9 +1521,12 @@ it("says how long until something starts in the fewest words", () => {
   expect(untilStart("2026-12-07T08:59:00Z", now)).toBe("0 min");
 });
 
-it("gives no all-clear while the person's computers can't be read", async () => {
-  h.api.listComputers.mockRejectedValue(new Error("offline"));
-  h.data = data(glance());
-  mount();
-  expect(await screen.findByText("Nothing needs you so far.")).toBeVisible();
-});
+it.each(["listComputers", "getCloudStorage"] as const)(
+  "gives no all-clear while %s fails",
+  async (read) => {
+    h.api[read].mockRejectedValue(new Error("offline"));
+    h.data = data(glance());
+    mount();
+    expect(await screen.findByText("Nothing needs you so far.")).toBeVisible();
+  },
+);

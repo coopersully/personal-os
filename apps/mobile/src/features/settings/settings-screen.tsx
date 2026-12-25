@@ -6,6 +6,7 @@ import { RitualsSettingsScreen } from "../rituals/settings";
 import { FriendsSettingsScreen } from "../sharing/friends";
 import { ActivitySettingsScreen } from "./activity";
 import { AgentsDeskScreen } from "./agents-overview";
+import { CloudStorageScreen } from "./cloud-storage";
 import { ConnectionsSettingsScreen } from "./connections";
 import { DevicesScreen } from "./devices";
 import { GuideScreen } from "./guide";
@@ -37,6 +38,7 @@ export const settingsScreens: Partial<Record<SettingsDestinationId, ComponentTyp
   finances: FinanceSettingsScreen,
   agents: AgentsDeskScreen,
   devices: DevicesScreen,
+  "cloud-storage": CloudStorageScreen,
   connections: ConnectionsSettingsScreen,
   notifications: NotificationsSettingsScreen,
   texting: TextingSettingsScreen,

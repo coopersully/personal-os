@@ -10,6 +10,7 @@ export const guideTopics = [
   "tasks",
   "calendar",
   "finances",
+  "storage",
   "memory",
   "rituals",
   "devices",
@@ -198,6 +199,34 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
       "get_finance_needs_you lists the open questions. record_finance_stated_decisions saves what the person tells you in chat.",
       "Never guess a balance, a category or a missing amount. Leave it open and ask.",
       "maintain_finances is upkeep’s own tool. Use it only when asked to do upkeep.",
+    ],
+  },
+  storage: {
+    title: "Cloud storage",
+    summary: "Storage accounts, their files and Undo",
+    sections: [
+      {
+        title: "What it does",
+        lines: [
+          "It shows how full each account is, what it costs and the day it fills up.",
+          "Let it read file names too, and one search covers all of them.",
+          "iCloud has no way in for other apps, so a Mac you added under Devices reads how much room is left.",
+        ],
+      },
+      {
+        title: "Agents",
+        lines: [
+          "You decide for each account whether agents may read files or change them. They start switched off.",
+          "Moving and renaming happen right away. Putting files in the trash waits for your yes. Both can be undone for 30 days.",
+          "Agents can’t use Google files in nohmi yet.",
+        ],
+      },
+    ],
+    forAgents: [
+      "get_cloud_storage lists the accounts you may use. An account that isn’t there is switched off for agents.",
+      "search_cloud_files finds files by name, largest or untouched longest. open_cloud_file reads one.",
+      "organize_cloud_files moves, renames or trashes files. Put one cleanup in one request, so the person answers once.",
+      "Report a change as done only when its status says so. undo_cloud_change reverses a whole request.",
     ],
   },
   memory: {

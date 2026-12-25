@@ -15,6 +15,7 @@ import { useAuth } from "../auth/context";
 import { useMorningBriefing, useTodaySetup } from "../briefing/setup-data";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { PageRow, pageSide, RowGroup } from "../tasks/page-parts";
+import { useCloudStorage } from "./cloud-data";
 import { useComputers } from "./computers-data";
 import { useSettingsResource } from "./data";
 import {
@@ -28,6 +29,7 @@ const homeRows: readonly SettingsDestinationId[] = [
   "notifications",
   "agents",
   "devices",
+  "cloud-storage",
   "memory",
   "connections",
   "mail",
@@ -274,6 +276,30 @@ function DevicesRow() {
   );
 }
 
+/** How many accounts are linked, or that one of them needs a look. */
+function CloudStorageRow() {
+  const { data } = useCloudStorage();
+  const count = data?.accounts.length;
+  const questions = data?.questions.length;
+  return (
+    <Row
+      icon="cloud"
+      color={rowTone.storage}
+      title="Cloud storage"
+      value={
+        count === undefined
+          ? undefined
+          : questions
+            ? counted(questions, "question")
+            : count
+              ? counted(count, "account")
+              : "Add one"
+      }
+      href="/settings/cloud-storage"
+    />
+  );
+}
+
 function SystemRows({ access }: { access: WorkspaceAccess }) {
   const t = useTheme();
   const memory = useSettingsResource(
@@ -299,6 +325,7 @@ function SystemRows({ access }: { access: WorkspaceAccess }) {
         <Row icon="bolt" color={rowTone.ink} title="Agents" href="/settings/agents" />
       )}
       {access.full && <DevicesRow />}
+      {access.full && <CloudStorageRow />}
       {access.full && (
         <Row
           icon="memory"

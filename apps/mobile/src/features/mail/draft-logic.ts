@@ -260,7 +260,7 @@ export function forwardStart(
         runs
           .map((run, index) => {
             const endsLink = run.href && run.href !== runs[index + 1]?.href;
-            return endsLink && run.text.trim() !== run.href
+            return endsLink && run.text.trim() !== run.href?.replace(/^mailto:/, "")
               ? `${run.text} (${run.href})`
               : run.text;
           })

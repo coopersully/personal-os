@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   threads: new Map<string, unknown>(),
   update: vi.fn(),
   recap: vi.fn(),
+  html: undefined as string | undefined,
   /** Who each message was sent to, besides the person. */
   others: [] as { name: string; address: string }[],
   schedules: [] as { state: string }[],
@@ -44,7 +45,25 @@ const go = (href: string) => {
   h.href = href;
   for (const listener of h.moved) listener();
 };
-vi.mock("react-native", async () => import("../../../test/native"));
+vi.mock("react-native", async () => {
+  const native = await import("../../../test/native");
+  return {
+    ...native,
+    // The words of a link inside an email can be pressed.
+    Text: ({
+      accessibilityRole,
+      children,
+      onPress,
+    }: PropsWithChildren<{ accessibilityRole?: string; onPress?: () => void }>) =>
+      accessibilityRole === "link" ? (
+        <button type="button" onClick={onPress}>
+          {children}
+        </button>
+      ) : (
+        native.Text({ accessibilityRole, children })
+      ),
+  };
+});
 vi.mock("react-native-svg", async () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -141,6 +160,7 @@ const api = {
   listMailMessages: async (threadId: string) => [
     {
       attachments: [],
+      ...(h.html && { bodyHtml: h.html }),
       bodyText: `Text of ${(h.threads.get(threadId) as MailThreadSummary).subject}`,
       cc: [],
       from: { name: "Sender", address: "sender@example.test" },
@@ -193,6 +213,7 @@ beforeEach(() => {
   h.href = "/mail";
   h.params = {};
   h.others = [];
+  h.html = undefined;
   h.schedules = [];
   h.answered.clear();
   h.drafts = [];
@@ -474,4 +495,18 @@ it("has the browser ask before a refresh or closed tab drops what was typed", as
   expect(asks()).toBe(true);
   fireEvent.change(field("Message"), { target: { value: "" } });
   expect(asks()).toBe(false);
+});
+
+it("starts a message from each email link in a conversation on the website", async () => {
+  h.html =
+    '<p>Ask <a href="mailto:hr@example.test?subject=Leave">our team</a> or <a href="mailto:it@example.test">support</a></p>';
+  h.href = `/mail?thread=${id(1)}`;
+  render(wrap(<BrowserMailWorkspace />));
+  fireEvent.click(await screen.findByRole("button", { name: "our team" }));
+  expect(await screen.findByRole("dialog", { name: "New message" })).toBeVisible();
+  expect(field("To").value).toBe("hr@example.test");
+  expect(field("Subject").value).toBe("Leave");
+  fireEvent.click(screen.getByRole("button", { name: "support" }));
+  expect(field("To").value).toBe("it@example.test");
+  expect(field("Subject").value).toBe("");
 });

@@ -206,6 +206,8 @@ function StandaloneReader(props: ReaderProps) {
   return <ConversationReader {...props} onViewed={triage.markViewed} />;
 }
 const eventKey = (event: MailBriefEvent) => `${event.startsAt}\n${event.title}`;
+/** Which message a composer holds, so asking for the same one again keeps what was typed. */
+const composeKey = ({ draft, form, title }: ComposeStart) => draft?.id ?? `${title}\n${form.to}`;
 function ConversationReader({
   thread,
   sourceMessageId,
@@ -347,7 +349,11 @@ function ConversationReader({
       };
       // A reply already open here stays with its text. Another kind of message is asked first,
       // and keeping it withdraws the request, so Reply can ask again.
-      if (composerGuard.current && writing.current?.title !== reply.title)
+      if (
+        composerGuard.current &&
+        writing.current &&
+        composeKey(writing.current) !== composeKey(reply)
+      )
         composerGuard.current(open, () => endReply.current());
       else open();
       return;
@@ -388,7 +394,8 @@ function ConversationReader({
       setComposing(start);
       if (replying?.open) replying.set(false);
     };
-    if (composerGuard.current && composing?.title !== start.title) composerGuard.current(open);
+    if (composerGuard.current && composing && composeKey(composing) !== composeKey(start))
+      composerGuard.current(open);
     else open();
   };
   // A reply needs the person's own address to tell their messages from the other party's, so
@@ -771,7 +778,7 @@ function ConversationReader({
                       compose
                         ? (url) => {
                             try {
-                              setComposing(mailtoStart(thread.accountId, url));
+                              write(mailtoStart(thread.accountId, url));
                             } catch {
                               actionToast("Couldn’t open this email address.").error();
                             }
@@ -841,7 +848,7 @@ function ConversationReader({
       {composing && (
         <MailComposer
           // Another draft or kind of message starts a fresh composer with its own fields.
-          key={composing.draft?.id ?? composing.title}
+          key={composeKey(composing)}
           start={composing}
           close={closeComposer}
           onGuard={(guard) => {

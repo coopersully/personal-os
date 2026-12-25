@@ -484,7 +484,8 @@ it("searches every workspace from Today one at a time and groups real results by
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Search Today"), { target: { value: " dentist " } });
   expect(screen.getByRole("progressbar")).toBeVisible();
-  await screen.findByRole("heading", { name: "Calendar" });
+  // Mail holds the most text and is asked last, but keeps its place in the list.
+  await screen.findByRole("heading", { name: "Mail" });
   expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
     "Tasks",
     "Mail",
@@ -495,7 +496,7 @@ it("searches every workspace from Today one at a time and groups real results by
   // The API replaces an account's queued search with a newer one, so requests never overlap.
   expect(most).toBe(1);
   expect(h.searchWorkspace.mock.calls.map(([workspace, query]) => [workspace, query])).toEqual(
-    ["tasks", "mail", "finances", "calendar"].map((workspace) => [
+    ["tasks", "finances", "calendar", "mail"].map((workspace) => [
       workspace,
       { q: "dentist", kind: "content", limit: 5, includeArchived: true },
     ]),
@@ -587,7 +588,7 @@ it("reports a failed workspace through Sonner alone, keeps the other results and
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Search Today"), { target: { value: "dentist" } });
   await screen.findByRole("heading", { name: "Calendar" });
-  expect(h.error).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   expect(h.error).toHaveBeenCalledWith(
     "Couldn’t search mail. Check your connection and try again.",
     { id: "workspace-search" },

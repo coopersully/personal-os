@@ -14,8 +14,8 @@ import {
   createRuntimeLifecycle,
   shutdownApiRuntime,
 } from "./runtime-lifecycle.js";
-
 import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
+import { ensureMailSearchIndex } from "./workspace-search/mail-index.js";
 
 const config = loadConfig(process.env);
 const database = createDatabaseClient(config.databaseUrl, {
@@ -135,6 +135,16 @@ runtimeLifecycle.startBackgroundTask("startup-mail-rule-dispatch", async () => {
   });
 });
 runtimeLifecycle.startBackgroundTask("startup-mail-maintenance", dispatchMailMaintenance);
+runtimeLifecycle.startBackgroundTask("startup-mail-search-index", async () => {
+  try {
+    const result = await ensureMailSearchIndex(database.pool, runtimeLifecycle.signal);
+    if (result === "built") process.stdout.write("[personal-os] Mail search index built.\n");
+  } catch (error) {
+    if (error !== runtimeLifecycle.signal.reason)
+      process.stderr.write(jobFailureLine("Mail search index", error));
+    throw error;
+  }
+});
 runtimeLifecycle.startBackgroundTask("startup-finance-sync", dispatchFinanceSync);
 runtimeLifecycle.startBackgroundTask("startup-finance-account-repair", dispatchAccountRepairs);
 runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);

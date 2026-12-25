@@ -254,10 +254,77 @@ extension TodayChecklistLoader {
         URLQueryItem(name: "scheduledBefore", value: formatter.string(from: end)),
       ])
     let ids = Set(due.filter { $0.kind == .task }.map(\.id))
+    // The list matters more than the count, so only a refused session stops here.
+    let finished: Int?
+    do {
+      finished = try await finishedToday(
+        credentials, owner: owner, deadline: deadline, start: start, calendar: calendar)
+    } catch Failure.signedOut {
+      throw Failure.signedOut
+    } catch {
+      finished = nil
+    }
     return TodayChecklistSnapshot(
       version: TodayChecklistSnapshot.supportedVersion,
       generatedAt: formatter.string(from: now),
-      items: due + reserved.filter { !ids.contains($0.id) })
+      items: due + reserved.filter { !ids.contains($0.id) }, finishedToday: finished)
+  }
+
+  private struct FinishedPage: Decodable {
+    struct Row: Decodable {
+      struct Record: Decodable {
+        let completedAt: String?
+        let dueAt: String?
+        let scheduledAt: String?
+        let workDay: String?
+        let lifecycle: String?
+        let assigneeUserId: String?
+      }
+      let kind: TodayChecklistItem.Kind
+      let record: Record
+      let relevantAt: String?
+    }
+    let items: [Row]
+    let nextCursor: String?
+  }
+
+  /// What was finished today of what was planned or due by today, as To-do counts it
+  /// (picture-logic.ts). Nil when one page of history doesn't reach back to this morning.
+  private func finishedToday(
+    _ credentials: MailWidgetCredentials, owner: String, deadline: ContinuousClock.Instant,
+    start: Date, calendar: Calendar
+  ) async throws -> Int? {
+    let seconds = ContinuousClock.now.duration(to: deadline).components.seconds
+    guard var url = URLComponents(string: credentials.origin + "/v1/task-workspace"),
+      let end = calendar.dateInterval(of: .day, for: start)?.end, seconds > 0
+    else { return nil }
+    url.queryItems = [
+      URLQueryItem(name: "view", value: "history"), URLQueryItem(name: "limit", value: "100"),
+    ]
+    guard let endpoint = url.url else { return nil }
+    let page = try JSONDecoder().decode(
+      FinishedPage.self,
+      from: await perform(
+        URLRequest(url: endpoint, timeoutInterval: Double(min(8, seconds))), credentials,
+        owner: owner))
+    if page.nextCursor != nil {
+      guard let oldest = page.items.last.flatMap({ parseDate($0.relevantAt) }), oldest < start
+      else { return nil }
+    }
+    let day = calendar.dateComponents([.year, .month, .day], from: start)
+    let today = String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+    return page.items.filter { row in
+      let record = row.record
+      guard let done = parseDate(record.completedAt), done >= start, done < end else {
+        return false
+      }
+      func by(_ raw: String?) -> Bool { parseDate(raw).map { $0 < end } ?? false }
+      guard row.kind == .task else { return by(record.dueAt) }
+      // The widget doesn't know who it is, so work with a named owner is left out.
+      guard record.lifecycle == "completed", record.assigneeUserId == nil else { return false }
+      return by(record.dueAt) || by(record.scheduledAt)
+        || record.workDay.map { $0 <= today } == true
+    }.count
   }
 
   private func list(

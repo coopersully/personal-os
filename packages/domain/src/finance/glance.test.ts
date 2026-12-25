@@ -8,6 +8,7 @@ import {
   isFinanceGlanceFlexibleCategory,
   projectFinanceGlanceLeftToSpend,
   projectFinanceGlanceVerdict,
+  selectFinanceGlanceBillsToPayday,
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
   selectFinanceGlanceNextBill,
@@ -455,6 +456,39 @@ describe("Finances glance next bill and goal", () => {
     const unknown = { ...goal(6, "high", null), currentAmountCents: null };
     expect(selectFinanceGlanceGoal([unknown])).toBeNull();
     expect(selectFinanceGlanceGoal([unknown, goal(7, "low", null)])?.goalId).toBe(id(7));
+  });
+
+  it("sends the bills before payday as one total a day, and only when they explain the amount", () => {
+    const bills = [
+      { key: "late", name: "Phone", date: "2026-12-05", amountCents: 9_000 },
+      { key: "rent", name: "Rent", date: "2026-12-10", amountCents: 120_000 },
+      { key: "gym", name: "Gym", date: "2026-12-08", amountCents: 4_000 },
+      { key: "app", name: "App", date: "2026-12-08", amountCents: 1_000 },
+      { key: "after", name: "Power", date: "2026-12-12", amountCents: 5_000 },
+    ];
+    const estimate = {
+      verdict: { state: "estimate", remainingBills: bills } as unknown as FinanceSetupVerdict,
+    };
+    const paid = { leftToSpend: { amountCents: 27_000, untilDate: "2026-12-11" } };
+    expect(selectFinanceGlanceBillsToPayday(estimate, paid, "2026-12-07", false)).toEqual([
+      { dueDate: "2026-12-08", amountCents: 5_000 },
+      { dueDate: "2026-12-10", amountCents: 120_000 },
+    ]);
+    // Money on the way before payday, a late paycheck or no amount leaves nothing true to draw.
+    expect(selectFinanceGlanceBillsToPayday(estimate, paid, "2026-12-07", true)).toBeNull();
+    expect(
+      selectFinanceGlanceBillsToPayday(
+        estimate,
+        { leftToSpend: { ...paid.leftToSpend, waitingForPay: true } },
+        "2026-12-07",
+        false,
+      ),
+    ).toBeNull();
+    expect(
+      selectFinanceGlanceBillsToPayday(estimate, { leftToSpend: null }, "2026-12-07", false),
+    ).toBeNull();
+    const unread = { verdict: { state: "estimate" } as unknown as FinanceSetupVerdict };
+    expect(selectFinanceGlanceBillsToPayday(unread, paid, "2026-12-07", false)).toBeNull();
   });
 
   it("validates the complete contract", () => {

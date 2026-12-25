@@ -204,7 +204,9 @@ Found while cleaning up a real account with a year of history.
 ### Correcting nohmi
 
 - [ ] Offer to remember a corrected category, and allow renaming a merchant.
-- [ ] Add "Not a bill" and "Not income".
+- [x] Add "Not a bill" and "Not income". They show on a pattern nohmi guessed, on its page and when
+      its row is held. nohmi stops expecting it and never guesses it again; Resume brings it back.
+      Deposits already received still count as income until their category changes.
 - [ ] "Change cost" must let the cost change.
 - [x] Editing, pausing or resuming a goal keeps its confirmed progress.
 - [ ] Confirm goal progress and match payments in plain words, prefilled, with no required reasons.

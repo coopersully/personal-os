@@ -39,6 +39,8 @@ struct TodayGlanceItem: Codable, Equatable, Identifiable {
   var action: String
   var reason: String?
   var decisionRevision: String? = nil
+  /// Who is waiting, for a mail row.
+  var person: String? = nil
 }
 
 extension TodayGlanceItem {
@@ -55,6 +57,7 @@ extension TodayGlanceItem {
     path = try fields.decode(String.self, forKey: .path)
     action = try fields.decode(String.self, forKey: .action)
     reason = try fields.decodeIfPresent(String.self, forKey: .reason)
+    person = try fields.decodeIfPresent(String.self, forKey: .person)
     // Only an absent field is legacy. Keep malformed or null revisions read-only through caching.
     if fields.contains(.decisionRevision) {
       decisionRevision = (try? fields.decode(String.self, forKey: .decisionRevision)) ?? ""
@@ -87,6 +90,15 @@ struct TodayGlanceSource: Codable, Equatable {
   var coverage: String
   var checkedAt: String?
 }
+/// The coordinator's one line about the day.
+struct TodayGlanceDay: Codable, Equatable {
+  var sentence: String
+}
+/// Rows of one workspace that need the person beyond the ones listed.
+struct TodayGlanceMore: Codable, Equatable {
+  var workspace: String
+  var count: Int
+}
 struct TodayGlance: Codable, Equatable {
   static let supportedVersion = 1
   /// A cached glance older than this no longer speaks for now, even if the server called it clear.
@@ -103,6 +115,10 @@ struct TodayGlance: Codable, Equatable {
   var agentConnected: Bool
   var timeZone: String
   var generatedAt: String
+  /// Timed events that have not started yet today, the next one included; nil from an older server.
+  var eventsLeft: Int? = nil
+  var more: [TodayGlanceMore]? = nil
+  var day: TodayGlanceDay? = nil
 
   private struct VersionProbe: Decodable { var version: Int }
 
@@ -177,6 +193,10 @@ struct TodayGlance: Codable, Equatable {
     }
     // Widget entries reconstruct the next commitment from Calendar's redacted answer.
     copy.nextEvent = nil
+    copy.eventsLeft = nil
+    // The day's sentence can name a person or a bill, which these choices can't take back out.
+    copy.day = nil
+    copy.more = more?.filter { workspaces.contains($0.workspace) }
     copy.money =
       workspaces.contains("finances")
       ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
@@ -192,6 +212,8 @@ extension TodayGlance {
     var copy = self
     copy.needsYou = needsYou.filter { $0.workspace != "finances" }
     copy.money = nil
+    copy.day = nil
+    copy.more = more?.filter { $0.workspace != "finances" }
     return copy
   }
 }

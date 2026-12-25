@@ -4,12 +4,14 @@ import type {
   CalendarOccurrence,
   CalendarToday,
 } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { localDateAt, localDateToIso, parseLocalDate } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { actionToast } from "../../components/action-toast";
 import { Arrive } from "../../components/motion";
 import { useTheme } from "../../theme";
+import { allDayItems } from "./agenda-day";
+import { AllDayStrip } from "./agenda-timeline";
 import { useCalendarScope } from "./data";
 import { eventWhenLabel } from "./logic";
 import {
@@ -27,7 +29,13 @@ import {
   SheetHeading,
 } from "./phone-parts";
 import { mergedRows } from "./same-event";
-import { dayNotes, durationLabel, freeTimeCaveats, hasCompleteAvailability } from "./today";
+import {
+  dayNotes,
+  durationLabel,
+  freeTimeCaveats,
+  hasCompleteAvailability,
+  occurrenceEvent,
+} from "./today";
 import { CalendarEventNavigation, type CalendarsById } from "./ui";
 
 /** What is left of today after the event in the headline, with how much of it is free. */
@@ -49,8 +57,14 @@ export function RestOfToday({
   const { timeZone } = today;
   const onDay = (item: CalendarOccurrence) =>
     localDateToIso(localDateAt(new Date(item.startsAt), timeZone)) <= today.date;
+  const day = parseLocalDate(today.date);
+  const allDay = (
+    <AllDayStrip
+      items={allDayItems(today.allDay.map(occurrenceEvent), day, timeZone)}
+      calendars={calendars}
+    />
+  );
   const items = [
-    ...today.allDay,
     ...today.happeningNow,
     ...(today.next ? [today.next.occurrence] : []),
     ...today.later,
@@ -83,23 +97,28 @@ export function RestOfToday({
   // Late in the evening the next commitment can be just past midnight, so not part of today.
   const after = items.filter((item) => !onDay(item));
   if (eventsOnly)
-    return rest.length ? (
+    return rest.length + today.allDay.length ? (
       <Arrive style={{ gap: 10 }}>
         <SheetHeading
           title="Rest of today"
           fact={free ? `${durationLabel(today.freeTime.totalMinutes)} free` : undefined}
         />
-        <RowGroup>{foldRoutines(rest).map(row)}</RowGroup>
+        {allDay}
+        {rest.length > 0 && <RowGroup>{foldRoutines(rest).map(row)}</RowGroup>}
       </Arrive>
     ) : null;
   return (
     <>
-      {(rest.length > 0 || notes.length > 0 || free || caveats.length > 0) && (
+      {(rest.length + today.allDay.length > 0 ||
+        notes.length > 0 ||
+        free ||
+        caveats.length > 0) && (
         <SheetHeading
           title="Rest of today"
           fact={free ? `${durationLabel(today.freeTime.totalMinutes)} free` : undefined}
         />
       )}
+      {allDay}
       {rest.length + notes.length > 0 && (
         <RowGroup>
           {foldRoutines(rest).map(row)}

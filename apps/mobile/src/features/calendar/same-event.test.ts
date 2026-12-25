@@ -116,6 +116,30 @@ describe("applyAnswers", () => {
     expect(result.groups).toEqual([{ eventId: "a", copies: [other] }]);
   });
 
+  it("shows a split copy of a series each time the series happens", () => {
+    const weekly = { recurrence: ["RRULE:FREQ=DAILY"] };
+    const on = (one: CalendarEvent, date: string) => ({
+      ...one,
+      startsAt: `2026-12-${date}T19:00:00.000Z`,
+      endsAt: `2026-12-${date}T21:00:00.000Z`,
+    });
+    const original = event("a", "Choir", "19:00", "21:00", weekly);
+    const copy = event("c", "Choir", "19:00", "21:00", { ...weekly, calendarId: "work" });
+    const result = applyAnswers(
+      [on(original, "24"), on(original, "25")],
+      [{ eventId: "a", copies: [on(copy, "24"), on(copy, "25")] }],
+      { [pairKey(original, copy)]: "different" },
+    );
+    expect(result.events.slice(2)).toEqual([on(copy, "24"), on(copy, "25")]);
+    expect(
+      applyAnswers(
+        [on(original, "24"), on(original, "25")],
+        [{ eventId: "a", copies: [on(copy, "24"), on(copy, "25")] }],
+        {},
+      ).groups,
+    ).toEqual([{ eventId: "a", copies: [on(copy, "25")] }]);
+  });
+
   it("joins only events that still meet", () => {
     const later = { ...table, startsAt: day("22:00"), endsAt: day("23:00") };
     const answers = { [pairKey(dinner, later)]: "same" as const };
@@ -144,6 +168,10 @@ it("takes hidden events out of today, and moves the next one up", () => {
   expect(left.later).toEqual([free]);
   expect(withoutEvents(today, new Set(["a", "b"])).next).toBeNull();
   expect(withoutEvents(today, new Set(["b"])).next).toBe(today.next);
+  const repeating = item({ ...dinner, recurrence: ["RRULE:FREQ=DAILY"] });
+  const series = { ...today, later: [repeating] } as unknown as CalendarToday;
+  expect(withoutEvents(series, new Set([`a-${dinner.startsAt}`])).later).toEqual([]);
+  expect(withoutEvents(series, new Set(["a-another day"])).later).toEqual([repeating]);
 });
 
 it("says where each copy came from", () => {

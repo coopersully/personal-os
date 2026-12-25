@@ -2,6 +2,7 @@ import type { Calendar, CalendarEvent, Task } from "@personal-os/domain";
 import {
   applyCalendarTodayPrivacy,
   buildCalendarToday,
+  dayTimes,
   eventOccurrences,
   expandOccurrences,
   freeBlocks,
@@ -637,9 +638,21 @@ describe("day checks", () => {
       longestStretch([
         { from: 0, to: hour },
         { from: hour + 5 * 60_000, to: 2 * hour },
+        // One long event is a choice, and does not hide the stretch before it.
         { from: 3 * hour, to: 6 * hour },
       ]),
-    ).toEqual({ from: 3 * hour, to: 6 * hour });
+    ).toEqual({ from: 0, to: 2 * hour });
+    expect(longestStretch([{ from: 0, to: 3 * hour }])).toBeNull();
+  });
+
+  it("takes a planned meal for a break, however short", () => {
+    const minute = 60_000;
+    const meetings = [
+      { from: 0, to: 90 * minute },
+      { from: 100 * minute, to: 190 * minute },
+    ];
+    expect(longestStretch(meetings)).toEqual({ from: 0, to: 190 * minute });
+    expect(longestStretch(meetings, [{ from: 90 * minute, to: 100 * minute }])).toBeNull();
   });
 });
 
@@ -973,19 +986,27 @@ describe("privacy", () => {
   });
 });
 
+/** Occupancy as the server reads it, from named events and days off, whatever is shown. */
+function occupancy(events: { title?: string; from: string; to: string }[]) {
+  return {
+    allDayConflicts: [],
+    dayTimes: dayTimes(
+      events.map(({ title = "Meeting", from, to }) => ({
+        title,
+        from: Date.parse(`2026-12-09T${from}:00Z`),
+        to: Date.parse(`2026-12-09T${to}:00Z`),
+      })),
+    ),
+    coverage: { complete: true, reasons: [] },
+  };
+}
+
 describe("Calendar planning occupancy", () => {
   it("protects a hidden busy hour without showing a hidden event or its mirror", () => {
-    const conflicts = [
-      { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T17:00:00Z") },
-    ];
     const answer = buildCalendarToday({
       ...base,
       events: [],
-      occupancy: {
-        conflicts,
-        timedConflicts: conflicts,
-        coverage: { complete: true, reasons: [] },
-      },
+      occupancy: occupancy([{ from: "16:00", to: "17:00" }]),
     });
     expect(answer.next).toBeNull();
     expect(answer.later).toEqual([]);
@@ -996,15 +1017,10 @@ describe("Calendar planning occupancy", () => {
     const input = {
       ...base,
       events: [],
-      occupancy: {
-        conflicts: [
-          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T19:00:00Z") },
-        ],
-        timedConflicts: [
-          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T19:00:00Z") },
-        ],
-        coverage: { complete: true, reasons: [] },
-      },
+      occupancy: occupancy([
+        { from: "16:00", to: "17:30" },
+        { from: "17:30", to: "19:00" },
+      ]),
     };
     const answer = buildCalendarToday(input);
     expect(answer.next).toBeNull();
@@ -1019,5 +1035,48 @@ describe("Calendar planning occupancy", () => {
     });
     expect(partial.freeTime.coverage).toEqual({ complete: false, reasons: ["stale"] });
     expect(partial.freeTime.blocks).toEqual([]);
+  });
+
+  it("knows a lunch on the calendar, even one on a hidden calendar, inside a work day", () => {
+    // Work 9:30 to 5:30 with a check-in at 12:30, lunch at 1:00 and calls either side of it.
+    const day = [
+      { title: "Work", from: "14:30", to: "22:30" },
+      { title: "Call", from: "16:30", to: "17:30" },
+      { title: "Check-in", from: "17:30", to: "18:00" },
+      { title: "Lunch", from: "18:00", to: "19:00" },
+      { title: "Review", from: "19:00", to: "20:30" },
+    ];
+    const answer = buildCalendarToday({ ...base, events: [], occupancy: occupancy(day) });
+    expect(answer.checks.meals.map(({ meal, hasRoom }) => [meal, hasRoom])).toEqual([
+      ["breakfast", true],
+      ["lunch", true],
+      ["dinner", true],
+    ]);
+    // Lunch is a break, so four hours in a row are two shorter runs.
+    expect(answer.checks.overload).toBeNull();
+    // Free time is what the day's events leave of the work hours: 10 to 11:30 and 3:30 to 5.
+    expect(answer.freeTime.totalMinutes).toBe(180);
+    const skipped = buildCalendarToday({
+      ...base,
+      events: [],
+      occupancy: occupancy(
+        day.map((one) => (one.title === "Lunch" ? { ...one, title: "Interview" } : one)),
+      ),
+    });
+    expect(skipped.checks.meals.find(({ meal }) => meal === "lunch")?.hasRoom).toBe(false);
+    expect(skipped.checks.overload?.minutes).toBe(240);
+  });
+
+  it("draws no conclusion from one long event", () => {
+    const answer = buildCalendarToday({
+      ...base,
+      events: [],
+      occupancy: occupancy([
+        { title: "Offsite", from: "14:00", to: "19:30" },
+        { title: "Hang out", from: "21:00", to: "23:59" },
+      ]),
+    });
+    expect(answer.checks.meals.every(({ hasRoom }) => hasRoom)).toBe(true);
+    expect(answer.checks.overload).toBeNull();
   });
 });

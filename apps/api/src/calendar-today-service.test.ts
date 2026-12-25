@@ -9,6 +9,14 @@ vi.mock("./calendar-availability.js", () => ({
     timedConflicts: [
       { from: new Date("2026-12-09T17:00:00Z"), to: new Date("2026-12-09T18:00:00Z") },
     ],
+    allDayConflicts: [],
+    dayTimes: {
+      busy: [{ from: Date.parse("2026-12-09T17:00:00Z"), to: Date.parse("2026-12-09T18:00:00Z") }],
+      commitments: [
+        { from: Date.parse("2026-12-09T17:00:00Z"), to: Date.parse("2026-12-09T18:00:00Z") },
+      ],
+      meals: [],
+    },
     coverage: { complete: true, reasons: [] },
   })),
 }));

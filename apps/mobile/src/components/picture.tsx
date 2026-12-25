@@ -125,7 +125,7 @@ function WaitingWords({ ink, label, figure }: { ink: string; label: string; figu
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={long ? `${label}. Still loading…` : label}
       accessibilityState={{ busy: true }}
     >
       <Pulse>
@@ -246,7 +246,7 @@ export function Picture({
       <KeyElement
         ready={!waiting}
         after={motion.step * 2}
-        origin="center bottom"
+        wide
         style={{ marginTop: 12 - tuck * scale }}
       >
         <View

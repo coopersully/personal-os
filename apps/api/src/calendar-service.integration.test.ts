@@ -404,27 +404,121 @@ describe.sequential("Calendar commitment proposals", () => {
     expect(retry.blocks).toEqual(first.blocks);
   });
 
-  it("keeps old repeating roots only for expansion after date repair", async () => {
-    const [row] = await database.db
+  it("lists a repeating event at each time it happens, and once as its series", async () => {
+    const values = {
+      userId,
+      recurrence: ["RRULE:FREQ=DAILY"],
+      timezone: "UTC",
+      startsAt: new Date("2026-10-01T12:00Z"),
+      endsAt: new Date("2026-10-01T13:00Z"),
+    };
+    const [lunch, blocked, old] = await database.db
       .insert(calendarEvents)
-      .values({
-        userId,
-        calendarId: remoteCalendarId,
-        provider: "google",
-        remoteEventId: "old-series",
-        title: "Series",
-        recurrence: ["RRULE:FREQ=DAILY"],
-        timezone: "UTC",
-        startsAt: new Date("2026-10-01T12:00Z"),
-        endsAt: new Date("2026-10-01T13:00Z"),
-      })
+      .values([
+        { ...values, calendarId: localCalendarId, provider: "local", title: "Lunch" },
+        // A series nohmi can't work out is not guessed at.
+        {
+          ...values,
+          calendarId: localCalendarId,
+          provider: "local",
+          title: "Odd",
+          recurrence: ["RRULE:FREQ=DAILY", "RDATE:20261012T150000Z"],
+        },
+        // Google is synced as one record for each time already, so its series is not one of them.
+        {
+          ...values,
+          calendarId: remoteCalendarId,
+          provider: "google",
+          remoteEventId: "old-series",
+          title: "Series",
+        },
+      ])
       .returning();
-    if (!row) throw new Error("Missing calendar fixture");
-    const range = { from: "2026-10-12T00:00:00Z", to: "2026-10-13T00:00:00Z" };
-    for (const includeRepeating of [false, true]) {
-      const events = await service.listEvents(userId, range, { includeRepeating });
-      expect(events.some((event) => event.id === row.id)).toBe(includeRepeating);
-    }
+    const range = { from: "2026-10-12T00:00:00.000Z", to: "2026-10-14T00:00:00.000Z" };
+    const ids = [lunch?.id, blocked?.id, old?.id];
+    const listed = (await service.listEvents(userId, range)).filter(({ id }) => ids.includes(id));
+    expect(listed.map(({ id, startsAt, endsAt }) => [id, startsAt, endsAt])).toEqual([
+      [lunch?.id, "2026-10-12T12:00:00.000Z", "2026-10-12T13:00:00.000Z"],
+      [lunch?.id, "2026-10-13T12:00:00.000Z", "2026-10-13T13:00:00.000Z"],
+    ]);
+    const series = await service.listEvents(userId, range, { asSeries: true });
+    expect(series.filter(({ id }) => ids.includes(id)).map(({ startsAt }) => startsAt)).toEqual([
+      "2026-10-01T12:00:00.000Z",
+      "2026-10-01T12:00:00.000Z",
+      "2026-10-01T12:00:00.000Z",
+    ]);
+  });
+
+  it("folds a copy into the occurrence it copies, and loses no other occurrence", async () => {
+    const notes = "Event blocked with Notion Calendar https://example.com";
+    const day = (date: string, clock: string) => new Date(`2026-09-${date}T${clock}Z`);
+    const values = { userId, timezone: "UTC" };
+    const rows = await database.db
+      .insert(calendarEvents)
+      .values([
+        {
+          ...values,
+          calendarId: localCalendarId,
+          provider: "local",
+          title: "Standup",
+          recurrence: ["RRULE:FREQ=DAILY;COUNT=3"],
+          startsAt: day("01", "09:00"),
+          endsAt: day("01", "09:30"),
+        },
+        // The copy of one later standup.
+        {
+          ...values,
+          calendarId: remoteCalendarId,
+          provider: "google",
+          remoteEventId: "standup-copy",
+          title: "Busy",
+          notes,
+          startsAt: day("02", "09:00"),
+          endsAt: day("02", "09:30"),
+        },
+        {
+          ...values,
+          calendarId: remoteCalendarId,
+          provider: "google",
+          remoteEventId: "dentist-original",
+          title: "Dentist",
+          startsAt: day("01", "15:00"),
+          endsAt: day("01", "16:00"),
+        },
+        // A repeating copy that begins with an event that happens once.
+        {
+          ...values,
+          calendarId: localCalendarId,
+          provider: "local",
+          title: "Busy",
+          notes,
+          recurrence: ["RRULE:FREQ=DAILY;COUNT=2"],
+          startsAt: day("01", "15:00"),
+          endsAt: day("01", "16:00"),
+        },
+      ])
+      .returning();
+    const [standup, standupCopy, dentist, repeatingCopy] = rows.map(({ id }) => id);
+    const range = { from: "2026-09-01T00:00:00.000Z", to: "2026-09-05T00:00:00.000Z" };
+    const listed = await service.listEvents(userId, range);
+    expect(listed.map(({ id, startsAt }) => [id, startsAt.slice(8, 16)])).toEqual([
+      [standup, "01T09:00"],
+      [dentist, "01T15:00"],
+      [standup, "02T09:00"],
+      [repeatingCopy, "02T15:00"],
+      [standup, "03T09:00"],
+    ]);
+    expect(listed.map(({ sourceCalendarIds }) => sourceCalendarIds?.length)).toEqual([
+      1, 2, 2, 1, 1,
+    ]);
+    const copies = await service.listEventCopies(userId, range);
+    expect(copies.map((group) => [group.eventId, group.copies.map(({ id }) => id)])).toEqual(
+      expect.arrayContaining([
+        [standup, [standupCopy]],
+        [dentist, [repeatingCopy]],
+      ]),
+    );
+    expect(copies).toHaveLength(2);
   });
 
   it("keeps caller-supplied strong evidence preview-only and exposes source state", async () => {

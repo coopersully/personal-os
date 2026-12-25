@@ -1,4 +1,5 @@
 import type { calendarEvents } from "@personal-os/database";
+import { isNotionCalendarCopy } from "@personal-os/domain";
 
 /*
  * One real event can reach nohmi several times: the same invitation in two accounts, a "Busy" copy
@@ -148,8 +149,6 @@ function collapseMirrors(
   return canonicalIdBySourceId;
 }
 
-/** The line Notion Calendar writes in the notes of each copy it makes on another calendar. */
-const notionCopyPattern = /event blocked with notion calendar/i;
 const genericCopyTitles = new Set(["", "busy", "blocked", "untitled event"]);
 const flightContextPattern = /✈|\b[Ff]light\b|\b[A-Z]{3}\s*(?:→|➔|➜|->|–|-|to)\s*[A-Z]{3}\b/u;
 const flightNumberPattern = /\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/gu;
@@ -161,7 +160,7 @@ const invitationServices = [
 ] as const;
 
 function isNotionCopy(record: CalendarEventRecord) {
-  return !record.blockSourceEventId && notionCopyPattern.test(record.notes ?? "");
+  return !record.blockSourceEventId && isNotionCalendarCopy(record.notes);
 }
 
 function times(record: CalendarEventRecord) {
@@ -293,6 +292,29 @@ export function deduplicateEvents(
     if (original && canonical(original) !== canonical(copy))
       fold(canonical(copy), canonical(original));
   }
+  return {
+    canonicalIdBySourceId,
+    records: records.filter((record) => canonicalIdBySourceId.get(record.id) === record.id),
+  };
+}
+
+/**
+ * The same, for records that are about to be listed once for each time they happen. A stored series
+ * says only when it began, so it never meets an event that happens once here: folding either into
+ * the other would take the series' later dates with it. Their occurrences are compared afterwards.
+ */
+export function deduplicateBeforeExpansion(
+  records: CalendarEventRecord[],
+  accountIdByCalendarId: ReadonlyMap<string, string>,
+): EventIdentity {
+  // Google is stored as one record for each occurrence.
+  const isSeries = (record: CalendarEventRecord) =>
+    record.recurrence.length > 0 && record.provider !== "google";
+  const canonicalIdBySourceId = new Map(
+    [records.filter(isSeries), records.filter((record) => !isSeries(record))].flatMap((alike) => [
+      ...deduplicateEvents(alike, accountIdByCalendarId).canonicalIdBySourceId,
+    ]),
+  );
   return {
     canonicalIdBySourceId,
     records: records.filter((record) => canonicalIdBySourceId.get(record.id) === record.id),

@@ -260,9 +260,9 @@ it("answers what's next, then the rest of today with free blocks, then later thi
   const headings = screen.getAllByRole("heading").map((node) => node.textContent);
   expect(headings).toEqual(["Today", "Next", "Rest of today", "Later this week"]);
   expect(screen.getByText("5 hr free")).toBeVisible();
-  const rows = screen.getAllByText(/^(Free · .*|Design review)$/).map((node) => node.textContent);
-  expect(rows).toEqual(["Free · 2 hr", "Design review", "Free · 3 hr"]);
-  expect(screen.getByText("11:00 AM – 1:00 PM")).toBeVisible();
+  const rows = screen.getAllByText(/^(\d hr free|Design review)$/).map((node) => node.textContent);
+  expect(rows).toEqual(["5 hr free", "2 hr free", "Design review", "3 hr free"]);
+  expect(screen.getByText("11:00 AM")).toBeVisible();
   expect(screen.getByRole("button", { name: /Send the report/ })).toHaveTextContent(
     "Due Thu · 1 hr 30 min",
   );
@@ -440,7 +440,7 @@ it.each([
     expect(await screen.findByText(caveat)).toBeVisible();
     expect(screen.getByText("45 min of must-dos")).toBeVisible();
     expect(screen.queryByText(/No free time left|Nothing left today|No room for lunch/)).toBeNull();
-    expect(screen.queryByText(/^(Free ·|0 min free)/)).toBeNull();
+    expect(screen.queryByText(/(hr|min) free$/)).toBeNull();
     expect(screen.getByRole("button", { name: /Prepare report/ })).toBeVisible();
   },
 );
@@ -472,8 +472,8 @@ it("shows confirmed free windows when only hidden calendars occupy part of the d
   );
   mount(<CalendarRoute />);
   expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
+  // One stretch is said once, in the timeline.
   expect(screen.getByText("2 hr free")).toBeVisible();
-  expect(screen.getByText("Free · 2 hr")).toBeVisible();
   expect(screen.queryByText("Nothing left today.")).toBeNull();
 });
 
@@ -484,7 +484,7 @@ it("trusts complete day coverage despite an unresolved display-only recurrence",
   );
   mount(<CalendarRoute />);
   expect(await screen.findByText("5 hr free")).toBeVisible();
-  expect(screen.getByText("Free · 2 hr")).toBeVisible();
+  expect(screen.getByText("2 hr free")).toBeVisible();
   expect(screen.queryByText(/unconfirmed|repeating events couldn’t be read/)).toBeNull();
 });
 
@@ -514,7 +514,7 @@ it("keeps visible events but withholds legacy free windows that lack coverage", 
   expect(screen.getByText("Design review")).toBeVisible();
   expect(screen.getByText("Free time hasn’t been checked.")).toBeVisible();
   expect(screen.queryByText("5 hr free")).toBeNull();
-  expect(screen.queryByText(/^Free ·/)).toBeNull();
+  expect(screen.queryByText(/^\d+ hr free$/)).toBeNull();
 });
 
 it.each(["failed", "paused"])("withholds cached capacity after a %s refresh", async (state) => {
@@ -523,7 +523,7 @@ it.each(["failed", "paused"])("withholds cached capacity after a %s refresh", as
     answer({ checks: { ...checks, mustDos: { ...checks.mustDos, freeMinutes: 300 } } }),
   );
   mount(<CalendarRoute />);
-  expect(await screen.findByText("Free · 2 hr")).toBeVisible();
+  expect(await screen.findByText("2 hr free")).toBeVisible();
   expect(screen.getByText("45 min of must-dos · 5 hr free")).toBeVisible();
   expect(screen.getByText(/No room for lunch/)).toBeVisible();
 
@@ -535,12 +535,12 @@ it.each(["failed", "paused"])("withholds cached capacity after a %s refresh", as
     expect(screen.getByText("Weekly 1:1")).toBeVisible();
     expect(screen.getByText("Design review")).toBeVisible();
     expect(screen.getByText("45 min of must-dos")).toBeVisible();
-    expect(screen.queryByText(/Free ·|5 hr free|No room for lunch/)).toBeNull();
+    expect(screen.queryByText(/\d hr free|No room for lunch/)).toBeNull();
   } finally {
     onlineManager.setOnline(true);
   }
   if (state === "failed") press("Pull to refresh");
-  expect(await screen.findByText("Free · 2 hr")).toBeVisible();
+  expect(await screen.findByText("2 hr free")).toBeVisible();
 });
 
 it.each(["failed", "paused"])(
@@ -645,7 +645,7 @@ it("keeps cached windows hidden until the reconnect request returns new coverage
   vi.useFakeTimers({ now: new Date(answer().generatedAt) });
   mount(<CalendarRoute />);
   await act(() => vi.advanceTimersByTimeAsync(10));
-  expect(screen.getByText("Free · 2 hr")).toBeVisible();
+  expect(screen.getByText("2 hr free")).toBeVisible();
 
   const fresh = Promise.withResolvers<CalendarToday>();
   h.api.getCalendarToday.mockReturnValue(fresh.promise);

@@ -25,6 +25,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("asks Mail last, so a slow mailbox holds up nothing else", async () => {
+  const asked: string[] = [];
+  h.searchWorkspace.mockImplementation((workspace: string) => {
+    asked.push(workspace);
+    return workspace === "mail"
+      ? new Promise(() => undefined)
+      : Promise.resolve({ items: [], nextOffset: null, coverage: "synced" });
+  });
+  const client = new QueryClient();
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const view = renderHook(
+    () => useWorkspaceSearch(["tasks", "mail", "finances", "calendar"], "invoice", true),
+    { wrapper },
+  );
+  for (let turn = 0; turn < 5; turn += 1) await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(asked).toEqual(["tasks", "finances", "calendar", "mail"]);
+  expect(view.result.current.groups.map(({ workspace, status }) => [workspace, status])).toEqual([
+    ["tasks", "ready"],
+    ["mail", "waiting"],
+    ["finances", "ready"],
+    ["calendar", "ready"],
+  ]);
+  client.clear();
+});
+
 it("searches a long sentence by the first words the server accepts", async () => {
   const client = new QueryClient();
   const wrapper = ({ children }: PropsWithChildren) => (

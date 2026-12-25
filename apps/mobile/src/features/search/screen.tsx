@@ -248,6 +248,12 @@ export function SearchScreen() {
                 There’s more. Keep typing to narrow it.
               </Text>
             )}
+            {search.groups.some((group) => group.partial) && (
+              <Text style={{ color: t.secondary, fontSize: 13 }}>
+                Only email subjects and people were searched. Add a longer word to look inside
+                emails.
+              </Text>
+            )}
             {actions.length > 0 && (
               <>
                 <Heading>Do</Heading>

@@ -29,6 +29,8 @@ export type WorkspaceSearchGroup = {
   items: WorkspaceSearchResult[];
   /** The server holds more matches than this bounded page shows. */
   more: boolean;
+  /** The words were looked for in subjects and people, not inside the messages. */
+  partial: boolean;
 };
 
 /** The server refuses more than twelve different words, so a sentence is searched by its first ones. */
@@ -85,6 +87,7 @@ function useWorkspaceResults(
     denied: results.error instanceof ApiClientError && results.error.status === 403,
     items: active ? (results.data?.items ?? []) : [],
     more: active && results.data?.nextOffset != null,
+    partial: active && results.data?.coverage === "without_message_text",
     refetch: results.refetch,
   };
 }
@@ -112,19 +115,11 @@ export function useWorkspaceSearch(
   const limit = scope.length > 1 ? 5 : 20;
   const has = (workspace: SearchableWorkspace) => scope.includes(workspace);
   const tasks = useWorkspaceResults("tasks", term, has("tasks"), true, limit, archiveOverride);
-  const mail = useWorkspaceResults(
-    "mail",
-    term,
-    has("mail"),
-    tasks.settled,
-    limit,
-    archiveOverride,
-  );
   const finances = useWorkspaceResults(
     "finances",
     term,
     has("finances"),
-    tasks.settled && mail.settled,
+    tasks.settled,
     limit,
     archiveOverride,
   );
@@ -132,7 +127,16 @@ export function useWorkspaceSearch(
     "calendar",
     term,
     has("calendar"),
-    tasks.settled && mail.settled && finances.settled,
+    tasks.settled && finances.settled,
+    limit,
+    archiveOverride,
+  );
+  // Mail holds the most text, so it is asked last and never holds up the others.
+  const mail = useWorkspaceResults(
+    "mail",
+    term,
+    has("mail"),
+    tasks.settled && finances.settled && calendar.settled,
     limit,
     archiveOverride,
   );
@@ -151,6 +155,7 @@ export function useWorkspaceSearch(
           : "ready",
     items: current ? slot.items : [],
     more: current && slot.more,
+    partial: current && slot.partial,
   }));
   const failed =
     current && slots.every((slot) => slot.settled) ? slots.filter((s) => s.failed) : [];

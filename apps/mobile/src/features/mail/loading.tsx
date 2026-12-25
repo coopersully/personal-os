@@ -32,7 +32,7 @@ export function MailLoading({
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={long ? `${label}. Still loading…` : label}
       accessibilityState={{ busy: true }}
     >
       <Pulse>

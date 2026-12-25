@@ -92,13 +92,15 @@ function Opener({
     last.current = open;
     for (const [name, value] of opacity) {
       const toValue = opacityUnder(name, open);
-      if (toValue === opacityUnder(name, from)) continue;
-      // Only the two pages on screen fade. One between them changes unseen.
+      const changes = toValue !== opacityUnder(name, from);
       const seen = name === open || name === from;
+      if (!changes && !seen) continue;
       const still = motionIsStill();
       Animated.timing(value, {
         toValue,
-        duration: seen && !still ? motion.fade : 0,
+        // Only the upper page fades. The lower one turns solid at once, as a quick second switch can
+        // find it still fading in, and a page between them changes unseen.
+        duration: changes && seen && !still ? motion.fade : 0,
         // Clearing it at once would show nothing until iOS has put the page under it back.
         delay: still && name === from && !toValue ? cleared : 0,
         easing: Easing.out(Easing.quad),

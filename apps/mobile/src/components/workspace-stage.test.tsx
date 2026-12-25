@@ -183,12 +183,17 @@ it("fades only the upper of the two pages, because iOS stacks them in menu order
   expect(all()).toEqual([1, 0, 0, 0, 0]);
   // Later in the menu: the new page fades in on top, and the one between them is out of sight.
   expect(go("mail")).toEqual([
+    { from: 1, to: 1, duration: 0 },
     { from: 0, to: 1, duration: 0 },
     { from: 0, to: 1, duration: 180 },
   ]);
   expect(all()).toEqual([1, 1, 1, 0, 0]);
   // Earlier: the old page is on top, so it fades out over the new one, which is solid.
-  expect(go("tasks")).toEqual([{ from: 1, to: 0, duration: 180 }]);
+  // A page that is still fading in when it becomes the lower one is made solid.
+  expect(go("tasks")).toEqual([
+    { from: 1, to: 1, duration: 0 },
+    { from: 1, to: 0, duration: 180 },
+  ]);
   expect(all()).toEqual([1, 1, 0, 0, 0]);
   // Drawing the same page again fades nothing.
   expect(go("tasks")).toEqual([]);
@@ -198,8 +203,14 @@ it("fades only the upper of the two pages, because iOS stacks them in menu order
   expect(kept()).toBeGreaterThan(180);
   setMotionStill(true);
   // With Reduce Motion the tabs swap the pages, and the old one stays solid until it is gone.
-  expect(go("index")).toEqual([{ from: 1, to: 0, duration: 0, delay: 1_000 }]);
-  expect(go("tasks")).toEqual([{ from: 0, to: 1, duration: 0 }]);
+  expect(go("index")).toEqual([
+    { from: 1, to: 1, duration: 0 },
+    { from: 1, to: 0, duration: 0, delay: 1_000 },
+  ]);
+  expect(go("tasks")).toEqual([
+    { from: 1, to: 1, duration: 0 },
+    { from: 0, to: 1, duration: 0 },
+  ]);
   expect(kept()).toBe(0);
 });
 

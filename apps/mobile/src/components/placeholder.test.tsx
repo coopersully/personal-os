@@ -87,4 +87,7 @@ it("says it is still loading only once the wait is long", () => {
   expect(screen.queryByText("Still loading…")).toBeNull();
   act(() => vi.advanceTimersByTime(4_100));
   expect(screen.getByText("Still loading…")).toBeInTheDocument();
+  expect(
+    screen.getByRole("progressbar", { name: "Loading Inbox. Still loading…" }),
+  ).toBeInTheDocument();
 });

@@ -233,7 +233,7 @@ function SwitchRow({
     >
       <RowTile icon={icon} color={rowTone.gray} />
       <Text
-        maxFontSizeMultiplier={1.4}
+        maxFontSizeMultiplier={2}
         style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "500" }}
       >
         {label}

@@ -123,7 +123,7 @@ function WaitingWords({ ink, label, figure }: { ink: string; label: string; figu
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={long ? `${label}. Still loading…` : label}
       accessibilityState={{ busy: true }}
     >
       <Pulse>

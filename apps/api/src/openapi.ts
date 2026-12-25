@@ -6,6 +6,7 @@ import {
   agentAccountRegistrationSchema,
   agentAccountSchema,
   agentAccountUpdateSchema,
+  answerComputerQuestionSchema,
   answerFinancePaydaySchema,
   answerTasksAgentItemSchema,
   appearanceKindSchema,
@@ -19,6 +20,7 @@ import {
   changeFinancePaydaySchema,
   changeMailViewSchema,
   closeOutTaskSchema,
+  computerReportSchema,
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
@@ -75,6 +77,7 @@ import {
   managedMailProfileSchema,
   managedMailStateSchema,
   morningTimeSchema,
+  pairComputerSchema,
   planWeekTasksSchema,
   postAgentMessageSchema,
   prepareFinanceEvidenceRefreshInputSchema,
@@ -91,9 +94,11 @@ import {
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
+  runComputerActionSchema,
   savedMailViewsSchema,
   sendManagedMailDecisionSchema,
   setAppearanceInputSchema,
+  setComputerAccessSchema,
   setFinancePersonFactsInputSchema,
   specialistPromptSchema,
   specialistResultSchema,
@@ -117,6 +122,7 @@ import {
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
   undoHabitSuggestionInputSchema,
+  updateComputerSchema,
   updateCustomAutomationSchema,
   updateFinanceAgentStepsInputSchema,
   updateHabitInputSchema,
@@ -169,6 +175,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     queryParameter("cursor", { minLength: 1, type: "string" }),
     queryParameter("limit", { maximum: 100, minimum: 1, type: "integer" }),
   ];
+  const computerId = {
+    in: "path",
+    name: "id",
+    required: true,
+    schema: { type: "string", format: "uuid" },
+  };
   const jsonRequest = (schema: string, required = true) => ({
     content: { "application/json": { schema: { $ref: `#/components/schemas/${schema}` } } },
     required,
@@ -514,6 +526,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccessChoice: z.toJSONSchema(agentAccessChoiceSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        AnswerComputerQuestionInput: z.toJSONSchema(answerComputerQuestionSchema, { io: "input" }),
+        ComputerReport: z.toJSONSchema(computerReportSchema, { io: "input" }),
+        PairComputerInput: z.toJSONSchema(pairComputerSchema, { io: "input" }),
+        RunComputerActionInput: z.toJSONSchema(runComputerActionSchema, { io: "input" }),
+        SetComputerAccessInput: z.toJSONSchema(setComputerAccessSchema, { io: "input" }),
+        UpdateComputerInput: z.toJSONSchema(updateComputerSchema, { io: "input" }),
         SetAppearanceInput: z.toJSONSchema(setAppearanceInputSchema, { io: "input" }),
         CreateHabitInput: z.toJSONSchema(createHabitInputSchema, { io: "input" }),
         UpdateHabitInput: z.toJSONSchema(updateHabitInputSchema, { io: "input" }),
@@ -3555,6 +3573,93 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             200: { description: "Saved appearance" },
             404: { description: "Not one of this person's records" },
+          },
+        },
+      },
+      "/v1/computers": {
+        get: {
+          security,
+          description:
+            "The person's computers with vitals, storage, open and recent actions, at most one question and what happened lately. An agent they direct sees only the computers they turned on for it, and never the question or who else has access.",
+          responses: { 200: { description: "Computers" } },
+        },
+      },
+      "/v1/computers/pairings": {
+        post: {
+          security,
+          description:
+            "The person or an agent they direct. One line to run on a new computer; its code works once, for 30 minutes.",
+          responses: { 201: { description: "Setup lines" } },
+        },
+      },
+      "/v1/computers/answers": {
+        post: {
+          security,
+          requestBody: jsonRequest("AnswerComputerQuestionInput"),
+          description: "The person only. Answers the one open question about their computers.",
+          responses: {
+            200: { description: "Computers after the answer" },
+            409: { description: "Already answered, or no longer true" },
+          },
+        },
+      },
+      "/v1/computers/{id}": {
+        patch: {
+          security,
+          parameters: [computerId],
+          requestBody: jsonRequest("UpdateComputerInput"),
+          description: "The person only. Renames a computer or says whether it stays on.",
+          responses: { 200: { description: "Computers" } },
+        },
+        delete: {
+          security,
+          parameters: [computerId],
+          description: "The person only. Forgets the computer and refuses its reporter.",
+          responses: { 200: { description: "Computers" } },
+        },
+      },
+      "/v1/computers/{id}/access": {
+        put: {
+          security,
+          parameters: [computerId],
+          requestBody: jsonRequest("SetComputerAccessInput"),
+          description: "The person only. Off, Look or Run for one connected app on one computer.",
+          responses: { 200: { description: "Computers" } },
+        },
+      },
+      "/v1/computers/{id}/actions": {
+        post: {
+          security,
+          parameters: [computerId],
+          requestBody: jsonRequest("RunComputerActionInput"),
+          description:
+            "Wake, restart or clear. The person's own request starts at once. An agent needs Run on that computer: it may wake it, and anything else waits for the person's yes.",
+          responses: {
+            202: {
+              description:
+                "The action, asked or started. It is done only when a later report proves it.",
+            },
+            403: { description: "The app may only look" },
+            409: { description: "Not possible now" },
+          },
+        },
+      },
+      "/v1/computer-reports": {
+        post: {
+          requestBody: jsonRequest("ComputerReport"),
+          description:
+            "Called by the reporter on a computer with `Authorization: Computer <token>`, which opens nothing else. Answers with what that computer is asked to do.",
+          responses: { 200: { description: "Orders" }, 401: { description: "Removed" } },
+        },
+      },
+      "/v1/computer-reports/pair": {
+        post: {
+          requestBody: jsonRequest("PairComputerInput"),
+          description:
+            "Called by the setup script. Trades a one-time code for the computer's token.",
+          responses: {
+            201: { description: "Token" },
+            401: { description: "Used or expired code" },
           },
         },
       },

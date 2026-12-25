@@ -25,9 +25,15 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     "data-use",
     "sms",
     "support",
+    "home-screen",
+    "open/mail",
     ...["today", "mail", "tasks", "calendar", "finances", "agents"].map((slug) => `docs/${slug}`),
   ];
-  writeFileSync(join(directory, "index.html"), "<h1>Product landing</h1>");
+  writeFileSync(join(directory, "index.html"), "app shell");
+  mkdirSync(join(directory, "welcome"));
+  writeFileSync(join(directory, "welcome/index.html"), "landing");
+  writeFileSync(join(directory, "sw.js"), "retire");
+  writeFileSync(join(directory, "expo-sw.js"), "app worker");
   for (const path of paths) {
     mkdirSync(join(directory, path), { recursive: true });
     writeFileSync(join(directory, path, "index.html"), `<h1>${path}</h1>`);
@@ -107,6 +113,68 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   assert.equal(served.status, 200);
   assert.equal(served.headers.get("content-type"), "application/json");
   assert.deepEqual(await served.json(), JSON.parse(association));
+  // The two public names: the site at nohmi.xyz and the app at app.nohmi.xyz.
+  const site = "https://nohmi.xyz";
+  const app = "https://app.nohmi.xyz";
+  const answer = (host, path) =>
+    new Promise((resolve, reject) => {
+      // Node's fetch refuses to set Host, so ask with the plain HTTP client.
+      get(`${origin}${path}`, { headers: { Host: host }, timeout: 10_000 }, (reply) => {
+        let body = "";
+        reply.on("data", (chunk) => {
+          body += chunk;
+        });
+        reply.on("end", () =>
+          resolve([
+            reply.statusCode === 200 ? body : `${reply.statusCode} ${reply.headers.location ?? ""}`,
+            reply.headers["x-robots-tag"],
+          ]),
+        );
+      }).on("error", reject);
+    });
+  for (const [host, path, expected] of [
+    ["nohmi.xyz", "/", "landing"],
+    ["nohmi.xyz", "/?utm_source=a", "landing"],
+    ["nohmi.xyz", "/?verifyEmail=a%2Fb", `302 ${app}/?verifyEmail=a%2Fb`],
+    ["nohmi.xyz", "/?a=1&resetPassword=b", `302 ${app}/?a=1&resetPassword=b`],
+    ["nohmi.xyz", "/welcome/", `302 ${site}/`],
+    ["nohmi.xyz", "/docs/", "<h1>docs</h1>"],
+    ["nohmi.xyz", "/open/mail/", "<h1>open/mail</h1>"],
+    ["nohmi.xyz", "/open/mail/?add", "<h1>open/mail</h1>"],
+    ["nohmi.xyz", "/mail", `302 ${app}/mail`],
+    ["nohmi.xyz", "/login", `302 ${app}/login`],
+    ["nohmi.xyz", "/mail?thread=a%2Fb", `302 ${app}/mail?thread=a%2Fb`],
+    ["nohmi.xyz", "/settings/security", `302 ${app}/settings/security`],
+    ["nohmi.xyz", "/missing.png", "404 "],
+    ["nohmi.xyz", "/expo-sw.js", "retire"],
+    ["nohmi.xyz", "/sw.js", "retire"],
+    ["nohmi.coopersully.me", "/expo-sw.js", "retire"],
+    ["app.nohmi.xyz", "/", "app shell"],
+    ["app.nohmi.xyz", "/?verifyEmail=a", "app shell"],
+    ["app.nohmi.xyz", "/mail?thread=a", "app shell"],
+    ["app.nohmi.xyz", "/welcome/", `302 ${site}/`],
+    ["app.nohmi.xyz", "/docs/guide/?a=b", `302 ${site}/docs/guide/?a=b`],
+    ["app.nohmi.xyz", "/home-screen/", `302 ${site}/home-screen/`],
+    ["app.nohmi.xyz", "/open/mail/", `302 ${site}/open/mail/`],
+    ["app.nohmi.xyz", "/privacy", `302 ${site}/privacy`],
+    ["app.nohmi.xyz", "/expo-sw.js", "app worker"],
+    ["app.nohmi.xyz", "/sw.js", "retire"],
+    ["app.nohmi.xyz", "/missing.png", "404 "],
+    ["localhost", "/", "app shell"],
+    ["localhost", "/welcome/", "landing"],
+    ["localhost", "/docs/", "<h1>docs</h1>"],
+    ["localhost", "/login", "app shell"],
+  ])
+    assert.deepEqual(
+      await answer(host, path),
+      [expected, host === "app.nohmi.xyz" ? "noindex" : undefined],
+      `${host}${path}`,
+    );
+  for (const host of ["nohmi.xyz", "app.nohmi.xyz"])
+    assert.deepEqual(
+      JSON.parse((await answer(host, "/.well-known/apple-app-site-association"))[0]),
+      JSON.parse(association),
+    );
   // A missing association file is a 404, never the app shell: iOS must not parse HTML.
   rmSync(join(directory, ".well-known"), { recursive: true });
   assert.equal((await request("/.well-known/apple-app-site-association")).status, 404);
@@ -173,8 +241,8 @@ test("the gateway sends people to the current site and keeps connected clients w
   }
   assert.deepEqual(await ask("unknown.example.test", "/"), [404, undefined]);
   for (const [host, path, status, location] of [
-    ["nohmi.coopersully.me", "/", 302, "https://nohmi.xyz/"],
-    ["nohmi.coopersully.me", "/mail?thread=a%2Fb", 302, "https://nohmi.xyz/mail?thread=a%2Fb"],
+    ["nohmi.coopersully.me", "/", 302, "https://app.nohmi.xyz/"],
+    ["nohmi.coopersully.me", "/mail?thread=a%2Fb", 302, "https://app.nohmi.xyz/mail?thread=a%2Fb"],
     ["www.nohmi.xyz", "/about/", 302, "https://nohmi.xyz/about/"],
     [
       "nohmi-api.coopersully.me",
@@ -186,6 +254,7 @@ test("the gateway sends people to the current site and keeps connected clients w
     assert.deepEqual(await ask(host, path), [status, location], `${host}${path}`);
   for (const [host, path] of [
     ["nohmi.xyz", "/"],
+    ["app.nohmi.xyz", "/"],
     ["api.nohmi.xyz", "/oauth/authorize"],
     ["mcp.nohmi.xyz", "/mcp"],
     ["nohmi.coopersully.me", "/.well-known/apple-app-site-association"],

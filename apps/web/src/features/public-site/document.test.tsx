@@ -115,7 +115,7 @@ it("renders the guide as one page with contents, hidden search and examples in e
   for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
     const chapter = doc.querySelector(`#${workspace}`);
     expect(chapter?.querySelector(".public-guide-screenshot img")?.getAttribute("src")).toContain(
-      `${workspace}-premiere.jpg`,
+      `/brand/screens/${workspace}.webp`,
     );
     expect(chapter?.querySelectorAll(".public-guide-example")).toHaveLength(2);
     expect(chapter?.querySelectorAll('[data-slot="message-bubble"]')).toHaveLength(2);

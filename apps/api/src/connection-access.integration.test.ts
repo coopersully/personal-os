@@ -4,6 +4,8 @@ import {
   accessTokens,
   auditEvents,
   automationHostSchedules,
+  computerAccess,
+  computers,
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
@@ -225,15 +227,43 @@ describe.sequential("one app, one connection", () => {
     });
   });
 
+  async function reachesComputer(userId: string, connectionId: string) {
+    const [computer] = await database.db
+      .insert(computers)
+      .values({
+        userId,
+        name: "Mac",
+        platform: "macos",
+        kind: "laptop",
+        machineHash: randomUUID(),
+        tokenHash: randomUUID(),
+      })
+      .returning();
+    if (!computer) throw new Error("Computer was not created");
+    await database.db
+      .insert(computerAccess)
+      .values({ computerId: computer.id, connectionId, level: "run" });
+    return async () =>
+      (
+        await database.db
+          .select()
+          .from(computerAccess)
+          .where(eq(computerAccess.computerId, computer.id))
+      ).length;
+  }
+
   it("ends the connection when its sign-in answer is used again much later", async () => {
     const owner = await person();
     const app = await connect(owner.userId);
+    const reach = await reachesComputer(owner.userId, app.connectionId);
     later(30_000);
     await expect(app.exchange()).rejects.toMatchObject({ code: "unauthorized" });
     expect(await liveTokens(owner.userId, app.clientId)).toHaveLength(1);
+    expect(await reach()).toBe(1);
     later(60_000);
     await expect(app.exchange()).rejects.toMatchObject({ code: "unauthorized" });
     expect(await liveTokens(owner.userId, app.clientId)).toEqual([]);
+    expect(await reach()).toBe(0);
     expect(onConnectionEnded).toHaveBeenCalledOnce();
     await expect(app.refresh()).rejects.toMatchObject({ code: "unauthorized" });
   });

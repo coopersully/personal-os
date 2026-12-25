@@ -431,16 +431,15 @@ Deliberate differences from production, for the performance and public delivery 
 `apps/web/scripts/generate-public-documents.tsx` renders the landing, the public documents and
 the legacy guide redirects without a bundler. `export:web` runs it twice around the service worker step:
 
-1. `--export <dir>` writes the documents linked to the export's own compiled stylesheets, puts
-   the landing and its search metadata from `apps/web/content/public/landing-head.html` into the export shell, and
-   copies `skills/nohmi-setup` to `/skills/nohmi-setup/<version>/`.
+1. `--export <dir>` writes the documents linked to the export's own compiled stylesheets, writes
+   the landing, its search metadata from `apps/web/content/public/landing-head.html` and its own browser
+   bundle to `/welcome/` and `/assets/site/`, and copies `skills/nohmi-setup` to `/skills/nohmi-setup/<version>/`.
 2. `--describe <dir>` fails when the association file, robots, sitemap, web manifest or a
    manifest icon is missing or a file has no owner, then writes `/static-output.json`: each
    file with its owner, size, digest, type and cache rule; the expected response for every
    public route; the security headers; and the production gaps.
 
-`e2e/public-documentation.spec.ts`, including the guide's phone
-task preview, passes on the export host. On the NOH-159 candidate the only differences are the service
+`e2e/public-documentation.spec.ts` passes on the export host. On the NOH-159 candidate the only differences are the service
 worker name (`/sw.js` → `/expo-sw.js`) and none in public content; full-page screenshots of
 the landing and all eight documents match pixel for pixel in light and dark at 1280 and 390
 wide. The export now serves Baskervville from `/fonts/baskervville/`, which Metro had left

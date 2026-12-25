@@ -227,6 +227,7 @@ function data(value?: TodayGlance) {
     deciding: false,
   };
 }
+const noComputers = { computers: [], question: null, lately: [], asOf: "2026-12-07T07:00:00Z" };
 const occurrence = {
   id: "occurrence",
   ritualId: "ritual",
@@ -306,6 +307,7 @@ beforeEach(() => {
     })),
     saveRitualResponse: vi.fn(async () => ritual(occurrence)),
     getMailRecap: vi.fn(async () => ({ counts: { ...noMail } })),
+    listComputers: vi.fn(async () => noComputers),
     listTasksAgentItems: vi.fn(async () => ({ items: [] })),
     listCalendarAgentEvents: vi.fn(async () => ({ events: [] })),
     undoTasksAgentItem: vi.fn(async () => ({})),
@@ -1069,6 +1071,38 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
   expect(screen.queryByRole("button", { name: "Move: Proposal 2" })).toBeNull();
 });
 
+it("asks about a computer in the same stack, and keeps the day's own title when there is one", async () => {
+  const question = {
+    kind: "clear" as const,
+    computerId: "mini",
+    computerName: "Mac Mini",
+    id: "room:mini",
+    title: "Clear 23 GB of old game backups?",
+    detail: "12 GB is left.",
+    yes: "Clear 23 GB",
+    no: "Keep them",
+    files: false,
+  };
+  const overview = { computers: [], question, lately: [], asOf: "2026-12-07T08:00:00Z" };
+  h.api.listComputers = vi.fn(async () => overview);
+  h.api.answerComputerQuestion = vi.fn(async () => ({ ...overview, question: null }));
+  h.data = data(glance({ day: { sentence: "A free day until dinner.", refs: [] } } as never));
+  mount();
+  expect(await screen.findByRole("button", { name: /Clear 23 GB: / })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "A free day until dinner." })).toBeVisible();
+  cleanup();
+  h.data = data(glance());
+  mount();
+  expect(
+    await screen.findByRole("heading", { name: "One question, about the Mac Mini." }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /Clear 23 GB: / }));
+  await waitFor(() =>
+    expect(h.api.answerComputerQuestion).toHaveBeenCalledWith({ id: "room:mini", answer: "yes" }),
+  );
+  expect(await screen.findByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
+});
+
 it("stacks decisions beyond the first five needs and counts only what is left out", () => {
   const choices = [6, 7].map((index) =>
     item(index, {
@@ -1435,4 +1469,11 @@ it("says how long until something starts in the fewest words", () => {
   expect(untilStart("2026-12-07T10:00:00Z", now)).toBe("1 hr");
   expect(untilStart("2026-12-07T11:15:00Z", now)).toBe("2 hr 15 min");
   expect(untilStart("2026-12-07T08:59:00Z", now)).toBe("0 min");
+});
+
+it("gives no all-clear while the person's computers can't be read", async () => {
+  h.api.listComputers.mockRejectedValue(new Error("offline"));
+  h.data = data(glance());
+  mount();
+  expect(await screen.findByText("Nothing needs you so far.")).toBeVisible();
 });

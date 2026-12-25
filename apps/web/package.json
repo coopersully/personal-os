@@ -69,6 +69,7 @@
     "@types/color": "^4.2.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
     "shadcn": "4.24.1",
     "tailwindcss": "^4.3.5",
     "typescript": "5.9.3"

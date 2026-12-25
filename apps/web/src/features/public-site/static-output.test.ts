@@ -34,7 +34,7 @@ const files = [
   "/robots.txt",
   "/icon.svg",
   "/brand/og.jpg",
-  "/previews/tasks/index.html",
+  "/welcome/index.html",
 ];
 const lookup = lookupIn(files);
 
@@ -200,7 +200,7 @@ describe("static delivery contract", () => {
       "/robots.txt": "search",
       "/icon.svg": "icon",
       "/brand/og.jpg": "public-media",
-      "/previews/tasks/index.html": "public-preview",
+      "/welcome/index.html": "public-document",
       "/fonts/geist/a.woff2": "font",
       "/sitemap.xml": "search",
       "/static-output.json": "release-metadata",

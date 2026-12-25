@@ -96,6 +96,13 @@ export const settingsDestinations = [
     keywords: "connections policy guidance execution",
   },
   {
+    id: "devices",
+    label: "Devices",
+    group: "Intelligence",
+    icon: "monitor",
+    keywords: "computers mac pc storage battery wake restart",
+  },
+  {
     id: "notifications",
     label: "Notifications",
     group: "App",

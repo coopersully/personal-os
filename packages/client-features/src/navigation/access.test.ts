@@ -58,6 +58,7 @@ describe("workspace access", () => {
       "/settings?section=memory",
       "/settings?page=notifications",
       "/settings/friends",
+      "/settings/devices",
       "/settings/guidance?domain=mail",
       "//elsewhere.example/finances",
       "/\\elsewhere",

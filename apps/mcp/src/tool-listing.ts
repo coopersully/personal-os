@@ -80,6 +80,8 @@ const everydayTools = [
   "read_text_conversation",
   "send_text_message",
   "list_x_bookmarks",
+  "list_computers",
+  "run_computer_action",
 ] as const satisfies readonly PersonalOsToolName[];
 
 /**
@@ -116,6 +118,7 @@ const agentTools = [
   "ask_about_stale_task",
   "plan_week_tasks",
   "list_week_task_picks",
+  "list_tasks_agent_items",
   "undo_tasks_agent_item",
   "add_calendar_event_from_mail",
   "surface_calendar_conflict",

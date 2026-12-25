@@ -32,5 +32,6 @@ glance and match the drawings on the app's pages, then approved the
 - [x] Swift tests: `WidgetStoryTests`, `TodayChecklistRequestTests`, `TodayGlanceWidgetTests`.
 - [x] API and domain tests for the bills until payday.
 - [x] Each widget rendered on macOS and in an iPhone simulator in every state, and looked at.
+- [ ] [PR 814](https://github.com/coopersully/personal-os/pull/814) merged with the Mac and iPhone widget checks green.
 - [ ] On an iPhone after the next app build: place each widget, tint the Home Screen, lock it, and
       check off, answer and undo.

@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Notes, a fifth workspace
+
+- Write pages made of blocks, with Markdown marks or `/`. Put pages inside pages, or turn a set of them into
+  a collection shown as a list, table or board.
+- Any line can be a real task, project, goal, event, email or account. Those records list the pages about
+  them, except accounts, and start a new one with **Add note**.
+- Paste or copy Markdown and HTML. HTML, CSS, JavaScript and TypeScript run when you press **Run**; the Mac app
+  opens the browser for scripts.
+- Unsent words stay on the device, edits from two devices join, and each page keeps its history.
+- Agents read and write pages with `notes:read` and `notes:write`, and never see a page hidden from them.
+- Needs a new iPhone build. See the [checklist](../issues/notes-workspace.md).
+
 ## 2026-12-25 — A switch that closes Google mail and events to agents
 
 - `GOOGLE_AGENT_ACCESS_WITHHELD` closes Mail, Calendar and Activity to agents on accounts where Google

@@ -26,6 +26,10 @@ export function openRecord({ kind, id }: NoteRecordRef) {
 }
 export const openNote = (id: string) => openRecord({ kind: "page", id });
 
+/** Pages begun since the app was opened. The address of any other new page was reloaded. */
+const begun = new Set<string>();
+export const isBegunHere = (id: string) => begun.has(id);
+
 /** Opens an empty page. Nothing is made on the server until something is written on it. */
 export function newNote(
   start: {
@@ -36,10 +40,12 @@ export function newNote(
     value?: { field: string; option: string };
   } = {},
 ) {
+  const id = randomUUID();
+  begun.add(id);
   router.push({
     pathname: "/notes/page",
     params: {
-      id: randomUUID(),
+      id,
       new: "1",
       ...(start.parentId && { parent: start.parentId }),
       ...(start.kind && { kind: start.kind }),

@@ -217,3 +217,9 @@ for all six epics. Keep implementation and release evidence separate.
 - Toasts are for what can be undone or happened out of sight. Everything else shows on the button, in
   the form, on the page, or not at all. The [five questions](../design/feedback.md) decide, for settings
   too, and Undo stays six seconds. A held email keeps its ten.
+
+## December 25: Notes is a workspace
+
+- Notes is similar to Notion: made of blocks, no imposed structure, and connected to every workspace. It
+  supports Markdown, HTML, CSS and JavaScript/TypeScript. Cooper approved the mockups and asked for the
+  build. See the [spec](../specs/notes-workspace.md).

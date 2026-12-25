@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type { Note, NoteBlock, UpdateNoteInput } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
@@ -7,6 +8,7 @@ import { plainReason } from "../../lib/plain-reason";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { forgetDraft, readDraft, readDrafts, writeDraft } from "./drafts";
+import { isBegunHere } from "./open";
 import { pageKey, refreshLists } from "./queries";
 import { type NewPage, NoteSession } from "./session";
 
@@ -50,6 +52,7 @@ function useSessions() {
   );
   return { get, client, user };
 }
+const missing = (error: unknown) => error instanceof ApiClientError && error.status === 404;
 const settled = (id: string) => {
   const held = sessions.get(id);
   if (held && !held.open && !held.session.dirty) sessions.delete(id);
@@ -60,11 +63,13 @@ export function useNoteSession(id: string, start: { page: NewPage; blocks?: Note
   const { get, client } = useSessions();
   const api = useAuth().session.api();
   const known = !!sessions.get(id)?.session.read().note;
+  // A page begun a moment ago is not on the server to read. After a reload it may be.
+  const begun = !!start && isBegunHere(id);
   const page = useQuery({
     queryKey: pageKey(id),
     queryFn: () => api.getNote(id),
-    // A page that was never saved is not on the server to read.
-    enabled: !start || known,
+    enabled: (query) => known || (!begun && !(start && missing(query.state.error))),
+    ...(start && { meta: { scopedReadFeedback: true } }),
     refetchInterval: useShownInterval(20_000),
     refetchOnMount: "always",
   });
@@ -72,7 +77,7 @@ export function useNoteSession(id: string, start: { page: NewPage; blocks?: Note
     id,
     page.data
       ? { note: page.data }
-      : start
+      : start && (begun || missing(page.error))
         ? { start: start.page, ...(start.blocks && { blocks: start.blocks }) }
         : null,
   );

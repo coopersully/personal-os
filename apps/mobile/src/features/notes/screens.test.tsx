@@ -197,6 +197,7 @@ describe("a page", () => {
     expect(h.server.pages.size).toBe(0);
 
     const view = open(uuid(2), params);
+    await title();
     await type("Title", "Ask about");
     await waitFor(() => expect(h.server.pages.size).toBe(1), { timeout: 3000 });
     expect(h.server.api.createNote).toHaveBeenCalledWith(
@@ -209,6 +210,13 @@ describe("a page", () => {
     );
     expect(h.setParams).toHaveBeenCalledWith(expect.objectContaining({ new: undefined }));
     await leave(view);
+  });
+
+  it("shows what was saved when a new page's address is loaded again", async () => {
+    h.server.add(notePage(1, { title: "Written a moment ago" }));
+    open(uuid(1), { new: "1" });
+    expect(await title()).toHaveValue("Written a moment ago");
+    expect(h.setParams).toHaveBeenCalledWith(expect.objectContaining({ new: undefined }));
   });
 
   it("starts writing from the title and the empty space", async () => {

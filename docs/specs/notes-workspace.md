@@ -1,6 +1,6 @@
 # Notes workspace
 
-**Building**
+**Built, waiting for release**
 
 Cooper approved the direction and the mockups on December 25, 2026, and asked for Markdown, HTML,
 CSS and JavaScript/TypeScript support, a second look at storage, and then the build. This page is
@@ -126,8 +126,9 @@ deeper blocks after it.
 Code runs only when the person presses Run, never when a page opens, whoever wrote it.
 
 - It runs in a frame with its own empty origin. It cannot read nohmi's page, cookies, storage or
-  session. Its own policy blocks every network request, form and nested frame, so a page cannot
-  send anything anywhere.
+  session. Its own policy blocks every network request, form and nested frame. Code that sends the
+  frame itself to another address is stopped once it does, so an address could still carry out what
+  that code holds, which is never anything of nohmi's.
 - TypeScript has its types removed on the device. It is not type-checked.
 - `console` output and errors show under the result.
 - iPhone uses a web view with nothing shared with the app and leaving the frame refused.

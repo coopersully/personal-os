@@ -402,6 +402,48 @@ describe.sequential("connector service Mail synchronization", () => {
     expect(await mail.navigationCounts(owned.user.id)).toMatchObject({ snoozed: 3, unread: 0 });
   });
 
+  it("counts a Gmail mailbox, whose label list carries no counts", async () => {
+    const owned = await fixture();
+    clock = new Date(clock.getTime() + 10 * 60_000);
+    syncMail.mockResolvedValueOnce({
+      credentials,
+      value: value({
+        mailboxes: [
+          { id: "INBOX", name: "Inbox", role: "inbox", totalCount: 0, unreadCount: 0 },
+          { id: "SENT", name: "Sent", role: "sent", totalCount: 0, unreadCount: 0 },
+        ],
+        threads: [
+          remoteThread("one", start, { arrivals: [] }),
+          remoteThread("two", start, { arrivals: [] }),
+          remoteThread("read", start, { arrivals: [], mailboxIds: ["INBOX"], unread: false }),
+        ],
+      }),
+    });
+    await service.syncAccount(owned.user.id, owned.account.id);
+    const inbox = expect.objectContaining({ role: "inbox", totalCount: 3, unreadCount: 2 });
+    const sent = expect.objectContaining({ role: "sent", totalCount: 0, unreadCount: 0 });
+    expect(await mail.listMailboxes(owned.user.id)).toEqual([inbox, sent]);
+    const setup = await mail.listSetupContext(owned.user.id);
+    expect(setup.accounts[0]?.mailboxes).toEqual([inbox, sent]);
+
+    const [unread] = await mail.listThreads(
+      owned.user.id,
+      mailListQuerySchema.parse({ unread: "true" }),
+    );
+    if (!unread) throw new Error("No unread conversation was listed.");
+    await mail.updateThread(
+      owned.user.id,
+      unread.id,
+      { unread: false },
+      { actorId: owned.user.id, actorType: "user" },
+      "read-one",
+    );
+    expect(await mail.listMailboxes(owned.user.id)).toEqual([
+      expect.objectContaining({ role: "inbox", totalCount: 3, unreadCount: 1 }),
+      sent,
+    ]);
+  });
+
   it("keeps a conversation's revision when a sync changes nothing", async () => {
     const owned = await fixture();
     const same = remoteThread("quiet", start, { arrivals: [] });

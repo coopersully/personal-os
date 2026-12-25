@@ -979,6 +979,39 @@ export function createMailService({
     return conditions;
   }
 
+  /**
+   * Gmail lists its labels without counts, so a Gmail mailbox counts the stored conversations its
+   * list shows. Other providers report counts with each folder.
+   */
+  async function countedMailboxes(userId: string, rows: (typeof mailboxes.$inferSelect)[]) {
+    if (!rows.some((row) => row.provider === "google")) return rows.map(serializeMailbox);
+    const counts = await db.execute<{
+      accountId: string;
+      remoteMailboxId: string;
+      total: number;
+      unread: number;
+    }>(sql`
+      select ${mailThreads.accountId} as "accountId", box.id as "remoteMailboxId",
+        count(*)::int as total, count(*) filter (where ${mailThreads.unread})::int as unread
+      from ${mailThreads}
+      cross join lateral jsonb_array_elements_text(${mailThreads.remoteMailboxIds}) box(id)
+      where ${mailThreads.userId} = ${userId} and ${mailThreads.provider} = 'google'
+        and ${mailThreads.deletedAt} is null and not ${activeSnoozeSql(now())}
+      group by 1, 2`);
+    const byMailbox = new Map(
+      counts.rows.map((row) => [`${row.accountId}:${row.remoteMailboxId}`, row]),
+    );
+    return rows.map((row) => {
+      if (row.provider !== "google") return serializeMailbox(row);
+      const count = byMailbox.get(`${row.accountId}:${row.remoteMailboxId}`);
+      return serializeMailbox({
+        ...row,
+        totalCount: count?.total ?? 0,
+        unreadCount: count?.unread ?? 0,
+      });
+    });
+  }
+
   async function countThreads(conditions: SQL[]) {
     const [row] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -2599,9 +2632,9 @@ export function createMailService({
             .where(eq(mailCalendarCommitmentIntakes.userId, userId)),
         ]);
       const mailboxesByAccount = new Map<string, Mailbox[]>();
-      for (const mailbox of mailboxRecords) {
+      for (const mailbox of await countedMailboxes(userId, mailboxRecords)) {
         const group = mailboxesByAccount.get(mailbox.accountId) ?? [];
-        group.push(serializeMailbox(mailbox));
+        group.push(mailbox);
         mailboxesByAccount.set(mailbox.accountId, group);
       }
       const automationByAccount = new Map<
@@ -3476,7 +3509,10 @@ export function createMailService({
         )
         .where(and(eq(mailboxes.userId, userId), isNull(mailboxes.deletedAt)))
         .orderBy(mailboxes.accountId, mailboxes.role, mailboxes.name);
-      return records.map(({ mailbox }) => serializeMailbox(mailbox));
+      return countedMailboxes(
+        userId,
+        records.map(({ mailbox }) => mailbox),
+      );
     },
 
     async navigationCounts(userId: string, accountIds?: string[]) {

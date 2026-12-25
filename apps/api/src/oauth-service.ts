@@ -49,6 +49,8 @@ const allScopes = new Set<AccessScope>([
   "finances:maintain",
   "reminders:read",
   "reminders:write",
+  "storage:read",
+  "storage:write",
   "texting:read",
   "texting:write",
   "texting:execute",

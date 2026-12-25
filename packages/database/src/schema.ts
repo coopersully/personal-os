@@ -30,6 +30,12 @@ import type {
   CalendarRecommendation,
   CalendarReviewState,
   CalendarSourceFreshness,
+  CloudAgentAccess,
+  CloudDetail,
+  CloudPart,
+  CloudProvider,
+  CloudQuestionKind,
+  CloudReach,
   ConnectorAccountProvider,
   ConnectorCapabilities,
   ConnectorFailureCategory,
@@ -1535,7 +1541,10 @@ export const oauthStates = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<CalendarProvider | "x">().notNull(),
+    /** `google_storage` returns to the Google callback, and links Cloud storage instead of Mail. */
+    provider: text("provider")
+      .$type<CalendarProvider | "x" | "dropbox" | "google_storage">()
+      .notNull(),
     encryptedVerifier: jsonb("encrypted_verifier").$type<EncryptedCredentials>(),
     tokenHash: text("token_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -1558,7 +1567,10 @@ export const oauthStates = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     requestId: text("request_id"),
     targetAccountId: uuid("target_account_id"),
-    requestedServices: jsonb("requested_services").$type<GoogleConnectionService[]>(),
+    /** A Cloud storage sign-in holds how far it should reach instead. */
+    requestedServices: jsonb("requested_services").$type<
+      (GoogleConnectionService | CloudReach)[]
+    >(),
     returnPath: text("return_path"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1598,7 +1610,7 @@ export const credentialRevocations = pgTable(
   "credential_revocations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    provider: text("provider").$type<"google" | "plaid" | "x">().notNull(),
+    provider: text("provider").$type<"dropbox" | "google" | "plaid" | "x">().notNull(),
     encryptedCredentials: jsonb("encrypted_credentials").$type<EncryptedCredentials>().notNull(),
     attempts: integer("attempts").notNull().default(0),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
@@ -1609,7 +1621,7 @@ export const credentialRevocations = pgTable(
     index("credential_revocations_due_idx").on(table.nextAttemptAt),
     check(
       "credential_revocations_provider_check",
-      sql`${table.provider} in ('google', 'plaid', 'x')`,
+      sql`${table.provider} in ('dropbox', 'google', 'plaid', 'x')`,
     ),
     check("credential_revocations_attempts_check", sql`${table.attempts} >= 0`),
   ],
@@ -1668,6 +1680,178 @@ export const calendarAccounts = pgTable(
         OR
         (${table.syncFailureCount} > 0 AND ${table.syncError} IS NOT NULL AND ${table.syncErrorCode} IS NOT NULL AND ${table.syncErrorCategory} IN ('authorization', 'configuration', 'invalid_response', 'not_found', 'rate_limited', 'rejected', 'temporary', 'transport', 'unknown') AND ${table.syncRecovery} IN ('automatic', 'operator', 'reconnect'))
       )`,
+    ),
+  ],
+);
+
+/** Somewhere a person keeps files: how full it is now, and how nohmi reads it. */
+export const cloudStorageAccounts = pgTable(
+  "cloud_storage_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<CloudProvider>().notNull(),
+    /** iCloud gives no identity, so each person has one, named `icloud`. */
+    providerAccountId: text("provider_account_id").notNull(),
+    label: text("label"),
+    /** Null for iCloud, which a Mac reads with nothing to sign in to. */
+    encryptedCredentials: jsonb("encrypted_credentials").$type<EncryptedCredentials>(),
+    detail: text("detail").$type<CloudDetail>().notNull().default("totals"),
+    /** The furthest an agent's access can go before the person has to sign in again. */
+    grantedAccess: text("granted_access").$type<CloudAgentAccess>().notNull().default("off"),
+    agentAccess: text("agent_access").$type<CloudAgentAccess>().notNull().default("off"),
+    totalBytes: bigint("total_bytes", { mode: "number" }),
+    totalIsGuess: boolean("total_is_guess").notNull().default(false),
+    usedBytes: bigint("used_bytes", { mode: "number" }),
+    parts: jsonb("parts").$type<CloudPart[]>().notNull().default([]),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    readBy: text("read_by"),
+    problem: text("problem").$type<"reconnect" | "unreachable">(),
+    failures: integer("failures").notNull().default(0),
+    /** Also the claim on a reading in progress: whoever moves it forward does the work. */
+    nextReadAt: timestamp("next_read_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Where the listing of file names got to. */
+    filesCursor: text("files_cursor"),
+    /** When the full listing in progress began. Files not seen since then are gone. */
+    filesStartedAt: timestamp("files_started_at", { withTimezone: true }),
+    filesReadAt: timestamp("files_read_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("cloud_storage_accounts_remote_idx").on(
+      table.userId,
+      table.provider,
+      table.providerAccountId,
+    ),
+    index("cloud_storage_accounts_due_idx").on(table.nextReadAt),
+    check(
+      "cloud_storage_accounts_provider_check",
+      sql`${table.provider} in ('icloud', 'google', 'dropbox')`,
+    ),
+    check(
+      "cloud_storage_accounts_credentials_check",
+      sql`(${table.provider} = 'icloud') = (${table.encryptedCredentials} is null)`,
+    ),
+    check(
+      "cloud_storage_accounts_access_check",
+      sql`${table.agentAccess} in ('off', 'read', 'change') and ${table.grantedAccess} in ('off', 'read', 'change')`,
+    ),
+    check("cloud_storage_accounts_failures_check", sql`${table.failures} >= 0`),
+  ],
+);
+
+/** How full an account was at the end of each day. */
+export const cloudStorageReadings = pgTable(
+  "cloud_storage_readings",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => cloudStorageAccounts.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    usedBytes: bigint("used_bytes", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.day] }),
+    check("cloud_storage_readings_used_check", sql`${table.usedBytes} >= 0`),
+  ],
+);
+
+/** The person's last answer to each question about an account, so nohmi does not ask again. */
+export const cloudStorageAnswers = pgTable(
+  "cloud_storage_answers",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => cloudStorageAccounts.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<CloudQuestionKind>().notNull(),
+    /** What it cost when they answered. A new price is a new question. */
+    costCents: integer("cost_cents"),
+    /** Null keeps the answer for good. */
+    until: timestamp("until", { withTimezone: true }),
+    answeredAt: timestamp("answered_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.kind] }),
+    check(
+      "cloud_storage_answers_kind_check",
+      sql`${table.kind} in ('empty_trash', 'stop_paying')`,
+    ),
+  ],
+);
+
+/** Names, sizes and dates of files, for accounts whose owner chose that. Never their contents. */
+export const cloudStorageFiles = pgTable(
+  "cloud_storage_files",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => cloudStorageAccounts.id, { onDelete: "cascade" }),
+    remoteId: text("remote_id").notNull(),
+    name: text("name").notNull(),
+    isFolder: boolean("is_folder").notNull().default(false),
+    /** The folder's address where the provider has them, as in `/Taxes/2026`. */
+    folder: text("folder"),
+    /** The folder's own id where the provider uses those instead. */
+    parentId: text("parent_id"),
+    size: bigint("size", { mode: "number" }).notNull(),
+    modifiedAt: timestamp("modified_at", { withTimezone: true }).notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    revision: text("revision"),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.remoteId] }),
+    index("cloud_storage_files_size_idx").on(table.accountId, table.size),
+    index("cloud_storage_files_folder_idx").on(table.accountId, table.folder),
+    index("cloud_storage_files_modified_idx").on(table.accountId, table.modifiedAt),
+  ],
+);
+
+/** Every file moved, renamed or put in the trash through nohmi, kept so it can be undone. */
+export const cloudStorageChanges = pgTable(
+  "cloud_storage_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => cloudStorageAccounts.id, { onDelete: "cascade" }),
+    /** Files changed by one request. They are undone together. */
+    batchId: uuid("batch_id").notNull(),
+    position: integer("position").notNull(),
+    kind: text("kind").$type<"move" | "trash">().notNull(),
+    remoteId: text("remote_id").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    fromPath: text("from_path").notNull(),
+    /** Null for the trash. The provider can change a taken name, so this is where it ended up. */
+    toPath: text("to_path"),
+    revision: text("revision").notNull(),
+    status: text("status")
+      .$type<"waiting" | "done" | "failed" | "undoing" | "undone">()
+      .notNull()
+      .default("waiting"),
+    problem: text("problem"),
+    /** The agent's own reason, shown with the change. */
+    reason: text("reason").notNull(),
+    actorId: text("actor_id").notNull(),
+    actorType: text("actor_type").$type<ActorType>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("cloud_storage_changes_batch_idx").on(table.batchId, table.position),
+    index("cloud_storage_changes_account_idx").on(table.accountId, table.createdAt),
+    index("cloud_storage_changes_waiting_idx")
+      .on(table.createdAt)
+      .where(sql`${table.status} in ('waiting', 'undoing')`),
+    check(
+      "cloud_storage_changes_kind_check",
+      sql`${table.kind} in ('move', 'trash') and (${table.kind} = 'move') = (${table.toPath} is not null)`,
+    ),
+    check(
+      "cloud_storage_changes_status_check",
+      sql`${table.status} in ('waiting', 'done', 'failed', 'undoing', 'undone')`,
     ),
   ],
 );

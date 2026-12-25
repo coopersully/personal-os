@@ -36,7 +36,7 @@ type Revocation =
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** How long a provider that keeps failing is retried before its stored access is erased anyway. */
-const KEEP_TRYING_MS = 30 * DAY;
+export const KEEP_REVOKING_MS = 30 * DAY;
 /** Longer than a provider call can take, so a pass that dies mid-call is picked up again. */
 const CLAIM_MS = 5 * MINUTE;
 const LONGEST_WAIT_MS = 6 * 60 * MINUTE;
@@ -214,7 +214,7 @@ export function createAccountDeletionService(options: {
               provider,
               encryptedCredentials: encryptJson(credentials, encryptionKey),
               nextAttemptAt: at,
-              expiresAt: new Date(at.getTime() + KEEP_TRYING_MS),
+              expiresAt: new Date(at.getTime() + KEEP_REVOKING_MS),
             })),
           );
 

@@ -25,6 +25,8 @@ const opacityUnder = (name: string, open: string) =>
 
 /** The tabs keep the last page drawn for as long as their own animation runs, so it outlasts the fade. */
 const lingering = 120;
+/** With Reduce Motion, the tabs take a page away on their own. It turns clear well after that. */
+const cleared = 1_000;
 
 /**
  * The iPhone's workspaces. Each one stays where it was left, with its page and its scroll position,
@@ -93,9 +95,12 @@ function Opener({
       if (toValue === opacityUnder(name, from)) continue;
       // Only the two pages on screen fade. One between them changes unseen.
       const seen = name === open || name === from;
+      const still = motionIsStill();
       Animated.timing(value, {
         toValue,
-        duration: seen && !motionIsStill() ? motion.fade : 0,
+        duration: seen && !still ? motion.fade : 0,
+        // Clearing it at once would show nothing until iOS has put the page under it back.
+        delay: still && name === from && !toValue ? cleared : 0,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }).start();

@@ -232,7 +232,12 @@ function SwitchRow({
       }}
     >
       <RowTile icon={icon} color={rowTone.gray} />
-      <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "500" }}>{label}</Text>
+      <Text
+        maxFontSizeMultiplier={1.4}
+        style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "500" }}
+      >
+        {label}
+      </Text>
       <Switch
         accessibilityLabel={label}
         value={value}

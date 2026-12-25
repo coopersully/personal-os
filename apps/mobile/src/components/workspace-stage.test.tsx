@@ -29,7 +29,7 @@ const h = vi.hoisted(() => ({
   tabs: undefined as unknown,
   /** The workspace the tabs themselves have open. */
   open: "index",
-  fades: [] as { value: number; to: number; duration: number }[],
+  fades: [] as { value: number; to: number; duration: number; delay?: number }[],
 }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -45,9 +45,17 @@ vi.mock("react-native", async () => ({
     Value: class {
       constructor(public value: number) {}
     },
-    timing: (item: { value: number }, { toValue: to, duration }: Record<string, number>) => ({
+    timing: (
+      item: { value: number },
+      { toValue: to, duration, delay }: Record<string, number>,
+    ) => ({
       start: () => {
-        h.fades.push({ value: item.value, to: to as number, duration: duration as number });
+        h.fades.push({
+          value: item.value,
+          to: to as number,
+          duration: duration as number,
+          ...(delay && { delay }),
+        });
         item.value = to as number;
       },
     }),
@@ -189,7 +197,9 @@ it("fades only the upper of the two pages, because iOS stacks them in menu order
     tabs().screenOptions({ route: { name: "mail" } }).transitionSpec.config.duration;
   expect(kept()).toBeGreaterThan(180);
   setMotionStill(true);
-  expect(go("index")).toEqual([{ from: 1, to: 0, duration: 0 }]);
+  // With Reduce Motion the tabs swap the pages, and the old one stays solid until it is gone.
+  expect(go("index")).toEqual([{ from: 1, to: 0, duration: 0, delay: 1_000 }]);
+  expect(go("tasks")).toEqual([{ from: 0, to: 1, duration: 0 }]);
   expect(kept()).toBe(0);
 });
 

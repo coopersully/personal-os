@@ -29,7 +29,14 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-type Run = { to: number; delay: number; begin: () => void; end: () => void; stopped: boolean };
+type Run = {
+  to: number;
+  delay: number;
+  at: (part: number) => number;
+  begin: () => void;
+  end: () => void;
+  stopped: boolean;
+};
 const h = vi.hoisted(() => ({
   runs: [] as Run[],
   reduced: async () => false,
@@ -161,10 +168,23 @@ vi.mock("react-native", async () => {
         {
           toValue,
           delay = 0,
+          easing = (part) => part,
           useNativeDriver,
-        }: { toValue: number; delay?: number; useNativeDriver: boolean },
+        }: {
+          toValue: number;
+          delay?: number;
+          easing?: (part: number) => number;
+          useNativeDriver: boolean;
+        },
       ) => {
-        const run: Run = { to: toValue, delay, begin: () => {}, end: () => {}, stopped: false };
+        const run: Run = {
+          to: toValue,
+          delay,
+          at: easing,
+          begin: () => {},
+          end: () => {},
+          stopped: false,
+        };
         return {
           start: (done: (result: { finished: boolean }) => void) => {
             run.begin = () => {
@@ -562,7 +582,14 @@ it("pops a page's key element each time the page is opened, never out of sight",
   expect(h.runs).toHaveLength(0);
   frames.length = 0;
   view.rerender(page(true));
-  expect([scale(), h.runs[0]?.delay]).toEqual(["0.9", 60]);
+  // Its hold is part of the animation, so it is in its starting place from the first frame on.
+  expect([scale(), h.runs[0]?.delay]).toEqual(["0.9", 0]);
+  expect([0, 0.14, 0.16, 1].map((part) => (h.runs[0]?.at(part) ?? 0) > 0)).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ]);
   // It was there in the very first frame, not put there in a second one.
   expect(frames).toEqual(["0.9"]);
   act(() => h.runs[0]?.end());

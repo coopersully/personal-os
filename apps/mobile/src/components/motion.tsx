@@ -209,20 +209,23 @@ export function KeyElement({
     setWas(shown);
     if (shown && !still) setValue(new Animated.Value(0));
   }
-  const wait = useRef(after);
-  wait.current = after;
+  const hold = useRef(after);
+  hold.current = after;
   useLayoutEffect(() => {
     if (!value) return;
     const over = () => {
       value.setValue(1);
       setValue((now) => (now === value ? null : now));
     };
+    // The hold is part of the animation, not a delay before it. A view whose animation has yet to
+    // start shows its final place for a frame or two.
+    const total = hold.current + motion.key;
+    const pop = Easing.out(Easing.back(2.2));
     return playMotion(
       Animated.timing(value, {
         toValue: 1,
-        delay: wait.current,
-        duration: motion.key,
-        easing: Easing.out(Easing.back(2.2)),
+        duration: total,
+        easing: (at) => pop(Math.max(0, at * total - hold.current) / motion.key),
         useNativeDriver: nativeDriver,
       }),
       over,

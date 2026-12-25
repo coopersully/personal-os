@@ -63,7 +63,18 @@ With answers slowed to three seconds:
   saved day is worth more than holding the page back, and the other workspaces load ahead of time, so
   this shows only on a slow first open.
 
+On the fixed build (`ce77004`), all 20 switches faded cleanly in both directions, and so did four
+switches in a row each way. Two things were left, fixed after that recording:
+
+- [x] With Reduce Motion, going back up the menu showed an empty screen for a moment. The old page now
+  stays solid until the tabs have taken it away.
+- [x] A drawing showed in its final place for a frame before it dropped and rose. Its short hold is now
+  part of the animation instead of a delay before it.
+- [x] At the largest text size, the switches on a ritual's setup page were far larger than its steps.
+
 ## Remaining
 
-- [ ] Record all 20 switches again on the fixed build, before it is merged.
-- [ ] Record slow answers, very fast switching, a tap during a pop, Back, and Reduce Motion.
+- [ ] Look at three details in the simulator: going back with Reduce Motion, the first frame of a
+  drawing, and the loading fixes above.
+- [ ] A tap during a pop, Back, the scroll position on Tasks and Finances, and the drawings in dark mode.
+- [ ] Open a due ritual at the largest text size. Only its setup page has been seen that way.

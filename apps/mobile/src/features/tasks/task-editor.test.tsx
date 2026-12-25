@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
     moveTask: vi.fn(),
     previewTaskProjectMove: vi.fn(),
     moveTaskProject: vi.fn(),
+    completeTaskProject: vi.fn(),
+    cancelTaskProject: vi.fn(),
   },
 }));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
@@ -343,4 +345,35 @@ it("reviews a project move again when another list is chosen after the preview",
     project.id,
     expect.objectContaining({ destinationListId: kitchen.id, previewToken: kitchen.id }),
   );
+});
+
+it("asks before completing a project drops what was typed", async () => {
+  h.params = { kind: "project", id: project.id };
+  h.record = project;
+  render(<ContainerEditorScreen />);
+  type("Description", "Two need bigger pots");
+  vi.mocked(window.confirm).mockReturnValue(false);
+  press("Record actions");
+  press("Complete project");
+  expect(window.confirm).toHaveBeenCalledWith("Discard changes?\n\nUnsaved edits will be lost.");
+  expect(h.api.completeTaskProject).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Description")).toHaveValue("Two need bigger pots");
+  press("Record actions");
+  press("Cancel project");
+  expect(vi.mocked(window.confirm).mock.lastCall?.[0]).toMatch(/Unsaved edits will be lost\.$/);
+  expect(h.api.cancelTaskProject).not.toHaveBeenCalled();
+  vi.mocked(window.confirm).mockReturnValue(true);
+  press("Record actions");
+  press("Complete project");
+  await waitFor(() => expect(h.api.completeTaskProject).toHaveBeenCalledOnce());
+});
+
+it("completes an unedited project without asking", async () => {
+  h.params = { kind: "project", id: project.id };
+  h.record = project;
+  render(<ContainerEditorScreen />);
+  press("Record actions");
+  press("Complete project");
+  await waitFor(() => expect(h.api.completeTaskProject).toHaveBeenCalledOnce());
+  expect(window.confirm).not.toHaveBeenCalled();
 });

@@ -230,6 +230,9 @@ function ContainerForm({
       () => router.back(),
       fail,
     );
+  // Each of these leaves the editor, and none of them saves what was typed first.
+  const unsaved = edited ? "Unsaved edits will be lost." : "";
+  const warn = (message: string) => [message, unsaved].filter(Boolean).join(" ");
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen
@@ -269,7 +272,10 @@ function ContainerForm({
                           label: "Complete project",
                           icon: "check" as const,
                           disabled: action.pending || stale,
-                          onPress: () => lifecycle("complete"),
+                          onPress: () =>
+                            unsaved
+                              ? confirm("Discard changes?", unsaved, () => lifecycle("complete"))
+                              : lifecycle("complete"),
                         },
                         {
                           id: "cancel",
@@ -280,7 +286,9 @@ function ContainerForm({
                           onPress: () =>
                             confirm(
                               "Cancel project?",
-                              "This changes the project lifecycle. The server will check its contents.",
+                              warn(
+                                "This changes the project lifecycle. The server will check its contents.",
+                              ),
                               () => lifecycle("cancel"),
                               true,
                             ),
@@ -298,7 +306,9 @@ function ContainerForm({
                           onPress: () =>
                             confirm(
                               "Archive this container?",
-                              "Its contents may become read-only. You’ll choose how to handle active contents next.",
+                              warn(
+                                "Its contents may become read-only. You’ll choose how to handle active contents next.",
+                              ),
                               () => lifecycle("archive"),
                               true,
                             ),

@@ -273,7 +273,20 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
         label={label}
         value={Number(value)}
         disabled={disabled}
-        onSave={(next) => save(key, next)}
+        onSave={(next) => {
+          // A number that doesn't fit is a typo to correct, not a save that failed.
+          const issue = workspacePreferenceSchemas[initial.workspace]
+            .safeParse({ ...queue.current.preferences, [key]: next })
+            .error?.issues.find(({ path }) => path[0] === key);
+          if (!issue) return save(key, next);
+          actionToast(
+            issue.code === "too_small"
+              ? `${label} must be ${issue.minimum} or more.`
+              : issue.code === "too_big"
+                ? `${label} must be ${issue.maximum} or less.`
+                : `Enter a whole number for ${label}.`,
+          ).error();
+        }}
       />
     );
   };

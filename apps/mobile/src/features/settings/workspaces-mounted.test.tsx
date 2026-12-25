@@ -472,19 +472,43 @@ it("resets rejected numeric text only after reviewed reload and does not replay 
       mailListWidth: 34,
     },
   });
+  h.write.mockRejectedValueOnce(new Error("Denied"));
   render(<MailSettingsScreen />);
-  fireEvent.change(screen.getByLabelText("List width (%)"), { target: { value: "150" } });
+  fireEvent.change(screen.getByLabelText("List width (%)"), { target: { value: "50" } });
   await act(async () => fireEvent.blur(screen.getByLabelText("List width (%)")));
-  expect(screen.getByLabelText("List width (%)")).toHaveValue("150");
+  expect(screen.getByLabelText("List width (%)")).toHaveValue("50");
   expect(h.error).toHaveBeenCalledOnce();
-  expect(h.write).not.toHaveBeenCalled();
+  expect(h.write).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Reload and review preferences" }));
   await act(async () => h.confirm.mock.calls.at(-1)?.[2]());
   expect(screen.getByLabelText("List width (%)")).toHaveValue("34");
   expect(screen.getByLabelText("List width (%)")).toBeEnabled();
   await act(async () => fireEvent.blur(screen.getByLabelText("List width (%)")));
   expect(h.error).toHaveBeenCalledOnce();
+  expect(h.write).toHaveBeenCalledOnce();
+});
+it("says which numbers fit and leaves the page usable after a mistyped one", async () => {
+  render(<MailSettingsScreen />);
+  const width = screen.getByLabelText("List width (%)");
+  const type = async (value: string) => {
+    fireEvent.change(width, { target: { value } });
+    await act(async () => fireEvent.blur(width));
+  };
+  await type("150");
+  expect(h.error).toHaveBeenLastCalledWith("List width (%) must be 95 or less.");
+  await type("");
+  expect(h.error).toHaveBeenLastCalledWith("List width (%) must be 5 or more.");
+  await type("4o");
+  expect(h.error).toHaveBeenLastCalledWith("Enter a whole number for List width (%).");
   expect(h.write).not.toHaveBeenCalled();
+  expect(width).toBeEnabled();
+  expect(screen.getByLabelText("List density")).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Reload and review preferences" }),
+  ).not.toBeInTheDocument();
+  await type("40");
+  expect(h.write).toHaveBeenLastCalledWith({ mailListWidth: 40 });
+  expect(h.error).toHaveBeenCalledTimes(3);
 });
 it("keeps guidance Save floating outside the scroll body and retains a rejected draft", async () => {
   h.guidance = {

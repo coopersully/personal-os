@@ -17,9 +17,11 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./device-storage", () => ({
   getItemAsync: async (key: string) => {
+    // A slow read answers with what was saved when it started.
+    const saved = h.saved.get(key) ?? null;
     await h.slow;
     if (h.fail) throw new Error("locked");
-    return h.saved.get(key) ?? null;
+    return saved;
   },
   setItemAsync: async (key: string, value: string) => {
     if (h.fail) throw new Error("locked");

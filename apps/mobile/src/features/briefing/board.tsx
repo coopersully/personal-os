@@ -12,6 +12,7 @@ import { Pressable, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardOptions } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
+import { useShownInterval } from "../../navigation/shown";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTodaySky } from "./sky-context";
@@ -67,7 +68,7 @@ export function BriefingBoard({
     queryKey: key,
     queryFn: () => api.getTodayDashboard(),
     enabled: !!owner,
-    refetchInterval: 30000,
+    refetchInterval: useShownInterval(30000),
     retry: false,
   });
   const { refetch } = board;

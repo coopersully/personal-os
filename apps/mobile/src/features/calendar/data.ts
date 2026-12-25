@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
@@ -401,7 +402,7 @@ export function useCalendarToday(
     queryFn: () => api.getCalendarToday(),
     enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
-    refetchInterval: 5 * 60_000,
+    refetchInterval: useShownInterval(5 * 60_000),
     meta: { scopedReadFeedback: quiet },
   });
   return {
@@ -422,18 +423,20 @@ export function useCalendarToday(
 
 /**
  * Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. With
- * `rest`, the clock stops while the app is in the background and catches up on return.
+ * `rest`, the clock stops while the app is in the background. On a page nobody is looking at it always
+ * does. It catches up on return.
  */
 export function useNow(intervalMs = 30_000, rest = false) {
   const [now, setNow] = useState(() => new Date());
   const [resting, setResting] = useState(false);
+  const shown = useShown();
   useEffect(() => {
-    if (resting) return;
+    if (resting || !shown) return;
     const tick = () => setNow(new Date());
     const nextTick = now.getTime() + intervalMs - (now.getTime() % intervalMs);
     const timer = setTimeout(tick, Math.max(0, nextTick - Date.now()));
     return () => clearTimeout(timer);
-  }, [intervalMs, now, resting]);
+  }, [intervalMs, now, resting, shown]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (rest) setResting(state === "background");

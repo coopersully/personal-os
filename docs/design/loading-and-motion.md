@@ -55,35 +55,100 @@ literal shape morph. Cached content and available siblings stay usable.
 
 ## Motion in the Expo app
 
-Cooper asked on December 24, 2026 for an app that feels more expressive, with clean motion between
-loading and content that a person can always skip. In `apps/mobile` this section replaces the 140 ms
-reveal and the rule against staging above. Everything else on this page still applies.
+Cooper asked on December 24, 2026 for an app that feels more expressive, and on December 25 for one
+that feels seamless: every workspace switch flows, and animation only ever helps. In `apps/mobile`
+this section replaces the 140 ms reveal, the route slide and the rule against staging above.
+Everything else on this page still applies.
 
+The best loading state is the one nobody sees. Motion is for the one thing the page is about.
+
+### Five questions
+
+Ask for anything that loads, opens or changes. Questions 1 to 3 decide what shows while it loads, and
+4 and 5 decide whether it moves. In each part, the first yes decides, so a page that opens with what
+it already has still pops its key element.
+
+| | Question | What the person sees | In Expo |
+| --- | --- | --- | --- |
+| 1 | Is there something true to show already? | That, at once. New data takes its place quietly. | Nothing to do. Never swap content for a placeholder on a refresh |
+| 2 | Is this the first load, and will something surely be there? | Nothing for 0.15 s, then a placeholder in the content’s own shape, in the page’s own color. After 4 s it says “Still loading…”. | `Placeholder`, or `waiting: true` on a picture |
+| 3 | Might there be nothing to show? | Nothing until it is known. | Render nothing. No placeholder that vanishes, no empty heading |
+| 4 | Is this the page’s key element? | It pops into place each time the page opens, and when it loads. | `KeyElement`. A picture’s sentence and drawing already have it |
+| 5 | Did something just happen that motion explains? | One short motion, from the table below. | `Arrive`, `DecisionStack`, `Pop`, `MeterFill` |
+
+Anything else appears without motion.
+
+### Worked examples
+
+| What happened | What shows |
+| --- | --- |
+| Mail is opened from Tasks | Mail fades in over Tasks in 0.18 s, on the page and at the place it was left. The header and the bar hold still. The sentence and the letter pop |
+| A page in the bar is tapped | That page, at once, where it was left |
+| A record is opened from a list | The system’s own push, and a swipe goes back |
+| Finances is opened for the first time and the answer takes a second | Gray-green sky with bars where the words go. Then the sky clears to green and the words pop |
+| Spending is opened again after ten minutes | The last numbers, at once. The new ones replace them |
+| A question might be waiting | Nothing until there is one |
+| A read takes five seconds | The placeholder, with “Still loading…” under it |
+| A read fails | The plain gray sky or an alert with **Retry**, never an endless placeholder |
+
+### Rules
+
+- **Load before the tap.** Once the first page has settled, the other workspaces load one at a time
+  (`usePreloadedWorkspaces`). A hidden page never asks for anything on a timer: read
+  `refetchInterval` through `useShownInterval`, and start work that belongs to a visit with
+  `useShown`. What went stale is read again when its workspace opens.
+- **Come back to the same place.** Workspaces and the pages in the bar stay in place, with their
+  scroll position. Don’t reset one on leaving it.
+- **Only what changed moves.** A switch is a fade. Workspaces, the pages in the bar, rows and the
+  header never slide or shove each other. A record opened above them keeps the system's push.
+- **One key element on a page**, in at most two parts: the sentence, number or drawing that says what
+  the page is about. It is the most expressive thing in the app, and it is over in a third of a
+  second. Never a list, a button or a control.
+- **A placeholder promises.** It has the shape and size of what comes, so nothing jumps. It has no
+  invented words or numbers, and only a screen reader hears its name.
+- **A waiting page keeps its own color.** Gray means “can’t tell”, so it is only for a failed read or
+  a missing answer. Finances waits in gray-green (`checking`), because its green is already an answer.
 - **A tap skips it.** `MotionRoot` wraps the app, and any touch finishes everything that is playing.
   The touch still reaches what is under it, so nobody waits for motion or taps twice. Start an
   animation with `playMotion`, and give it a `finish` that puts the final state in place. After a
   native-driven animation, `finish` must set the value to its end and then take it off the view. iOS
   ignores the opacity and position React gives a view that a native animation has moved, and it
-  reports the stopped position late. The page slide, a sixth of a second long, is the one
-  motion a tap doesn't cut short.
-- **It plays once, for something that happened.** Content arrives when it takes the place of its
-  placeholder. Cached content, a refresh and a return to a page don't move. `useDrawing` takes the drawing's name and plays once after the app
-  opens. Name an empty drawing that shows while loading differently from the full one.
+  reports the stopped position late. The workspace fade is the one motion a tap doesn’t cut short,
+  and the new page takes touches from its first frame.
 - **It never holds back data or a control.** Content is mounted and works from its first frame. The
   last block starts within a quarter of a second of the first.
-- **Reduce Motion shows the final state at once.**
+- **A drawing draws itself once** after the app opens, the first time it is seen. `useDrawing` takes
+  the drawing’s name. Name an empty drawing that shows while loading differently from the full one.
+- **Reduce Motion shows the final state at once**, without the fade, the pop or the breathing.
 
 | Moment | Use | Time |
 | --- | --- | --- |
-| Content replaces a `Placeholder` | `Arrive` in place of the block's outer `View`. Shared cards, sections and rows already do | 320 ms, 45 ms between blocks |
-| A drawing appears | `useDrawing` with `step` and `popStep`. The plain sky changes color as the words arrive | 1 second |
+| Another workspace opens | `WorkspaceStage` fades the page in over the last one | 180 ms |
+| A page opens, or its answer arrives | `KeyElement`: up 12 points and from 90% with a slight overshoot | 340 ms, the drawing 60 ms after the words |
+| Content replaces a `Placeholder` | `Arrive` in place of the block’s outer `View`, a fade in place. Shared cards, sections and rows already do | 320 ms, 30 ms between blocks |
+| A placeholder waits | `Pulse`, inside `Placeholder` | After 150 ms, in over 200 ms, then a slow breath |
+| A drawing appears | `useDrawing` with `step` and `popStep`. The waiting sky clears as the words arrive | 1 second |
 | A decision is answered | `DecisionStack`: the card leaves to the side of the answer and the next one comes forward | 180 and 320 ms |
 | Something is checked off | `Pop` around its mark | 260 ms |
 | A progress bar replaces a `Placeholder` or changes | `MeterFill` | 600 ms |
 
-The pieces are in `components/motion.tsx`, `components/drawing.ts` and `components/drawing-steps.ts`,
-and the times are `motion` in `theme.ts`. Amounts never count up, because that would show wrong
-numbers on the way.
+The pieces are in `components/motion.tsx`, `components/placeholder.tsx`, `components/workspace-stage.tsx`,
+`components/drawing.ts` and `navigation/shown.tsx`, and the times are `motion` in `theme.ts`. Don’t
+write a time in a screen. Amounts never count up, because that would show wrong numbers on the way.
+
+### Where this comes from
+
+- [Apple, Motion](https://developer.apple.com/design/human-interface-guidelines/motion): motion is
+  purposeful, brief and optional, frequent interactions go without it, and people can cancel it.
+- [Apple, Loading](https://developer.apple.com/design/human-interface-guidelines/loading): the best
+  loading finishes before people notice it. Show something at once, and load ahead of need.
+- [Apple, Designing Fluid Interfaces](https://developer.apple.com/videos/play/wwdc2018/803/) and
+  [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/): respond on touch,
+  let motion be interrupted, and keep bounce for things that deserve it.
+- [Primer, Loading](https://primer.style/product/ui-patterns/loading/): no indicator for a wait
+  shorter than a second or so, and more information the longer it lasts.
+- nohmi’s own [principles](principles.md) and [brand kit](brand-kit.md): calm by default, one opinion
+  per page. The pop is that opinion, moving.
 
 ## Evidence and verification
 

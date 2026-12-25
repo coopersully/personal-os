@@ -14,7 +14,7 @@ import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useStat
 import { Platform, Pressable, Text, View } from "react-native";
 import { PageProblems } from "../../components/feedback-places";
 import { Icon } from "../../components/icons";
-import { Arrive } from "../../components/motion";
+import { KeyElement } from "../../components/motion";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { captureGap, captureSize } from "../../components/workspace-clearance";
@@ -493,9 +493,9 @@ export default function TodayHome() {
                 {today.filter(Boolean).join(" · ")}
               </Text>
             )}
-            {/* The day's answer arrives with the rows below it. */}
-            <Arrive
-              key={glance ? "answer" : "waiting"}
+            {/* The day's answer pops in; the rows below it only fade. */}
+            <KeyElement
+              ready={!!glance || data.loadFailed}
               // Room for the sentence to come, so the page below barely moves when it does.
               style={glance || data.loadFailed ? undefined : { minHeight: 96 }}
             >
@@ -521,7 +521,7 @@ export default function TodayHome() {
                   {headline.detail}
                 </Text>
               )}
-            </Arrive>
+            </KeyElement>
           </View>
           {/* The due ritual closes the header. It does not depend on the glance, so it still shows
               when the glance could not load, and it renders nothing when no ritual is due. */}

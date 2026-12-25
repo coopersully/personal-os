@@ -9,11 +9,9 @@ import { InboxArt, inboxPictureHeight, letterBounds } from "./inbox-picture";
 import { senderName } from "./logic";
 import { senderColor } from "./sender-avatar";
 
-/** Gray until Mail has been read. */
+/** Gray only when Mail answered and has never been read. While it loads the page is already Mail's. */
 export const inboxPalette = (glance: MailGlance | undefined) =>
-  glance && (glance.checkedAt || glance.counts.needReply)
-    ? picturePalette.mail
-    : picturePalette.fog;
+  !glance || glance.checkedAt || glance.counts.needReply ? picturePalette.mail : picturePalette.fog;
 
 /** The inbox's large drawing: the letter waiting longest, on the mail already handled today. */
 export function InboxHero({
@@ -22,7 +20,7 @@ export function InboxHero({
   open,
   recap,
 }: {
-  /** Undefined while it loads, when the sky is gray and empty. */
+  /** Undefined while it loads. */
   glance: MailGlance | undefined;
   inset: number;
   open: (threadId: string) => void;
@@ -39,6 +37,7 @@ export function InboxHero({
       <Picture
         inset={inset}
         palette={inboxPalette(glance)}
+        waiting={!glance}
         title={glance ? inboxSentence(glance) : "Checking your mail"}
         actions={
           // The line keeps its height while it loads, so the drawing doesn't move.
@@ -78,7 +77,6 @@ export function InboxHero({
               color={need && senderColor(need.from.address, t)}
               initialColor={t.canvas}
               waiting={glance.counts.needReply}
-              handled={handled}
             />
           )
         }

@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AccessibilityInfo, Platform, Pressable, Text, View } from "react-native";
+import { useShown } from "../navigation/shown";
 import { radius, spacing, touchTarget, useTheme } from "../theme";
 import { partingToast } from "./action-toast";
 import {
@@ -174,7 +175,9 @@ function ProblemAction({ label, onPress }: { label: string; onPress: () => void 
  * `Screen` and `PictureScreen` draw this; a page with its own scroll view places it itself.
  */
 export function PageProblems() {
-  const focused = usePageFocused();
+  // Both, because during a switch the page being left keeps its focus a moment longer.
+  const inFocus = usePageFocused();
+  const focused = useShown() && inFocus;
   const [page] = useState<Place>(() => ({ kind: "page" }));
   const read = () => problemsOn(page);
   const problems = useSyncExternalStore(subscribeFeedback, read, read);

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { useWorkspaceHeader } from "../../components/header-page";
+import { useShownInterval } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import {
   type DecisionResult,
@@ -89,7 +90,7 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
   };
   const read = {
     enabled: !!owner,
-    refetchInterval: 15_000,
+    refetchInterval: useShownInterval(15_000),
     meta: { scopedReadFeedback: true },
   };
   const waiting = useQuery({

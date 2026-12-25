@@ -673,7 +673,6 @@ export function FinanceSpendingScreen() {
   return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
 }
 function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
-  const t = useTheme();
   // The ordinary page's frame does this for itself.
   useFinancePageRefresh(hasPictures ? "Spending" : "");
   const { timezone: ownerTimezone } = useFinance();
@@ -1067,7 +1066,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           : (waiting ?? whole).isError
             ? "failed"
             : "loading",
-      dark: t.dark,
     });
     return (
       <PictureScreen

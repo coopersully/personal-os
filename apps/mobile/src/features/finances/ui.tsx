@@ -22,6 +22,7 @@ import { RecordRow } from "../../components/record-row";
 import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
+import { useShown } from "../../navigation/shown";
 import { radius, spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
@@ -378,7 +379,10 @@ export function ReadState({
       }
     };
   }, [toastId, retry]);
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
+    if (!shown) return;
     if (
       notifyErrors &&
       query.isError &&
@@ -395,7 +399,7 @@ export function ReadState({
       readNotices.delete(toastId);
       dismissToast(toastId);
     }
-  }, [query.isError, query.error, toastId, notifyErrors]);
+  }, [query.isError, query.error, toastId, notifyErrors, shown]);
   if (query.configurationMissing)
     return (
       <FinanceRow

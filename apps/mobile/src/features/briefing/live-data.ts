@@ -15,6 +15,7 @@ import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import type { DecisionResult } from "../decisions/decision-stack";
@@ -113,7 +114,7 @@ export function useTodayData() {
     queryFn: () => api.getTodayGlance(awayZone(state.user?.planningTimezone)),
     enabled: !!owner,
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    refetchInterval: useShownInterval(60_000),
     meta: { scopedReadFeedback: true },
     // The last look at today opens at once and is read again behind it.
     initialData: () => readSavedToday(owner)?.glance,
@@ -166,9 +167,11 @@ export function useTodayData() {
   const feedbackId = `today-glance-${owner}`;
   const shown = useRef(false);
   const failed = glance.isError && !!glance.data;
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const onScreen = useShown();
   useEffect(() => {
     if (failed && actionFailure.current === glance.errorUpdateCount) return;
-    if (failed && !shown.current) {
+    if (failed && onScreen && !shown.current) {
       shown.current = true;
       actionToast("Today couldn’t refresh.").problem({
         id: feedbackId,
@@ -179,7 +182,7 @@ export function useTodayData() {
       shown.current = false;
       dismissToast(feedbackId);
     }
-  }, [failed, feedbackId, glance.errorUpdateCount]);
+  }, [failed, feedbackId, glance.errorUpdateCount, onScreen]);
   useEffect(
     () => () => {
       actionFailure.current = null;

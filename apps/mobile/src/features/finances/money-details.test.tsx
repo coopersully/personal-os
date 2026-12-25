@@ -423,7 +423,7 @@ it("keeps Back on an account that is loading, gone or can’t be read", async ()
   cleanup();
   h.api.listFinanceAccounts.mockRejectedValue(new Error("offline"));
   mount(<FinanceAccountScreen />);
-  expect(await heading("Opening your account")).toBeTruthy();
+  expect(await screen.findByRole("progressbar", { name: "Opening your account" })).toBeTruthy();
   expect(await heading("I couldn’t load this account")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Retry loading" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
@@ -496,7 +496,7 @@ it("draws nothing for a goal whose progress nobody confirmed", async () => {
 it("keeps Back on a goal that is loading, gone or can’t be read", async () => {
   h.params = { id: "missing" };
   mount(<FinanceGoalScreen />);
-  expect(await heading("Finding your goal")).toBeTruthy();
+  expect(await screen.findByRole("progressbar", { name: "Finding your goal" })).toBeTruthy();
   expect(await heading("This goal is gone")).toBeTruthy();
   cleanup();
   h.api.listFinanceGoals.mockRejectedValue(new Error("offline"));
@@ -622,7 +622,7 @@ it("keeps Close on a new bucket before there is a month to make it in", async ()
 
 it("opens the buckets on what is left, over or spent", () => {
   const words = (rollups: unknown[]) =>
-    bucketsPicture(taxonomy([bucket("food", "Food")], rollups), "2026-12", false, true);
+    bucketsPicture(taxonomy([bucket("food", "Food")], rollups), "2026-12", false);
   expect(words([rollup("food", "Food", 652, 600)])).toMatchObject({
     title: "Over your December limits",
     figure: "$52",
@@ -638,11 +638,9 @@ it("opens the buckets on what is left, over or spent", () => {
     figure: "$80",
     art: null,
   });
-  expect(bucketsPicture(null, "2026-12", false, false).title).toBe("No buckets yet");
-  expect(bucketsPicture(undefined, "2026-12", false, false).title).toBe("Adding up your buckets");
-  expect(bucketsPicture(undefined, "2026-12", true, false).title).toBe(
-    "I couldn’t load your buckets",
-  );
+  expect(bucketsPicture(null, "2026-12", false).title).toBe("No buckets yet");
+  expect(bucketsPicture(undefined, "2026-12", false).title).toBe("Adding up your buckets");
+  expect(bucketsPicture(undefined, "2026-12", true).title).toBe("I couldn’t load your buckets");
 });
 
 // The conversation

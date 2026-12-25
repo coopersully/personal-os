@@ -23,6 +23,7 @@ import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import { dayAndTimeInSentence, relativeTime } from "../../components/when";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
@@ -88,7 +89,7 @@ function DecisionQueue({
   const show = (w: WorkspaceDecisionRef["workspace"]) => !workspace || workspace === w;
   const settings = {
     enabled: Boolean(owner),
-    refetchInterval: 15_000,
+    refetchInterval: useShownInterval(15_000),
     meta: { scopedReadFeedback: true },
   };
   const finance = useQuery({
@@ -112,13 +113,15 @@ function DecisionQueue({
     if (managed.isSuccess || managed.isError) setLegacyHost(missingRoute);
   }, [managed.isSuccess, managed.isError, missingRoute]);
   const unavailable = missingRoute || (managed.isPending && legacyHost);
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
-    if (managed.isError && !unavailable && !isReadFailureOwned(managed.error))
+    if (shown && managed.isError && !unavailable && !isReadFailureOwned(managed.error))
       actionToast("Couldn’t load Mail decisions.").problem({
         id: `managed-mail-load-${owner}`,
         action: { label: "Retry", onClick: () => void managed.refetch() },
       });
-  }, [managed.isError, managed.error, managed.refetch, owner, unavailable]);
+  }, [managed.isError, managed.error, managed.refetch, owner, unavailable, shown]);
   const calendar = useQuery({
     ...settings,
     enabled: !!owner && show("calendar"),
@@ -145,6 +148,7 @@ function DecisionQueue({
       if (sourceFailure.retryable.includes(workspace)) void query.refetch();
   };
   useEffect(() => {
+    if (!shown) return;
     if (!sourceFailure.signature) {
       dismissToast(`decisions-sources-${owner}`);
       return;
@@ -162,6 +166,7 @@ function DecisionQueue({
     sourceFailure.announced,
     sourceFailure.message,
     sourceFailure.retryable.length,
+    shown,
   ]);
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);

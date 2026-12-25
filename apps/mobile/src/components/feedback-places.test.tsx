@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { type PropsWithChildren, useEffect } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ShownPage } from "../navigation/shown";
 import { actionToast, dismissToast } from "./action-toast";
 import { Announcements, FormFeedback, PageProblems, shortWork } from "./feedback-places";
 import { keepPress, partingMs, resetFeedback } from "./feedback-store";
@@ -202,4 +203,24 @@ it("tells a screen reader in the browser what only sight would show", () => {
   render(<Announcements />);
   act(() => void actionToast("Goal saved").success());
   expect(screen.getByText("Goal saved")).toBeTruthy();
+});
+
+it("keeps a problem off the workspace being left", () => {
+  const Page = ({ name, shown }: { name: string; shown: boolean }) => (
+    <section data-testid={name}>
+      <ShownPage shown={shown}>
+        <PageProblems />
+      </ShownPage>
+    </section>
+  );
+  // Both have the system's focus for a moment while one fades into the other.
+  render(
+    <>
+      <Page name="open" shown />
+      <Page name="left" shown={false} />
+    </>,
+  );
+  act(() => void actionToast("Couldn’t load mail.").problem({ id: "mail" }));
+  expect(screen.getByTestId("open")).toHaveTextContent("Couldn’t load mail.");
+  expect(screen.getByTestId("left")).toBeEmptyDOMElement();
 });

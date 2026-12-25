@@ -70,7 +70,6 @@ vi.mock("../features/auth/context", () => ({
 }));
 vi.mock("../navigation/workspace-motion", () => ({
   workspaceOrder: ["index", "mail", "tasks", "calendar", "finances"],
-  regionMotion: () => ({}),
   useWorkspaceMotion: () => h.switchWorkspace && { switchWorkspace: h.switchWorkspace },
 }));
 vi.mock("../navigation/use-stable-pan", () => ({

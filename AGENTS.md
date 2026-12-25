@@ -146,6 +146,13 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
 - Regression tests must assert Sonner delivery AND the absence of inline action-result copy.
   Follow `docs/design/feedback.md`; this rule takes precedence over generic inline-alert guidance.
 
+## Press and Hold, Swipes
+
+- Before adding a row, a row action or a gesture in the Expo app, answer the five questions in
+  `docs/design/press-and-hold.md`. A gesture is never the only way to do something.
+- Use `hold` on the shared rows, `HoldPressable` for a row of its own shape and `SwipeRow` for a
+  swipe. Never add a second menu, and never repeat the page's list of actions for the row.
+
 ## Frontend Icons
 
 - reicon is the only permitted icon pack. Import every glyph from

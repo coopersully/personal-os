@@ -1,6 +1,7 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { HoldPressable } from "../../components/hold-pressable";
 import { Icon } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
@@ -23,6 +24,7 @@ export function ThreadRow({
   active = false,
   onOpen,
   onSelect,
+  hold,
 }: {
   thread: MailThreadSummary;
   decision?: boolean;
@@ -34,6 +36,8 @@ export function ThreadRow({
   active?: boolean;
   onOpen: () => void;
   onSelect?: () => void;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[];
 }) {
   const t = useTheme();
   // At accessibility text sizes the date takes its own line, so the name keeps the first.
@@ -70,7 +74,9 @@ export function ThreadRow({
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Pressable
+        <HoldPressable
+          hold={selecting ? undefined : hold}
+          name={subject}
           accessibilityRole="button"
           accessibilityLabel={[
             thread.unread ? "Unread" : "",
@@ -87,16 +93,19 @@ export function ThreadRow({
             .filter(Boolean)
             .join(". ")}
           accessibilityHint={
-            selecting
-              ? "Selects or deselects the conversation."
-              : "Opens the conversation. Touch and hold to select it."
+            selecting ? "Selects or deselects the conversation." : "Opens the conversation."
           }
           accessibilityState={
             selecting ? { selected: marked } : active ? { selected: true } : undefined
           }
           onPress={selecting && onSelect ? onSelect : onOpen}
-          onLongPress={onSelect}
-          style={{ minHeight: 60, minWidth: 0, flexDirection: "row", gap: spacing.md }}
+          style={({ pressed }) => ({
+            minHeight: 60,
+            minWidth: 0,
+            flexDirection: "row",
+            gap: spacing.md,
+            opacity: pressed ? 0.6 : 1,
+          })}
         >
           <View
             style={{
@@ -178,7 +187,7 @@ export function ThreadRow({
             </View>
             {wake && <Text style={{ color: accent, fontSize: 13 }}>Returns {wake}</Text>}
           </View>
-        </Pressable>
+        </HoldPressable>
         {!selecting && star && (
           <Pressable
             accessibilityRole="button"

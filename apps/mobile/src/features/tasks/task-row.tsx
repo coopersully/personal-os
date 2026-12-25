@@ -2,9 +2,12 @@ import { taskRowColors } from "@personal-os/design-tokens/native";
 import type { Person, TaskWorkspaceItem } from "@personal-os/domain";
 import type { ComponentRef, Ref } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useHoldMenu } from "../../components/hold-menu";
 import { Icon } from "../../components/icons";
 import { Arrive, Pop } from "../../components/motion";
+import type { RowAction } from "../../components/row-action-button";
 import { separatorWidth } from "../../components/separator";
+import { SwipeRow } from "../../components/swipe-row";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { Avatar } from "../sharing/avatars";
@@ -35,6 +38,8 @@ export function TaskRow({
   onComplete,
   onOpen,
   openRef,
+  hold,
+  swipe,
 }: {
   item: TaskWorkspaceItem;
   /** The saved row-detail preference; nothing optional shows until it has loaded. */
@@ -55,7 +60,15 @@ export function TaskRow({
   onOpen: () => void;
   /** The open control, for screens that return keyboard focus to the row they opened. */
   openRef?: Ref<ComponentRef<typeof Pressable>>;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[] | undefined;
+  swipe?: { left?: RowAction | undefined; right?: RowAction | undefined } | undefined;
 }) {
+  const {
+    props: holding,
+    menu,
+    held,
+  } = useHoldMenu(item.record.title, selecting ? undefined : hold);
   const t = useTheme();
   const roles = taskRowColors[t.dark ? "dark" : "light"];
   const done = !isOpen(item);
@@ -66,7 +79,7 @@ export function TaskRow({
   const shown = taskRowDetails(item, { details, timezone, list, project });
   const summary = taskRowSummary(metadata, shown, overdue);
   const hiddenTags = shown.tags.length - visibleRowTags;
-  return (
+  const row = (
     <Arrive
       style={[
         compact ? { flexDirection: "row", minHeight: 36, paddingHorizontal: 0 } : styles.row,
@@ -122,13 +135,14 @@ export function TaskRow({
         </Pop>
       </Pressable>
       <Pressable
+        {...holding}
         ref={openRef}
         accessibilityRole="button"
         accessibilityLabel={`Open ${item.kind}: ${item.record.title}${assignee ? `, assigned to ${assignee.displayName}` : ""}`}
         accessibilityValue={summary ? { text: summary } : undefined}
         onPress={() => (selecting ? onSelect() : onOpen())}
-        onLongPress={onSelect}
         style={{
+          opacity: held ? 0.6 : 1,
           flex: 1,
           minWidth: 0,
           minHeight: compact ? 32 : 44,
@@ -204,6 +218,8 @@ export function TaskRow({
           <Avatar person={assignee} size={24} />
         </View>
       )}
+      {menu}
     </Arrive>
   );
+  return swipe && !selecting ? <SwipeRow {...swipe}>{row}</SwipeRow> : row;
 }

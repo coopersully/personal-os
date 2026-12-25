@@ -9,6 +9,7 @@ import { RecordRow } from "../../components/record-row";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { AttendanceActions } from "./attendance";
 import { useCalendarToday, useNow } from "./data";
+import { EventRecordRow } from "./held-event";
 import { eventPlace, formatClock, formatDay } from "./logic";
 import {
   dayNotes,
@@ -112,7 +113,8 @@ export function TodayAnswer({
           <Card rows>
             {happening.map((occurrence) => (
               <Fragment key={`now-${occurrence.event.id}-${occurrence.startsAt}`}>
-                <RecordRow
+                <EventRecordRow
+                  event={occurrence.event}
                   title={occurrence.event.title}
                   subtitle={[
                     untilLabel(occurrence.endsAt, today.timeZone, now),
@@ -134,7 +136,8 @@ export function TodayAnswer({
         <SectionTitle>{tomorrow ? "After midnight" : "Next"}</SectionTitle>
         {next ? (
           <Card rows>
-            <RecordRow
+            <EventRecordRow
+              event={next.event}
               title={next.event.title}
               subtitle={[
                 `${formatClock(next.startsAt, today.timeZone)} · ${startsInLabel(next.startsAt, now)}`,
@@ -282,7 +285,8 @@ function AheadRow({ item, calendars }: { item: CalendarAheadItem; calendars: Cal
     );
   const { event } = item.occurrence;
   return (
-    <RecordRow
+    <EventRecordRow
+      event={event}
       title={event.title}
       subtitle={[day, "All day", calendars.get(event.calendarId)?.name].filter(Boolean).join(" · ")}
       leading={<CalendarDot color={eventColor(event, calendars)} />}

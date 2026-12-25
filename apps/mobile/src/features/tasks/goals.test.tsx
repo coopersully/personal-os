@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { FinanceGoal, Goal } from "@personal-os/domain";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { Keyboard, type KeyboardEvent } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -458,4 +458,25 @@ it("ends a new goal above its button, with and without the keyboard", async () =
   });
   expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
   listen.mockRestore();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("completes, pauses and deletes a goal from the list", async () => {
+  h.goals = [goal()];
+  h.updateGoal.mockResolvedValue(goal({ status: "completed" }));
+  show(<GoalsScreen />);
+  await screen.findByText("Run a 10K");
+  const row = screen.getAllByRole("button", { name: /Run a 10K/ })[0] as HTMLElement;
+  expect(held(row)).toEqual(["Mark complete", expect.stringMatching(/Pause/), "Delete goal"]);
+  fireEvent.click(screen.getByRole("button", { name: "Mark complete" }));
+  await waitFor(() => expect(h.updateGoal).toHaveBeenLastCalledWith(id, { status: "completed" }));
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { run } from "./commands.mjs";
@@ -28,6 +28,10 @@ try {
   delete env.DOCKER_CONTEXT;
   if ((await run("git", ["-C", repository, "rev-parse", `${revision}^{commit}`])) !== revision)
     throw new Error("Release must resolve to the exact supplied commit.");
+  // The live database's virtual disk grows on this same volume, so never build it full.
+  const { bavail, bsize } = statfsSync(tmpdir());
+  if (bavail * bsize < 6 * 1024 ** 3)
+    throw new Error("Building needs 6 GiB free on the host; the live release is unchanged.");
   temporary = mkdtempSync(join(tmpdir(), "personal-os-release-build-"));
   const source = join(temporary, "source");
   mkdirSync(source);

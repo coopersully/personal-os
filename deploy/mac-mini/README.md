@@ -238,8 +238,8 @@ and confirm `cf-cache-status` is not `HIT` with a stale body.
 the export needs about 5 GB of memory and the VM, which also runs the live services, has 4 GB. It
 installs the commit's locked packages with Corepack's pnpm in its private temporary directory,
 exports with two workers, and passes the result to the `web` image as the `web-export` build
-context. The host therefore needs `corepack`, access to the npm registry and several gigabytes of
-free disk (the installed packages alone measured 1.4 GB, besides the package store). The commit's
+context. The host therefore needs `corepack` and access to the npm registry. The installed packages
+alone measured 1.4 GB, so the build refuses to start with less than 6 GiB free on the host. The commit's
 own build scripts run on the host as `nohmi-production`, outside Docker, with the controller's
 environment; the controller passes only commits on main with green CI to this step.
 

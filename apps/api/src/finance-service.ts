@@ -201,6 +201,7 @@ import { createInboxService } from "./finance/inbox-service.js";
 import {
   assertAllocationsMayBeReplaced,
   assertSimpleClassification,
+  clearActiveAllocations,
   prepareBreakdown,
 } from "./finance/ledger-allocations.js";
 import {
@@ -394,11 +395,11 @@ export type FinanceSyncHealthInitializationResult = {
 const financeMaintenanceClaimMs = 2 * 60_000;
 const financeSyncBatchLimit = 25;
 const categoryRules: Array<[RegExp, string]> = [
-  [/uber|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
+  [/uber(?!\W*eats)|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
   [/whole foods|trader joe|grocery|market/i, "Groceries"],
-  [/restaurant|cafe|coffee|doordash|ubereats/i, "Dining"],
+  [/restaurant|cafe|coffee|doordash|uber\W*eats/i, "Dining"],
   [/netflix|spotify|subscription|adobe/i, "Subscriptions"],
-  [/rent|landlord|mortgage/i, "Housing"],
+  [/\brent\b|landlord|mortgage/i, "Housing"],
   [/pharmacy|doctor|therapy|health/i, "Health"],
 ];
 
@@ -3699,15 +3700,7 @@ export function createFinanceService({
         throw new AppError("conflict", "The transaction changed while it was being categorized.");
       }
       if (!updated.pending) {
-        await tx
-          .delete(financeTransactionAllocations)
-          .where(
-            and(
-              eq(financeTransactionAllocations.transactionId, updated.id),
-              eq(financeTransactionAllocations.userId, context.principal.userId),
-              eq(financeTransactionAllocations.state, "active"),
-            ),
-          );
+        await clearActiveAllocations(tx, updated, true, now);
         await tx.insert(financeTransactionAllocations).values({
           allocationOrder: 0,
           amount: updated.amount,
@@ -11512,14 +11505,7 @@ export function createFinanceService({
           "The transaction could not be updated.",
         );
         if (input.category !== undefined && !updated.pending) {
-          await tx
-            .delete(financeTransactionAllocations)
-            .where(
-              and(
-                eq(financeTransactionAllocations.transactionId, updated.id),
-                eq(financeTransactionAllocations.state, "active"),
-              ),
-            );
+          await clearActiveAllocations(tx, updated, categoryRecord !== null, now);
           if (categoryRecord) {
             await tx.insert(financeTransactionAllocations).values({
               allocationOrder: 0,

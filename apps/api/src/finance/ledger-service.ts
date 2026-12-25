@@ -2,8 +2,12 @@ import {
   auditEvents,
   type Database,
   financeAccounts,
+  financeBalanceInclusions,
   financeCategories,
   financeMerchants,
+  financeOccurrenceMatchEvents,
+  financeReimbursementMatches,
+  financeReimbursements,
   financeTransactionAllocations,
   type financeTransactionRelationships,
   financeTransactionRevisions,
@@ -16,7 +20,7 @@ import type {
   LinkFinanceTransactionsInput,
   RemoveFinanceTransactionInput,
 } from "@personal-os/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
   executeFinanceIdempotently,
@@ -66,6 +70,64 @@ function result<T>(
     remainingWork: { categories: [], count: 0 },
     schemaVersion: 1,
   };
+}
+
+/** Reimbursements, bill matches and starting balances keep a permanent reference to the
+ * transactions they used, including cancelled and reversed ones. */
+async function isLedgerEvidence(tx: FinanceExecutor, userId: string, id: string) {
+  const parts = tx
+    .select({ id: financeTransactionAllocations.id })
+    .from(financeTransactionAllocations)
+    .where(
+      and(
+        eq(financeTransactionAllocations.userId, userId),
+        eq(financeTransactionAllocations.transactionId, id),
+      ),
+    );
+  const claims = await tx
+    .select({ id: financeReimbursements.id })
+    .from(financeReimbursements)
+    .where(
+      and(
+        eq(financeReimbursements.userId, userId),
+        inArray(financeReimbursements.allocationId, parts),
+      ),
+    )
+    .limit(1);
+  const receipts = await tx
+    .select({ id: financeReimbursementMatches.id })
+    .from(financeReimbursementMatches)
+    .where(
+      and(
+        eq(financeReimbursementMatches.userId, userId),
+        eq(financeReimbursementMatches.creditTransactionId, id),
+      ),
+    )
+    .limit(1);
+  const matches = await tx
+    .select({ id: financeOccurrenceMatchEvents.id })
+    .from(financeOccurrenceMatchEvents)
+    .where(
+      and(
+        eq(financeOccurrenceMatchEvents.userId, userId),
+        or(
+          eq(financeOccurrenceMatchEvents.incomeTransactionId, id),
+          inArray(financeOccurrenceMatchEvents.allocationId, parts),
+        ),
+      ),
+    )
+    .limit(1);
+  const balances = await tx
+    .select({ id: financeBalanceInclusions.id })
+    .from(financeBalanceInclusions)
+    .where(
+      and(
+        eq(financeBalanceInclusions.userId, userId),
+        eq(financeBalanceInclusions.transactionId, id),
+      ),
+    )
+    .limit(1);
+  return [claims, receipts, matches, balances].some((rows) => rows.length > 0);
 }
 
 function transactionAudit(row: typeof financeTransactions.$inferSelect) {
@@ -326,6 +388,11 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
           }
           if (before.transferGroupId || (await activeLinks(tx, context.userId, [id])).length)
             throw new AppError("conflict", "A linked transaction cannot be removed.");
+          if (await isLedgerEvidence(tx, context.userId, id))
+            throw new AppError(
+              "conflict",
+              "This transaction is part of a reimbursement, bill match or starting balance, so it can't be removed.",
+            );
           await tx
             .delete(financeTransactions)
             .where(

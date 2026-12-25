@@ -417,8 +417,9 @@ describe("Settings (NOH-158)", () => {
       "security",
     ].map((page) => [`/settings?page=${page}`, "expo", `/settings?page=${page}`, false] as const),
     [rule, "expo", rule, false],
+    // The Settings list, which a refresh on a phone must not turn into Profile.
+    ["/settings", "expo", "/settings", false],
     // Legacy shapes canonicalize first (W-18 to W-21), fragment kept.
-    ["/settings", "expo", "/settings?page=profile", true],
     ["/settings?section=security#sessions", "expo", "/settings?page=security#sessions", true],
     ["/settings?section=account", "expo", "/settings?page=profile", true],
     ["/settings?section=calendars", "expo", "/settings?page=calendar", true],

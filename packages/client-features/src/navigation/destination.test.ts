@@ -262,7 +262,6 @@ const legacy: Array<[string, string, string]> = [
     "/settings?page=profile&subpage=sessions",
     "/settings?page=profile",
   ],
-  ["settings default", "/settings", "/settings?page=profile"],
   [
     "settings mail rule (search)",
     `/settings?section=mail&reviewRule=${id}`,
@@ -445,6 +444,20 @@ describe("held written forms", () => {
       });
     },
   );
+
+  it("keeps the Settings list on the Expo host and opens Profile on the Vite host", () => {
+    expect(parseDestination("/settings")).toMatchObject({
+      status: "valid",
+      shape: "legacy",
+      href: "/settings?page=profile",
+    });
+    expect(resolveNavigation("/settings", { keepScreens: true })).toEqual({ action: "stay" });
+    expect(resolveNavigation("/settings/#x", { keepScreens: true })).toEqual({ action: "stay" });
+    expect(resolveNavigation("/settings#x", { keepScreens: false })).toEqual({
+      action: "redirect",
+      href: "/settings?page=profile#x",
+    });
+  });
 
   it("keeps a record opened inside a filtered view", () => {
     const filtered = `/tasks?view=today&sort=due&task=${id}`;

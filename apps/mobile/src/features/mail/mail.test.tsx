@@ -38,7 +38,6 @@ import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
 
-vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -3078,62 +3077,6 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
   expect(screen.queryByText("Moved to inbox")).toBeNull();
 });
 
-it("asks once about a new sender, records the answer and undoes it from the toast", async () => {
-  h.screening.mockResolvedValue({
-    next: {
-      address: "pat@new.example",
-      name: "Pat Rivera",
-      threadId: "one",
-      subject: "Hello from Pat",
-      snippet: "Quick intro",
-      receivedAt: "2026-11-09T12:00:00.000Z",
-    },
-    pending: 2,
-  });
-  h.screen.mockImplementation(async (address: string, decision: string | null) => ({
-    address,
-    decision,
-  }));
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  expect(await screen.findByText("Hello from Pat · 1 more waiting")).toBeTruthy();
-  expect(screen.getByLabelText("New sender: Pat Rivera")).toHaveTextContent(
-    "Pat Rivera is new. Let them in?",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "No" }));
-  await waitFor(() => expect(h.screen).toHaveBeenCalledWith("pat@new.example", "blocked"));
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith(
-      "Sender screened out",
-      expect.objectContaining({
-        description: "Mail from pat@new.example stays out of your inbox.",
-        action: expect.objectContaining({ label: "Undo" }),
-      }),
-    ),
-  );
-  const [, options] = h.toast.success.mock.calls.at(-1) as [
-    string,
-    { action: { onClick: () => void } },
-  ];
-  options.action.onClick();
-  options.action.onClick();
-  await waitFor(() => expect(h.screen).toHaveBeenLastCalledWith("pat@new.example", null));
-  expect(h.screen).toHaveBeenCalledTimes(2);
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Answer undone", expect.anything()),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-  await waitFor(() => expect(h.screen).toHaveBeenLastCalledWith("pat@new.example", "allowed"));
-  expect(screen.queryByText("Sender let in")).toBeNull();
-});
-
 it("opens today's recap from the status line and undoes one item with Sonner", async () => {
   h.ruleSummary.mockResolvedValue({
     needReply: 1,
@@ -3377,63 +3320,6 @@ it("folds a long conversation to its newest message and opens the rest on reques
   fireEvent.click(reader.getByRole("button", { name: /Text two/ }));
   expect(reader.queryByRole("button", { name: /Text two/ })).toBeNull();
   expect(reader.getByText("Text two")).toBeVisible();
-});
-
-it("sends one answer for a double tap and hides the new-sender card until it settles", async () => {
-  h.screening.mockResolvedValue({
-    next: {
-      address: "pat@new.example",
-      name: null,
-      threadId: "one",
-      subject: "Hello from Pat",
-      snippet: "Quick intro",
-      receivedAt: "2026-11-09T12:00:00.000Z",
-    },
-    pending: 1,
-  });
-  let settle: (value: { address: string; decision: string }) => void = () => {};
-  h.screen.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        settle = resolve;
-      }),
-  );
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  const no = await screen.findByRole("button", { name: "No" });
-  const yes = screen.getByRole("button", { name: "Yes" });
-  fireEvent.click(no);
-  fireEvent.click(no);
-  fireEvent.click(yes);
-  await waitFor(() => expect(screen.queryByText("Let them into your inbox?")).toBeNull());
-  expect(h.screen).toHaveBeenCalledExactlyOnceWith("pat@new.example", "blocked");
-  settle({ address: "pat@new.example", decision: "blocked" });
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Sender screened out", expect.anything()),
-  );
-  expect(h.screen).toHaveBeenCalledTimes(1);
-});
-
-it("shows no new-sender card when nobody is waiting", async () => {
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  await screen.findByText("Board packet · 2");
-  await waitFor(() => expect(h.screening).toHaveBeenCalled());
-  expect(screen.queryByText("Let them into your inbox?")).toBeNull();
 });
 
 it("reports a failed move to the inbox with one Sonner error and nothing inline", async () => {

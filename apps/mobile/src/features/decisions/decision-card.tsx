@@ -1,5 +1,5 @@
 import type { WorkspaceDecisionRef } from "@personal-os/domain";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import {
   Animated,
   type GestureResponderHandlers,
@@ -99,6 +99,7 @@ export function DecisionCard({
   disabled = false,
   onAnswer,
   swipes = false,
+  heading,
 }: {
   face: DecisionFace;
   /** Where this card is, such as "1 of 4". */
@@ -111,6 +112,8 @@ export function DecisionCard({
   disabled?: boolean;
   onAnswer: (side: DecisionSide) => void;
   swipes?: boolean;
+  /** The question, so VoiceOver can be moved to it. */
+  heading?: Ref<Text>;
 }) {
   const t = useTheme();
   const { fill, onFill, wash } = useCardColors(face);
@@ -295,6 +298,7 @@ export function DecisionCard({
               </View>
             ))}
           <Text
+            ref={heading}
             accessibilityRole="header"
             {...(swipes
               ? {

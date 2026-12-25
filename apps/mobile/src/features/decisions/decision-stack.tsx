@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Animated, PanResponder } from "react-native";
+import { AccessibilityInfo, Animated, PanResponder, type Text } from "react-native";
 import {
   actionToast,
   confirmWithUndo,
@@ -93,9 +93,11 @@ export function DecisionStack<T extends StackDecision>({
   }, []);
   const reporting = current ?? (() => mounted.current);
   const keys = decisions.map((decision) => decision.key).join("\n");
+  const offered = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
     // Forget answers whose question is gone, so a later question with the same key shows.
     const live = new Set(keys.split("\n"));
+    offered.current = live;
     setAnswered((current) => {
       const kept = [...current].filter((key) => live.has(key));
       return kept.length === current.size ? current : new Set(kept);
@@ -124,6 +126,14 @@ export function DecisionStack<T extends StackDecision>({
   const [forward] = useState(() => new Animated.Value(1));
   const topKey = top?.key;
   const front = useRef<string | null | undefined>(enters ? null : topKey);
+  // The button that was pressed leaves with its card, so VoiceOver moves on to the next question.
+  const heading = useRef<Text>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    const moves = pressed.current;
+    pressed.current = false;
+    if (moves && heading.current) AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
+  }, [topKey]);
   useLayoutEffect(() => {
     const before = front.current;
     if (before === topKey) return;
@@ -152,12 +162,14 @@ export function DecisionStack<T extends StackDecision>({
     if (!mounted.current) return;
     setAnswered((current) => {
       const next = new Set(current);
-      if (hidden) next.add(key);
+      // One its owner already took away may be asked again, so it isn't remembered as answered.
+      if (hidden && offered.current.has(key)) next.add(key);
       else next.delete(key);
       return next;
     });
   }
   function restore() {
+    pressed.current = false;
     if (reduceMotion) drag.setValue(0);
     else Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
   }
@@ -177,6 +189,7 @@ export function DecisionStack<T extends StackDecision>({
     )
       return restore();
     busy.current = true;
+    pressed.current = true;
     setPending(true);
     const id = decision.quiet ? undefined : actionToast("Saving decision…").loading();
     const toast = id === undefined ? {} : { id };
@@ -269,6 +282,7 @@ export function DecisionStack<T extends StackDecision>({
       place={place}
       waiting={[...waiting.slice(1), ...behind]}
       forward={forward}
+      heading={heading}
       {...(!top.still && { swipes: true, drag, panHandlers: pan.panHandlers })}
       onLayout={(event) => {
         width.current = event.nativeEvent.layout.width;

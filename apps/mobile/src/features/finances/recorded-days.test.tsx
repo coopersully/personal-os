@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BudgetScope } from "./budget-qualification";
 import { ReviewHistory } from "./review-backlog";
+import { MailAccountsStep } from "./setup-mail-accounts";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -46,10 +47,34 @@ vi.mock("./ui", () => {
     ),
   };
 });
+vi.mock("./bank-link", () => ({ useBankLink: () => ({ pending: false, start: vi.fn() }) }));
+vi.mock("./plaid-link", () => ({ canLinkBank: () => false }));
+vi.mock("./setup-pieces", () => {
+  const Block = ({ children }: PropsWithChildren) => <div>{children}</div>;
+  return {
+    Choice: () => null,
+    card: () => ({}),
+    Hint: Block,
+    Lead: Block,
+    Page: ({
+      children,
+      next,
+      nextLabel,
+    }: PropsWithChildren<{ next: () => void; nextLabel: string }>) => (
+      <div>
+        {children}
+        <button type="button" onClick={next}>
+          {nextLabel}
+        </button>
+      </div>
+    ),
+  };
+});
 const h = vi.hoisted(() => ({
   listFinanceAccounts: vi.fn(),
   listFinanceReviewHistory: vi.fn(),
   getFinanceBudgetBaselineQualification: vi.fn(),
+  scanFinanceMailAccounts: vi.fn(),
 }));
 vi.mock("./data", async () => {
   const { useQuery } = await import("@tanstack/react-query");
@@ -111,4 +136,29 @@ it("dates a confirmed budget scope and its approval by the evening they happened
     "on Dec 31, 2026.",
   );
   expect(screen.getByText(/Original approval/).textContent).toContain("Nov 30, 2026");
+});
+
+it("dates the email that mentions an unlinked account by the evening it arrived", async () => {
+  h.scanFinanceMailAccounts.mockResolvedValue({
+    mailConnected: true,
+    finds: [
+      {
+        id: "find",
+        revision: 1,
+        institution: "Harbor Bank",
+        kind: "savings",
+        last4: null,
+        sender: "alerts@example.com",
+        // 6 PM on December 31 in Los Angeles.
+        receivedAt: "2027-01-01T02:00:00.000Z",
+        mailAccountId: "mailbox",
+        answer: null,
+      },
+    ],
+    scan: null,
+    uncheckedMailboxes: [],
+  });
+  show(<MailAccountsStep common={{} as never} next={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Check Mail" }));
+  expect((await screen.findByText(/alerts@example.com/)).textContent).toContain("on Dec 31");
 });

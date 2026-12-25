@@ -64,6 +64,7 @@ import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
 import { createCalendarAgentApiClient } from "./features/calendar-agent.js";
+import { createCloudStorageApiClient } from "./features/cloud-storage.js";
 import { createComputersApiClient } from "./features/computers.js";
 import { createCoordinatorApiClient } from "./features/coordinator.js";
 import { createCustomAutomationsApi } from "./features/custom-automations.js";
@@ -286,6 +287,7 @@ export function createApiClient(options: ClientOptions) {
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
     ...createAppearancesApiClient(request),
+    ...createCloudStorageApiClient(request),
     ...createComputersApiClient(request),
     ...createHabitsApiClient(request),
     ...createTaskTemplatesApiClient(request),

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  createDropboxConnector,
   createGoogleConnector,
   createICloudConnector,
   createPlaidConnector,
@@ -16,6 +17,7 @@ import {
   assistantDomains,
   calendarHostScopes,
   chosenAccessScopes,
+  cloudStoragePath,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
   connectImapInputSchema,
@@ -80,6 +82,8 @@ import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
 import { createCalendarTodayService } from "./calendar-today-service.js";
+import { createCloudStorageFilesService } from "./cloud-storage-files-service.js";
+import { createCloudStorageService } from "./cloud-storage-service.js";
 import { createComputerService } from "./computer-service.js";
 import { officialAgentSkill } from "./config.js";
 import {
@@ -203,6 +207,7 @@ import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
+import { registerCloudStorageRoutes } from "./routes/cloud-storage.js";
 import { registerComputerReportRoutes, registerComputerRoutes } from "./routes/computers.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerCustomAutomationRoutes } from "./routes/custom-automations.js";
@@ -339,6 +344,8 @@ export type PersonalOsApp = Hono<AppEnv> & {
   runFinanceMailScans: () => Promise<{ claimed: number }> | null;
   quiesceTextingRecovery: () => void;
   superviseICloudMail: () => Promise<void>;
+  /** Reads storage accounts that are due and sends waiting file changes. */
+  runCloudStorage: () => Promise<void>;
   syncDueConnectors: () => Promise<{
     attempted: number;
     failed: number;
@@ -642,6 +649,84 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       now,
       redirectUri: dependencies.config.xRedirectUri,
     });
+  const dropboxRedirectUri = new URL(
+    "/v1/cloud-storage/callback/dropbox",
+    dependencies.config.apiBaseUrl,
+  ).href;
+  const dropbox =
+    dependencies.dropbox ??
+    createDropboxConnector({
+      clientId: dependencies.config.dropboxClientId ?? "",
+      clientSecret: dependencies.config.dropboxClientSecret ?? "",
+      now,
+      redirectUri: dropboxRedirectUri,
+    });
+  const cloudFiles = createCloudStorageFilesService({
+    db: dependencies.db,
+    dropbox,
+    encryptionKey: dependencies.config.encryptionKey,
+    google,
+    now,
+  });
+  const cloudStorage = createCloudStorageService({
+    db: dependencies.db,
+    dropbox,
+    dropboxConfigured:
+      !!dependencies.dropbox ||
+      !!(dependencies.config.dropboxClientId && dependencies.config.dropboxClientSecret),
+    dropboxRedirectUri,
+    encryptionKey: dependencies.config.encryptionKey,
+    files: cloudFiles,
+    google,
+    googleConfigured: !!dependencies.config.googleClientId,
+    googleRedirectUri: dependencies.config.googleRedirectUri,
+    now,
+  });
+  const runCloudStorage = async () => {
+    await cloudFiles.runChanges();
+    await cloudStorage.readDue();
+  };
+  /** Starts work someone is waiting for. If this process stops, the next scheduled pass has it. */
+  const kickCloudStorage = (pass: () => Promise<unknown>) => {
+    const run = async () => {
+      await pass().catch(() => undefined);
+    };
+    if (dependencies.runtimeLifecycle)
+      dependencies.runtimeLifecycle.startBackgroundTask(`cloud-storage-${randomUUID()}`, run);
+    else void run();
+  };
+  async function completeCloudCallback(
+    context: Context<AppEnv>,
+    provider: "dropbox" | "google",
+    query: z.infer<typeof googleCallbackSchema>,
+  ): Promise<Response> {
+    const location = new URL(cloudStoragePath, dependencies.config.appBaseUrl);
+    try {
+      const result = await cloudStorage.finishConnecting(provider, {
+        ...(query.code ? { code: query.code } : {}),
+        ...(query.error ? { error: query.error } : {}),
+        ...(query.iss ? { issuer: query.iss } : {}),
+        requestId: context.get("requestId"),
+        state: query.state,
+      });
+      if ("accountId" in result) {
+        location.searchParams.set("connected", result.accountId);
+        kickCloudStorage(cloudStorage.readDue);
+      } else location.searchParams.set("problem", result.problem);
+    } catch {
+      dependencies.log?.({
+        durationMs: 0,
+        event: "connector_authorization_callback_failed",
+        method: "GET",
+        path: context.req.path,
+        provider,
+        requestId: context.get("requestId"),
+        status: 503,
+      });
+      location.searchParams.set("problem", "failed");
+    }
+    return callbackRedirect(context, location);
+  }
   const xBookmarks = createXBookmarksService({
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
@@ -657,6 +742,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const location = new URL(returnPath, dependencies.config.appBaseUrl);
     if (attemptId) location.searchParams.set("connection_attempt", attemptId);
     else location.searchParams.set("connection_result", "restart_required");
+    return callbackRedirect(context, location);
+  }
+  function callbackRedirect(context: Context<AppEnv>, location: URL): Response {
     context.header("Cache-Control", "no-store");
     context.header("Pragma", "no-cache");
     context.header("Referrer-Policy", "no-referrer");
@@ -747,6 +835,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   const accountDeletion = createAccountDeletionService({
     db: dependencies.db,
+    dropbox,
     encryptionKey: dependencies.config.encryptionKey,
     google,
     now,
@@ -1480,6 +1569,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       return connectorCallbackRedirect(context, "/settings?section=connections", null);
     }
     const query = parsed.data;
+    // Google sends every sign-in to this one address, and the state says what it was for.
+    if (await cloudStorage.startedGoogle(query.state).catch(() => false))
+      return completeCloudCallback(context, "google", query);
     return completeConnectorCallback(context, "google", () =>
       connectors.handleGoogleAuthorizationCallback({
         ...(query.code ? { code: query.code } : {}),
@@ -1573,6 +1665,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       return context.body(null, 503);
     }
   });
+  app.get("/v1/cloud-storage/callback/dropbox", async (context) => {
+    const parsed = googleCallbackSchema.safeParse(context.req.query());
+    if (parsed.success) return completeCloudCallback(context, "dropbox", parsed.data);
+    const location = new URL(cloudStoragePath, dependencies.config.appBaseUrl);
+    location.searchParams.set("problem", "failed");
+    return callbackRedirect(context, location);
+  });
   app.get("/v1/x-bookmarks/callback", async (context) => {
     const parsed = xCallbackSchema.safeParse(context.req.query());
     if (!parsed.success) {
@@ -1639,6 +1738,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const computers = createComputerService({
     apiBaseUrl: dependencies.config.apiBaseUrl,
     db: dependencies.db,
+    icloud: cloudStorage.recordICloud,
     now,
     tasks,
   });
@@ -1768,6 +1868,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     "/v1/project-invites/*",
     "/v1/friends",
     "/v1/friends/*",
+    "/v1/cloud-storage",
+    "/v1/cloud-storage/*",
     "/v1/computers",
     "/v1/computers/*",
     "/v1/appearances",
@@ -2372,6 +2474,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     habits: createHabitService({ db: dependencies.db, now, tasks }),
     mutationContext,
   });
+  registerCloudStorageRoutes({
+    app,
+    changesWaiting: () => kickCloudStorage(cloudFiles.runChanges),
+    files: cloudFiles,
+    mutationContext,
+    readingWaiting: () => kickCloudStorage(cloudStorage.readDue),
+    storage: cloudStorage,
+  });
   registerComputerRoutes({ app, computers, mutationContext });
   registerAppearanceRoutes({
     app,
@@ -2766,6 +2876,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       if (blocked.failed)
         throw new Error("Some blocked Mail maintenance runs could not be re-checked.");
     },
+    runCloudStorage,
     async syncDueConnectors() {
       const observeFreshness = async () => {
         const freshnessStartedAt = Date.now();

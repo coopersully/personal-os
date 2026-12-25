@@ -112,6 +112,8 @@ operational ledger.
 | `X_CLIENT_ID` | X OAuth 2.0 client ID |
 | `X_CLIENT_SECRET` | X OAuth confidential-client secret (if configured) |
 | `X_REDIRECT_URI` | Exact registered X OAuth callback |
+| `DROPBOX_CLIENT_ID` | Dropbox app key. Optional: without it Cloud storage leaves Dropbox out |
+| `DROPBOX_CLIENT_SECRET` | Dropbox app secret. Its callback is `<API_BASE_URL>/v1/cloud-storage/callback/dropbox` |
 
 Generate the encryption key outside the repository and store it in the deployment platform's secret manager. Rotating it requires reauthorizing currently connected accounts. Do not rotate it while any account holds a verified invitation phone or an Agent Texting connection: phone claims are sealed and fingerprinted with this key, and no re-fingerprinting procedure exists yet. After a rotation, existing phone claims stop matching and one phone could be claimed by a second account.
 

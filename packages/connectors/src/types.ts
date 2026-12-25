@@ -376,11 +376,37 @@ export function throwIfProviderOperationCancelled(operation?: ProviderOperationO
   }
 }
 
-export type GoogleAuthorizationService = "calendar" | "mail";
+/** `storage` covers only how full the account is. `storage_files` adds names, sizes and dates. */
+export type GoogleAuthorizationService = "calendar" | "mail" | "storage" | "storage_files";
+
+export type GoogleStorage = {
+  /** Null when the plan has no limit. */
+  totalBytes: number | null;
+  /** Everything counted against the plan: Drive with its trash, Gmail and Photos. */
+  usedBytes: number;
+  /** Drive's share, its trash included. */
+  driveBytes: number;
+  trashBytes: number;
+};
+export type GoogleDriveFile = {
+  id: string;
+  name: string;
+  isFolder: boolean;
+  parentId: string | null;
+  size: number;
+  modifiedAt: string;
+  openedAt: string | null;
+};
 
 export type GoogleConnector = {
   /** Withdraws nohmi's whole grant for this Google account. Access that is already gone counts. */
   revokeAccess?: (credentials: GoogleCredentials) => Promise<void>;
+  getStorage?: (credentials: GoogleCredentials) => Promise<CredentialResult<GoogleStorage>>;
+  /** One page of the files this person owns, folders included. */
+  listDriveFiles?: (
+    credentials: GoogleCredentials,
+    pageToken: string | null,
+  ) => Promise<CredentialResult<{ files: GoogleDriveFile[]; nextPageToken: string | null }>>;
   downloadMailAttachment?: (
     credentials: GoogleCredentials,
     messageId: string,

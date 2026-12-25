@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type Database, oauthStates } from "@personal-os/database";
 import type {
+  CloudReach,
   ConnectorAuthorizationOutcome,
   ConnectorAuthorizationProvider,
   ConnectorAuthorizationStatus,
@@ -19,12 +20,14 @@ const AUTHORIZATION_PURGE_BATCH_SIZE = 1_000;
 type AuthorizationAttemptRow = typeof oauthStates.$inferSelect;
 type ClosedAuthorizationStatus = Exclude<ConnectorAuthorizationStatus, "pending">;
 type AuthorizationDatabase = Pick<Database, "update">;
+/** Cloud storage reports its own outcome, so only the others are offered by attempt. */
+type AuthorizationProvider = ConnectorAuthorizationProvider | "dropbox" | "google_storage";
 
 type CreateAuthorizationAttemptInput = {
-  provider: ConnectorAuthorizationProvider;
+  provider: AuthorizationProvider;
   redirectUri: string;
-  requestedServices: GoogleConnectionService[] | null;
-  returnPath: "/setup" | "/settings?section=connections";
+  requestedServices: (GoogleConnectionService | CloudReach)[] | null;
+  returnPath: "/setup" | "/settings?section=connections" | "/settings/cloud-storage";
   targetAccountId: string | null;
   userId: string;
 };
@@ -64,7 +67,7 @@ export function createConnectorAuthorizationService({
   now,
 }: ConnectorAuthorizationServiceOptions) {
   async function attemptByState(
-    provider: ConnectorAuthorizationProvider,
+    provider: AuthorizationProvider,
     state: string,
   ): Promise<AuthorizationAttemptRow | null> {
     const [attempt] = await db
@@ -98,6 +101,11 @@ export function createConnectorAuthorizationService({
   }
 
   return {
+    /** Whether a sign-in with this state was started for `provider`, finished or not. */
+    async started(provider: AuthorizationProvider, state: string): Promise<boolean> {
+      return !!(await attemptByState(provider, state));
+    },
+
     async close(
       input: CloseAuthorizationAttemptInput,
       executor: AuthorizationDatabase = db,
@@ -106,7 +114,7 @@ export function createConnectorAuthorizationService({
     },
 
     async consume(
-      provider: ConnectorAuthorizationProvider,
+      provider: AuthorizationProvider,
       state: string,
       requestId: string,
     ): Promise<

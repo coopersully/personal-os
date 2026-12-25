@@ -4252,7 +4252,10 @@ export function createConnectorService({
       );
       const profileResult = await google.getProfile(googleCredentials);
       googleCredentials = profileResult.credentials;
-      const requestedServices = consumed.attempt.requestedServices ?? ["calendar", "mail"];
+      const requestedServices = (consumed.attempt.requestedServices ?? [
+        "calendar",
+        "mail",
+      ]) as NonNullable<ReturnType<typeof googleGrantedServices>>;
       const grantedServices = googleGrantedServices(googleCredentials);
       const target = consumed.attempt.targetAccountId
         ? await getAccount(consumed.attempt.userId, consumed.attempt.targetAccountId)

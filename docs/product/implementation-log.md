@@ -9,6 +9,17 @@
 - Repeating iCloud and nohmi events show on every day they happen, and Notion Calendar's "Busy" copies
   fold again. See the [checklist](../issues/calendar-agenda-timeline.md).
 
+## 2026-12-25 — Cloud storage: iCloud, Google and Dropbox in one place
+
+- **Settings, Cloud storage** shows how full each account is, when it fills up at the current pace and
+  what it costs. A Mac linked under Devices reads iCloud, because Apple has no way in for other apps.
+- One yes or no appears there and in Today when Google's trash would make room or a paid Dropbox sits
+  unused.
+- With file names turned on, one search covers every account. Agents can read or tidy Dropbox files as far
+  as the person allows. Anything for the trash asks first, and every change can be undone for 30 days.
+- Dropbox and Google each need one registration step before they can be linked in production. See the
+  [checklist](../issues/cloud-storage.md).
+
 ## 2026-12-25 — Devices: your own computers
 
 - **Settings, Devices** shows each computer the person adds: whether it is on, how full it is and when it

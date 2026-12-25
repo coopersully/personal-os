@@ -737,6 +737,7 @@ describe("domain schemas", () => {
       "pinterest",
       "reminders",
       "settings",
+      "storage",
       "tasks",
       "texting",
     ]);

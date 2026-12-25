@@ -16,6 +16,7 @@ const looks: Record<GuideTopic, { icon: IconName; color: (t: Theme) => string }>
   tasks: { icon: "tasks", color: (t) => t.tasks },
   calendar: { icon: "calendar", color: (t) => t.calendar },
   finances: { icon: "finances", color: (t) => t.finances },
+  storage: { icon: "cloud", color: () => rowTone.storage },
   memory: { icon: "memory", color: () => rowTone.memory },
   rituals: { icon: "moon", color: () => rowTone.night },
   devices: { icon: "monitor", color: () => rowTone.ink },

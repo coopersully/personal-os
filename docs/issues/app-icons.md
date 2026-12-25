@@ -16,7 +16,9 @@ workspace icons.
 ## Workspaces on the Home Screen
 
 - [x] A page for each workspace (`/open/mail/`) with that workspace's icon, which opens the app there
-- [x] A guide for adding them at `/home-screen/`, linked from Settings, Look
+- [x] A setup page in the iPhone app (Settings, Look, Workspace icons) that opens each one to add
+- [x] The same guide on the public site at `/home-screen/`
+- [ ] Both paths kept on nohmi.xyz when the app moves to app.nohmi.xyz
 - [ ] Opened from the Home Screen on a simulator, with "Open as Web App" on and off
 
 ## Acceptance

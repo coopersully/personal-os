@@ -4,7 +4,6 @@ import { Linking, Text } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { DetailsBody } from "../../components/forms/details-body";
 import { RowTile, rowTone } from "../../components/forms/row-look";
-import { publicDocumentUrl } from "../../lib/public-documents";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { opensTour } from "../../navigation/tour-access";
 import { useTheme } from "../../theme";
@@ -115,11 +114,7 @@ export function PhoneLookScreen() {
           leading={<RowTile icon="grid" color={rowTone.gray} />}
           title="Workspace icons"
           detail="Put Mail, Tasks and more on your Home Screen"
-          onPress={() =>
-            void Linking.openURL(publicDocumentUrl("home-screen")).catch(() =>
-              actionToast("Couldn’t open the guide").error("Open nohmi.xyz/home-screen in Safari."),
-            )
-          }
+          onPress={() => router.push("/settings/workspace-icons")}
         />
       </RowGroup>
     </PhonePage>

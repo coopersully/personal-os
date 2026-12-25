@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { type PropsWithChildren, type ReactElement, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RowTiles } from "../../components/forms/row-look";
+import { WorkspaceIconsScreen } from "../appearance/workspace-icons";
 import { failedRuns, PhoneActivityScreen } from "./activity-phone";
 import { cadenceLine } from "./agent-cadence";
 import { AgentUpkeepScreen, rebaseSteps } from "./agent-upkeep";
@@ -470,12 +471,23 @@ describe("The pages behind Settings", () => {
     expect(screen.queryByText("Couldn’t open iPhone settings")).toBeNull();
   });
 
-  it("opens the guide to workspace icons on the public site", async () => {
+  it("sets up a workspace icon from its own page, with one toast when that fails", async () => {
     show(<PhoneLookScreen />);
     fireEvent.click(await row("Workspace icons"));
-    expect(h.openURL).toHaveBeenCalledWith("https://nohmi.xyz/home-screen/");
+    expect(h.router.push).toHaveBeenCalledWith("/settings/workspace-icons");
+    cleanup();
+    show(<WorkspaceIconsScreen />);
+    expect(h.title).toBe("Workspace icons");
+    for (const name of ["Today", "Mail", "Tasks", "Calendar", "Finances"]) {
+      fireEvent.click(await row(name));
+      expect(h.openURL).toHaveBeenLastCalledWith(
+        `https://nohmi.xyz/open/${name.toLowerCase()}/?add`,
+      );
+    }
+    for (const step of ["Tap Share", "Tap Add to Home Screen", "Tap Add"])
+      expect(screen.getByText(step)).toBeVisible();
     h.openURL.mockRejectedValueOnce(new Error("no"));
-    fireEvent.click(await row("Workspace icons"));
+    fireEvent.click(await row("Mail"));
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
   });
 });

@@ -51,13 +51,9 @@ export function briefEventWhen(event: MailBriefEvent, timeZone: string) {
       : event.startsAt);
   const when = eventWhenLabel({ ...event, endsAt, provider: "google" }, timeZone);
   // An email that names no end shows only when it starts.
-  const known =
-    event.endsAt || event.allDay
-      ? when
-      : when.replace(` – ${formatClock(event.startsAt, timeZone)}`, "");
-  // The hours stay on one line: a narrow screen breaks after the day, not before "PM".
-  const [day, hours] = known.split(" · ");
-  return hours ? `${day} · ${hours.replaceAll(" ", "\u00a0")}` : known;
+  return event.endsAt || event.allDay
+    ? when
+    : when.replace(` – ${formatClock(event.startsAt, timeZone)}`, "");
 }
 
 /** What the newest message says, in place of the email: its summary, or its own first lines. */
@@ -136,7 +132,12 @@ export function MailEventLine({
     >
       <Icon name={saved ? "check" : "calendar"} size={22} color={saved ? t.success : t.ink} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{when}</Text>
+        {/* The day and the hours each get a line, so a narrow screen never breaks a time in two. */}
+        {when.split(" · ").map((line) => (
+          <Text key={line} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
+            {line}
+          </Text>
+        ))}
         {!!event.location && (
           <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 14 }}>
             {event.location}

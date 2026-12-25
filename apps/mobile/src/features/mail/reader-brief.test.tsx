@@ -218,7 +218,8 @@ describe("the main button", () => {
     h.api.getMailBrief?.mockResolvedValue(brief({ event, next: "add_to_calendar" }));
     open();
     await screen.findByText("Not on your calendar");
-    expect(screen.getByText(/Saturday, Dec(?:ember)? 26.*7:00 PM$/)).toBeTruthy();
+    expect(screen.getByText(/^Saturday, Dec(?:ember)? 26$/)).toBeTruthy();
+    expect(screen.getByText("7:00 PM")).toBeTruthy();
     expect(screen.getByText("12 Oak St")).toBeTruthy();
     await waitFor(() => expect(buttons()).toEqual(["Reply", "Got it", "Add to calendar"]));
     fireEvent.click(screen.getByRole("button", { name: "Add to calendar" }));
@@ -252,7 +253,7 @@ describe("the main button", () => {
     );
     open();
     expect(await screen.findByText("On your calendar")).toBeTruthy();
-    expect(screen.getByText(/7:00 PM – 9:00 PM$/)).toBeTruthy();
+    expect(screen.getByText("7:00 PM – 9:00 PM")).toBeTruthy();
     await waitFor(() => expect(buttons()).toEqual(["Reply", "Got it"]));
   });
 });

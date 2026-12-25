@@ -35,6 +35,7 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 
 ## After merging
 
+- [x] (Dec 25) Merge the first part, PR 805.
 - [ ] Register nohmi with Dropbox and set `DROPBOX_CLIENT_ID` and `DROPBOX_CLIENT_SECRET` in production.
       Until then Dropbox is not offered.
 - [x] (Dec 25) Turn on the Drive API in nohmi's Google project and declare the two Drive permissions.
@@ -57,3 +58,6 @@ Owner: Cooper. Approved in full December 25, 2026, from the
   real account.
 - Every page: `apps/mobile/src/features/settings/cloud-storage.test.tsx`. The pages were looked at in a
   browser with sample data, in phone and desktop sizes, not in an iPhone build.
+- iCloud through the Mac: `apps/api/src/icloud-reporter.test.ts` runs the reporter's own programs on real
+  files, with the call to nohmi and macOS's trash as stand-ins. The server's side is in the integration
+  test above.

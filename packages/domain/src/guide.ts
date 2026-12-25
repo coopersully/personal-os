@@ -210,7 +210,7 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
         lines: [
           "It shows how full each account is, what it costs and the day it fills up.",
           "Let it read file names too, and one search covers all of them.",
-          "iCloud has no way in for other apps, so a Mac you added under Devices reads how much room is left.",
+          "iCloud has no way in for other apps, so a Mac you added under Devices reads how much room is left. It can list and move your files too, once you turn file names on.",
         ],
       },
       {
@@ -224,7 +224,7 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
     ],
     forAgents: [
       "get_cloud_storage lists the accounts you may use. An account that isn’t there is switched off for agents.",
-      "search_cloud_files finds files by name, largest or untouched longest. open_cloud_file reads one.",
+      "search_cloud_files finds files by name, largest or untouched longest. open_cloud_file reads one, except in iCloud.",
       "organize_cloud_files moves, renames or trashes files. Put one cleanup in one request, so the person answers once.",
       "Report a change as done only when its status says so. undo_cloud_change reverses a whole request.",
     ],

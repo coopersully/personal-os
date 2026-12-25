@@ -161,7 +161,7 @@ describe.sequential("project templates", { timeout: 30_000 }, () => {
     ]);
     const template = await api.save(source.id);
     expect(
-      template.tasks.map((task: { title: string; dueInDays: number }) => [
+      template.tasks.map((task: { title: string; dueInDays: number | null }) => [
         task.title,
         task.dueInDays,
       ]),

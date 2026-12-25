@@ -202,6 +202,16 @@ export function dayEvents(
   };
 }
 
+/** Whether an event shares time with another: short ones drawn side by side may only be close. */
+export function overlapsAnother(event: CalendarEvent, layouts: readonly DayEventLayout[]) {
+  return layouts.some(
+    ({ event: other }) =>
+      other !== event &&
+      Date.parse(other.startsAt) < Date.parse(event.endsAt) &&
+      Date.parse(other.endsAt) > Date.parse(event.startsAt),
+  );
+}
+
 /** Agenda days in order, omitting days with nothing on them. */
 export function agendaSections(
   events: CalendarEvent[],

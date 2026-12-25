@@ -22,6 +22,10 @@ export type SearchSource = {
   where: string;
 };
 const source = (value: SearchSource) => value;
+/** The merchant and day the ledger shows: the person's own name for it, on their calendar. */
+const merchant = "coalesce(m.display_name, t.merchant)";
+const postingDay =
+  "CASE WHEN t.transaction_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' AND pg_input_is_valid(t.transaction_date, 'timestamp with time zone') THEN to_char(t.transaction_date::timestamptz AT TIME ZONE u.planning_timezone, 'YYYY-MM-DD') ELSE t.transaction_date END";
 export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]> = {
   calendar: [
     source({
@@ -124,12 +128,11 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
   ],
   finances: [
     source({
-      from: "finance_active_transactions t JOIN finance_accounts a ON a.id = t.account_id AND a.user_id = t.user_id",
+      from: "finance_active_transactions t JOIN finance_accounts a ON a.id = t.account_id AND a.user_id = t.user_id JOIN users u ON u.id = t.user_id LEFT JOIN finance_merchants m ON m.id = t.merchant_id AND m.user_id = t.user_id",
       kind: "Transaction",
-      title: "t.merchant",
-      preview:
-        "concat(coalesce(t.currency_code, 'USD'), ' ', to_char(t.amount_cents / 100.0, 'FM999999999990.00'), ' · ', t.transaction_date, ' · ', a.name, ' · ', coalesce(t.category, 'Uncategorized'))",
-      text: "concat(t.merchant, ' ', t.notes, ' ', t.category, ' ', t.transaction_date, ' ', (t.amount_cents / 100.0)::text, ' ', a.name)",
+      title: merchant,
+      preview: `concat(coalesce(t.currency_code, 'USD'), ' ', to_char(t.amount_cents / 100.0, 'FM999999999990.00'), ' · ', ${postingDay}, ' · ', a.name, ' · ', coalesce(t.category, 'Uncategorized'))`,
+      text: `concat(${merchant}, ' ', t.merchant, ' ', t.notes, ' ', t.category, ' ', ${postingDay}, ' ', (t.amount_cents / 100.0)::text, ' ', a.name)`,
       href: "'/finances/transactions?transactionId=' || t.id",
       state: "CASE WHEN t.pending THEN 'Pending' ELSE NULL END",
       where: "TRUE",

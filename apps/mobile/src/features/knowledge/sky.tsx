@@ -35,6 +35,7 @@ import {
 import { MemoryBody, MemoryText } from "./controls";
 import { MemorySkyArt } from "./memory-picture";
 import { memoryAge, memoryLabel, memorySource } from "./presentation";
+import type { MemoryHold } from "./row-actions";
 import {
   clusterLooks,
   dotsPerCluster,
@@ -92,9 +93,11 @@ const held = (memory: KnowledgeOverviewMemory) =>
 function MemoryRows({
   items,
   open,
+  hold,
 }: {
   items: readonly KnowledgeOverviewMemory[];
   open: (id: string) => void;
+  hold: MemoryHold;
 }) {
   return (
     <RowGroup>
@@ -110,6 +113,7 @@ function MemoryRows({
             />
           }
           onPress={() => open(memory.id)}
+          hold={hold(memory)}
         />
       ))}
     </RowGroup>
@@ -122,6 +126,7 @@ export function MemorySky({
   access,
   overview,
   open,
+  hold,
   openCluster,
   openPrivate,
   onAdd,
@@ -131,6 +136,7 @@ export function MemorySky({
   access: MemoryAccess;
   overview: Overview;
   open: (id: string) => void;
+  hold: MemoryHold;
   openCluster: (id: KnowledgeCluster) => void;
   openPrivate: () => void;
   onAdd: () => void;
@@ -204,7 +210,7 @@ export function MemorySky({
                 newest.length > 0 && (
                   <>
                     <SectionTitle title="Newest" />
-                    <MemoryRows items={newest} open={open} />
+                    <MemoryRows items={newest} open={open} hold={hold} />
                   </>
                 )
               }
@@ -414,12 +420,14 @@ export function MemoryGroup({
   cluster,
   overview,
   open,
+  hold,
   onBack,
 }: {
   /** Left out for the private memories. */
   cluster?: KnowledgeCluster;
   overview: Overview;
   open: (id: string) => void;
+  hold: MemoryHold;
   onBack: () => void;
 }) {
   useWorkspaceHeader({ detail: { title: "Memory", onBack } });
@@ -454,7 +462,7 @@ export function MemoryGroup({
         </MemoryText>
       </View>
       {listed > 0 ? (
-        <MemoryRows items={items?.slice(0, limit) ?? []} open={open} />
+        <MemoryRows items={items?.slice(0, limit) ?? []} open={open} hold={hold} />
       ) : (
         <MemoryText>{value ? "Nothing is here anymore." : "Memory didn’t load."}</MemoryText>
       )}

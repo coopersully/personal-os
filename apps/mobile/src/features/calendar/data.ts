@@ -153,8 +153,11 @@ export function useToday(timeZone: string | undefined): LocalDate | null {
 }
 
 /** Calendar sources share the Settings cache, so a change in either place is seen by both. */
-export function useCalendars() {
-  return useSettingsResource("calendar-sources", (api) => api.listCalendars());
+export function useCalendars(
+  /** False on a row, which uses what its screen read: a row that mounts must not read again. */
+  read = true,
+) {
+  return useSettingsResource("calendar-sources", (api) => api.listCalendars(), read);
 }
 
 /**

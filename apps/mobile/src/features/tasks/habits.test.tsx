@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { TrackerSession } from "@personal-os/api-client";
 import type { HabitList, TrackedHabit } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "./data";
@@ -517,4 +517,26 @@ it("keeps drafts, amounts and suggestion copy exact", () => {
       timeZone: "America/New_York",
     }).question,
   ).toBe("Walk Thursday at 6 PM?");
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("logs, pauses and archives a habit from its row", async () => {
+  h.data = { habits: [habit()], suggestions: [] };
+  h.updateHabit.mockResolvedValue(habit({ archived: true, revision: 5 }));
+  show(<HabitsScreen />);
+  const row = (await screen.findAllByRole("button", { name: /^Walk/ }))[0] as HTMLElement;
+  expect(held(row)).toEqual([expect.stringMatching(/today/), "Pause habit", "Archive habit"]);
+  fireEvent.click(screen.getByRole("button", { name: "Archive habit" }));
+  await waitFor(() =>
+    expect(h.updateHabit).toHaveBeenCalledWith(walk, { expectedRevision: 4, archived: true }),
+  );
 });

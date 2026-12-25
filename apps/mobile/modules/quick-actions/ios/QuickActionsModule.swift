@@ -5,7 +5,7 @@ import UIKit
 /// JavaScript runs, so it is held here until the signed-in app takes it.
 @MainActor
 enum PickedQuickAction {
-  static let changed = Notification.Name("PersonalOsQuickActionPicked")
+  nonisolated static let changed = Notification.Name("PersonalOsQuickActionPicked")
   static var type: String?
 }
 
@@ -29,8 +29,8 @@ public final class QuickActionsModule: Module {
     Name("QuickActions")
     Events("onPick")
 
-    OnStartObserving {
-      self.observer = NotificationCenter.default.addObserver(
+    OnStartObserving { [weak self] in
+      self?.observer = NotificationCenter.default.addObserver(
         forName: PickedQuickAction.changed, object: nil, queue: .main
       ) { [weak self] _ in
         self?.sendEvent("onPick")

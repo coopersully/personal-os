@@ -29,5 +29,5 @@ asked for this and approved the whole list on December 25, 2026. The rules and t
 ## Left
 
 - [ ] An iPhone build, then a look on a real iPhone: the tap you feel, the swipes in Tasks and the
-  shortcuts on the icon. The shortcuts are native code that has not run yet.
+  shortcuts on the icon. The native code compiles for the simulator but has not been tried.
 - [ ] Rows on Today, with its redesign.

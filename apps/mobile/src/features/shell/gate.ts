@@ -14,13 +14,16 @@ const shellSignInPaths: ReadonlySet<string> = new Set(["/login", "/forgot-passwo
 /** First-time account setup, which the shell draws full screen outside the workspace frame. */
 const setupPath = "/setup";
 
+/** Where an app that asks to sign in waits for the person's approval, also drawn full screen. */
+const connectPath = "/connect";
+
 /**
  * Whether the shell draws `pathname` itself rather than through Expo Router or the web host, so
  * an entry there needs neither preloaded.
  */
 export function shellDraws(pathname: string): boolean {
   const path = normalizedPath(pathname);
-  return shellSignInPaths.has(path) || path === setupPath;
+  return shellSignInPaths.has(path) || path === setupPath || path === connectPath;
 }
 
 export type WrittenLocation = { pathname: string; search: string; hash?: string };
@@ -51,6 +54,8 @@ export type ShellGate =
   | { kind: "sign-in"; screen: "sign-in" | "register" }
   /** First-time setup, or its replay from Settings, drawn full screen by the shell. */
   | { kind: "setup"; user: User }
+  /** An app's sign-in request, approved or refused full screen. */
+  | { kind: "connect"; user: User }
   /** Replace the location inside the shell. */
   | { kind: "redirect"; href: string }
   /** The web host renders this location, loaded on demand under the same history. */
@@ -90,6 +95,8 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
       navigationReturnTarget(new URLSearchParams(location.search).get("next")) ?? access.home;
     return { kind: "redirect", href: next };
   }
+  // The app is waiting on this answer, so it comes before setup and any workspace.
+  if (path === connectPath) return { kind: "connect", user };
   const unfinished = user.setup.status === "not_started" || user.setup.status === "in_progress";
   if (unfinished && path !== setupPath) return { kind: "redirect", href: setupPath };
   if (path === setupPath) return { kind: "setup", user };

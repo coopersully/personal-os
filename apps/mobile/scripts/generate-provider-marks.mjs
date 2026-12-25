@@ -12,7 +12,7 @@ const { renderToStaticMarkup } = webRequire("react-dom/server");
 
 // Artwork/provenance stay canonical in web BrandMark. Native bundles its rendered pixels,
 // never copies SVG paths or imports a trademark source independently.
-const providers = ["google", "apple", "icloud", "x"];
+const providers = ["google", "apple", "icloud", "x", "claude"];
 const directory = resolve(import.meta.dirname, "../assets/providers");
 await mkdir(directory, { recursive: true });
 const browser = await chromium.launch();

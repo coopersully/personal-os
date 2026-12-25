@@ -22,9 +22,11 @@ import {
   canInstallPhone,
   canReplaceMac,
   hasPower,
+  lostConnection,
   maximumAttempts,
   nextStep,
   recordFailure,
+  recordLostConnection,
 } from "./plan.mjs";
 
 const home =
@@ -59,7 +61,9 @@ function read(command, args, options = {}) {
   });
   if (result.error) throw result.error;
   if (result.status !== 0)
-    throw new Error(`${command} ${args[0] ?? ""} failed: ${result.stderr.trim().slice(-300)}`);
+    throw new Error(`${command} ${args[0] ?? ""} failed: ${result.stderr.trim().slice(-300)}`, {
+      cause: result.stderr,
+    });
   return result.stdout.trim();
 }
 
@@ -256,28 +260,35 @@ function devicectl(...args) {
   }
 }
 
-/** Returns false while the phone is away or in use; that is waiting, not a failure. */
+const phoneBuild = (config) =>
+  devicectl("device", "info", "apps", "--device", config.phone, "--bundle-id", phoneId).apps?.[0]
+    ?.bundleVersion;
+
+/** Returns false while the phone is away, in use or dropping out; that is waiting, not a failure. */
 function installPhone(config, waiting) {
+  if (Date.now() < (waiting.retryAt ?? 0)) return false;
   let locked;
   try {
     locked = devicectl("device", "info", "lockState", "--device", config.phone).passcodeRequired;
   } catch {
     return false;
   }
-  if (!canInstallPhone({ locked, waitingMs: Date.now() - waiting.since })) return false;
-  devicectl("device", "install", "app", "--device", config.phone, waiting.path);
-  const { apps } = devicectl(
-    "device",
-    "info",
-    "apps",
-    "--device",
-    config.phone,
-    "--bundle-id",
-    phoneId,
-  );
-  if (apps?.[0]?.bundleVersion !== waiting.buildNumber)
-    throw new Error("The phone does not report the new build.");
-  return true;
+  try {
+    // An install whose connection dropped may have finished on the phone anyway.
+    if (waiting.lost && phoneBuild(config) === waiting.buildNumber) return true;
+    if (!canInstallPhone({ locked, waitingMs: Date.now() - waiting.since })) return false;
+    devicectl("device", "install", "app", "--device", config.phone, waiting.path);
+    if (phoneBuild(config) !== waiting.buildNumber)
+      throw new Error("The phone does not report the new build.");
+    return true;
+  } catch (error) {
+    if (!lostConnection(error)) throw error;
+    Object.assign(waiting, recordLostConnection(waiting, Date.now()));
+    say(`iPhone app: lost the phone while installing (${waiting.lost}). Keeping the build.`);
+    if (waiting.lost === 5)
+      notify("The iPhone app is built, but the phone keeps dropping the connection.");
+    return false;
+  }
 }
 
 const targets = {
@@ -336,7 +347,10 @@ async function pass() {
         });
         rmSync(waiting.path, { recursive: true, force: true });
         say(`${target.name}: installed ${revision.slice(0, 8)}.`);
-      } else say(`${target.name}: ${revision.slice(0, 8)} is ready and waiting to install.`);
+      } else {
+        save(app);
+        say(`${target.name}: ${revision.slice(0, 8)} is ready and waiting to install.`);
+      }
     } catch (error) {
       // Drop the staged build too: a retry starts clean instead of repeating a bad install.
       const { waiting: _waiting, ...rest } = app;

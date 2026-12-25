@@ -6,8 +6,10 @@ import {
   canInstallPhone,
   canReplaceMac,
   hasPower,
+  lostConnection,
   nextStep,
   recordFailure,
+  recordLostConnection,
 } from "./plan.mjs";
 
 const a = "a".repeat(40);
@@ -65,4 +67,22 @@ test("builds wait for power, and installs wait for a moment that interrupts nobo
   assert.ok(canInstallPhone({ locked: true, waitingMs: 0 }));
   assert.ok(!canInstallPhone({ locked: false, waitingMs: 60_000 }));
   assert.ok(canInstallPhone({ locked: false, waitingMs: 1_800_000 }));
+});
+
+test("a dropped phone connection keeps the build and backs off; a bad build still fails", () => {
+  const dropped = new Error("/usr/bin/xcrun devicectl failed: ...", {
+    cause: '"Connection invalid" (IXRemoteErrorDomain error 6)',
+  });
+  assert.ok(lostConnection(dropped));
+  assert.ok(lostConnection(Object.assign(new Error("spawnSync"), { code: "ETIMEDOUT" })));
+  assert.ok(!lostConnection(new Error("The phone does not report the new build.")));
+  assert.ok(!lostConnection(new Error("x failed: ApplicationVerificationFailed")));
+  let waiting = { revision: a, path: "x", since: 0 };
+  const delays = [];
+  for (let tries = 0; tries < 6; tries += 1) {
+    waiting = recordLostConnection(waiting, 0);
+    delays.push(waiting.retryAt / 60_000);
+  }
+  assert.deepEqual(delays, [5, 10, 20, 40, 60, 60]);
+  assert.equal(nextStep({ waiting }, a), "install");
 });

@@ -4,6 +4,8 @@ import { Icon, type IconName } from "./icons";
 export type RowAction = {
   id: string;
   label: string;
+  /** One word, for an action people use most. A menu of four or more shows these as buttons. */
+  short?: string;
   icon: IconName;
   onPress: () => void;
   disabled?: boolean;

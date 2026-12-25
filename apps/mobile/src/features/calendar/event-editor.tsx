@@ -26,6 +26,7 @@ import { expoBrowserHref, nativeDestination } from "../../navigation/destination
 import { useTheme } from "../../theme";
 import { useLeaveGuard } from "../shell/leave-guard";
 import { confirm } from "../tasks/ui";
+import { calendarChoice, useCalendarOptions } from "./calendar-options";
 import { CalendarTimePicker } from "./calendar-time-picker";
 import {
   isNotFound,
@@ -55,7 +56,7 @@ import {
   withStart,
 } from "./event-draft";
 import { EventFieldsPanel, hasLocalOptions } from "./event-fields-panel";
-import { calendarSourceLabel, timeZoneName } from "./logic";
+import { timeZoneName } from "./logic";
 import { NewEventFields } from "./new-event-fields";
 import { BottomRight, CalendarPill } from "./phone-parts";
 import { titleSuggestion, withSuggestion } from "./title-suggestion";
@@ -389,7 +390,7 @@ function EventForm({
   };
   const suggestion =
     event || locked ? null : titleSuggestion(draft.title, draft, new Date(), timeZone);
-  const names = calendars.map((candidate) => candidate.name);
+  const calendarOptions = useCalendarOptions(calendars);
   const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
   const zoneLabel =
     span && timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
@@ -553,13 +554,8 @@ function EventForm({
                     value={draft.calendarId}
                     // An event stays on its calendar; the API has no move.
                     disabled={!!event || locked}
-                    options={calendars.map((candidate) => ({
-                      value: candidate.id,
-                      label:
-                        names.filter((name) => name === candidate.name).length > 1
-                          ? `${candidate.name} · ${calendarSourceLabel(candidate)}`
-                          : candidate.name,
-                    }))}
+                    valueLabel={calendarChoice(calendarOptions, draft.calendarId)}
+                    options={calendarOptions}
                     onChange={(calendarId) => edit({ calendarId })}
                   />
                 </Section>

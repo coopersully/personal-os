@@ -341,6 +341,7 @@ export function TransactionFilters({
               />
               <EnumChoice
                 label="Order"
+                pair
                 value={view.sortDirection}
                 options={(["desc", "asc"] as const).map((direction) => ({
                   value: direction,

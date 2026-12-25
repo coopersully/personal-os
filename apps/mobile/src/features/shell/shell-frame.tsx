@@ -1,7 +1,9 @@
 import { type Href, router, usePathname } from "expo-router";
-import { type ComponentRef, type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useAccountMenu } from "../../components/account-menu";
 import { actionToast } from "../../components/action-toast";
+import { Dropdown } from "../../components/dropdown";
 import { Icon, type IconName } from "../../components/icons";
 import { ShellSidebarOpen, ShellTitle } from "../../components/shell-title";
 import {
@@ -10,7 +12,7 @@ import {
   WorkspaceClearance,
 } from "../../components/workspace-clearance";
 import { WorkspaceDock } from "../../components/workspace-dock";
-import { AccountMenuPanel, WorkspaceHeader } from "../../components/workspace-header";
+import { WorkspaceHeader } from "../../components/workspace-header";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { workspaceOrder } from "../../navigation/workspace-motion";
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
@@ -84,53 +86,12 @@ function RailLink({
 /** The account button at the foot of the rail, with its menu opening beside it. */
 function RailAccount() {
   const t = useTheme();
-  const path = usePathname();
-  const [open, setOpen] = useState(false);
-  const button = useRef<ComponentRef<typeof View>>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a route change closes the menu.
-  useEffect(() => setOpen(false), [path]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
   return (
-    <View style={styles.railAccount}>
-      <Pressable
-        ref={button}
-        accessibilityRole="button"
-        accessibilityLabel="Account menu"
-        accessibilityState={{ expanded: open }}
-        aria-expanded={open}
-        onPress={() => setOpen((value) => !value)}
-        style={({ pressed }) => [
-          styles.railLink,
-          (open || pressed) && { backgroundColor: t.pressed },
-        ]}
-      >
-        <View style={[styles.avatar, { backgroundColor: t.surface }]}>
-          <Icon name="profile" color={t.secondary} size={17} />
-        </View>
-      </Pressable>
-      {/* After its button, so Tab moves from the button into the menu. */}
-      {open ? (
-        <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss account menu"
-            tabIndex={-1}
-            onPress={() => setOpen(false)}
-            style={styles.railDismiss}
-          />
-          <AccountMenuPanel onClose={() => setOpen(false)} style={styles.railMenu} />
-        </>
-      ) : null}
-    </View>
+    <Dropdown label="Account menu" groups={useAccountMenu()} style={styles.railLink}>
+      <View style={[styles.avatar, { backgroundColor: t.surface }]}>
+        <Icon name="profile" color={t.secondary} size={17} />
+      </View>
+    </Dropdown>
   );
 }
 
@@ -354,15 +315,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     zIndex: 30,
-  },
-  railAccount: { width: 44, height: 44 },
-  railDismiss: { position: "absolute", left: -20, bottom: -20, width: 4000, height: 4000 },
-  railMenu: {
-    position: "absolute",
-    left: 48,
-    bottom: 0,
-    borderRadius: radius.panel,
-    boxShadow: "0px 12px 30px rgba(0,0,0,0.14)",
   },
   avatar: {
     width: 30,

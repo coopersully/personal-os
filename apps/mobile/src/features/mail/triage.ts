@@ -146,9 +146,10 @@ type Written =
  * Read, unread and archive change the person's real mailbox, so a change is recorded only once
  * the API confirms it: until then it is an overlay on the cached list, and dropping the overlay
  * is all a failed or unconfirmed write needs to put the conversation back. Every failure
- * re-reads Mail rather than assuming either outcome.
+ * re-reads Mail rather than assuming either outcome. `onChanged` receives a conversation as each
+ * confirmed change left it, for an open one that no loaded list may hold.
  */
-export function useMailTriage() {
+export function useMailTriage(onChanged?: (after: MailThreadSummary) => void) {
   const { api, owner, timeZone } = useMail();
   const { session } = useAuth();
   const client = useQueryClient();
@@ -258,6 +259,13 @@ export function useMailTriage() {
         return { ...data, pages: back ? withMailRow(pages, after) : pages };
       });
     }
+    // The open conversation is a copy of its own, and may have just left the list it came from.
+    // Its next change needs the revision this one made.
+    client.setQueriesData<MailThreadSummary>(
+      { queryKey: ["mail", owner, "selected-summary", thread.id] },
+      (open) => open && { ...open, ...fields },
+    );
+    onChanged?.(after);
     settle();
     return { state: "done", after };
   }

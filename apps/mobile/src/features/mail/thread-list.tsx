@@ -229,9 +229,12 @@ export function MailThreadList({
   const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
-  const triage = useMailTriage();
-  const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  // The open conversation may be in no loaded page, so it follows each confirmed change itself.
+  const triage = useMailTriage((after) =>
+    setNativeOpen((current) => (current?.id === after.id ? after : current)),
+  );
+  const cache = useQueryClient();
   /** A reply a deep link asked for on the opened conversation, with its saved draft if any. */
   const [nativeReplying, setNativeReplying] = useState<{
     draft?: MailDraft;
@@ -1170,12 +1173,7 @@ export function MailThreadList({
       {open && !composing && (
         <MailReader
           thread={open}
-          onViewed={async (thread) => {
-            const read = await triage.markViewed(thread);
-            if (read && !browser) {
-              setNativeOpen((current) => (current?.id === read.id ? read : current));
-            }
-          }}
+          onViewed={(thread) => void triage.markViewed(thread)}
           actions={actions(open, () => leaveFor(open.id))}
           leave={() => leaveFor(open.id)}
           compose

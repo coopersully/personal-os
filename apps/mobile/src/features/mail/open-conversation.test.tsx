@@ -1,0 +1,239 @@
+// @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
+import type { MailMessage, MailSetupAccount, MailThreadSummary } from "@personal-os/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type PropsWithChildren, useSyncExternalStore } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { BrowserMailWorkspace } from "./browser-workspace.web";
+import { InboxControls } from "./inbox-controls";
+import { MailThreadList } from "./thread-list";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+const h = vi.hoisted(() => ({
+  href: "/mail",
+  moved: new Set<() => void>(),
+  params: {} as Record<string, string>,
+  /** The mailbox as the API holds it: every write needs the revision it was read at. */
+  threads: new Map<string, unknown>(),
+  update: vi.fn(),
+  recap: vi.fn(),
+  toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
+}));
+const go = (href: string) => {
+  h.href = href;
+  for (const listener of h.moved) listener();
+};
+vi.mock("react-native", async () => import("../../../test/native"));
+vi.mock("react-native-svg", async () => import("../../../test/svg"));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
+vi.mock("../../components/glass-surface", () => ({
+  GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../navigation/workspace-motion", () => ({
+  workspaceOrder: ["mail"],
+  useWorkspaceMotion: () => null,
+}));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("./sender-avatar", () => ({ SenderAvatar: () => null }));
+vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+}));
+vi.mock("@personal-os/web/renderer", () => ({
+  useRendererLocation: () =>
+    new URL(
+      useSyncExternalStore(
+        (listener) => {
+          h.moved.add(listener);
+          return () => h.moved.delete(listener);
+        },
+        () => h.href,
+      ),
+      "https://example.test",
+    ),
+  useRendererNavigate: () => go,
+}));
+vi.mock("expo-router", () => ({
+  usePathname: () => "/mail",
+  router: { setParams: vi.fn(), push: vi.fn(), navigate: vi.fn() },
+  useLocalSearchParams: () => h.params,
+  useFocusEffect: () => {},
+}));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({
+    state: { user: { id: "owner", planningTimezone: "UTC" } },
+    session: { epoch: () => 0, api: () => api },
+  }),
+}));
+
+const account = "10000000-0000-4000-8000-0000000000a1";
+const inbox = "10000000-0000-4000-8000-0000000000b1";
+const id = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
+const summary = (n: number, patch: Partial<MailThreadSummary> = {}): MailThreadSummary => ({
+  accountId: account,
+  from: { name: `Sender ${n}`, address: `sender${n}@example.test` },
+  id: id(n),
+  mailboxIds: [inbox],
+  messageCount: 1,
+  provider: "google",
+  receivedAt: `2026-11-09T12:0${9 - n}:00.000Z`,
+  snippet: "",
+  starred: false,
+  subject: `Subject ${n}`,
+  unread: true,
+  updatedAt: "2026-11-09T13:00:00.000Z",
+  ...patch,
+});
+const stored = () => [...h.threads.values()] as MailThreadSummary[];
+const api = {
+  getWorkspaceSettings: async () => ({ workspace: "mail", preferences: {} }),
+  getMailSetupContext: async () => ({
+    accounts: [
+      {
+        accountId: account,
+        label: "Personal",
+        email: "me@example.test",
+        mailboxes: [{ accountId: account, id: inbox, name: "INBOX", role: "inbox" }],
+      },
+    ] as unknown as MailSetupAccount[],
+  }),
+  listMailThreadSummaries: async (query: { unread?: boolean }) =>
+    stored().filter(
+      (thread) => thread.mailboxIds.includes(inbox) && (!query.unread || thread.unread),
+    ),
+  getMailThread: async (thread: string) => h.threads.get(thread),
+  updateMailThread: h.update,
+  listMailMessages: async (threadId: string) => [
+    {
+      attachments: [],
+      bodyText: `Text of ${(h.threads.get(threadId) as MailThreadSummary).subject}`,
+      cc: [],
+      from: { name: "Sender", address: "sender@example.test" },
+      id: `message-${threadId}`,
+      messageId: null,
+      receivedAt: "2026-11-09T12:00:00.000Z",
+      references: [],
+      replyTo: [],
+      threadId,
+      to: [],
+    } satisfies MailMessage,
+  ],
+  getMailBrief: async () => {
+    throw new Error("no brief");
+  },
+  getMailThreadStewardship: async () => ({
+    agentSeenAt: null,
+    disposition: null,
+    obligations: [],
+    questions: [],
+  }),
+  getManagedMailHostSetup: async () => ({ schedules: [] }),
+  getManagedMailState: async () => ({ lists: [], decisions: [], latestStatus: null }),
+  getMailRuleSummary: async () => ({ needReply: 0, waiting: 0, filedToday: 0, handledToday: 0 }),
+  getMailSenderScreening: async () => ({ next: null, pending: 0 }),
+  getMailRecap: h.recap,
+  getMailLearning: async () => ({ habits: [], rules: [], suggestions: [] }),
+  listMailDrafts: async () => [],
+};
+
+let client: QueryClient;
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.href = "/mail";
+  h.params = {};
+  h.toast.loading.mockReturnValue("toast-1");
+  h.threads = new Map([1, 2, 3, 4].map((n) => [id(n), summary(n)]));
+  h.update.mockImplementation(async (thread: string, input: Record<string, unknown>) => {
+    const { expectedUpdatedAt, ...fields } = input;
+    const before = h.threads.get(thread) as MailThreadSummary;
+    if (expectedUpdatedAt !== before.updatedAt)
+      throw new ApiClientError({ code: "conflict", message: "Changed", status: 409 });
+    const after = {
+      ...before,
+      ...fields,
+      updatedAt: new Date(Date.parse(before.updatedAt) + 1).toISOString(),
+    };
+    h.threads.set(thread, after);
+    return after;
+  });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+afterEach(() => {
+  cleanup();
+  client.clear();
+});
+const wrap = (node: React.ReactNode) => (
+  <QueryClientProvider client={client}>{node}</QueryClientProvider>
+);
+const choose = async (action: string) => {
+  fireEvent.click(await screen.findByRole("button", { name: "Conversation actions" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: action })));
+};
+const read = (n: number) =>
+  waitFor(() => expect((h.threads.get(id(n)) as MailThreadSummary).unread).toBe(false));
+
+it("archives a conversation opened from Unread after reading it took it off that list", async () => {
+  h.href = "/mail?unread=1";
+  render(wrap(<BrowserMailWorkspace />));
+  fireEvent.click(await screen.findByRole("button", { name: /Sender 2/ }));
+  expect(await screen.findByText("Text of Subject 2")).toBeVisible();
+  await read(2);
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Sender 2/ })).toBeNull());
+
+  await choose("Archive");
+  await waitFor(() => expect((h.threads.get(id(2)) as MailThreadSummary).mailboxIds).toEqual([]));
+  await act(async () => {});
+  expect(h.toast.error.mock.calls).toEqual([]);
+  expect(h.toast.success).toHaveBeenCalledWith("Conversation archived", expect.anything());
+});
+
+it("follows each change to a conversation that is open but not in the loaded list", async () => {
+  // A link opens a conversation older than the page the inbox has read.
+  h.threads.set(id(9), summary(9, { receivedAt: "2026-10-01T12:00:00.000Z" }));
+  const listed = api.listMailThreadSummaries;
+  api.listMailThreadSummaries = async (query) =>
+    (await listed(query)).filter((thread) => thread.id !== id(9));
+  h.params = { notification: "widget", mailThread: id(9) };
+  try {
+    render(
+      wrap(
+        <InboxControls.Provider value={{ accountIds: undefined, title: "Inbox", heading: "All" }}>
+          <MailThreadList scope={{ kind: "inbox" }} />
+        </InboxControls.Provider>,
+      ),
+    );
+    expect(await screen.findByText("Text of Subject 9")).toBeVisible();
+    await read(9);
+    await choose("Star conversation");
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+    await choose("Remove star");
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(2));
+    await choose("Archive");
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenLastCalledWith("Conversation archived", expect.anything()),
+    );
+    expect(h.toast.error).not.toHaveBeenCalled();
+  } finally {
+    api.listMailThreadSummaries = listed;
+  }
+});

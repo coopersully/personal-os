@@ -77,7 +77,7 @@ test("refuses mutable images, unknown keys, shared runtime sockets and unsafe pa
 
 test("configuration preserves provider values without interpolation or cross-service leakage", () => {
   const source = {
-    APP_BASE_URL: "https://nohmi.xyz",
+    APP_BASE_URL: "https://app.nohmi.xyz",
     API_BASE_URL: "https://api.nohmi.xyz",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "x".repeat(32),
@@ -92,16 +92,16 @@ test("configuration preserves provider values without interpolation or cross-ser
     REGISTRATION_MODE: "invite",
     TEXTING_ENABLED: "true",
     TWILIO_AUTH_TOKEN: "preserve-me",
-    ALLOWED_ORIGINS: "https://nohmi.xyz,tauri://localhost",
+    ALLOWED_ORIGINS: "https://app.nohmi.xyz,tauri://localhost",
     GOOGLE_CALENDAR_WEBHOOK_URL:
       "https://api.nohmi.xyz/v1/connectors/google/calendar/notifications",
     GOOGLE_GMAIL_PUSH_AUDIENCE: "https://api.nohmi.xyz/v1/connectors/google/gmail/notifications",
     MCP_RESOURCE_URL: "https://mcp.nohmi.xyz/mcp",
   };
   const files = environmentFiles(source, "a".repeat(64));
-  assert.ok(files.api.includes("APP_BASE_URL=https://nohmi.xyz\n"));
+  assert.ok(files.api.includes("APP_BASE_URL=https://app.nohmi.xyz\n"));
   assert.ok(files.api.includes("API_BASE_URL=https://api.nohmi.xyz\n"));
-  assert.ok(files.api.includes("ALLOWED_ORIGINS=https://nohmi.xyz,tauri://localhost\n"));
+  assert.ok(files.api.includes("ALLOWED_ORIGINS=https://app.nohmi.xyz,tauri://localhost\n"));
   assert.ok(
     files.api.includes("GOOGLE_REDIRECT_URI=https://api.nohmi.xyz/v1/connectors/google/callback\n"),
   );
@@ -120,7 +120,7 @@ test("configuration preserves provider values without interpolation or cross-ser
   assert.ok(files.api.includes("MCP_RESOURCE_URL=https://mcp.nohmi.xyz/mcp\n"));
   assert.ok(files.mcp.includes("OAUTH_AUTHORIZATION_SERVER_URL=https://api.nohmi.xyz\n"));
   assert.ok(files.mcp.includes("MCP_PUBLIC_URL=https://mcp.nohmi.xyz\n"));
-  assert.equal(source.APP_BASE_URL, "https://nohmi.xyz");
+  assert.equal(source.APP_BASE_URL, "https://app.nohmi.xyz");
   assert.ok(files.api.includes("LEGACY_API_BASE_URL=https://nohmi-api.coopersully.me\n"));
   assert.ok(files.api.includes("LEGACY_APP_BASE_URL=https://nohmi.coopersully.me\n"));
   assert.ok(files.api.includes("LEGACY_MCP_RESOURCE_URL=https://nohmi-mcp.coopersully.me/mcp\n"));
@@ -222,7 +222,7 @@ test("edge services have distinct fixed addresses regardless of restart order", 
 
 test("production Plaid accepts only an explicit production credential pair and keeps values intact", () => {
   const source = {
-    APP_BASE_URL: "https://nohmi.xyz",
+    APP_BASE_URL: "https://app.nohmi.xyz",
     API_BASE_URL: "https://api.nohmi.xyz",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "x".repeat(32),

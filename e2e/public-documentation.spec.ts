@@ -23,11 +23,11 @@ test.describe("public documentation without JavaScript or a session", () => {
   test.use({ javaScriptEnabled: false });
 
   test("the product landing page is readable and navigable", async ({ page }) => {
-    const response = await page.goto("/");
+    const response = await page.goto("/welcome/");
     expect(response?.status()).toBe(200);
     await expect(
       page.getByRole("navigation", { name: "Workspace guides" }).getByRole("link"),
-    ).toHaveCount(4);
+    ).toHaveCount(5);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "a little less to keep in your head.",
     );
@@ -99,7 +99,7 @@ test.describe("public documentation without JavaScript or a session", () => {
       const chapter = page.locator(`#${workspace}`);
       await expect(
         chapter.locator(".public-guide-screenshot .device-screen__capture"),
-      ).toHaveAttribute("src", `/brand/devices/${workspace}-premiere.jpg`);
+      ).toHaveAttribute("src", `/brand/screens/${workspace}.webp`);
       await expect(chapter.locator(".public-guide-example")).toHaveCount(2);
     }
     await contents.getByRole("link", { name: "Finances", exact: true }).click();
@@ -228,7 +228,7 @@ test("the product landing page links to dedicated authentication and public docu
   page,
 }) => {
   await page.route("**/v1/**", (route) => route.abort());
-  await page.goto("/");
+  await page.goto("/welcome/");
   await expect(
     page.getByRole("heading", { level: 1, name: "a little less to keep in your head." }),
   ).toBeVisible();
@@ -253,6 +253,30 @@ test("the product landing page links to dedicated authentication and public docu
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy policy");
 });
 
+test("the opening plays once a visit and never over a waitlist link", async ({ page }) => {
+  await page.route("**/v1/**", (route) => route.abort());
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes)
+          if (node instanceof Element && node.matches(".landing-curtain"))
+            document.documentElement.dataset.sawLandingCurtain = "true";
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const root = page.locator("html");
+  await page.goto("/welcome/#waitlist-confirm=token");
+  await expect(page.getByRole("button", { name: "Confirm email" })).toBeVisible();
+  await expect(root).not.toHaveAttribute("data-saw-landing-curtain", "true");
+  await page.goto("/docs/");
+  await page.goto("/welcome/");
+  await expect(root).toHaveAttribute("data-saw-landing-curtain", "true");
+  await expect(page.locator(".landing-curtain")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Yes", exact: true })).toBeEnabled();
+  await expect(root).not.toHaveAttribute("data-saw-landing-curtain", "true");
+});
+
 test("sign-up is directly addressable and browser history restores the auth page", async ({
   page,
 }) => {
@@ -273,36 +297,24 @@ test("sign-up is directly addressable and browser history restores the auth page
   await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
 });
 
-test("login restores a protected destination and does not replace the product root", async ({
+test("login restores a protected destination and the app opens at its own root", async ({
   page,
 }) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
   await page.goto("/settings?page=security");
   await expect(page).toHaveURL(/\/login\?next=/);
   await submitSignIn(page, { email: "demo+full@nohmi.test", password: "#%YxqD2Kz%8S#3" });
   await expect(page).toHaveURL(/\/settings\?page=security$/);
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.addInitScript(() => {
-    new MutationObserver((records) => {
-      if (
-        records.some((record) =>
-          [...record.addedNodes].some(
-            (node) => node instanceof Element && node.matches(".landing-curtain"),
-          ),
-        )
-      )
-        document.documentElement.dataset.sawLandingCurtain = "true";
-    }).observe(document, { childList: true, subtree: true });
-  });
   for (const destination of ["/", "/login", "/signup"]) {
     await page.goto(destination);
     await expect(page).toHaveURL(/\/today$/);
-    await expect(page.locator("html")).not.toHaveAttribute("data-saw-landing-curtain", "true");
   }
   await page.goto("/privacy/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy policy");
 });
 
-for (const path of ["/", "/docs/"]) {
+for (const path of ["/welcome/", "/docs/"]) {
   test(`public navigation docks on scroll and clears at the top on ${path}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(path);
@@ -367,12 +379,12 @@ test("public button highlights retain readable labels in dark system appearance"
 }) => {
   test.skip(isMobile, "Hover is a pointer interaction.");
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/");
+  await page.goto("/welcome/");
   for (const control of [
     page
       .getByRole("navigation", { name: "product navigation" })
       .getByRole("link", { name: "docs" }),
-    page.getByRole("button", { name: "Keep it", exact: true }),
+    page.getByRole("button", { name: "Yes", exact: true }),
     page.getByRole("button", { name: "No", exact: true }),
   ]) {
     await control.hover();
@@ -399,35 +411,4 @@ test("public button highlights retain readable labels in dark system appearance"
       )
       .toBeGreaterThanOrEqual(4.5);
   }
-});
-
-test("the phone runs the mobile task editor with disposable records", async ({ page }) => {
-  await page.goto("/");
-  const phone = page.frameLocator('iframe[title="Premiere night task workspace"]');
-  const frame = page.getByTitle("Premiere night task workspace");
-  await frame.scrollIntoViewIfNeeded();
-  await expect
-    .poll(() =>
-      frame.evaluate((node) => {
-        const tile = node.closest("#workspaces");
-        if (!tile) return false;
-        const screen = node.getBoundingClientRect();
-        const bounds = tile.getBoundingClientRect();
-        return screen.height > 0 && screen.top >= bounds.top && screen.bottom <= bounds.bottom + 1;
-      }),
-    )
-    .toBe(true);
-  await phone.getByRole("button", { name: "Open task: Send the guest list" }).click();
-  await phone.getByRole("textbox", { name: "Title", exact: true }).fill("Confirm the guest list");
-  await phone.getByRole("button", { name: "Save changes" }).click();
-  await phone.getByRole("checkbox", { name: "Complete Confirm the guest list" }).click();
-  await expect(
-    phone.getByRole("checkbox", { name: "Reopen Confirm the guest list" }),
-  ).toBeChecked();
-  await phone.getByRole("button", { name: "Add task" }).click();
-  await phone.getByRole("textbox", { name: "Title", exact: true }).fill("Test the microphones");
-  await phone.getByRole("button", { name: "Add task" }).click();
-  await expect(
-    phone.getByRole("button", { name: "Open task: Test the microphones" }),
-  ).toBeVisible();
 });

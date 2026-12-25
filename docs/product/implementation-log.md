@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — A new landing page, and the app at app.nohmi.xyz
+
+- `nohmi.xyz` is the landing page and the documents. The app opens at `app.nohmi.xyz`, and older app
+  links on `nohmi.xyz` go there.
+- The landing and the guide show the iPhone app's current screens. The landing no longer loads the app.
+- See the [checklist](../issues/app-nohmi-xyz.md) for the live move.
+
 ## 2026-12-25 — The iPhone app no longer closes on Agents
 
 - Agents and automations opened code the iPhone's JavaScript engine can't run, which closed the app. Mail

@@ -4,6 +4,12 @@
 // read it from here, so production nginx can be checked against one list.
 import { legacyGuideChapters } from "./guide-pages.js";
 
+/**
+ * The landing's directory. nohmi.xyz answers `/` with this page and app.nohmi.xyz answers `/` with
+ * the app shell; a host without either name (local runs, browser tests) serves both addresses.
+ */
+export const landingSlug = "welcome";
+
 /** Directory pages rendered by the public generator, each served as `/<slug>/index.html`. */
 export const publicDocumentSlugs = [
   "about",
@@ -199,8 +205,7 @@ export function ownerOf(path: string): StaticOwner | null {
   if (path.startsWith("/_expo/") || path.startsWith("/assets/")) return "bundle";
   if (path.startsWith("/fonts/")) return "font";
   if (iconFile.test(path)) return "icon";
-  if (path.startsWith("/previews/") || activeCardPreviewFiles.includes(path))
-    return "public-preview";
+  if (activeCardPreviewFiles.includes(path)) return "public-preview";
   if (path.startsWith("/brand/")) return "public-media";
   if (path === "/robots.txt" || path === "/sitemap.xml") return "search";
   if (path === staticOutputManifestPath || path === "/metadata.json" || path === releaseStampPath)
@@ -214,7 +219,9 @@ export function ownerOf(path: string): StaticOwner | null {
   const directory = path.replace(/^\/|\/index\.html$/g, "");
   if (
     path.endsWith("/index.html") &&
-    (publicDirectoryPaths.includes(directory) || researchDirectory.test(directory))
+    (directory === landingSlug ||
+      publicDirectoryPaths.includes(directory) ||
+      researchDirectory.test(directory))
   )
     return "public-document";
   return null;
@@ -256,7 +263,8 @@ export function canonicalRoutes(files: readonly string[]): string[] {
     "/icon.svg",
     "/favicon-32.png",
     "/apple-touch-icon.png",
-    "/previews/tasks/",
+    `/${landingSlug}`,
+    `/${landingSlug}/`,
     "/missing-asset.0000.png",
     "/assets/missing.0000.js",
     "/_expo/static/js/web/missing-0000.js",

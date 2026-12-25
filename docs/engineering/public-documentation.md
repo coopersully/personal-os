@@ -8,8 +8,11 @@ Last reviewed: October 29, 2026.
 John Cooper Sullivan operates nohmi. The user-confirmed support and privacy contact is
 `coopersully02@gmail.com`. Public documents are generated as complete HTML in `apps/web/public`:
 
-The browser root `/` checks the session and presents the product landing page to visitors.
-Authenticated visitors to `/`, `/login`, `/signup`, or `/forgot-password` redirect to `/today`.
+`nohmi.xyz` is the site: the landing page at `/` and the public documents. The app lives at
+`app.nohmi.xyz`, where `/` opens Today or sign-in. `deploy/nginx.conf` decides by host name and sends
+each address to the side that owns it, so older app links on `nohmi.xyz` still open the app. Any other
+host, such as a local run or the browser tests, serves both, with the landing at `/welcome/`.
+On the app, authenticated visitors to `/`, `/login`, `/signup`, or `/forgot-password` redirect to `/today`.
 Normal login opens `/today`, while a newly authenticated protected-link flow returns to its
 validated local destination. Public document pages remain accessible with or without a session.
 Email verification/reset links remain compatible; empty token parameters are ignored. Password reset clears cached account and
@@ -40,11 +43,11 @@ visitor's HTTPS origin behind the gateway rather than exposing the container's H
 the production nginx image and configuration. The PWA navigation fallback excludes these paths. Full document links intentionally use
 anchors, not client-side routing. The sign-in footer and SMS enrollment link to the same documents.
 
-The root product page is also rendered from `ProductLanding` in the same step, which
-embeds that shared markup in the root HTML before the client app loads, so the product page and
-its policy links remain readable without JavaScript. The generated fragment is ignored; edit the
-React component rather than maintaining a second copy of the landing text. Browser acceptance
-covers the root, the nine documents, the docs hub, the guide chapters and the six former guide addresses
+The landing is rendered from `LandingPage` in the same step into `welcome/index.html`, so it and
+its policy links stay readable without JavaScript. `landing-entry.tsx` is its own small browser
+bundle: it hydrates that markup and loads none of the signed-in app. Edit the React component
+rather than a second copy of the landing text. Browser acceptance
+covers the landing, the nine documents, the docs hub, the guide chapters and the six former guide addresses
 with JavaScript disabled on desktop and mobile. The nginx route test separately covers the document paths, a guide and an essay path included.
 
 The docs hub (`/docs/`, December 10, 2026) gathers the guide, the manifesto, the design research

@@ -35,7 +35,6 @@ it("ignores a code that is not an invitation, and one that was discarded", () =>
 it("keeps the code until the shell settles somewhere other than sign-up", () => {
   const over = (status: "checking" | "unavailable" | "signedOut", pathname: string, search = "") =>
     endsInvitation(status, shellGate({ status, user: null }, { pathname, search }));
-  // The public landing page needs no account check, so it alone does not settle anything.
   expect(over("checking", "/")).toBe(false);
   expect(over("checking", "/signup")).toBe(false);
   expect(over("unavailable", "/signup")).toBe(false);

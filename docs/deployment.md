@@ -11,7 +11,7 @@ authoritative writer at 14:56:22 UTC, running application revision
 relations (88 application tables plus the migration ledger); all 27 encrypted
 provider records decrypted successfully before application activation.
 
-The Mac target uses `nohmi.xyz` (app), `api.nohmi.xyz`
+The Mac target uses `nohmi.xyz` (landing and docs), `app.nohmi.xyz` (app), `api.nohmi.xyz`
 (API), and `mcp.nohmi.xyz` (MCP). The names used at the September cutover, under
 `coopersully.me`, stay available as described in
 [previous addresses](../deploy/mac-mini/README.md#previous-addresses). All names use free Cloudflare

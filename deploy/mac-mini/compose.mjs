@@ -162,7 +162,10 @@ export function environmentFiles(source, password) {
   // Render from the recorded Mac production configuration without mutating it.
   source = {
     ...source,
-    ALLOWED_ORIGINS: source.ALLOWED_ORIGINS ?? "https://nohmi.xyz,https://nohmi.coopersully.me",
+    ALLOWED_ORIGINS:
+      source.ALLOWED_ORIGINS ??
+      // The app, the waitlist form on the site, and the app's previous address.
+      "https://app.nohmi.xyz,https://nohmi.xyz,https://nohmi.coopersully.me",
   };
   if (!/^[a-f0-9]{64}$/.test(password))
     throw new Error("Database password must be 32 random hex bytes.");
@@ -183,7 +186,7 @@ export function environmentFiles(source, password) {
     throw new Error("Preserve the valid production encryption key.");
   if (source.MCP_INTERNAL_SECRET.length < 32) throw new Error("Invalid MCP internal secret.");
   if (
-    source.APP_BASE_URL !== "https://nohmi.xyz" ||
+    source.APP_BASE_URL !== "https://app.nohmi.xyz" ||
     source.API_BASE_URL !== "https://api.nohmi.xyz" ||
     source.REGISTRATION_MODE !== "invite"
   )

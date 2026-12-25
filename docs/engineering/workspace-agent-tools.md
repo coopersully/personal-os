@@ -8558,7 +8558,7 @@ Read the timestamped refresh receipt, pending work or exact recovery reason. A c
 
 ## get_finance_glance
 
-Read the one-line answer to "Am I okay?": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.
+Read the one-line answer to "Am I okay?": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Every read works the answer out again from current records, so an edit shows at once. computedAt is when the oldest spending balance was read from the bank, not when the answer was worked out, so an edit does not move it. openQuestions counts only what the person has been asked; get_finance_review_backlog counts everything still to sort. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -16218,7 +16218,7 @@ Write the owner a short inbox-wide update from the current review. At most once 
 
 ## publish_today_dashboard
 
-Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order.
+Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order, and day with one plain sentence about the day, the ids it rests on and when it stops being true.
 
 - Domain: today; stage: commit; policy: approved_rule.
 - Grants (all): today:read, today:publish.
@@ -16304,6 +16304,46 @@ Publish the morning card order or refresh existing cards. Read the current dashb
       "required": [
         "scheduleId",
         "rows"
+      ],
+      "additionalProperties": false
+    },
+    "day": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "sentence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 110,
+          "pattern": "^[^\\r\\n]+$",
+          "description": "The day in one or two short plain sentences"
+        },
+        "about": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "description": "Every glance row id the sentence mentions, and event:<recordId> for each event it names"
+        },
+        "until": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+          "description": "When the sentence stops being true, such as the start of the next event it names"
+        }
+      },
+      "required": [
+        "scheduleId",
+        "sentence",
+        "about",
+        "until"
       ],
       "additionalProperties": false
     },

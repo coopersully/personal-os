@@ -4,6 +4,7 @@ import {
   isLocalToday,
   isTodayEvening,
   shortClock,
+  todayGreeting,
   todayHeadline,
   todaySourceAlerts,
 } from "./today-headline.js";
@@ -26,60 +27,107 @@ const event = (startsAt: string, overrides: Partial<TodayGlanceNextEvent> = {}) 
   ...overrides,
 });
 const soon = event("2026-12-22T16:30:00Z", { leaveBy: "2026-12-22T16:05:00Z" });
-const afternoon = event("2026-12-22T19:00:00Z");
 const headline = (
   parts: Partial<Parameters<typeof todayHeadline>[0]> & Pick<TodayGlance, "verdict">,
   at = now,
-) => todayHeadline({ nextEvent: null, agentConnected: false, timeZone: "UTC", ...parts }, at);
+) =>
+  todayHeadline(
+    { nextEvent: null, needsYou: [], agentConnected: false, timeZone: "UTC", ...parts },
+    at,
+  );
+
+const need = (parts: Partial<TodayGlanceItem>) =>
+  ({
+    id: "row",
+    workspace: "tasks",
+    kind: "task",
+    title: "Renew passport",
+    ...parts,
+  }) as TodayGlanceItem;
+const from = (person: string) => need({ workspace: "mail", kind: "mail_thread", person });
 
 describe("todayHeadline", () => {
-  it("counts the needs, and fits them before an event that is close", () => {
-    expect(headline({ verdict: verdict("needs_you", 1) })).toEqual({
-      title: "1 thing needs you",
-      detail: null,
+  it("shows the coordinator's line, with what is next under it", () => {
+    const day = { sentence: "Three meetings, then a free evening." };
+    expect(headline({ verdict: verdict("needs_you", 9), day, nextEvent: soon })).toEqual({
+      title: day.sentence,
+      detail: "The dentist at 4:30. Leave by 4:05.",
     });
-    expect(headline({ verdict: verdict("needs_you", 3), nextEvent: soon })).toEqual({
-      title: "3 things need you before 4:30",
-      detail: "Then the dentist. Leave by 4:05.",
-    });
-    expect(headline({ verdict: verdict("needs_you", 3), nextEvent: afternoon })).toEqual({
-      title: "3 things need you",
-      detail: "Next is the dentist at 7:00.",
-    });
+    expect(headline({ verdict: verdict("clear"), day }).detail).toBeNull();
   });
 
-  it("says when only quick decisions wait", () => {
+  it("describes what the calendar still holds", () => {
+    const title = (eventsLeft: number | undefined, nextEvent: TodayGlanceNextEvent | null = soon) =>
+      headline({ verdict: verdict("clear"), eventsLeft, nextEvent }).title;
+    expect(title(3)).toBe("The dentist at 4:30, then two more.");
+    expect(title(12)).toBe("The dentist at 4:30, then 11 more.");
+    expect(title(1)).toBe("The dentist at 4:30, then you’re free.");
+    expect(title(undefined)).toBe("The dentist at 4:30.");
+    const long = { ...soon, title: "Quarterly planning with the whole design team" };
+    expect(title(3, long)).toBe("Three things left today, starting at 4:30.");
+    expect(title(1, long)).toBe("One thing left today, at 4:30.");
+    expect(title(undefined, long)).toBe("Next up at 4:30.");
+    expect(
+      headline({ verdict: verdict("clear"), nextEvent: { ...soon, location: "Main St" } }).detail,
+    ).toBe("At Main St. Leave by 4:05.");
+  });
+
+  it("names the one need worth naming, never a count of everything", () => {
+    const title = (needsYou: TodayGlanceItem[], parts = {}) =>
+      headline({ verdict: verdict("needs_you", 9), needsYou, ...parts }).title;
+    expect(title([need({}), from("Dana Kim")])).toBe("Dana Kim is waiting on you.");
+    expect(title([from("Dana Kim"), from("Dana Kim")])).toBe("Dana Kim is waiting on you.");
+    expect(title([from("Dana"), from("Rosa")])).toBe("Dana and Rosa are waiting on you.");
+    expect(title([from("Dana")], { more: [{ workspace: "mail", count: 6 }] })).toBe(
+      "Seven emails need a reply.",
+    );
+    expect(title([need({})])).toBe("“Renew passport” is due.");
+    expect(title([need({ title: "Renew the passport before the trip in March" })])).toBe(
+      "One task is due.",
+    );
+    expect(title([need({})], { more: [{ workspace: "tasks", count: 2 }] })).toBe(
+      "Three tasks are due.",
+    );
+    expect(
+      title([need({ workspace: "finances", kind: "finance_review", title: "Paycheck arrived" })]),
+    ).toBe("Paycheck arrived.");
+    expect(title([], { more: [{ workspace: "finances", count: 1 }] })).toBe(
+      "A few things are waiting in your workspaces.",
+    );
+  });
+
+  it("mentions decisions only when an agent asks them", () => {
     const decisions = [{}, {}] as TodayGlanceItem[];
     const base = { verdict: verdict("needs_you", 2), decisions, agentConnected: true };
-    expect(headline(base).title).toBe("2 quick decisions");
-    expect(headline({ ...base, nextEvent: { ...soon, location: "Main St" } })).toEqual({
-      title: "2 quick decisions, then the dentist",
-      detail: "4:30 at Main St. Leave by 4:05.",
-    });
-    expect(
-      headline({
-        ...base,
-        verdict: verdict("needs_you", 1),
-        decisions: decisions.slice(1),
-        nextEvent: afternoon,
-      }),
-    ).toEqual({ title: "1 quick decision", detail: "Next is the dentist at 7:00." });
-    // Without an agent there is no stack, so they are only things.
-    expect(headline({ ...base, agentConnected: false }).title).toBe("2 things need you");
+    expect(headline(base).title).toBe("Two quick decisions are waiting.");
+    expect(headline({ ...base, decisions: decisions.slice(1) }).title).toBe(
+      "One quick decision is waiting.",
+    );
+    expect(headline({ ...base, agentConnected: false }).title).not.toContain("decision");
   });
 
-  it("says how long the day is clear, and how tomorrow starts once it is over", () => {
-    expect(headline({ verdict: verdict("clear"), nextEvent: soon })).toEqual({
-      title: "You’re clear until 4:30",
-      detail: "Then the dentist.",
-    });
+  it("joins the calendar and the need", () => {
+    expect(
+      headline({
+        verdict: verdict("needs_you", 1),
+        nextEvent: soon,
+        eventsLeft: 1,
+        needsYou: [from("Dana Kim")],
+      }).title,
+    ).toBe("The dentist at 4:30, then you’re free. Dana Kim is waiting on you.");
+  });
+
+  it("says when the day is empty, and how tomorrow starts once it is over", () => {
+    expect(headline({ verdict: verdict("clear"), eventsLeft: 0 }).title).toBe(
+      "Nothing left on your calendar, and nothing needs you.",
+    );
     // A cached event that has started is no longer next.
     expect(
       headline({ verdict: verdict("clear"), nextEvent: event("2026-12-22T13:00:00Z") }),
-    ).toEqual({ title: "You’re clear today", detail: null });
+    ).toEqual({ title: "Nothing needs you today.", detail: null });
     const evening = new Date("2026-12-22T19:30:00Z");
     expect(headline({ verdict: verdict("clear") }, evening)).toEqual({
-      title: "Nothing left for today",
+      title: "Nothing left for today.",
       detail: null,
     });
     const tomorrowEvent = event("2026-12-23T09:00:00Z", { title: " " });
@@ -89,8 +137,7 @@ describe("todayHeadline", () => {
   });
 
   it("never calls the day clear while something is unchecked, and never shows a check time", () => {
-    expect(headline({ verdict: verdict("stale") }).title).toBe("Nothing needs you so far");
-    expect(headline({ verdict: verdict("stale", 2) }).title).toBe("2 things need you");
+    expect(headline({ verdict: verdict("stale") }).title).toBe("Nothing needs you so far.");
     expect(headline({ verdict: verdict("not_set_up") }).title).toMatch(/^Set up a workspace/);
     expect(headline({ verdict: verdict("no_access") }).title).toMatch(/can't see/);
   });
@@ -137,4 +184,14 @@ it("raises an alert only for a connected source that fell behind", () => {
     todaySourceAlerts([{ workspace: "mail", coverage: "stale", checkedAt }], "UTC", now)[0]?.title;
   expect(title("2026-12-21T11:15:00Z")).toBe("Mail stopped updating yesterday");
   expect(title("2026-12-05T11:15:00Z")).toBe("Mail stopped updating on Dec 5");
+});
+
+it("greets the person by first name for the part of the day it is", () => {
+  const at = (hour: string) => new Date(`2026-12-07T${hour}:00Z`);
+  expect(todayGreeting("Cooper Lee", at("08:00"), "UTC")).toBe("Good morning, Cooper");
+  expect(todayGreeting(" ", at("12:00"), "UTC")).toBe("Good afternoon");
+  expect(todayGreeting(undefined, at("18:00"), "UTC")).toBe("Good evening");
+  // 2 AM is still the night before, and the hour is the person's own.
+  expect(todayGreeting("Cooper", at("02:00"), "UTC")).toBe("Good evening, Cooper");
+  expect(todayGreeting("Cooper", at("02:00"), "Asia/Tokyo")).toBe("Good morning, Cooper");
 });

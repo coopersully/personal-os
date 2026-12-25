@@ -12,6 +12,8 @@ import {
   type CompleteTaskInput,
   type CreateTaskInput,
   idSchema,
+  localDateAt,
+  localDateToIso,
   localDayRange,
   type MoveTaskInput,
   nextTaskDeadline,
@@ -62,6 +64,7 @@ import {
   receivesDueAlert,
   sharedProjectOwner,
   visibleTaskSchedule,
+  visibleTaskWorkDay,
 } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
@@ -87,10 +90,11 @@ type TaskViewCursor = {
   orderedAt: Date;
 };
 
-// Version 1 could have used another planner's slot for the Today group and order.
-const taskViewCursorVersion = 2;
+// Version 1 could have used another planner's slot for the Today group and order; version 2 had no
+// group for a chosen work day.
+const taskViewCursorVersion = 3;
 const taskViewCursorPayloadSchema = z.object({
-  group: z.number().int().min(0).max(2),
+  group: z.number().int().min(0).max(3),
   id: idSchema,
   orderedAt: z.iso.datetime(),
   version: z.literal(taskViewCursorVersion),
@@ -1216,6 +1220,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       if (query.dueAfter) conditions.push(gte(reminders.dueAt, new Date(query.dueAfter)));
       if (query.dueBefore) conditions.push(lte(reminders.dueAt, new Date(query.dueBefore)));
       const scheduled = visibleTaskSchedule(userId);
+      const workDay = visibleTaskWorkDay(userId);
       if (query.scheduledAfter) {
         conditions.push(gte(scheduled, new Date(query.scheduledAfter)));
       }
@@ -1237,6 +1242,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       }
       let planningFrom: Date | null = null;
       let planningTo: Date | null = null;
+      let planningDate: string | null = null;
       let ordering: TaskViewOrdering | null = null;
       if (query.view === "scheduled") {
         conditions.push(eq(reminders.taskLifecycle, "open"), isNotNull(scheduled));
@@ -1271,15 +1277,19 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             .limit(1)
         )[0];
         if (!user) throw new AppError("not_found", "The Task owner was not found.");
-        const range = localDayRange(now(), timeZone ?? user.planningTimezone);
+        const zone = timeZone ?? user.planningTimezone;
+        const range = localDayRange(now(), zone);
         planningFrom = new Date(range.from);
         planningTo = new Date(range.to);
+        // A chosen work day puts the Task on Today from that day on, as in the Tasks workspace.
+        planningDate = localDateToIso(localDateAt(now(), zone));
         const from = query.view === "today" ? planningFrom : planningTo;
         const timing =
           query.view === "today"
             ? or(
                 lt(reminders.dueAt, planningTo),
                 and(gte(scheduled, planningFrom), lt(scheduled, planningTo)),
+                sql`${workDay} <= ${planningDate}::date`,
               )
             : or(gte(reminders.dueAt, from), gte(scheduled, from));
         conditions.push(eq(reminders.taskLifecycle, "open"));
@@ -1292,13 +1302,15 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN 0
                   WHEN ${scheduled} >= ${planningFrom}
                     AND ${scheduled} < ${planningTo} THEN 1
-                  ELSE 2
+                  WHEN ${workDay} <= ${planningDate}::date THEN 2
+                  ELSE 3
                 END`,
                 grouped: true,
                 orderedAt: sql<Date>`CASE
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN ${reminders.dueAt}
                   WHEN ${scheduled} >= ${planningFrom}
                     AND ${scheduled} < ${planningTo} THEN ${scheduled}
+                  WHEN ${workDay} <= ${planningDate}::date THEN ${planningFrom}::timestamptz
                   ELSE ${reminders.dueAt}
                 END`,
               }
@@ -1349,7 +1361,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         if (cursorCondition) conditions.push(cursorCondition);
       }
       // Cursor keys must use exactly the same timing as the SQL order.
-      const columns = { ...getTableColumns(reminders), scheduledAt: scheduled };
+      const columns = {
+        ...getTableColumns(reminders),
+        scheduledAt: scheduled,
+        taskWorkDay: workDay,
+      };
       const rows = ordering
         ? await db
             .select(columns)
@@ -1384,8 +1400,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           ) {
             group = 1;
             orderedAt = last.scheduledAt;
-          } else {
+          } else if (last.taskWorkDay && planningDate && last.taskWorkDay <= planningDate) {
             group = 2;
+            orderedAt = planningFrom;
+          } else {
+            group = 3;
             orderedAt = last.dueAt;
           }
         } else if (query.view === "upcoming") {

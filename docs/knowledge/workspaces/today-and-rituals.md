@@ -25,7 +25,9 @@ Decided Dec 7 (all 20 as recommended), with later changes marked:
 1. It owns only the briefing order, the morning and evening chart cards and the morning
    notification.
 2. It opens on a one-line verdict ("2 things need you" / "You're clear"), then Needs you, Coming
-   up, Handled for you.
+   up, Handled for you. Changed Dec 25: the page opens on the day in a sentence, which the
+   coordinator writes, never a count. Letters, tasks and events look as they do in their own
+   workspaces. See the [iPhone page](../../design/pages/today.md#iphone-page-approved-december-22-2026).
 3. No timeline: the next event plus leave-by, linking to Calendar's "now".
 4. At most 3 checklist items, checkable in place; Needs you is capped at 5 across workspaces.
 5. One morning notification daily, including quiet days, with an off switch. It comes through

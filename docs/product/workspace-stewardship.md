@@ -449,7 +449,9 @@ verify → period review. Preparation is read/project only. The agent reviews th
 against a fixed rubric and can correct, remove, or question work without mutating the canonical
 ledger. Settlement applies that exact challenged candidate immediately when the user enabled
 Finance review bypass, or places the whole turn into one app approval when they did not. Missing
-facts remain questions in either mode.
+facts remain questions in either mode. Two kinds of settled work need no challenge and are applied
+while reconciling: a merchant rule the person confirmed, on transactions already waiting, and a card
+payment with its only exact receipt.
 
 Its advice should connect evidence to the person's goals and demonstrated tradeoffs. It may explain
 budget reallocations, savings priorities, investment considerations, and relevant market context as

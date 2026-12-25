@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import { usePressFeedback } from "../../components/feedback-places";
 import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
-import { Arrive } from "../../components/motion";
+import { Arrive, Pop } from "../../components/motion";
 import type { RowAction } from "../../components/row-action-button";
 import { SwipeRow } from "../../components/swipe-row";
 import { spacing, tabular, touchTarget, useTheme, withAlpha } from "../../theme";
@@ -112,6 +112,11 @@ export type PageRowProps = {
   action?: boolean;
   accessibilityLabel?: string;
   accessibilityValue?: string | undefined;
+  accessibilityHint?: string | undefined;
+  /** One short line, for a list read at a glance. It is still tall enough to tap. */
+  compact?: boolean;
+  /** The value is late: it takes the warning color. Its words say so too. */
+  late?: boolean;
   disabled?: boolean;
   onPress?: (() => void) | undefined;
   /** Pressing and holding the row, or right-clicking it, opens these. */
@@ -131,6 +136,9 @@ export function PageRow({
   action = false,
   accessibilityLabel = title,
   accessibilityValue = value,
+  accessibilityHint,
+  compact = false,
+  late = false,
   disabled = false,
   onPress,
   hold,
@@ -143,7 +151,11 @@ export function PageRow({
   const fact = !!value && (
     <Text
       maxFontSizeMultiplier={1.6}
-      style={{ color: action ? t.ink : t.secondary, fontSize: 16, ...tabular }}
+      style={{
+        color: late ? t.warning : action ? t.ink : t.secondary,
+        fontSize: compact ? 13 : 16,
+        ...tabular,
+      }}
     >
       {value}
     </Text>
@@ -154,18 +166,19 @@ export function PageRow({
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={accessibilityValue ? { text: accessibilityValue } : undefined}
+      {...(accessibilityHint ? { accessibilityHint } : {})}
       accessibilityState={{ disabled }}
       disabled={disabled || !onPress}
       onPress={onPress}
       style={({ pressed }) => ({
         flex: trailing || check ? 1 : undefined,
-        minHeight: 60,
+        minHeight: compact ? touchTarget : 60,
         flexDirection: "row",
         alignItems: "center",
         gap: spacing.md,
         paddingLeft: check ? spacing.md : spacing.lg,
         paddingRight: trailing ? 0 : spacing.lg,
-        paddingVertical: spacing.md,
+        paddingVertical: compact ? spacing.sm : spacing.md,
         opacity: pressed || held ? 0.6 : 1,
       })}
     >
@@ -177,7 +190,7 @@ export function PageRow({
           style={{
             color: done ? t.secondary : t.ink,
             fontSize: 16,
-            fontWeight: "500",
+            fontWeight: compact ? "400" : "500",
             textDecorationLine: done ? "line-through" : "none",
           }}
         >
@@ -257,15 +270,19 @@ export function RowButton({
 export function CheckCircle({
   label,
   checked,
+  compact = false,
   disabled = false,
   onPress,
 }: {
   label: string;
   checked: boolean;
+  /** Smaller, for a `compact` row. */
+  compact?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
+  const size = compact ? 20 : 24;
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -282,11 +299,12 @@ export function CheckCircle({
         justifyContent: "center",
       }}
     >
-      <View
+      <Pop
+        on={checked}
         style={{
-          width: 24,
-          height: 24,
-          borderRadius: 12,
+          width: size,
+          height: size,
+          borderRadius: size / 2,
           alignItems: "center",
           justifyContent: "center",
           borderWidth: checked ? 0 : 2,
@@ -294,8 +312,8 @@ export function CheckCircle({
           backgroundColor: checked ? t.tasks : "transparent",
         }}
       >
-        {checked && <Icon name="save" size={16} color={t.white} />}
-      </View>
+        {checked && <Icon name="save" size={compact ? 13 : 16} color={t.white} />}
+      </Pop>
     </Pressable>
   );
 }

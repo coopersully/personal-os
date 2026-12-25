@@ -765,12 +765,15 @@ it("re-reads a workspace's settings after a web Settings page saves them", async
   );
   await screen.findByText("reader");
   client?.setQueryData(key, { preferences: {} });
-  act(() => {
-    window.dispatchEvent(
-      new CustomEvent(workspaceSettingsChangedEvent, { detail: { workspace: "calendar" } }),
-    );
+  // The shell starts listening in an effect, which can run after the page is drawn.
+  await waitFor(() => {
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(workspaceSettingsChangedEvent, { detail: { workspace: "calendar" } }),
+      );
+    });
+    expect(client?.getQueryState(key)?.isInvalidated).toBe(true);
   });
-  expect(client?.getQueryState(key)?.isInvalidated).toBe(true);
 });
 
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {

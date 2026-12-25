@@ -4,6 +4,7 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
+  financeAgentActionReviews,
   financeCategories,
   financeIncomeStreams,
   financeReimbursements,
@@ -665,6 +666,114 @@ describe.sequential("reimbursement lifecycle", () => {
     expect(JSON.stringify(broadAudits)).not.toContain("10000");
   });
 
+  it("matches a repayment the bank stored as a transfer and closes its question", async () => {
+    const { allocation, credit, principal } = await fixture();
+    const { userId } = principal;
+    const service = createFinanceReimbursementService({ db: database.db, now: () => now });
+    const context = { principal, requestId: crypto.randomUUID() };
+    const stored = {
+      direction: "transfer" as const,
+      providerDirection: "income" as const,
+      reconciliationStatus: "candidate" as const,
+    };
+    const setCredit = (value: Partial<typeof financeTransactions.$inferInsert>) =>
+      database.db
+        .update(financeTransactions)
+        .set(value)
+        .where(eq(financeTransactions.id, credit.id));
+    const claim = (expectedAmount: number, payer: string) =>
+      service.reconcile(
+        {
+          allocationId: allocation.id,
+          dueDate: null,
+          evidence: evidence(),
+          expectedAmount,
+          operation: "create",
+          payer,
+          rationale: "Shared dinner",
+        },
+        context,
+      );
+    const question = async (reimbursementId: string) => {
+      const [row] = await database.db
+        .insert(financeAgentActionReviews)
+        .values({
+          actionKind: "question",
+          fingerprint: crypto.randomUUID(),
+          privatePayload: {
+            original: {
+              actionKind: "reimbursement",
+              input: { operation: "match_credit", reimbursementId },
+            },
+          },
+          requestingAgentId: "agent",
+          userId,
+        })
+        .returning();
+      if (!row) throw new Error("Question fixture failed.");
+      return async () =>
+        (
+          await database.db
+            .select({ status: financeAgentActionReviews.status })
+            .from(financeAgentActionReviews)
+            .where(eq(financeAgentActionReviews.id, row.id))
+        )[0]?.status;
+    };
+    const paid = await claim(100, "Friend");
+    const dropped = await claim(50, "Neighbor");
+    const paidQuestion = await question(paid.id);
+    const droppedQuestion = await question(dropped.id);
+    const match = {
+      amount: 100,
+      creditTransactionId: credit.id,
+      evidence: evidence(),
+      expectedRevision: paid.revision,
+      operation: "match_credit" as const,
+      rationale: "Friend paid back",
+      reimbursementId: paid.id,
+    };
+
+    // Money out, and a transfer already paired with an own account, are still refused.
+    await setCredit({ ...stored, providerDirection: "expense" });
+    await expect(service.reconcile(match, context)).rejects.toThrow("Choose a posted credit");
+    await setCredit({ ...stored, reconciliationStatus: "matched" });
+    await expect(service.reconcile(match, context)).rejects.toThrow("Choose a posted credit");
+    expect(await paidQuestion()).toBe("pending");
+
+    await setCredit(stored);
+    await expect(service.reconcile(match, context)).resolves.toMatchObject({
+      receivedAmount: 100,
+      status: "received",
+    });
+    const [saved] = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.id, credit.id));
+    expect(saved?.direction).toBe("income");
+    expect(await paidQuestion()).toBe("superseded");
+    expect(await droppedQuestion()).toBe("pending");
+
+    await service.reconcile(
+      {
+        evidence: evidence(),
+        expectedRevision: dropped.revision,
+        operation: "cancel",
+        rationale: "Not owed",
+        reimbursementId: dropped.id,
+      },
+      context,
+    );
+    expect(await droppedQuestion()).toBe("superseded");
+
+    // A question left behind by an earlier version closes at the next upkeep.
+    const leftBehind = await question(dropped.id);
+    await createFinanceService({ db: database.db, now: () => now }).reconcileExactTransfersForUser(
+      userId,
+      { type: "all_outstanding" },
+      context,
+    );
+    expect(await leftBehind()).toBe("superseded");
+  });
   it("rolls back supplied action transactions", async () => {
     const { allocation, principal } = await fixture();
     const service = createFinanceReimbursementService({ db: database.db, now: () => now });

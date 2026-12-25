@@ -27,6 +27,12 @@ or dashed boundary. Initial failure uses the shared recovery component; other
 failures follow the [five questions](feedback.md#five-questions). Never turn pending,
 failed, or partial reads into an empty result.
 
+On iPhone, iOS shows the nohmi mark on ink (`app.json`, `expo-splash-screen`) while the app
+starts, and `LaunchMark` picks it up in the same place, so no blank screen comes between them.
+Changing either one means changing the other; the images come from
+`apps/mobile/scripts/generate-icon.mjs`. Today is the first page people see, so it also keeps a copy
+of what it last showed that day. See [Today](pages/today.md#iphone-page-approved-december-22-2026).
+
 ## Shared motion
 
 Use the existing theme tokens: 140 ms for material reveal and feedback, 220 ms for

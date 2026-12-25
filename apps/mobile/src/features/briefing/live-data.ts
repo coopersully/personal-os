@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { applyScheduleDecision, undoScheduleDecision } from "@personal-os/api-client/decisions";
 import {
   dayWords,
@@ -22,6 +23,7 @@ import { offerLink } from "../links/pending";
 import { refreshDueAlerts } from "../notifications/events";
 import { errorMessage, refreshTaskReads, useTaskAction } from "../tasks/data";
 import { useTaskCompletion } from "../tasks/task-completion";
+import { forgetToday, readSavedToday, saveToday } from "./saved-today";
 
 export const glanceKey = (owner: string | undefined) => ["today", owner, "glance"] as const;
 
@@ -113,7 +115,19 @@ export function useTodayData() {
     staleTime: 30_000,
     refetchInterval: 60_000,
     meta: { scopedReadFeedback: true },
+    // The last look at today opens at once and is read again behind it.
+    initialData: () => readSavedToday(owner)?.glance,
+    initialDataUpdatedAt: () => readSavedToday(owner)?.savedAt,
   });
+  const { data: read, dataUpdatedAt, error } = glance;
+  useEffect(() => {
+    if (read && owner) saveToday(owner, { glance: read, savedAt: dataUpdatedAt });
+  }, [read, owner, dataUpdatedAt]);
+  useEffect(() => {
+    // An account that may no longer read the day keeps no copy of it.
+    if (error instanceof ApiClientError && (error.status === 401 || error.status === 403))
+      forgetToday();
+  }, [error]);
   const latest = useRef(glance);
   latest.current = glance;
   useRereadInZone(glance.data?.timeZone, glance.refetch);

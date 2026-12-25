@@ -46,54 +46,52 @@ function Places({ storage }: { storage: CloudStorage }) {
   const again = (provider: CloudStorage["accounts"][number]["provider"]) =>
     accounts.some((account) => account.provider === provider);
   return (
-    <>
-      <RowGroup>
-        {available.includes("google") &&
-          googleAddresses.map((address) => (
-            <PageRow
-              key={address}
-              leading={<MarkTile brand="google" size={36} />}
-              title={address}
-              detail="Already in nohmi. One more yes at Google"
-              onPress={connect("google", address)}
-            />
-          ))}
-        {available.includes("google") && (
+    <RowGroup>
+      {available.includes("google") &&
+        googleAddresses.map((address) => (
           <PageRow
+            key={address}
             leading={<MarkTile brand="google" size={36} />}
-            title={googleAddresses.length || again("google") ? "Another Google account" : "Google"}
-            detail="Drive, Gmail and Photos share one plan"
-            onPress={connect("google")}
+            title={address}
+            detail="Already in nohmi. One more yes at Google"
+            onPress={connect("google", address)}
           />
-        )}
-        {icloud && (
-          <PageRow
-            leading={<MarkTile brand="icloud" size={36} />}
-            title="iCloud"
-            detail={
-              hasMac
-                ? "Your Mac reads it. Nothing to sign in to"
-                : "Needs one of your Macs. Add it under Devices first"
-            }
-            disabled={change.pending || !computers.data}
-            onPress={() =>
-              hasMac
-                ? void change
-                    .save((api) => api.addICloud())
-                    .then(({ ok }) => ok && leaveTo(home as Href))
-                : router.push("/settings/devices/add" as Href)
-            }
-          />
-        )}
-        {available.includes("dropbox") && (
-          <PageRow
-            leading={<MarkTile brand="dropbox" size={36} />}
-            title={again("dropbox") ? "Another Dropbox account" : "Dropbox"}
-            detail="Sign in once"
-            onPress={connect("dropbox")}
-          />
-        )}
-      </RowGroup>
-    </>
+        ))}
+      {available.includes("google") && (
+        <PageRow
+          leading={<MarkTile brand="google" size={36} />}
+          title={googleAddresses.length || again("google") ? "Another Google account" : "Google"}
+          detail="Drive, Gmail and Photos share one plan"
+          onPress={connect("google")}
+        />
+      )}
+      {icloud && (
+        <PageRow
+          leading={<MarkTile brand="icloud" size={36} />}
+          title="iCloud"
+          detail={
+            hasMac
+              ? "Your Mac reads it. Nothing to sign in to"
+              : "Needs one of your Macs. Add it under Devices first"
+          }
+          disabled={change.pending || !computers.data}
+          onPress={() =>
+            hasMac
+              ? void change
+                  .save((api) => api.addICloud())
+                  .then(({ ok }) => ok && leaveTo(home as Href))
+              : router.push("/settings/devices/add" as Href)
+          }
+        />
+      )}
+      {available.includes("dropbox") && (
+        <PageRow
+          leading={<MarkTile brand="dropbox" size={36} />}
+          title={again("dropbox") ? "Another Dropbox account" : "Dropbox"}
+          detail="Sign in once"
+          onPress={connect("dropbox")}
+        />
+      )}
+    </RowGroup>
   );
 }

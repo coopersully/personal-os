@@ -10,6 +10,7 @@ import { leaveTo } from "../../navigation/leave-to";
 import { useAuth } from "../auth/context";
 import { PageRow, PageTitle, RowGroup } from "../tasks/page-parts";
 import { useCloudChange, useCloudStorage } from "./cloud-data";
+import { folderOf } from "./cloud-look";
 import { cloudBack } from "./cloud-storage";
 import { LoadState, PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 
@@ -31,6 +32,12 @@ export function CloudChangeScreen() {
   const item = query.data.changes.find((change) => change.id === id);
   return item ? <Change key={item.id} item={item} /> : <Redirect href={home} />;
 }
+
+/** A move says both folders. A new name in the same folder says the name. */
+const moved = (from: string, to: string) =>
+  folderOf(from) === folderOf(to)
+    ? `Now ${to.slice(to.lastIndexOf("/") + 1)}`
+    : `${folderOf(from)} to ${folderOf(to)}`;
 
 function Change({ item }: { item: CloudChange }) {
   const change = useCloudChange();
@@ -79,7 +86,7 @@ function Change({ item }: { item: CloudChange }) {
           <PageRow
             key={file.from}
             title={file.name}
-            detail={file.problem ?? (file.to && !asked ? `${file.from} to ${file.to}` : file.from)}
+            detail={file.problem ?? (file.to ? moved(file.from, file.to) : folderOf(file.from))}
             value={formatStorage(file.size)}
           />
         ))}

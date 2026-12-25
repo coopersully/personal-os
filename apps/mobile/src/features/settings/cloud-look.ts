@@ -77,6 +77,13 @@ export function cloudPrice({ amountCents, currency }: CloudCost) {
 export const cloudPriceLong = (cost: CloudCost) =>
   `${cloudPrice(cost)} a ${cost.cadence === "monthly" ? "month" : "year"}`;
 
+/** Keeps the day beside its month, in a title big enough to wrap. */
+export const wholeDate = (title: string) => title.replace(/ (\d+)$/, "\u00a0$1");
+
+/** Where a file is, as people read it: "Taxes/2026". */
+export const folderOf = (path: string) =>
+  path.slice(1, Math.max(1, path.lastIndexOf("/"))) || "The top folder";
+
 /** One account in a sentence, and the line under it. */
 export function cloudSentence(account: CloudAccount, today: string, name: string) {
   const { freeBytes, outlook, provider, status, totalBytes, usedBytes } = account;
@@ -139,10 +146,8 @@ export const cloudHill = (
 export const cloudReachOf = ({ detail, grantedAccess }: CloudAccount): CloudReach =>
   grantedAccess === "off" ? detail : grantedAccess;
 
-/** The state of one change, where its title does not already say it. */
-export const changeLine = ({ askedBy, canUndo, reason, status }: CloudChange) =>
+/** Who asked for a change and why, or that nothing came of it. */
+export const changeLine = ({ askedBy, reason, status }: CloudChange) =>
   status === "failed"
     ? "Nothing happened to the files"
-    : [askedBy, status === "asked" ? "Waiting for you" : reason, canUndo && "You can undo it"]
-        .filter(Boolean)
-        .join(". ");
+    : `${askedBy ?? "You"}: ${reason.replace(/\.$/, "")}`;

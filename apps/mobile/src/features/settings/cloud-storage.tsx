@@ -37,6 +37,7 @@ import {
   cloudPriceLong,
   cloudRoomLine,
   cloudTone,
+  wholeDate,
 } from "./cloud-look";
 import { localDay } from "./computers-look";
 import { LoadState, PageBar, PageButton, PageNote } from "./phone-page";
@@ -98,7 +99,7 @@ function useCloudHome() {
     today,
     some,
     title:
-      said?.title ??
+      (said && wholeDate(said.title)) ??
       (data ? "Add your cloud storage" : query.isError ? "Cloud storage" : "Checking your storage"),
     detail:
       said?.detail ??

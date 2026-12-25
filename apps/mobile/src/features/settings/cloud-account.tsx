@@ -7,7 +7,7 @@ import {
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type Href, Redirect, router, useLocalSearchParams } from "expo-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import Svg from "react-native-svg";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -33,6 +33,7 @@ import {
   cloudRoomLine,
   cloudSentence,
   cloudTone,
+  wholeDate,
 } from "./cloud-look";
 import { CloudQuestions, cloudBack, Lately } from "./cloud-storage";
 import { StorageHillArt } from "./computers-art";
@@ -69,22 +70,24 @@ export function CloudAccountScreen() {
   return account && storage ? <Account key={key} account={account} storage={storage} /> : instead;
 }
 
-const size = { width: 390, height: 208 };
-
 function Account({ account, storage }: { account: CloudAccount; storage: CloudStorage }) {
   const change = useCloudChange();
   const { id, label, provider, status } = account;
   const today = localDay(new Date());
   const name = cloudName(account, storage.accounts);
   const tone = cloudTone(account, today);
-  const { title, detail } = cloudSentence(account, today, name);
+  const { title: sentence, detail } = cloudSentence(account, today, name);
+  const title = wholeDate(sentence);
+  const [width, setWidth] = useState(0);
+  // The browser draws the hill as wide as its card, so its words are never stretched.
+  const size = { width: hasPictures ? 390 : width, height: hasPictures ? 208 : 260 };
   const hill =
     status === "ready" || status === "unreachable" ? cloudHill(account, today, size) : null;
   const full = `Full, ${formatStorage(account.totalBytes ?? 0)}`;
   const art = hill ? (
     <StorageHillArt hill={hill} full={full} tight={tone === "tight"} {...size} />
   ) : (
-    <CloudShape account={account} today={today} x={195} base={160} scale={2.1} />
+    <CloudShape account={account} today={today} x={size.width / 2} base={160} scale={2.1} />
   );
   const drawing = hill
     ? `Storage in use over the last ${hill.sinceDays} days, against ${formatStorage(account.totalBytes ?? 0)}.`
@@ -165,15 +168,18 @@ function Account({ account, storage }: { account: CloudAccount; storage: CloudSt
             </Text>
             <Text style={{ color: palette.ink, fontSize: 16 }}>{detail}</Text>
           </View>
-          <View accessible accessibilityRole="image" accessibilityLabel={drawing}>
-            <Svg
-              width="100%"
-              height={260}
-              viewBox={`0 0 ${size.width} ${size.height}`}
-              preserveAspectRatio={hill ? "none" : "xMidYMax meet"}
-            >
-              {art}
-            </Svg>
+          <View
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={drawing}
+            onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+            style={{ height: hill ? size.height : 200 }}
+          >
+            {width > 0 && (
+              <Svg width={width} height={hill ? size.height : 200}>
+                {art}
+              </Svg>
+            )}
           </View>
         </View>
         {body}

@@ -10,7 +10,6 @@ import { RowTile, rowTone } from "../../components/forms/row-look";
 import { useTheme } from "../../theme";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { LevelPicker } from "./access-row";
-import { MarkTile } from "./app-tile";
 import { useOneCloud } from "./cloud-account";
 import { useCloudChange } from "./cloud-data";
 import { cloudAccountPath } from "./cloud-storage";
@@ -87,7 +86,7 @@ function Access({ account }: { account: CloudAccount }) {
             paddingVertical: 8,
           }}
         >
-          <MarkTile brand={provider} size={36} />
+          <RowTile icon="bolt" color={rowTone.ink} />
           <Text
             maxFontSizeMultiplier={1.8}
             style={{

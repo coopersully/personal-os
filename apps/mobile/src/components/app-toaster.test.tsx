@@ -149,10 +149,18 @@ it("rests at the bottom center in a browser, no wider than its words", () => {
   expect(h.toaster).not.toHaveProperty("ToasterOverlayWrapper");
   const { style } = h.toaster.toastOptions as { style: { alignSelf: string } };
   expect(style.alignSelf).toBe("center");
+  // It hangs from the window, and the page on either side still takes clicks.
+  expect(h.toaster.positionerStyle).toEqual({
+    position: "fixed",
+    zIndex: 200,
+    left: 384,
+    width: 512,
+  });
   // A narrow window has the phone's round button to stay beside.
   h.window = { ...h.window, width: 390 };
   render(<AppToaster />);
   expect(h.toaster).toMatchObject({ toastOptions: { style: { alignSelf: "flex-start" } } });
+  expect(h.toaster.positionerStyle).toMatchObject({ left: 0 });
 });
 
 const undo = { label: "Undo" };

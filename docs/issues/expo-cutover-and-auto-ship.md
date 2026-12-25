@@ -74,9 +74,11 @@ Moving to the new screens found four bugs, all fixed:
 - **Detailed view** in Finances opened Today.
 - A phone browser's Back left nohmi after switching workspaces.
 - The calendar's keyboard shortcuts stopped after paging once.
-- Messages were drawn above the window on the account recovery screen, whose only feedback they are.
+- Messages were drawn above the window on the account recovery screen, whose only feedback they are. Their
+  layer also spanned the window and took clicks beside the message.
 
-Still open: text typed into sign-in before its script has loaded can be lost.
+Still open: text typed into sign-in before its script has loaded can be lost, and an editor opened
+from a direct link stays open after saving.
 
 ## Accepted follow-ups
 

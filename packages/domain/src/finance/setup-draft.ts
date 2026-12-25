@@ -66,6 +66,15 @@ export const financeSetupPaySchema = z.object({
 });
 export type FinanceSetupPay = z.infer<typeof financeSetupPaySchema>;
 
+/** How many days after its date a paycheck is still expected instead of missing. */
+const payArrivalDays = 3;
+
+/** A confirmed paycheck whose day has come but whose deposit nohmi has not matched yet. */
+export function isAwaitedPay(row: Pick<FinanceSetupPay, "nextDate">, asOf: string) {
+  if (!row.nextDate || row.nextDate > asOf) return false;
+  return toDay(asOf) - toDay(row.nextDate) <= payArrivalDays;
+}
+
 /** Only an unresolved current payroll candidate can supersede the old payday.
  * A paused payer, an expired schedule or an uncertain one-off deposit cannot. */
 export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
@@ -113,7 +122,11 @@ export function unresolvedCurrentPay(pay: readonly FinanceSetupPay[], asOf: stri
 export function suggestedPaycheck(pay: readonly FinanceSetupPay[], asOf: string) {
   if (
     pay.some(
-      (row) => row.reviewed && row.status === "active" && row.nextDate && row.nextDate > asOf,
+      (row) =>
+        row.reviewed &&
+        row.status === "active" &&
+        row.nextDate &&
+        (row.nextDate > asOf || isAwaitedPay(row, asOf)),
     )
   )
     return null;
@@ -233,6 +246,8 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
     untilDate: isoDateSchema,
     /** Every confirmed paycheck lands in savings, so none of it is counted as money to spend. */
     payLandsInSavings: z.literal(true).optional(),
+    /** Payday has come and the deposit has not. The amount leaves the paycheck out. */
+    waitingForPay: z.literal(true).optional(),
     balanceCents: centsSchema,
     billsBeforePaydayCents: centsSchema,
     billsBeforePaydayCount: z.number().int().nonnegative(),
@@ -974,10 +989,13 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
   const unavailableReason = financeSetupBlocker(input);
   const paydays = financePaydaySources(pay, split);
-  const payday = paydays.pay
+  // On payday, and for a few days after, the estimate runs to today and leaves the paycheck out.
+  const waitingForPay = paydays.pay.some((row) => isAwaitedPay(row, input.asOf));
+  const upcoming = paydays.pay
     .filter((row) => row.nextDate && row.nextDate > input.asOf)
     .map((row) => row.nextDate as string)
     .sort()[0];
+  const payday = waitingForPay ? input.asOf : upcoming;
   let verdict: FinanceSetupVerdict;
   if (unavailableReason) verdict = { state: "unknown", reason: unavailableReason };
   else if (!payday) verdict = { state: "unknown", reason: "no_payday" };
@@ -1021,6 +1039,7 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       amountCents: balanceCents - billsBeforePaydayCents,
       untilDate: payday,
       ...(paydays.landsInSavings ? { payLandsInSavings: true } : {}),
+      ...(waitingForPay ? { waitingForPay: true } : {}),
       balanceCents,
       billsBeforePaydayCents,
       billsBeforePaydayCount,

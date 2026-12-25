@@ -1522,6 +1522,113 @@ describe.sequential("Finances glance", () => {
     });
   }
 
+  it("keeps the amount on payday, without the paycheck, until its deposit shows up", async () => {
+    const { person, account } = await ready();
+    const db = database.db;
+    const expectPay = (nextExpectedDate: string) =>
+      db
+        .update(financeIncomeStreams)
+        .set({ nextExpectedDate })
+        .where(eq(financeIncomeStreams.userId, person.id));
+    // Rent is due tomorrow, after today's payday, so today's estimate does not include it.
+    for (const date of ["2026-12-07", "2026-12-04"]) {
+      await expectPay(date);
+      await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+        state: "okay",
+        reason: "$2,500 left until your paycheck arrives",
+        leftToSpend: { amountCents: 250_000, untilDate: "2026-12-07" },
+      });
+    }
+    await expectPay("2026-12-03");
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "cant_tell",
+      leftToSpend: null,
+    });
+    // Once money that size lands, the balance may already hold the paycheck.
+    await expectPay("2026-12-07");
+    await db.insert(financeTransactions).values({
+      userId: person.id,
+      accountId: account.id,
+      merchant: "Unfamiliar payer",
+      amount: 150_000,
+      direction: "income",
+      providerDirection: "income",
+      currencyCode: "USD",
+      pending: true,
+      transactionDate: "2026-12-07",
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "cant_tell",
+      reasonCode: "unconfirmed_schedule",
+    });
+  });
+
+  it("forecasts to a later budget payday without counting a paycheck that is late", async () => {
+    const { person, account } = await ready();
+    const db = database.db;
+    await db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: "2026-12-07" })
+      .where(eq(financeIncomeStreams.userId, person.id));
+    const [second] = await db
+      .insert(financeIncomeStreams)
+      .values({
+        userId: person.id,
+        accountId: account.id,
+        payer: "SECOND PAYROLL",
+        displayName: "Second payroll",
+        cadence: "biweekly",
+        expectedAmount: 100_000,
+        amountTolerance: 5_000,
+        nextExpectedDate: "2026-12-11",
+        confidence: 9_700,
+        setupPayReviewedAt: new Date("2026-12-04T12:00:00Z"),
+        source: "user",
+        status: "active",
+      })
+      .returning();
+    await approvedBudget(person.id, { Dining: 400_000 });
+    await db
+      .update(financeBudgetVersions)
+      .set({
+        resources: [
+          {
+            key: "Second payroll",
+            kind: "income",
+            sourceId: required(second).id,
+            amount: 1000,
+            payday: true,
+          },
+        ],
+      })
+      .where(eq(financeBudgetVersions.userId, person.id));
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      reason: "$1,300 left until Friday",
+      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-11" },
+    });
+  });
+
+  it("sets a late bill aside instead of hiding the amount", async () => {
+    const { person, rentBill } = await ready();
+    const due = (nextExpectedDate: string) =>
+      database.db
+        .update(financeRecurringObligations)
+        .set({ nextExpectedDate })
+        .where(eq(financeRecurringObligations.id, rentBill.id));
+    await due("2026-12-06");
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "okay",
+      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-11" },
+      nextBill: { name: "Rent", dueDate: "2026-12-06", coveredBeforePayday: true },
+    });
+    // A whole month late is a schedule to check, not a bill to guess about.
+    await due("2026-11-05");
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "cant_tell",
+      leftToSpend: null,
+    });
+  });
+
   it("withholds a confident verdict for unreviewed rent until the owner resolves it", async () => {
     const { person, account, rentBill } = await ready(165_000);
     const db = database.db;

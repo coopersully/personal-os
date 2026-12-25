@@ -1370,8 +1370,11 @@ it("pads the cost form's own rows and ends the form above its button", async () 
   const [rows] = screen.getAllByTestId("section-item");
   for (const title of ["How often", "Account"]) expect(rows?.textContent).toContain(title);
   expect(screen.getByTestId("form-action-space")).toBeTruthy();
-  act(() => h.keyboard.keyboardWillChangeFrame?.({ endCoordinates: { screenY: 500 } }));
-  expect(screen.getByTestId("form-save-space")).toBeTruthy();
+  // The form can still be subscribing to the keyboard when its button first appears.
+  await waitFor(() => {
+    act(() => h.keyboard.keyboardWillChangeFrame?.({ endCoordinates: { screenY: 500 } }));
+    expect(screen.getByTestId("form-save-space")).toBeTruthy();
+  });
   expect(screen.queryByTestId("form-action-space")).toBeNull();
 });
 

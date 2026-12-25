@@ -42,7 +42,7 @@ import { mailChatDraft } from "../manager/conversation-draft";
 import { listedAttachments, MessageAttachments } from "./attachments";
 import { MailEventLine, MailSummary, useSummaryFirst } from "./brief";
 import { MailComposer } from "./composer";
-import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
+import { type ComposerGuard, guardConversationComposer, leaveConversation } from "./composer-guard";
 import {
   confirmMailRead,
   retryMailRead,
@@ -212,6 +212,7 @@ function ConversationReader({
   actions,
   compose = false,
   replying,
+  inline,
   sheet,
   needsYou,
   leave,
@@ -437,18 +438,20 @@ function ConversationReader({
     id: "discuss",
     label: "Ask agent",
     icon: "comment",
-    onPress: () => {
-      if (
-        !mailChatDraft
-          .forOwner(owner)
-          .attach({ id: thread.id, subject: decodeHTMLStrict(thread.subject) || "No subject" })
-      ) {
-        actionToast("Finish sending your Mail chat message first.").info();
-        return;
-      }
-      close();
-      router.navigate("/mail/chat");
-    },
+    onPress: () =>
+      leaveConversation(() => {
+        if (
+          !mailChatDraft
+            .forOwner(owner)
+            .attach({ id: thread.id, subject: decodeHTMLStrict(thread.subject) || "No subject" })
+        ) {
+          actionToast("Finish sending your Mail chat message first.").info();
+          return;
+        }
+        // In the browser the reader is part of the page this leaves, so only a sheet closes.
+        if (!inline) close();
+        router.navigate("/mail/chat");
+      }),
   };
   const discuss = agent ? [discussion] : [];
   const offered: readonly RowAction[] = [

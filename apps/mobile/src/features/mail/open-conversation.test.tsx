@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   recap: vi.fn(),
   /** Who each message was sent to, besides the person. */
   others: [] as { name: string; address: string }[],
+  schedules: [] as { state: string }[],
+  navigate: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 const go = (href: string) => {
@@ -77,7 +79,7 @@ vi.mock("@personal-os/web/renderer", () => ({
 }));
 vi.mock("expo-router", () => ({
   usePathname: () => "/mail",
-  router: { setParams: vi.fn(), push: vi.fn(), navigate: vi.fn() },
+  router: { setParams: vi.fn(), push: vi.fn(), navigate: h.navigate },
   useLocalSearchParams: () => h.params,
   useFocusEffect: () => {},
 }));
@@ -150,7 +152,7 @@ const api = {
     obligations: [],
     questions: [],
   }),
-  getManagedMailHostSetup: async () => ({ schedules: [] }),
+  getManagedMailHostSetup: async () => ({ schedules: h.schedules }),
   getManagedMailState: async () => ({ lists: [], decisions: [], latestStatus: null }),
   getMailRuleSummary: async () => ({ needReply: 0, waiting: 0, filedToday: 0, handledToday: 0 }),
   getMailSenderScreening: async () => ({ next: null, pending: 0 }),
@@ -165,6 +167,7 @@ beforeEach(() => {
   h.href = "/mail";
   h.params = {};
   h.others = [];
+  h.schedules = [];
   h.toast.loading.mockReturnValue("toast-1");
   h.threads = new Map([1, 2, 3, 4].map((n) => [id(n), summary(n)]));
   h.update.mockImplementation(async (thread: string, input: Record<string, unknown>) => {
@@ -195,6 +198,7 @@ const choose = async (action: string) => {
   const [offered] = screen.getAllByRole("button", { name: action });
   await act(async () => fireEvent.click(offered as HTMLElement));
 };
+const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const read = (n: number) =>
   waitFor(() => expect((h.threads.get(id(n)) as MailThreadSummary).unread).toBe(false));
 
@@ -251,7 +255,6 @@ it("starts each kind of reply with its own recipients and asks before replacing 
   try {
     render(wrap(<BrowserMailWorkspace />));
     expect(await screen.findByText("Text of Subject 1")).toBeVisible();
-    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
     await choose("Reply");
     expect(await screen.findByRole("dialog", { name: "Reply" })).toBeVisible();
@@ -282,6 +285,29 @@ it("starts each kind of reply with its own recipients and asks before replacing 
     expect(screen.getByRole("dialog", { name: "Forward" })).toBeVisible();
     expect(field("To").value).toBe("");
     expect(field("Message").value).toContain("Text of Subject 1");
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("keeps a typed reply when Ask agent is chosen and the person stays", async () => {
+  h.schedules = [{ state: "active" }];
+  h.href = `/mail?thread=${id(1)}`;
+  const confirm = vi.spyOn(globalThis, "confirm").mockReturnValue(false);
+  try {
+    render(wrap(<BrowserMailWorkspace />));
+    expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+    await choose("Reply");
+    fireEvent.change(field("Message"), { target: { value: "On my way" } });
+    await choose("Ask agent");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(h.navigate).not.toHaveBeenCalled();
+    expect(field("Message").value).toBe("On my way");
+
+    confirm.mockReturnValue(true);
+    await choose("Ask agent");
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(h.navigate).toHaveBeenCalledWith("/mail/chat");
   } finally {
     confirm.mockRestore();
   }

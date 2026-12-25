@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { User } from "@personal-os/domain";
+import { useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -487,6 +488,42 @@ it("edits the account timezone and day schedule as one explicit validated Profil
       workdayEndMinute: 1110,
     }),
   );
+});
+
+it("rereads today, due dates and free time when the timezone or work hours change", async () => {
+  const load = vi.fn(async (_name: string) => []);
+  // Calendar and Tasks stay mounted behind Settings, and their keys do not name the zone.
+  function Behind() {
+    const read = (queryKey: unknown[]) => ({
+      queryKey,
+      queryFn: () => load(String(queryKey[0])),
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    useQuery(read(["calendar", "profile-fixture", 1, "today", "work:true"]));
+    useQuery(read(["tasks", "workspace", { view: "upcoming" }]));
+    return null;
+  }
+  render(
+    <MobileDataProvider>
+      <Behind />
+      <ProfileSettingsScreen />
+    </MobileDataProvider>,
+  );
+  const reads = () =>
+    ["calendar", "tasks"].map((root) => load.mock.calls.filter(([name]) => name === root).length);
+  await waitFor(() => expect(reads()).toEqual([1, 1]));
+  // A new name changes no day, so nothing is read again.
+  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jamie" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.success).toHaveBeenCalledTimes(1));
+  expect(reads()).toEqual([1, 1]);
+  fireEvent.change(screen.getByLabelText("Timezone"), { target: { value: "Europe/London" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(reads()).toEqual([2, 2]));
+  fireEvent.change(screen.getByLabelText("Day ends"), { target: { value: "18:30" } });
+  await waitFor(() => expect(screen.getByText("Save changes")).toBeEnabled());
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(reads()).toEqual([3, 3]));
 });
 
 it("does not expose a prior Profile draft after a sign-out transition", () => {

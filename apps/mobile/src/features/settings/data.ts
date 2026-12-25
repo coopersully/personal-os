@@ -135,6 +135,10 @@ export function useSettingsRefresh(
     );
   return { refresh, pending: action.pending };
 }
+/** What the server counts days, due dates and free time in. */
+const dayFields = ["planningTimezone", "workdayStartMinute", "workdayEndMinute"] as const;
+/** The reads those answers reach. Their pages stay mounted behind Settings. */
+const dayReads = ["calendar", "tasks", "finances", "mail", "today", "personal-rituals"];
 const userQueues = new WeakMap<object, Promise<unknown>>();
 export function useUserSettings() {
   const { state, session } = useAuth();
@@ -149,6 +153,8 @@ export function useUserSettings() {
         .then(async () => {
           const user = await api.updateUser(input);
           if (!session.acceptUserUpdate(user, epoch)) throw new Error("Your session changed.");
+          if (dayFields.some((field) => field in input))
+            for (const root of dayReads) void query.invalidateQueries({ queryKey: [root] });
           await query.invalidateQueries({ queryKey: ["settings", user.id] });
           return user;
         });

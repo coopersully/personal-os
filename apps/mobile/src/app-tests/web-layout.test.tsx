@@ -20,6 +20,7 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("react-native", () => import("../../test/native"));
 const h = vi.hoisted(() => ({
   name: "tasks",
   path: "/tasks",

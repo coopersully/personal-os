@@ -5,9 +5,11 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { type PropsWithChildren, useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import WebRootLayout from "../app/_layout.web";
+import { WebShellOwnsCapture } from "./web-shell-capture";
 import { WebWorkspaceSlot } from "./web-workspace-slot";
 
 vi.mock("react", async () => createRequire(`${process.cwd()}/package.json`)("react"));
+vi.mock("react-native", () => import("../../test/native"));
 const h = vi.hoisted(() => ({
   open: "workspaces-1",
   unmounted: vi.fn(),
@@ -23,9 +25,10 @@ vi.mock("expo-router", async () => {
   const { createContext, useContext } = await import("react");
   type Context = {
     state: { index: number; routes: Route[] };
-    descriptors: Record<string, { render: () => React.ReactNode }>;
+    descriptors: Record<string, { options: object; render: () => React.ReactNode }>;
   };
   const Level = createContext<Context | null>(null);
+  const control = (name: string) => () => <button type="button">{name}</button>;
   // Expo Router resets a navigator to its first page when it unmounts.
   function Workspaces() {
     useEffect(() => () => h.unmounted(), []);
@@ -33,7 +36,9 @@ vi.mock("expo-router", async () => {
       <Level.Provider
         value={{
           state: { index: 0, routes: [{ key: "tasks-1", name: "tasks" }] },
-          descriptors: {},
+          descriptors: {
+            "tasks-1": { options: { headerRight: control("List actions") }, render: () => null },
+          },
         }}
       >
         <WebWorkspaceSlot />
@@ -45,9 +50,15 @@ vi.mock("expo-router", async () => {
     const value = {
       state: { index: routes.length - 1, routes },
       descriptors: {
-        "workspaces-1": { render: () => <Workspaces /> },
-        "calendar-event-1": { render: () => <p>covered event</p> },
-        "task-editor-1": { render: () => <p>task editor</p> },
+        "workspaces-1": { options: {}, render: () => <Workspaces /> },
+        "calendar-event-1": {
+          options: { headerShown: false, headerRight: control("Hidden actions") },
+          render: () => <p>covered event</p>,
+        },
+        "task-editor-1": {
+          options: { headerLeft: control("Cancel"), headerRight: control("Record actions") },
+          render: () => <p>task editor</p>,
+        },
       },
     };
     return <Level.Provider value={value}>{children}</Level.Provider>;
@@ -93,4 +104,32 @@ it("keeps the workspace page to return to while an editor covers it", () => {
   expect(screen.getByText("task list")).toBeVisible();
   expect(screen.queryByText("task editor")).toBeNull();
   expect(h.unmounted).not.toHaveBeenCalled();
+});
+
+it("draws the header controls only the open page declares", () => {
+  const names = () => screen.queryAllByRole("button").map((button) => button.textContent);
+  h.open = "workspaces-1";
+  const view = render(<WebRootLayout nativeShell />);
+  expect(names()).toEqual(["List actions"]);
+
+  h.open = "task-editor-1";
+  view.rerender(<WebRootLayout nativeShell />);
+  expect(names()).toEqual(["Cancel", "Record actions"]);
+
+  // A page that hides its header draws its own controls.
+  h.open = "calendar-event-1";
+  view.rerender(<WebRootLayout nativeShell />);
+  expect(screen.getByText("covered event")).toBeVisible();
+  expect(names()).toEqual([]);
+});
+
+it("leaves the compatibility host's own chrome alone", () => {
+  h.open = "task-editor-1";
+  render(
+    <WebShellOwnsCapture.Provider value>
+      <WebRootLayout nativeShell />
+    </WebShellOwnsCapture.Provider>,
+  );
+  expect(screen.getByText("task editor")).toBeVisible();
+  expect(screen.queryByRole("button")).toBeNull();
 });

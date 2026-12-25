@@ -20,7 +20,10 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../components/icons", () => ({ Icon: () => null }));
 vi.mock("expo-router", () => ({
   Navigator: Object.assign(({ children }: PropsWithChildren) => children, {
-    useContext: () => ({ state: { index: 0, routes: [{ key: "tasks", name: "tasks" }] } }),
+    useContext: () => ({
+      state: { index: 0, routes: [{ key: "tasks", name: "tasks" }] },
+      descriptors: {},
+    }),
   }),
   Slot: () => <main>page</main>,
   router: { push: h.push },

@@ -202,9 +202,10 @@ PERSONAL_OS_E2E_RENDERER=expo-export pnpm exec playwright test e2e/installed-tas
 Desktop signs in as `qa-recovery` (its connection-check dialog is snoozed when it appears) and the
 mobile project as `qa-loaded`; each completes its own copy of the seeded task, so the two projects
 never share a record. `demo-full` is not used because its Today lists that task as **Draft weekly
-program update** behind a "Show more" disclosure. On Expo web the task editor has no header
-**Record actions** menu, so the spec opens the task from Today, checks the editor, goes back and
-completes it with the Today row checkbox; it records this as the `expo-web-editor-gap` annotation.
+program update** behind a "Show more" disclosure. The browser shell draws the header controls a page
+declares, so on Expo web the spec completes the task from the editor's **Record actions** menu.
+Where that menu is absent it goes back, completes the task with the Today row checkbox and records
+the `expo-web-editor-gap` annotation.
 After the return to Today a second browser context signs in, rereads the same record through
 `assertSingleCompletion` and checks that Today has no open row.
 The final record is attached to the Playwright report as `final-api-record.json`. When the export

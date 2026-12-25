@@ -140,9 +140,11 @@ it("waits for the page, and never covers a list being read", async () => {
   expect(words()).toBeNull();
   await page.again({ id: "1", ready: true, atTop: () => false });
   expect(words()).toBeNull();
-  await page.again({ id: "2", ready: true, atTop: () => true });
-  // It was new already, so coming back up opens nothing by itself.
+  // Coming back up opens nothing by itself.
+  await page.again({ id: "1", ready: true, atTop: () => true });
   expect(words()).toBeNull();
+  await page.again({ id: "2", ready: true, atTop: () => true });
+  expect(words()).toBeTruthy();
 });
 
 it("stays closed on a page nobody is looking at", async () => {

@@ -7,15 +7,18 @@ export const summitHeight = 250;
 
 /** The person climbing to where they are, with the top named. `share` is 0 to 1. */
 export function Summit({
+  id,
   share,
   you,
   summit,
 }: {
+  /** The goal's own id, so an edited goal isn't drawn again. */
+  id: string;
   share: number;
   you?: string | undefined;
   summit: string;
 }) {
-  const progress = useDrawing(`goal ${summit}`);
+  const progress = useDrawing(`goal ${id}`);
   const { you: at, behind, ahead } = climb(share * step(progress, 0, 0.9));
   const words = step(progress, 0.75, 1);
   // Ends beside the dot, or starts at the edge while the dot is still near it.

@@ -9,7 +9,7 @@ import { MailLoading } from "../features/mail/loading";
 import { StepsArc } from "../features/rituals/steps-picture";
 import { AgentsNight } from "../features/settings/agents-night";
 import { WeekTowers } from "../features/tasks/week-picture";
-import { useDrawing } from "./drawing";
+import { DrawingPlace, useDrawing } from "./drawing";
 import { popStep, step } from "./drawing-steps";
 import { Arrive, finishMotion, MeterFill, MotionRoot, Pop, setMotionStill } from "./motion";
 import { Picture } from "./picture";
@@ -460,7 +460,17 @@ it("stops a drawing that leaves the screen, keeps one that is renamed, and settl
   const edited = render(<Drawn name="old goal" />);
   const runs = h.runs.length;
   edited.rerender(<Drawn name="new goal" />);
+  edited.unmount();
+  render(<Drawn name="new goal" />);
   expect(h.runs).toHaveLength(runs);
+  // An example of a drawing doesn't use up the real one.
+  render(
+    <DrawingPlace.Provider value="tour ">
+      <Drawn name="example" />
+    </DrawingPlace.Provider>,
+  );
+  render(<Drawn name="example" />);
+  expect(h.runs).toHaveLength(runs + 2);
   act(() => setMotionStill(true));
   expect(seen.at(-1)).toBe(1);
 });

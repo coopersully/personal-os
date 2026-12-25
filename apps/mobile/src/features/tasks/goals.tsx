@@ -205,7 +205,7 @@ function summitPicture(goal: Goal, today: string): PictureProps {
     palette,
     title: goal.title,
     detail: climbDetail(goal, today),
-    art: <Summit share={goal.progress / 100} you={labels.you} summit={labels.top} />,
+    art: <Summit id={goal.id} share={goal.progress / 100} you={labels.you} summit={labels.top} />,
     artHeight: summitHeight,
     artLabel: labels.you
       ? `At ${labels.you} on the way to ${labels.top}`

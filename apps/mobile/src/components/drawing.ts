@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Animated } from "react-native";
 import { motion } from "../theme";
 import { motionIsStill, playMotion } from "./motion";
@@ -6,19 +6,24 @@ import { motionIsStill, playMotion } from "./motion";
 /** The drawings that have drawn themselves since the app opened. */
 const drawn = new Set<string>();
 
+/** Goes before the names of the drawings inside it, so an example doesn't use up the real one. */
+export const DrawingPlace = createContext("");
+
 /**
  * How much of a drawing is there, 0 to 1. The drawing called `name` draws itself the first time it
  * appears after the app opens. A refresh only changes its shapes, and coming back to its page shows
  * it finished. At 1 the drawing must be exactly the still one.
  */
 export function useDrawing(name: string) {
-  // An edit can rename a drawing that is on screen, which must not draw it again.
-  const [first] = useState(name);
-  const [plays] = useState(() => !motionIsStill() && !drawn.has(name));
+  const key = useContext(DrawingPlace) + name;
+  const [plays] = useState(() => !motionIsStill() && !drawn.has(key));
   const [progress, setProgress] = useState(plays ? 0 : 1);
+  // A refresh can rename a drawing that is on screen. It has then been shown under both names.
+  useEffect(() => {
+    if (!motionIsStill()) drawn.add(key);
+  }, [key]);
   useEffect(() => {
     if (!plays || motionIsStill()) return setProgress(1);
-    drawn.add(first);
     const value = new Animated.Value(0);
     const listener = value.addListener((state) => setProgress(state.value));
     const stop = playMotion(
@@ -35,6 +40,6 @@ export function useDrawing(name: string) {
       value.removeListener(listener);
       stop();
     };
-  }, [plays, first]);
+  }, [plays]);
   return progress;
 }

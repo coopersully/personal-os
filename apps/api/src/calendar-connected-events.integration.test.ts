@@ -1,0 +1,237 @@
+import { resolve } from "node:path";
+import {
+  createGoogleConnector,
+  createICloudConnector,
+  type GoogleConnector,
+  type NormalizedRemoteEvent,
+  type RemoteCalendar,
+  type RemoteEventChange,
+} from "@personal-os/connectors";
+import {
+  calendarAccounts,
+  calendars,
+  createDatabaseClient,
+  type DatabaseClient,
+  migrateDatabase,
+  users,
+} from "@personal-os/database";
+import type { CreateEventInput } from "@personal-os/domain";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { createCalendarService } from "./calendar-service.js";
+import { createConnectorService } from "./connector-service.js";
+import type { Principal } from "./types.js";
+
+const credentials = {
+  accessToken: "access",
+  expiresAt: "2027-01-01T00:00:00.000Z",
+  refreshToken: "refresh",
+  scope: "https://www.googleapis.com/auth/calendar",
+  tokenType: "Bearer",
+};
+const week = { from: "2026-08-02T00:00:00.000Z", to: "2026-08-09T00:00:00.000Z" };
+
+const remoteCalendar = (id: string): RemoteCalendar => ({
+  accessRole: "owner",
+  color: null,
+  id,
+  name: id,
+  primary: id === "home",
+  selected: true,
+  timezone: "UTC",
+  writable: true,
+});
+
+function remoteEvent(
+  id: string,
+  values: Partial<NormalizedRemoteEvent> = {},
+): NormalizedRemoteEvent {
+  return {
+    allDay: false,
+    conferenceUrl: null,
+    endsAt: new Date("2026-08-04T17:00:00.000Z"),
+    etag: `${id}-1`,
+    location: null,
+    notes: null,
+    raw: { id },
+    recurrence: [],
+    remoteEventId: id,
+    startsAt: new Date("2026-08-04T16:00:00.000Z"),
+    status: "confirmed",
+    timezone: "UTC",
+    title: id,
+    ...values,
+  };
+}
+
+/** The connector and calendar services on one database, with only Google itself replaced. */
+describe.sequential("events on a connected calendar", () => {
+  let container: StartedPostgreSqlContainer;
+  let database: DatabaseClient;
+  let connector: ReturnType<typeof createConnectorService>;
+  let service: ReturnType<typeof createCalendarService>;
+  let userId: string;
+  let accountId: string;
+  let localCalendarId: string;
+  let clock = Date.parse("2026-08-01T12:00:00.000Z");
+  /** What Google holds: its calendars, and the changes each one reports on the next sync. */
+  let remoteCalendars: RemoteCalendar[] = [];
+  let changes: Record<string, RemoteEventChange[]> = {};
+  let created = 0;
+  const syncCalendar = vi.fn<GoogleConnector["syncCalendar"]>(async (value, id) => ({
+    credentials: value,
+    value: {
+      changes: changes[id] ?? [],
+      nextSyncToken: `${id}-token`,
+      reset: false,
+    },
+  }));
+  const updateEvent = vi.fn<GoogleConnector["updateEvent"]>();
+  const createEvent = vi.fn<GoogleConnector["createEvent"]>(async (value, _calendar, input) => {
+    created += 1;
+    return {
+      credentials: value,
+      value: remoteEvent(`created-${created}`, {
+        endsAt: new Date(input.endsAt),
+        startsAt: new Date(input.startsAt),
+        title: input.title,
+      }),
+    };
+  });
+  const deleteEvent = vi.fn<GoogleConnector["deleteEvent"]>(async (value) => value);
+  const context = (actorType: "agent" | "user" = "user") => ({
+    principal: {
+      actorId: userId,
+      actorType,
+      scopes: new Set(["calendar:read", "calendar:write"]),
+      userId,
+    } satisfies Principal,
+    requestId: "connected-events-test",
+  });
+  const sync = async () => {
+    clock += 10 * 60_000;
+    await connector.syncAccount(userId, accountId);
+  };
+  const shown = async () => service.listEvents(userId, week);
+  const calendarId = async (remoteCalendarId: string) => {
+    const rows = await database.db.select().from(calendars);
+    const row = rows.find((calendar) => calendar.remoteCalendarId === remoteCalendarId);
+    if (!row) throw new Error(`${remoteCalendarId} is missing.`);
+    return row.id;
+  };
+  const eventInput = (values: Partial<CreateEventInput>): CreateEventInput => ({
+    calendarId: localCalendarId,
+    endsAt: "2026-08-05T17:00:00.000Z",
+    startsAt: "2026-08-05T16:00:00.000Z",
+    timezone: "UTC",
+    title: "Planning",
+    ...values,
+  });
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+    database = createDatabaseClient(container.getConnectionUri());
+    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Calendar",
+        email: "connected-events@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!user) throw new Error("The user was not created.");
+    userId = user.id;
+    const [local] = await database.db
+      .insert(calendarAccounts)
+      .values({ label: "nohmi", provider: "local", userId })
+      .returning();
+    if (!local) throw new Error("The nohmi account was not created.");
+    const [personal] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: local.id,
+        isWritable: true,
+        name: "Personal",
+        provider: "local",
+        timezone: "UTC",
+        userId,
+      })
+      .returning();
+    if (!personal) throw new Error("The nohmi calendar was not created.");
+    localCalendarId = personal.id;
+    connector = createConnectorService({
+      db: database.db,
+      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+      google: {
+        ...createGoogleConnector({
+          clientId: "client",
+          clientSecret: "secret",
+          redirectUri: "https://api.example.com/callback",
+        }),
+        createEvent,
+        deleteEvent,
+        exchangeCode: async () => credentials,
+        getProfile: async (value) => ({
+          credentials: value,
+          value: { email: "person@example.com", id: "google-person", name: null },
+        }),
+        listCalendars: async (value) => ({ credentials: value, value: remoteCalendars }),
+        syncCalendar,
+        updateEvent,
+      },
+      icloud: createICloudConnector(),
+      now: () => new Date(clock),
+    });
+    service = createCalendarService({
+      connectedEvents: connector.eventGateway,
+      db: database.db,
+      now: () => new Date(clock),
+    });
+    const url = await connector.startGoogleAuthorization(userId, {
+      returnTo: "/settings?section=connections",
+      services: ["calendar"],
+    });
+    ({ accountId } = await connector.completeGoogleAuthorization(
+      String(new URL(url).searchParams.get("state")),
+      "code",
+    ));
+  }, 120_000);
+
+  beforeEach(async () => {
+    remoteCalendars = [remoteCalendar("home"), remoteCalendar("work")];
+    changes = {};
+    vi.clearAllMocks();
+  });
+
+  afterAll(async () => {
+    await database.close();
+    await container.stop();
+  });
+
+  it("shows a calendar's events again when the calendar comes back", async () => {
+    remoteCalendars = [remoteCalendar("home"), remoteCalendar("trips")];
+    changes = { trips: [{ event: remoteEvent("flight"), kind: "upsert" }] };
+    await sync();
+    expect((await shown()).map(({ title }) => title)).toEqual(["flight"]);
+
+    remoteCalendars = [remoteCalendar("home")];
+    await sync();
+    expect(await shown()).toEqual([]);
+
+    remoteCalendars = [remoteCalendar("home"), remoteCalendar("trips")];
+    syncCalendar.mockClear();
+    await sync();
+    expect(syncCalendar).toHaveBeenCalledWith(expect.anything(), "trips", null, expect.anything());
+    expect(syncCalendar).toHaveBeenCalledWith(
+      expect.anything(),
+      "home",
+      "home-token",
+      expect.anything(),
+    );
+    expect((await shown()).map(({ title }) => title)).toEqual(["flight"]);
+
+    changes = { trips: [{ kind: "delete", remoteEventId: "flight" }] };
+    await sync();
+  });
+});

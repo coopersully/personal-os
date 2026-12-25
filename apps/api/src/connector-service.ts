@@ -4799,6 +4799,9 @@ export function createConnectorService({
               isPrimary: remote.primary,
               isWritable: remote.writable,
               name: remote.name,
+              // Its events went to Trash while the calendar was away. Only a full read returns
+              // them; the saved position reports just what changed since.
+              syncToken: sql`case when ${calendars.deletedAt} is null then ${calendars.syncToken} end`,
               timezone: remote.timezone,
               updatedAt: now(),
             },

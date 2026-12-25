@@ -107,7 +107,11 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
+  const refresh = useCalendarRefresh(
+    next
+      ? [todayAnswer, calendars]
+      : [events, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
+  );
   const dueItems = tasksInCalendar.shown ? (taskItems.data ?? []) : [];
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),

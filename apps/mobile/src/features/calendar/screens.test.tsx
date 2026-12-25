@@ -42,6 +42,7 @@ const h = vi.hoisted(() => ({
     setCalendarSelected: vi.fn(),
     applyCalendarSelection: vi.fn(),
     searchWorkspace: vi.fn(),
+    listTaskWorkspace: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -196,6 +197,7 @@ beforeEach(() => {
   h.api.setCalendarSelected.mockReset();
   h.api.applyCalendarSelection.mockReset();
   h.api.searchWorkspace.mockReset().mockResolvedValue({ items: [], nextOffset: null });
+  h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], nextCursor: null, total: 0 });
   h.openURL.mockReset().mockResolvedValue(undefined);
   h.replaceTab.mockReset();
   h.closeTab.mockReset();

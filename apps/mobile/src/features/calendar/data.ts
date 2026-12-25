@@ -512,6 +512,7 @@ export function useCalendarRefresh(reads: readonly { refetch: () => Promise<unkn
       ...cache
         .getQueryCache()
         .findAll({ queryKey: ["settings", owner, epoch, "calendar-sources"] }),
+      ...cache.getQueryCache().findAll({ queryKey: ["tasks", "calendar", owner, epoch] }),
     ]);
     try {
       const results = await Promise.all(reads.map((read) => read.refetch()));

@@ -34,6 +34,7 @@ describe("event names", () => {
       ),
     ).toBe(true);
     expect(isNotionCalendarCopy("Ask about Notion Calendar")).toBe(false);
+    expect(isNotionCalendarCopy(`Event blocked with ${"<".repeat(50_000)}`)).toBe(false);
     expect(isNotionCalendarCopy(null)).toBe(false);
   });
 });

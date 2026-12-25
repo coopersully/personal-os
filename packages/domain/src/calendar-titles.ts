@@ -36,5 +36,5 @@ export function marksWorkHours(title: string): boolean {
  * Google keeps the line as HTML, with the name inside a link.
  */
 export function isNotionCalendarCopy(notes: string | null | undefined): boolean {
-  return /event blocked with notion calendar/i.test((notes ?? "").replace(/<[^>]*>/g, ""));
+  return /event blocked with (?:<[^<>]{0,300}>){0,4}notion calendar/i.test(notes ?? "");
 }

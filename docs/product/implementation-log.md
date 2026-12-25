@@ -7,6 +7,12 @@
 - The landing and the guide show the iPhone app's current screens. The landing no longer loads the app.
 - See the [checklist](../issues/app-nohmi-xyz.md) for the live move.
 
+## 2026-12-25 — The iPhone's workspaces are no longer blank
+
+- The iPhone's workspaces never told the tabs which pages to draw, so Today, Tasks, Mail, Finances and
+  Calendar were empty. They are declared now. See the [checklist](../issues/iphone-crash-2026-12-25.md). Needs
+  a new iPhone build.
+
 ## 2026-12-25 — The iPhone app no longer closes on Agents
 
 - Agents and automations opened code the iPhone's JavaScript engine can't run, which closed the app. Mail

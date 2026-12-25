@@ -32,6 +32,9 @@ export type TodayGlanceWiringDependencies = {
   listScheduleDecisions?: Parameters<typeof createTodayGlanceService>[0]["listScheduleDecisions"];
 };
 
+/** Mail's contract names only connected providers, but a stored account can also be local. */
+const isLocalProvider = (provider: string) => provider === "local";
+
 /**
  * Adapts each workspace's own service to the Today glance. Today owns no records and no policy
  * here: every read goes through the owning workspace, and the glance service decides coverage.
@@ -80,6 +83,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
         health: account.capabilities?.read === "reconnect" ? "reconnect" : account.health.state,
         lastSyncedAt: account.lastSyncedAt,
         ownerStale: account.capabilities?.read === "unavailable",
+        local: isLocalProvider(account.provider),
       })),
     listReminders: async (userId, dueBefore, signal) =>
       (

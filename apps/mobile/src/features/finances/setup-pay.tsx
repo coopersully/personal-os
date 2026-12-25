@@ -42,6 +42,11 @@ export type PayDecision = {
   nextDate?: string;
 };
 
+/** Two calendar paydays correct pay that nohmi read as every two weeks. */
+export function setupPayCadence(row: Pick<FinanceSetupPay, "cadence">, choice?: PayDecision) {
+  return row.cadence === "biweekly" && choice?.semimonthlyDays ? "semimonthly" : row.cadence;
+}
+
 export function setupAmount(text: string) {
   const value = amountCents(text);
   return value !== null && value > 0 && value <= 2_147_483_647 ? value : null;
@@ -412,7 +417,8 @@ export function SetupPayReview({
   const invalidCalendar = kept.some((row) => {
     const choice = decisions[row.id];
     const date = choice?.nextDate ?? row.nextDate;
-    if (row.cadence !== "semimonthly") return false;
+    const cadence = setupPayCadence(row, choice);
+    if (cadence !== "semimonthly") return false;
     const anchors = choice?.semimonthlyDays ?? row.payCalendarDays;
     return (
       !date ||
@@ -424,7 +430,7 @@ export function SetupPayReview({
       anchors[0] > 27 ||
       anchors[0] >= anchors[1] ||
       anchors[1] > 31 ||
-      !nextPayCalendarDate(date, row.cadence, anchors)
+      !nextPayCalendarDate(date, cadence, anchors)
     );
   });
   const other = openRows.filter((row) => !main.includes(row));

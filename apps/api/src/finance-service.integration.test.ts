@@ -6741,7 +6741,8 @@ describe.sequential("finance service", () => {
     });
     await expect(service.getBudgetPace(owner.id, "month")).resolves.toMatchObject({
       cells: expect.arrayContaining([
-        expect.objectContaining({ date: "2026-07-19", spent: 62.14 }),
+        // Health and Personal Care have limits. The $30 of groceries has none.
+        expect.objectContaining({ date: "2026-07-19", spent: 32.14 }),
       ]),
     });
     await expect(service.exportData(owner.id)).resolves.toMatchObject({
@@ -8186,9 +8187,10 @@ describe.sequential("finance service", () => {
     ]);
     await expect(service.getBudgetPace(cardUser.id, "month")).resolves.toMatchObject({
       cells: expect.arrayContaining([
-        // Cumulative: the settled payment and its receipt add nothing on the 10th and 11th.
-        expect.objectContaining({ date: "2026-07-11", spent: 40 }),
-        expect.objectContaining({ date: "2026-07-12", spent: 117 }),
+        // Cumulative: the settled payment and its receipt add nothing on the 10th and 11th, and
+        // the $40 in a category with no limit is not measured against this one.
+        expect.objectContaining({ date: "2026-07-11", spent: 0 }),
+        expect.objectContaining({ date: "2026-07-12", spent: 77 }),
       ]),
     });
 
@@ -8539,6 +8541,38 @@ describe.sequential("finance service", () => {
     expect(
       (await service.listRecurringObligations(userId)).find((row) => row.id === candidate.id),
     ).toEqual(confirmed);
+  });
+
+  it("keeps a month-end bill on its day after a shorter month", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Month end",
+      email: `month-end-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const account = await service.createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      { principal: financePrincipal(userId), requestId: "month-end" },
+    );
+    await database.db.insert(financeTransactions).values(
+      ["2026-03-31", "2026-04-30", "2026-05-31", "2026-06-30"].map((transactionDate) => ({
+        accountId: account.id,
+        amount: 8_400,
+        category: "Utilities",
+        currencyCode: "USD",
+        direction: "expense" as const,
+        merchant: "Example Power",
+        transactionDate,
+        userId,
+      })),
+    );
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listRecurringObligations(userId)).toEqual([
+      expect.objectContaining({ cadence: "monthly", nextExpectedDate: "2026-07-31" }),
+    ]);
   });
 
   it("keeps real bills and withdraws ones that were habits, ended or left with their account", async () => {
@@ -9799,6 +9833,20 @@ describe.sequential("finance service", () => {
         context,
       );
     }
+    // No limit covers rent, so it cannot put the limits over pace.
+    await service.createTransaction(
+      {
+        accountId: account.id,
+        amount: 2_850,
+        category: "Housing",
+        categoryConfidence: 1,
+        date: "2026-07-19",
+        direction: "expense",
+        merchant: "Home rental",
+        notes: null,
+      },
+      context,
+    );
     const [weekPace, monthPace, yearPace] = await Promise.all([
       service.getBudgetPace(userId, "week"),
       service.getBudgetPace(userId, "month"),
@@ -10560,7 +10608,7 @@ describe.sequential("finance service", () => {
       spendingThisMonth: 19,
     });
     await expect(service.getBudgetPace(owner.id, "month")).resolves.toMatchObject({
-      cells: expect.arrayContaining([expect.objectContaining({ date: "2026-07-19", spent: 19 })]),
+      cells: expect.arrayContaining([expect.objectContaining({ date: "2026-07-19", spent: 12 })]),
     });
     await expect(
       createFinanceStatusService({

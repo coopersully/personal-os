@@ -3,8 +3,9 @@ import type { FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
-import { Alert, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
@@ -22,6 +23,7 @@ import { ManualCreationGate } from "./manual-creation";
 import { appliedTransaction, confirmedRejection, financeUndo } from "./mutations";
 import { activeAllocations } from "./splits";
 import { TransactionCreateForm } from "./transaction-new";
+import { TransactionRefund } from "./transaction-refund";
 import { TransactionSplitForm } from "./transaction-splits";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
@@ -350,7 +352,9 @@ export function FinanceTransactionEditor() {
       {id ? (
         <ReadState query={query}>
           {query.data?.data ? (
-            field === "splits" ? (
+            field === "refund" ? (
+              <TransactionRefund key={id} record={query.data.data} />
+            ) : field === "splits" ? (
               <TransactionSplitForm
                 key={id}
                 record={query.data.data}

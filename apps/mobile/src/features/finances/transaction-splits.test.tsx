@@ -8,6 +8,7 @@ import { FinanceTransactionScreen } from "./details";
 import { FinanceTransactionEditor } from "./transaction-editor";
 
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
+vi.mock("../../components/alert", () => ({ Alert: { alert: h.alert } }));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {

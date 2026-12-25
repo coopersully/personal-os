@@ -18,4 +18,10 @@ describe("what the public pages say people can do", () => {
     expect(enrollment).toContain("turn on “Allow agent text messages.” It is off until");
     expect(enrollment).not.toMatch(/checkbox|profile/);
   });
+
+  it("does not send new accounts looking for a time zone step that setup lacks", () => {
+    expect(page("docs/guide")).toContain(
+      "nohmi takes your time zone from your device, and you can change it in your profile.",
+    );
+  });
 });

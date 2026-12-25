@@ -13,6 +13,7 @@ import {
   SectionNote,
 } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
@@ -102,14 +103,7 @@ export function MailComposer({
   const stage = draft ? draftStage(draft) : "editable";
   const locked = unknown || stage !== "editable";
   const dirty = !locked && !same(form, saved ?? opened);
-  const losable = dirty || writes.pending;
-  // In a browser a refresh or a closed tab would drop the message without asking.
-  useEffect(() => {
-    if (Platform.OS !== "web" || !losable) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [losable]);
+  useUnsavedWarning(dirty || writes.pending);
   const edit = (change: Partial<DraftForm>) => {
     if (change.body !== undefined) setSelection(null);
     setForm((current) => ({ ...current, ...change }));

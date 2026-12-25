@@ -17,6 +17,7 @@ import {
 } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
@@ -40,6 +41,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
   const look = useRecordLook("finance_goal", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
+  useUnsavedWarning(edited || pending);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   // A create whose outcome is unknown: the payload it was sent with and the name to look for.

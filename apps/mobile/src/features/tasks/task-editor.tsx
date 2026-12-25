@@ -24,6 +24,7 @@ import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -202,6 +203,7 @@ function TaskEditor({
   useLeaveGuard(edited, (proceed) =>
     confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
   );
+  useUnsavedWarning(edited || busy);
   const markEdited = () => setEdited(true);
   const [title, setTitle] = useDraftField(initial?.title ?? params.title ?? "", markEdited);
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);

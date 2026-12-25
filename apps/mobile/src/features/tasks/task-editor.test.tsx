@@ -404,3 +404,22 @@ it("saves a tag that was typed but not added yet", async () => {
     ),
   );
 });
+
+it.each([
+  ["task", TaskEditorScreen],
+  ["list", ContainerEditorScreen],
+  ["project", ContainerEditorScreen],
+])(
+  "asks before a browser refresh drops a new %s, and only once it holds something",
+  (kind, Page) => {
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    h.params = { kind };
+    h.record = undefined;
+    const view = render(<Page />);
+    expect(asks()).toBe(false);
+    type("Title", "Balcony garden");
+    expect(asks()).toBe(true);
+    view.unmount();
+    expect(asks()).toBe(false);
+  },
+);

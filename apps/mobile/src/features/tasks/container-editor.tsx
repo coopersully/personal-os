@@ -16,6 +16,7 @@ import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { hasPictures } from "../../components/picture-chrome";
 import { wordLabel } from "../../presentation-words";
 import { entityDictionary } from "../../product/entities";
@@ -92,6 +93,7 @@ function ContainerForm({
   const list = kind === "list" ? (initial as TaskList | undefined) : undefined;
   const project = kind === "project" ? (initial as TaskProject | undefined) : undefined;
   const [edited, setEdited] = useState(false);
+  useUnsavedWarning(edited || action.pending);
   const markEdited = () => setEdited(true);
   const [name, setName] = useDraftField(initial?.name ?? "", markEdited);
   const [notes, setNotes] = useDraftField(project?.notes ?? list?.description ?? "", markEdited);

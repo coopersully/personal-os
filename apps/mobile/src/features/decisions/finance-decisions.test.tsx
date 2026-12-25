@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
-import { updateManagedMailDecisionSchema } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, type PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { lastAnnouncement } from "../../components/feedback-store";
 import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import {

@@ -35,8 +35,8 @@ may run only that tunnel and must be the only Cloudflare credential mounted in
 production. Never reuse or modify `halara-mac-mini`.
 
 Preparing the tunnel's ingress configuration does not change DNS or publish the
-application. The approved public origins are `https://nohmi.coopersully.me`,
-`https://nohmi-api.coopersully.me`, and `https://nohmi-mcp.coopersully.me`.
+application. The approved public origins are `https://nohmi.xyz`,
+`https://api.nohmi.xyz`, and `https://mcp.nohmi.xyz`.
 These single-level names fit the zone's free Universal SSL wildcard; no Advanced
 Certificate Manager subscription is needed. Verify actual TLS after provisioning
 the new proxied tunnel CNAMEs. Keep the live sender verification records in place.
@@ -47,7 +47,7 @@ origins, registered provider callbacks, and the verified sender. Preserve the en
 allowed in the Plaid dashboard and opens the iPhone app as a universal link; see "iPhone Plaid
 Link" in `docs/engineering/external-boundary-reliability.md`.
 `PLAID_WEBHOOK_URL` is forwarded the same way. Its only valid value is
-`https://nohmi-api.coopersully.me/v1/webhooks/plaid`; the gateway already routes every API path,
+`https://api.nohmi.xyz/v1/webhooks/plaid`; the gateway already routes every API path,
 so no tunnel or gateway change is needed. See "Plaid transaction webhooks and sync on open" in
 `docs/engineering/external-boundary-reliability.md` for the rollout order.
 Check any configured Plaid return URL, webhooks, and push audiences separately;
@@ -121,7 +121,7 @@ verified. Cloudflare Tunnel uses outbound connections and does not depend on a
 fixed LAN/public IP or router port forwarding.
 
 Build API/MCP/web from one recorded, clean full Git commit using the checked-in
-Dockerfile and production `VITE_API_BASE_URL=https://nohmi-api.coopersully.me`. Label
+Dockerfile and production `VITE_API_BASE_URL=https://api.nohmi.xyz`. Label
 images `org.opencontainers.image.revision` with that commit. `build.mjs FULL_COMMIT
 /PRIVATE/new-images.json` automates clean committed-source extraction and all three
 build targets (preserving source file read permissions). Inspect the built image

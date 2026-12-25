@@ -7,7 +7,7 @@ import { writePrivate } from "./safety.mjs";
 
 // Build clean committed source, never an operator's ignored .env or dirty tree.
 process.umask(0o077);
-const apiOrigin = "https://nohmi-api.coopersully.me";
+const apiOrigin = "https://api.nohmi.xyz";
 let temporary;
 try {
   const [revision, output, ...options] = process.argv.slice(2);
@@ -49,7 +49,7 @@ try {
     COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
     EXPO_PUBLIC_API_BASE_URL: apiOrigin,
     EXPO_PUBLIC_API_URL: apiOrigin,
-    EXPO_PUBLIC_APP_URL: "https://nohmi.coopersully.me",
+    EXPO_PUBLIC_APP_URL: "https://nohmi.xyz",
     NODE_OPTIONS: "--max-old-space-size=4096",
   };
   console.log(`Building the web export from ${revision}.`);

@@ -11,8 +11,8 @@ authoritative writer at 14:56:22 UTC, running application revision
 relations (88 application tables plus the migration ledger); all 27 encrypted
 provider records decrypted successfully before application activation.
 
-The Mac target uses `nohmi.coopersully.me` (app), `nohmi-api.coopersully.me`
-(API), and `nohmi-mcp.coopersully.me` (MCP). These names use free Cloudflare
+The Mac target uses `nohmi.xyz` (app), `api.nohmi.xyz`
+(API), and `mcp.nohmi.xyz` (MCP). These names use free Cloudflare
 Tunnel and Universal SSL. Provider callbacks use the production origins. The migration preserved provider secrets and data.
 The three new DNS records are published, with public HTTPS app, API readiness,
 MCP liveness and OAuth discovery verified. The local network initially cached

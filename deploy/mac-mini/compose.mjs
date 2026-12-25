@@ -143,7 +143,7 @@ export function composeModel(input) {
 }
 
 const apiKeys = new Set(
-  `APP_BASE_URL ALLOWED_ORIGINS API_BASE_URL API_SHUTDOWN_TIMEOUT_MS AGENT_SKILL_REVISION AGENT_SKILL_SOURCE_URL AGENT_SKILL_VERSION AUTH_RATE_LIMIT_MAX_REQUESTS AUTH_RATE_LIMIT_WINDOW_SECONDS APP_ENCRYPTION_KEY DATABASE_URL EMAIL_FROM GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_CALENDAR_PUSH_ENABLED GOOGLE_CALENDAR_WEBHOOK_URL GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION GOOGLE_GMAIL_PUBSUB_TOPIC GOOGLE_GMAIL_PUSH_AUDIENCE GOOGLE_GMAIL_PUSH_ENABLED GOOGLE_GMAIL_PUSH_SERVICE_ACCOUNT GOOGLE_REDIRECT_URI ICLOUD_MAIL_IDLE_CONCURRENCY ICLOUD_MAIL_IDLE_ENABLED LOG_LEVEL MCP_RESOURCE_URL MCP_INTERNAL_SECRET NODE_ENV OWNER_EMAILS PORT PLAID_CLIENT_ID PLAID_ENV PLAID_IOS_REDIRECT_URI PLAID_SECRET PLAID_WEBHOOK_URL RESEND_API_KEY REGISTRATION_MODE SESSION_COOKIE_NAME SESSION_TTL_DAYS NATIVE_PUSH_ENABLED APNS_TEAM_ID APNS_KEY_ID APNS_PRIVATE_KEY_BASE64 APNS_TOPIC APNS_ENVIRONMENT FINANCE_SMS_ENABLED TEXTING_ENABLED TRUST_PROXY TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_MESSAGING_SERVICE_SID TWILIO_PHONE_NUMBER TWILIO_VERIFY_SERVICE_SID X_CLIENT_ID X_CLIENT_SECRET X_REDIRECT_URI`.split(
+  `APP_BASE_URL ALLOWED_ORIGINS API_BASE_URL API_SHUTDOWN_TIMEOUT_MS AGENT_SKILL_REVISION AGENT_SKILL_SOURCE_URL AGENT_SKILL_VERSION AUTH_RATE_LIMIT_MAX_REQUESTS AUTH_RATE_LIMIT_WINDOW_SECONDS APP_ENCRYPTION_KEY DATABASE_URL EMAIL_FROM GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_CALENDAR_PUSH_ENABLED GOOGLE_CALENDAR_WEBHOOK_URL GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION GOOGLE_GMAIL_PUBSUB_TOPIC GOOGLE_GMAIL_PUSH_AUDIENCE GOOGLE_GMAIL_PUSH_ENABLED GOOGLE_GMAIL_PUSH_SERVICE_ACCOUNT GOOGLE_REDIRECT_URI ICLOUD_MAIL_IDLE_CONCURRENCY ICLOUD_MAIL_IDLE_ENABLED LEGACY_API_BASE_URL LEGACY_MCP_RESOURCE_URL LOG_LEVEL MCP_RESOURCE_URL MCP_INTERNAL_SECRET NODE_ENV OWNER_EMAILS PORT PLAID_CLIENT_ID PLAID_ENV PLAID_IOS_REDIRECT_URI PLAID_SECRET PLAID_WEBHOOK_URL RESEND_API_KEY REGISTRATION_MODE SESSION_COOKIE_NAME SESSION_TTL_DAYS NATIVE_PUSH_ENABLED APNS_TEAM_ID APNS_KEY_ID APNS_PRIVATE_KEY_BASE64 APNS_TOPIC APNS_ENVIRONMENT FINANCE_SMS_ENABLED TEXTING_ENABLED TRUST_PROXY TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_MESSAGING_SERVICE_SID TWILIO_PHONE_NUMBER TWILIO_VERIFY_SERVICE_SID X_CLIENT_ID X_CLIENT_SECRET X_REDIRECT_URI`.split(
     " ",
   ),
 );
@@ -160,7 +160,10 @@ function serialize(env) {
 
 export function environmentFiles(source, password) {
   // Render from the recorded Mac production configuration without mutating it.
-  source = { ...source, ALLOWED_ORIGINS: source.ALLOWED_ORIGINS ?? "https://nohmi.coopersully.me" };
+  source = {
+    ...source,
+    ALLOWED_ORIGINS: source.ALLOWED_ORIGINS ?? "https://nohmi.xyz,https://nohmi.coopersully.me",
+  };
   if (!/^[a-f0-9]{64}$/.test(password))
     throw new Error("Database password must be 32 random hex bytes.");
   for (const key of [
@@ -180,8 +183,8 @@ export function environmentFiles(source, password) {
     throw new Error("Preserve the valid production encryption key.");
   if (source.MCP_INTERNAL_SECRET.length < 32) throw new Error("Invalid MCP internal secret.");
   if (
-    source.APP_BASE_URL !== "https://nohmi.coopersully.me" ||
-    source.API_BASE_URL !== "https://nohmi-api.coopersully.me" ||
+    source.APP_BASE_URL !== "https://nohmi.xyz" ||
+    source.API_BASE_URL !== "https://api.nohmi.xyz" ||
     source.REGISTRATION_MODE !== "invite"
   )
     throw new Error("Expected canonical production URLs and invite-only registration.");
@@ -204,7 +207,10 @@ export function environmentFiles(source, password) {
     DATABASE_URL: `postgres://personal_os:${password}@postgres:5432/personal_os`,
     TRUST_PROXY: "true",
     API_SHUTDOWN_TIMEOUT_MS: "105000",
-    MCP_RESOURCE_URL: "https://nohmi-mcp.coopersully.me/mcp",
+    // The addresses clients connected through before the move to nohmi.xyz.
+    LEGACY_API_BASE_URL: "https://nohmi-api.coopersully.me",
+    LEGACY_MCP_RESOURCE_URL: "https://nohmi-mcp.coopersully.me/mcp",
+    MCP_RESOURCE_URL: "https://mcp.nohmi.xyz/mcp",
   });
   const mcp = {
     NODE_ENV: "production",
@@ -213,10 +219,12 @@ export function environmentFiles(source, password) {
     APP_BASE_URL: source.APP_BASE_URL,
     PERSONAL_OS_API_URL: "http://api:8787",
     OAUTH_AUTHORIZATION_SERVER_URL: source.API_BASE_URL,
-    MCP_PUBLIC_URL: "https://nohmi-mcp.coopersully.me",
-    MCP_RESOURCE_URL: "https://nohmi-mcp.coopersully.me/mcp",
+    MCP_PUBLIC_URL: "https://mcp.nohmi.xyz",
+    MCP_RESOURCE_URL: "https://mcp.nohmi.xyz/mcp",
     MCP_INTERNAL_SECRET: source.MCP_INTERNAL_SECRET,
     MCP_TRUST_PROXY: "true",
+    LEGACY_MCP_PUBLIC_URL: "https://nohmi-mcp.coopersully.me",
+    LEGACY_OAUTH_AUTHORIZATION_SERVER_URL: "https://nohmi-api.coopersully.me",
   };
   for (const key of [
     "MCP_ALLOWED_ORIGINS",

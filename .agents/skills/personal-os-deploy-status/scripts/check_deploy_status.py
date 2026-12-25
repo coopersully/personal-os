@@ -7,9 +7,9 @@ import urllib.request
 from pathlib import Path
 
 ENDPOINTS = {
-    "app": "https://nohmi.coopersully.me",
-    "api": "https://nohmi-api.coopersully.me/health/ready",
-    "mcp": "https://nohmi-mcp.coopersully.me/health/live",
+    "app": "https://nohmi.xyz",
+    "api": "https://api.nohmi.xyz/health/ready",
+    "mcp": "https://mcp.nohmi.xyz/health/live",
 }
 CONTROLLER_STATUS_COMMAND = [
     "sudo",

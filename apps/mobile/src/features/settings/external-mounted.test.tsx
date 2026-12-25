@@ -692,11 +692,11 @@ it("does not claim a failed/expired start challenge succeeded, supports country 
   await screen.findByLabelText("Mobile number");
   fireEvent.change(screen.getByLabelText("Country"), { target: { value: "CA" } });
   fireEvent.click(screen.getByText("Privacy policy"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/privacy/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/privacy/"));
   fireEvent.click(screen.getByText("Terms of use"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/terms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/terms/"));
   fireEvent.click(screen.getByText("SMS terms"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/sms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/sms/"));
   fireEvent.change(screen.getByLabelText("Mobile number"), { target: { value: "5555550123" } });
   fireEvent.click(screen.getByLabelText("Allow agent text messages"));
   fireEvent.click(screen.getByText("Send verification code"));

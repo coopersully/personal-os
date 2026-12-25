@@ -140,7 +140,7 @@ test.describe("public documentation without JavaScript or a session", () => {
   for (const [index, slug] of published.entries()) {
     test(`published research essay ${slug} is readable from the hub`, async ({ page, request }) => {
       const path = essayPath(slug);
-      const canonical = `https://nohmi.coopersully.me${path}`;
+      const canonical = `https://nohmi.xyz${path}`;
       await page.goto("/docs/");
       const link = page.locator(".public-docs-essay").nth(index);
       await expect(link).toHaveAttribute("href", path);
@@ -214,12 +214,12 @@ test("sign-in exposes public policies without granting messaging consent", async
     await page.getByRole("menuitem", { name: "SMS Policy", exact: true }).click();
   } else {
     // The Expo shell links to the public site; this build answers for it so no test leaves the host.
-    await page.route("https://nohmi.coopersully.me/**", async (route) => {
+    await page.route("https://nohmi.xyz/**", async (route) => {
       const { pathname } = new URL(route.request().url());
       await route.fulfill({ response: await page.request.get(pathname) });
     });
     await links.getByRole("link", { name: "SMS Policy", exact: true }).click();
-    await expect(page).toHaveURL("https://nohmi.coopersully.me/sms/");
+    await expect(page).toHaveURL("https://nohmi.xyz/sms/");
   }
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "nohmi SMS terms and enrollment",

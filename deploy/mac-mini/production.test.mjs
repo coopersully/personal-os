@@ -77,14 +77,14 @@ test("refuses mutable images, unknown keys, shared runtime sockets and unsafe pa
 
 test("configuration preserves provider values without interpolation or cross-service leakage", () => {
   const source = {
-    APP_BASE_URL: "https://nohmi.coopersully.me",
-    API_BASE_URL: "https://nohmi-api.coopersully.me",
+    APP_BASE_URL: "https://nohmi.xyz",
+    API_BASE_URL: "https://api.nohmi.xyz",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "x".repeat(32),
     GOOGLE_CLIENT_ID: "google",
     GOOGLE_CLIENT_SECRET: "literal$secret#value",
-    GOOGLE_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/connectors/google/callback",
-    X_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/x-bookmarks/callback",
+    GOOGLE_REDIRECT_URI: "https://api.nohmi.xyz/v1/connectors/google/callback",
+    X_REDIRECT_URI: "https://api.nohmi.xyz/v1/x-bookmarks/callback",
     EMAIL_FROM: "nohmi <no@example.com>",
     RESEND_API_KEY: "resend",
     OWNER_EMAILS: "owner@example.com",
@@ -92,42 +92,41 @@ test("configuration preserves provider values without interpolation or cross-ser
     REGISTRATION_MODE: "invite",
     TEXTING_ENABLED: "true",
     TWILIO_AUTH_TOKEN: "preserve-me",
-    ALLOWED_ORIGINS: "https://nohmi.coopersully.me,tauri://localhost",
+    ALLOWED_ORIGINS: "https://nohmi.xyz,tauri://localhost",
     GOOGLE_CALENDAR_WEBHOOK_URL:
-      "https://nohmi-api.coopersully.me/v1/connectors/google/calendar/notifications",
-    GOOGLE_GMAIL_PUSH_AUDIENCE:
-      "https://nohmi-api.coopersully.me/v1/connectors/google/gmail/notifications",
-    MCP_RESOURCE_URL: "https://nohmi-mcp.coopersully.me/mcp",
+      "https://api.nohmi.xyz/v1/connectors/google/calendar/notifications",
+    GOOGLE_GMAIL_PUSH_AUDIENCE: "https://api.nohmi.xyz/v1/connectors/google/gmail/notifications",
+    MCP_RESOURCE_URL: "https://mcp.nohmi.xyz/mcp",
   };
   const files = environmentFiles(source, "a".repeat(64));
-  assert.ok(files.api.includes("APP_BASE_URL=https://nohmi.coopersully.me\n"));
-  assert.ok(files.api.includes("API_BASE_URL=https://nohmi-api.coopersully.me\n"));
-  assert.ok(files.api.includes("ALLOWED_ORIGINS=https://nohmi.coopersully.me,tauri://localhost\n"));
+  assert.ok(files.api.includes("APP_BASE_URL=https://nohmi.xyz\n"));
+  assert.ok(files.api.includes("API_BASE_URL=https://api.nohmi.xyz\n"));
+  assert.ok(files.api.includes("ALLOWED_ORIGINS=https://nohmi.xyz,tauri://localhost\n"));
+  assert.ok(
+    files.api.includes("GOOGLE_REDIRECT_URI=https://api.nohmi.xyz/v1/connectors/google/callback\n"),
+  );
+  assert.ok(files.api.includes("X_REDIRECT_URI=https://api.nohmi.xyz/v1/x-bookmarks/callback\n"));
   assert.ok(
     files.api.includes(
-      "GOOGLE_REDIRECT_URI=https://nohmi-api.coopersully.me/v1/connectors/google/callback\n",
-    ),
-  );
-  assert.ok(
-    files.api.includes("X_REDIRECT_URI=https://nohmi-api.coopersully.me/v1/x-bookmarks/callback\n"),
-  );
-  assert.ok(
-    files.api.includes(
-      "GOOGLE_CALENDAR_WEBHOOK_URL=https://nohmi-api.coopersully.me/v1/connectors/google/calendar/notifications\n",
+      "GOOGLE_CALENDAR_WEBHOOK_URL=https://api.nohmi.xyz/v1/connectors/google/calendar/notifications\n",
     ),
   );
   assert.ok(
     files.api.includes(
-      "GOOGLE_GMAIL_PUSH_AUDIENCE=https://nohmi-api.coopersully.me/v1/connectors/google/gmail/notifications\n",
+      "GOOGLE_GMAIL_PUSH_AUDIENCE=https://api.nohmi.xyz/v1/connectors/google/gmail/notifications\n",
     ),
   );
   assert.ok(files.api.includes("EMAIL_FROM=nohmi <no@example.com>\n"));
-  assert.ok(files.api.includes("MCP_RESOURCE_URL=https://nohmi-mcp.coopersully.me/mcp\n"));
+  assert.ok(files.api.includes("MCP_RESOURCE_URL=https://mcp.nohmi.xyz/mcp\n"));
+  assert.ok(files.mcp.includes("OAUTH_AUTHORIZATION_SERVER_URL=https://api.nohmi.xyz\n"));
+  assert.ok(files.mcp.includes("MCP_PUBLIC_URL=https://mcp.nohmi.xyz\n"));
+  assert.equal(source.APP_BASE_URL, "https://nohmi.xyz");
+  assert.ok(files.api.includes("LEGACY_API_BASE_URL=https://nohmi-api.coopersully.me\n"));
+  assert.ok(files.api.includes("LEGACY_MCP_RESOURCE_URL=https://nohmi-mcp.coopersully.me/mcp\n"));
+  assert.ok(files.mcp.includes("LEGACY_MCP_PUBLIC_URL=https://nohmi-mcp.coopersully.me\n"));
   assert.ok(
-    files.mcp.includes("OAUTH_AUTHORIZATION_SERVER_URL=https://nohmi-api.coopersully.me\n"),
+    files.mcp.includes("LEGACY_OAUTH_AUTHORIZATION_SERVER_URL=https://nohmi-api.coopersully.me\n"),
   );
-  assert.ok(files.mcp.includes("MCP_PUBLIC_URL=https://nohmi-mcp.coopersully.me\n"));
-  assert.equal(source.APP_BASE_URL, "https://nohmi.coopersully.me");
   assert.ok(files.api.includes("GOOGLE_CLIENT_SECRET=literal$secret#value\n"));
   assert.ok(files.api.includes("TWILIO_AUTH_TOKEN=preserve-me\n"));
   assert.ok(!files.mcp.includes("TWILIO_AUTH_TOKEN"));
@@ -222,14 +221,14 @@ test("edge services have distinct fixed addresses regardless of restart order", 
 
 test("production Plaid accepts only an explicit production credential pair and keeps values intact", () => {
   const source = {
-    APP_BASE_URL: "https://nohmi.coopersully.me",
-    API_BASE_URL: "https://nohmi-api.coopersully.me",
+    APP_BASE_URL: "https://nohmi.xyz",
+    API_BASE_URL: "https://api.nohmi.xyz",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "x".repeat(32),
     GOOGLE_CLIENT_ID: "google",
     GOOGLE_CLIENT_SECRET: "google-secret",
-    GOOGLE_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/connectors/google/callback",
-    X_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/x-bookmarks/callback",
+    GOOGLE_REDIRECT_URI: "https://api.nohmi.xyz/v1/connectors/google/callback",
+    X_REDIRECT_URI: "https://api.nohmi.xyz/v1/x-bookmarks/callback",
     EMAIL_FROM: "nohmi <no@example.com>",
     RESEND_API_KEY: "resend",
     OWNER_EMAILS: "owner@example.com",

@@ -1,5 +1,5 @@
-export const productionAppOrigin = "https://nohmi.coopersully.me";
-export const productionApiOrigin = "https://nohmi-api.coopersully.me";
+export const productionAppOrigin = "https://nohmi.xyz";
+export const productionApiOrigin = "https://api.nohmi.xyz";
 
 export function releaseEnvironment(env) {
   if (env.EXPO_PUBLIC_API_URL && env.EXPO_PUBLIC_API_URL !== productionApiOrigin) {

@@ -65,6 +65,7 @@ const browserHrefs: Readonly<Partial<Record<SettingsDestinationId, string>>> = {
   calendar: "/settings?page=calendar",
   finances: "/settings?page=finances",
   agents: "/settings?page=connections&subpage=agent-settings",
+  devices: "/settings/devices",
   texting: "/settings?page=texting",
   guide: "/settings/guide",
   tour: "/settings/workspace-tour",
@@ -322,6 +323,8 @@ export function SettingsWebAddress({
 /** `/settings/[section]` in the browser. */
 export function SettingsWebSection() {
   const { section } = useLocalSearchParams<{ section: string }>();
+  // Devices is as wide as the window, like Agents.
+  if (section === "devices") return <SettingsScreen />;
   return (
     <SettingsWebAddress selected={section as SettingsDestinationId} routeParams={["section"]}>
       <SettingsScreen />

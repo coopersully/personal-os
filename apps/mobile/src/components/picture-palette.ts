@@ -28,5 +28,7 @@ export const picturePalette = {
   tasks: { top: "#1e0b4d", middle: "#4318a0", bottom: "#6a35cf", ink: white, dark: true },
   summit: { top: "#5e2a08", middle: "#94500f", bottom: "#b8742a", ink: white, dark: true },
   memory: { top: "#0e0b26", bottom: "#261c5c", ink: white, dark: true },
+  /** Agents and computers, while everyone else is asleep. */
+  night: { top: "#15161c", bottom: "#2d3040", ink: white, dark: true },
   mail: { top: "#470423", middle: "#a3064c", bottom: "#c42d68", ink: white, dark: true },
 } satisfies Record<string, PicturePalette>;

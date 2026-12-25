@@ -338,6 +338,24 @@ Calendar agent only. Pass the host from your instructions. Use the exact Mail me
 }
 ```
 
+## add_computer
+
+Returns one line to run on a Mac or a Windows PC that belongs to the person. It installs nohmi's small reporter there. The line works once and expires. Only when the person asks to add that computer; run it there, or give it to them to paste.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/computers.ts); typed API methods: `startComputerPairing`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## add_finance_transaction
 
 Add a manual ledger transaction. Leave category null only when genuinely uncertain so maintenance can reason about it.
@@ -11279,6 +11297,24 @@ List Calendar destinations and source fidelity: provider/account identity, remot
 }
 ```
 
+## list_computers
+
+Every computer the person lets this app see: whether it is on, storage and when it fills up, memory, processor, temperature, battery, updates, backups, files that could be cleared, what can be done to it now, and what happened lately. When on is false, every number is from lastSeenAt. An empty list means none are added, or this app is off for all of them; the person changes that in nohmi, in Settings, Devices.
+
+- Domain: assistant; stage: inspect; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/computers.ts); typed API methods: `listComputers`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## list_event_copies
 
 List the records nohmi folded into one event for an explicit time window. list_events returns each event once; this returns the other calendars' copies under its eventId, with their own identity and revision. Events without copies are left out.
@@ -17631,7 +17667,7 @@ Read one cached conversation, its plain-text messages and its brief: the saved s
 
 ## read_nohmi_guide
 
-Open one short page on how a part of nohmi works, what it is for and which tools to use. Read only the page you need. basics: What nohmi is for and how its parts fit. today: The day in a sentence, what needs you, and the briefing. mail: What needs a reply, what was handled, screening, drafts and rules. tasks: Tasks, lists, projects, reminders, habits and goals. calendar: What’s next, free time, events, clashes and what may be added. finances: Accounts, left to spend, budget, bills, goals and money questions. memory: What nohmi remembers, who may change it, and how to correct it. rituals: The morning and evening checklists and how they differ from habits. upkeep: Upkeep, the coordinator, own automations and Undo. access: Off, Read and Change, what still asks, and what only the person can do.
+Open one short page on how a part of nohmi works, what it is for and which tools to use. Read only the page you need. basics: What nohmi is for and how its parts fit. today: The day in a sentence, what needs you, and the briefing. mail: What needs a reply, what was handled, screening, drafts and rules. tasks: Tasks, lists, projects, reminders, habits and goals. calendar: What’s next, free time, events, clashes and what may be added. finances: Accounts, left to spend, budget, bills, goals and money questions. memory: What nohmi remembers, who may change it, and how to correct it. rituals: The morning and evening checklists and how they differ from habits. devices: Watching and waking the person’s computers. upkeep: Upkeep, the coordinator, own automations and Undo. access: Off, Read and Change, what still asks, and what only the person can do.
 
 - Domain: assistant; stage: context; policy: read_only.
 - Grants (any): orientation only.
@@ -17653,6 +17689,7 @@ Open one short page on how a part of nohmi works, what it is for and which tools
         "finances",
         "memory",
         "rituals",
+        "devices",
         "upkeep",
         "access"
       ]
@@ -21042,6 +21079,47 @@ Revoke this schedule's local execution binding and stored fire credentials. This
     "expectedVersion",
     "expectedState",
     "scheduleId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## run_computer_action
+
+Needs Run for that computer. wake starts right away. restart_nohmi, restart and clear come back as asked: the person gets a yes or no in nohmi and nothing happens before their yes. clear takes the digest of the cleanup list_computers showed, so exactly those files are cleared. Read list_computers again to see how it ended; a computer is awake only once on is true.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/computers.ts); typed API methods: `runComputerAction`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "computerId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "wake",
+        "restart_nohmi",
+        "restart",
+        "clear"
+      ]
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "computerId",
+    "kind"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false

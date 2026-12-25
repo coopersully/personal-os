@@ -27,7 +27,11 @@ the day's events and loading on December 25 ([mockups](https://claude.ai/artifac
   Without one, nohmi puts a plainer sentence together from the calendar and the one need worth
   naming: “Lunch with Maya at 12:30, then two more. Dana is waiting on you.” When a source fell
   behind and nothing is known to need the person, it says “Nothing needs you so far.”, which is not
-  an all-clear.
+  an all-clear. One question about the person's own computers takes the place of an all-clear and of
+  nothing else: “One question, about the Mac Mini.” With a source behind it adds “Not everything is
+  checked yet.”
+- **Computers:** at most one question from [Devices](../../issues/devices.md) is last in Decide, on the
+  same card, with a link to the exact files when it would clear any.
 - **Alerts:** one at a time: setup first, then a connected source that fell behind, then the agent's
   order.
   Each has a title, one line on what it means, an X at the top right, and at most two buttons with

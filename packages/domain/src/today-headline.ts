@@ -114,9 +114,14 @@ function needSentence(glance: HeadlineGlance) {
 /**
  * The day in a sentence. The coordinator writes it when there is one; otherwise it is put together
  * from the calendar and the one need worth naming. It never counts everything that needs the
- * person, which says nothing about the day.
+ * person, which says nothing about the day. `also` is something outside the workspaces that needs
+ * the person: it takes the place of an all-clear and of nothing else.
  */
-export function todayHeadline(glance: HeadlineGlance, now: Date): TodayHeadline {
+export function todayHeadline(
+  glance: HeadlineGlance,
+  now: Date,
+  also: string | null = null,
+): TodayHeadline {
   const { verdict, timeZone } = glance;
   if (verdict.kind === "not_set_up" || verdict.kind === "no_access")
     return { title: todayGlanceVerdictLine(verdict, timeZone, now), detail: null };
@@ -149,7 +154,12 @@ export function todayHeadline(glance: HeadlineGlance, now: Date): TodayHeadline 
     };
   if (verdict.count > 0) return { title: "A few things are waiting in your workspaces.", detail };
   // Something has not been checked, so this is not an all-clear.
-  if (verdict.kind === "stale") return { title: "Nothing needs you so far.", detail };
+  if (verdict.kind === "stale")
+    return {
+      title: also ? `${also} Not everything is checked yet.` : "Nothing needs you so far.",
+      detail,
+    };
+  if (also) return { title: also, detail };
   if (evening) return { title: "Nothing left for today.", detail };
   // Without a calendar to read there is nothing to say about it.
   return {

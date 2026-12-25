@@ -9,7 +9,7 @@ export const MAIL_PLAYBOOK = Object.freeze({
     "Security-review obligations require explicit evidence or user confirmation in v1.",
     "No model or external client supplies maintenance judgment.",
   ],
-  questionPolicy: { dedupeVersion: 1, maxOpenPerThread: 1 },
+  questionPolicy: { dedupeVersion: 1, maxOpen: 25, maxOpenPerThread: 1 },
   releaseId: "mail-playbook-v1",
   research: [
     {

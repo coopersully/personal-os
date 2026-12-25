@@ -165,6 +165,7 @@ export const phrases: Readonly<Record<string, Phrase>> = {
   "mail_question.created": [...mailQuestion, "ready"],
   "mail_question.created_from_feedback": [...mailQuestion, "ready"],
   "mail_question.answered": [...mailQuestion, "answered"],
+  "mail_question.withdrawn": [...mailQuestion, "closed"],
   "mail_review.published": ["mail review", "mail reviews", "ready"],
   "mail_stewardship_feedback.created": ["mail correction", "mail corrections", "made"],
   "mail.rule.created": [...mailRule, "added"],

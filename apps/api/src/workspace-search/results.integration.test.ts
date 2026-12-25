@@ -1,10 +1,13 @@
 import { resolve } from "node:path";
 import {
+  calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
   financeMerchants,
   financeTransactions,
+  mailboxes,
+  mailThreads,
   migrateDatabase,
   reminders,
   taskLists,
@@ -82,6 +85,51 @@ describe.sequential("workspace search results", () => {
     expect(byName?.preview).toContain(" · 2026-12-01 · ");
     // The bank's own text still finds it.
     expect((await find("finances", "crnr bkry"))[0]?.id).toBe(byName?.id);
+  });
+
+  it("says a conversation is in Spam instead of calling it archived", async () => {
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "google", label: "Mail account", mailEnabled: true })
+      .returning();
+    if (!account) throw new Error("Missing test account");
+    const mailbox = (remoteMailboxId: string, role: "inbox" | "spam") => ({
+      userId,
+      accountId: account.id,
+      provider: "google" as const,
+      remoteMailboxId,
+      name: remoteMailboxId,
+      role,
+    });
+    await database.db
+      .insert(mailboxes)
+      .values([mailbox("INBOX", "inbox"), mailbox("SPAM", "spam")]);
+    const thread = (subject: string, remoteMailboxIds: string[]) => ({
+      userId,
+      accountId: account.id,
+      provider: "google" as const,
+      remoteThreadId: subject,
+      subject,
+      snippet: "Preview",
+      bodyText: "Prize inside",
+      from: { address: "sender@example.com", name: "Sender" },
+      receivedAt: new Date("2026-12-01T12:00:00Z"),
+      remoteMailboxIds,
+    });
+    await database.db
+      .insert(mailThreads)
+      .values([
+        thread("Prize night tickets", ["INBOX"]),
+        thread("Prize you won", ["SPAM"]),
+        thread("Prize night photos", ["Label_1"]),
+      ]);
+    expect(
+      Object.fromEntries((await find("mail", "prize")).map(({ title, state }) => [title, state])),
+    ).toEqual({
+      "Prize night tickets": null,
+      "Prize night photos": "Archived",
+      "Prize you won": "Spam",
+    });
   });
 
   it("puts the nearest first when several results have the same name", async () => {

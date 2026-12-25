@@ -118,7 +118,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       deep: "CASE WHEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id) THEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND (m.from_address::text ILIKE $term OR m.to_addresses::text ILIKE $term OR m.body_text ILIKE $term)) ELSE t.body_text ILIKE $term END",
       href: "'/mail?view=all&thread=' || t.id",
       state:
-        "CASE WHEN NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role IN ('inbox', 'sent', 'drafts') AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Archived' ELSE NULL END",
+        "CASE WHEN EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role = 'spam' AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Spam' WHEN NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role IN ('inbox', 'sent', 'drafts') AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Archived' ELSE NULL END",
       at: "t.received_at",
       where:
         "t.deleted_at IS NULL AND a.mail_enabled AND NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role = 'trash' AND t.remote_mailbox_ids ? b.remote_mailbox_id)",

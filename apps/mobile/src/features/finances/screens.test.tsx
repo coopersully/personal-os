@@ -3758,7 +3758,7 @@ it("adds carried-over money to a carried line and leaves a reset line at its lim
         spent: 100,
         evidence: completeCategoryEvidence,
         remaining: 525,
-        carry: { confirmed: 25, provisional: 0, state: "confirmed" },
+        carry: { confirmed: 25, provisional: 0, state: "confirmed", provisionalMonths: [] },
       },
       {
         budget: { ...categoryBudget, id: "dining", category: "Dining", limit: 200 },
@@ -3795,7 +3795,7 @@ it("states a category's carried-over room on its budget page", async () => {
       spent: 42,
       evidence: completeCategoryEvidence,
       remaining: 583,
-      carry: { confirmed: 25, provisional: 0, state: "confirmed" },
+      carry: { confirmed: 25, provisional: 0, state: "confirmed", provisionalMonths: [] },
     },
   ]);
   mount(<BudgetCategoryRoute />);
@@ -3824,8 +3824,8 @@ it("excludes provisional room and explains incomplete coverage", async () => {
     },
   ]);
   mount(<BudgetCategoryRoute />);
-  expect(await screen.findByText("$25.00 provisional carry excluded. Check 2026-10.")).toBeTruthy();
-  expect(screen.getByText("Partial spending through 2026-11-10.")).toBeTruthy();
+  expect(await screen.findByText("$25.00 provisional carry excluded. Check October.")).toBeTruthy();
+  expect(screen.getByText("Partial spending through Nov 10.")).toBeTruthy();
   expect(screen.getByText("Excluded currencies: EUR.")).toBeTruthy();
   expect(screen.queryByText(/583.00/)).toBeNull();
   expect(h.api.getFinanceBudgetRollover).not.toHaveBeenCalled();

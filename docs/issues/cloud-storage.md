@@ -37,13 +37,14 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 - [x] (Dec 25) The list and moves through launchd, with macOS's question answered. macOS's own way to
       trash a file wants access to the whole disk there, so the reporter moves it into iCloud's trash
       folder itself.
-- [ ] The trash and its undo through launchd, built that way.
+- [x] (Dec 25) The trash and its undo through launchd, built that way: also after a lost record, onto a
+      name already in the trash, for a file that wasn't downloaded and for a document folder.
 
 ## After merging
 
 - [x] (Dec 25) Merge the first part, PR 805.
-- [ ] Deferred by Cooper on December 25: register nohmi with Dropbox and set `DROPBOX_CLIENT_ID` and `DROPBOX_CLIENT_SECRET` in production.
-      Until then Dropbox is not offered.
+- [ ] Deferred by Cooper on December 25: register nohmi with Dropbox and set `DROPBOX_CLIENT_ID`
+      and `DROPBOX_CLIENT_SECRET` in production. Until then Dropbox is not offered.
 - [x] (Dec 25) Turn on the Drive API in nohmi's Google project and declare the two Drive permissions.
 - [ ] Set the reporter up again on the Macs, so they read iCloud.
 - [ ] Link each real account once and compare its numbers with the provider's own page.

@@ -1,9 +1,11 @@
 import {
+  type ComputerQuestion,
   isLocalToday,
   shortClock,
   type TodayGlance,
   type TodayGlanceItem,
   type TodayGlanceNextEvent,
+  theComputer,
   todayGreeting,
   todayHeadline,
   todaySourceAlerts,
@@ -26,8 +28,10 @@ import { spacing, useTheme } from "../../theme";
 import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { RestOfToday } from "../calendar/rest-of-today";
-import { DecisionStack } from "../decisions/decision-stack";
+import { type DecisionSide, DecisionStack } from "../decisions/decision-stack";
 import { scheduleAnswers } from "../decisions/schedule-answers";
+import { useAnswerComputer, useComputers } from "../settings/computers-data";
+import { computerCard } from "../settings/devices";
 import { PageRow, Patch, pageSide, RowGroup } from "../tasks/page-parts";
 import { BriefingBoard } from "./board";
 import { HandledForYou, handledKeys } from "./handled";
@@ -77,8 +81,18 @@ export function scheduleQuestion(item: TodayGlanceItem, timeZone: string) {
  * Agent-only: the single yes/no decision stack, one card at a time through the shared
  * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
  */
-function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
-  const decisions = todayDecisions(glance).map((item) => ({
+function Decisions({
+  glance,
+  data,
+  computer,
+}: {
+  glance: TodayGlance;
+  data: Data;
+  /** The one question about the person's own computers, after what their workspaces ask. */
+  computer: ComputerQuestion | null;
+}) {
+  const answerComputer = useAnswerComputer();
+  const asked = todayDecisions(glance).map((item) => ({
     key: JSON.stringify([
       data.owner,
       item.workspace,
@@ -95,16 +109,28 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
           ...scheduleAnswers(item.workspace),
         }
       : scheduleQuestion(item, glance.timeZone)),
-    item,
+    decide: (side: DecisionSide) => data.decide(item, side === "yes" ? "accept" : "decline"),
   }));
+  const decisions = [
+    ...asked,
+    ...(computer
+      ? [
+          {
+            ...computerCard(computer),
+            decide: (side: DecisionSide) => answerComputer(computer, side),
+          },
+        ]
+      : []),
+  ];
+  const keys = decisions.map((card) => card.key).join("\n");
   // A gesture may finish after a refresh has removed or reopened this choice.
   const offered = useRef<Set<string>>(new Set());
   useLayoutEffect(() => {
-    offered.current = new Set(decisions.map((card) => card.key));
+    offered.current = new Set(keys.split("\n"));
     return () => {
       offered.current.clear();
     };
-  }, [decisions]);
+  }, [keys]);
   // A refresh can empty the queue or lose agent access while a human answer settles.
   // Hide all offers but keep the same account's Undo alive.
   const stack = (
@@ -114,7 +140,7 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
       decisions={decisions}
       decide={async (card, side) => {
         if (!offered.current.has(card.key)) return { outcome: "abandoned" };
-        return data.decide(card.item, side === "yes" ? "accept" : "decline");
+        return card.decide(side);
       }}
     />
   );
@@ -374,6 +400,7 @@ export default function TodayHome() {
   const client = useQueryClient();
   const data = useTodayData();
   const glance = data.glance;
+  const computer = useComputers().data?.question ?? null;
   const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
   // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
@@ -402,7 +429,14 @@ export default function TodayHome() {
       </Screen>
     );
   const headline = glance
-    ? todayHeadline(glance, new Date())
+    ? {
+        ...todayHeadline(glance, new Date()),
+        // The day's sentence counts workspaces only, so it would call this an all-clear.
+        ...(computer &&
+          glance.verdict.count === 0 && {
+            title: `One question, about ${theComputer(computer.computerName)}.`,
+          }),
+      }
     : {
         // The page is itself from the first frame; only what it says about the day is missing.
         title: todayGreeting(user?.displayName, new Date(), timezone),
@@ -585,7 +619,7 @@ export default function TodayHome() {
                   }
                 />
               )}
-              <Decisions glance={glance} data={data} />
+              <Decisions glance={glance} data={data} computer={computer} />
               <NeedsYou
                 key={`needs-${data.owner}`}
                 glance={glance}

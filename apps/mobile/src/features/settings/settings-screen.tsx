@@ -7,6 +7,7 @@ import { FriendsSettingsScreen } from "../sharing/friends";
 import { ActivitySettingsScreen } from "./activity";
 import { AgentsDeskScreen } from "./agents-overview";
 import { ConnectionsSettingsScreen } from "./connections";
+import { DevicesScreen } from "./devices";
 import { GuideScreen } from "./guide";
 import { findSettingsDestination, type SettingsDestinationId } from "./navigation";
 import { NotificationsSettingsScreen } from "./notifications";
@@ -35,6 +36,7 @@ export const settingsScreens: Partial<Record<SettingsDestinationId, ComponentTyp
   calendar: CalendarSettingsScreen,
   finances: FinanceSettingsScreen,
   agents: AgentsDeskScreen,
+  devices: DevicesScreen,
   connections: ConnectionsSettingsScreen,
   notifications: NotificationsSettingsScreen,
   texting: TextingSettingsScreen,

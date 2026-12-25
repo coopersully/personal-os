@@ -70,9 +70,9 @@ function updatesOf(json, version) {
   if (!Array.isArray(found)) return null;
   return found
     .filter((update) => update["Display Version"] !== version)
-    .map((update) => String(update["Display Name"] ?? "").trim())
-    .map((name, index) => {
-      const number = String(found[index]?.["Display Version"] ?? "");
+    .map((update) => {
+      const name = String(update["Display Name"] ?? "").trim();
+      const number = String(update["Display Version"] ?? "");
       return name && number && !name.includes(number) ? `${name} ${number}` : name;
     })
     .filter(Boolean)

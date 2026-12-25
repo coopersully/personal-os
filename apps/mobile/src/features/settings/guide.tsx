@@ -19,6 +19,7 @@ const looks: Record<GuideTopic, { icon: IconName; color: (t: Theme) => string }>
   storage: { icon: "cloud", color: () => rowTone.storage },
   memory: { icon: "memory", color: () => rowTone.memory },
   rituals: { icon: "moon", color: () => rowTone.night },
+  devices: { icon: "monitor", color: () => rowTone.ink },
   upkeep: { icon: "bolt", color: () => rowTone.ink },
   access: { icon: "hand", color: () => rowTone.gray },
 };
@@ -26,7 +27,7 @@ const groups: readonly (readonly GuideTopic[])[] = [
   ["basics", "today"],
   ["mail", "tasks", "calendar", "finances"],
   ["memory", "rituals"],
-  ["upkeep", "access"],
+  ["devices", "upkeep", "access"],
 ];
 
 /** How nohmi works, in the same short pages agents open. */

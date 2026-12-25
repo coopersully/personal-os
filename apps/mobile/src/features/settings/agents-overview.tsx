@@ -393,7 +393,7 @@ function DeskDay({
   );
 }
 
-function SkyButton({
+export function SkyButton({
   label,
   solid = false,
   onPress,

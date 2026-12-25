@@ -3,6 +3,8 @@
 Cooper asked on December 25, 2026: update the landing page from the newest mockups, move the web app to
 `app.nohmi.xyz`, and leave the root for the landing page and documents.
 
+Pull request: [#798](https://github.com/coopersully/personal-os/pull/798).
+
 Constraint: the API and MCP addresses used by the iPhone and Mac apps do not change.
 
 ## Code

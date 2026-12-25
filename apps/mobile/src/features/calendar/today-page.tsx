@@ -11,6 +11,7 @@ import { Placeholder } from "../../components/placeholder";
 import type { RowAction } from "../../components/row-action-button";
 import { useAuth } from "../auth/context";
 import { DecisionStack } from "../decisions/decision-stack";
+import { SectionTitle } from "../tasks/page-parts";
 import { AttendanceButtons } from "./attendance";
 import { shortZoneName, shownIn } from "./away";
 import { AwayPicture, awayPalette, awayPictureHeight } from "./away-picture";
@@ -33,7 +34,7 @@ import {
 import { DaySkyPicture, daySkyHeight } from "./day-sky-picture";
 import { PageRow, Patch, Quiet, RowGroup, solidColor } from "./phone-parts";
 import { useQuestionAnswer } from "./question-answers";
-import { AwayRows, PairTiles } from "./question-parts";
+import { AwayRows, questionFace } from "./question-parts";
 import { awayQuestion, type CalendarQuestion, clashQuestion, pairQuestion } from "./questions";
 import { AddedForYou, MergedForYou, RestOfToday } from "./rest-of-today";
 import { maybeSame, withoutEvents } from "./same-event";
@@ -189,8 +190,8 @@ export function TodayPage({
     );
     body = first ? (
       <>
+        <SectionTitle title="Decisions" />
         <DecisionStack
-          count={null}
           // The last answer takes the stack away with it; its Undo stays good for this sign-in.
           current={() => session.epoch() === epoch}
           decisions={questions.map((item) => ({
@@ -200,10 +201,7 @@ export function TodayPage({
             reason: item.reason,
             yesLabel: item.yes,
             noLabel: item.no,
-            body:
-              item.kind === "pair" ? (
-                <PairTiles events={item.pair.events} calendars={calendars} />
-              ) : undefined,
+            ...questionFace(item, calendars, today.timeZone),
             ...(item.kind !== "away" && { onAsk: () => router.push("/agent-chat") }),
             item,
           }))}

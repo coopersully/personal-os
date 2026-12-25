@@ -17,6 +17,7 @@ import { Placeholder } from "../../components/placeholder";
 import { RoundButton } from "../../components/round-button";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
+import { ThingPicture } from "../decisions/decision-pictures";
 import {
   type DecisionResult,
   type DecisionSide,
@@ -289,22 +290,17 @@ function toDecision(ask: KnowledgeQuestion, open: (id: string) => void): Questio
     question: target ? `Change it to “${line}”?` : `${line}?`,
     detail: target ? `You have “${targetStatement}”` : source.detail,
     ...(target && { noLabel: "Keep mine", yesLabel: "Change it" }),
-    menu: <OpenMemory onPress={() => open(record.id)} />,
+    picture: (
+      <ThingPicture
+        icon="memory"
+        {...(record.scope.workspace && { workspace: record.scope.workspace })}
+        title={target ? (targetStatement ?? line) : line}
+        sub={target ? "What you have now" : source.detail}
+      />
+    ),
+    more: "Open this memory",
+    onMore: () => open(record.id),
   };
-}
-
-function OpenMemory({ onPress }: { onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Open this memory"
-      onPress={onPress}
-      hitSlop={12}
-      style={{ width: 24, alignItems: "flex-end" }}
-    >
-      <Chevron />
-    </Pressable>
-  );
 }
 
 function MemoryQuestions({
@@ -394,21 +390,14 @@ function MemoryQuestions({
   if (left <= 0 || decisions.length === 0) return otherwise;
   return (
     <>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          columnGap: 12,
-        }}
-      >
-        <SectionTitle title="Is this right?" />
-        <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {`${answered.size + 1} of ${answered.size + left}`}
-        </Text>
-      </View>
-      <DecisionStack decisions={decisions} decide={decide} count={null} current={current} />
+      <SectionTitle title="Decisions" />
+      <DecisionStack
+        decisions={decisions}
+        decide={decide}
+        current={current}
+        // Every question counts, including those past the ones sent.
+        count={answered.size + left > 1 ? `${answered.size + 1} of ${answered.size + left}` : null}
+      />
     </>
   );
 }

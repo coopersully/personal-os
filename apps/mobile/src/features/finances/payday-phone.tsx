@@ -9,7 +9,7 @@ import {
   count,
   holdingWords,
   nothingToAsk,
-  PaycheckQuestion,
+  PaydayDecisions,
   paydayPicture,
   paydayWords,
   skippedGoals,
@@ -152,8 +152,7 @@ export function PaydayPhone({ tabBar = false }: { tabBar?: boolean }) {
       <ReadState query={query}>
         {data && (
           <>
-            <PaycheckQuestion />
-            <DecisionStack decisions={paydayCards(owner, data)} decide={decide} />
+            <PaydayDecisions data={data} decide={decide} />
             <Covered data={data} />
             {data.state === "ready" && !data.decisions.length && !data.holds.length && (
               <SheetNote>{nothingToAsk(data)}</SheetNote>

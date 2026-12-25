@@ -17,7 +17,7 @@ import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
-import { PendingInviteStack, SharedProjectsSection } from "../sharing/invites";
+import { SharedProjectsSection } from "../sharing/invites";
 import {
   type ContainerRow,
   containerDirectory,
@@ -30,6 +30,7 @@ import { ListRow, PinnedContainers, ProjectRow } from "./container-rows";
 import { useTaskAction, useTaskApi, useTaskResources, useTaskSearch } from "./data";
 import { browseScopes, containerScope, type TaskScope, useItemCounts } from "./navigation-counts";
 import { itemCount, partitionPinned } from "./presentation";
+import { TasksDecisions } from "./task-decisions";
 import { TaskListScreen } from "./task-list";
 import { Group, Heading, NavigationRow, SearchField, State, styles } from "./ui";
 
@@ -211,7 +212,9 @@ export function TasksHub({
 
             {mode === "views" && (
               <>
-                <PendingInviteStack />
+                <View style={{ gap: spacing.md, marginBottom: spacing.lg }}>
+                  <TasksDecisions />
+                </View>
                 <View style={{ marginBottom: spacing.xl }}>
                   <Group>
                     <NavigationRow

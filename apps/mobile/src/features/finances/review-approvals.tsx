@@ -18,32 +18,31 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { Action, Actions } from "../../components/forms/form-rows";
+import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
+import { DecisionCard, type WaitingCard } from "../decisions/decision-card";
+import { ThingPicture } from "../decisions/decision-pictures";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
 import { financeLabel } from "./presentation";
 import { Card, Copy, FinanceRow, ReadState, Section } from "./ui";
 
-const shownChanges = 5;
+/** How much of a long reason the card itself shows; the rest opens under it. */
+const shortReason = 180;
 const reviewTitle = (review: FinanceActionReview) =>
   review.actionKind === "maintenance_turn"
-    ? "Maintained finances"
-    : financeLabel(review.actionKind);
+    ? "Keep these finance updates?"
+    : `${financeLabel(review.actionKind)}?`;
 
-/** A notification targets its exact row even after another device decides it. */
-export function ActionReviews({
-  approvalId,
-  questionId,
-}: {
-  approvalId?: string;
-  questionId?: string;
-} = {}) {
+type Target = { approvalId?: string; questionId?: string };
+
+/** Everything the Finance agent waits for: its questions first, then changes to approve. */
+export function useFinanceApprovals({ approvalId, questionId }: Target = {}) {
   const { owner, api } = useFinance();
   const targeted = !!(approvalId || questionId);
   const reviews = ["finances", owner, "action-reviews", approvalId];
-  const query = useInfiniteQuery({
+  const approvals = useInfiniteQuery({
     queryKey: reviews,
     meta: { scopedReadFeedback: true },
     enabled: !!owner && (!targeted || !!approvalId),
@@ -65,86 +64,135 @@ export function ActionReviews({
       api.listFinanceQuestions(questionId ? 1 : 50, questionId, pageParam),
     getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.id : undefined),
   });
-  const waiting = query.isEnabled
-    ? (query.data?.pages.flat() ?? []).filter((review) =>
-        approvalId ? review.id === approvalId : review.status === "pending",
-      )
+  const found = {
+    approvals: approvals.isEnabled
+      ? (approvals.data?.pages.flat() ?? []).filter(
+          (review) => !approvalId || review.id === approvalId,
+        )
+      : [],
+    questions: questions.isEnabled
+      ? (questions.data?.pages.flat() ?? []).filter(
+          (question) => !questionId || question.id === questionId,
+        )
+      : [],
+  };
+  // Neither kind shows before both are read, so a card never slides in over the one being read.
+  const settled = !approvals.isLoading && !questions.isLoading;
+  const waiting = settled
+    ? [
+        ...found.questions
+          .filter(({ resolution }) => !resolution)
+          .map((question) => ({
+            key: JSON.stringify([owner, question.id, question.revision]),
+            workspace: "finances" as const,
+            question,
+          })),
+        ...found.approvals
+          .filter(({ status }) => status === "pending")
+          .map((review) => ({ key: review.id, workspace: "finances" as const, review })),
+      ]
     : [];
-  const prompts = questions.isEnabled
-    ? (questions.data?.pages.flat() ?? []).filter(
-        (question) => !questionId || question.id === questionId,
-      )
+  return { approvals, questions, reviews, targeted, found, settled, waiting };
+}
+type Approvals = ReturnType<typeof useFinanceApprovals>;
+
+/** The agent's questions and changes, one card at a time. They have no swipe: money waits for a tap. */
+export function FinanceApprovalStack({
+  source: { approvals, questions, reviews, waiting },
+  behind = [],
+}: {
+  source: Approvals;
+  /** What the page asks after these, in the same stack. */
+  behind?: readonly WaitingCard[];
+}) {
+  // One that can't be answered yet goes to the back instead of holding up the rest.
+  const [skipped, setSkipped] = useState<readonly string[]>([]);
+  const order = [
+    ...waiting.filter(({ key }) => !skipped.includes(key)),
+    ...skipped.flatMap((key) => waiting.filter((item) => item.key === key)),
+  ];
+  const [top, ...rest] = order;
+  if (!top) return null;
+  const more = approvals.hasNextPage || questions.hasNextPage;
+  const total = order.length + behind.length;
+  const card: CardPlace = {
+    place: total > 1 || more ? `1 of ${total}${more ? "+" : ""}` : null,
+    waiting: [...rest, ...behind],
+    actions:
+      rest.length || more
+        ? [
+            {
+              id: "next",
+              label: "Show the next one",
+              icon: "reorder",
+              onPress: () => {
+                setSkipped((keys) => [...keys.filter((key) => key !== top.key), top.key]);
+                if (approvals.hasNextPage) void approvals.fetchNextPage();
+                if (questions.hasNextPage) void questions.fetchNextPage();
+              },
+            },
+          ]
+        : [],
+  };
+  return "question" in top ? (
+    <ActionQuestion key={top.key} question={top.question} card={card} />
+  ) : (
+    <ActionReviewCard
+      key={top.key}
+      reviews={reviews}
+      review={top.review}
+      readAt={approvals.dataUpdatedAt}
+      summaryReady={!approvals.isError && approvals.fetchStatus === "idle"}
+      card={card}
+    />
+  );
+}
+type CardPlace = {
+  place: string | null;
+  waiting: readonly WaitingCard[];
+  actions: readonly RowAction[];
+};
+
+/** A notification targets its exact row even after another device decides it. */
+export function ActionReviews(target: Target = {}) {
+  const source = useFinanceApprovals(target);
+  const { approvals, questions, targeted, found, settled, waiting } = source;
+  const answered = targeted
+    ? [
+        ...found.questions.map(
+          ({ resolution }) => resolution && `question was already ${resolution}`,
+        ),
+        ...found.approvals.map(
+          ({ status }) => status !== "pending" && `review was already ${status}`,
+        ),
+      ].filter((words) => !!words)
     : [];
   return (
-    <Section title={targeted ? "Requested review" : "Questions and approvals"}>
-      {questions.isEnabled && (
-        <ReadState query={questions}>
-          <View style={{ gap: 12 }}>
-            {prompts.map((question) =>
-              question.resolution ? (
-                <Copy secondary key={question.id}>
-                  This question was already {question.resolution}.
-                </Copy>
-              ) : (
-                <ActionQuestion
-                  key={JSON.stringify([owner, question.id, question.revision])}
-                  question={question}
-                />
-              ),
-            )}
-            {questions.hasNextPage && (
-              <FinanceRow
-                title="More questions"
-                onPress={questions.isFetching ? undefined : () => void questions.fetchNextPage()}
-              />
-            )}
-          </View>
-        </ReadState>
-      )}
-      {query.isEnabled && (
-        <ReadState query={query}>
-          <View style={{ gap: 12 }}>
-            {waiting.map((review) =>
-              review.status === "pending" ? (
-                <ActionReviewCard
-                  key={review.id}
-                  reviews={reviews}
-                  review={review}
-                  readAt={query.dataUpdatedAt}
-                  summaryReady={!query.isError && query.fetchStatus === "idle"}
-                />
-              ) : (
-                <Copy key={review.id} secondary>
-                  This review was already {review.status}.
-                </Copy>
-              ),
-            )}
-            {!targeted && !waiting.length && (
-              <Copy secondary>No changes waiting for your approval.</Copy>
-            )}
-            {query.hasNextPage && (
-              <FinanceRow
-                title="More approvals"
-                onPress={query.isFetching ? undefined : () => void query.fetchNextPage()}
-              />
-            )}
-          </View>
-        </ReadState>
-      )}
-      {targeted &&
+    <Section title={targeted ? "Requested review" : "Decisions"}>
+      {questions.isEnabled && <ReadState query={questions}>{null}</ReadState>}
+      {approvals.isEnabled && <ReadState query={approvals}>{null}</ReadState>}
+      <FinanceApprovalStack source={source} />
+      {answered.map((words) => (
+        <Copy secondary key={String(words)}>
+          This {words}.
+        </Copy>
+      ))}
+      {settled &&
         !waiting.length &&
-        !prompts.length &&
-        !query.isLoading &&
-        !questions.isLoading &&
-        !query.isError &&
+        !answered.length &&
+        !approvals.isError &&
         !questions.isError && (
-          <Copy secondary>This review is unavailable. It may have expired or been replaced.</Copy>
+          <Copy secondary>
+            {targeted
+              ? "This review is unavailable. It may have expired or been replaced."
+              : "No changes waiting for your approval."}
+          </Copy>
         )}
     </Section>
   );
 }
 
-function ActionQuestion({ question }: { question: FinanceQuestion }) {
+function ActionQuestion({ question, card }: { question: FinanceQuestion; card: CardPlace }) {
   const { owner, api } = useFinance();
   const t = useTheme();
   const queryClient = useQueryClient();
@@ -201,77 +249,82 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
       if (live.current) setPending(false);
     }
   }
-  return (
-    <Card>
-      <Copy>{question.prompt}</Copy>
-      <Copy secondary>{question.why}</Copy>
-      {description && <Copy>{description}</Copy>}
-      {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
-      {!question.revision || !fields.length ? (
-        <Copy secondary>Review the source records with your Finance agent before continuing.</Copy>
-      ) : structured ? (
-        <SettingsAccentProvider workspace="finances">
-          <Actions inset={false}>
-            <Action
-              label="Answer in chat"
-              onPress={() => router.navigate("/finances/assistant?view=Conversation")}
-            />
-          </Actions>
-        </SettingsAccentProvider>
-      ) : (
-        <SettingsAccentProvider workspace="finances">
-          {fields.map((field) => {
-            // An optional nested answer is left out: nobody should have to type one.
-            if (nested(field)) return null;
-            const options = financeAnswerOptions(question, field, accounts.data?.accounts);
-            const raw = draft[field.name];
-            const set = (value: string | null) =>
-              setDraft((current) => ({ ...current, [field.name]: value }));
-            const label = financeAnswerLabel(field, question);
-            return (
-              <View key={field.name} style={{ gap: 8 }}>
-                <Copy>
-                  {label}
-                  {field.required ? "" : " (optional)"}
-                </Copy>
-                {options ? (
-                  options.map((option) => (
-                    <FinanceRow
-                      key={option.value}
-                      title={option.label}
-                      value={raw === option.value ? "Selected" : undefined}
-                      onPress={pending ? undefined : () => set(option.value)}
-                    />
-                  ))
-                ) : (
-                  <TextInput
-                    accessibilityLabel={label}
-                    value={raw ?? ""}
-                    maxLength={4000}
-                    keyboardType={field.type === "number" ? "decimal-pad" : "default"}
-                    placeholder={
-                      field.type === "string_array" ? "Separate values with commas" : field.example
-                    }
-                    editable={!pending && raw !== null}
-                    onChangeText={set}
-                    style={{ color: t.ink, minHeight: 44, fontSize: 17 }}
-                  />
-                )}
-                {field.nullable && (
+  const blocked = !question.revision || !fields.length;
+  const body =
+    blocked || structured ? null : (
+      <SettingsAccentProvider workspace="finances">
+        {fields.map((field) => {
+          // An optional nested answer is left out: nobody should have to type one.
+          if (nested(field)) return null;
+          const options = financeAnswerOptions(question, field, accounts.data?.accounts);
+          const raw = draft[field.name];
+          const set = (value: string | null) =>
+            setDraft((current) => ({ ...current, [field.name]: value }));
+          const label = financeAnswerLabel(field, question);
+          return (
+            <View key={field.name} style={{ gap: 8 }}>
+              <Copy>
+                {label}
+                {field.required ? "" : " (optional)"}
+              </Copy>
+              {options ? (
+                options.map((option) => (
                   <FinanceRow
-                    title={raw === null ? "Enter a value" : "Leave unset"}
-                    onPress={pending ? undefined : () => set(raw === null ? "" : null)}
+                    key={option.value}
+                    title={option.label}
+                    value={raw === option.value ? "Selected" : undefined}
+                    onPress={pending ? undefined : () => set(option.value)}
                   />
-                )}
-              </View>
-            );
-          })}
-          <Actions inset={false}>
-            <Action label="Answer" disabled={pending || !value} onPress={() => void submit()} />
-          </Actions>
-        </SettingsAccentProvider>
-      )}
-    </Card>
+                ))
+              ) : (
+                <TextInput
+                  accessibilityLabel={label}
+                  value={raw ?? ""}
+                  maxLength={4000}
+                  keyboardType={field.type === "number" ? "decimal-pad" : "default"}
+                  placeholder={
+                    field.type === "string_array" ? "Separate values with commas" : field.example
+                  }
+                  editable={!pending && raw !== null}
+                  onChangeText={set}
+                  style={{ color: t.ink, minHeight: 44, fontSize: 17 }}
+                />
+              )}
+              {field.nullable && (
+                <FinanceRow
+                  title={raw === null ? "Enter a value" : "Leave unset"}
+                  onPress={pending ? undefined : () => set(raw === null ? "" : null)}
+                />
+              )}
+            </View>
+          );
+        })}
+      </SettingsAccentProvider>
+    );
+  return (
+    <View style={{ gap: 12 }}>
+      {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
+      <DecisionCard
+        {...card}
+        disabled={pending}
+        onAnswer={() =>
+          structured ? router.navigate("/finances/assistant?view=Conversation") : void submit()
+        }
+        face={{
+          workspace: "finances",
+          question: question.prompt,
+          detail: description,
+          reason: blocked
+            ? "Review the source records with your Finance agent before continuing."
+            : question.why,
+          yesLabel: structured && !blocked ? "Answer in chat" : "Answer",
+          canYes: !blocked && (structured || !!value),
+          canNo: false,
+          actions: card.actions,
+          ...(body && { body }),
+        }}
+      />
+    </View>
   );
 }
 
@@ -280,8 +333,10 @@ function ActionReviewCard({
   reviews,
   readAt,
   summaryReady,
+  card,
 }: {
   review: FinanceActionReview;
+  card: CardPlace;
   reviews: readonly unknown[];
   summaryReady: boolean;
   /** When the reviews were last read successfully. */
@@ -314,8 +369,6 @@ function ActionReviewCard({
     };
   }, []);
   const current = () => active.current && currentOwner.current === owner;
-  const title = reviewTitle(review);
-  const [showAll, setShowAll] = useState(false);
   // How many reads had succeeded when the outcome was found unconfirmed. Only a read that
   // succeeds after that settles the doubt: the check below, or a Retry after it failed.
   const uncertainAfter = useRef<number | null>(null);
@@ -400,68 +453,50 @@ function ActionReviewCard({
     }
   }
 
-  const locked = pending || unconfirmed;
-  const more = review.changes.length - shownChanges;
+  const { assumptions, changes, rationale } = review;
+  const why = [rationale, assumptions.length > 0 && `Assumes: ${assumptions.join(" ")}`]
+    .filter(Boolean)
+    .join(" ");
+  const short = why.length > shortReason ? `${why.slice(0, shortReason).trimEnd()}…` : why;
+  const counted = `${changes.length} ${changes.length === 1 ? "change" : "changes"}`;
+  const first = changes[0]?.summary ?? "";
   return (
-    <Card>
-      <Copy>{title}</Copy>
-      <Copy secondary>{review.rationale}</Copy>
-      {needed && (
-        <ReadState query={manifest}>
-          <Copy>{review.changes.length} proposed changes</Copy>
-        </ReadState>
-      )}
-      <View style={{ gap: 4 }}>
-        {review.changes.slice(0, showAll ? undefined : shownChanges).map((change, index) => (
-          // Summaries are free text and may repeat; their order is the stable identity.
-          // biome-ignore lint/suspicious/noArrayIndexKey: the list is never reordered
-          <Copy key={index}>{change.summary}</Copy>
-        ))}
-      </View>
-      {showAll &&
-        financeEvidenceLabels(review).map((ref) => (
-          <Copy key={ref} secondary>
-            {ref}
-          </Copy>
-        ))}
-      {(more > 0 || review.sourceRefs.length > 0) && (
-        // Approve applies every change, so every change can be read first.
-        <SettingsAccentProvider workspace="finances">
-          <Actions inset={false}>
-            <Action
-              label={
-                showAll
-                  ? "Show fewer changes"
-                  : more <= 0
-                    ? "Show evidence"
-                    : `Show ${more} more ${more === 1 ? "change" : "changes"}`
-              }
-              accessibilityLabel={`${showAll ? "Show fewer changes" : more <= 0 ? "Show evidence" : `Show ${more} more ${more === 1 ? "change" : "changes"}`} in ${title}`}
-              onPress={() => setShowAll((value) => !value)}
-            />
-          </Actions>
-        </SettingsAccentProvider>
-      )}
-      {review.assumptions.length > 0 && (
-        <Copy secondary>{`Assumes: ${review.assumptions.join(" ")}`}</Copy>
-      )}
-      <SettingsAccentProvider workspace="finances">
-        <Actions inset={false}>
-          <Action
-            label="Approve"
-            accessibilityLabel={`Approve ${title}`}
-            disabled={locked || incomplete}
-            onPress={() => void decide("approve")}
-          />
-          <Action
-            label="Dismiss"
-            accessibilityLabel={`Dismiss ${title}`}
-            destructive
-            disabled={locked}
-            onPress={() => void decide("dismiss")}
-          />
-        </Actions>
-      </SettingsAccentProvider>
-    </Card>
+    <View style={{ gap: 12 }}>
+      {needed && <ReadState query={manifest}>{null}</ReadState>}
+      <DecisionCard
+        {...card}
+        disabled={pending || unconfirmed}
+        onAnswer={(side) => void decide(side === "yes" ? "approve" : "dismiss")}
+        face={{
+          workspace: "finances",
+          helper: "From your agent",
+          question: reviewTitle(review),
+          picture: <ThingPicture icon="agent" workspace="finances" title={first} sub={counted} />,
+          detail: `${counted}. ${first}`,
+          reason: short,
+          yesLabel: "Approve",
+          noLabel: "Dismiss",
+          canYes: !incomplete,
+          actions: card.actions,
+          // Approve applies every change, so every change can be read first.
+          more: changes.length > 1 ? `See all ${counted}` : "See the details",
+          body: (
+            <Card>
+              {short !== why && <Copy secondary>{why}</Copy>}
+              {changes.map((change, index) => (
+                // Summaries are free text and may repeat; their order is the stable identity.
+                // biome-ignore lint/suspicious/noArrayIndexKey: the list is never reordered
+                <Copy key={index}>{change.summary}</Copy>
+              ))}
+              {financeEvidenceLabels(review).map((ref) => (
+                <Copy key={ref} secondary>
+                  {ref}
+                </Copy>
+              ))}
+            </Card>
+          ),
+        }}
+      />
+    </View>
   );
 }

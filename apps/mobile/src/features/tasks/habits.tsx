@@ -1,5 +1,4 @@
-import type { HabitSuggestion, TrackedHabit } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import type { TrackedHabit } from "@personal-os/domain";
 import { router } from "expo-router";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
@@ -19,34 +18,20 @@ import {
 } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, RecordIcon, recordLook } from "../appearance/record-icon";
-import {
-  type DecisionResult,
-  DecisionStack,
-  type StackDecision,
-} from "../decisions/decision-stack";
-import { refreshTaskReads, useTaskAction, useTaskApi, useTaskSearch } from "./data";
+import { DecisionStack, decideOwn } from "../decisions/decision-stack";
+import { useTaskAction, useTaskApi, useTaskSearch } from "./data";
 import { useHabitMenu } from "./habit-actions";
 import { useHabitLog, useHabits, useHabitTimers } from "./habit-data";
-import {
-  canTime,
-  habitDetail,
-  habitProgress,
-  habitToday,
-  suggestionCopy,
-  timerDetail,
-} from "./habit-logic";
+import { canTime, habitDetail, habitProgress, habitToday, timerDetail } from "./habit-logic";
 import { listTint } from "./list-presentation";
 import { PageTitle, Patch, RowGroup, SectionTitle } from "./page-parts";
 import { habitsTitle } from "./picture-logic";
+import { useHabitDecisions } from "./task-decisions";
 import { Action, Group, PageHeading, Section, State } from "./ui";
-
-type Suggested = StackDecision & { suggestion: HabitSuggestion };
 
 /** What the person wants to repeat, this week's progress and at most one suggestion for each. */
 export function HabitsScreen() {
   const t = useTheme();
-  const api = useTaskApi();
-  const client = useQueryClient();
   const query = useHabits();
   const timed = !!query.data?.habits.some(canTime);
   const timers = useHabitTimers(timed);
@@ -57,39 +42,7 @@ export function HabitsScreen() {
   );
   const active = matching.filter((habit) => !habit.archived);
   const archived = matching.filter((habit) => habit.archived);
-  const decisions = (query.data?.suggestions ?? []).map(
-    (suggestion): Suggested => ({
-      key: `habit:${suggestion.habitId}:${suggestion.weekStart}:${suggestion.startsAt}`,
-      workspace: "tasks",
-      ...suggestionCopy(suggestion),
-      suggestion,
-    }),
-  );
-  async function decide(decision: Suggested, side: "yes" | "no"): Promise<DecisionResult> {
-    const { habitId, weekStart, evidence, startsAt } = decision.suggestion;
-    try {
-      await api.answerHabitSuggestion(habitId, {
-        weekStart,
-        evidence,
-        startsAt,
-        answer: side === "yes" ? "accepted" : "dismissed",
-      });
-    } catch (error) {
-      if ((error as { status?: number }).status !== 409) throw error;
-      void refreshTaskReads(client);
-      return { outcome: "stale" };
-    }
-    void refreshTaskReads(client);
-    return {
-      outcome: "applied",
-      title: side === "yes" ? "Added to your tasks" : "Skipped for this week",
-      undo: async () => {
-        await api.undoHabitSuggestion(habitId, weekStart);
-        await refreshTaskReads(client);
-        return "undone";
-      },
-    };
-  }
+  const decisions = useHabitDecisions(query.data);
   const refresh = () => Promise.all([query.refetch(), timed && timers.refetch()]);
   const newHabit = () => router.push("/task-habit");
   useWorkspaceHeader({
@@ -101,7 +54,7 @@ export function HabitsScreen() {
       <Screen chrome tabBar onRefresh={refresh}>
         <View style={{ gap: 12 }}>
           <PageTitle title={term ? "Habits" : habitsTitle(active)} />
-          {!term && decisions.length > 0 && <DecisionStack decisions={decisions} decide={decide} />}
+          {!term && <DecisionStack decisions={decisions} decide={decideOwn} />}
           {active.map((habit) => (
             <HabitCard
               key={habit.id}
@@ -144,7 +97,7 @@ export function HabitsScreen() {
       </Text>
       {!term && decisions.length > 0 && (
         <View style={{ marginBottom: spacing.xl }}>
-          <DecisionStack decisions={decisions} decide={decide} />
+          <DecisionStack decisions={decisions} decide={decideOwn} />
         </View>
       )}
       {active.length > 0 ? (

@@ -22,6 +22,7 @@ import { Screen } from "../../components/screen";
 import { relativeTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { RoomPicture, ThingPicture } from "../decisions/decision-pictures";
 import { DecisionStack } from "../decisions/decision-stack";
 import { PageRow, RowButton, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { SkyButton } from "./agents-overview";
@@ -42,6 +43,7 @@ import {
   cloudPrice,
   cloudPriceLong,
   cloudRoomLine,
+  cloudShare,
   cloudTone,
   wholeDate,
 } from "./cloud-look";
@@ -162,7 +164,7 @@ function Phone() {
           <LoadState query={home.query} label="Loading storage" />
         ) : some ? (
           <>
-            <CloudQuestions questions={data.questions} />
+            <CloudQuestions questions={data.questions} accounts={data.accounts} />
             <RowGroup>
               {data.accounts.map((account) => (
                 <PageRow
@@ -212,46 +214,48 @@ function Empty() {
 }
 
 /** What nohmi or an agent asks about storage, on the same card every other decision uses. */
-export function CloudQuestions({ questions }: { questions: readonly CloudQuestion[] }) {
+export function CloudQuestions({
+  questions,
+  accounts,
+}: {
+  questions: readonly CloudQuestion[];
+  accounts?: readonly CloudAccount[];
+}) {
   const answer = useAnswerCloud();
   return (
     <DecisionStack
-      count={questions.length > 1 ? undefined : null}
-      decisions={questions.map(cloudCard)}
+      decisions={questions.map((question) => cloudCard(question, accounts))}
       decide={(card, side) => answer(card.asked, side)}
     />
   );
 }
 
 /** A question about storage as a card. Today shows the same one. */
-export const cloudCard = (question: CloudQuestion) => ({
-  key: `cloud:${question.batchId ?? `${question.accountId}:${question.kind}`}`,
-  workspace: "tasks" as const,
-  from: { label: cloudProviderNames[question.provider], icon: "cloud" as const },
-  question: question.title,
-  detail: question.reason,
-  yesLabel: question.yesLabel,
-  noLabel: question.noLabel,
-  body: question.batchId && <SeeFiles id={question.batchId} />,
-  asked: question,
-});
-
-function SeeFiles({ id }: { id: string }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="link"
-      onPress={() => router.push(cloudChangePath(id))}
-      style={({ pressed }) => ({
-        minHeight: 44,
-        justifyContent: "center",
-        opacity: pressed ? 0.6 : 1,
-      })}
-    >
-      <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>See the files</Text>
-    </Pressable>
-  );
-}
+export const cloudCard = (question: CloudQuestion, accounts: readonly CloudAccount[] = []) => {
+  const { batchId, provider } = question;
+  const name = cloudProviderNames[provider];
+  const account = accounts.find(({ id }) => id === question.accountId);
+  return {
+    key: `cloud:${batchId ?? `${question.accountId}:${question.kind}`}`,
+    workspace: "tasks" as const,
+    from: { label: name, icon: "cloud" as const },
+    question: question.title,
+    reason: question.reason,
+    picture:
+      account?.usedBytes && account.totalBytes ? (
+        <RoomPicture title={name} used={cloudShare(account)} sub={cloudRoomLine(account) ?? ""} />
+      ) : (
+        <ThingPicture icon="cloud" title={name} />
+      ),
+    yesLabel: question.yesLabel,
+    noLabel: question.noLabel,
+    ...(batchId && {
+      more: "See the files",
+      onMore: () => router.push(cloudChangePath(batchId)),
+    }),
+    asked: question,
+  };
+};
 
 /** What happened to files through nohmi. A choice still waiting is on its card instead. */
 export function Lately({ changes }: { changes: readonly CloudChange[] }) {
@@ -380,7 +384,7 @@ function Desk() {
             <>
               {data.questions.length > 0 && (
                 <View style={{ maxWidth: 560, width: "100%" }}>
-                  <CloudQuestions questions={data.questions} />
+                  <CloudQuestions questions={data.questions} accounts={data.accounts} />
                 </View>
               )}
               <Columns width={inner}>

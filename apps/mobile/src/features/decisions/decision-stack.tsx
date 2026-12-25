@@ -1,54 +1,37 @@
-import type { WorkspaceDecisionRef } from "@personal-os/domain";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, Text, View } from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Animated, PanResponder } from "react-native";
 import {
   actionToast,
   confirmWithUndo,
   dismissToast,
   type UndoOutcome,
 } from "../../components/action-toast";
-import { Icon, type IconName } from "../../components/icons";
 import { playMotion, settle } from "../../components/motion";
+import { motion, useReduceMotion } from "../../theme";
 import {
-  motion,
-  spacing,
-  tabular,
-  useReduceMotion,
-  useTheme,
-  withAlpha,
-  workspaceColor,
-} from "../../theme";
+  DecisionCard,
+  type DecisionFace,
+  type DecisionSide,
+  type WaitingCard,
+} from "./decision-card";
 
-export type DecisionWorkspace = WorkspaceDecisionRef["workspace"];
-export type DecisionSide = "yes" | "no";
+export type { DecisionSide, DecisionWorkspace } from "./decision-card";
 
 /** One yes/no question from a workspace, as the shared stack shows it. */
-export type StackDecision = {
+export type StackDecision = DecisionFace & {
   /** Stable for this revision of the question; an answered key stays hidden until it changes. */
   key: string;
-  workspace: DecisionWorkspace;
-  /** Who asks, for a question that no workspace owns. Its card is drawn in ink. */
-  from?: { label: string; icon: IconName } | undefined;
-  question: string;
-  /** Follows the workspace's name, for example "with Calendar". */
-  helper?: string | undefined;
-  /** Takes the workspace's place on a page that is already about it, such as the shop asked about. */
-  about?: string | undefined;
-  /** Opens a conversation about this question, as a quiet line under the answers. */
-  onAsk?: (() => void) | undefined;
-  /** One line of what the question is about, for example "Market · $22.00". */
-  detail?: string | null | undefined;
-  /** The owner's short reason for asking. */
-  reason?: string | null | undefined;
-  /** Extra material that lets the person correct the proposal instead of only judging it. */
-  body?: ReactNode;
-  /** Header actions such as "Remind me tomorrow". */
-  menu?: ReactNode;
-  yesLabel?: string | undefined;
-  noLabel?: string | undefined;
-  /** False while Yes cannot be honored yet; No stays available. */
-  canYes?: boolean | undefined;
+  /** The owner reports what happened itself, or the page already shows it. */
+  quiet?: boolean;
+  /** Both answers open something first, so the card waits where it is and takes no swipe. */
+  still?: boolean;
 };
+/** A question that carries its own answer, for a stack made of several owners' questions. */
+export type OwnDecision = StackDecision & {
+  decide: (side: DecisionSide) => Promise<DecisionResult>;
+};
+/** Answers a stack of `OwnDecision`s. */
+export const decideOwn = (decision: OwnDecision, side: DecisionSide) => decision.decide(side);
 
 /**
  * What one answer did. `applied` names the confirmed result; `undo` is offered only when a real
@@ -64,17 +47,6 @@ export type DecisionResult =
   | { outcome: "partial"; title: string }
   | { outcome: "stale" | "denied" | "unconfirmed" | "abandoned" };
 
-const workspaceName: Record<DecisionWorkspace, string> = {
-  tasks: "Tasks",
-  calendar: "Calendar",
-  mail: "Mail",
-  finances: "Finances",
-};
-
-/** How many waiting cards peek out behind the top one. */
-const PEEK = 2;
-const CARD_RADIUS = 24;
-
 /**
  * The one decision stack every workspace uses (docs/design/principles.md, "Make every decision a
  * boolean"). The top card asks one yes/no question; swipe right or press Yes to accept, swipe left
@@ -86,6 +58,7 @@ export function DecisionStack<T extends StackDecision>({
   decide,
   current,
   count,
+  behind = [],
 }: {
   decisions: readonly T[];
   /**
@@ -99,9 +72,10 @@ export function DecisionStack<T extends StackDecision>({
    * beside the stack already says it.
    */
   count?: string | null | undefined;
+  /** Questions that come after these but are drawn by another owner. They only add to the count. */
+  behind?: readonly WaitingCard[];
   decide: (decision: T, side: DecisionSide) => Promise<DecisionResult>;
 }) {
-  const t = useTheme();
   const reduceMotion = useReduceMotion();
   // Answered cards leave the stack at once; the caller's refresh then drops them for good.
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
@@ -139,8 +113,8 @@ export function DecisionStack<T extends StackDecision>({
       presented.current = undefined;
     };
   }, [top]);
-  const behind = waiting.length - 1;
-  const place = count === undefined ? (behind > 0 ? `1 of ${waiting.length}` : null) : count;
+  const total = waiting.length + behind.length;
+  const place = count === undefined ? (total > 1 ? `1 of ${total}` : null) : count;
   const [drag] = useState(() => new Animated.Value(0));
   const width = useRef(320);
   /** The front card coming forward out of the stack. */
@@ -196,12 +170,13 @@ export function DecisionStack<T extends StackDecision>({
       presented.current.yesLabel !== decision.yesLabel ||
       presented.current.noLabel !== decision.noLabel ||
       busy.current ||
-      (side === "yes" && presented.current.canYes === false)
+      presented.current[side === "yes" ? "canYes" : "canNo"] === false
     )
       return restore();
     busy.current = true;
     setPending(true);
-    const id = actionToast("Saving decision…").loading();
+    const id = decision.quiet ? undefined : actionToast("Saving decision…").loading();
+    const toast = id === undefined ? {} : { id };
     let result: DecisionResult;
     try {
       result = await decide(decision, side);
@@ -211,46 +186,45 @@ export function DecisionStack<T extends StackDecision>({
     busy.current = false;
     if (mounted.current) setPending(false);
     if (result.outcome === "abandoned" || !reporting()) {
-      dismissToast(id);
+      if (id !== undefined) dismissToast(id);
+      // Nothing was answered here, so a card that is still being asked comes back.
+      if (mounted.current) restore();
       return;
     }
     if (result.outcome === "applied") {
       hide(decision.key, true);
       drag.setValue(0);
       const revert = result.undo;
-      if (!revert) actionToast(result.title).success({ id });
+      if (decision.quiet) return;
+      if (!revert) actionToast(result.title).success(toast);
       else
-        confirmWithUndo(
-          result.title,
-          { id },
-          {
-            current: reporting,
-            revert: async () => {
-              const outcome = await revert();
-              if (outcome === "undone" && mounted.current) {
-                hide(decision.key, false);
-                setActiveKey(decision.key);
-              }
-              return outcome;
-            },
+        confirmWithUndo(result.title, toast, {
+          current: reporting,
+          revert: async () => {
+            const outcome = await revert();
+            if (outcome === "undone" && mounted.current) {
+              hide(decision.key, false);
+              setActiveKey(decision.key);
+            }
+            return outcome;
           },
-        );
+        });
       return;
     }
     restore();
     if (result.outcome === "denied")
       actionToast("Decision access required").error({
-        id,
+        ...toast,
         description: "Check your signed-in account and workspace permissions.",
       });
     else if (result.outcome === "partial")
       actionToast(result.title).error({
-        id,
+        ...toast,
         description: "Couldn’t confirm the rest. Check what still waits.",
       });
     else if (result.outcome === "stale")
-      actionToast("The decision changed. Check the latest proposal.").info({ id });
-    else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
+      actionToast("The decision changed. Check the latest proposal.").info(toast);
+    else actionToast("Couldn’t confirm this decision. You can retry.").error(toast);
   }
 
   /** Moves the card off to the side it was answered on. */
@@ -267,204 +241,37 @@ export function DecisionStack<T extends StackDecision>({
   /** A button answers at once, while the card leaves; if the answer fails the card comes back. */
   function press(decision: T, side: DecisionSide) {
     if (busy.current) return;
-    if (!reduceMotion) leave(side);
+    if (!reduceMotion && !decision.still) leave(side);
     void answer(decision, side);
   }
 
   if (!top) return null;
-  const color = top.from ? t.ink : workspaceColor(t, top.workspace);
-  const fill = top.from ? t.ink : t[top.workspace];
-  const yes = top.yesLabel ?? "Yes";
-  const no = top.noLabel ?? "No";
-  const canYes = top.canYes !== false;
+  const can = { yes: top.canYes !== false, no: top.canNo !== false };
   const pan = PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) =>
       !busy.current && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
     onPanResponderMove: (_, g) => drag.setValue(g.dx),
     onPanResponderTerminate: restore,
     onPanResponderRelease: (_, g) => {
-      if (Math.abs(g.dx) < Math.min(100, width.current * 0.28) || (g.dx > 0 && !canYes))
-        return restore();
       const side: DecisionSide = g.dx > 0 ? "yes" : "no";
+      if (Math.abs(g.dx) < Math.min(100, width.current * 0.28) || !can[side]) return restore();
       if (reduceMotion) return void answer(top, side);
       leave(side, () => void answer(top, side));
     },
   });
-  // The tint is a layer over an opaque card so the waiting cards never show through it.
-  const tint = drag.interpolate({
-    inputRange: [-90, 0, 90],
-    outputRange: [withAlpha(t.destructive, 0.14), withAlpha(t.surface, 0), withAlpha(fill, 0.14)],
-    extrapolate: "clamp",
-  });
   return (
-    <View
-      style={{ paddingBottom: Math.min(behind, PEEK) * 8 }}
+    <DecisionCard
+      key={top.key}
+      face={top}
+      place={place}
+      waiting={[...waiting.slice(1), ...behind]}
+      forward={forward}
+      {...(!top.still && { swipes: true, drag, panHandlers: pan.panHandlers })}
       onLayout={(event) => {
         width.current = event.nativeEvent.layout.width;
       }}
-    >
-      {waiting
-        .slice(1, 1 + PEEK)
-        .map((waitingCard, depth) => ({ waitingCard, depth }))
-        // The farthest card renders first so the nearer one sits on top of it.
-        .reverse()
-        .map(({ waitingCard, depth }) => (
-          <View
-            // Waiting cards are only a sense of depth; their count is read out below.
-            key={waitingCard.key}
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={{
-              position: "absolute",
-              left: 13 * (depth + 1),
-              right: 13 * (depth + 1),
-              height: 40,
-              // Each waiting card shows an 8pt edge below the one in front of it.
-              bottom: (Math.min(behind, PEEK) - depth - 1) * 8,
-              borderRadius: 22,
-              backgroundColor: t.canvas,
-              boxShadow: `0 0 0 1.5px ${t.canvas}`,
-            }}
-          >
-            <View
-              // Darker the farther back it is. A tint over the page keeps the card opaque.
-              style={{
-                flex: 1,
-                borderRadius: 22,
-                backgroundColor: withAlpha(t.ink, 0.12 + depth * 0.08),
-              }}
-            />
-          </View>
-        ))}
-      <Animated.View
-        key={top.key}
-        {...pan.panHandlers}
-        style={{
-          paddingHorizontal: 18,
-          paddingVertical: spacing.lg,
-          borderRadius: CARD_RADIUS,
-          backgroundColor: t.surface,
-          ...(behind > 0 ? { boxShadow: `0 0 0 1.5px ${t.canvas}` } : {}),
-          transform: [
-            { translateX: drag },
-            { translateY: forward.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
-            { scale: forward.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) },
-          ],
-        }}
-      >
-        {!reduceMotion && (
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              borderRadius: CARD_RADIUS,
-              backgroundColor: tint,
-            }}
-          />
-        )}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Icon name={top.from?.icon ?? top.workspace} color={color} size={16} />
-          <Text style={{ color: t.secondary, fontSize: 14, flex: 1 }}>
-            {[top.about ?? top.from?.label ?? workspaceName[top.workspace], top.helper]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-          {!!place && <Text style={{ ...tabular, color: t.secondary, fontSize: 14 }}>{place}</Text>}
-          {top.menu}
-        </View>
-        <Text
-          accessibilityRole="header"
-          accessibilityHint={`Swipe right for ${yes}, left for ${no}. Actions are available.`}
-          accessibilityActions={[
-            ...(canYes ? [{ name: "yes", label: yes }] : []),
-            { name: "no", label: no },
-          ]}
-          onAccessibilityAction={(event) => {
-            const name = event.nativeEvent.actionName;
-            if (name === "yes" || name === "no") press(top, name);
-          }}
-          maxFontSizeMultiplier={1.8}
-          style={{
-            color: t.ink,
-            fontSize: 23,
-            fontWeight: "700",
-            lineHeight: 28,
-            letterSpacing: -0.4,
-            marginTop: spacing.sm,
-            marginBottom: 4,
-          }}
-        >
-          {top.question}
-        </Text>
-        {[top.detail, top.reason].map(
-          (words, line) =>
-            !!words && (
-              <Text
-                key={line === 0 ? "detail" : "reason"}
-                style={{ color: t.secondary, fontSize: 15, lineHeight: 20 }}
-              >
-                {words}
-              </Text>
-            ),
-        )}
-        {!!top.body && <View style={{ marginTop: spacing.sm }}>{top.body}</View>}
-        <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-          {(["no", "yes"] as const).map((side) => {
-            const label = side === "yes" ? yes : no;
-            const disabled = pending || (side === "yes" && !canYes);
-            return (
-              <Pressable
-                key={side}
-                accessibilityRole="button"
-                accessibilityLabel={`${label}: ${top.question}`}
-                accessibilityState={{ disabled }}
-                disabled={disabled}
-                onPress={() => press(top, side)}
-                style={{
-                  flex: 1,
-                  minHeight: 48,
-                  paddingHorizontal: spacing.sm,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 24,
-                  backgroundColor: side === "yes" ? fill : t.canvas,
-                  opacity: side === "yes" && !canYes ? 0.5 : 1,
-                }}
-              >
-                <Text
-                  maxFontSizeMultiplier={1.6}
-                  style={{
-                    color: side === "no" ? t.ink : top.from ? t.canvas : t.white,
-                    fontSize: 16,
-                    fontWeight: "600",
-                    textAlign: "center",
-                  }}
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        {top.onAsk && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={top.onAsk}
-            style={{ minHeight: 44, marginBottom: -12, justifyContent: "center" }}
-          >
-            <Text
-              style={{ color: t.secondary, fontSize: 15, fontWeight: "500", textAlign: "center" }}
-            >
-              Ask about this
-            </Text>
-          </Pressable>
-        )}
-      </Animated.View>
-    </View>
+      disabled={pending}
+      onAnswer={(side) => press(top, side)}
+    />
   );
 }

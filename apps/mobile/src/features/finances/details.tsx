@@ -18,7 +18,7 @@ import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
 import { csvFed, csvSourceLabel } from "./csv-import";
 import { useFinanceRead } from "./data";
-import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
+import { DroppedAccounts, droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
 import { wholeMoney } from "./money-pictures";
 import { trackingStopped } from "./mutations";
@@ -144,7 +144,7 @@ function AccountPicturePage() {
         <ReadState query={query}>
           {account && source && (
             <>
-              {dropped && <DroppedAccountQuestion account={account} />}
+              {dropped && <DroppedAccounts accounts={[account]} />}
               <AccountPreferences key={account.id} account={account}>
                 {!dropped && needsBankSignIn(account) && canLinkBank() && (
                   <ReconnectBank account={account} />
@@ -236,7 +236,7 @@ function AccountPage() {
             >
               <InstitutionLogo account={account} />
             </Metric>
-            {dropped && <DroppedAccountQuestion account={account} />}
+            {dropped && <DroppedAccounts accounts={[account]} />}
             <Card rows>
               {!dropped && needsBankSignIn(account) && !canLinkBank() && (
                 <FinanceRow

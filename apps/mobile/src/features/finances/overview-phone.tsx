@@ -3,15 +3,14 @@ import { router } from "expo-router";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
-import { InboxStack } from "../decisions/inbox-stack";
 import { balancesFor, balanceTotal } from "./balances";
 import { cashflowPage } from "./cashflow-data";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
-import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
 import { wholeMoney as wholeDollars } from "./money-pictures";
 import { ownedBalance } from "./net-worth";
+import { OverviewDecisions } from "./overview-decisions";
 import { FogPicture, fogHeight, RunwayPicture } from "./overview-picture";
-import { PaycheckQuestion, PaydayRow, usePayday } from "./payday";
+import { PaydayRow, usePayday } from "./payday";
 import { upcomingScope } from "./presentation";
 import { useRecurringHold } from "./recurring-item";
 import {
@@ -243,7 +242,6 @@ export function OverviewPicturePage() {
   useFinancePageRefresh("Overview");
   const { timezone } = useFinance();
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
-  const dropped = droppedAccounts(accounts.data?.accounts);
   const balances = accounts.data && balancesFor(accounts.data);
   const total = accounts.data && balances && balanceTotal(balances.cash, accounts.data.accounts);
   const cash =
@@ -295,7 +293,7 @@ export function OverviewPicturePage() {
       {glance.isError && <ReadState query={glance}>{null}</ReadState>}
       <FinishFinanceSetup />
       {tight && <WhatWouldHelp today={today} until={left.untilDate} short={-left.amountCents} />}
-      <PaycheckQuestion />
+      <OverviewDecisions />
       {suggested?.landsInSavings && suggested.accountName && (
         <SheetRows>
           <SheetRow
@@ -305,17 +303,6 @@ export function OverviewPicturePage() {
           />
         </SheetRows>
       )}
-      {/* The paycheck decides everything above, so the other questions wait for that answer. */}
-      {!suggested &&
-        (dropped[0] ? (
-          <DroppedAccountQuestion
-            key={dropped[0].id}
-            account={dropped[0]}
-            waiting={dropped.length}
-          />
-        ) : (
-          !!glance.data?.openQuestions && <InboxStack workspaces={["finances"]} />
-        ))}
       <PaydayRow />
       <Next today={today} tight={tight} />
     </PictureScreen>

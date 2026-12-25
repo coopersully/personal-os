@@ -134,7 +134,10 @@ function Account({ account, storage }: { account: CloudAccount; storage: CloudSt
     ) : null;
   const body = (
     <>
-      <CloudQuestions questions={storage.questions.filter(({ accountId }) => accountId === id)} />
+      <CloudQuestions
+        questions={storage.questions.filter(({ accountId }) => accountId === id)}
+        accounts={storage.accounts}
+      />
       {status === "waiting" && provider === "icloud" && (
         <PageNote text="Apple gives other apps no way in, so a Mac you added under Devices reads the number. nohmi never asks for your Apple password." />
       )}

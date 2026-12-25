@@ -1,5 +1,7 @@
 import {
   type CloudQuestion,
+  type CloudStorage,
+  type ComputerOverview,
   type ComputerQuestion,
   cloudProviderNames,
   isLocalToday,
@@ -14,7 +16,7 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { PageProblems } from "../../components/feedback-places";
 import { Icon } from "../../components/icons";
@@ -30,8 +32,9 @@ import { spacing, useTheme } from "../../theme";
 import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { RestOfToday } from "../calendar/rest-of-today";
-import { type DecisionSide, DecisionStack } from "../decisions/decision-stack";
-import { scheduleAnswers } from "../decisions/schedule-answers";
+import { type DecisionSide, DecisionStack, type OwnDecision } from "../decisions/decision-stack";
+import { scheduleFace } from "../decisions/schedule-card";
+import { usePaydayGoals } from "../finances/payday";
 import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
 import { cloudCard } from "../settings/cloud-storage";
 import { useAnswerComputer, useComputers } from "../settings/computers-data";
@@ -49,7 +52,7 @@ import {
 import { DailyChecklist, NeedsYou, TomorrowTasks, todayDecisions } from "./needs-you";
 import { TodayRitualCard } from "./ritual-card";
 import { useTodaySetup } from "./setup-data";
-import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
+import { useSetupDecisions, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayAlert } from "./today-alert";
 import { TodayArc } from "./today-arc";
@@ -60,43 +63,42 @@ import { type TodaySchedule, useTodaySchedule } from "./today-schedule";
 
 type Data = ReturnType<typeof useTodayData>;
 
-/** "Move “Pack” to 11:00?": the whole choice in one question, so Yes and No can answer it. */
+/** A choice from the day's queue. The first part of its context asks the same thing again. */
 export function scheduleQuestion(item: TodayGlanceItem, timeZone: string) {
-  // The first part of the context asks the same thing; the rest says when to decide and what's due.
   const [ask, ...rest] = item.context?.split(" · ") ?? [];
-  const now = new Date();
-  const day = item.at && !isLocalToday(item.at, now, timeZone);
-  const when =
-    item.at &&
-    `${day ? `${new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(new Date(item.at))} at ` : ""}${shortClock(item.at, timeZone)}`;
-  const title = `“${item.title}”`;
+  if (!item.at || (item.workspace !== "calendar" && item.workspace !== "tasks"))
+    return { question: item.title, detail: ask, reason: item.reason };
   return {
-    question: !when
-      ? item.title
-      : item.workspace === "calendar"
-        ? `Move ${title} to ${when}?`
-        : `Do ${title} ${day ? "on" : "at"} ${when}?`,
-    detail: when ? item.reason || null : ask,
-    reason: when ? rest.join(" · ") || null : item.reason,
+    ...scheduleFace({ workspace: item.workspace, title: item.title, at: item.at, timeZone }),
+    // When to decide and what is due follow the agent's reason.
+    reason: [item.reason, rest.join(" · ")].filter(Boolean).join(" ") || null,
   };
 }
 
+/** The one row that says a paycheck arrived, which its own questions replace. */
+export const paydayRowPrefix = "finance_review:payday:";
+
 /**
- * Agent-only: the single yes/no decision stack, one card at a time through the shared
- * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
+ * Everything that waits for a yes or no, in one stack: setup, times to move, replies that are ready,
+ * what a paycheck is for, then computers and storage. Its section header has no panel so waiting
+ * cards can peek out behind the top one.
  */
 function Decisions({
   glance,
   data,
-  computer,
+  setup,
+  payday,
+  computers,
   cloud,
 }: {
   glance: TodayGlance;
   data: Data;
+  setup: readonly OwnDecision[];
+  payday: readonly OwnDecision[];
   /** The one question about the person's own computers, after what their workspaces ask. */
-  computer: ComputerQuestion | null;
+  computers: ComputerOverview | undefined;
   /** What nohmi or an agent asks about their cloud storage, last. */
-  cloud: readonly CloudQuestion[];
+  cloud: CloudStorage | undefined;
 }) {
   const answerComputer = useAnswerComputer();
   const answerCloud = useAnswerCloud();
@@ -109,28 +111,24 @@ function Decisions({
       item.decisionRevision ?? "1",
     ]),
     workspace: item.workspace,
-    ...(Platform.OS === "web"
-      ? {
-          question: item.title,
-          detail: item.context,
-          reason: item.reason,
-          ...scheduleAnswers(item.workspace),
-        }
-      : scheduleQuestion(item, glance.timeZone)),
+    ...scheduleQuestion(item, glance.timeZone),
     decide: (side: DecisionSide) => data.decide(item, side === "yes" ? "accept" : "decline"),
   }));
-  const decisions = [
+  const computer = computers?.question;
+  const decisions: OwnDecision[] = [
+    ...setup,
     ...asked,
+    ...payday,
     ...(computer
       ? [
           {
-            ...computerCard(computer),
+            ...computerCard(computer, computers.computers),
             decide: (side: DecisionSide) => answerComputer(computer, side),
           },
         ]
       : []),
-    ...cloud.map((question) => ({
-      ...cloudCard(question),
+    ...(cloud?.questions ?? []).map((question) => ({
+      ...cloudCard(question, cloud?.accounts),
       decide: (side: DecisionSide) => answerCloud(question, side),
     })),
   ];
@@ -145,25 +143,17 @@ function Decisions({
   }, [keys]);
   // A refresh can empty the queue or lose agent access while a human answer settles.
   // Hide all offers but keep the same account's Undo alive.
-  const stack = (
-    <DecisionStack
-      key={`board-${data.owner}`}
-      count={null}
-      decisions={decisions}
-      decide={async (card, side) => {
-        if (!offered.current.has(card.key)) return { outcome: "abandoned" };
-        return card.decide(side);
-      }}
-    />
-  );
   return (
     <View style={decisions.length ? undefined : { display: "none" }}>
-      <TodaySection
-        plain
-        title={decisions.length ? "Decide" : ""}
-        aside={decisions.length > 1 ? `1 of ${decisions.length}` : null}
-      >
-        {stack}
+      <TodaySection plain title={decisions.length ? "Decisions" : ""}>
+        <DecisionStack
+          key={`board-${data.owner}`}
+          decisions={decisions}
+          decide={async (card, side) => {
+            if (!offered.current.has(card.key)) return { outcome: "abandoned" };
+            return card.decide(side);
+          }}
+        />
       </TodaySection>
     </View>
   );
@@ -321,19 +311,8 @@ function RestOfDay({ glance, schedule }: { glance: TodayGlance; schedule: TodayS
 /** Alerts the person put away, for as long as the app runs. New trouble has a new key. */
 const dismissedAlerts = new Set<string>();
 
-/**
- * One source that fell behind at a time, as an alert with its own repair. Today shows one alert at
- * a time, so `otherwise` waits until every source is fine or put away.
- */
-function SourceAlert({
-  glance,
-  data,
-  otherwise,
-}: {
-  glance: TodayGlance;
-  data: Data;
-  otherwise: ReactNode;
-}) {
+/** One source that fell behind at a time, as an alert with its own repair. */
+function SourceAlert({ glance, data }: { glance: TodayGlance; data: Data }) {
   const [, redraw] = useState(0);
   // Once a source recovers, its next failure is new trouble even if it was never checked before.
   useEffect(() => {
@@ -345,7 +324,7 @@ function SourceAlert({
   const alert = todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
     ({ key }) => !dismissedAlerts.has(`${data.owner}:${key}`),
   );
-  if (!alert) return otherwise;
+  if (!alert) return null;
   return (
     <TodayAlert
       key={alert.key}
@@ -402,7 +381,7 @@ function otherQuestions(computer: ComputerQuestion | null, cloud: readonly Cloud
 
 /**
  * Today on iPhone, read from the shared glance: the day in a sentence, then the day itself or the due
- * ritual at the foot of the sky, then alerts, decisions, needs, what is left and what was handled. A
+ * ritual at the foot of the sky, then decisions, alerts, needs, what is left and what was handled. A
  * section with nothing in it is left out. Today owns no records; every row opens or writes its
  * workspace record.
  */
@@ -435,7 +414,12 @@ export default function TodayHome() {
     Platform.OS !== "web" && calendar !== "not_connected" && calendar !== "no_access",
   );
   const setupFlow = useTodaySetupFlow(glance ?? null);
+  const setupDecisions = useSetupDecisions(glance ?? null, setupFlow);
   const setupRead = useTodaySetup();
+  // Finances says when a paycheck has goals waiting; only then are its questions read.
+  const payday = usePaydayGoals(
+    !!glance?.needsYou.some(({ id }) => id.startsWith(paydayRowPrefix)),
+  );
   // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
   const refresh = async () => {
     void setupRead.refetch();
@@ -630,33 +614,22 @@ export default function TodayHome() {
           )}
           {glance && (
             <>
-              {setupFlow.step && setupFlow.setup ? (
-                <TodaySetupPanel
-                  glance={glance}
-                  setup={setupFlow.setup}
-                  step={setupFlow.step}
-                  onStep={setupFlow.onStep}
-                />
-              ) : (
-                <SourceAlert
-                  glance={glance}
-                  data={data}
-                  otherwise={
-                    setupFlow.askOrder ? (
-                      <AgentOrderQuestion
-                        first={glance.needsYou.find((item) => item.kind !== "decision")?.title}
-                        onAnswer={setupFlow.answerOrder}
-                      />
-                    ) : null
-                  }
-                />
-              )}
-              <Decisions glance={glance} data={data} computer={computer} cloud={cloud} />
+              <Decisions
+                glance={glance}
+                data={data}
+                setup={setupDecisions}
+                payday={payday}
+                computers={computers.data}
+                cloud={storage.data}
+              />
+              {/* What couldn't be read is not a question, so it never sits above one. */}
+              {!setupFlow.step && <SourceAlert glance={glance} data={data} />}
               <NeedsYou
                 key={`needs-${data.owner}`}
                 glance={glance}
                 data={data}
                 bleed={wide ? 0 : pageSide}
+                asked={payday.length ? [paydayRowPrefix] : []}
               />
               {Platform.OS === "web" ? (
                 <BriefingBoard

@@ -4,6 +4,7 @@ import {
   type ComputerOverview,
   type ComputerQuestion,
   computersSentence,
+  formatStorage,
 } from "@personal-os/domain";
 import { type Href, router } from "expo-router";
 import { type ReactNode, useState } from "react";
@@ -16,6 +17,7 @@ import { Screen } from "../../components/screen";
 import { dayAndTime, relativeTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { RoomPicture, ThingPicture } from "../decisions/decision-pictures";
 import { DecisionStack } from "../decisions/decision-stack";
 import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { SkyButton } from "./agents-overview";
@@ -111,7 +113,7 @@ function Phone() {
           <LoadState query={home.query} label="Loading computers" />
         ) : some ? (
           <>
-            <Question question={data.question} />
+            <Question question={data.question} computers={data.computers} />
             <RowGroup>
               {data.computers.map((computer) => (
                 <PageRow
@@ -145,46 +147,53 @@ function Empty() {
 }
 
 /** The one question about a computer, on the same card every other decision uses. */
-export function Question({ question }: { question: ComputerQuestion | null }) {
+export function Question({
+  question,
+  computers,
+}: {
+  question: ComputerQuestion | null;
+  computers?: readonly Computer[];
+}) {
   const answer = useAnswerComputer();
   return (
     <DecisionStack
       count={null}
-      decisions={question ? [computerCard(question)] : []}
+      decisions={question ? [computerCard(question, computers)] : []}
       decide={(card, side) => answer(card.asked, side)}
     />
   );
 }
 
 /** A question about a computer as a card. Today shows the same one. */
-export const computerCard = (question: ComputerQuestion) => ({
-  key: `computer:${question.id}`,
-  workspace: "tasks" as const,
-  from: { label: question.computerName, icon: "monitor" as const },
-  question: question.title,
-  detail: question.detail,
-  yesLabel: question.yes,
-  noLabel: question.no,
-  body: question.files && <SeeFiles computerId={question.computerId} />,
-  asked: question,
-});
-
-function SeeFiles({ computerId }: { computerId: string }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="link"
-      onPress={open(`/settings/devices/files?id=${computerId}`)}
-      style={({ pressed }) => ({
-        minHeight: 44,
-        justifyContent: "center",
-        opacity: pressed ? 0.6 : 1,
-      })}
-    >
-      <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>See the files</Text>
-    </Pressable>
-  );
-}
+export const computerCard = (question: ComputerQuestion, computers: readonly Computer[] = []) => {
+  const room = computers.find(({ id }) => id === question.computerId)?.room;
+  const about = roomQuestions.has(question.kind) && room;
+  return {
+    key: `computer:${question.id}`,
+    workspace: "tasks" as const,
+    from: { label: question.computerName, icon: "monitor" as const },
+    question: question.title,
+    ...(about ? { detail: `${formatStorage(about.freeBytes)} free` } : {}),
+    reason: question.detail,
+    picture: about ? (
+      <RoomPicture
+        title={question.computerName}
+        used={about.usedBytes / about.totalBytes}
+        sub={`${formatStorage(about.freeBytes)} free`}
+      />
+    ) : (
+      <ThingPicture icon="monitor" title={question.computerName} />
+    ),
+    yesLabel: question.yes,
+    noLabel: question.no,
+    ...(question.files && {
+      more: "See the files",
+      onMore: open(`/settings/devices/files?id=${question.computerId}`),
+    }),
+    asked: question,
+  };
+};
+const roomQuestions: ReadonlySet<ComputerQuestion["kind"]> = new Set(["clear", "room"]);
 
 function Lately({ events }: { events: ComputerOverview["lately"] }) {
   if (!events.length) return null;
@@ -287,7 +296,7 @@ function Desk() {
               <>
                 {data.question && (
                   <View style={{ maxWidth: 560, width: "100%" }}>
-                    <Question question={data.question} />
+                    <Question question={data.question} computers={data.computers} />
                   </View>
                 )}
                 <Columns width={inner}>

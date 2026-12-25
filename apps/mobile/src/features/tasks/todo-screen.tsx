@@ -27,6 +27,7 @@ import { OlderPlans } from "./older-plans";
 import { CheckCircle, PageRow, Patch, RowButton, RowGroup, SectionTitle } from "./page-parts";
 import { todayPicture } from "./picture-logic";
 import { useTaskCompletion } from "./task-completion";
+import { TasksDecisions } from "./task-decisions";
 import { TaskListScreen } from "./task-list";
 import { useDoneToday, useTodayItems } from "./today-data";
 import { todayRow } from "./today-items";
@@ -117,6 +118,7 @@ export function TodoScreen() {
       {!query.data && (
         <State loading={query.isPending} retry={failed ? () => void query.refetch() : undefined} />
       )}
+      <TasksDecisions />
       {today.length > 0 && (
         <RowGroup>
           {today.map((item) => {

@@ -133,6 +133,11 @@ const MAX_CALDAV_SYNC_PAGES = 10;
 const MAX_CALDAV_SYNC_RESOURCES = 500;
 const MAX_CALDAV_MULTIGET_RESOURCES = 100;
 const MAX_CALDAV_SYNC_TOKEN_LENGTH = 8_192;
+/**
+ * Mailer errors that mean the server never took the message: sign-in, TLS, host name, recipient or
+ * content refused. A lost connection or a timeout is not here, because it can follow the message.
+ */
+const SMTP_REFUSALS = new Set(["EAUTH", "EDNS", "EENVELOPE", "EMESSAGE", "ETLS"]);
 /** Sender domains in one IMAP search; each extra domain nests one more OR. */
 const IMAP_SCAN_DOMAINS_PER_SEARCH = 15;
 /** A statement or alert body larger than this is skipped rather than opened. */
@@ -1136,6 +1141,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       try {
         await transport.sendMail(message);
       } catch (error) {
+        if (error instanceof Error && SMTP_REFUSALS.has(String((error as { code?: unknown }).code)))
+          throw new MailSendPreAcceptanceError("The SMTP server refused the message.", error);
         throw mailError(error);
       } finally {
         transport.close();

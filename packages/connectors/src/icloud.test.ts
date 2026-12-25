@@ -142,6 +142,34 @@ describe("iCloud connector", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    // A revoked app password, or a recipient the server will not take.
+    ["EAUTH", "MailSendPreAcceptanceError"],
+    ["EENVELOPE", "MailSendPreAcceptanceError"],
+    // The connection can drop after the server took the message.
+    ["ECONNECTION", "ConnectorError"],
+    ["ETIMEDOUT", "ConnectorError"],
+  ])("reports an SMTP send that failed with %s as %s", async (code, name) => {
+    const close = vi.fn();
+    const sendMail = vi.fn(async () => {
+      throw Object.assign(new Error("SMTP send failed"), { code });
+    });
+    const value = createICloudConnector({
+      createSmtpTransport: vi.fn(() => ({ close, sendMail })),
+    } as never);
+    if (!value.sendMail) throw new Error("iCloud Mail delivery capability is missing.");
+    await expect(
+      value.sendMail(credentials, {
+        body: "Prepared response",
+        cc: [],
+        from: credentials.email,
+        subject: "Follow up",
+        to: [{ address: "person@example.com", name: null }],
+      }),
+    ).rejects.toMatchObject({ name });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("never authenticates when a controlled SMTP peer cannot negotiate STARTTLS", async () => {
     const commands: string[] = [];
     const server = createServer((socket) => {

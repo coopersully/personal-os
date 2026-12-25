@@ -425,6 +425,7 @@ it("reads a step to look at, and only then finishes the ritual", async () => {
   tap(sheet, "Look at today");
   press(sheet, "Done");
   expect(await sheet.findByText("Morning done")).toBeVisible();
+  expect(saved(0)[2].tracksReading).toBe(true);
   expect(saved(1)[1]).toBe("look");
   // It can still be read after that, and nothing is saved again.
   tap(sheet, "Look at today");

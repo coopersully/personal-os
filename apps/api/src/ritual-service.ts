@@ -741,9 +741,9 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         });
         await logTrackedAnswer(tx, context, occurrence, step, response);
         // A ritual finishes by itself once every step, optional ones included, is answered.
-        // Reading one of several Show steps leaves the others to read.
+        // Show steps left unread hold it open only for a client that can tick them.
         const unread =
-          ritualStepType(step) === "show" &&
+          (input.tracksReading || ritualStepType(step) === "show") &&
           occurrence.definition.steps.some(
             (other) =>
               ritualStepType(other) === "show" &&

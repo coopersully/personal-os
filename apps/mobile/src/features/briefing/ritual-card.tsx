@@ -280,6 +280,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         ...(await mutation(target.revision)),
         value,
         submitted: ritualAnswerIsValid(step, value),
+        tracksReading: true,
       });
       // The last answer finishes the ritual on the server, like Done; the screen then says so.
       accept(next);

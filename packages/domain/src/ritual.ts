@@ -269,6 +269,8 @@ export const ritualResponseInputSchema = z.object({
   ...mutation,
   value: z.union([z.boolean(), z.string().max(5000)]),
   submitted: z.boolean(),
+  /** Sent by clients that tick Show steps, so the ritual waits for the unread ones. */
+  tracksReading: z.boolean().optional(),
 });
 export type RitualResponseInput = z.infer<typeof ritualResponseInputSchema>;
 export const ritualActionInputSchema = z.object({

@@ -2,7 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
@@ -1133,6 +1133,19 @@ it("saves a normal day, with the check-ins that are on beside it", async () => {
   expect(h.back).toHaveBeenCalledTimes(1);
   await press("Skip");
   expect(h.back).toHaveBeenCalledTimes(2);
+});
+
+it("shows a check-in's new time after it is moved on the Rituals page", async () => {
+  const morning = { id: "m", template: "morning", title: "Morning check-in", enabled: true };
+  h.api.listRituals = vi
+    .fn()
+    .mockResolvedValueOnce({ rituals: [{ ...morning, time: "07:00" }] })
+    .mockResolvedValue({ rituals: [{ ...morning, time: "06:15" }] });
+  mount(<YourDayScreen />);
+  expect(await button(/^Morning check-in/)).toHaveTextContent("7:00 AM");
+  // What a save on that page refreshes, while this one stays open behind it.
+  await act(() => client.invalidateQueries({ queryKey: ["personal-rituals", "owner-a"] }));
+  expect(await button(/^Morning check-in/)).toHaveTextContent("6:15 AM");
 });
 
 /* What a page says when something is missing, refused or unusual. */

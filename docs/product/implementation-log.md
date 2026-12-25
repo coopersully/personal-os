@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Today, Tasks, Memory and Agents move too
+
+- Today shows a placeholder while it loads, and its answer and rows arrive together.
+- The cards and headings of the rebuilt Tasks, Calendar, Memory and Settings pages arrive when they
+  replace a placeholder. The memory sky, the week's towers, a ritual's steps and the agents' night draw
+  themselves once.
+- Goal, habit and budget bars fill. A checked row or habit pops. A tap skips all of it.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-motion.md). Not yet released.
+
 ## 2026-12-24 — Every iPhone screen follows its mockup
 
 - The search bar is gone. A page starts with its name, a search button and a "…" menu. The name opens Go to,

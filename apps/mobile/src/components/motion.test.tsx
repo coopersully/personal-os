@@ -3,7 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { CSSProperties, PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RunwayPicture } from "../features/finances/overview-picture";
+import { MemorySkyArt } from "../features/knowledge/memory-picture";
+import type { SkyCluster } from "../features/knowledge/sky-layout";
 import { MailLoading } from "../features/mail/loading";
+import { StepsArc } from "../features/rituals/steps-picture";
+import { AgentsNight } from "../features/settings/agents-night";
+import { WeekTowers } from "../features/tasks/week-picture";
 import { useDrawing } from "./drawing";
 import { popStep, step } from "./drawing-steps";
 import { Arrive, finishMotion, MeterFill, MotionRoot, Pop, setMotionStill } from "./motion";
@@ -338,18 +343,71 @@ const shape = {
   labels: [],
   payday: { x: 380, y: 90, text: "Payday" },
 } as unknown as Parameters<typeof RunwayPicture>[0]["shape"];
-it("draws the hill once, and ends on exactly the still drawing", () => {
+const stars = [
+  { id: "a", x: 60, y: 60, r: 4 },
+  { id: "b", x: 90, y: 80, r: 3 },
+] as SkyCluster["dots"];
+const drawings = [
+  ["hill", <RunwayPicture key="hill" shape={shape} />],
+  [
+    "week",
+    <WeekTowers
+      key="week"
+      height={246}
+      days={[0, 1, 2, 3, 4, 5, 6].map((day) => ({
+        date: `2026-12-${20 + day}`,
+        booked: day * 60,
+        added: 90,
+      }))}
+    />,
+  ],
+  ["ritual steps", <StepsArc key="steps" count={5} ink="#ffffff" />],
+  [
+    "agents' night",
+    <AgentsNight
+      key="night"
+      overview={
+        {
+          since: "2026-12-23T22:00:00.000Z",
+          asOf: "2026-12-24T14:00:00.000Z",
+          agents: [],
+          runs: [
+            { id: "1", agent: "mail", at: "2026-12-23T22:00:00.000Z", failed: false, changes: 4 },
+            { id: "2", agent: "mail", at: "2026-12-24T14:00:00.000Z", failed: true, changes: 0 },
+          ],
+        } as unknown as Parameters<typeof AgentsNight>[0]["overview"]
+      }
+    />,
+  ],
+  [
+    "memory sky",
+    <MemorySkyArt
+      key="sky"
+      clusters={(["people", "work", "you"] as const).map((id) => ({
+        id,
+        label: id,
+        color: "#ffffff",
+        count: 2,
+        center: { x: 75, y: 70 },
+        labelY: 110,
+        dots: stars,
+        links: [[stars[0], stars[1]] as SkyCluster["links"][number]],
+      }))}
+    />,
+  ],
+] as const;
+it.each(drawings)("draws the %s once, and ends on exactly the still drawing", (_, picture) => {
   setMotionStill(true);
-  const still = render(<RunwayPicture shape={shape} />);
+  const still = render(picture);
   const final = still.container.innerHTML.replace(/_r_\w+_/g, "id");
   still.unmount();
   setMotionStill(false);
-  const view = render(<RunwayPicture shape={shape} />);
+  const view = render(picture);
   const now = () => view.container.innerHTML.replace(/_r_\w+_/g, "id");
   expect(now()).not.toBe(final);
   act(() => h.runs[0]?.end());
   expect(now()).toBe(final);
-  view.rerender(<RunwayPicture shape={shape} tight />);
+  view.rerender(picture);
   expect(h.runs).toHaveLength(1);
 });
 

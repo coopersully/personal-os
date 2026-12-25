@@ -370,13 +370,21 @@ export function createXBookmarksService({
     folders,
     async list(userId: string, limit: number) {
       const account = await accountFor(userId);
+      // Posts synced from a folder chosen earlier stay stored; only the chosen one is listed.
       const records = await db
-        .select()
+        .select({ bookmark: xBookmarks })
         .from(xBookmarks)
-        .where(and(eq(xBookmarks.accountId, account.id), isNull(xBookmarks.deletedAt)))
+        .innerJoin(xBookmarkFolders, eq(xBookmarkFolders.id, xBookmarks.folderId))
+        .where(
+          and(
+            eq(xBookmarks.accountId, account.id),
+            eq(xBookmarkFolders.remoteFolderId, account.selectedFolderId ?? ""),
+            isNull(xBookmarks.deletedAt),
+          ),
+        )
         .orderBy(desc(xBookmarks.postedAt), desc(xBookmarks.syncedAt))
         .limit(limit);
-      return records.map((bookmark) => ({
+      return records.map(({ bookmark }) => ({
         authorName: bookmark.authorName,
         authorUsername: bookmark.authorUsername,
         id: bookmark.id,

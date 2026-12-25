@@ -12,6 +12,7 @@
 - A check outside nohmi opens an issue when nohmi stops answering, and closes it when it is back.
 - **Account and devices** in Settings is now **Account and sign-ins**. See the
   [checklist](../issues/devices.md). No reporter is installed yet, and the iPhone pages need a new build.
+
 ## 2026-12-25 — A switch that closes Google mail and events to agents
 
 - `GOOGLE_AGENT_ACCESS_WITHHELD` closes Mail, Calendar and Activity to agents on accounts where Google

@@ -45,7 +45,7 @@ export async function withholdGoogleWorkspaces<T extends Principal>(
       (scope) => !closed(scope) && !(scheduled && narrowed && !scope.endsWith(":read")),
     ),
   );
-  return { ...principal, scopes, withheldWorkspaces };
+  return { ...principal, scopes, withheldWorkspaces, ...(scheduled && { scheduled }) };
 }
 
 const workspaceNames: Record<WithheldWorkspace, string> = { calendar: "Calendar", mail: "Mail" };

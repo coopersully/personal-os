@@ -357,10 +357,16 @@ describe("the Mac reporter", () => {
     const one = mac({ can: ["clear"], cleanups }, []);
     const offline = {
       ...one.host,
-      tried: (command: string) => (command.startsWith("curl") ? "" : one.host.tried(command)),
+      tried: (command: string) =>
+        command.startsWith("curl")
+          ? "\n000curl: (6) Could not resolve host\n"
+          : one.host.tried(command),
     };
     expect(reporter.tick(offline, now)).toBe("status 0");
     expect(JSON.parse(one.files.get("state.json") ?? "")).toMatchObject({ cleanupAt: 0 });
+    expect(one.commands.find((command) => command.includes("last-error.txt"))).toContain(
+      "Could not resolve host",
+    );
   });
 
   it("goes quiet for an hour after the person removes the computer", () => {

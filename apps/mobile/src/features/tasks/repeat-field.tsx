@@ -5,6 +5,7 @@ import { SettingDetail } from "../../components/settings-row-content";
 import {
   type RepeatDraft,
   type RepeatPreset,
+  repeatDetails,
   repeatPresetOptions,
   repeatSummary,
 } from "./repeat-draft";
@@ -41,11 +42,14 @@ export function RepeatScopeField({
 export function RepeatField({
   draft,
   rule,
+  startsOn,
   onChange,
   disabled,
 }: {
   draft: RepeatDraft;
   rule: TaskRecurrenceRule | null;
+  /** The day it would first repeat from. */
+  startsOn: string | null;
   onChange: (draft: RepeatDraft) => void;
   disabled: boolean;
 }) {
@@ -53,12 +57,13 @@ export function RepeatField({
     draft.preset === "custom"
       ? [...repeatPresetOptions, { value: "custom" as const, label: "Custom" }]
       : repeatPresetOptions;
+  const details = startsOn ? repeatDetails(startsOn) : {};
   return (
     <>
       <Choice
         label="Repeat"
         value={draft.preset}
-        options={options}
+        options={options.map((option) => ({ ...option, detail: details[option.value] }))}
         disabled={disabled}
         onChange={(value) => onChange({ ...draft, preset: value as RepeatPreset })}
       />

@@ -48,13 +48,13 @@ function RecordMenu({
       actions={[
         {
           id: "pin",
-          label: `${pinned ? "Unpin" : "Pin"} ${name}`,
+          label: pinned ? "Unpin" : "Pin",
           icon: "pin",
           onPress: onPin,
           disabled,
         },
         ...(editable
-          ? [{ id: "edit", label: `Edit ${name}`, icon: "settings" as const, onPress: onEdit }]
+          ? [{ id: "edit", label: "Edit", icon: "settings" as const, onPress: onEdit }]
           : []),
       ]}
     />
@@ -303,7 +303,7 @@ function PinnedCard({
           actions={[
             {
               id: "unpin",
-              label: `Unpin ${item.name}`,
+              label: "Unpin",
               icon: "pin",
               onPress: () => onPin(item),
               disabled,
@@ -313,7 +313,7 @@ function PinnedCard({
               : [
                   {
                     id: "edit",
-                    label: `Edit ${item.name}`,
+                    label: "Edit",
                     icon: "settings" as const,
                     onPress: () => onEdit(item),
                   },

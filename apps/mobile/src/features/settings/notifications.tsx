@@ -192,6 +192,7 @@ function NotificationPolicy({
           />
           <Choice
             label="Quiet hours"
+            pair
             icon="clock"
             value={draft.quietMode}
             disabled={action.pending}
@@ -243,6 +244,7 @@ function NotificationPolicy({
           )}
           <Choice
             label="Message detail"
+            pair
             icon="mail"
             value={draft.detail}
             disabled={action.pending}

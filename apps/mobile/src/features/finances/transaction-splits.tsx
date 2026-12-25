@@ -310,6 +310,7 @@ export function TransactionSplitForm({
                       />
                       <EnumChoice
                         label="Treatment"
+                        pair
                         value={part.treatment}
                         disabled={locked}
                         options={treatments}

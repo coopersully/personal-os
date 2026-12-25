@@ -39,6 +39,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { type AuthenticatedPrincipal, requireEntitledRoute } from "./account-entitlements.js";
@@ -324,6 +325,8 @@ export type PersonalOsApp = Hono<AppEnv> & {
 // The purge runs well inside the daily guarantee for Trash retention.
 const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
 const knowledgePurgeBatchSize = 100;
+/** A caller's own request id is kept in logs and Activity, so it stays short and plain. */
+const requestIdPattern = /^[\w.:-]{1,128}$/;
 const auditQuerySchema = z.object({
   /** What the person did themselves, or everything done for them. */
   actor: z.enum(["agent", "user"]).optional(),
@@ -1176,7 +1179,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   app.use("*", async (context, next) => {
-    const requestId = context.req.header("x-request-id") ?? randomUUID();
+    const supplied = context.req.header("x-request-id");
+    const requestId = supplied && requestIdPattern.test(supplied) ? supplied : randomUUID();
     context.set("requestId", requestId);
     context.header("x-request-id", requestId);
     await next();
@@ -1245,6 +1249,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/recovery", rateLimitAuth);
   app.use("/v1/auth/password-reset", rateLimitAuth);
   app.use("/v1/auth/email-verification/confirm", rateLimitAuth);
+  // Every field here is short. The waitlist routes set their own limit.
+  const limitAuthBody = bodyLimit({
+    maxSize: 32 * 1024,
+    onError: () => {
+      throw new HTTPException(413, { message: "This request is too large." });
+    },
+  });
+  app.use("/v1/auth/register", limitAuthBody);
+  app.use("/v1/auth/invitations/validate", limitAuthBody);
+  app.use("/v1/auth/invitations/phone", limitAuthBody);
+  app.use("/v1/auth/login", limitAuthBody);
+  app.use("/v1/auth/recovery", limitAuthBody);
+  app.use("/v1/auth/password-reset", limitAuthBody);
+  app.use("/v1/auth/email-verification/confirm", limitAuthBody);
 
   const desktopRelease = createDesktopReleaseService(
     dependencies.config.apiBaseUrl,

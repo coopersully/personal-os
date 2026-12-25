@@ -61,9 +61,14 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
         .where(
           and(eq(todayDashboardDays.userId, principal.userId), eq(todayDashboardDays.date, date)),
         );
-      const ranking = day?.composition.ranking;
+      const { ranking, day: written } = day?.composition ?? {};
       if (!(await activeCoordinator(db, principal, at, ranking?.scheduleId))) return null;
-      return { rows: ranking?.rows ?? [] };
+      // A sentence outlives neither its writer nor a coordinator that was turned off.
+      const current =
+        written &&
+        (written.scheduleId === ranking?.scheduleId ||
+          (await activeCoordinator(db, principal, at, written.scheduleId)));
+      return { rows: ranking?.rows ?? [], ...(current ? { day: written } : {}) };
     },
     agentConnected: async (principal) =>
       principal.actorType === "agent" ||

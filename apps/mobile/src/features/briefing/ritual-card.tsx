@@ -21,7 +21,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { GlassSurface } from "../../components/glass-surface";
@@ -60,7 +60,14 @@ const nothing: ReadonlySet<string> = new Set();
  * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
  */
-export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}) {
+export function TodayRitualCard({
+  style,
+  otherwise = null,
+}: {
+  style?: StyleProp<ViewStyle>;
+  /** What the header shows in the card's place when no ritual is due. */
+  otherwise?: ReactNode;
+} = {}) {
   const { sky } = useTodaySky();
   const { session, state: auth } = useAuth();
   const api = session.api();
@@ -167,7 +174,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   );
   // Finished while open: the screen stays to say so until the person leaves it.
   const finished = open && occurrence?.status === "completed";
-  if (!snapshot || !occurrence || !now || !(due || finished)) return null;
+  if (!snapshot || !occurrence || !now || !(due || finished)) return otherwise;
   const current = occurrence;
   const name = ritualName(current);
   const accept = (next: RitualState) =>
@@ -394,7 +401,9 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   const count = `${name} · ${progress.doneCount} of ${total}`;
   return (
     <>
-      {due && progress.current && (
+      {!(due && progress.current) ? (
+        otherwise
+      ) : (
         <GlassSurface
           onSky
           isInteractive
@@ -510,7 +519,8 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
 export function afterRitual(glance: TodayGlance | undefined, now: Date): string | null {
   if (!glance) return null;
   const { title, detail } = todayHeadline(glance, now);
-  return glance.tomorrowEvent && !glance.verdict.count && detail ? detail : `${title}.`;
+  const line = glance.tomorrowEvent && !glance.verdict.count && detail ? detail : title;
+  return /[.!?]$/.test(line) ? line : `${line}.`;
 }
 
 /** What the day still needs once the ritual is over. The Lock Screen gets a count, never a title. */

@@ -793,6 +793,47 @@ describe("createTodayGlanceService", () => {
     expect(withAgent.needsYou[1]?.context).toBe("Move to Dec 7, 2:00 PM?");
   });
 
+  it("shows the coordinator's line only while everything it rests on holds", async () => {
+    const meeting = event(30, "2026-12-07T18:00:00.000Z", { title: "Critique" });
+    const shared = {
+      agentConnected: async () => true,
+      listTasks: async () => [task(1, "2026-12-07T14:00:00.000Z")],
+      listCalendars: async () => [calendarRecord()],
+      listEvents: async () => [
+        meeting,
+        // The same meeting from a second calendar, and one that holds no time.
+        event(31, meeting.startsAt, { title: "critique " }),
+        event(32, meeting.startsAt, { title: "Birthday", transparency: "free" }),
+      ],
+    };
+    const written = {
+      scheduleId: uuid(90),
+      sentence: "One critique, then a free evening.",
+      about: [`task:${uuid(1)}`, `event:${meeting.id}`],
+      until: "2026-12-07T18:00:00.000Z",
+    };
+    const read = async (change = {}, more = {}) =>
+      glance({
+        ...shared,
+        coordinator: async () => ({ rows: [], day: { ...written, ...change } }),
+        ...more,
+      });
+    const shown = await read();
+    expect(shown.day).toEqual({ sentence: written.sentence });
+    expect(shown.eventsLeft).toBe(1);
+    // Its time has passed.
+    expect((await read({ until: "2026-12-07T10:00:00.000Z" })).day).toBeUndefined();
+    // Something it names is done or gone.
+    expect((await read({}, { listTasks: async () => [] })).day).toBeUndefined();
+    expect((await read({ about: ["event:gone"] })).day).toBeUndefined();
+    // A workspace could not be read, so a line about the whole day may be wrong.
+    expect(
+      (await read({ about: [] }, { listCalendars: async () => Promise.reject(new Error("down")) }))
+        .day,
+    ).toBeUndefined();
+    expect((await glance(shared)).day).toBeUndefined();
+  });
+
   it("keeps every live decision in one stack and drops stale ordering on a new row", async () => {
     const shared = {
       agentConnected: async () => true,

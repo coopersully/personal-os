@@ -34,13 +34,13 @@ async function signedIn(page: Page): Promise<boolean> {
 async function expectToday(page: Page) {
   await expect(page).toHaveURL(/\/today$/);
   // Vite renders the web Today; both Expo builds render the shared Expo Today route, which
-  // opens on the briefing's one-line verdict read from the shared glance (today.md).
+  // opens on a sentence about the day; the greeting shown while it loads has no full stop.
   await expect(
     renderer === "vite"
       ? page.getByRole("heading", { name: "up next" })
       : page
           .getByRole("heading", {
-            name: /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|Nothing left for today|Set up a workspace|can't see your workspaces/,
+            name: /[.!?]$|Set up a workspace|can't see your workspaces/,
           })
           .first(),
   ).toBeVisible({ timeout: 30_000 });

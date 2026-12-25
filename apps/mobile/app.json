@@ -28,6 +28,18 @@
       "expo-router",
       "expo-image",
       "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#202024",
+          "image": "./assets/launch-mark.png",
+          "imageWidth": 88,
+          "dark": {
+            "backgroundColor": "#18181b",
+            "image": "./assets/launch-mark-dark.png"
+          }
+        }
+      ],
       "expo-secure-store",
       "expo-asset",
       "expo-notifications",

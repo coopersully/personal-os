@@ -78,7 +78,7 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { status: "signedIn", user: { id: "owner", planningTimezone: "UTC" } },
-    session: { api: () => h.api },
+    session: { api: () => h.api, epoch: () => 1 },
   }),
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
@@ -287,7 +287,7 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
   mount();
   expect(await screen.findByRole("heading", { name: "Here's your day" })).toBeVisible();
   // The real briefing is underneath; its last rows add unconnected workspaces in one tap.
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("seen");
   fireEvent.click(screen.getByRole("button", { name: "Add Mail" }));
   expect(h.push).toHaveBeenCalledWith("/settings/mail");
@@ -526,7 +526,7 @@ it.each([
   saved = state;
   mount();
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
   expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
@@ -537,11 +537,11 @@ it.each([
   ["nothing is set up yet", false],
   ["the account could not be checked", null],
 ])("waits while %s, even though the briefing covers Tasks", async (_label, workspaceSetUp) => {
-  // A brand-new account's glance still says "You’re clear today": Tasks is always readable.
+  // A brand-new account's glance still says "Nothing needs you today.": Tasks is always readable.
   saved = setup({ workspaceSetUp });
   mount();
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
 });
@@ -577,7 +577,7 @@ it("hides setup and the briefing setting on the web until web setup exists", asy
     </>,
   );
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "You’re clear today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(screen.queryByRole("region", { name: "Morning briefing" })).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();

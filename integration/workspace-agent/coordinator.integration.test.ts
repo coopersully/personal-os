@@ -235,7 +235,17 @@ describe("Coordinator host", () => {
       summaries: {},
       ranking: { scheduleId: schedule.id, rows },
     };
+    const day = {
+      scheduleId: schedule.id,
+      sentence: "Two calls, then nothing else.",
+      about: rows.map(({ id }) => id),
+      until: "2026-10-12T00:00:00Z",
+    };
     await expect(other.publishTodayDashboard(change)).rejects.toMatchObject({ status: 403 });
+    const { ranking: _, ...unranked } = change;
+    await expect(other.publishTodayDashboard({ ...unranked, day })).rejects.toMatchObject({
+      status: 403,
+    });
     await expect(
       api.publishTodayDashboard({
         ...change,
@@ -247,6 +257,22 @@ describe("Coordinator host", () => {
     expect((await api.getTodayGlance()).needsYou.map(({ id, reason }) => ({ id, reason }))).toEqual(
       rows,
     );
+    expect((await api.getTodayGlance()).day).toBeUndefined();
+    const published = await api.getTodayDashboard();
+    await api.publishTodayDashboard({
+      date: published.date,
+      revision: published.revision,
+      reason: "content_update",
+      cards: [],
+      summaries: {},
+      day,
+    });
+    // Sending only the line keeps the order, and only a full reader sees either.
+    const lined = await api.getTodayGlance();
+    expect(lined.day).toEqual({ sentence: day.sentence });
+    expect(lined.needsYou.map(({ id }) => id)).toEqual(rows.map(({ id }) => id));
+    expect((await reader.getTodayDashboard()).composition.day).toBeUndefined();
+    expect((await reader.getTodayGlance()).day).toBeUndefined();
     expect((await reader.getTodayDashboard()).composition.ranking).toBeUndefined();
     expect((await reader.getTodayGlance()).needsYou).toEqual(before.needsYou);
     await revoke();

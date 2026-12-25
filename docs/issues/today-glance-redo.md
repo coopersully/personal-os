@@ -1,0 +1,36 @@
+# Redo Today at a Glance
+
+Cooper asked on December 25, 2026 for a better loading state, a summary sentence at the top, tasks,
+mail and events that look as they do in their own workspaces, and a page that is easy to take in at
+a glance. [Mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep). The rules are in
+[Today](../design/pages/today.md#iphone-page-approved-december-22-2026). It follows the
+[December 22 redesign](today-ritual-redesign.md).
+
+## The day in a sentence
+
+- [x] The coordinator publishes a sentence with the records it rests on and when it runs out.
+- [x] nohmi stops showing it when one of those records is done, moved or not readable by the reader.
+- [x] Without one, the title is put together from the calendar and one need, and never counts them all.
+
+## The page
+
+- [x] Mail is a row of letters, tasks are Tasks' short rows, events are Calendar's rows.
+- [x] The sun and the events left today are drawn in the sky when no ritual is due.
+- [x] The website and Mac app share the sentence, letters, tasks and loading.
+
+## Loading
+
+- [x] iOS shows the nohmi mark while the app starts, on the same color `LaunchMark` uses.
+- [x] Today greets the person over shapes the size of what is coming.
+- [x] An iPhone opens on what Today last showed that day. Another account, another day or a sign-out
+      never sees that copy.
+- [ ] Seen on an iPhone build that has the new start-up screen.
+
+## Acceptance
+
+- [x] Focused tests cover the sentence, letters, short tasks, Calendar's rows, a calendar that can't be
+      read, loading, failure and the saved copy.
+- [x] Looked at in a browser at iPhone width: full, one letter, clear, evening, loading and failed,
+      in light and dark.
+- [ ] Merged with the [ritual changes](https://github.com/coopersully/personal-os/pull/765), which edit the
+      same page.

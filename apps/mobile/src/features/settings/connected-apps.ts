@@ -3,6 +3,7 @@ import {
   type AgentAccessLevel,
   agentAccessAreas,
   type ConnectedApp,
+  wordList,
 } from "@personal-os/domain";
 import type { Href } from "expo-router";
 import { relativeTime } from "../../components/when";
@@ -63,7 +64,6 @@ export function keyLine(app: ConnectedApp, now: Date) {
   return days <= 1 ? "Expires today" : `Expires in ${days} days`;
 }
 
-const listed = (names: string[]) => new Intl.ListFormat("en-US").format(names);
 /** What one app can do, as a sentence for its page. */
 export function appTitle(
   app: ConnectedApp,
@@ -82,7 +82,7 @@ export function appTitle(
   const change = at("change", areas);
   const some = change.length ? change : at("read", areas);
   const names =
-    some.length > 2 ? `${some.length} workspaces` : listed(some.map((a) => labels[a].label));
+    some.length > 2 ? `${some.length} workspaces` : wordList(some.map((a) => labels[a].label));
   return `${app.name} can ${change.length ? "change" : "read"} ${names}`;
 }
 

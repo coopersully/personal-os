@@ -1,4 +1,9 @@
-import type { AgentAccessLevel, AgentOverview, ConnectedApp } from "@personal-os/domain";
+import {
+  type AgentAccessLevel,
+  type AgentOverview,
+  type ConnectedApp,
+  wordList,
+} from "@personal-os/domain";
 import { Circle, G, Line, Path, Image as SvgImage, Text as SvgText } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
 import { popStep, step } from "../../components/drawing-steps";
@@ -258,12 +263,11 @@ export function wiresLabel(
   areas: readonly WiredArea[],
   overview?: AgentOverview,
 ) {
-  const list = new Intl.ListFormat("en-US");
   const reach = wiredApps(apps).flatMap((app) => {
     const parts = (["change", "read"] as const).flatMap((level) => {
       const names = areas.filter((area) => levelOf(app, area) === level);
       return names.length
-        ? [`${reachWords[level]} ${list.format(names.map((area) => accessAreas[area].label))}`]
+        ? [`${reachWords[level]} ${wordList(names.map((area) => accessAreas[area].label))}`]
         : [];
     });
     return parts.length ? [`${app.name} ${parts.join(" and ")}`] : [];

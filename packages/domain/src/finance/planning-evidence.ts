@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import { isKnownCurrency } from "../currency-codes.js";
 
 // Kept in this leaf contract so root Finance DTOs can import evidence without a cycle.
 const financeCadenceSchema = z.enum([
@@ -19,7 +20,7 @@ const dateSchema = z.iso.date();
 
 /** Reject unknown ISO codes and currencies whose standard minor unit is not two digits. */
 export const financePlanningEvidenceCurrencySchema = z.string().refine((currency) => {
-  if (!Intl.supportedValuesOf("currency").includes(currency)) return false;
+  if (!isKnownCurrency(currency)) return false;
   // Intl defaults to two digits for these ISO units even though their minor unit is undefined.
   if (
     [

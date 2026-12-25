@@ -1,3 +1,4 @@
+import { wordList } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -199,9 +200,7 @@ function Policy() {
                     key={app.id}
                     leading={<AppTile app={app} size={36} />}
                     title={app.name}
-                    detail={new Intl.ListFormat("en-US").format(
-                      app.actsAlone.map((area) => accessAreas[area].label),
-                    )}
+                    detail={wordList(app.actsAlone.map((area) => accessAreas[area].label))}
                     onPress={() => router.push(appPath(app.id))}
                   />
                 ))}

@@ -9,6 +9,7 @@ import {
   agentSetupRequest,
   type HostedAgentKey,
   hostedAgentKeys,
+  wordList,
 } from "@personal-os/domain";
 import { type Href, Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useCallback, useState } from "react";
@@ -111,8 +112,7 @@ export function AgentTurnOnScreen() {
 }
 
 const close = () => (router.canGoBack() ? router.back() : router.replace("/settings/agents"));
-const together = (keys: readonly HostedAgentKey[]) =>
-  new Intl.ListFormat("en-US").format(keys.map((key) => agentNames[key]));
+const together = (keys: readonly HostedAgentKey[]) => wordList(keys.map((key) => agentNames[key]));
 
 function TurnOn({ agents }: { agents: HostedAgentKey[] }) {
   const overview = useAgentOverview();

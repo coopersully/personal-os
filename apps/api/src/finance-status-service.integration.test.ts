@@ -1103,6 +1103,76 @@ describe.sequential("Finance status service", () => {
     });
   });
 
+  it("nets income against purchases on the same accounts, counting a card payment once", async () => {
+    const userId = await makeUser("Net cash");
+    const own = await account(userId, "current");
+    const joint = await account(userId, "current");
+    const leftOut = await account(userId, "current");
+    const card = await account(userId, "current", "plaid");
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipShareBps: 5_000, ownershipType: "joint" })
+      .where(eq(financeAccounts.id, joint.id));
+    await database.db
+      .update(financeAccounts)
+      .set({ includeInPlanning: false })
+      .where(eq(financeAccounts.id, leftOut.id));
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        encryptedCredentials: { ciphertext: "fixture", iv: "fixture", tag: "fixture", version: 1 },
+        lastSyncedAt: new Date("2026-08-15T10:00:00.000Z"),
+        provider: "plaid",
+        providerItemId: `item-${crypto.randomUUID()}`,
+        syncState: "current",
+        userId,
+      })
+      .returning();
+    if (!item) throw new Error("Missing card connection fixture");
+    await database.db
+      .update(financeAccounts)
+      .set({
+        kind: "debt",
+        providerItemId: item.providerItemId,
+        providerItemRecordId: item.id,
+        providerSubtype: "credit card",
+        providerType: "credit",
+      })
+      .where(eq(financeAccounts.id, card.id));
+    const payment = {
+      category: "LOAN_PAYMENTS",
+      categorySource: "provider" as const,
+      providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+    };
+    await database.db.insert(financeTransactions).values(
+      [
+        { accountId: own.id, amount: 100_000, category: "INCOME", direction: "income" as const },
+        { accountId: own.id, amount: 20_000 },
+        { accountId: joint.id, amount: 10_000 },
+        { accountId: leftOut.id, amount: 8_000 },
+        // A $300 purchase on the card, then the $500 payment that settles it.
+        { accountId: card.id, amount: 30_000 },
+        { accountId: own.id, amount: 50_000, ...payment },
+        { accountId: card.id, amount: 50_000, direction: "income" as const, ...payment },
+      ].map((values) => ({
+        category: "Shopping",
+        categorySource: "user" as const,
+        currencyCode: "USD",
+        direction: "expense" as const,
+        merchant: `Synthetic ${values.amount}`,
+        transactionDate: "2026-08-10",
+        userId,
+        ...values,
+      })),
+    );
+
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+
+    // $1,000 in, less $200, half of the joint $100 and the card's $300.
+    expect(status.details.month.spending).toBe(550);
+    expect(status.details.cashFlow.net).toBe(450);
+  });
+
   it("returns planning evidence before asking for a first budget", async () => {
     const userId = await makeUser("Planning evidence Finance");
     const source = await account(userId, "current");

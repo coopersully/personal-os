@@ -65,13 +65,16 @@ import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
 import { financeQuestionLimit } from "./finance/question-limit.js";
+import { resolveFinanceSpendingEvidence } from "./finance/recognition.js";
 import { projectFinanceSpending } from "./finance/spending-contributions.js";
 import { loadFinanceSpendingEvidence } from "./finance/spending-evidence.js";
+import { localPostingDates } from "./finance/spending-local-date.js";
 import { matchedReimbursementCentsByCredit } from "./finance-allocation-projections.js";
 import { assessFinanceHealth } from "./finance-health.js";
 import {
   monthlyAmount,
   observedNetDeposits,
+  observedPurchaseCents,
   profileMonthlyNet,
   reliableMonthlyCapacity,
   reliableMonthlyIncome,
@@ -192,8 +195,16 @@ async function postedSpending(
     const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, scope, { accounts });
     const { contributions } = projectFinanceSpending(evidence, scope);
     const net = contributions.reduce((sum, row) => sum + row.netCents, 0);
-    // More refunds than spending in a month is nothing spent, not a larger limit.
-    return { cents: Math.max(0, net), count: contributions.length };
+    const { evidence: recognized } = resolveFinanceSpendingEvidence({
+      ...evidence,
+      transactions: localPostingDates(evidence.transactions, period.timezone),
+    });
+    return {
+      // More refunds than spending in a month is nothing spent, not a larger limit.
+      cents: Math.max(0, net),
+      count: contributions.length,
+      moved: new Set([...recognized.excludedTransactionIds, ...recognized.transferTransactionIds]),
+    };
   } catch (error) {
     if (error instanceof AppError && error.code === "conflict") return null;
     throw error;
@@ -556,10 +567,6 @@ export function createFinanceStatusService({ db, now }: Options) {
               )
             : false;
         });
-        const grossSpending =
-          currentTransactions
-            .filter((row) => !row.pending && row.direction === "expense")
-            .reduce((sum, row) => sum + row.amount, 0) / 100;
         const postedIncome = observedNetDeposits(
           accounts,
           currentTransactions,
@@ -571,6 +578,8 @@ export function createFinanceStatusService({ db, now }: Options) {
           timezone: planContext.timezone,
         });
         const spending = posted && posted.cents / 100;
+        const purchases =
+          posted && observedPurchaseCents(accounts, currentTransactions, posted.moved) / 100;
         const incomeObserved = postedIncome.reduce((sum, row) => sum + row.amount, 0) / 100;
         const activeProfile = latestProfile(profiles, through);
         const incomeProfile = canonicalProfile ?? activeProfile;
@@ -1249,7 +1258,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               total: evidenceCurrent ? budgetTotal : null,
             },
             cashFlow: {
-              net: evidenceCurrent ? incomeObserved - grossSpending : null,
+              net: evidenceCurrent && purchases !== null ? incomeObserved - purchases : null,
               projectedLowestBalance: cashflowProjection
                 ? cashflowProjection.lowestBalance / 100
                 : null,

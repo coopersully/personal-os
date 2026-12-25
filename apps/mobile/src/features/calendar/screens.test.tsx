@@ -388,6 +388,17 @@ it("follows the account's day when the app returns to the foreground", async () 
   expect(shownDay()).toBe("Sat, Nov 14");
 });
 
+it("follows the account's day past midnight while Calendar stays open", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-11-14T04:58:30.000Z")); // 11:58 PM in New York
+  mount(<CalendarRoute />);
+  await screen.findByText("All day");
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(shownDay()).toBe("Fri, Nov 13");
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(shownDay()).toBe("Sat, Nov 14");
+});
+
 it("lists a bounded agenda from the chosen day, grouped by day", async () => {
   mount(<CalendarRoute />);
   await screen.findByText("All day");

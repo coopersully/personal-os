@@ -138,9 +138,19 @@ export function useAnsweredEvents(
   }, [events, copies, answers, zone]);
 }
 
-/** Today in the account timezone, re-read whenever the app returns to the foreground. */
+/** Today in the account timezone, re-read at midnight and when the app returns to the foreground. */
 export function useToday(timeZone: string | undefined): LocalDate | null {
   const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!timeZone) return;
+    const day = (at: Date) => localDateToIso(localDateAt(at, timeZone));
+    // Read every minute, not timed for midnight: a timer stands still while a Mac sleeps.
+    const timer = setInterval(
+      () => setNow((read) => (day(read) === day(new Date()) ? read : new Date())),
+      60_000,
+    );
+    return () => clearInterval(timer);
+  }, [timeZone]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") setNow(new Date());

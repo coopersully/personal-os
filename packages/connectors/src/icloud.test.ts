@@ -1270,6 +1270,21 @@ describe("iCloud connector", () => {
       uid: true,
     });
 
+    // The undo gave the message a new UID in the inbox. It can still be changed before a sync.
+    uids.Archive = [];
+    uids.INBOX = [41, 43];
+    await value.updateMailThread?.(credentials, "INBOX:777:42", {
+      messageId: "<hello@example.com>",
+      removeMailboxIds: ["UNREAD"],
+    });
+    expect(imap.messageFlagsAdd).toHaveBeenLastCalledWith([43], ["\\Seen"], { uid: true });
+    await value.updateMailThread?.(credentials, "INBOX:777:42", {
+      messageId: "<hello@example.com>",
+      removeMailboxIds: ["INBOX"],
+    });
+    expect(imap.messageMove).toHaveBeenLastCalledWith([43], "Archive", { uid: true });
+    imap.messageFlagsAdd.mockClear();
+
     // A message that is nowhere to be found is reported, not silently skipped.
     await expect(
       value.updateMailThread?.(credentials, "INBOX:777:42", {
@@ -1277,7 +1292,7 @@ describe("iCloud connector", () => {
         messageId: "<gone@example.com>",
       }),
     ).rejects.toMatchObject({ status: 404 });
-    expect(imap.messageFlagsAdd).toHaveBeenCalledOnce();
+    expect(imap.messageFlagsAdd).not.toHaveBeenCalled();
   });
 
   it("normalizes sparse CalDAV and IMAP responses", async () => {

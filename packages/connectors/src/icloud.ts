@@ -1255,9 +1255,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             : undefined;
           if (input.messageId && here && here.length === 0) {
             let found: typeof target | undefined;
-            for (const path of new Set([...remove, archive?.path])) {
-              if (!path || path === mailboxPath) continue;
-              if (!mailboxes.some((mailbox) => mailbox.path === path)) continue;
+            // After an undo it is back in its own folder, under another new UID.
+            for (const path of new Set([...remove, archive?.path, mailboxPath])) {
+              if (!path || !mailboxes.some((mailbox) => mailbox.path === path)) continue;
               lock.release();
               lock = await client.getMailboxLock(path);
               const matches = await client.search?.(

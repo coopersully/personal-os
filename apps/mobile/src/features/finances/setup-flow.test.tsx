@@ -4625,7 +4625,7 @@ it("retries a profile read and saves only each reviewed answer against the lates
   await screen.findByLabelText("Household size");
   press("Continue");
   await screen.findByText("I have no debts");
-  press("I have no debts");
+  press("I pay my cards in full and owe nothing else");
   await screen.findByText("I have no bills");
   press("I have no bills");
   await screen.findByText("6 of 6 reviewed");

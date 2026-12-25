@@ -8,6 +8,7 @@ import {
   financeReimbursementMatches,
   financeReimbursements,
   financeRelationshipHistory,
+  financeReviewCases,
   financeTransactionAllocations,
   financeTransactionRelationships,
   financeTransactions,
@@ -173,7 +174,9 @@ export async function linkLedgerTransactions(
   context: FinanceMutationContext,
   input: Pick<LinkFinanceTransactionsInput, "transactionIds" | "relationship" | "rationale">,
   timestamp: Date,
+  // An exact card payment was matched under the locks this call takes again.
   proof:
+    | { source: "exact_card_payment"; eventId?: string }
     | { source: "retained_resolution"; eventId: string; observedAt: Date }
     | {
         source: "reviewed";
@@ -368,4 +371,58 @@ export async function linkLedgerTransactions(
     .set({ reconciliationStatus: "matched", updatedAt: timestamp })
     .where(conditions);
   return linked;
+}
+
+/** Questions a confirmed transfer already answers: what the row is, and its category. */
+export const transferAnswers = [
+  "ambiguous_merchant",
+  "low_confidence",
+  "possible_transfer",
+  "unknown_merchant",
+] as const;
+
+/**
+ * Takes linked transfers out of review. Linking records the pair, but each row also carries its
+ * own flag and questions. A question about something else, such as a reimbursement, stays open.
+ */
+export async function settleLinkedTransferReviews(
+  tx: FinanceTransaction,
+  userId: string,
+  ids: string[],
+  at: Date,
+) {
+  const links = await activeLinks(tx, userId, ids);
+  const wanted = new Set(ids);
+  const linked = [
+    ...new Set(
+      links.flatMap((link) =>
+        link.relationship === "transfer" ? link.transactionIds.filter((id) => wanted.has(id)) : [],
+      ),
+    ),
+  ];
+  if (!linked.length) return [];
+  await tx
+    .update(financeReviewCases)
+    .set({ resolvedAt: at, status: "resolved", updatedAt: at })
+    .where(
+      and(
+        eq(financeReviewCases.userId, userId),
+        inArray(financeReviewCases.transactionId, linked),
+        inArray(financeReviewCases.reason, [...transferAnswers]),
+        inArray(financeReviewCases.status, ["deferred", "open"]),
+      ),
+    );
+  return tx
+    .update(financeTransactions)
+    .set({ needsReview: false, updatedAt: at })
+    .where(
+      and(
+        eq(financeTransactions.userId, userId),
+        inArray(financeTransactions.id, linked),
+        eq(financeTransactions.needsReview, true),
+        eq(financeTransactions.reconciliationStatus, "matched"),
+        sql`not exists (select 1 from ${financeReviewCases} where ${financeReviewCases.userId}=${userId} and ${financeReviewCases.transactionId}=${financeTransactions.id} and ${financeReviewCases.status} in ('open','deferred'))`,
+      ),
+    )
+    .returning({ id: financeTransactions.id });
 }

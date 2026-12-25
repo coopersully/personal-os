@@ -168,7 +168,11 @@ import {
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
 import { monthlyBudgetImpact } from "./finance/budget-impact.js";
 import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
-import { isCreditCardPaymentMovement } from "./finance/card-payment.js";
+import {
+  isCreditCardPaymentMovement,
+  observesCardPurchases,
+  settleCardPayments,
+} from "./finance/card-payment.js";
 import {
   categoryBudget as budget,
   categoryBudgetStatus,
@@ -206,7 +210,10 @@ import {
 } from "./finance/ledger-allocations.js";
 import {
   assertTransferLegsAvailable,
+  linkLedgerTransactions,
   reservedLedgerTransactions,
+  settleLinkedTransferReviews,
+  transferAnswers,
 } from "./finance/ledger-relationships.js";
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
@@ -2230,8 +2237,10 @@ export function createFinanceService({
       confidence,
       meetsPolicyThreshold:
         suggestedCategory !== null &&
-        confidence >= threshold &&
-        (automatic.category !== null || evidence?.merchantOnlyEligible === true),
+        // Past corrections raise the bar for a guess. A rule the person confirmed is not one.
+        (learned !== undefined ||
+          (confidence >= threshold &&
+            (automatic.category !== null || evidence?.merchantOnlyEligible === true))),
       policy: "preview",
       rationale: automatic.category
         ? learned
@@ -2319,6 +2328,8 @@ export function createFinanceService({
         !item.transferGroupId &&
         item.reconciliationStatus !== "matched" &&
         item.reconciliationStatus !== "confirmed" &&
+        // A confirmed merchant rule already said this is a purchase, whatever the bank calls it.
+        !(item.categorySource === "rule" && item.category !== transferCategory) &&
         (item.direction === "transfer" ||
           isProviderTransfer(item.providerCategory) ||
           isProviderTransfer(item.providerCategoryDetailed) ||
@@ -2442,6 +2453,249 @@ export function createFinanceService({
       }
       return { paired: 0, transfers: 0 };
     });
+  }
+  /**
+   * Links each card payment to the one receipt that matches it, and takes linked transfers out of
+   * review. Both sides already stay out of spending, so no total changes.
+   */
+  async function settleLinkedPayments(userId: string, context: MutationContext) {
+    return db.transaction(async (tx) => {
+      await lockReimbursementTopology(tx, userId);
+      await assertMaintenanceClaim(tx, context);
+      const accounts = await tx
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId))
+        .orderBy(financeAccounts.id)
+        .for("update");
+      const accountById = new Map(accounts.map((account) => [account.id, account]));
+      const timezone = await planningTimezone(userId, tx);
+      const rows = await tx
+        .select()
+        .from(financeTransactions)
+        .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.pending, false)))
+        .orderBy(financeTransactions.id);
+      const rowById = new Map(rows.map((row) => [row.id, row]));
+      const { pairs } = settleCardPayments(
+        rows
+          .filter((row) => accountById.get(row.accountId)?.includeInPlanning)
+          .map((row) => ({
+            ...row,
+            currencyCode: row.currencyCode ?? accountById.get(row.accountId)?.currencyCode ?? null,
+            transactionDate: financeSpendingLocalDate(row.transactionDate, timezone),
+          })),
+        new Set(accounts.filter(observesCardPurchases).map((account) => account.id)),
+      );
+      // Entries already linked, split, reimbursable or given another category keep that choice.
+      const ids = pairs.flatMap((pair) => [pair.payment, pair.receipt]);
+      const reserved = await reservedLedgerTransactions(tx, userId, ids);
+      const allocations = ids.length
+        ? await tx
+            .select({
+              id: financeTransactionAllocations.transactionId,
+              treatment: financeTransactionAllocations.treatment,
+            })
+            .from(financeTransactionAllocations)
+            .where(
+              and(
+                eq(financeTransactionAllocations.userId, userId),
+                inArray(financeTransactionAllocations.transactionId, ids),
+                eq(financeTransactionAllocations.state, "active"),
+              ),
+            )
+        : [];
+      const broken = new Set(
+        allocations
+          .filter(
+            (part, index) =>
+              part.treatment === "reimbursable" ||
+              allocations.findIndex((other) => other.id === part.id) !== index,
+          )
+          .map((part) => part.id),
+      );
+      const linkContext: FinanceMutationContext = {
+        actorId: context.principal.actorId,
+        actorType: context.principal.actorType,
+        bypassEnabled: false,
+        canMutate: true,
+        canSelfApprove: false,
+        requestId: context.requestId,
+        userId,
+      };
+      let paired = 0;
+      for (const pair of pairs) {
+        const legs = [rowById.get(pair.payment), rowById.get(pair.receipt)];
+        if (
+          legs.some(
+            (row) =>
+              !row ||
+              reserved.has(row.id) ||
+              broken.has(row.id) ||
+              row.transferGroupId ||
+              row.reconciliationStatus === "matched" ||
+              row.reconciliationStatus === "confirmed" ||
+              (row.categoryDecidedAt &&
+                row.categorySource === "user" &&
+                row.category !== transferCategory),
+          )
+        )
+          continue;
+        await linkLedgerTransactions(
+          tx,
+          linkContext,
+          {
+            rationale: "The card received this exact payment.",
+            relationship: "transfer",
+            transactionIds: [pair.payment, pair.receipt],
+          },
+          now(),
+          { source: "exact_card_payment" },
+        );
+        paired += 1;
+        for (const row of legs as Array<typeof financeTransactions.$inferSelect>) {
+          const account = accountById.get(row.accountId) as typeof financeAccounts.$inferSelect;
+          await tx.insert(auditEvents).values(
+            auditValues({
+              action: "finance.transfer_reconciled",
+              after: {
+                reconciliationStatus: "matched",
+                transactionIds: [pair.payment, pair.receipt],
+                ...maintenanceAuditAttribution(
+                  context,
+                  financeTransactionSourceValue(account, row),
+                ),
+              },
+              before: transactionAuditSnapshot(transaction(row)),
+              entityId: row.id,
+              entityType: "finance_transaction",
+              ...context,
+            }),
+          );
+        }
+      }
+      const linkedNow = new Set(ids);
+      await settleLinkedTransferReviews(
+        tx,
+        userId,
+        rows
+          .filter((row) => row.reconciliationStatus === "matched" || linkedNow.has(row.id))
+          .map((row) => row.id),
+        now(),
+      );
+      return paired;
+    });
+  }
+  /**
+   * Confirmed merchant rules already settle new transactions as they arrive. This settles the ones
+   * that were waiting before the rule existed, or that the bank had labelled a transfer.
+   */
+  async function applyConfirmedRules(
+    userId: string,
+    context: MutationContext,
+    onProgress?: FinanceSyncProgress,
+  ) {
+    const rules = new Set(
+      (
+        await db
+          .select({ merchant: financeCategoryRules.merchantNormalized })
+          .from(financeCategoryRules)
+          .where(eq(financeCategoryRules.userId, userId))
+      ).map((rule) => rule.merchant),
+    );
+    if (!rules.size) return;
+    const rows = await db
+      .select()
+      .from(financeTransactions)
+      .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.pending, false)))
+      .orderBy(financeTransactions.id);
+    const waiting = rows.filter(
+      (row) =>
+        row.needsReview &&
+        !row.transferGroupId &&
+        (row.reconciliationStatus === "candidate" ||
+          row.reconciliationStatus === "not_applicable") &&
+        !(
+          row.categoryDecidedAt &&
+          (row.categorySource === "user" || row.categorySource === "agent")
+        ) &&
+        rules.has(normalizedMerchant(row.merchant)),
+    );
+    if (!waiting.length) return;
+    const ids = waiting.map((row) => row.id);
+    const reserved = await reservedLedgerTransactions(db, userId, ids);
+    // A question about anything other than what this is, or one the person has started to answer.
+    const separate = new Set(
+      (
+        await db
+          .select({
+            evidence: financeReviewCases.evidence,
+            id: financeReviewCases.transactionId,
+            reason: financeReviewCases.reason,
+            resolution: financeReviewCases.resolution,
+          })
+          .from(financeReviewCases)
+          .where(
+            and(
+              eq(financeReviewCases.userId, userId),
+              inArray(financeReviewCases.transactionId, ids),
+              inArray(financeReviewCases.status, ["deferred", "open"]),
+            ),
+          )
+      )
+        .filter(
+          (review) =>
+            !(transferAnswers as readonly string[]).includes(review.reason) ||
+            review.resolution?.type === "clarify" ||
+            typeof review.evidence.clarification === "string",
+        )
+        .map((review) => review.id),
+    );
+    const moved = (row: typeof financeTransactions.$inferSelect) =>
+      row.providerDirection ?? row.direction;
+    const mayBeTransfer = (row: typeof financeTransactions.$inferSelect) =>
+      moved(row) === "transfer" ||
+      rows.some(
+        (other) =>
+          other.accountId !== row.accountId &&
+          other.amount === row.amount &&
+          moved(other) !== moved(row) &&
+          Math.abs(Date.parse(other.transactionDate) - Date.parse(row.transactionDate)) <=
+            6 * 86_400_000,
+      );
+    for (const [index, row] of waiting.entries()) {
+      if (index % 25 === 0) await onProgress?.();
+      if (reserved.has(row.id) || separate.has(row.id)) continue;
+      const candidate = row.reconciliationStatus === "candidate" || row.direction === "transfer";
+      if (candidate && mayBeTransfer(row)) continue;
+      const proposal = await categorizationProposal(userId, transaction(row));
+      if (proposal.suggestionBasis !== "merchant_rule" || !proposal.suggestedCategory) continue;
+      if (candidate && proposal.suggestedCategory.name === transferCategory) continue;
+      try {
+        await applyCategorization(
+          {
+            categoryId: proposal.suggestedCategory.id,
+            confidence: proposal.confidence,
+            expectedTransactionUpdatedAt: proposal.transaction.updatedAt,
+            learnMerchant: "never",
+            rationale: proposal.rationale,
+            transactionId: row.id,
+          },
+          context,
+          "rule",
+          "confirmed",
+          candidate
+            ? {
+                direction: moved(row) as "expense" | "income",
+                reconciliationStatus: "not_applicable",
+                unpairedRule: true,
+              }
+            : {},
+        );
+      } catch (error) {
+        // It changed or was split since it was read. The next run looks at it again.
+        if (!(error instanceof AppError)) throw error;
+      }
+    }
   }
   async function repairHeuristicTransfers(
     userId: string,
@@ -3264,6 +3518,8 @@ export function createFinanceService({
       requiredReviewId?: string;
       reviewedExecution?: boolean;
       ruleBatch?: RuleBatch;
+      /** A confirmed rule names a purchase the bank labelled a transfer, and nothing pairs with it. */
+      unpairedRule?: boolean;
     } = {},
     executor?: FinanceActionWriteExecutor,
   ) {
@@ -3615,7 +3871,9 @@ export function createFinanceService({
         threshold = currentProposal.threshold;
       }
       const mustProtectAmbiguousTransfer =
-        !explicitExecution && (source === "rule" || source === "agent");
+        !explicitExecution &&
+        (source === "agent" ||
+          (source === "rule" && !(options.unpairedRule && category.name !== transferCategory)));
       const [protectedReview] = mustProtectAmbiguousTransfer
         ? await tx
             .select({ id: financeReviewCases.id })
@@ -6788,7 +7046,12 @@ export function createFinanceService({
       context?: MutationContext,
       onProgress?: FinanceSyncProgress,
     ) {
-      return reconcileBudgetTransfers(userId, scope, context, onProgress, true);
+      const reconciled = await reconcileBudgetTransfers(userId, scope, context, onProgress, true);
+      if (!context || scope.type !== "all_outstanding") return reconciled;
+      const paired = await settleLinkedPayments(userId, context);
+      await onProgress?.();
+      await applyConfirmedRules(userId, context, onProgress);
+      return { ...reconciled, paired: reconciled.paired + paired };
     },
     async repairHeuristicTransfersForUser(
       userId: string,

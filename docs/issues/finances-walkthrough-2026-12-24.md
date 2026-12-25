@@ -146,6 +146,30 @@ disconnected bank end to end, and duplicate accounts.
 - [ ] **A Finances notification on iPhone sends the person to a browser.** Open the matching screen.
 - [ ] **Some questions ask for JSON.**
 
+### Upkeep and review
+
+Found while cleaning up a real account with a year of history.
+
+- [x] **A confirmed merchant rule skipped transactions already waiting.** Upkeep now applies it to them,
+      including purchases the bank labelled a transfer when nothing pairs with them.
+- [x] **Upkeep settled nothing.** One open question held back every prepared change in the run. Rules,
+      exact card payments and linked transfers now settle before questions are prepared.
+- [ ] Changes prepared from past answers, not from a rule, still wait while any question is open.
+- [ ] **Payments to people are held as transfers between the person's own accounts.** With no matching
+      account, count them as spending or income and ask once per person, not once per payment.
+- [x] **Exact card payments never matched.** A payment and its only matching receipt, up to six days
+      apart, now link by themselves.
+- [x] **Matched transfers stayed in review.** Linking now clears them, and upkeep clears older ones. A
+      question about something else stays open.
+- [ ] Offer a returned outgoing wire as a reversal, not as a transfer.
+- [x] **Setup's debts question had no answer for cards paid in full.** Entering them counted card spending
+      twice. It now has that answer and says to leave those cards out.
+- [x] **Approving a budget during upkeep ended the run.** Upkeep now starts over by itself and sends no
+      notice about it.
+- [ ] The glance keeps old counts and an old time after edits.
+- [ ] Budget status says the next payday is not established while the glance shows one. Setup should
+      settle each reason, or say how to.
+
 ### Correcting nohmi
 
 - [ ] Offer to remember a corrected category, and allow renaming a merchant.

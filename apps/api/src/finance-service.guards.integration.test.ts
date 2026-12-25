@@ -14,6 +14,7 @@ import {
   financeBudgetBuckets,
   financeBudgetTaxonomies,
   financeCategories,
+  financeCategoryRules,
   financeClassificationDecisions,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
@@ -262,6 +263,166 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         type: "target",
       }),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  describe("settling what nohmi already knows", () => {
+    const everything = { type: "all_outstanding" as const };
+    async function ledger(label: string) {
+      const { account, ownerId, service } = await seedLedger(label);
+      const [card] = await database.db
+        .insert(financeAccounts)
+        .values({
+          balance: 0,
+          currencyCode: "USD",
+          institution: "Card",
+          kind: "debt",
+          name: "Everyday card",
+          provider: "plaid",
+          providerType: "credit",
+          status: "connected",
+          userId: ownerId,
+        })
+        .returning();
+      if (!card) throw new Error("Missing card");
+      const add = async (value: Partial<typeof financeTransactions.$inferInsert>) => {
+        const [row] = await database.db
+          .insert(financeTransactions)
+          .values({
+            accountId: account.id,
+            amount: 1_800,
+            category: "Transfers",
+            categorySource: "provider",
+            currencyCode: "USD",
+            direction: "expense",
+            merchant: "Corner Slice",
+            needsReview: true,
+            providerDirection: value.direction === "income" ? "income" : "expense",
+            transactionDate: "2026-07-01",
+            userId: ownerId,
+            ...value,
+          })
+          .returning();
+        if (!row) throw new Error("Missing transaction");
+        return row;
+      };
+      const ask = (transactionId: string, reason: "low_confidence" | "possible_transfer") =>
+        database.db
+          .insert(financeReviewCases)
+          .values({ reason, status: "open", transactionId, userId: ownerId });
+      const settle = () =>
+        service.reconcileExactTransfersForUser(ownerId, everything, {
+          principal: { ...userPrincipal(ownerId), actorType: "agent" },
+          requestId: "maintenance:test:reconcile",
+        });
+      const read = async (id: string) => {
+        const [row] = await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.id, id));
+        const open = await database.db
+          .select()
+          .from(financeReviewCases)
+          .where(
+            and(eq(financeReviewCases.transactionId, id), eq(financeReviewCases.status, "open")),
+          );
+        return { ...row, open: open.length };
+      };
+      return { account, add, ask, card, ownerId, read, service, settle };
+    }
+
+    it("applies a confirmed merchant rule to transactions that were already waiting", async () => {
+      const { add, ask, card, ownerId, read, service, settle } = await ledger("Waiting rules");
+      await database.db
+        .insert(financeCategoryRules)
+        .values({ category: "Dining", merchantNormalized: "corner slice", userId: ownerId });
+      const waiting = await add({ category: "GENERAL_SERVICES" });
+      await ask(waiting.id, "low_confidence");
+      // The bank called this purchase a transfer, and nothing pairs with it.
+      const mislabelled = await add({
+        amount: 1_900,
+        direction: "transfer",
+        providerCategory: "TRANSFER_OUT",
+        reconciliationStatus: "candidate",
+      });
+      await ask(mislabelled.id, "possible_transfer");
+      // This one has a matching deposit elsewhere, so it may really be a transfer.
+      const paired = await add({
+        amount: 2_000,
+        providerCategory: "TRANSFER_OUT",
+        reconciliationStatus: "candidate",
+      });
+      await add({
+        accountId: card.id,
+        amount: 2_000,
+        direction: "income",
+        merchant: "Deposit",
+        providerCategory: "TRANSFER_IN",
+        reconciliationStatus: "candidate",
+      });
+      const decided = await add({
+        amount: 2_100,
+        category: "Groceries",
+        categoryDecidedAt: now,
+        categorySource: "user",
+      });
+      await settle();
+      const settled = {
+        category: "Dining",
+        categorySource: "rule",
+        direction: "expense",
+        needsReview: false,
+        open: 0,
+        reconciliationStatus: "not_applicable",
+      };
+      expect(await read(waiting.id)).toMatchObject(settled);
+      expect(await read(mislabelled.id)).toMatchObject(settled);
+      expect(await read(paired.id)).toMatchObject({ category: "Transfers", needsReview: true });
+      expect(await read(decided.id)).toMatchObject({ category: "Groceries", needsReview: true });
+      // The next account sync leaves it settled.
+      await service.reconcileTransfersForUser(ownerId, everything);
+      expect(await read(mislabelled.id)).toMatchObject(settled);
+    });
+
+    it("links a card payment to its only matching receipt, up to six days later", async () => {
+      const { add, ask, card, read, settle } = await ledger("Card payments");
+      const payment = (amount: number, transactionDate = "2026-07-01") =>
+        add({
+          amount,
+          category: "LOAN_PAYMENTS",
+          merchant: "Card epayment",
+          providerCategory: "LOAN_PAYMENTS",
+          providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+          reconciliationStatus: "candidate",
+          transactionDate,
+        });
+      const receipt = (amount: number, transactionDate: string) =>
+        add({
+          accountId: card.id,
+          amount,
+          category: "LOAN_PAYMENTS",
+          direction: "income",
+          merchant: "Payment thank you",
+          providerCategory: "LOAN_PAYMENTS",
+          providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+          reconciliationStatus: "candidate",
+          transactionDate,
+        });
+      const sent = await payment(50_000);
+      const received = await receipt(50_000, "2026-07-07");
+      await ask(sent.id, "possible_transfer");
+      // Two payments of one amount could each be the receipt's.
+      const either = [await payment(70_000), await payment(70_000, "2026-07-02")];
+      await receipt(70_000, "2026-07-03");
+      await expect(settle()).resolves.toMatchObject({ paired: 1 });
+      for (const row of [sent, received])
+        expect(await read(row.id)).toMatchObject({
+          needsReview: false,
+          open: 0,
+          reconciliationStatus: "matched",
+        });
+      for (const row of either) expect(await read(row.id)).toMatchObject({ needsReview: true });
+      await expect(settle()).resolves.toMatchObject({ paired: 0 });
+    });
   });
 
   it("refreshes questions only for the requested maintenance scope", async () => {

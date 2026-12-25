@@ -330,9 +330,10 @@ export function registerFinanceRoutes({
       ...(accountIds === undefined ? {} : { accountIds: accountIds.split(",").filter(Boolean) }),
     });
     context.header("Cache-Control", "no-store");
-    return context.json({
-      position: await position().readPosition(context.get("principal").userId, scope),
-    });
+    const { userId } = context.get("principal");
+    const evidence = await position().readPosition(userId, scope);
+    const leftToSpend = await finances.getLeftToSpend(userId);
+    return context.json({ position: evidence, leftToSpend });
   });
   app.post(
     "/v1/finances/transactions/:id/contextual-question",

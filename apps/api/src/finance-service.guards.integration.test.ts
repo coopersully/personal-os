@@ -20,6 +20,7 @@ import {
   financeMaintenanceCandidates,
   financeProviderItems,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   financeReimbursements,
   financeReviewCases,
   financeSetupBackfillState,
@@ -1431,6 +1432,70 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       },
       state: "ready_for_challenge",
     });
+  });
+
+  it("projects a confirmed twice-monthly bill, and the bill's own terms once a change is prepared", async () => {
+    const { account, ownerId, service } = await seedLedger("Candidate schedules");
+    const bills = await database.db
+      .insert(financeRecurringObligations)
+      .values(
+        (["active", "needs_review"] as const).map((status) => ({
+          accountId: account.id,
+          amountTolerance: 0,
+          cadence: "monthly" as const,
+          confidence: 10_000,
+          displayName: status,
+          expectedAmount: 50_000,
+          kind: "bill" as const,
+          merchant: status,
+          source: "user" as const,
+          status,
+          userId: ownerId,
+        })),
+      )
+      .returning();
+    await database.db.insert(financeRecurringScheduleVersions).values(
+      bills.map((bill) => ({
+        userId: ownerId,
+        actorUserId: ownerId,
+        obligationId: bill.id,
+        sourceRevision: bill.revision,
+        accountId: account.id,
+        cadence: "semimonthly",
+        semimonthlyDays: [1, 15],
+        timezone: "UTC",
+        anchorLocalDate: "2026-01-01",
+        effectiveFrom: "2026-01-01",
+        amountCents: 50_000,
+        amountBasis: "fixed",
+        currencyCode: "USD",
+      })),
+    );
+    const waiting = bills.find((bill) => bill.status === "needs_review");
+    if (!waiting) throw new Error("Waiting bill missing.");
+    const runId = await maintenanceRun(ownerId, {
+      end: "2026-07-31",
+      start: "2026-07-01",
+      type: "window",
+    });
+    const prepared = await service.beginMaintenanceCandidatePreparation({ runId, userId: ownerId });
+    await stagePreparedItems(prepared.candidateId, [
+      {
+        actionKind: "recurring_obligation",
+        input: { status: "active" },
+        safeChanges: [{ entityId: waiting.id, entityType: "finance_recurring_obligation" }],
+      },
+    ]);
+    await database.db
+      .update(financeMaintenanceCandidates)
+      .set({ nextOrdinal: 1 })
+      .where(eq(financeMaintenanceCandidates.id, prepared.candidateId));
+    await service.finalizeMaintenanceCandidatePreparation({ runId, userId: ownerId });
+
+    // $500 twice for the confirmed bill, once for the one whose saved change outdates its schedule.
+    await expect(
+      service.getMaintenanceCandidate(ownerId, prepared.candidateId),
+    ).resolves.toMatchObject({ projection: { recurringCommittedOutflow: 1_500 } });
   });
 
   it("projects target scopes, provider freshness and refuses unsupported prepared actions", async () => {

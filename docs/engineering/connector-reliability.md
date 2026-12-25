@@ -55,6 +55,26 @@ Google ends the whole grant, so a Google account that another person also connec
 checked when the account is deleted and again before each request. Hosts:
 `oauth2.googleapis.com`, `api.x.com` and the configured Plaid host, all already used for connecting.
 
+## Closing Google data to agents
+
+`GOOGLE_AGENT_ACCESS_WITHHELD=true` on the API stops agents reading or changing Mail and Calendar on any
+account where Google supplies them. It is off by default. It exists for Google's
+[Workspace AI Tools Addendum](https://workspace.google.com/terms/ai-tools/), enforced from
+February 1, 2027, which requires tools that retrieve user data for an AI model to go through Google's own
+MCP servers. nohmi syncs over the ordinary Gmail and Calendar APIs.
+
+- A Google account with Mail on closes Mail; one with Calendar on closes Calendar. The whole workspace
+  closes, including iCloud, IMAP and nohmi's own calendar, because agent reads are checked by scope and
+  not by provider.
+- `audit:read` closes too: Activity records carry copies of events and messages.
+- The check runs on every agent request, so it applies to existing connections and needs no reconnect.
+  A scheduled agent with an exact grant keeps reads only while it is narrowed.
+- `get_nohmi_context` lists `access.withheldWorkspaces`, and refusals say that reconnecting won't help.
+- Sync, the app, notifications and the person's own sessions are unchanged.
+- It does not erase what agents already wrote from Google data: memories, tasks, run summaries and chat.
+
+To turn it on, set the variable in the API environment and restart the API. Turn it off the same way.
+
 ## Interactive boundary
 
 The Mac Mini's nginx gateway behind Cloudflare Tunnel uses 60-second proxy read and send timeouts.

@@ -38,6 +38,7 @@ import { visibleAgents } from "./agent-overview.js";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { AppError } from "./errors.js";
+import { withheldScopeText } from "./google-agent-access.js";
 import { lockOAuthGrant } from "./oauth-grant-lock.js";
 import type { Principal } from "./types.js";
 import {
@@ -197,7 +198,12 @@ export function createAgentSetupService({
   }
   const missing = (principal: Principal, agent: HostedAgentKey) =>
     hosts[agent].scopes.filter((scope) => !principal.scopes.has(scope));
-  const blockedText = (agent: HostedAgentKey, scopes: readonly string[]) =>
+  const blockedText = (
+    principal: Principal,
+    agent: HostedAgentKey,
+    scopes: readonly AccessScope[],
+  ) =>
+    scopes.map((scope) => withheldScopeText(principal, scope)).find(Boolean) ??
     `This connection can't run ${label(agent)} yet. It still needs ${scopes.join(", ")}. In nohmi, open Agents and tap Turn on for ${label(agent)} again. If that doesn't add them, reconnect nohmi in this app and allow every permission it lists.`;
   async function current(principal: Principal, agent: HostedAgentKey) {
     const connectionId = connection(principal);
@@ -374,7 +380,7 @@ export function createAgentSetupService({
         plans.push({
           agent,
           state: rows.some(({ authorized }) => authorized) ? ("on" as const) : ("off" as const),
-          blocked: lacking.length ? blockedText(agent, lacking) : null,
+          blocked: lacking.length ? blockedText(principal, agent, lacking) : null,
           taskName: agentTaskNames[agent],
           surface,
           trigger,
@@ -395,7 +401,7 @@ export function createAgentSetupService({
       connection(principal);
       await allow(userId, [agent]);
       const lacking = missing(principal, agent);
-      if (lacking.length) throw new AppError("forbidden", blockedText(agent, lacking));
+      if (lacking.length) throw new AppError("forbidden", blockedText(principal, agent, lacking));
       const { plans } = await this.plans(principal, agent);
       const asked = plans[0];
       if (!asked) throw new AppError("not_found", "This agent isn’t part of your account.");
@@ -450,7 +456,7 @@ export function createAgentSetupService({
           };
         }
         const lacking = missing(principal, agent);
-        if (lacking.length) throw new AppError("forbidden", blockedText(agent, lacking));
+        if (lacking.length) throw new AppError("forbidden", blockedText(principal, agent, lacking));
         schedule = await hosts[agent].place(
           principal,
           { hostSurface: lost.hostSurface, trigger: lost.trigger },

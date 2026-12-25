@@ -936,6 +936,10 @@ require bypass to be enabled separately. Existing tokens gain no new authority.
 The scope registry is implemented in `apps/api/src/oauth-service.ts` and advertised
 by protected-resource metadata in `apps/mcp/src/http.ts`.
 
+A server can close Mail and Calendar to agents where they hold Google data. The scopes are then absent
+from `access.grantedScopes`, and `access.withheldWorkspaces` names what is closed. See
+[closing Google data to agents](engineering/connector-reliability.md#closing-google-data-to-agents).
+
 Texting exposes `read_text_conversation` and `send_text_message`. Sending needs
 a fresh receipt from a preceding read, so the agent sees the current thread and
 timestamps first. It defaults to one concise bubble; only structured or

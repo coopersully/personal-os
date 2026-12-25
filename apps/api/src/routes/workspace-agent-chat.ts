@@ -7,6 +7,7 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { AppError } from "../errors.js";
+import { missingScope } from "../google-agent-access.js";
 import type { AppEnv } from "../types.js";
 import type { createWorkspaceAgentHostService } from "../workspace-agent-host-service.js";
 import { parseBody, requireScope } from "./support.js";
@@ -21,7 +22,7 @@ export type WorkspaceChannelHosts = Partial<Record<SpecialistWorkspace, ChannelH
 
 async function turn(c: Context<AppEnv>, channel: ChannelHost, input: WorkspaceChatTurn) {
   if (!c.get("principal").scopes.has(channel.scope))
-    throw new AppError("forbidden", `This token requires the ${channel.scope} scope.`);
+    throw missingScope(c.get("principal"), channel.scope);
   c.header("Cache-Control", "no-store");
   return c.json(
     await channel.hosts.hostChat(

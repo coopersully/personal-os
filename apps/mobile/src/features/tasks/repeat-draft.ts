@@ -50,20 +50,42 @@ export function repeatDraftFrom(rule: TaskRecurrenceRule | null | undefined): Re
   return { interval: String(rule.interval), preset: custom ? "custom" : preset };
 }
 
+type RepeatContext = {
+  existing: TaskRecurrenceRule | null | undefined;
+  workDay: string | null;
+  dueAt: string | null;
+  timeZone: string;
+  now: Date;
+};
+
+/**
+ * A first repeat starts on the work day, else the deadline's day, else today, in the planning time
+ * zone.
+ */
+export function repeatStart({ existing, workDay, dueAt, timeZone, now }: RepeatContext): string {
+  return (
+    existing?.startsOn ??
+    workDay ??
+    localDateToIso(localDateAt(dueAt ? new Date(dueAt) : now, timeZone))
+  );
+}
+
+/** What each repeat means for a task that starts on `date`: "Every week" is "Fridays". */
+export function repeatDetails(date: string): Partial<Record<RepeatPreset, string>> {
+  return {
+    weekly: `${formatDateOnly(date, { weekday: "long" })}s`,
+    monthly: `Day ${Number(date.slice(8))}`,
+    yearly: formatDateOnly(date, { month: "long", day: "numeric" }),
+  };
+}
+
 /**
  * The rule the editor would save, or null for "Never". A "Custom" rule an agent set is kept as
- * it is unless the person picks a preset. A first repeat starts on the work day, else the
- * deadline's day, else today, in the planning time zone.
+ * it is unless the person picks a preset.
  */
 export function repeatRuleFrom(
   draft: RepeatDraft,
-  context: {
-    existing: TaskRecurrenceRule | null | undefined;
-    workDay: string | null;
-    dueAt: string | null;
-    timeZone: string;
-    now: Date;
-  },
+  context: RepeatContext,
 ): TaskRecurrenceRule | null {
   if (draft.preset === "never") return null;
   const interval = Number(draft.interval);
@@ -73,18 +95,12 @@ export function repeatRuleFrom(
       ? taskRecurrenceRuleSchema.parse({ ...existing, interval })
       : existing;
   }
-  const startsOn =
-    existing?.startsOn ??
-    context.workDay ??
-    localDateToIso(
-      localDateAt(context.dueAt ? new Date(context.dueAt) : context.now, context.timeZone),
-    );
   const parsed = taskRecurrenceRuleSchema.safeParse({
     ...PRESETS[draft.preset],
     endsOn: existing?.endsOn ?? null,
     interval,
     skippedDates: existing?.skippedDates ?? [],
-    startsOn,
+    startsOn: repeatStart(context),
     timeZone: existing?.timeZone ?? context.timeZone,
   });
   return parsed.success ? parsed.data : null;

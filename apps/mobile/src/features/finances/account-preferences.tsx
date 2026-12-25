@@ -130,18 +130,9 @@ export function AccountPreferences({
   const ownership = (
     <EnumChoice
       label={words.ownership}
+      pair
       {...(!hasPictures && { icon: "people" as const })}
       value={joint ? "joint" : account.ownershipType}
-      valueLabel={
-        joint
-          ? words.joint
-          : account.ownershipType === "joint"
-            ? `${words.joint} · ${share100}%`
-            : account.ownershipType === "individual"
-              ? words.individual
-              : words.unknown
-      }
-      valueColor={account.ownershipType === "unknown" ? t.warning : undefined}
       disabled={pending}
       options={[
         { label: words.individual, value: "individual", icon: "people" },
@@ -223,6 +214,7 @@ export function AccountPreferences({
   const planning = (
     <EnumChoice
       label={words.planning}
+      pair
       {...(!hasPictures && { icon: "wallet" as const })}
       value={account.includeInPlanning ? "included" : "excluded"}
       disabled={pending}
@@ -264,7 +256,6 @@ const standard = {
   ownership: "Ownership",
   individual: "Individual",
   joint: "Joint",
-  unknown: "Unknown",
   planning: "Planning",
   included: "Included",
   excluded: "Excluded",
@@ -273,7 +264,6 @@ const plain = {
   ownership: "Whose it is",
   individual: "Just yours",
   joint: "Shared",
-  unknown: "Not set",
   planning: "In your totals",
   included: "Yes",
   excluded: "No",

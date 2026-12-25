@@ -2,17 +2,17 @@ import type { Calendar } from "@personal-os/domain";
 import { localDateAt } from "@personal-os/domain";
 import { type ReactNode, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { Dropdown } from "../../components/dropdown";
 import { MoreOptions } from "../../components/forms/more-options";
 import { useTheme, withAlpha } from "../../theme";
-import { useLooks } from "../appearance/data";
+import { calendarChoice, useCalendarOptions } from "./calendar-options";
 import { useEventsDuring } from "./data";
 import { shorten } from "./day-sky";
 import { overlapping } from "./event-blocks";
 import { useEditorTimeCheck } from "./event-conflicts";
 import type { EventDraft } from "./event-draft";
-import { calendarSourceLabel, fallbackEventColor, formatDay } from "./logic";
+import { calendarSourceLabel, formatDay } from "./logic";
 import {
-  calendarIcon,
   clockWord,
   dayWord,
   PageRow,
@@ -21,7 +21,6 @@ import {
   RowButton,
   RowGroup,
   rangeWords,
-  solidColor,
   spanLabel,
   whenWords,
 } from "./phone-parts";
@@ -63,21 +62,25 @@ export function NewEventFields({
   moreOpen: boolean;
 }) {
   const t = useTheme();
-  const looks = useLooks();
+  const options = useCalendarOptions(calendars);
   const [timing, setTiming] = useState(false);
-  const [choosing, setChoosing] = useState(false);
   const [placing, setPlacing] = useState(false);
   const calendar = calendars.find(({ id }) => id === draft.calendarId);
-  const tile = (row: Calendar) => {
-    const look = looks("calendar", row.id);
-    return (
-      <Patch
-        round
-        icon={calendarIcon(row, look)}
-        color={solidColor(row.color ?? look.color ?? fallbackEventColor)}
-      />
-    );
+  const calendarName = calendarChoice(options, draft.calendarId);
+  const patch = (id: string) => {
+    const option = options.find(({ value }) => value === id);
+    return option && <Patch round icon={option.icon} color={option.tile as string} />;
   };
+  const chosen = calendar && (
+    <PageRow
+      title={calendarName}
+      leading={patch(calendar.id)}
+      value="Calendar"
+      action
+      disabled={locked}
+      accessibilityLabel={`Calendar, ${calendarName}`}
+    />
+  );
   const day = span && localDateAt(new Date(span.startsAt), timeZone);
   const today = localDateAt(new Date(), timeZone);
   const oneDay = !!span && !draft.allDay && draft.startDate === draft.endDate;
@@ -142,33 +145,43 @@ export function NewEventFields({
           }
         />
         {timing && <View>{when}</View>}
-        {calendar && (
-          <PageRow
-            title={calendar.name}
-            leading={tile(calendar)}
-            value="Calendar"
-            action
+        {chosen && calendars.length > 1 ? (
+          <Dropdown
+            label={`Calendar, ${calendarName}`}
+            menuLabel="Calendar"
             disabled={locked}
-            accessibilityLabel={`Calendar, ${calendar.name}`}
-            onPress={calendars.length > 1 ? () => setChoosing(!choosing) : undefined}
-          />
+            groups={[
+              {
+                id: "calendars",
+                items: options.map(({ value, ...option }) => ({
+                  ...option,
+                  id: value,
+                  choice: "radio",
+                  selected: value === draft.calendarId,
+                  onPress: () => onChange({ calendarId: value }),
+                })),
+              },
+            ]}
+          >
+            {/* The menu's control owns the touch and the name. */}
+            <View pointerEvents="none" aria-hidden>
+              {chosen}
+            </View>
+          </Dropdown>
+        ) : (
+          chosen
         )}
-        {(choosing || !calendar) &&
-          calendars
-            .filter(({ id }) => id !== draft.calendarId)
-            .map((row) => (
-              <PageRow
-                key={row.id}
-                title={row.name}
-                detail={calendarSourceLabel(row)}
-                leading={tile(row)}
-                accessibilityLabel={`Use ${row.name}`}
-                onPress={() => {
-                  onChange({ calendarId: row.id });
-                  setChoosing(false);
-                }}
-              />
-            ))}
+        {!calendar &&
+          calendars.map((row) => (
+            <PageRow
+              key={row.id}
+              title={row.name}
+              detail={calendarSourceLabel(row)}
+              leading={patch(row.id)}
+              accessibilityLabel={`Use ${row.name}`}
+              onPress={() => onChange({ calendarId: row.id })}
+            />
+          ))}
         {placing || draft.location ? (
           <View
             style={{

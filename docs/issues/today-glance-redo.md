@@ -32,5 +32,9 @@ a glance. [Mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep). The rule
       read, loading, failure and the saved copy.
 - [x] Looked at in a browser at iPhone width: full, one letter, clear, evening, loading and failed,
       in light and dark.
-- [ ] Merged with the [ritual changes](https://github.com/coopersully/personal-os/pull/765), which edit the
-      same page.
+- [x] All browser acceptance, the web release and the Windows and Intel Mac builds passed on `36a4be9`. The
+      Apple silicon job was cancelled before a runner picked it up, so it runs on main.
+- [ ] The [ritual changes](https://github.com/coopersully/personal-os/pull/765) edit the same page and merge
+      onto this.
+- [ ] After the [shared motion change](https://github.com/coopersully/personal-os/pull/773): the sentence pops
+      each time Today opens, and Today only polls while it is shown.

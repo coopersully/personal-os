@@ -835,6 +835,8 @@ export const oauthAuthorizationCodes = pgTable(
   "oauth_authorization_codes",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** The connection its tokens belong to. Null only on codes written before this column. */
+    authorizationConnectionId: uuid("authorization_connection_id"),
     clientId: text("client_id")
       .notNull()
       .references(() => oauthClients.id, { onDelete: "cascade" }),

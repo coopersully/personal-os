@@ -196,7 +196,15 @@ test("an app that connects while signed out gets only the access the person pick
       resource,
     },
   });
-  expect((await token.json()).scope).toBe("tasks:read tasks:write finances:read");
+  const first = await token.json();
+  expect(first.scope).toBe("tasks:read tasks:write finances:read");
+
+  // Connecting again starts from the same choices and carries on the same agent.
+  await page.goto(address);
+  await expect(page.getByRole("switch", { name: "Same agent as before" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Mail: Off" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Finances: Read" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeInViewport();
   expect(errors).toEqual([]);
 });
 

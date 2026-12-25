@@ -248,6 +248,8 @@ export function ToggleRow({
         }}
         disabled={disabled}
         trackColor={{ true: accent }}
+        // React Native Web draws a teal knob unless told otherwise.
+        {...(Platform.OS === "web" && { activeThumbColor: "#ffffff" })}
       />
     </View>
   );

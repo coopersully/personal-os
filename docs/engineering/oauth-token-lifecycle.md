@@ -40,6 +40,20 @@ app asked for goes back as `access_denied`. A person whose email is not confirme
 the request waits in that browser, so the tab, or the emailed link opened in the same browser, carries
 on with it. A link opened in another browser confirms the email, and the first tab continues.
 
+An authorization code names the connection its tokens belong to: a new one, or this app's earlier one
+when the person keeps "Same agent as before". Then the exchange revokes the earlier connection's
+tokens in the same transaction and issues new ones under its connection ID, so the agent identity and
+schedules carry on. An app is recognized by its registration, or by its name together with the place
+it returns to, on either address of the same connector; the person always confirms. Presenting a used
+code again is refused. With the right verifier and more than a minute later, it also ends the
+connection, unless a newer sign-in has replaced that one.
+
+`PATCH /v1/agent-accounts/connections/{id}/access` lets the person set each area to Off, Read or
+Change without reconnecting. It rewrites the scopes of the connection's live tokens behind the same
+gates, so the app's next request and every renewal follow it. It never adds an `:execute` scope or
+Today delegation, and it records who changed what. Rotation evidence keeps the scopes each renewal
+had at the time.
+
 A committed refresh whose response is lost does not end the connection. The client still holds the
 token it presented, so presenting it again renews from the newest successor: that successor's refresh
 is retired, and a fresh pair and rotation edge follow it in the same transaction. This works only

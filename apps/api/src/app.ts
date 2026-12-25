@@ -11,6 +11,7 @@ import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/databas
 import {
   type AgentConnectionGuide,
   activityVolumeQuerySchema,
+  agentAccessLevels,
   agentAccessOptions,
   assistantDomains,
   calendarHostScopes,
@@ -77,6 +78,10 @@ import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
 import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
+import {
+  createConnectionAccessService,
+  findReturningConnection,
+} from "./connection-access-service.js";
 import { createConnectorService } from "./connector-service.js";
 import { createCoordinatorHostService } from "./coordinator-host-service.js";
 import { createCustomAutomationService } from "./custom-automation-service.js";
@@ -1535,6 +1540,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     // The texting connector works only with its exact scope set.
     return isTextingGrant(grant) && granted.length !== scopes.length ? [] : granted;
   };
+  /** Either address of the same connector counts, so a move to a new domain keeps the agent. */
+  const earlierConnection = (
+    grant: ReturnType<typeof oauthForResource>,
+    userId: string,
+    request: OAuthAuthorizeRequest,
+  ) =>
+    findReturningConnection(dependencies.db, {
+      userId,
+      clientId: request.client_id,
+      redirectUri: request.redirect_uri,
+      resources: resourceGrants.map((grants) =>
+        isTextingGrant(grant) ? grants.textingResource : grants.generalResource,
+      ),
+    });
   app.get("/.well-known/oauth-authorization-server", (context) => {
     // Discovery requires the issuer to match the origin it was read from. The endpoints are the
     // current ones, where the person's browser session lives.
@@ -1926,7 +1945,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const { userId } = context.get("principal");
     const grant = oauthForResource(request.resource);
     const client = await grant.getAuthorizationClient(request.client_id, request.redirect_uri);
-    const scopes = await grantableScopes(grant, userId, request.scope);
+    const [scopes, earlier] = await Promise.all([
+      grantableScopes(grant, userId, request.scope),
+      earlierConnection(grant, userId, request),
+    ]);
     return context.json({
       approval: {
         clientName: client.name,
@@ -1934,11 +1956,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         cancelUrl: oauthReturnUrl(request, "error", "access_denied"),
         options: agentAccessOptions(scopes),
         allOrNothing: isTextingGrant(grant),
+        earlier: earlier && {
+          connectionId: earlier.connectionId,
+          lastUsedAt: earlier.lastUsedAt,
+          access: agentAccessLevels(earlier.scopes),
+        },
       } satisfies OAuthApproval,
     });
   });
   app.post("/v1/oauth/approval", async (context) => {
-    const { request, access, account } = await parseBody(context, oauthApprovalInputSchema);
+    const { request, access, account, sameAs } = await parseBody(context, oauthApprovalInputSchema);
     const { userId } = context.get("principal");
     // Another tab can sign in as someone else while this page still shows the first account.
     if (account !== userId)
@@ -1952,10 +1979,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       throw new AppError("invalid_request", "Choose at least one thing this app can read.");
     if (isTextingGrant(grant) && scopes.length !== requested.length)
       throw new AppError("invalid_request", "Texting needs all of its access to work.");
+    if (
+      sameAs !== undefined &&
+      (await earlierConnection(grant, userId, request))?.connectionId !== sameAs
+    )
+      throw new AppError("invalid_request", "That earlier connection changed. Reload this page.");
     const code = await grant.authorize({
       clientId: request.client_id,
       codeChallenge: request.code_challenge,
       redirectUri: request.redirect_uri,
+      sameAs,
       scopes,
       userId,
     });
@@ -2402,6 +2435,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerAgentAccountRoutes({
     app,
     accounts: agentAccounts,
+    access: createConnectionAccessService({ db: dependencies.db, now }),
   });
   registerAgentSetupRoutes(
     app,

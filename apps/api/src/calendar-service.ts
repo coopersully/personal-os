@@ -58,13 +58,18 @@ import {
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { repairableAllDayProviders, repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
-import { deduplicateEvents, foldedCopies } from "./calendar-duplicates.js";
+import {
+  deduplicateBeforeExpansion,
+  deduplicateEvents,
+  foldedCopies,
+} from "./calendar-duplicates.js";
 import { invalidateCalendarProfileSources } from "./calendar-profile.js";
 import { buildCalendarCommitmentProposal } from "./calendar-proposal.js";
 import {
   type CalendarProviderEffect,
   createCalendarProviderEffectLedger,
 } from "./calendar-provider-effects.js";
+import { eventsDuring } from "./calendar-today.js";
 import type { ConnectedEventGateway } from "./connector-service.js";
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
@@ -728,22 +733,21 @@ export function createCalendarService({
   }
 
   /**
-   * `includeRepeating` also returns every repeating series that starts before `to`, wherever
-   * its first occurrence ended, so a caller can expand its occurrences in the range.
+   * The events in the range. A repeating event is listed once for each time it happens there, with
+   * that time and under the series' own id. `asSeries` returns each repeating event once instead,
+   * as stored and whenever it began, for a caller that expands them itself.
    */
   async function readEvents(
     userId: string,
     query: EventListQuery,
-    options: { includeRepeating?: boolean } = {},
+    options: { asSeries?: boolean } = {},
   ): Promise<{ events: CalendarEvent[]; copies: CalendarEventCopies[] }> {
     const from = new Date(query.from);
     const to = new Date(query.to);
-    const endsAfterFrom = options.includeRepeating
-      ? or(
-          gt(calendarEvents.endsAt, from),
-          sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
-        )
-      : gt(calendarEvents.endsAt, from);
+    const endsAfterFrom = or(
+      gt(calendarEvents.endsAt, from),
+      sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
+    );
     // Only provider DATE mirrors need a margin before read repair. Preserve the normal
     // window for timed rows and the expansion caller's older repeating roots.
     const candidates = or(
@@ -783,9 +787,7 @@ export function createCalendarService({
       records
         .map(({ event }) => ({ ...event, ...repairCalendarAllDayRange(event) }))
         .filter(
-          (event) =>
-            event.startsAt < to &&
-            (event.endsAt > from || (options.includeRepeating && event.recurrence.length > 0)),
+          (event) => event.startsAt < to && (event.endsAt > from || event.recurrence.length > 0),
         );
     const conditions = [
       eq(calendarEvents.userId, userId),
@@ -851,7 +853,8 @@ export function createCalendarService({
         left.id.localeCompare(right.id)
       );
     });
-    const identity = deduplicateEvents(identityEvents, accountIdByCalendarId);
+    const deduplicate = options.asSeries ? deduplicateEvents : deduplicateBeforeExpansion;
+    const identity = deduplicate(identityEvents, accountIdByCalendarId);
     const identityCalendarIdsByCanonicalId = new Map<string, Set<string>>();
     for (const record of identityEvents) {
       const canonicalId = identity.canonicalIdBySourceId.get(record.id) ?? record.id;
@@ -890,7 +893,7 @@ export function createCalendarService({
         visibleCalendarIds.has(calendarId),
       );
     });
-    const deduplicated = deduplicateEvents(visibleRecords, accountIdByCalendarId);
+    const deduplicated = deduplicate(visibleRecords, accountIdByCalendarId);
     const sourceCalendarIdsByCanonicalId = new Map<string, Set<string>>();
     const visibleCanonicalIdBySourceId = new Map<string, string>();
     for (const canonical of deduplicated.records) {
@@ -941,17 +944,88 @@ export function createCalendarService({
         accountIdByCalendarId.get(record.calendarId) ?? null,
         sourceIds,
       );
-    return {
-      events: deduplicated.records.map((record) =>
-        show(record, [
-          ...(sourceCalendarIdsByCanonicalId.get(record.id) ?? new Set([record.calendarId])),
-        ]),
-      ),
-      copies: foldedCopies(visibleRecords, deduplicated).map(({ eventId, records }) => ({
+    const [owner] = visibleRecords.some((record) => record.recurrence.length > 0)
+      ? await db
+          .select({ timeZone: users.planningTimezone })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1)
+      : [];
+    const span = { from: from.getTime(), to: to.getTime() };
+    const shown = deduplicated.records.map((record) => ({
+      record,
+      event: show(record, [
+        ...(sourceCalendarIdsByCanonicalId.get(record.id) ?? new Set([record.calendarId])),
+      ]),
+    }));
+    const during = (event: CalendarEvent, record: CalendarEventRecord) =>
+      options.asSeries
+        ? [event]
+        : eventsDuring(event, record.raw?.data, span, owner?.timeZone ?? "UTC");
+    const copies = new Map(
+      foldedCopies(visibleRecords, deduplicated).map(({ eventId, records }) => [
         eventId,
-        copies: records.map((record) => show(record)),
-      })),
+        records.flatMap((record) => during(show(record), record)),
+      ]),
+    );
+    const listing = (events: CalendarEvent[]) => {
+      const listed = new Set(events.map((event) => event.id));
+      return {
+        events,
+        copies: [...copies]
+          .filter(([eventId, folded]) => listed.has(eventId) && folded.length > 0)
+          .map(([eventId, folded]) => ({ eventId, copies: folded })),
+      };
     };
+    if (options.asSeries) return listing(shown.map(({ event }) => event));
+
+    // One occurrence of a series can be the same event as something that happens once, such as the
+    // copy Notion Calendar made of it, so occurrences are compared at the times they happen.
+    const occurrences = shown
+      .flatMap(({ record, event }) =>
+        during(event, record).map((found) => ({
+          event: found,
+          record: {
+            ...record,
+            id: `${found.id}-${found.startsAt}`,
+            title: found.title,
+            startsAt: new Date(found.startsAt),
+            endsAt: new Date(found.endsAt),
+          },
+        })),
+      )
+      .sort(
+        (left, right) =>
+          left.record.startsAt.getTime() - right.record.startsAt.getTime() ||
+          calendarIds.indexOf(left.record.calendarId) -
+            calendarIds.indexOf(right.record.calendarId) ||
+          left.record.id.localeCompare(right.record.id),
+      );
+    const occurrenceRecords = occurrences.map(({ record }) => record);
+    const met = deduplicateEvents(occurrenceRecords, accountIdByCalendarId);
+    const eventByKey = new Map(occurrences.map(({ record, event }) => [record.id, event]));
+    const listedIds = new Set(met.records.map(({ id }) => eventByKey.get(id)?.id));
+    for (const { eventId: key, records } of foldedCopies(occurrenceRecords, met)) {
+      const kept = eventByKey.get(key) as CalendarEvent;
+      const folded = records.map(({ id }) => eventByKey.get(id) as CalendarEvent);
+      const all = [kept, ...folded];
+      eventByKey.set(key, {
+        ...kept,
+        blocks: all.flatMap((event) => event.blocks),
+        sourceCalendarIds: [
+          ...new Set(all.flatMap((event) => event.sourceCalendarIds ?? [event.calendarId])),
+        ],
+      });
+      copies.set(kept.id, [
+        ...(copies.get(kept.id) ?? []),
+        // What was folded into an event that is no longer listed moves along with it.
+        ...folded.flatMap((event) => [
+          event,
+          ...(listedIds.has(event.id) ? [] : (copies.get(event.id) ?? [])),
+        ]),
+      ]);
+    }
+    return listing(met.records.map(({ id }) => eventByKey.get(id) as CalendarEvent));
   }
 
   const service = {
@@ -1743,7 +1817,7 @@ export function createCalendarService({
     async listEvents(
       userId: string,
       query: EventListQuery,
-      options: { includeRepeating?: boolean } = {},
+      options: { asSeries?: boolean } = {},
     ): Promise<CalendarEvent[]> {
       return (await readEvents(userId, query, options)).events;
     },

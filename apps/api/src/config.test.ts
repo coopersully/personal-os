@@ -50,6 +50,8 @@ describe("API configuration", () => {
       apiShutdownTimeoutMs: 105_000,
       appBaseUrl: "https://app.example.com",
       databaseUrl: "postgres://localhost/personal_os",
+      dropboxClientId: "",
+      dropboxClientSecret: "",
       emailFrom: "",
       encryptionKey: "secret",
       googleClientId: "",

@@ -59,8 +59,12 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("react-native", async () => import("../../../test/native"));
-vi.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
+vi.mock("expo-glass-effect", () => ({}));
+vi.mock("expo-router", () => ({ Stack: { Screen: () => null }, router: {} }));
+vi.mock("../manager/conversation-draft", () => ({ managerDraft: {} }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("../../components/workspace-chrome", () => ({ WorkspaceChrome: () => null }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

@@ -1,6 +1,6 @@
-import { ApiClientError } from "@personal-os/api-client";
 import type {
   FinanceBudgetBucket,
+  FinanceBudgetBucketRollup,
   FinanceBudgetBucketTaxonomy,
   FinanceCategory,
 } from "@personal-os/domain";
@@ -14,22 +14,37 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
+import type { PictureProps } from "../../components/picture";
+import { picturePalette } from "../../components/picture-palette";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
+import { Placeholder } from "../../components/placeholder";
+import { RoundButton } from "../../components/round-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useTheme } from "../../theme";
 import { useLooks, useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { TextRow } from "./account-editor";
+import { bucketNameTaken, fillBucket, newBucket } from "./bucket-save";
 import { monthName, useCurrentSession, writeFailure } from "./budget-write";
+import { categoryIcon } from "./category-presentation";
+import { MoneyCreateWaiting } from "./create-page";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
+import { monthName as shortMonth, wholeMoney } from "./money-pictures";
 import { appliedTransaction } from "./mutations";
+import { NewBucket } from "./new-bucket";
 import { formatMoney } from "./presentation";
+import { PushedPage } from "./pushed-page";
+import { IconTile, iconTone, moneyTone, SheetRow, SheetRows } from "./sheet";
+import { bucketArtHeight, SpendingWater } from "./spending-picture";
 import {
   Card,
   Copy,
   FinanceFloatingAdd,
   FinanceRow,
   FinanceScreen,
+  financeReads,
   ReadState,
   Section,
 } from "./ui";
@@ -46,8 +61,158 @@ function BucketIcon({ bucket }: { bucket: FinanceBudgetBucket }) {
   );
 }
 
-/** The month's totals by bucket and the buckets themselves. */
+/** The month's buckets: what each has used, and a tap to change it. */
 export function BudgetBuckets({ month }: { month: string }) {
+  return hasPictures ? <BucketsPicturePage month={month} /> : <BucketsPage month={month} />;
+}
+
+type Rollup = Pick<FinanceBudgetBucketRollup, "budgeted" | "remaining" | "spent">;
+const addUp = (rollups: readonly Rollup[]) =>
+  rollups.reduce(
+    (sum, item) => ({
+      budgeted: sum.budgeted + item.budgeted,
+      remaining: sum.remaining + item.remaining,
+      spent: sum.spent + item.spent,
+    }),
+    { budgeted: 0, remaining: 0, spent: 0 },
+  );
+
+/** What is left in the buckets that have a limit, or what was spent when none has one. */
+export function bucketsPicture(
+  taxonomy: FinanceBudgetBucketTaxonomy | null | undefined,
+  month: string,
+  failed: boolean,
+  dark: boolean,
+): PictureProps {
+  const plain = { palette: picturePalette.fog, art: null, artHeight: 44 };
+  if (taxonomy === undefined)
+    return {
+      ...plain,
+      title: failed ? "I couldn’t load your buckets" : "Adding up your buckets",
+    };
+  if (!taxonomy?.buckets.length)
+    return {
+      ...plain,
+      title: "No buckets yet",
+      detail: "Put categories together, like restaurants and coffee, and watch them as one.",
+    };
+  const palette = dark ? picturePalette.mintDark : picturePalette.mint;
+  const name = shortMonth(`${month}-01`);
+  const limited = addUp(taxonomy.rollups.filter((item) => item.budgeted > 0));
+  if (!limited.budgeted)
+    return {
+      ...plain,
+      palette,
+      titleSize: "small",
+      title: `Spent in ${name}`,
+      figure: wholeMoney(addUp(taxonomy.rollups).spent),
+      detail: "None of your buckets has a limit yet.",
+    };
+  const over = Math.round(limited.remaining) < 0;
+  const others = addUp(taxonomy.rollups.filter((item) => !item.budgeted)).spent;
+  const label = `${wholeMoney(limited.spent)} of ${wholeMoney(limited.budgeted)}`;
+  return {
+    palette,
+    titleSize: "small",
+    title: over ? `Over your ${name} limits` : `Left in ${name}`,
+    figure: wholeMoney(Math.abs(limited.remaining)),
+    detail:
+      Math.round(others) > 0
+        ? `And ${wholeMoney(others)} spent where there is no limit.`
+        : undefined,
+    art: (
+      <SpendingWater
+        height={bucketArtHeight}
+        spent={limited.spent}
+        limit={limited.budgeted}
+        usual={null}
+        spentLabel={label}
+        usualLabel=""
+        tight={limited.spent > limited.budgeted * 0.85}
+        dark={dark}
+      />
+    ),
+    artHeight: bucketArtHeight,
+    artLabel: `${label} spent`,
+  };
+}
+
+function bucketWords(rollup: Rollup | undefined, categories: number) {
+  if (!rollup) return count(categories);
+  if (!rollup.budgeted) return `${wholeMoney(rollup.spent)} spent, no limit`;
+  const over = Math.round(-rollup.remaining);
+  return [
+    `${wholeMoney(rollup.spent)} of ${wholeMoney(rollup.budgeted)}`,
+    over > 0 ? `${wholeMoney(over)} over` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+const share = (rollup: Rollup | undefined) =>
+  rollup?.budgeted ? rollup.spent / rollup.budgeted : undefined;
+
+/** Budget buckets on iPhone: one list, each with what it has used of its limit. */
+function BucketsPicturePage({ month }: { month: string }) {
+  const t = useTheme();
+  const query = useBuckets(month);
+  const looks = useLooks();
+  const taxonomy = query.data?.taxonomy;
+  const rollups = new Map(taxonomy?.rollups.map((item) => [item.bucketId, item]));
+  const rest = rollups.get(null);
+  const add = () => router.push({ pathname: route, params: { view: "bucket", month } });
+  return (
+    <PushedPage title="Budget buckets" parent="/finances/spending">
+      <View style={{ flex: 1 }}>
+        <PictureScreen
+          tabBar={false}
+          refreshScope={financeReads}
+          picture={bucketsPicture(query.data && taxonomy, month, query.isError, t.dark)}
+        >
+          <ReadState query={query}>
+            <SheetRows>
+              {taxonomy?.buckets.map((bucket) => {
+                const look = looks("budget_bucket", bucket.id);
+                const icon = look.icon
+                  ? lookIcon(look, "", "categoryLayers")
+                  : categoryIcon(bucket.name, undefined, "bucket");
+                const rollup = rollups.get(bucket.id);
+                return (
+                  <SheetRow
+                    key={bucket.id}
+                    title={bucket.name}
+                    detail={bucketWords(rollup, bucket.categories.length)}
+                    progress={share(rollup)}
+                    leading={<IconTile icon={icon} tone={look.color ?? iconTone(icon)} />}
+                    accessibilityHint="Edit this bucket"
+                    onPress={() =>
+                      router.push({
+                        pathname: route,
+                        params: { view: "bucket", id: bucket.id, month },
+                      })
+                    }
+                  />
+                );
+              })}
+              {rest && (rest.spent > 0 || rest.budgeted > 0) && (
+                <SheetRow
+                  title="Not in a bucket"
+                  detail={bucketWords(rest, 0)}
+                  progress={share(rest)}
+                  leading={<IconTile icon="categoryTags" tone={moneyTone.gray} />}
+                />
+              )}
+            </SheetRows>
+          </ReadState>
+          {/* The last row scrolls clear of the round button. */}
+          <View style={{ height: 72 }} />
+        </PictureScreen>
+        <RoundButton icon="add" workspace="finances" label="Add bucket" onPress={add} />
+      </View>
+    </PushedPage>
+  );
+}
+
+function BucketsPage({ month }: { month: string }) {
   const query = useBuckets(month);
   const taxonomy = query.data?.taxonomy;
   return (
@@ -66,8 +231,12 @@ export function BudgetBuckets({ month }: { month: string }) {
                       key={rollup.bucketId ?? "unmapped"}
                       title={rollup.label}
                       subtitle={count(rollup.categoryIds.length)}
-                      value={`${formatMoney(rollup.spent, "USD")} of ${formatMoney(rollup.budgeted, "USD")}`}
-                      valueTone={rollup.remaining < 0 ? "attention" : undefined}
+                      value={
+                        rollup.budgeted
+                          ? `${formatMoney(rollup.spent, "USD")} of ${formatMoney(rollup.budgeted, "USD")}`
+                          : `${formatMoney(rollup.spent, "USD")} spent, no limit`
+                      }
+                      valueTone={rollup.budgeted && rollup.remaining < 0 ? "attention" : undefined}
                       icon="categoryLayers"
                     />
                   ))}
@@ -106,14 +275,6 @@ export function BudgetBuckets({ month }: { month: string }) {
       />
     </View>
   );
-}
-
-/** The bucket a create just made, from the taxonomy the server answered with. */
-function newBucket(
-  result: Parameters<typeof appliedTransaction<FinanceBudgetBucketTaxonomy>>[0],
-  name: string,
-) {
-  return appliedTransaction(result)?.buckets.find((bucket) => bucket.name === name) ?? null;
 }
 
 function BucketForm({
@@ -163,21 +324,6 @@ function BucketForm({
       destructive: true,
       onAccept: onReload,
     });
-
-  async function fill(bucket: FinanceBudgetBucket) {
-    if (!selected.length) return true;
-    try {
-      const result = await api.updateFinanceBudgetBucket(bucket.id, {
-        categoryIds: selected,
-        expectedVersion: bucket.version,
-        idempotencyKey: randomUUID(),
-      });
-      void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
-      return !!appliedTransaction(result);
-    } catch {
-      return false;
-    }
-  }
 
   async function save() {
     if (lock.current || !edited || stale || invalid) return;
@@ -232,7 +378,8 @@ function BucketForm({
       if (added) {
         await look.saveFor(added.id);
         // A new bucket is made first and filled second. It stays if filling it fails.
-        const filled = await fill(added);
+        const filled = await fillBucket(api, added, selected);
+        void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
         if (!current()) return void dismissToast(id);
         if (!filled) {
           actionToast("Bucket added, but not its categories. Open it to choose them.").error({
@@ -248,10 +395,7 @@ function BucketForm({
       if (!current()) return void dismissToast(id);
       const failure = writeFailure(error);
       if (failure !== "unknown" && failure !== "in_progress") attempt.current = null;
-      const taken =
-        failure === "conflict" &&
-        error instanceof ApiClientError &&
-        error.message.includes("already exists");
+      const taken = bucketNameTaken(error);
       if (failure === "conflict" && !taken) {
         setStale(true);
         void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
@@ -309,7 +453,6 @@ function BucketForm({
                 editable={!pending}
                 maxLength={80}
                 placeholder="Required"
-                autoFocus={!snapshot}
               />
               <LookRow record={look} name={name} fallback="categoryLayers" disabled={pending} />
               <TextRow
@@ -377,6 +520,7 @@ function BucketForm({
 export function BudgetBucketEditor({ id, month }: { id?: string; month: string }) {
   const query = useBuckets(month);
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
+  const plan = useFinanceRead(["budget"], (api) => api.getFinanceBudget(), hasPictures && !id);
   const [generation, setGeneration] = useState(0);
   const current = useCurrentSession();
   const buckets = query.data?.taxonomy?.buckets ?? [];
@@ -393,6 +537,27 @@ export function BudgetBucketEditor({ id, month }: { id?: string; month: string }
     }
     actionToast("Latest bucket loaded").success({ id: feedback });
     setGeneration((value) => value + 1);
+  }
+  if (hasPictures && !id) {
+    // A budget that can't be read only leaves out the amount.
+    if (query.data && categories.data && !plan.isPending)
+      return (
+        <NewBucket
+          buckets={buckets}
+          categories={categories.data}
+          month={month}
+          plan={plan.data?.data?.status === "active" ? plan.data.data : null}
+        />
+      );
+    return (
+      <MoneyCreateWaiting title="New bucket" onClose={() => router.back()}>
+        <ReadState query={query}>
+          <ReadState query={categories}>
+            <Placeholder label="Loading finance data" />
+          </ReadState>
+        </ReadState>
+      </MoneyCreateWaiting>
+    );
   }
   return (
     <ReadState query={query}>

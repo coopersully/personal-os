@@ -47,6 +47,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("expo-router", () => ({
   router: { back: vi.fn() },
+  useLocalSearchParams: () => ({}),
   // The header's trailing actions render so tests reach the native action menu.
   Stack: {
     Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => {
@@ -76,6 +77,12 @@ vi.mock("react-native", async () => ({
     </button>
   ),
 }));
+// The browser's layout: a list of every memory. sky.test.tsx covers the iPhone's.
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
+vi.mock("../../components/workspace-chrome", () => ({ WorkspaceChrome: () => null }));
+vi.mock("../../components/picture-screen", () => ({ hasPictures: false }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("./share", () => ({
@@ -109,6 +116,9 @@ vi.mock("../../components/editor-header", async () => {
     "../../components/row-actions",
   );
   return {
+    stackChromeOptions: ({ dark }: { dark: boolean }) => ({
+      statusBarStyle: dark ? "light" : "dark",
+    }),
     editorDismissOptions: ({ onPress }: { onPress: () => void }) => {
       h.dismiss = onPress;
       return { headerBackVisible: false };
@@ -242,7 +252,7 @@ function headerActions() {
     .getAllByRole("button")
     .map((entry) => entry.textContent)
     .filter((label) => label);
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
   return labels;
 }
 /** Runs a header action through the native ellipsis menu, or the lone header button. */

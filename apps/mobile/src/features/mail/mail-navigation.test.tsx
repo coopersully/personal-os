@@ -318,11 +318,11 @@ it("keeps one tab list and disables Compose without a sender", () => {
 
 it("clears one home indicator, dock row and fade in Inbox and keeps Chat free of the fade", () => {
   const view = render(<MailNavigation />);
-  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("158");
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("150");
   fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
   expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
   nav.path = "/mail/chat";
   view.rerender(<MailNavigation />);
-  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("90");
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("78");
   expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
 });

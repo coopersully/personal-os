@@ -9,12 +9,11 @@ import { collectTransactions, exportLimit, transactionsCsv } from "./transaction
 
 /**
  * Exports the transaction view that is on screen: every page of it, not only the rows loaded
- * so far. The CSV goes to the system share sheet and nowhere else.
+ * so far. The CSV goes to the system share sheet and nowhere else. Null where files can't be shared.
  */
-export function ExportTransactions({
+export function useTransactionExport({
   page,
   view,
-  disabled,
 }: {
   /**
    * Identifies the view on screen. An export shares the view it was started for only while
@@ -25,7 +24,6 @@ export function ExportTransactions({
   page: (
     cursor: string | undefined,
   ) => Promise<{ items: FinanceTransaction[]; nextCursor?: string | null }>;
-  disabled: boolean;
 }) {
   const { owner, timezone } = useFinance();
   const [pending, setPending] = useState(false);
@@ -77,12 +75,21 @@ export function ExportTransactions({
       if (active.current) setPending(false);
     }
   }
+  return { pending, run };
+}
+
+export function ExportTransactions({
+  disabled,
+  ...view
+}: Parameters<typeof useTransactionExport>[0] & { disabled: boolean }) {
+  const exporting = useTransactionExport(view);
+  if (!exporting) return null;
   return (
     <Action
       label="Export"
       accessibilityLabel="Export transactions as CSV"
-      disabled={disabled || pending}
-      onPress={() => void run()}
+      disabled={disabled || exporting.pending}
+      onPress={() => void exporting.run()}
     />
   );
 }

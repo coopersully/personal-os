@@ -7,6 +7,8 @@ export interface DateFieldProps {
   due?: boolean;
   /** Starts on the calendar instead of the row that opens it. */
   open?: boolean;
+  /** Told when Done, Clear or a shortcut ends the choice, for a caller that shows the value. */
+  onClose?: (() => void) | undefined;
 }
 export function DateField({ label, value, onChange, dateOnly = false }: DateFieldProps) {
   return (

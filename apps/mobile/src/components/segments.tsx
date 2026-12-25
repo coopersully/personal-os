@@ -47,6 +47,9 @@ export function Segments<T extends string>({
             }}
           >
             <Text
+              // Names share one line of fixed width, so they stop growing before a word breaks.
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
               style={{
                 ...textStyle.subheadline,
                 fontWeight: "600",

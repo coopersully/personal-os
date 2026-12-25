@@ -14,9 +14,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { PanResponder } from "react-native";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
+import { scheduleQuestion, untilStart } from "./today";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -790,7 +791,8 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
   fireEvent.click(card);
-  // Skip is one tap: no confirmation, one Sonner result with a ten-second Undo.
+  // Skip sits under Later: no confirmation, one Sonner result with a ten-second Undo.
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Later" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Skip today" }));
   await waitFor(() =>
     expect(h.api.recordRitualAction).toHaveBeenCalledExactlyOnceWith(
@@ -1200,4 +1202,138 @@ it("uses the shared card position and revision and reflects the saved pin", asyn
     revision: 5,
   });
   expect(h.toast.success).toHaveBeenCalledWith("Layout saved", { id: "toast-1" });
+});
+
+describe("on iPhone", () => {
+  beforeEach(() => {
+    Platform.OS = "ios";
+  });
+  afterEach(() => {
+    Platform.OS = "web";
+  });
+
+  it("says what to do on one line and why on the next, and checks a task by its mark", () => {
+    h.data = data(
+      glance({
+        needsYou: [
+          item(1, {
+            kind: "mail_thread",
+            workspace: "mail",
+            action: "open",
+            title: "Lease renewal",
+            person: "Dana Kim",
+            actBy: "2026-12-07T20:00:00Z",
+          }),
+          item(2, {
+            kind: "mail_thread",
+            workspace: "mail",
+            action: "open",
+            title: "Picnic",
+            person: "Maya",
+          }),
+          item(3, { title: "Renew passport", context: "Due 5:00 PM" }),
+        ],
+      }),
+    );
+    mount();
+    expect(
+      screen.getByRole("button", { name: "Reply to Dana Kim, Lease renewal, due today" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reply to Maya, Picnic" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Renew passport, Due 5:00 PM" })).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Complete Renew passport" }));
+    expect(h.data.complete).toHaveBeenCalledOnce();
+  });
+
+  it("counts down to the next event and spreads the money over the days it has to last", () => {
+    h.data = data(
+      glance({
+        nextEvent: {
+          recordId: "event",
+          title: "Lunch with Maya",
+          startsAt: "2026-12-07T12:30:00Z",
+          endsAt: "2026-12-07T13:00:00Z",
+          location: "Olmsted",
+          leaveBy: "2026-12-07T12:05:00Z",
+          path: "/calendar?event=event",
+        },
+        money: {
+          text: "$1,260 left until Friday",
+          daily: "$180 a day until payday",
+          verdict: "You’re okay",
+          path: "/finances",
+        },
+      }),
+    );
+    mount();
+    expect(
+      screen.getByRole("button", { name: /^Lunch with Maya, 12:30 at Olmsted · leave by 12:05, / }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "$180 a day until payday, You’re okay" }));
+    expect(h.open).toHaveBeenLastCalledWith("/finances");
+  });
+
+  it("looks ahead at tomorrow's events and tasks", () => {
+    const row = { recordId: "a", location: null, path: "/calendar?event=a" };
+    h.data = data(
+      glance({
+        tomorrow: [
+          { ...row, kind: "event", title: "Standup", at: "2026-12-08T09:30:00Z", location: "Home" },
+          { ...row, recordId: "b", kind: "event", title: "", at: "2026-12-08T10:00:00Z" },
+          { ...row, kind: "planned", title: "Pack", at: "2026-12-08T11:00:00Z" },
+          { ...row, recordId: "c", kind: "due", title: "Rent", at: "2026-12-08T17:00:00Z" },
+        ],
+      }),
+    );
+    mount();
+    for (const name of [
+      "Standup, 9:30 at Home",
+      "Untitled event, 10:00",
+      "Pack, Planned for 11:00",
+      "Rent, Due 5:00",
+    ])
+      expect(screen.getByRole("button", { name })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Pack, Planned for 11:00" }));
+    expect(h.open).toHaveBeenLastCalledWith("/calendar?event=a");
+  });
+
+  it("asks a schedule choice as one question that Yes and No can answer", () => {
+    h.data = data(
+      glance({
+        agentConnected: true,
+        needsYou: [
+          item(9, {
+            kind: "decision",
+            workspace: "calendar",
+            action: "yes_no",
+            title: "Pack",
+            at: "2026-12-07T11:00:00Z",
+            context: "Move to Dec 7, 11:00 AM? · Decide by 10:00 AM",
+            reason: "Your flight moved to 2:40.",
+            path: "/reviews",
+          }),
+        ],
+      }),
+    );
+    mount();
+    expect(screen.getByRole("button", { name: "Yes: Move “Pack” to 11:00?" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "No: Move “Pack” to 11:00?" })).toBeEnabled();
+    expect(screen.getByText("Your flight moved to 2:40.")).toBeVisible();
+    expect(screen.getByText("Decide by 10:00 AM")).toBeVisible();
+    const task = item(8, { at: "2026-12-08T09:00:00Z", title: "Passport" });
+    expect(scheduleQuestion(task, "UTC").question).toBe("Do “Passport” on Tuesday at 9:00?");
+    expect(scheduleQuestion({ ...task, at: null }, "UTC")).toMatchObject({
+      question: "Passport",
+      detail: "Due 8:00 PM",
+      reason: "Reason 8",
+    });
+  });
+});
+
+it("says how long until something starts in the fewest words", () => {
+  const now = new Date("2026-12-07T09:00:00Z");
+  expect(untilStart("2026-12-07T09:52:00Z", now)).toBe("52 min");
+  expect(untilStart("2026-12-07T10:00:00Z", now)).toBe("1 hr");
+  expect(untilStart("2026-12-07T11:15:00Z", now)).toBe("2 hr 15 min");
+  expect(untilStart("2026-12-07T08:59:00Z", now)).toBe("0 min");
 });

@@ -41,6 +41,7 @@ export function FilterChip({
         <Icon name={icon} filled={selected} size={18} color={selected ? color : t.secondary} />
       )}
       <Text
+        maxFontSizeMultiplier={2}
         style={{
           color: selected ? color : t.ink,
           fontSize: 14,

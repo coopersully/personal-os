@@ -4,7 +4,7 @@ import type { CalendarEvent, LocalDate } from "@personal-os/domain";
 import { localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type CSSProperties, type KeyboardEvent, useMemo, useRef, useState } from "react";
-import { Icon } from "../../components/icons";
+import { Chevron } from "../../components/chevron";
 import { useTheme, workspaceColor } from "../../theme";
 import {
   type BrowserCalendarChange,
@@ -192,10 +192,10 @@ export function BrowserCalendarGrid({
         <button
           type="button"
           aria-label={`Previous ${period}`}
-          style={{ ...iconButton(t), transform: "rotate(180deg)" }}
+          style={iconButton(t)}
           onClick={() => step(-1)}
         >
-          <Icon name="chevron" color={t.ink} />
+          <Chevron direction="left" size="button" color={t.ink} />
         </button>
         <button
           type="button"
@@ -203,7 +203,7 @@ export function BrowserCalendarGrid({
           style={iconButton(t)}
           onClick={() => step(1)}
         >
-          <Icon name="chevron" color={t.ink} />
+          <Chevron size="button" color={t.ink} />
         </button>
         <button
           type="button"

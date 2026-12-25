@@ -3,6 +3,7 @@ import { addLocalDays, localDateAt, localDateToIso, sameLocalDate } from "@perso
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
@@ -41,8 +42,8 @@ import {
   weekDays,
 } from "./logic";
 import { MonthPicker } from "./month-picker";
+import { PhoneCalendar } from "./phone-calendar";
 import { DayTaskItems } from "./task-items";
-import { TodayPage } from "./today-page";
 import { TodayView } from "./today-view";
 import {
   AddEventButton,
@@ -62,17 +63,20 @@ const gutter = 52;
 /** Tasks and reminders Day lists above the timeline before they fold into one row. */
 const dueRowLimit = 2;
 
-/** Calendar on iPhone: one day's timeline or a rolling agenda, never the web week grid. */
-export function CalendarScreen({
-  browser,
-}: {
-  browser?: {
-    day: LocalDate | null;
-    view: "Day" | "Agenda" | "Next";
-    setDay: (day: LocalDate | null) => void;
-    setView: (view: "Day" | "Agenda" | "Next" | "Week" | "Month") => void;
-  };
-} = {}) {
+type Browser = {
+  day: LocalDate | null;
+  view: "Day" | "Agenda" | "Next";
+  setDay: (day: LocalDate | null) => void;
+  setView: (view: "Day" | "Agenda" | "Next" | "Week" | "Month") => void;
+};
+
+/** Calendar as one column: the iPhone's pages, or the narrow view beside the web week grid. */
+export function CalendarScreen({ browser }: { browser?: Browser } = {}) {
+  return hasPictures ? <PhoneCalendar /> : <NarrowCalendar browser={browser} />;
+}
+
+/** One day's timeline or a rolling agenda, never the web week grid. */
+function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
   const t = useTheme();
   const tint = workspaceColor(t, "calendar");
   const { timeZone } = useCalendarScope();
@@ -90,12 +94,10 @@ export function CalendarScreen({
   // Next reads its own answer; the events behind Day and Agenda are read only when shown.
   // Next always answers for today, so it has no date of its own to move through.
   const next = view === "Next";
-  // Except on iPhone, whose drawing of today also shows the events that have ended.
-  const sky = next && hasPictures;
   const events = useCalendarEvents(
-    sky ? today : view === "Day" ? (week[0] ?? null) : day,
-    sky ? 1 : view === "Day" ? 7 : agendaDayCount,
-    !next || sky,
+    view === "Day" ? (week[0] ?? null) : day,
+    view === "Day" ? 7 : agendaDayCount,
+    !next,
   );
   const todayAnswer = useCalendarToday(next);
   const calendars = useCalendars();
@@ -105,9 +107,7 @@ export function CalendarScreen({
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(
-    sky ? [todayAnswer, events, calendars] : next ? [todayAnswer, calendars] : [events, calendars],
-  );
+  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
   const dueItems = tasksInCalendar.shown ? (taskItems.data ?? []) : [];
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
@@ -181,32 +181,6 @@ export function CalendarScreen({
     />
   );
   const picker = choosing && <CalendarPicker onClose={() => setChoosing(false)} />;
-  if (sky)
-    return (
-      <View style={{ flex: 1 }}>
-        <TodayPage
-          read={todayAnswer}
-          // Events kept from another range can't say what has ended today.
-          events={events.isPlaceholderData ? undefined : events.data}
-          eventsFailed={events.isError}
-          calendars={calendarsById}
-          shown={calendars.data && shown}
-          controls={
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-              <Segments value={view} options={views} onChange={setNativeView} />
-              {chooser}
-            </View>
-          }
-          notices={notices}
-          onRefresh={refresh}
-        >
-          {/* Keeps the last event clear of the floating add button. */}
-          {canAdd && <View style={{ height: 72 }} />}
-          {picker}
-        </TodayPage>
-        {add}
-      </View>
-    );
   return (
     <View style={{ flex: 1 }}>
       <Screen chrome onRefresh={refresh}>
@@ -221,6 +195,7 @@ export function CalendarScreen({
               <Text
                 accessibilityRole="header"
                 accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
+                maxFontSizeMultiplier={1.6}
                 style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
               >
                 {next ? "Today" : dayTitle(day, today)}
@@ -240,9 +215,9 @@ export function CalendarScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Choose a date"
                 onPress={() => setJumping(true)}
-                style={[styles.iconButton, { transform: [{ rotate: "90deg" }] }]}
+                style={styles.iconButton}
               >
-                <Icon name="chevron" color={tint} />
+                <Chevron direction="down" size="button" color={tint} />
               </Pressable>
             )}
             {!next && (
@@ -299,7 +274,12 @@ export function CalendarScreen({
                   backgroundColor: t.surface,
                 }}
               >
-                <Text style={{ color: tint, fontSize: 15, fontWeight: "600" }}>Today</Text>
+                <Text
+                  maxFontSizeMultiplier={1.3}
+                  style={{ color: tint, fontSize: 15, fontWeight: "600" }}
+                >
+                  Today
+                </Text>
               </Pressable>
             )}
           </View>
@@ -327,7 +307,7 @@ export function CalendarScreen({
                     onPress={() => setPicked(date)}
                     style={{ flex: 1, minHeight: 60, alignItems: "center", gap: spacing.xs }}
                   >
-                    <Text style={{ color: t.secondary, fontSize: 12 }}>
+                    <Text maxFontSizeMultiplier={1.3} style={{ color: t.secondary, fontSize: 12 }}>
                       {formatDay(date, "weekday")}
                     </Text>
                     <View
@@ -341,6 +321,7 @@ export function CalendarScreen({
                       }}
                     >
                       <Text
+                        maxFontSizeMultiplier={1.3}
                         style={{
                           color: selected ? t.canvas : current ? tint : t.ink,
                           fontSize: 16,
@@ -439,9 +420,9 @@ function IconButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={[styles.iconButton, flipped && { transform: [{ rotate: "180deg" }] }]}
+      style={styles.iconButton}
     >
-      <Icon name="chevron" color={t.ink} />
+      <Chevron direction={flipped ? "left" : "right"} size="button" color={t.ink} />
     </Pressable>
   );
 }

@@ -73,7 +73,12 @@ export function SenderAvatar({ from, size = 38 }: { from: MailAddress; size?: nu
       }}
     >
       {initial ? (
-        <Text numberOfLines={1} style={{ color, fontWeight: "600", fontSize: size * 0.45 }}>
+        <Text
+          numberOfLines={1}
+          // The letter is sized to its circle, which does not grow with the text size.
+          maxFontSizeMultiplier={1}
+          style={{ color, fontWeight: "600", fontSize: size * 0.45 }}
+        >
           {initial}
         </Text>
       ) : (

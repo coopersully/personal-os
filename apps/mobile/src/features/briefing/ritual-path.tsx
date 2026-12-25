@@ -4,11 +4,11 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useReduceMotion } from "../../theme";
 import { RitualDot, RitualOrb } from "./ritual-arc";
-import { climbingPath } from "./ritual-geometry";
+import { climbingPath, haloOf } from "./ritual-geometry";
 import type { RitualPalette } from "./ritual-palette";
 
 const ORB = 34;
-/** The screen's own side padding, taken back so the sun's glow is never cut off. */
+/** The screen's own side padding, taken back so the sun is never cut off. */
 const GUTTER = 22;
 
 /**
@@ -64,11 +64,11 @@ export function RitualPath({
               <RitualDot
                 key={step.id}
                 point={point}
-                size={12}
+                size={done ? 22 : 16}
                 color={done ? palette.ink : palette.ahead}
               />
             );
-          const halo = ORB * 1.45;
+          const halo = haloOf(ORB);
           return (
             <View
               key={step.id}
@@ -97,7 +97,7 @@ export function RitualPath({
               top: point.y - 26,
               height: 52,
               justifyContent: "center",
-              paddingLeft: GUTTER + point.x + (active ? 38 : 24),
+              paddingLeft: GUTTER + point.x + 38,
               paddingRight: GUTTER,
             }}
           >
@@ -109,15 +109,15 @@ export function RitualPath({
                 active
                   ? {
                       color: palette.ink,
-                      fontSize: 28,
-                      lineHeight: 31,
+                      fontSize: 25,
+                      lineHeight: 29,
                       fontWeight: "700",
                       letterSpacing: -0.6,
                     }
                   : {
                       color: done ? palette.secondary : palette.ink,
-                      fontSize: done ? 17 : 18,
-                      fontWeight: done ? "400" : "500",
+                      fontSize: 17,
+                      fontWeight: "500",
                     }
               }
             >

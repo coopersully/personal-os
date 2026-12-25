@@ -6,6 +6,10 @@ import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ glance: vi.fn(), workspaces: undefined as string[] | undefined }));
+vi.mock("../features/calendar/shown-zone", () => ({
+  awayZone: () => "America/Chicago",
+  useRereadInZone: vi.fn(),
+}));
 vi.mock("expo-router", () => ({ Redirect: () => null }));
 vi.mock("../features/auth/context", () => ({
   useAuth: () => ({
@@ -41,16 +45,40 @@ it("counts what needs the person once, wherever Today lists it", () => {
         needsYou: [item("a", "tasks"), item("b", "mail")],
         decisions: [item("b", "mail"), item("c", "finances")],
         more: [{ workspace: "tasks", count: 2 }],
-        nextEvent: { startsAt: "2026-12-23T21:00:00Z" },
+        nextEvent: { title: "Design critique", startsAt: "2026-12-23T21:00:00Z" },
       }),
+      new Date("2026-12-23T12:00:00Z"),
     ),
   ).toEqual({
     index: "5 need you",
-    tasks: "3 need you",
+    tasks: "3 left today",
     mail: "1 needs you",
-    calendar: "Next at 3:00 PM",
+    calendar: "Design critique at 3:00 PM",
     finances: "1 needs you",
   });
+});
+
+it("names who waits, how soon the next event is and whether the money is fine", () => {
+  const at = (minute: string) =>
+    workspaceStatuses(
+      glance({
+        verdict: { kind: "needs_you", count: 2 },
+        needsYou: [
+          { ...item("m", "mail"), person: "Dana Reed" },
+          { ...item("t", "tasks"), urgency: "decision" },
+        ],
+        nextEvent: { title: "Design critique", startsAt: "2026-12-23T10:30:00Z" },
+        money: { text: "$180 left", verdict: "You’re okay", daily: "$18 a day" },
+      }),
+      new Date(`2026-12-23T${minute}:00Z`),
+    );
+  expect(at("09:38")).toMatchObject({
+    mail: "Dana needs a reply",
+    tasks: "1 needs you",
+    calendar: "Design critique in 52 min",
+    finances: "You’re okay, $18 a day",
+  });
+  expect(at("10:31").calendar).toBe("Design critique now");
 });
 
 it("is calm when clear and says nothing about a workspace it could not check", () => {
@@ -94,6 +122,8 @@ it("reads Today's glance only while the switcher is open", async () => {
   view.rerender({ open: true });
   await waitFor(() => expect(view.result.current.tasks).toBe("Nothing due"));
   expect(client.getQueryCache().find({ queryKey: ["today", "owner", "glance"] })).toBeDefined();
+  // The phone's own clock sets the day and its times.
+  expect(h.glance).toHaveBeenCalledWith("America/Chicago");
 });
 
 it("never asks for Today's glance on an account without Today", () => {

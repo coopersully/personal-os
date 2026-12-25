@@ -3,21 +3,31 @@ export type RitualPoint = { x: number; y: number };
 const EDGE = 8;
 const BASE = 10;
 
+/** The halo around a sun or moon of this size. */
+export const haloOf = (orb: number) => orb * 1.45;
+/** Where the arc begins, so that a big sun at the first or last step keeps clear of the screen's edge. */
+export const arcEdge = (orb: number) => Math.max(EDGE, haloOf(orb) / 2 - 14);
+
 /** The arc's drawn line: a low sun path from the left horizon to the right one. */
-export function arcPath(width: number, height: number) {
+export function arcPath(width: number, height: number, edge = EDGE) {
   const base = height - BASE;
-  return `M${EDGE} ${base} Q${width / 2} ${-height * 0.55 + BASE} ${width - EDGE} ${base}`;
+  return `M${edge} ${base} Q${width / 2} ${-height * 0.55 + BASE} ${width - edge} ${base}`;
 }
 
 /** Where each of `count` steps sits on the arc, left to right. */
-export function arcPoints(width: number, height: number, count: number): RitualPoint[] {
+export function arcPoints(
+  width: number,
+  height: number,
+  count: number,
+  edge = EDGE,
+): RitualPoint[] {
   const base = height - BASE;
   const peak = -height * 0.55 + BASE;
   return Array.from({ length: count }, (_, index) => {
     const t = count === 1 ? 0.5 : 0.04 + (0.92 * index) / (count - 1);
     const q = 1 - t;
     return {
-      x: q * q * EDGE + 2 * q * t * (width / 2) + t * t * (width - EDGE),
+      x: q * q * edge + 2 * q * t * (width / 2) + t * t * (width - edge),
       y: q * q * base + 2 * q * t * peak + t * t * base,
     };
   });

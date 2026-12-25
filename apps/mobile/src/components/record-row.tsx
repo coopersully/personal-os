@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useTheme } from "../theme";
-import { Icon } from "./icons";
+import { Chevron } from "./chevron";
 import { Arrive } from "./motion";
+import { longestWord } from "./settings-row-content";
 
+/** Larger words than this no longer fit a phone's row whole. */
+const maxScale = 1.6;
 /** Trailing values belong to the heading line, never the description's width track. */
 export function RecordRow({
   title,
@@ -31,6 +34,8 @@ export function RecordRow({
   interactive?: boolean;
 }) {
   const t = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const scale = Math.min(maxScale, Math.max(1, fontScale));
   const body = (
     <Arrive
       style={{
@@ -53,9 +58,10 @@ export function RecordRow({
           }}
         >
           <Text
+            maxFontSizeMultiplier={maxScale}
             style={{
-              // Wrap the amount as one unit before the name is squeezed to a few letters.
-              flexBasis: 100,
+              // Wrap the amount as one unit before the name breaks inside a word.
+              flexBasis: Math.max(100 * scale, longestWord(title, scale)),
               flexGrow: 1,
               flexShrink: 1,
               minWidth: 0,
@@ -73,13 +79,15 @@ export function RecordRow({
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,
-                minHeight: 21,
+                // As tall as the title's first line, so the arrow is centered on it.
+                minHeight: 21 * scale,
                 flexShrink: 0,
                 maxWidth: "100%",
               }}
             >
               {!!value && (
                 <Text
+                  maxFontSizeMultiplier={maxScale}
                   style={{
                     color:
                       valueTone === "attention"
@@ -97,13 +105,14 @@ export function RecordRow({
                   {value}
                 </Text>
               )}
-              {!!onPress && <Icon name="chevron" size={16} color={t.secondary} />}
+              {!!onPress && <Chevron />}
             </View>
           )}
         </View>
         {!!subtitle && (
           <Text
             numberOfLines={subtitleLines}
+            maxFontSizeMultiplier={maxScale}
             style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}
           >
             {subtitle}

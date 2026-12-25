@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { searchDestination, searchResultIcon, searchResultPreview } from "./destinations";
+import {
+  searchDestination,
+  searchEventTime,
+  searchResultIcon,
+  searchResultLine,
+  searchResultPreview,
+  searchTitleRank,
+} from "./destinations";
 
 const result = (kind: string, state: string | null = null, title = "Name", href = "/web-only") => ({
   id: "r1",
@@ -166,6 +173,46 @@ it("falls back to the kind's nearest screen when the contract has no native scre
 it("picks a registry icon per kind and trims empty preview parts", () => {
   expect(searchResultIcon("tasks", "Reminder")).toBe("clock");
   expect(searchResultIcon("finances", "Something new")).toBe("finances");
-  expect(searchResultPreview("Task ·  ·  · Due Nov 20, 2026")).toBe("Task · Due Nov 20, 2026");
-  expect(searchResultPreview(" · ")).toBe("");
+  expect(searchResultPreview({ preview: "Task ·  ·  · Due Nov 20, 2026" }, "UTC")).toBe(
+    "Task · Due Nov 20, 2026",
+  );
+  expect(searchResultPreview({ preview: " · " }, "UTC")).toBe("");
+});
+
+it("says a result in a line, with a payment's amount apart", () => {
+  const line = (kind: string, preview: string, state: string | null = null) =>
+    searchResultLine({ ...result(kind, state), preview }, "UTC");
+  const year = new Date().getFullYear();
+  expect(line("Task", `Task · ${year}-03-04 · Errands`, "Completed")).toEqual({
+    detail: "Completed · March 4 · Errands",
+  });
+  expect(line("Event", "2019-03-04")).toEqual({ detail: "March 4, 2019" });
+  expect(line("Transaction", "USD -42.50 · 2019-03-04")).toEqual({
+    detail: "March 4, 2019",
+    amount: "−$42.50",
+  });
+  expect(line("Transaction", "USD 1200.00")).toEqual({ detail: "", amount: "$1,200" });
+});
+
+it("ranks the whole title over its start, a word's start and anything else", () => {
+  const titles = ["Dinner", "Dinner with Dana", "Book the dinner", "Afterdinner"];
+  expect(titles.map((title) => searchTitleRank(title, " dinner "))).toEqual([3, 2, 1, 0]);
+});
+
+it("says when an event starts on the phone's clock, and never moves an all-day one", () => {
+  const now = new Date("2026-12-24T18:00:00Z");
+  const time = (startsAt: string, zone = "America/Chicago") => searchEventTime(startsAt, zone, now);
+  expect(time("2026-12-24T23:00:00Z")).toBe("Today at 5:00 PM");
+  expect(time("2026-12-24T23:00:00Z", "America/New_York")).toBe("Today at 6:00 PM");
+  expect(time("2026-12-25T15:00:00Z")).toBe("Tomorrow at 9:00 AM");
+  // Already the 26th in UTC.
+  expect(time("2026-12-26T01:00:00Z")).toBe("Tomorrow at 7:00 PM");
+  expect(time("2026-12-28T15:00:00Z")).toBe("Dec 28 at 9:00 AM");
+  expect(time("2027-01-04T15:00:00Z")).toBe("Jan 4, 2027 at 9:00 AM");
+  for (const zone of ["America/Los_Angeles", "Asia/Tokyo"])
+    expect(time("2026-12-28", zone)).toBe("Dec 28");
+  const event = { ...result("Event"), preview: "Dec 28, 2040 18:00 · Home · Main St" };
+  expect(searchResultLine({ ...event, startsAt: "2040-12-28T23:00:00Z" }, "UTC").detail).toBe(
+    "Dec 28, 2040 at 11:00 PM · Home · Main St",
+  );
 });

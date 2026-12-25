@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { DetailsBody } from "../../components/forms/details-body";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
@@ -169,7 +170,7 @@ export function SharedProjectsSection() {
               )}
             </View>
             <AvatarStack people={project.members} max={3} size={24} />
-            <Icon name="chevron" color={t.secondary} size={16} />
+            <Chevron />
           </Pressable>
         ))}
       </Group>

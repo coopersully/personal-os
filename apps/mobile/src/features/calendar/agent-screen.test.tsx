@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CalendarAgentScreen } from "./agent-screen";
 
 vi.mock("react", async () => {
@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   }),
   undo: vi.fn(async () => ({})),
   cancel: vi.fn(async () => ({})),
+  setup: vi.fn(),
   events: [
     {
       id: "added-1",
@@ -55,18 +56,7 @@ vi.mock("../auth/context", () => ({
     state: { status: "signedIn", user: { id: "owner" } },
     session: {
       api: () => ({
-        getCalendarAgentSetup: async () => ({
-          bootstrap: "Run Calendar hourly",
-          schedules: [
-            {
-              id: "schedule-1",
-              label: "Calendar agent",
-              state: "active",
-              version: 1,
-              lastObservedAt: null,
-            },
-          ],
-        }),
+        getCalendarAgentSetup: h.setup,
         listCalendarAgentEvents: async () => ({ events: h.events }),
         undoCalendarAgentEvent: h.undo,
         cancelCalendarAgent: h.cancel,
@@ -74,6 +64,23 @@ vi.mock("../auth/context", () => ({
     },
   }),
 }));
+const setup = (schedule: object = {}) => ({
+  bootstrap: "Run Calendar hourly",
+  schedules: [
+    {
+      id: "schedule-1",
+      label: "Calendar agent",
+      state: "active",
+      version: 1,
+      lastObservedAt: null,
+      ...schedule,
+    },
+  ],
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.setup.mockResolvedValue(setup());
+});
 afterEach(cleanup);
 
 function mount() {
@@ -112,4 +119,27 @@ it("reports a failed Undo through Sonner only", async () => {
     }),
   );
   expect(screen.queryByText(/Couldn’t undo/)).toBeNull();
+});
+
+it("explains how to start an agent that isn’t connected, and what was already undone", async () => {
+  h.setup.mockResolvedValue(setup({ state: "cancelled", lastObservedAt: "2026-10-11T15:00:00Z" }));
+  const [dinner] = h.events;
+  h.events.push({ ...dinner, id: "added-2", title: "Lunch", status: "undone" } as never);
+  mount();
+  expect(await screen.findByText(/^Start a dedicated Calendar chat/)).toBeVisible();
+  expect(screen.getByText(/Last check/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Disconnect this agent" })).toBeNull();
+  expect(await screen.findByText(/^Lunch .*Undone$/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo Lunch" })).toBeNull();
+  h.events.pop();
+  h.share.mockRejectedValueOnce(new Error("closed"));
+  fireEvent.click(screen.getByRole("button", { name: "Share Calendar setup message" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+});
+
+it("offers another try when the setup can’t be read", async () => {
+  h.setup.mockRejectedValueOnce(new Error("offline"));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry agent setup" }));
+  expect(await screen.findByText(/Your Calendar agent is connected/)).toBeVisible();
 });

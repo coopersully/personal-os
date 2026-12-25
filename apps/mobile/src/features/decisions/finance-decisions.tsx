@@ -18,6 +18,7 @@ import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useS
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardHeaderActions } from "../../components/card-header-actions";
+import { Chevron } from "../../components/chevron";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
@@ -319,10 +320,9 @@ function DecisionQueue({
           alignItems: "center",
           justifyContent: "center",
           opacity: next && !replyPending ? 1 : 0.35,
-          transform: [{ rotate: direction === 1 ? "0deg" : "180deg" }],
         }}
       >
-        <Icon name="chevron" size={16} color={t.secondary} />
+        <Chevron direction={direction === 1 ? "right" : "left"} />
       </Pressable>
     );
   }

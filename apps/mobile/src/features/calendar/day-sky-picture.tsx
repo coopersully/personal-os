@@ -17,7 +17,7 @@ const maximumLanes = 4;
 const arc = (share: number) => horizon - climb * Math.sin(share * Math.PI);
 const sunHeight = (minute: number) => arc((minute - sun.rise) / (sun.set - sun.rise));
 
-/** The whole day as one sky: the sun or moon is now, blocks are events and pale gaps are free. */
+/** The whole day as one sky: the sun or moon is now, blocks are events, the pale gap is free. */
 export function DaySkyPicture({ sky }: { sky: DaySky }) {
   const id = useId().replace(/:/g, "");
   const x = (minute: number) => ((minute - sky.from) / (sky.to - sky.from)) * pictureWidth;
@@ -70,18 +70,17 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
         strokeLinecap="round"
       />
       <Circle cx={nowX} cy={nowY} r={26} fill="#ffffff" opacity={day ? 0.4 : 0.14} />
-      {sky.free.map((block) => (
+      {widest && (
         <Rect
-          key={block.start}
-          x={x(block.start) + 1}
+          x={x(widest.start) + 1}
           y={row.top}
-          width={Math.max(x(block.end) - x(block.start) - 2, 2)}
+          width={Math.max(x(widest.end) - x(widest.start) - 2, 2)}
           height={row.height}
           rx={9}
           fill="#ffffff"
-          opacity={0.6 * opened(block.start)}
+          opacity={0.6 * opened(widest.start)}
         />
-      ))}
+      )}
       {sky.blocks.map((block) => {
         const lanes = Math.min(block.lanes, maximumLanes);
         const lane = Math.min(block.lane, maximumLanes - 1);
@@ -97,9 +96,8 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
             height={height * open}
             rx={Math.min(8, height / 2, width / 2)}
             fill={block.color}
-            stroke="#ffffff"
-            strokeOpacity={0.55}
-            strokeWidth={1}
+            // Someone else's event is an outline: on the day, but not taking the person's time.
+            {...(block.theirs && { fillOpacity: 0.2, stroke: block.color, strokeWidth: 1.5 })}
             opacity={(block.finished ? 0.45 : 1) * open}
           />
         );
@@ -127,7 +125,7 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
           fill="#202024"
           opacity={step(progress, 0.7, 1)}
         >
-          Free
+          {sky.offer ?? "Free"}
         </Text>
       )}
       {hours.map((hour) => (

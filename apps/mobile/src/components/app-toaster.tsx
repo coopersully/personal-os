@@ -1,22 +1,27 @@
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { usePathname } from "expo-router";
 import { isValidElement, type PropsWithChildren, useEffect } from "react";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import { Toaster } from "sonner-native";
-import { radius, spacing, useTheme } from "../theme";
+import { radius, spacing, touchTarget, useTheme } from "../theme";
 import { dismissToast, type ToastId, useNoticesKept } from "./action-toast";
+import { useFormKeyboardOffset } from "./forms/form-save";
 import { Icon } from "./icons";
+import { captureGap, captureSize, hasWorkspaceDock } from "./workspace-clearance";
 
+/** Notices stop growing here, so the largest text still leaves room for the page. */
+const maxNoticeText = 1.6;
 /** How long a plain outcome stays on a phone, where it lies over the page. */
 export const briefToastMs = 3000;
-/** A page's or a sheet's top row of buttons, so a notice never lies over Back or Close. */
-const headerRow = 76;
-/** Pages whose own way back is a row under the header; a notice goes below that row too. */
-const backRowPages = new Set(["/tasks/habits", "/tasks/goals"]);
-/** The page's space above that row, the row, and a gap. */
-const backRow = spacing.page + 44 + spacing.sm;
+/** The icon row at the bottom of a workspace. */
+const dockRow = 56;
+/**
+ * The round button or a form's Save, with the space around it. A notice on a phone rests above it,
+ * where it covers no title, menu, Back or Close.
+ */
+const buttonRow = captureGap + captureSize + spacing.sm;
 
 /**
  * The layer above every sheet. The library's own overlay tells VoiceOver that nothing else is on
@@ -56,6 +61,11 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
+  const keyboard = useFormKeyboardOffset(Platform.OS !== "web");
+  const { height, fontScale } = useWindowDimensions();
+  // A notice reports; it never takes over the page. Its words keep to a third of the screen.
+  const line = 20 * Math.min(maxNoticeText, Math.max(1, fontScale));
+  const lines = Math.max(2, Math.floor((height / 3 - spacing.sm * 2 - touchTarget) / line));
   const kept = useNoticesKept();
   const inEditor =
     pathname === "/task-editor" ||
@@ -76,7 +86,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       {...(Platform.OS === "ios" && overlay ? { ToasterOverlayWrapper: ToastOverlay } : {})}
       {...(web ? {} : { ToastWrapper: BriefToast })}
       theme={t.dark ? "light" : "dark"}
-      position="top-center"
+      position={web ? "top-center" : "bottom-center"}
       // Across a desktop window a notice stays the width of its words, clear of the page title.
       style={Platform.OS === "web" ? { maxWidth: 480, marginHorizontal: "auto" } : undefined}
       // In a browser, notices stay above the account recovery screen, whose only feedback they are.
@@ -87,20 +97,28 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           : undefined
       }
       offset={
-        insets.top + (web ? spacing.md : headerRow + (backRowPages.has(pathname) ? backRow : 0))
+        web
+          ? insets.top + spacing.md
+          : buttonRow +
+            // An open keyboard covers the dock and the home indicator.
+            (keyboard ||
+              Math.max(insets.bottom, spacing.lg) + (hasWorkspaceDock(pathname) ? dockRow : 0))
       }
       // One notice at a time: a newer outcome replaces the last instead of piling up.
       // A message waiting to send keeps its Undo, so others show beside it for those seconds.
       visibleToasts={kept ? 20 : 1}
       gap={spacing.sm}
       duration={5000}
+      maxFontSizeMultiplier={maxNoticeText}
       closeButton
       autoWiggleOnUpdate="never"
       icons={{
         success: <Icon name="save" size={22} color={foreground} />,
         error: <Icon name="attention" size={22} color={inverse.destructive} />,
         warning: <Icon name="attention" size={22} color={foreground} />,
-        info: <Icon name="attention" size={22} color={foreground} />,
+        // Plain news is not a problem, so its words stand alone. The library shows both plain and
+        // info notices with this one.
+        info: null,
       }}
       toastOptions={{
         style: {
@@ -128,11 +146,19 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         titleStyle: {
           color: foreground,
           fontSize: 15,
+          lineHeight: 20,
+          maxHeight: lines * line,
           fontWeight: "600",
           flexGrow: 1,
           flexShrink: 1,
         },
-        descriptionStyle: { color: foreground, fontSize: 14, width: "100%" },
+        descriptionStyle: {
+          color: foreground,
+          fontSize: 14,
+          lineHeight: 20,
+          maxHeight: Math.max(2, lines - 2) * line,
+          width: "100%",
+        },
         buttonsStyle: { marginTop: 0, flexDirection: "row", gap: spacing.sm },
         actionButtonStyle: {
           minHeight: 44,

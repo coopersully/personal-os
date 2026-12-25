@@ -174,6 +174,14 @@ export function registerCalendarRoutes({
       ),
     }),
   );
+  app.get("/v1/events/copies", async (context) =>
+    context.json({
+      copies: await calendar.listEventCopies(
+        context.get("principal").userId,
+        eventListQuerySchema.parse(context.req.query()),
+      ),
+    }),
+  );
   app.post("/v1/events", async (context) =>
     context.json(
       {

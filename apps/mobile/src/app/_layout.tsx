@@ -14,6 +14,14 @@ import { NotificationProvider } from "../features/notifications/provider";
 import { PermissionPrompt } from "../features/permissions/prompt";
 import { MobileDataProvider } from "../features/tasks/data";
 import { grantedScreens } from "../navigation/access";
+import {
+  budgetPlanOptions,
+  cashflowOptions,
+  financeReferenceOptions,
+  newRecordOptions,
+  pictureOptions,
+  taskBrowserOptions,
+} from "../navigation/own-header";
 import { useTheme } from "../theme";
 
 const screenLayout = grantedScreens();
@@ -83,15 +91,30 @@ function AppRoutes() {
           </Stack.Protected>
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "Today" }} />
+            <Stack.Screen name="go-to" options={{ headerShown: false, animation: "fade" }} />
+            <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
             <Stack.Screen name="reviews" options={{ title: "Decisions" }} />
-            <Stack.Screen name="finance-cashflow" options={{ title: "Cash flow" }} />
-            <Stack.Screen name="finance-goal" options={{ title: "Financial goal" }} />
-            <Stack.Screen name="finance-budget-plan" options={{ title: "Budget" }} />
+            <Stack.Screen
+              name="finance-cashflow"
+              options={cashflowOptions({ title: "Cash flow" })}
+            />
+            <Stack.Screen
+              name="finance-goal"
+              options={pictureOptions({ title: "Financial goal" })}
+            />
+            <Stack.Screen
+              name="finance-budget-plan"
+              options={budgetPlanOptions({ title: "Budget" })}
+            />
             <Stack.Screen name="finance-import" options={{ title: "Import" }} />
             <Stack.Screen name="finance-goal-edit" options={{ title: "Edit goal" }} />
             <Stack.Screen name="finance-reviews" options={{ title: "Finance reviews" }} />
             <Stack.Screen name="finance-goal-progress" options={{ title: "Goal progress" }} />
             <Stack.Screen name="today" options={{ title: "Today" }} />
+            <Stack.Screen
+              name="first-setup"
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
             <Stack.Screen name="today-set-up" options={{ headerShown: false }} />
             <Stack.Screen
               name="permissions"
@@ -107,14 +130,14 @@ function AppRoutes() {
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/agent" options={{ title: "Calendar agent" }} />
-            <Stack.Screen name="tasks/plan" options={{ title: "Plan your week" }} />
+            <Stack.Screen name="tasks/plan" options={pictureOptions({ title: "Your week" })} />
             <Stack.Screen name="tasks/agent" options={{ title: "Tasks agent" }} />
             <Stack.Screen name="mail/managed" options={{ title: "Mail" }} />
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="messages" options={{ title: "Messages" }} />
-            <Stack.Screen name="agent-chat" options={{ title: "Agent chat" }} />
+            <Stack.Screen name="agent-chat" options={{ title: "Coordinator" }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
-            <Stack.Screen name="calendar-event" options={{ title: "" }} />
+            <Stack.Screen name="calendar-event" options={pictureOptions({ title: "" })} />
             <Stack.Screen name="calendar-event-edit" options={{ title: "Event" }} />
             <Stack.Screen name="calendar-event-blocks" options={{ title: "Block time" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />
@@ -124,8 +147,11 @@ function AppRoutes() {
               options={{ title: "Edit budget", presentation: "modal" }}
             />
             <Stack.Screen name="finance-notification" options={{ title: "Finance update" }} />
-            <Stack.Screen name="finance-chat-reference" options={{ title: "Finance reference" }} />
-            <Stack.Screen name="finance-account" options={{ title: "Account" }} />
+            <Stack.Screen
+              name="finance-chat-reference"
+              options={financeReferenceOptions({ title: "Finance reference" })}
+            />
+            <Stack.Screen name="finance-account" options={pictureOptions({ title: "Account" })} />
             <Stack.Screen name="finance-account-edit" options={{ title: "Edit account" }} />
             <Stack.Screen
               name="finance-account-duplicate"
@@ -144,15 +170,31 @@ function AppRoutes() {
               options={{ title: "Register automation" }}
             />
             <Stack.Screen name="task-preferences" options={{ title: "Task preferences" }} />
-            <Stack.Screen name="task-browser" options={{ title: "Tasks" }} />
+            <Stack.Screen name="task-browser" options={taskBrowserOptions({ title: "Tasks" })} />
             <Stack.Screen name="task-containers" options={{ title: "Tasks" }} />
+            <Stack.Screen
+              name="task-new"
+              options={{
+                headerShown: false,
+                presentation: "formSheet",
+                sheetAllowedDetents: "fitToContents",
+                sheetCornerRadius: 32,
+                contentStyle: { backgroundColor: t.canvas },
+              }}
+            />
             <Stack.Screen name="task-editor" options={{ title: "Task", presentation: "modal" }} />
             <Stack.Screen
               name="task-container"
-              options={{ title: "Organize", presentation: "modal" }}
+              options={newRecordOptions({ title: "Organize", presentation: "modal" })}
             />
-            <Stack.Screen name="task-habit" options={{ title: "Habit", presentation: "modal" }} />
-            <Stack.Screen name="task-goal" options={{ title: "Goal", presentation: "modal" }} />
+            <Stack.Screen
+              name="task-habit"
+              options={newRecordOptions({ title: "Habit", presentation: "modal" })}
+            />
+            <Stack.Screen
+              name="task-goal"
+              options={newRecordOptions({ title: "Goal", presentation: "modal" })}
+            />
             <Stack.Screen
               name="task-templates"
               options={{ title: "Templates", presentation: "modal" }}

@@ -22,6 +22,7 @@ import { z } from "zod";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { type FinanceMutationContext, requireFinanceMutation } from "./context.js";
+import { carryScheduleToNewCost } from "./schedule-cost.js";
 import { carrySchedule } from "./schedule-revision.js";
 
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -164,6 +165,8 @@ export function createFinancePlanningEvidenceService({
     }: Mutation<ConfirmFinanceObligationEvidenceInput>) {
       requirePlanningConfirmation(context);
       const input = obligationInputSchema.parse(raw);
+      if (input.newAmountCents !== undefined && context.actorType !== "user")
+        throw new AppError("forbidden", "Only the owner can change what a bill costs.");
       requireCurrentDate(input.asOf, await todayForOwner(tx, context.userId));
       const [before] = await tx
         .select()
@@ -212,10 +215,15 @@ export function createFinancePlanningEvidenceService({
             "The evidence currency differs from the source account currency.",
           );
       }
+      const expectedAmount = input.newAmountCents ?? before.expectedAmount;
       const [source] = await tx
         .update(financeRecurringObligations)
         .set({
-          scheduleCarry: carrySchedule(before, {}),
+          // The person's own amount stays: account activity only rewrites amounts it inferred.
+          ...(expectedAmount !== before.expectedAmount
+            ? { expectedAmount, source: "user" as const }
+            : {}),
+          scheduleCarry: carrySchedule(before, { expectedAmount }),
           revision: before.revision + 1,
           updatedAt: now(),
         })
@@ -245,6 +253,8 @@ export function createFinancePlanningEvidenceService({
         },
         before.revision,
       );
+      if (source.expectedAmount !== before.expectedAmount)
+        await carryScheduleToNewCost(tx, context, before, source, input, now());
       return { source, evidence };
     },
     async confirmGoal({ tx, context, input: raw }: Mutation<ConfirmFinanceGoalEvidenceInput>) {

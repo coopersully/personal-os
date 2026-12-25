@@ -8,6 +8,7 @@ import {
   mailMessages,
   mailThreads,
   migrateDatabase,
+  workspaceScheduleProposals,
 } from "@personal-os/database";
 import { type TodayGlance, upsertManagedMailDecisionSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -17,6 +18,7 @@ import type { Principal } from "./types.js";
 
 // 10:00 in New York on December 7.
 const current = new Date("2026-12-07T15:00:00.000Z");
+let clock = current;
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Expected the Today fixture to exist.");
@@ -74,7 +76,7 @@ describe.sequential("Today glance", () => {
       },
       db: client.db,
       email: { send: async () => undefined },
-      now: () => current,
+      now: () => clock,
     });
     mail = createMailService({
       db: client.db,
@@ -123,12 +125,14 @@ describe.sequential("Today glance", () => {
           method: "POST",
         });
         expect(created.status).toBe(201);
+        return ((await created.json()) as { task: { id: string } }).task.id;
       },
     };
   }
 
-  async function readGlance(headers: Record<string, string>) {
-    const response = await app.request("/v1/today/glance", { headers });
+  async function readGlance(headers: Record<string, string>, timeZone?: string) {
+    const query = timeZone ? `?timeZone=${encodeURIComponent(timeZone)}` : "";
+    const response = await app.request(`/v1/today/glance${query}`, { headers });
     return { body: (await response.json()) as { glance: TodayGlance }, status: response.status };
   }
 
@@ -179,6 +183,84 @@ describe.sequential("Today glance", () => {
       expect(titles(firstGlance.body.glance)).toEqual(["First's overdue task"]);
       expect(titles(secondGlance.body.glance)).toEqual(["Second's overdue task"]);
       expect(firstGlance.body.glance.verdict).toMatchObject({ count: 1, kind: "needs_you" });
+    });
+  });
+
+  describe("away from home", () => {
+    afterEach(() => {
+      clock = current;
+    });
+    const today = ({ needsYou, checklist }: TodayGlance) =>
+      [...needsYou, ...checklist].map((row) => row.title).sort();
+
+    it("splits tasks at the phone's midnight west of home", async () => {
+      // 10 PM on December 24 in Los Angeles, already 1 AM on the 25th at home in New York.
+      clock = new Date("2026-12-25T06:00:00.000Z");
+      const owner = await register("west");
+      await owner.createTask("Tonight", "2026-12-25T07:30:00.000Z");
+      // Before and after home's next midnight, both on the phone's tomorrow.
+      await owner.createTask("Tomorrow morning", "2026-12-25T18:00:00.000Z");
+      await owner.createTask("Tomorrow night", "2026-12-26T06:00:00.000Z");
+      const { glance } = (await readGlance(owner.session, "America/Los_Angeles")).body;
+      expect(today(glance)).toEqual(["Tonight"]);
+      expect(glance.tomorrow?.map((row) => row.title)).toEqual([
+        "Tomorrow morning",
+        "Tomorrow night",
+      ]);
+      const home = (await readGlance(owner.session)).body.glance;
+      expect(today(home)).toEqual(["Tomorrow morning", "Tonight"]);
+    });
+
+    it("splits tasks at the phone's midnight east of home", async () => {
+      // 9 AM on December 25 in Tokyo, still 7 PM on the 24th at home in New York.
+      clock = new Date("2026-12-25T00:00:00.000Z");
+      const owner = await register("east");
+      await owner.createTask("Before home's midnight", "2026-12-25T04:00:00.000Z");
+      await owner.createTask("After home's midnight", "2026-12-25T06:00:00.000Z");
+      await owner.createTask("The day after", "2026-12-25T16:00:00.000Z");
+      const { glance } = (await readGlance(owner.session, "Asia/Tokyo")).body;
+      expect(today(glance)).toEqual(["After home's midnight", "Before home's midnight"]);
+    });
+
+    it("keeps a choice put off until tomorrow away on either clock", async () => {
+      clock = new Date("2026-12-25T00:00:00.000Z");
+      const owner = await register("deferred");
+      const taskId = await owner.createTask("Draft talk", "2026-12-30T18:00:00.000Z");
+      const id = randomUUID();
+      await client.db.insert(workspaceScheduleProposals).values({
+        id,
+        userId: owner.userId,
+        sourceId: taskId,
+        workspace: "tasks",
+        proposal: {
+          id,
+          sourceId: taskId,
+          workspace: "tasks",
+          expectedSourceRevision: "1",
+          scheduledAt: "2026-12-28T18:00:00.000Z",
+          previousAt: null,
+          endsAt: null,
+          timezone: "America/New_York",
+          title: "Draft talk",
+          reason: "Open slot",
+          status: "pending",
+        },
+      });
+      const agent = await owner.token(["today:read", "tasks:read", "reminders:read"]);
+      const waiting = async (timeZone?: string) =>
+        (await readGlance(agent, timeZone)).body.glance.needsYou.map((row) => row.title);
+      expect(await waiting("Asia/Tokyo")).toEqual(["Draft talk"]);
+      const headers = { ...owner.session, "content-type": "application/json" };
+      const { date } = (await (
+        await app.request("/v1/decisions/deferred", { headers })
+      ).json()) as { date: string };
+      const deferred = await app.request("/v1/decisions/deferred", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ workspace: "tasks", id, revision: "1", date }),
+      });
+      expect(deferred.ok).toBe(true);
+      expect([date, await waiting("Asia/Tokyo"), await waiting()]).toEqual(["2026-12-24", [], []]);
     });
   });
 

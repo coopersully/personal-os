@@ -59,5 +59,13 @@ export function PictureTone({
       return () => report.current(owner, null);
     }, [report, owner, dark, backdrop]),
   );
-  return <Stack.Screen options={{ statusBarStyle: (dark ?? t.dark) ? "light" : "dark" }} />;
+  return (
+    <Stack.Screen
+      options={{
+        statusBarStyle: (dark ?? t.dark) ? "light" : "dark",
+        // iOS shades the top edge in the app's appearance, which may not match the sky.
+        scrollEdgeEffects: { top: dark === null ? "automatic" : "hidden" },
+      }}
+    />
+  );
 }

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileAppOrigin, useAuth } from "../auth/context";
+import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import type { DecisionResult } from "../decisions/decision-stack";
 import { nativeLink } from "../links/parse";
 import { offerLink } from "../links/pending";
@@ -106,7 +107,8 @@ export function useTodayData() {
   }, [owner]);
   const glance = useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => api.getTodayGlance(),
+    // Times and "today" follow the clock the person reads, as in Calendar.
+    queryFn: () => api.getTodayGlance(awayZone(state.user?.planningTimezone)),
     enabled: !!owner,
     staleTime: 30_000,
     refetchInterval: 60_000,
@@ -114,6 +116,7 @@ export function useTodayData() {
   });
   const latest = useRef(glance);
   latest.current = glance;
+  useRereadInZone(glance.data?.timeZone, glance.refetch);
   const reread = () => client.invalidateQueries({ queryKey: glanceKey(owner) });
 
   useFocusEffect(

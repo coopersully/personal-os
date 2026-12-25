@@ -19,37 +19,48 @@ vi.mock("../navigation/workspace-motion", () => ({
   useWorkspaceMotion: () => ({ pageProgress: "progress" }),
   regionMotion: motion.region,
 }));
-const navigation = vi.hoisted(() => ({
-  canGoBack: vi.fn(() => true),
-  back: vi.fn(),
-  replace: vi.fn(),
-  dismiss: undefined as undefined | (() => void),
-}));
+const first = vi.hoisted(() => ({ options: {} as ScreenOptions }));
+type ScreenOptions = {
+  headerShown?: boolean;
+  animation?: string;
+  dismiss?: { label: string; onPress: () => void };
+};
 vi.mock("../components/editor-header", () => ({
-  editorDismissOptions: ({ onPress }: { onPress: () => void }) => {
-    navigation.dismiss = onPress;
-    return {};
-  },
   stackChromeOptions: () => ({}),
+  editorDismissOptions: (action: object) => ({ dismiss: action }),
 }));
 const openSync = vi.hoisted(() => vi.fn());
 vi.mock("../features/auth/context", () => ({ useAuth: () => ({ state: { user: null } }) }));
 vi.mock("../features/finances/open-sync", () => ({ useFinanceOpenSync: openSync }));
+const leaveTo = vi.hoisted(() => vi.fn());
+vi.mock("../navigation/leave-to", () => ({ leaveTo }));
 vi.mock("../theme", () => ({ useTheme: () => ({ ink: "black", canvas: "white" }) }));
 vi.mock("expo-router", () => {
   const Stack = Object.assign(
-    ({ screenOptions }: { screenOptions: { headerShown?: boolean; animation?: string } }) => (
-      <div
-        data-testid="stack"
-        data-header={String(screenOptions.headerShown)}
-        data-animation={screenOptions.animation}
-      />
-    ),
+    ({ screenOptions }: { screenOptions: ScreenOptions | ((at: object) => ScreenOptions) }) => {
+      // The second page of a stack reads as an ordinary pushed one.
+      const at = (key: string) =>
+        typeof screenOptions === "function"
+          ? screenOptions({
+              navigation: { getState: () => ({ routes: [{ key: "first" }, { key: "second" }] }) },
+              route: { key },
+            })
+          : screenOptions;
+      first.options = at("first");
+      const options = at("second");
+      return (
+        <div
+          data-testid="stack"
+          data-header={String(options.headerShown)}
+          data-animation={options.animation}
+          data-back={String(!!options.dismiss)}
+        />
+      );
+    },
     { Screen: () => null },
   );
   return {
     Stack,
-    router: navigation,
     usePathname: () => "/settings",
     useGlobalSearchParams: () => ({}),
   };
@@ -82,12 +93,17 @@ it("keeps regular stack navigation for settings subpages", () => {
   expect(screen.getByTestId("stack")).not.toHaveAttribute("data-animation");
 });
 
-it("returns Settings to its invoking context and gives cold deep links a root", () => {
-  render(<SettingsRoot />);
-  navigation.dismiss?.();
-  expect(navigation.back).toHaveBeenCalledOnce();
-  navigation.canGoBack.mockReturnValue(false);
-  navigation.dismiss?.();
-  expect(navigation.replace).toHaveBeenCalledWith("/");
+it("gives a settings page opened from elsewhere a way back on iPhone", () => {
+  const { rerender } = render(<SettingsRoot />);
+  expect(first.options.dismiss).toBeUndefined();
+  motion.platform.OS = "ios";
+  rerender(<SettingsRoot key="iphone" />);
+  // A page pushed inside Settings keeps the system's own Back.
+  expect(screen.getByTestId("stack")).toHaveAttribute("data-back", "false");
+  first.options.dismiss?.onPress();
+  expect(leaveTo).toHaveBeenCalledExactlyOnceWith("/settings");
+});
+
+it("gives cold Settings links a root", () => {
   expect(unstable_settings.anchor).toBe("index");
 });

@@ -1,9 +1,10 @@
 import type { FinanceCategory } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { TextInput } from "react-native";
+import { TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
+import { hasPictures } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
@@ -11,6 +12,7 @@ import { LookRow } from "../appearance/look-editor";
 import { categoryLabel } from "./category-presentation";
 import { useFinance } from "./data";
 import { confirmedRejection } from "./mutations";
+import { NewCategory } from "./new-category";
 import { FinanceRow } from "./ui";
 
 /**
@@ -82,6 +84,24 @@ export function CategoryCreate({
     }
   }
 
+  if (hasPictures)
+    return (
+      <>
+        <FinanceRow
+          centered
+          title="New category"
+          icon="add"
+          onPress={disabled ? undefined : () => setName("")}
+        />
+        {name !== null && (
+          <NewCategory
+            categories={categories}
+            onCreated={onCreated}
+            onClose={() => setName(null)}
+          />
+        )}
+      </>
+    );
   if (name === null)
     return (
       <FinanceRow
@@ -93,19 +113,44 @@ export function CategoryCreate({
     );
   return (
     <SettingsAccentProvider workspace="finances">
-      <TextInput
-        accessibilityLabel="New category name"
-        autoFocus
-        editable={!pending}
-        maxLength={80}
-        value={name}
-        onChangeText={setName}
-        placeholder="Pet care"
-        placeholderTextColor={t.secondary}
-        returnKeyType="done"
-        onSubmitEditing={() => void add()}
-        style={{ color: t.ink, fontSize: 17, minHeight: 44, padding: 0 }}
-      />
+      {/* The keyboard covers whatever is under the name, so Cancel and Add sit beside it, and
+          above it when large text leaves no room. */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap-reverse", alignItems: "center" }}>
+        <TextInput
+          accessibilityLabel="New category name"
+          autoFocus
+          editable={!pending}
+          maxLength={80}
+          value={name}
+          onChangeText={setName}
+          placeholder="Pet care"
+          placeholderTextColor={t.secondary}
+          returnKeyType="done"
+          onSubmitEditing={() => void add()}
+          style={{
+            color: t.ink,
+            fontSize: 17,
+            minHeight: 44,
+            padding: 0,
+            flexGrow: 1,
+            flexBasis: 120,
+          }}
+        />
+        <Actions inset={false}>
+          <Action
+            label="Cancel"
+            accessibilityLabel="Cancel new category"
+            disabled={pending}
+            onPress={() => setName(null)}
+          />
+          <Action
+            label="Add"
+            accessibilityLabel="Add category"
+            disabled={pending || !trimmed}
+            onPress={() => void add()}
+          />
+        </Actions>
+      </View>
       <LookRow
         record={look}
         name={name}
@@ -113,20 +158,6 @@ export function CategoryCreate({
         describe="Food, toys and the vet."
         disabled={pending}
       />
-      <Actions inset={false}>
-        <Action
-          label="Cancel"
-          accessibilityLabel="Cancel new category"
-          disabled={pending}
-          onPress={() => setName(null)}
-        />
-        <Action
-          label="Add"
-          accessibilityLabel="Add category"
-          disabled={pending || !trimmed}
-          onPress={() => void add()}
-        />
-      </Actions>
     </SettingsAccentProvider>
   );
 }

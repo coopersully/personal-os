@@ -1652,19 +1652,52 @@ The consolidated [Mobile frontend standards](mobile-frontend.md) govern Expo-spe
 and link the detailed form contract. Prefer native iOS navigation/material/selection behavior.
 
 For mobile record rows and pinned cards, use the shared `RowActions` component: omit the
-control for zero actions, show one accessible icon button for one action, and use the native
-iOS vertical-ellipsis (`⋮`) menu for multiple actions. Keep the 44-point target. Action names remain explicit
+control for zero actions, show one accessible icon button for one action, and use the shared
+[menu](#expo-menus-and-arrowheads) behind the `more` icon for multiple actions. Keep the 44-point target. Action names remain explicit
 in accessibility labels and menus. Pinned Projects/Lists appear only in their pinned section;
 unpinning returns them to the ordinary directory.
 
 Mobile component geometry is anchored to its top edge: leading record icons, including
 icons prefixing wrapped titles, sit at the top left; trailing action buttons/menus sit at
 the top right. Never vertically center them against a multiline title or metadata block.
-Use the vertical ellipsis (`⋮`) consistently for overflow actions. Project/list detail headings
+Use the `more` icon consistently for overflow actions. Project/list detail headings
 prefix the title with their semantic icon. Task checkbox and title share the top inset; keep
 the gap compact, with an expanded 44-point hit area that does not steal text taps. This applies
 to content rows and cards. Settings-style key/value rows instead center the icon, label,
 value and accessory vertically, including entity association fields.
+
+### Expo menus and arrowheads
+
+Cooper, December 24, 2026: menus and arrowheads in the iPhone app are the app's own, the same
+color, size and alignment everywhere.
+
+Every menu is `components/dropdown.tsx`, usually through `RowActions`, `EnumChoice` or the Tasks
+options menu. `DropdownMenu` opens one where a finger rests. Do not use Apple's SwiftUI Menu or
+Picker, or a context-menu library. Date and time pickers stay Apple's, and confirmations stay dialogs.
+
+- The surface is opaque: canvas in light and surface in dark, with a 20-point radius, a hairline
+  border and one soft shadow.
+- Rows are at least 48 points with 17-point text and 20-point registry icons in ink. The selected
+  value has a trailing check. Disabled rows are dimmed. A hairline parts groups, and destructive
+  rows are last, in the destructive color.
+- It opens under its control and lines up with the nearer side. It opens above when only there it
+  fits, stays inside the safe area and scrolls when it is tall.
+- Words wrap and stop growing at twice their size.
+- It scales and fades from its control. With Reduce Motion it appears at once.
+- A tap outside, the VoiceOver escape and the system's back request close it without acting.
+  VoiceOver moves to the first row and returns to the control.
+- What was picked runs after the menu has left, because iOS drops a sheet that opens while another
+  is closing. Never open a sheet from a menu of your own that skips this.
+
+Every arrowhead is `components/chevron.tsx`: `right` opens a page, `down` opens something in place,
+`up` closes it and `left` goes back. Use size `text` (14 points) beside words, with a 6-point gap,
+and `row` (16 points) at the end of a row, with nothing after it. It is secondary ink. Its box is as
+large as the drawing, so `alignItems: "center"` centers it against the whole label at every text size.
+Never type an arrow character or draw the `chevron` icon directly. A round Back button is the only
+exception.
+
+`components/menu-chevron-contract.test.ts` fails on a typed arrow, a directly drawn chevron and an
+imported system menu.
 
 ### Mobile entity vocabulary and time zones
 

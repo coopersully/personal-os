@@ -19,7 +19,7 @@ import {
   spokenDuration,
   todayHeadline,
 } from "./day-sky";
-import { todayAt } from "./today";
+import { carve, nextOnYourDay, todayAt } from "./today";
 
 const zone = "America/New_York";
 /** 10 AM in New York on December 9. */
@@ -88,7 +88,7 @@ describe("the sky", () => {
     expect(sky(today, when).blocks).toEqual([]);
     expect(todayHeadline(todayAt(today, when), when)).toMatchObject({
       title: "Late train in 35 minutes",
-      detail: "12:15 AM.",
+      detail: "12:15.",
     });
   });
 
@@ -103,13 +103,21 @@ describe("the sky", () => {
         later: [
           occurrence("A", at("13:00"), at("14:00")),
           occurrence("B", at("13:30"), at("14:30"), { calendarId: "unknown" }),
-          occurrence("Free", at("16:00"), at("17:00"), {}, { countsAsNext: false }),
+          occurrence(
+            "Free",
+            at("16:00"),
+            at("17:00"),
+            { transparency: "free" },
+            { countsAsNext: false },
+          ),
+          occurrence("Theirs", at("18:00"), at("19:00"), {}, { countsAsNext: false }),
         ],
       }),
     ).blocks;
-    expect(blocks.map(({ lane, lanes }) => [lane, lanes])).toEqual([
-      [0, 2],
-      [1, 2],
+    expect(blocks.map(({ lane, lanes, theirs }) => [lane, lanes, theirs])).toEqual([
+      [0, 2, false],
+      [1, 2, false],
+      [0, 1, true],
     ]);
     expect(blocks[1]?.color).toBe("#777ce3");
   });
@@ -127,6 +135,20 @@ describe("the sky", () => {
     ]);
     const unknown = { ...freeTime, coverage: { complete: false, reasons: [] } };
     expect(sky(answer({ freeTime: unknown })).free).toEqual([]);
+  });
+
+  it("never calls time free under an event it draws", () => {
+    const blocks = [{ startsAt: at("16:00"), endsAt: at("20:00"), minutes: 240 }];
+    const theirs = occurrence("Dinner", at("17:00"), at("18:00"), {}, { countsAsNext: false });
+    const today = answer({ later: [theirs], freeTime: { ...answer().freeTime, blocks } });
+    expect(sky(today).free).toEqual([
+      { start: 960, end: 1020 },
+      { start: 1080, end: 1200 },
+    ]);
+    expect(carve([{ start: 0, end: 10 }], [{ start: 10, end: 20 }])).toEqual([
+      { start: 0, end: 10 },
+    ]);
+    expect(carve([{ start: 5, end: 10 }], [{ start: 0, end: 20 }])).toEqual([]);
   });
 
   it("keeps today's finished events that held time, and nothing it can't place", () => {
@@ -152,11 +174,15 @@ describe("the sky", () => {
       now,
       zone,
     );
-    expect(kept.map(({ title }) => title)).toEqual(["Done", "Shared"]);
+    expect(kept.map(({ title }) => title)).toEqual(["Done", "Shared", "Theirs"]);
     const overnight = event("Overnight", at("22:00", 8), at("01:00"));
     const drawn = sky(answer(), now, [...kept, overnight]);
     expect(drawn.from).toBe(420);
-    expect(drawn.blocks.map(({ finished }) => finished)).toEqual([true, true]);
+    expect(drawn.blocks.map(({ finished, theirs }) => [finished, theirs])).toEqual([
+      [true, false],
+      [true, false],
+      [true, true],
+    ]);
   });
 
   it("notices a repeating event that may have finished, and none that can't have", () => {
@@ -189,7 +215,7 @@ describe("the sky", () => {
       { allDay: true },
       { status: "cancelled" },
       { transparency: "free" },
-      { calendarId: "sam" },
+      { calendarId: "gone" },
       { endsAt: at("12:00") },
     ])
       expect(missed("FREQ=DAILY", extra)).toBe(false);
@@ -230,12 +256,27 @@ describe("the sky", () => {
 describe("the sentence", () => {
   const lunch = occurrence("Lunch", at("12:00"), at("13:00"), { location: "Cafe\nBack room" });
 
+  it("leads with what comes first on the day, whoever's calendar it is on", () => {
+    const dinner = occurrence("Dinner", at("17:00"), at("18:00"), {}, { countsAsNext: false });
+    const plan = occurrence("Plan tomorrow", at("20:00"), at("20:30"));
+    const words = (later: CalendarOccurrence[]) =>
+      todayHeadline(nextOnYourDay(todayAt(answer({ later }), now), now), now);
+    expect(words([dinner, plan])).toMatchObject({ lead: dinner, detail: "5:00." });
+    expect(words([dinner]).lead).toBe(dinner);
+    const free = { ...dinner, event: { ...dinner.event, transparency: "free" as const } };
+    expect(words([free, plan]).lead).toBe(plan);
+    expect(nextOnYourDay(todayAt(answer({ later: [plan, dinner] }), now), now)).toMatchObject({
+      next: { startsInMinutes: 420, joinUrl: null },
+      later: [plan],
+    });
+  });
+
   it("names the next event, its place and a clash", () => {
     const review = occurrence("Review", at("12:30"), at("13:30"));
     expect(todayHeadline(todayAt(answer({ later: [lunch, review] }), now), now)).toEqual({
       lead: lunch,
       title: "Lunch in 2 hours",
-      detail: "12:00 PM at Cafe Back room. Overlaps Review.",
+      detail: "12:00 at Cafe Back room. Overlaps Review.",
     });
     const later = new Date(at("12:01"));
     expect(todayHeadline(todayAt(answer({ later: [lunch, review] }), later), later)).toMatchObject({
@@ -258,7 +299,13 @@ describe("the sentence", () => {
     );
     // Neither a trip of several days nor an event that holds no time hides the next one.
     const trip = occurrence("Trip", at("09:00", 8), at("12:00", 11));
-    const theirs = occurrence("Sam", at("09:00"), at("11:00"), {}, { countsAsNext: false });
+    const theirs = occurrence(
+      "Sam",
+      at("09:00"),
+      at("11:00"),
+      { transparency: "free" },
+      { countsAsNext: false },
+    );
     for (const item of [trip, theirs])
       expect(todayHeadline(answer({ happeningNow: [item], next }), now)).toMatchObject({
         lead: dinner,
@@ -273,7 +320,13 @@ describe("the sentence", () => {
       title: "Call until 10:20 AM",
       detail: "Nothing else today.",
     });
-    const theirs = occurrence("Sam", at("15:00"), at("16:00"), {}, { countsAsNext: false });
+    const theirs = occurrence(
+      "Sam",
+      at("15:00"),
+      at("16:00"),
+      { transparency: "free" },
+      { countsAsNext: false },
+    );
     expect(todayHeadline({ ...today, later: [theirs] }, now).detail).toBe(
       "Nothing else holds your time today.",
     );
@@ -286,7 +339,13 @@ describe("the sentence", () => {
 
   it("says what is true when nothing is left", () => {
     expect(todayHeadline(answer(), now)).toEqual({ lead: null, title: "Nothing else today" });
-    const theirs = occurrence("Sam", at("15:00"), at("16:00"), {}, { countsAsNext: false });
+    const theirs = occurrence(
+      "Sam",
+      at("15:00"),
+      at("16:00"),
+      { transparency: "free" },
+      { countsAsNext: false },
+    );
     expect(todayHeadline(answer({ later: [theirs] }), now).title).toBe(
       "Nothing else holds your time today",
     );

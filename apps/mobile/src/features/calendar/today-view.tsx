@@ -1,4 +1,4 @@
-import type { CalendarAheadItem, CalendarOccurrence, CalendarToday } from "@personal-os/domain";
+import type { CalendarAheadItem, CalendarToday } from "@personal-os/domain";
 import { localDateAt, localDateToIso, parseLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { Fragment, useContext } from "react";
@@ -76,28 +76,19 @@ export function TodayAnswer({
   today,
   now,
   calendars,
-  lead,
 }: {
   today: CalendarToday;
   now: Date;
   calendars: CalendarsById;
-  /**
-   * The event the drawing above already names, with its links; null when it names none. The next
-   * commitment then joins the rest of today instead of having a section of its own.
-   */
-  lead?: CalendarOccurrence | null;
 }) {
   const t = useTheme();
   const open = useContext(CalendarEventNavigation);
   const day = parseLocalDate(today.date);
-  const pictured = lead !== undefined;
   const next = today.next?.occurrence;
   // Late in the evening the next commitment can be just past midnight, so not part of today.
   const tomorrow =
     !!next && localDateToIso(localDateAt(new Date(next.startsAt), today.timeZone)) > today.date;
-  const rows = restOfToday(
-    pictured && next && !tomorrow ? { ...today, later: [next, ...today.later] } : today,
-  );
+  const rows = restOfToday(today);
   const caveats = freeTimeCaveats(today);
   const availabilityComplete = hasCompleteAvailability(today);
   const notes = availabilityComplete ? dayNotes(today.checks, today.timeZone, now) : [];
@@ -133,59 +124,40 @@ export function TodayAnswer({
                   leading={<CalendarDot color={eventColor(occurrence.event, calendars)} />}
                   onPress={() => open(occurrence.event)}
                 />
-                {occurrence !== lead && <AttendanceActions event={occurrence.event} />}
+                <AttendanceActions event={occurrence.event} />
               </Fragment>
             ))}
           </Card>
         </View>
       )}
-      {(!pictured || tomorrow) && (
-        <View style={{ gap: spacing.sm }}>
-          <SectionTitle>{tomorrow ? "After midnight" : "Next"}</SectionTitle>
-          {next ? (
-            <Card rows>
-              <RecordRow
-                title={next.event.title}
-                subtitle={[
-                  `${formatClock(next.startsAt, today.timeZone)} · ${startsInLabel(next.startsAt, now)}`,
-                  eventPlace(next.event),
-                  calendars.get(next.event.calendarId)?.name,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                leading={<CalendarDot color={eventColor(next.event, calendars)} />}
-                onPress={() => open(next.event)}
-              />
-              {next !== lead && <AttendanceActions event={next.event} />}
-            </Card>
-          ) : (
-            <Card>
-              <Copy>No upcoming commitments on shown calendars.</Copy>
-            </Card>
-          )}
-        </View>
-      )}
+      <View style={{ gap: spacing.sm }}>
+        <SectionTitle>{tomorrow ? "After midnight" : "Next"}</SectionTitle>
+        {next ? (
+          <Card rows>
+            <RecordRow
+              title={next.event.title}
+              subtitle={[
+                `${formatClock(next.startsAt, today.timeZone)} · ${startsInLabel(next.startsAt, now)}`,
+                eventPlace(next.event),
+                calendars.get(next.event.calendarId)?.name,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              leading={<CalendarDot color={eventColor(next.event, calendars)} />}
+              onPress={() => open(next.event)}
+            />
+            <AttendanceActions event={next.event} />
+          </Card>
+        ) : (
+          <Card>
+            <Copy>No upcoming commitments on shown calendars.</Copy>
+          </Card>
+        )}
+      </View>
       {hasRest && (
         <View style={{ gap: spacing.sm }}>
-          {pictured ? (
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "baseline",
-                justifyContent: "space-between",
-                columnGap: spacing.sm,
-              }}
-            >
-              <SectionTitle>Rest of today</SectionTitle>
-              {freeTotal}
-            </View>
-          ) : (
-            <>
-              <SectionTitle>Rest of today</SectionTitle>
-              {freeTotal}
-            </>
-          )}
+          <SectionTitle>Rest of today</SectionTitle>
+          {freeTotal}
           {today.allDay.length + rows.length ? (
             <Card rows>
               {today.allDay.map((occurrence) => (
@@ -228,7 +200,7 @@ export function TodayAnswer({
                 size={16}
                 color={t.secondary}
               />
-              <Copy>{note.text}</Copy>
+              <Copy>{`${note.title}, ${note.when}.`}</Copy>
             </View>
           ))}
           {caveats.map((caveat) => (

@@ -68,7 +68,7 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     update_finance_recurring_obligation: domain.updateFinanceRecurringObligationInputSchema,
     manage_finance_goal: domain.manageFinanceGoalInputSchema,
     manage_finance_rule: domain.manageFinanceRuleInputSchema,
-    manage_finance_recurring_item: domain.manageFinanceRecurringItemInputSchema,
+    manage_finance_recurring_item: domain.manageFinanceRecurringItemAgentInputSchema,
     manage_finance_budget_bucket: domain.manageFinanceBudgetBucketInputSchema,
   };
   function fields(schema: unknown): Set<string> {

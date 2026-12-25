@@ -13,6 +13,9 @@ import {
   WorkspaceDecisions,
 } from "./finance-decisions";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("./inbox-review", () => ({ InboxReview: () => <div>Inbox review</div> }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -22,6 +25,12 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
+vi.mock("../../components/editor-header", () => ({ editorActionsOptions: () => ({}) }));
+vi.mock("../manager/week-reply", () => ({
+  useWeekPlan: () => undefined,
+  weekReplyId: () => null,
+  WeekReply: () => null,
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return {

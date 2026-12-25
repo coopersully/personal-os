@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactNode } from "react";
+import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Modal } from "../../components/modal";
 import { modalLeaveMs } from "../../components/open-modals";
@@ -21,6 +21,11 @@ const h = vi.hoisted(() => ({
   keyboard: {} as Record<string, () => void>,
   saved: null as string | null,
   workspaces: undefined as string[] | undefined,
+  setup: null as string | null,
+  session: {},
+  shouldOpen: vi.fn(),
+  shouldOpenFinance: vi.fn(),
+  hasLeft: vi.fn(),
   setItem: vi.fn(async () => {}),
   alerts: vi.fn(),
   askAlerts: vi.fn(),
@@ -40,7 +45,16 @@ vi.mock("react-native", async () => ({
   },
 }));
 vi.mock("../auth/context", () => ({
-  useAuth: () => ({ state: { user: { workspaces: h.workspaces } } }),
+  useAuth: () => ({
+    session: h.session,
+    state: {
+      user: {
+        id: "owner",
+        workspaces: h.workspaces,
+        ...(h.setup && { setup: { status: h.setup } }),
+      },
+    },
+  }),
 }));
 vi.mock("expo-router", () => ({
   router: h.router,
@@ -53,6 +67,11 @@ vi.mock("../auth/first-tour", () => ({
     h.tour(ready);
     return null;
   },
+}));
+vi.mock("../auth/first-setup-memory", () => ({
+  shouldOpenSetup: h.shouldOpen,
+  shouldOpenFinanceSetup: h.shouldOpenFinance,
+  hasLeftSetup: h.hasLeft,
 }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => h.saved,
@@ -70,27 +89,8 @@ vi.mock("expo-location", () => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
-vi.mock("../../components/setup-avatar", () => ({
-  SetupAvatarMotion: ({ children }: PropsWithChildren) => children,
-}));
-vi.mock("../../components/guided-setup-page", () => ({
-  GuidedSetupPage: (props: {
-    children: ReactNode;
-    title: string;
-    next: () => void;
-    nextLabel: string;
-    disabled: boolean;
-    secondary?: () => void;
-  }) => (
-    <main>
-      <h1>{props.title}</h1>
-      {props.children}
-      {props.secondary && <button type="button">Other</button>}
-      <button type="button" disabled={props.disabled} onClick={props.next}>
-        {props.nextLabel}
-      </button>
-    </main>
-  ),
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
 }));
 // Vitest resolves the browser file; these screens are the iPhone's.
 vi.mock("./device", async (original) => ({
@@ -108,6 +108,10 @@ beforeEach(() => {
   h.segments = ["(workspaces)", "today"];
   h.saved = null;
   h.workspaces = undefined;
+  h.setup = null;
+  h.shouldOpen.mockResolvedValue(true);
+  h.shouldOpenFinance.mockResolvedValue(true);
+  h.hasLeft.mockReturnValue(false);
   h.router.canGoBack.mockReturnValue(true);
   alerts(0);
   place("undetermined");
@@ -353,4 +357,73 @@ it("collects nothing up front in a browser", async () => {
   expect(await real.pendingPermissions()).toEqual({ notifications: false, location: false });
   expect(await real.requestNotifications()).toBe(false);
   expect(await real.requestLocation()).toBe(false);
+});
+
+it("opens first setup after permissions, and the tour only once setup is over", async () => {
+  h.setup = "in_progress";
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+  await go(view, "permissions");
+  await go(view, "(workspaces)", "today");
+  expect(h.router.push).toHaveBeenLastCalledWith("/first-setup");
+  await go(view, "first-setup");
+  await go(view, "(workspaces)", "today");
+  // Left unfinished, it waits for the next launch rather than reopening at once.
+  expect(h.router.push).toHaveBeenCalledTimes(2);
+  expect(h.tour).not.toHaveBeenCalledWith(true);
+  h.setup = "complete";
+  await go(view, "(workspaces)", "today");
+  expect(h.tour).toHaveBeenLastCalledWith(true);
+});
+
+it("starts the tour for someone who left setup, though the account doesn't know yet", async () => {
+  h.setup = "not_started";
+  alerts(2);
+  place("denied");
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/first-setup");
+  await go(view, "first-setup");
+  h.hasLeft.mockReturnValue(true);
+  await go(view, "(workspaces)", "today");
+  expect(h.tour).toHaveBeenLastCalledWith(true);
+  expect(h.router.push).toHaveBeenCalledOnce();
+});
+
+it("keeps an account already in use out of setup, also when that can't be read", async () => {
+  h.setup = "not_started";
+  alerts(2);
+  place("denied");
+  h.shouldOpen.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error("offline"));
+  for (let launch = 0; launch < 2; launch++) {
+    await prompt();
+    expect(h.tour).toHaveBeenLastCalledWith(true);
+    cleanup();
+  }
+  expect(h.shouldOpen).toHaveBeenCalledTimes(2);
+  expect(h.router.push).not.toHaveBeenCalled();
+});
+
+it("gives a Finances-only account Finances' own setup, then the tour", async () => {
+  h.setup = "not_started";
+  h.workspaces = ["finances"];
+  alerts(2);
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/finance-setup");
+  expect(h.shouldOpen).not.toHaveBeenCalled();
+  await go(view, "finance-setup");
+  await go(view, "(workspaces)", "finances");
+  expect(h.tour).toHaveBeenLastCalledWith(true);
+  expect(h.router.push).toHaveBeenCalledOnce();
+});
+
+it("has no setup for an account with neither every workspace nor Finances", async () => {
+  h.setup = "not_started";
+  h.workspaces = ["mail"];
+  alerts(2);
+  await prompt();
+  expect(h.router.push).not.toHaveBeenCalled();
+  expect(h.tour).toHaveBeenLastCalledWith(true);
 });

@@ -3,7 +3,7 @@ import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
-import { touchTarget, useTheme, workspaceColor } from "../../theme";
+import { useTheme, workspaceColor } from "../../theme";
 import { useCalendarScope } from "./data";
 
 /** Match Calendar's join-link policy even when a cached/older client payload is used. */
@@ -150,14 +150,26 @@ async function handoff(
   }
 }
 
+/** The links an event has, and what opens each of them. */
+export function useAttendance(event: CalendarEvent) {
+  const { api } = useCalendarScope();
+  const links = attendanceLinks(event);
+  return {
+    ...links,
+    open: (kind: "join" | "directions") => {
+      const url = links[kind];
+      if (url) void handoff(event, url, kind, api);
+    },
+  };
+}
+
 /**
  * Join and Directions, whenever the event has them. Opening the other app is its own confirmation,
  * so only a failure is reported. No event mutation, guest message or attendance inference.
  */
 export function AttendanceActions({ event }: { event: CalendarEvent }) {
   const t = useTheme();
-  const { api } = useCalendarScope();
-  const { join, directions } = attendanceLinks(event);
+  const { join, directions, open } = useAttendance(event);
   return (
     <>
       {join && (
@@ -166,7 +178,7 @@ export function AttendanceActions({ event }: { event: CalendarEvent }) {
           subtitle={new URL(join).hostname}
           accessibilityHint="Opens the meeting link"
           leading={<Icon name="people" color={workspaceColor(t, "calendar")} />}
-          onPress={() => void handoff(event, join, "join", api)}
+          onPress={() => open("join")}
         />
       )}
       {directions && (
@@ -174,7 +186,7 @@ export function AttendanceActions({ event }: { event: CalendarEvent }) {
           title="Directions · Google Maps"
           accessibilityHint="Opens directions to the event location"
           leading={<Icon name="location" color={t.secondary} />}
-          onPress={() => void handoff(event, directions, "directions", api)}
+          onPress={() => open("directions")}
         />
       )}
     </>
@@ -183,8 +195,7 @@ export function AttendanceActions({ event }: { event: CalendarEvent }) {
 
 /** The same two links as buttons on the sky; nothing when the event has neither. */
 export function AttendanceButtons({ event }: { event: CalendarEvent }) {
-  const { api } = useCalendarScope();
-  const links = attendanceLinks(event);
+  const links = useAttendance(event);
   const buttons = [
     { kind: "directions", label: "Directions", url: links.directions, primary: !links.join },
     { kind: "join", label: "Join call", url: links.join, primary: true },
@@ -204,12 +215,13 @@ export function AttendanceButtons({ event }: { event: CalendarEvent }) {
                   ? "Opens the meeting link"
                   : "Opens directions to the event location in Google Maps"
               }
-              onPress={() => void handoff(event, url, kind, api)}
+              onPress={() => links.open(kind)}
+              hitSlop={{ top: 2, bottom: 2 }}
               style={({ pressed }) => ({
-                minHeight: touchTarget,
+                minHeight: 42,
                 justifyContent: "center",
                 paddingHorizontal: 18,
-                borderRadius: touchTarget / 2,
+                borderRadius: 21,
                 backgroundColor: primary ? "#ffffff" : "rgba(255,255,255,0.18)",
                 opacity: pressed ? 0.6 : 1,
               })}

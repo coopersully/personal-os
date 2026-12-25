@@ -65,11 +65,26 @@ export function suggestionCopy(suggestion: HabitSuggestion) {
     timeZone: suggestion.timeZone,
   }).formatToParts(new Date(suggestion.startsAt));
   const part = (type: string) => when.find((item) => item.type === type)?.value ?? "";
+  const minute = part("minute") === "00" ? "" : `:${part("minute")}`;
+  const done =
+    suggestion.completed === 0
+      ? "Not yet"
+      : suggestion.completed === 1
+        ? "Once"
+        : `${suggestion.completed} times`;
   return {
-    question: `Plan “${suggestion.name}” for ${part("weekday")} at ${part("hour")}:${part("minute")} ${part("dayPeriod")}?`,
-    detail: `${suggestion.completed} of ${suggestion.daysPerWeek} days so far this week. That time is free.`,
+    question: `${suggestion.name} ${part("weekday")} at ${part("hour")}${minute} ${part("dayPeriod")}?`,
+    detail: `${done} this week, and that time is free.`,
   };
 }
+
+export const habitKinds = [
+  { value: "yes_no", label: "Check it off" },
+  { value: "duration", label: "Minutes" },
+  { value: "count", label: "A count" },
+  { value: "quantity", label: "An amount" },
+];
+export const sessionLengths = [10, 15, 20, 30, 45, 60, 90];
 
 export type HabitDraft = {
   name: string;

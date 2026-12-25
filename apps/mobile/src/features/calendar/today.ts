@@ -44,6 +44,48 @@ export function freeBlockLabel(
 export const holdsTime = (occurrence: CalendarOccurrence) => occurrence.countsAsNext !== false;
 
 /**
+ * Whether an occurrence is part of the day on the iPhone's Next: also what is on a calendar the
+ * person shows but can't change, such as a family's. Free time stays the server's own rule.
+ */
+export const onYourDay = (occurrence: CalendarOccurrence) =>
+  holdsTime(occurrence) ||
+  (occurrence.event.status !== "cancelled" && occurrence.event.transparency !== "free");
+
+/** The answer with the first thing still ahead on the person's day as next, whoever's it is. */
+export function nextOnYourDay(today: CalendarToday, now: Date): CalendarToday {
+  const upcoming = [...(today.next ? [today.next.occurrence] : []), ...today.later].sort(
+    (one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt),
+  );
+  const next = upcoming.find(onYourDay);
+  if (!next || next === today.next?.occurrence) return today;
+  return {
+    ...today,
+    next: {
+      occurrence: next,
+      startsInMinutes: Math.ceil((Date.parse(next.startsAt) - now.getTime()) / 60_000),
+      joinUrl: null,
+    },
+    later: upcoming.filter((occurrence) => occurrence !== next),
+  };
+}
+
+type Stretch = { start: number; end: number };
+/** What is left of some free stretches once what is shown over them is taken out. */
+export const carve = (free: readonly Stretch[], taken: readonly Stretch[]) =>
+  taken.reduce<Stretch[]>(
+    (left, { start, end }) =>
+      left.flatMap((stretch) =>
+        start >= stretch.end || end <= stretch.start
+          ? [stretch]
+          : [
+              { start: stretch.start, end: start },
+              { start: end, end: stretch.end },
+            ].filter((piece) => piece.end > piece.start),
+      ),
+    [...free],
+  );
+
+/**
  * The answer moved on to `now`, between two reads of it: ended events drop out, started ones are
  * happening, and the first commitment still ahead is next.
  */
@@ -133,13 +175,14 @@ export function freeTimeCaveats(today: CalendarToday): string[] {
  */
 export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date) {
   const current = now.getTime();
-  const notes: { key: string; kind: "meal" | "overload"; text: string }[] = [];
+  const notes: { key: string; kind: "meal" | "overload"; title: string; when: string }[] = [];
   for (const meal of checks.meals) {
     if (meal.hasRoom || Date.parse(meal.window.endsAt) <= current) continue;
     notes.push({
       key: `meal-${meal.meal}`,
       kind: "meal",
-      text: `No room for ${meal.meal}, ${freeBlockLabel(meal.window, timeZone)}.`,
+      title: `No room for ${meal.meal}`,
+      when: freeBlockLabel(meal.window, timeZone),
     });
   }
   const { overload } = checks;
@@ -147,7 +190,8 @@ export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date)
     notes.push({
       key: "overload",
       kind: "overload",
-      text: `${durationLabel(overload.minutes)} with no break, ${freeBlockLabel(overload, timeZone)}.`,
+      title: `${durationLabel(overload.minutes)} with no break`,
+      when: freeBlockLabel(overload, timeZone),
     });
   return notes;
 }

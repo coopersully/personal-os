@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import { Text, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
+import { hasPictures } from "../../components/picture-chrome";
 import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
 import { useTheme } from "../../theme";
@@ -15,7 +16,16 @@ export function MemoryBody({
   return (
     <View style={{ flex: 1 }}>
       <Screen onRefresh={onRefresh}>
-        <View style={{ gap: 20, paddingBottom: save ? 84 : 0 }}>{children}</View>
+        <View
+          style={{
+            gap: 20,
+            paddingBottom: save ? 84 : 0,
+            // iPhone pages keep 18 beside their content; the shared screen keeps 20.
+            marginHorizontal: hasPictures ? -2 : 0,
+          }}
+        >
+          {children}
+        </View>
       </Screen>
       {save}
     </View>

@@ -3,6 +3,7 @@ import type {
   Calendar,
   CalendarCommitmentProposal,
   CalendarEvent,
+  CalendarEventCopies,
   CalendarEventMutationRevision,
   CalendarReview,
   CalendarStatus,
@@ -138,6 +139,13 @@ export function createCalendarApiClient(request: ApiRequest) {
     async listCalendars(): Promise<Calendar[]> {
       const response = await request<{ calendars: Calendar[] }>("/v1/calendars");
       return response.calendars;
+    },
+    /** The records folded into the events `listEvents` returns for the same range. */
+    async listEventCopies(query: EventListQuery): Promise<CalendarEventCopies[]> {
+      const response = await request<{ copies: CalendarEventCopies[] }>(
+        `/v1/events/copies?${toQuery(query)}`,
+      );
+      return response.copies;
     },
     async listEvents(query: EventListQuery): Promise<CalendarEvent[]> {
       const response = await request<{ events: CalendarEvent[] }>(`/v1/events?${toQuery(query)}`);

@@ -13,7 +13,7 @@ import {
   layoutDayEvents,
   localMinuteAt,
 } from "./logic";
-import { hasCompleteAvailability, holdsTime, occurrenceEvent } from "./today";
+import { carve, hasCompleteAvailability, holdsTime, occurrenceEvent, onYourDay } from "./today";
 import type { CalendarsById } from "./ui";
 
 /** Everything the sky draws, in minutes after local midnight. */
@@ -23,6 +23,8 @@ export type DaySky = {
   now: number;
   blocks: SkyBlock[];
   free: { start: number; end: number }[];
+  /** The words on the free time, when the page offers one gap: "4 to 6". */
+  offer?: string;
 };
 export type SkyBlock = {
   start: number;
@@ -31,6 +33,8 @@ export type SkyBlock = {
   lane: number;
   lanes: number;
   finished: boolean;
+  /** On a calendar the person shows but can't change, so it is drawn as an outline. */
+  theirs?: boolean;
 };
 
 const hour = 60;
@@ -98,11 +102,19 @@ export function skyInk(minute: number) {
   return contrast("#202024", sky) >= contrast("#ffffff", sky) ? "#202024" : "#ffffff";
 }
 
+/** Whether an event is on a calendar the person can change, or is a copy of one that is. */
+function isYours(event: CalendarEvent, calendars: CalendarsById) {
+  return [event.calendarId, ...(event.sourceCalendarIds ?? [])].some((id) => {
+    const calendar = calendars.get(id);
+    return !!calendar && (calendar.isPrimary || calendar.isWritable);
+  });
+}
+
 /**
  * Timed events that have already ended today. The today answer leaves them out, so they come from
- * the day's events. Copies of an event on the list, events that hold no time, events on other
- * people's calendars and invitations the account declined are left out, as the answer does. A
- * repeating event's record has only its first date, so its time today can't be drawn.
+ * the day's events. Copies of an event on the list, events that hold no time and invitations the
+ * account declined are left out, as the answer does. A repeating event's record has only its first
+ * date, so its time today can't be drawn.
  */
 export function finishedEvents(
   events: readonly CalendarEvent[],
@@ -112,10 +124,6 @@ export function finishedEvents(
 ): CalendarEvent[] {
   const today = localDateAt(now, timeZone);
   const listed = new Set(events.map((event) => event.id));
-  const own = (id: string) => {
-    const calendar = calendars.get(id);
-    return !!calendar && (calendar.isPrimary || calendar.isWritable);
-  };
   return events.filter((event) => {
     const account = calendars.get(event.calendarId)?.source?.accountLabel?.toLowerCase();
     return (
@@ -126,7 +134,7 @@ export function finishedEvents(
       event.status !== "cancelled" &&
       event.transparency !== "free" &&
       !(event.blockSourceEventId && listed.has(event.blockSourceEventId)) &&
-      (own(event.calendarId) || !!event.sourceCalendarIds?.some(own)) &&
+      calendars.has(event.calendarId) &&
       !event.attendees?.some(
         ({ email, response }) => response === "declined" && email.toLowerCase() === account,
       )
@@ -139,11 +147,14 @@ export function daySky({
   finished,
   calendars,
   now,
+  offer,
 }: {
   today: CalendarToday;
   finished: readonly CalendarEvent[];
   calendars: CalendarsById;
   now: Date;
+  /** The one gap a question is about; the rest of the free time is then left out. */
+  offer?: { startsAt: string; endsAt: string; words: string } | undefined;
 }): DaySky {
   const { timeZone } = today;
   const day = parseLocalDate(today.date);
@@ -153,11 +164,15 @@ export function daySky({
     ...(today.next ? [today.next.occurrence] : []),
     ...today.later,
   ]
-    .filter(holdsTime)
-    .map(occurrenceEvent)
+    .filter(onYourDay)
+    .map((item) => ({ event: occurrenceEvent(item), theirs: !holdsTime(item) }))
     // The next commitment may be just past midnight, off the right edge of this sky.
-    .filter((event) => eventOccursOnDay(event, day, timeZone));
-  const blocks = layoutDayEvents([...finished, ...ahead], day, timeZone)
+    .filter(({ event }) => eventOccursOnDay(event, day, timeZone));
+  const theirs = new Set([
+    ...finished.filter((event) => !isYours(event, calendars)),
+    ...ahead.filter((item) => item.theirs).map(({ event }) => event),
+  ]);
+  const blocks = layoutDayEvents([...finished, ...ahead.map(({ event }) => event)], day, timeZone)
     .map(({ event, startMinute, endMinute, column, columns }) => ({
       start: startMinute,
       end: endMinute,
@@ -165,16 +180,19 @@ export function daySky({
       lane: column,
       lanes: columns,
       finished: Date.parse(event.endsAt) <= now.getTime(),
+      theirs: theirs.has(event),
     }))
     // Last night's event is over; it must not stretch today's sky back to midnight.
     .filter((block) => !(block.finished && block.start === 0));
-  const free = (hasCompleteAvailability(today) ? today.freeTime.blocks : [])
+  const gaps = (offer ? [offer] : hasCompleteAvailability(today) ? today.freeTime.blocks : [])
     .filter((block) => Date.parse(block.endsAt) > now.getTime())
     .map((block) => {
       const start = Math.max(minute, localMinuteAt(new Date(block.startsAt), timeZone));
       return { start, end: localMinuteAt(new Date(block.endsAt), timeZone) || 24 * hour };
     })
     .filter((block) => block.end > block.start);
+  // The server leaves other people's events out of what is busy, but a gap never runs under one.
+  const free = offer ? gaps : carve(gaps, blocks);
   const first = Math.min(minute - nowMargin, ...[...blocks, ...free].map(({ start }) => start));
   const last = Math.max(minute + nowMargin, ...[...blocks, ...free].map(({ end }) => end));
   return {
@@ -183,6 +201,7 @@ export function daySky({
     now: minute,
     blocks,
     free,
+    ...(offer && { offer: offer.words }),
   };
 }
 
@@ -208,14 +227,13 @@ export function mayMissRepeating(
     ),
   );
   return events.some((event) => {
-    const calendar = calendars.get(event.calendarId);
     if (
       !event.recurrence.length ||
       event.provider === "google" ||
       event.allDay ||
       event.status === "cancelled" ||
       event.transparency === "free" ||
-      !(calendar?.isPrimary || calendar?.isWritable) ||
+      !calendars.has(event.calendarId) ||
       ahead.has(event.id) ||
       Date.parse(event.endsAt) > now.getTime()
     )
@@ -299,10 +317,10 @@ export function todayHeadline(
   now: Date,
 ): { title: string; detail?: string; lead: CalendarOccurrence | null } {
   const next = today.next?.occurrence;
-  const current = today.happeningNow.filter(holdsTime);
+  const current = today.happeningNow.filter(onYourDay);
   const clash =
     next &&
-    [...current, ...today.later.filter(holdsTime)].find(
+    [...current, ...today.later.filter(onYourDay)].find(
       (other) =>
         Date.parse(other.startsAt) < Date.parse(next.endsAt) &&
         Date.parse(other.endsAt) > Date.parse(next.startsAt),
@@ -316,17 +334,17 @@ export function todayHeadline(
       lead: next,
       title: `${shorten(next.event.title, 60)} in ${spokenDuration(minutesUntil(next.startsAt, now))}`,
       detail: [
-        `${formatClock(next.startsAt, today.timeZone)}${place ? ` at ${shorten(place, 60)}` : ""}.`,
+        `${formatClock(next.startsAt, today.timeZone).replace(/ [AP]M$/, "")}${place ? ` at ${shorten(place, 60)}` : ""}.`,
         overlaps,
       ]
         .filter(Boolean)
         .join(" "),
     };
   }
-  // All-day events, and events on other people's calendars or marked free, are still on the list below.
+  // All-day events and events marked free are still on the list below.
   const others =
     today.allDay.length > 0 ||
-    [...today.happeningNow, ...today.later].some((item) => !holdsTime(item));
+    [...today.happeningNow, ...today.later].some((item) => !onYourDay(item));
   if (!lead)
     return {
       lead: null,

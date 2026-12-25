@@ -15,6 +15,8 @@ export const browseScopes = {
   scheduled: { view: "all", reserved: "scheduled", sort: "reserved" },
   reminders: { view: "all", kind: "reminder" },
   tasks: { view: "all", kind: "task" },
+  /** No deadline, no reserved time and no chosen day. */
+  undated: { view: "all", kind: "task", due: "none", reserved: "none", workDay: "none" },
   trash: { view: "trash" },
   history: { view: "history" },
 } satisfies Record<string, TaskScope>;

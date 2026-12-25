@@ -952,3 +952,21 @@ it("rereads Today only when the app becomes active, and opens a bare query path 
   openGlancePath("?from=widget");
   expect(h.push).toHaveBeenLastCalledWith("/");
 });
+
+it("asks for the day where the phone is as soon as nohmi opens after landing", async () => {
+  h.api.getTodayGlance.mockImplementation(async (timeZone = "UTC") => glance({ timeZone }));
+  const { client } = mount();
+  await screen.findByText("Loaded");
+  const landed = vi
+    .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+    .mockReturnValue({ timeZone: "America/Chicago" } as Intl.ResolvedDateTimeFormatOptions);
+  h.api.getTodayGlance.mockClear();
+  act(() => h.listener?.("active"));
+  await waitFor(() =>
+    expect(client.getQueryData(["today", "owner", "glance"])).toMatchObject({
+      timeZone: "America/Chicago",
+    }),
+  );
+  expect(h.api.getTodayGlance).toHaveBeenCalledExactlyOnceWith("America/Chicago");
+  landed.mockRestore();
+});

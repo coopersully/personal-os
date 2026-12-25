@@ -188,6 +188,7 @@ export function createTaskWorkspaceService({
           if (query.due === "overdue")
             conditions.push(lt(reminders.dueAt, new Date(asOf)), eq(lifecycle, "open"));
           if (query.reserved === "none") conditions.push(isNull(scheduled));
+          if (query.workDay === "none") conditions.push(sql`${workDay} IS NULL`);
           if (query.reserved === "scheduled") conditions.push(isNotNull(scheduled));
           if (query.dueAfter) conditions.push(gte(reminders.dueAt, new Date(query.dueAfter)));
           if (query.dueBefore) conditions.push(lte(reminders.dueAt, new Date(query.dueBefore)));

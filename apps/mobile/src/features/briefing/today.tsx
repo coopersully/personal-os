@@ -1,4 +1,5 @@
 import {
+  isLocalToday,
   shortClock,
   TODAY_GLANCE_CHECKLIST_LIMIT,
   TODAY_GLANCE_NEEDS_YOU_LIMIT,
@@ -6,6 +7,7 @@ import {
   type TodayGlanceChecklistItem,
   type TodayGlanceItem,
   type TodayGlanceNextEvent,
+  type TodayGlanceTomorrowItem,
   todayHeadline,
   todaySourceAlerts,
 } from "@personal-os/domain";
@@ -40,7 +42,7 @@ import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-
 import { useTodaySky } from "./sky-context";
 import { TodayAlert } from "./today-alert";
 import { TodayHeroBackdrop } from "./today-hero";
-import { TodayRow, TodaySection } from "./today-list";
+import { TodayMark, TodayRow, TodaySection } from "./today-list";
 
 type Data = ReturnType<typeof useTodayData>;
 
@@ -63,6 +65,8 @@ function CheckButton({
   onPress: () => void;
 }) {
   const t = useTheme();
+  // On iPhone every row starts with its workspace's mark, and a task's mark is its check.
+  const phone = Platform.OS !== "web";
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -71,24 +75,44 @@ function CheckButton({
       disabled={disabled}
       onPress={onPress}
       hitSlop={8}
-      style={{ width: 34, height: 44, alignItems: "center", justifyContent: "center" }}
+      style={{ width: phone ? 36 : 34, height: 44, alignItems: "center", justifyContent: "center" }}
     >
-      <View
-        style={{
-          width: 22,
-          height: 22,
-          borderRadius: 11,
-          borderWidth: 1.5,
-          borderColor: checked ? t.tasks : t.secondary,
-          backgroundColor: checked ? t.tasks : "transparent",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {checked && <Icon name="save" color={t.white} size={12} />}
-      </View>
+      {phone ? (
+        <TodayMark icon={checked ? "check" : "tasks"} color={t.tasks} />
+      ) : (
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            borderWidth: 1.5,
+            borderColor: checked ? t.tasks : t.secondary,
+            backgroundColor: checked ? t.tasks : "transparent",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {checked && <Icon name="save" color={t.white} size={12} />}
+        </View>
+      )}
     </Pressable>
   );
+}
+
+/**
+ * On iPhone a row says what to do on one line and why on the next: "Reply to Dana Kim", "Lease
+ * renewal, due today". An agent's reason takes the place of the plain context.
+ */
+function needWords(item: TodayGlanceItem, agentConnected: boolean, timeZone: string) {
+  const reason = agentConnected ? item.reason : null;
+  if (Platform.OS === "web") return { title: item.title, context: item.context, reason };
+  if (item.kind !== "mail_thread" || !item.person)
+    return { title: item.title, context: reason || item.context };
+  const today = item.actBy && isLocalToday(item.actBy, new Date(), timeZone);
+  return {
+    title: `Reply to ${item.person}`,
+    context: today ? `${item.title}, due today` : item.title,
+  };
 }
 
 function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
@@ -110,9 +134,7 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
           key={item.id}
           icon={item.action === "complete" ? undefined : workspaceIcon[item.workspace]}
           color={t[item.workspace]}
-          title={item.title}
-          context={item.context}
-          reason={glance.agentConnected ? item.reason : null}
+          {...needWords(item, glance.agentConnected, glance.timeZone)}
           onPress={() => openGlancePath(item.path)}
           leading={
             item.action === "complete" ? (
@@ -152,6 +174,27 @@ function todayDecisions(glance: TodayGlance): TodayGlanceItem[] {
   );
 }
 
+/** "Move “Pack” to 11:00?": the whole choice in one question, so Yes and No can answer it. */
+export function scheduleQuestion(item: TodayGlanceItem, timeZone: string) {
+  // The first part of the context asks the same thing; the rest says when to decide and what's due.
+  const [ask, ...rest] = item.context?.split(" · ") ?? [];
+  const now = new Date();
+  const day = item.at && !isLocalToday(item.at, now, timeZone);
+  const when =
+    item.at &&
+    `${day ? `${new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(new Date(item.at))} at ` : ""}${shortClock(item.at, timeZone)}`;
+  const title = `“${item.title}”`;
+  return {
+    question: !when
+      ? item.title
+      : item.workspace === "calendar"
+        ? `Move ${title} to ${when}?`
+        : `Do ${title} ${day ? "on" : "at"} ${when}?`,
+    detail: when ? item.reason || null : ask,
+    reason: when ? rest.join(" · ") || null : item.reason,
+  };
+}
+
 /**
  * Agent-only: the single yes/no decision stack, one card at a time through the shared
  * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
@@ -166,10 +209,14 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
       item.decisionRevision ?? "1",
     ]),
     workspace: item.workspace,
-    question: item.title,
-    detail: item.context,
-    reason: item.reason,
-    ...scheduleAnswers(item.workspace),
+    ...(Platform.OS === "web"
+      ? {
+          question: item.title,
+          detail: item.context,
+          reason: item.reason,
+          ...scheduleAnswers(item.workspace),
+        }
+      : scheduleQuestion(item, glance.timeZone)),
     item,
   }));
   // A gesture may finish after a refresh has removed or reopened this choice.
@@ -185,6 +232,7 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
   const stack = (
     <DecisionStack
       key={`board-${data.owner}`}
+      count={null}
       decisions={decisions}
       decide={async (card, side) => {
         if (!offered.current.has(card.key)) return { outcome: "abandoned" };
@@ -225,8 +273,29 @@ function checklistRows(items: TodayGlanceChecklistItem[], data: Data) {
     ));
 }
 
+/** "52 min", "1 hr", "2 hr 15 min": how long until something starts. */
+export function untilStart(at: string, now: Date) {
+  const minutes = Math.max(0, Math.round((Date.parse(at) - now.getTime()) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours && `${hours} hr`, (rest || !hours) && `${rest} min`].filter(Boolean).join(" ");
+}
+
 function EventRow({ event, timeZone }: { event: TodayGlanceNextEvent; timeZone: string }) {
   const t = useTheme();
+  if (Platform.OS !== "web")
+    return (
+      <TodayRow
+        icon="calendar"
+        color={t.calendar}
+        title={event.title || "Untitled event"}
+        context={`${shortClock(event.startsAt, timeZone)}${event.location ? ` at ${event.location}` : ""}${
+          event.leaveBy ? ` · leave by ${shortClock(event.leaveBy, timeZone)}` : ""
+        }`}
+        value={untilStart(event.startsAt, new Date())}
+        onPress={() => openGlancePath(event.path)}
+      />
+    );
   return (
     <TodayRow
       icon="calendar"
@@ -240,6 +309,49 @@ function EventRow({ event, timeZone }: { event: TodayGlanceNextEvent; timeZone: 
       value={shortClock(event.startsAt, timeZone)}
       onPress={() => openGlancePath(event.path)}
     />
+  );
+}
+
+const tomorrowWhen = {
+  event: ({ location }: TodayGlanceTomorrowItem, at: string) =>
+    location ? `${at} at ${location}` : at,
+  planned: (_: TodayGlanceTomorrowItem, at: string) => `Planned for ${at}`,
+  due: (_: TodayGlanceTomorrowItem, at: string) => `Due ${at}`,
+};
+
+/** The evening's look ahead: tomorrow's first few events and tasks. */
+function Tomorrow({ glance }: { glance: TodayGlance }) {
+  const t = useTheme();
+  const { tomorrow, tomorrowEvent, timeZone } = glance;
+  if (Platform.OS === "web" || !tomorrow)
+    return tomorrowEvent ? (
+      <TodaySection title="Tomorrow">
+        <TodayRow
+          icon="calendar"
+          color={t.calendar}
+          title={tomorrowEvent.title || "Untitled event"}
+          context={tomorrowEvent.location}
+          value={shortClock(tomorrowEvent.startsAt, timeZone)}
+          onPress={() => openGlancePath(tomorrowEvent.path)}
+        />
+      </TodaySection>
+    ) : null;
+  return (
+    <TodaySection title="Tomorrow">
+      {tomorrow.map((item) => {
+        const workspace = item.kind === "event" ? "calendar" : "tasks";
+        return (
+          <TodayRow
+            key={`${workspace}:${item.recordId}`}
+            icon={workspace}
+            color={t[workspace]}
+            title={item.title || "Untitled event"}
+            context={tomorrowWhen[item.kind](item, shortClock(item.at, timeZone))}
+            onPress={() => openGlancePath(item.path)}
+          />
+        );
+      })}
+    </TodaySection>
   );
 }
 
@@ -264,7 +376,8 @@ function ComingUp({
         <TodayRow
           icon="finances"
           color={t.finances}
-          title={money.text}
+          title={(Platform.OS !== "web" && money.daily) || money.text}
+          context={Platform.OS === "web" ? null : money.verdict}
           onPress={() => openGlancePath(money.path)}
         />
       )}
@@ -392,6 +505,8 @@ export default function TodayHome() {
     : { title: data.loadFailed ? "Today couldn’t load" : "Checking your day…", detail: null };
   const checklist = glance ? distinctChecklist(glance) : [];
   const { weather, sky } = atmosphere;
+  // The sky's own quiet color is a shade light for small words on the brightest part of a day.
+  const quiet = sky.inkOnDark || Platform.OS === "web" ? sky.secondary : "#393c49";
   const today = [
     Platform.OS === "web" && !wide
       ? null
@@ -418,6 +533,8 @@ export default function TodayHome() {
       <Stack.Screen
         options={{
           statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
+          // iOS shades the top edge in the app's appearance, a dark smudge on a daytime sky.
+          scrollEdgeEffects: { top: heroVisible ? "hidden" : "automatic" },
         }}
       />
       <View
@@ -456,30 +573,40 @@ export default function TodayHome() {
                 onPress={() => void atmosphere.requestLocation()}
                 hitSlop={{ top: 14, bottom: 12 }}
               >
-                <Text style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}>
+                <Text
+                  maxFontSizeMultiplier={1.6}
+                  style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
+                >
                   {[...today, "Use local weather"].filter(Boolean).join(" · ")}
                 </Text>
               </Pressable>
             ) : (
-              <Text style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}>
+              <Text
+                maxFontSizeMultiplier={1.6}
+                style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
+              >
                 {today.filter(Boolean).join(" · ")}
               </Text>
             )}
             <Text
               accessibilityRole="header"
+              maxFontSizeMultiplier={1.6}
               style={{
                 color: sky.ink,
-                fontSize: 36,
+                fontSize: 34,
                 fontWeight: "700",
-                letterSpacing: -1,
-                lineHeight: 39,
-                marginTop: 6,
+                letterSpacing: -0.9,
+                lineHeight: 37,
+                marginTop: 4,
               }}
             >
               {headline.title}
             </Text>
             {!!headline.detail && (
-              <Text style={{ color: sky.secondary, fontSize: 16, lineHeight: 22, marginTop: 8 }}>
+              <Text
+                maxFontSizeMultiplier={1.6}
+                style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+              >
                 {headline.detail}
               </Text>
             )}
@@ -496,10 +623,10 @@ export default function TodayHome() {
             borderTopLeftRadius: 26,
             borderTopRightRadius: 26,
             paddingHorizontal: wide ? 0 : 18,
-            paddingTop: 22,
+            paddingTop: 30,
             // The last row scrolls clear of the round Ask button.
             paddingBottom: wide ? spacing.xl : captureSize + captureGap * 2,
-            gap: 24,
+            gap: 22,
           }}
         >
           {data.loadFailed && !glance && (
@@ -554,11 +681,7 @@ export default function TodayHome() {
               ) : (
                 <ComingUp glance={glance} data={data} items={checklist} />
               )}
-              {glance.tomorrowEvent && (
-                <TodaySection title="Tomorrow">
-                  <EventRow event={glance.tomorrowEvent} timeZone={glance.timeZone} />
-                </TodaySection>
-              )}
+              <Tomorrow glance={glance} />
               <HandledForYou key={`handled-${data.owner}`} glance={glance} />
               {(setupFlow.step || glance.verdict.kind === "not_set_up") && (
                 <AddWorkspaces glance={glance} />

@@ -11,9 +11,9 @@ import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Action, Field } from "../../components/forms/form-rows";
 import { SegmentedControl } from "../../components/forms/segmented-control";
-import { Icon } from "../../components/icons";
 import { RowActions } from "../../components/row-actions";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -866,7 +866,7 @@ export function MailReplyCard({
           }}
         >
           <Text style={{ color: theme.white, fontWeight: "700" }}>{prepareLabel}</Text>
-          <Icon name="chevron" size={15} color={theme.white} />
+          <Chevron color={theme.white} />
         </Pressable>
       </View>
     </Animated.View>

@@ -612,19 +612,16 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           }
           if (change.currencyCode !== undefined) {
             if (context.actorType !== "user" || context.actorId !== context.userId)
-              throw new AppError(
-                "forbidden",
-                "Only the account owner can confirm an export currency.",
-              );
+              throw new AppError("forbidden", "Only the account owner can set its currency.");
             if (
               !change.expectedUpdatedAt ||
               before.currencyCode !== null ||
-              !isFinanceExportProvider(before.provider) ||
+              (before.provider !== "manual" && !isFinanceExportProvider(before.provider)) ||
               !isFinanceAccountSourceIdentified(before, undefined)
             )
               throw new AppError(
                 "conflict",
-                "Only an export account without a currency can be identified. Reload the account.",
+                "Only a hand-entered or export account without a currency can be given one. Reload the account.",
               );
             // Imports take the same account lock. Unknown currency was common on
             // older files. Never reinterpret evidence with an explicit unit.
@@ -642,7 +639,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             if (conflict)
               throw new AppError(
                 "conflict",
-                "The currency conflicts with imported transactions. Check the original export.",
+                "The currency conflicts with this account's transactions. Check their original currency.",
               );
           }
           const ownershipType = change.ownershipType ?? before.ownershipType;

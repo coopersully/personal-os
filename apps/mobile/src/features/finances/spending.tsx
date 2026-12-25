@@ -2,6 +2,7 @@ import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
   FinanceSpendingScope,
+  FinanceTransaction,
 } from "@personal-os/domain";
 import {
   type InfiniteData,
@@ -10,15 +11,17 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { FilterChip } from "../../components/filter-chip";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
+import { useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
+import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useCategoryIcon } from "./category-look";
@@ -26,10 +29,21 @@ import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { useManualCreation } from "./manual-creation";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
+import {
+  IconTile,
+  iconTone,
+  moneyTone,
+  SheetNote,
+  SheetPage,
+  SheetRow,
+  SheetRows,
+  Words,
+} from "./sheet";
 import { SpendingChart } from "./spending-chart";
 import { readSpendingOrigin, spendingBasisLine, useSpendingPreferences } from "./spending-data";
 import {
   customRangeProblem,
+  earlierMonthScopes,
   type SpendingPeriod,
   spendingComparisonScopes,
   spendingRange,
@@ -44,8 +58,9 @@ import {
   SpendingTrends,
 } from "./spending-views";
 import { StatementCoverage } from "./statement-coverage";
+import { TidyUp } from "./tidy-up";
 import { selectionLimit, useBulkCategorize } from "./transaction-bulk";
-import { ExportTransactions } from "./transaction-export";
+import { useTransactionExport } from "./transaction-export";
 import {
   activeFilters,
   defaultTransactionView,
@@ -67,6 +82,79 @@ import {
   useFinancePageRefresh,
 } from "./ui";
 
+/** The list on an iPhone page whose "…" has its commands. */
+function TransactionRows({
+  rows,
+  selection,
+  busy,
+  onToggle,
+  more,
+}: {
+  rows: readonly FinanceTransaction[];
+  selection: readonly string[] | null;
+  /** A selection being saved, or rows about to be replaced. */
+  busy: boolean;
+  onToggle: (id: string) => void;
+  more: { loading: boolean; load: () => void } | null;
+}) {
+  const categoryIcon = useCategoryIcon();
+  if (!rows.length) return <SheetNote>{noTransactions}</SheetNote>;
+  return (
+    <SheetRows>
+      {[
+        ...rows.map((item) => {
+          const chosen = !!selection?.includes(item.id);
+          const icon = categoryIcon(item.category ?? "Uncategorized");
+          const income = item.direction === "income";
+          return (
+            <SheetRow
+              key={item.id}
+              title={item.merchant}
+              detail={[
+                // State is written out, so it is not carried by the glyph or color alone.
+                selection ? (chosen ? "Selected" : "Not selected") : null,
+                formatLocalDate(item.date),
+                categoryLabel(item.category),
+                item.pending ? "Pending" : null,
+                item.needsReview ? "Needs a look" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              value={`${item.direction === "expense" ? "−" : income ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
+              income={income}
+              leading={
+                chosen ? (
+                  <IconTile icon="check" tone={moneyTone.green} />
+                ) : (
+                  <IconTile icon={icon} tone={iconTone(icon)} />
+                )
+              }
+              onPress={
+                selection
+                  ? busy
+                    ? undefined
+                    : () => onToggle(item.id)
+                  : () => router.push({ pathname: "/finance-transaction", params: { id: item.id } })
+              }
+            />
+          );
+        }),
+        ...(more
+          ? [
+              <SheetRow
+                key="more"
+                title={more.loading ? "Loading…" : "Show more"}
+                leading={<IconTile icon="views" tone={moneyTone.gray} />}
+                onPress={more.loading ? undefined : more.load}
+              />,
+            ]
+          : []),
+      ]}
+    </SheetRows>
+  );
+}
+const noTransactions = "No transactions here.";
+
 export function Transactions({
   budgetId,
   accountId,
@@ -74,7 +162,10 @@ export function Transactions({
   from,
   through,
   onAdd,
+  onMenu,
 }: {
+  /** On iPhone the page's "…" takes these commands, and the list shows only its rows. */
+  onMenu?: (actions: readonly RowAction[]) => void;
   /** Shown as Add beside Select and Filters, so no floating control sits over row amounts. */
   onAdd?: () => void;
   budgetId?: string;
@@ -92,6 +183,7 @@ export function Transactions({
   const [term, setTerm] = useState("");
   const [view, setView] = useState(defaultTransactionView);
   const [filtering, setFiltering] = useState(false);
+  const [searching, setSearching] = useState(false);
   // `null` is browsing; an array is selection mode, holding the chosen record identities.
   const [selection, setSelection] = useState<string[] | null>(null);
   const [categorizing, setCategorizing] = useState(false);
@@ -216,33 +308,90 @@ export function Transactions({
   const activeCount = chips.length;
   const sorted = view.sortBy !== "date" || view.sortDirection !== "desc";
   const accent = workspaceColor(t, "finances");
+  const page = (cursor: string | undefined) =>
+    api.listFinanceTransactions({ ...filters, accountId, cursor, limit: 100 });
+  const exporting = useTransactionExport({ view: filterKey, page });
+  const menu: RowAction[] = [
+    {
+      id: "search",
+      label: searching ? "Close search" : "Search transactions",
+      icon: searching ? "cancel" : "search",
+      onPress: () => {
+        // Closing it must not leave a search nobody can see.
+        setSearch("");
+        setTerm("");
+        setStatus("All");
+        setSearching(!searching);
+      },
+    },
+    {
+      id: "filter",
+      label: "Filter and sort",
+      icon: "views",
+      onPress: () => setFiltering(true),
+    },
+    {
+      id: "select",
+      label: "Select transactions",
+      icon: "check",
+      disabled: bulk.pending || !selectable || selection !== null,
+      onPress: () => setSelection([]),
+    },
+    ...(exporting
+      ? [
+          {
+            id: "export",
+            label: "Export transactions",
+            icon: "archive" as const,
+            disabled: bulk.pending || query.isPending || exporting.pending,
+            onPress: () => void exporting.run(),
+          },
+        ]
+      : []),
+  ];
+  const latestMenu = useRef({ menu, onMenu });
+  latestMenu.current = { menu, onMenu };
+  const menuShape = JSON.stringify(menu);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page is told when a row changes.
+  useEffect(() => {
+    latestMenu.current.onMenu?.(
+      latestMenu.current.menu.map((action) => ({
+        ...action,
+        onPress: () => latestMenu.current.menu.find(({ id }) => id === action.id)?.onPress(),
+      })),
+    );
+  }, [menuShape]);
+  useEffect(() => () => latestMenu.current.onMenu?.([]), []);
+  const quiet = !!onMenu;
   return (
     <>
       {!reference && (
         <SettingsAccentProvider workspace="finances">
-          <View style={{ justifyContent: "center" }}>
-            <TextInput
-              accessibilityLabel="Search transactions"
-              placeholder={hasPictures ? "Search transactions" : "Groceries, coffee, rent"}
-              value={search}
-              onChangeText={setSearch}
-              placeholderTextColor={t.secondary}
-              style={{
-                color: t.ink,
-                backgroundColor: t.surface,
-                borderRadius: radius.menu,
-                padding: spacing.lg,
-                ...(hasPictures ? { paddingLeft: 48, fontSize: 16 } : {}),
-                minHeight: 44,
-              }}
-            />
-            {hasPictures && (
-              <View pointerEvents="none" style={{ position: "absolute", left: spacing.lg }}>
-                <Icon name="search" size={20} color={t.secondary} />
-              </View>
-            )}
-          </View>
-          {!budgetId && (
+          {(!quiet || searching) && (
+            <View style={{ justifyContent: "center" }}>
+              <TextInput
+                accessibilityLabel="Search transactions"
+                placeholder={hasPictures ? "Search transactions" : "Groceries, coffee, rent"}
+                value={search}
+                onChangeText={setSearch}
+                placeholderTextColor={t.secondary}
+                style={{
+                  color: t.ink,
+                  backgroundColor: t.surface,
+                  borderRadius: radius.menu,
+                  padding: spacing.lg,
+                  ...(hasPictures ? { paddingLeft: 48, fontSize: 16 } : {}),
+                  minHeight: 44,
+                }}
+              />
+              {hasPictures && (
+                <View pointerEvents="none" style={{ position: "absolute", left: spacing.lg }}>
+                  <Icon name="search" size={20} color={t.secondary} />
+                </View>
+              )}
+            </View>
+          )}
+          {!budgetId && (!quiet || searching) && (
             <Segments value={status} options={["All", "Posted", "Pending"]} onChange={setStatus} />
           )}
           {(activeCount > 0 || sorted) && (
@@ -266,46 +415,49 @@ export function Transactions({
               )}
             </View>
           )}
-          <Actions inset={false}>
-            {selection ? (
-              <>
-                <Action
-                  label="Cancel"
-                  accessibilityLabel="Cancel selection"
-                  disabled={bulk.pending}
-                  onPress={() => setSelection(null)}
-                />
-                <Action
-                  label={`Categorize ${selected.length}`}
-                  accessibilityLabel={`Categorize ${selected.length} selected ${selected.length === 1 ? "transaction" : "transactions"}`}
-                  disabled={bulk.pending || !selectable || selected.length === 0}
-                  onPress={() => setCategorizing(true)}
-                />
-              </>
-            ) : (
-              <>
-                {onAdd && <AddControl label="Add transaction" onPress={onAdd} />}
-                <Action
-                  label="Select"
-                  accessibilityLabel="Select transactions"
-                  disabled={bulk.pending || !selectable}
-                  onPress={() => setSelection([])}
-                />
-                <ExportTransactions
-                  view={filterKey}
-                  disabled={bulk.pending || query.isPending}
-                  page={(cursor) =>
-                    api.listFinanceTransactions({ ...filters, accountId, cursor, limit: 100 })
-                  }
-                />
-                <Action
-                  label="Filters"
-                  accessibilityLabel={`Filters and sort, ${activeCount} ${activeCount === 1 ? "filter" : "filters"} active, sorted by ${sortSummary(view).toLowerCase()}`}
-                  onPress={() => setFiltering(true)}
-                />
-              </>
-            )}
-          </Actions>
+          {(!quiet || selection) && (
+            <Actions inset={false}>
+              {selection ? (
+                <>
+                  <Action
+                    label="Cancel"
+                    accessibilityLabel="Cancel selection"
+                    disabled={bulk.pending}
+                    onPress={() => setSelection(null)}
+                  />
+                  <Action
+                    label={`Categorize ${selected.length}`}
+                    accessibilityLabel={`Categorize ${selected.length} selected ${selected.length === 1 ? "transaction" : "transactions"}`}
+                    disabled={bulk.pending || !selectable || selected.length === 0}
+                    onPress={() => setCategorizing(true)}
+                  />
+                </>
+              ) : (
+                <>
+                  {onAdd && <AddControl label="Add transaction" onPress={onAdd} />}
+                  <Action
+                    label="Select"
+                    accessibilityLabel="Select transactions"
+                    disabled={bulk.pending || !selectable}
+                    onPress={() => setSelection([])}
+                  />
+                  {exporting && (
+                    <Action
+                      label="Export"
+                      accessibilityLabel="Export transactions as CSV"
+                      disabled={bulk.pending || query.isPending || exporting.pending}
+                      onPress={() => void exporting.run()}
+                    />
+                  )}
+                  <Action
+                    label="Filters"
+                    accessibilityLabel={`Filters and sort, ${activeCount} ${activeCount === 1 ? "filter" : "filters"} active, sorted by ${sortSummary(view).toLowerCase()}`}
+                    onPress={() => setFiltering(true)}
+                  />
+                </>
+              )}
+            </Actions>
+          )}
           {reload === "failed" && (
             <FinanceRow
               title="Reload transactions"
@@ -368,63 +520,83 @@ export function Transactions({
           ]),
         }}
       >
-        <Card rows={rows.length > 0 && !reference}>
-          {query.isPlaceholderData && (
-            <ActivityIndicator accessibilityLabel="Updating transactions" color={t.secondary} />
-          )}
-          {reference && (
-            <>
-              <Copy>
-                Spending contribution:{" "}
-                {formatMoney(contribution == null ? null : contribution / 100, "USD")}
-              </Copy>
-              <Copy secondary>Transaction amounts below show the full records.</Copy>
-            </>
-          )}
-          {rows.length === 0 ? (
-            <Copy secondary>No transactions in this view.</Copy>
-          ) : (
-            rows.map((item) => {
-              const chosen = !!selection && selection.includes(item.id);
-              return (
-                <FinanceRow
-                  key={item.id}
-                  title={item.merchant}
-                  icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
-                  subtitle={[
-                    // State is written out, so it is not carried by the glyph or colour alone.
-                    selection ? (chosen ? "Selected" : "Not selected") : null,
-                    formatLocalDate(item.date),
-                    categoryLabel(item.category),
-                    item.matchingCategoryAmount === undefined
-                      ? null
-                      : "Category share " +
-                        recordAmount(item.matchingCategoryAmount, item.currencyCode),
-                    item.pending ? "Pending" : null,
-                    item.needsReview ? "Needs review" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  value={`${item.direction === "expense" ? "−" : item.direction === "income" ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
-                  onPress={
-                    selection
-                      ? bulk.pending
-                        ? undefined
-                        : () => toggle(item.id)
-                      : () =>
-                          router.push({ pathname: "/finance-transaction", params: { id: item.id } })
+        {quiet ? (
+          <TransactionRows
+            rows={rows}
+            selection={selection}
+            busy={bulk.pending || query.isPlaceholderData}
+            onToggle={toggle}
+            more={
+              query.hasNextPage && !query.isPlaceholderData
+                ? {
+                    loading: query.isFetchingNextPage,
+                    load: () => void query.fetchNextPage(),
                   }
-                />
-              );
-            })
-          )}
-          {query.hasNextPage && !query.isPlaceholderData && (
-            <FinanceRow
-              title={query.isFetchingNextPage ? "Loading…" : "Load more transactions"}
-              onPress={query.isFetchingNextPage ? undefined : () => void query.fetchNextPage()}
-            />
-          )}
-        </Card>
+                : null
+            }
+          />
+        ) : (
+          <Card rows={rows.length > 0 && !reference}>
+            {query.isPlaceholderData && (
+              <ActivityIndicator accessibilityLabel="Updating transactions" color={t.secondary} />
+            )}
+            {reference && (
+              <>
+                <Copy>
+                  Spending contribution:{" "}
+                  {formatMoney(contribution == null ? null : contribution / 100, "USD")}
+                </Copy>
+                <Copy secondary>Transaction amounts below show the full records.</Copy>
+              </>
+            )}
+            {rows.length === 0 ? (
+              <Copy secondary>No transactions in this view.</Copy>
+            ) : (
+              rows.map((item) => {
+                const chosen = !!selection && selection.includes(item.id);
+                return (
+                  <FinanceRow
+                    key={item.id}
+                    title={item.merchant}
+                    icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
+                    subtitle={[
+                      // State is written out, so it is not carried by the glyph or colour alone.
+                      selection ? (chosen ? "Selected" : "Not selected") : null,
+                      formatLocalDate(item.date),
+                      categoryLabel(item.category),
+                      item.matchingCategoryAmount === undefined
+                        ? null
+                        : "Category share " +
+                          recordAmount(item.matchingCategoryAmount, item.currencyCode),
+                      item.pending ? "Pending" : null,
+                      item.needsReview ? "Needs review" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    value={`${item.direction === "expense" ? "−" : item.direction === "income" ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
+                    onPress={
+                      selection
+                        ? bulk.pending
+                          ? undefined
+                          : () => toggle(item.id)
+                        : () =>
+                            router.push({
+                              pathname: "/finance-transaction",
+                              params: { id: item.id },
+                            })
+                    }
+                  />
+                );
+              })
+            )}
+            {query.hasNextPage && !query.isPlaceholderData && (
+              <FinanceRow
+                title={query.isFetchingNextPage ? "Loading…" : "Load more transactions"}
+                onPress={query.isFetchingNextPage ? undefined : () => void query.fetchNextPage()}
+              />
+            )}
+          </Card>
+        )}
       </ReadState>
     </>
   );
@@ -439,11 +611,17 @@ const periods = Object.keys(periodLabels) as SpendingPeriod[];
 const viewLabels = { list: "List", trends: "Trends", rhythm: "Rhythm" } as const;
 const views = Object.values(viewLabels);
 type SpendingView = (typeof views)[number];
+/** Statements is a page of its own on iPhone; the browser keeps it under the summary. */
+type SpendingMode = "Summary" | "Transactions" | "Statements";
+const isMode = (value: unknown): value is SpendingMode =>
+  value === "Summary" || value === "Transactions" || (hasPictures && value === "Statements");
 const isPeriod = (value: unknown): value is SpendingPeriod =>
   periods.includes(value as SpendingPeriod);
 
 export function FinanceSpendingScreen() {
-  const { origin } = useLocalSearchParams<{ origin?: string }>();
+  const { origin, mode } = useLocalSearchParams<{ origin?: string; mode?: string }>();
+  if (hasPictures && mode === "Tidy")
+    return <TidyUp onBack={() => router.setParams({ mode: "Summary" })} />;
   return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
 }
 function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
@@ -452,7 +630,11 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   useFinancePageRefresh(hasPictures ? "Spending" : "");
   const { timezone: ownerTimezone } = useFinance();
   const timezone = origin?.scope.timezone ?? ownerTimezone;
-  const [mode, setMode] = useState<"Summary" | "Transactions">("Summary");
+  const [mode, setMode] = useState<SpendingMode>("Summary");
+  const [choosingPeriod, setChoosingPeriod] = useState(false);
+  const [listMenu, setListMenu] = useState<readonly RowAction[]>([]);
+  // An open bucket on iPhone lists its shops; every charge is one step further.
+  const [everyCharge, setEveryCharge] = useState(false);
   // Null follows the saved default view and period; a choice here lasts for this visit only.
   const [chosenView, setView] = useState<SpendingView | null>(null);
   const [chosen, setChosen] = useState<SpendingPeriod | null>(null);
@@ -472,7 +654,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
       setChosen(routePeriod);
       setEvidence(null);
     }
-    if (routeMode === "Summary" || routeMode === "Transactions") setMode(routeMode);
+    if (isMode(routeMode)) setMode(routeMode);
   }, [routePeriod, routeMode]);
   const preferences = useSpendingPreferences();
   const saved =
@@ -486,7 +668,10 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           view: "list" as const,
         }
       : preferences.data;
-  const period = chosen ?? saved?.period ?? "week";
+  // The iPhone page is about the month. "This week" is the setting nobody chose, so Settings
+  // doesn't offer it there; the menu still opens this week.
+  const period =
+    chosen ?? (hasPictures && saved?.period === "week" ? "month" : (saved?.period ?? "week"));
   const view = chosenView ?? (saved ? viewLabels[saved.view] : "List");
   const today = timezone ? spendingToday(timezone) : null;
   const dates = custom ?? (today ? { from: today, through: today } : null);
@@ -556,6 +741,20 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     },
     !!previousRequest,
   );
+  const earlierScopes =
+    hasPictures && period === "month" && !origin && scope && today
+      ? earlierMonthScopes(scope, today)
+      : [];
+  const earlier = useFinanceRead(
+    ["spending", "earlier", request, earlierScopes],
+    (api) =>
+      Promise.all(
+        earlierScopes.map((scope) =>
+          api.getFinanceSpending({ ...(request as FinanceSpendingQuery), scope }),
+        ),
+      ),
+    !!request && earlierScopes.length > 0,
+  );
   const allGroups = query.data?.effectiveGrouping === "buckets" ? "All buckets" : "All categories";
   const revision = query.data?.referenceRevision;
   const open: OpenSpendingEvidence | undefined =
@@ -600,11 +799,11 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
       onPress={() => router.setParams({ origin: undefined, period: undefined })}
     />
   );
-  const modes = (
+  const modes = !hasPictures && (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Segments
-          value={mode}
+          value={mode === "Transactions" ? mode : "Summary"}
           options={["Summary", "Transactions"]}
           onChange={(next) => {
             setMode(next);
@@ -634,15 +833,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
         title={view === "List" ? allGroups : `Back to ${view.toLowerCase()}`}
         onPress={() => setEvidence(null)}
       />
-      {hasPictures && query.data ? (
-        <SpendingShops
-          title={evidence.title}
-          dashboard={query.data}
-          reference={evidence.reference}
-        />
-      ) : (
-        <Copy>{evidence.title}</Copy>
-      )}
+      <Copy>{evidence.title}</Copy>
       <Transactions reference={evidence.reference} />
     </>
   );
@@ -668,104 +859,194 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
       {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
     </Copy>
   );
-  if (hasPictures)
+  const showMode = (next: SpendingMode) => {
+    setMode(next);
+    router.setParams({ mode: next });
+  };
+  const closeEvidence = () => {
+    setEvidence(null);
+    setEveryCharge(false);
+  };
+  const editBuckets = {
+    id: "buckets",
+    label: "Edit buckets",
+    icon: "edit",
+    onPress: () => router.push({ pathname: "/finance-budget-plan", params: { view: "buckets" } }),
+  } as const;
+  const changeDates = {
+    id: "dates",
+    label: "Change dates",
+    icon: "calendar",
+    onPress: () => setChoosingPeriod(true),
+  } as const;
+  const addToMenu = add
+    ? [{ id: "add", label: "Add transaction", icon: "add" as const, onPress: add }]
+    : [];
+  useWorkspaceHeader(
+    mode === "Summary" && evidence
+      ? {
+          menu: [
+            everyCharge
+              ? {
+                  id: "shops",
+                  label: "Show shops",
+                  icon: "views",
+                  onPress: () => setEveryCharge(false),
+                }
+              : {
+                  id: "charges",
+                  label: "Show every charge",
+                  icon: "receipt",
+                  onPress: () => setEveryCharge(true),
+                },
+            editBuckets,
+          ],
+          detail: { title: evidence.title, onBack: closeEvidence },
+        }
+      : mode === "Summary" && view === "List"
+        ? {
+            menu: [
+              {
+                id: "transactions",
+                label: "All transactions",
+                icon: "receipt",
+                onPress: () => showMode("Transactions"),
+              },
+              {
+                id: "tidy",
+                label: "Tidy up",
+                icon: "categorySparkles",
+                onPress: () => router.setParams({ mode: "Tidy" }),
+              },
+              ...addToMenu,
+              changeDates,
+              {
+                id: "trends",
+                label: "Trends",
+                icon: "history",
+                onPress: () => chooseView("Trends"),
+              },
+              {
+                id: "rhythm",
+                label: "Rhythm",
+                icon: "views",
+                onPress: () => chooseView("Rhythm"),
+              },
+              {
+                id: "statements",
+                label: "Check a statement",
+                icon: "check",
+                onPress: () => showMode("Statements"),
+              },
+            ],
+          }
+        : {
+            menu:
+              mode === "Statements"
+                ? []
+                : mode === "Transactions"
+                  ? [...listMenu, changeDates, ...addToMenu]
+                  : [changeDates],
+            detail: {
+              title: mode === "Summary" ? view : mode,
+              onBack: () => (mode === "Summary" ? chooseView("List") : showMode("Summary")),
+            },
+          },
+  );
+  if (hasPictures) {
+    const periodPicker = choosingPeriod && (
+      <EntityPicker
+        title="Dates"
+        icon="calendar"
+        value={period}
+        options={periodOptions}
+        onChange={(next) => {
+          if (next) choosePeriod(next);
+          setChoosingPeriod(false);
+        }}
+        onClose={() => setChoosingPeriod(false)}
+      />
+    );
+    if (mode === "Statements")
+      return (
+        <SheetPage>
+          <StatementCoverage />
+        </SheetPage>
+      );
+    if (mode === "Transactions")
+      return (
+        <SheetPage>
+          {customDates}
+          {listed ? (
+            <Transactions from={listed.from} through={listed.through} onMenu={setListMenu} />
+          ) : (
+            waiting && <ReadState query={waiting}>{null}</ReadState>
+          )}
+          {periodPicker}
+        </SheetPage>
+      );
+    const picture = spendingPicture({
+      dashboard: wholeRequest ? whole.data : undefined,
+      previous: previousRequest ? previous.data : undefined,
+      earlier: earlier.data,
+      compared: previousRequest ? comparison?.previous : undefined,
+      period,
+      groupId: evidence?.reference.groupId ?? null,
+      today,
+      state: problem
+        ? "dates"
+        : !timezone
+          ? "timezone"
+          : (waiting ?? whole).isError
+            ? "failed"
+            : "loading",
+      dark: t.dark,
+    });
     return (
       <PictureScreen
         refreshScope={financeReads}
-        picture={spendingPicture({
-          dashboard: wholeRequest ? whole.data : undefined,
-          previous: previousRequest ? previous.data : undefined,
-          compared: previousRequest ? comparison?.previous : undefined,
-          period,
-          groupId: evidence?.reference.groupId ?? null,
-          today,
-          state: problem
-            ? "dates"
-            : !timezone
-              ? "timezone"
-              : (waiting ?? whole).isError
-                ? "failed"
-                : "loading",
-          dark: t.dark,
-        })}
+        picture={{ ...picture, detail: <Words>{picture.detail}</Words> }}
       >
         {usesSaved}
-        {modes}
-        {/* Both menus share one line, so the buckets start high on the page. */}
-        <SettingsAccentProvider workspace="finances">
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <View style={{ flex: 1.3 }}>
-              <Group>
-                <EnumChoice
-                  label={periodLabels[period]}
-                  accessibilityLabel={`Period, ${periodLabels[period]}`}
-                  value={period}
-                  valueLabel=""
-                  options={periodOptions}
-                  onChange={choosePeriod}
-                />
-              </Group>
-            </View>
-            {mode === "Summary" && (
-              <View style={{ flex: 1 }}>
-                <Group>
-                  <EnumChoice
-                    label={view}
-                    accessibilityLabel={`View, ${view}`}
-                    value={view}
-                    valueLabel=""
-                    options={views.map((item) => ({ value: item, label: item }))}
-                    onChange={(next) => chooseView(next as SpendingView)}
-                  />
-                </Group>
-              </View>
-            )}
-          </View>
-        </SettingsAccentProvider>
         {customDates}
-        {openList ? (
-          <Transactions from={openList.from} through={openList.through} onAdd={add} />
-        ) : waiting ? (
+        {waiting ? (
           <ReadState query={waiting}>{null}</ReadState>
-        ) : mode === "Summary" && !problem ? (
+        ) : problem ? null : (
           <ReadState query={query}>
-            {query.data && saved && request && (
-              <>
-                {scope && whole.data && (
-                  <Card rows>
-                    <FinanceRow
-                      centered
-                      title={
-                        scope.from === scope.through
-                          ? formatLocalDate(scope.from)
-                          : `${formatLocalDate(scope.from)} – ${formatLocalDate(scope.through)}`
-                      }
-                      subtitle="All spending"
-                      value={formatMoney(whole.data.snapshot.netCents / 100, "USD")}
-                    />
-                  </Card>
-                )}
-                {opened ||
-                  (view === "List" ? (
-                    <SpendingBuckets
-                      key={JSON.stringify(request)}
-                      dashboard={query.data}
-                      from={request.scope.from}
-                      through={request.scope.through}
-                      onOpen={open}
-                    />
-                  ) : (
-                    chart
-                  ))}
-                <Copy secondary>{spendingBasisLine(saved)}</Copy>
-                {basis}
-              </>
-            )}
+            {query.data &&
+              saved &&
+              request &&
+              (evidence ? (
+                everyCharge ? (
+                  <Transactions reference={evidence.reference} />
+                ) : (
+                  <SpendingShops
+                    title={evidence.title}
+                    dashboard={query.data}
+                    reference={evidence.reference}
+                  />
+                )
+              ) : view === "List" ? (
+                <SpendingBuckets
+                  key={JSON.stringify(request)}
+                  dashboard={query.data}
+                  from={request.scope.from}
+                  through={request.scope.through}
+                  onOpen={open}
+                />
+              ) : (
+                <>
+                  {chart}
+                  <SheetNote>{spendingBasisLine(saved)}</SheetNote>
+                  {basis}
+                </>
+              ))}
           </ReadState>
-        ) : null}
-        {mode === "Summary" && <StatementCoverage />}
+        )}
+        {periodPicker}
       </PictureScreen>
     );
+  }
   return (
     <FinanceScreen title="Spending" tabBar>
       {usesSaved}

@@ -86,6 +86,14 @@ export function TextRow({
   );
 }
 
+/** The currency most of the person's accounts are held in. */
+function usualCurrency(accounts: readonly FinanceAccount[]) {
+  const counts = new Map<string, number>();
+  for (const { currencyCode } of accounts)
+    if (currencyCode) counts.set(currencyCode, (counts.get(currencyCode) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "USD";
+}
+
 function AccountForm({
   record,
   accounts = [],
@@ -112,7 +120,10 @@ function AccountForm({
     : null;
   // Where a new account's records come from: entered by hand, or CSV exports of one service.
   const [provider, setProvider] = useState<AccountSource>("manual");
-  const [currency, setCurrency] = useState("");
+  const byHand = snapshot ? snapshot.provider === "manual" : provider === "manual";
+  const [typedCurrency, setCurrency] = useState<string | null>(null);
+  // Money without a currency can't be added to anything, so a new account starts with one.
+  const currency = typedCurrency ?? (!snapshot && byHand ? usualCurrency(accounts) : "");
   const [balance, setBalance] = useState(snapshot?.balance == null ? "" : String(snapshot.balance));
   const look = useRecordLook("finance_account", snapshot?.id);
   const [edited, setEdited] = useState(false);
@@ -136,14 +147,17 @@ function AccountForm({
     };
   };
   const amount = parseBalance(balance);
-  const canSetCurrency = !snapshot || (csvFed(snapshot) && snapshot.currencyCode === null);
+  const canSetCurrency =
+    !snapshot || ((byHand || csvFed(snapshot)) && snapshot.currencyCode === null);
   const invalidCurrency = !!currency && !/^[A-Z]{3}$/.test(currency);
+  const missingCurrency = !snapshot && byHand && !currency;
   const invalidBalance = manual && amount === undefined;
   const invalid =
     !!structure?.problem ||
     !name.trim() ||
     !institution.trim() ||
     invalidBalance ||
+    missingCurrency ||
     (canSetCurrency && invalidCurrency);
   const close = () =>
     edited
@@ -326,7 +340,7 @@ function AccountForm({
                 maxLength={3}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                placeholder="Optional"
+                placeholder={byHand ? "Required" : "Optional"}
               />
             )}
             {manual && (
@@ -344,9 +358,11 @@ function AccountForm({
         </Card>
         {structure?.problem && <Copy secondary>{structure.problem}</Copy>}
         <Copy secondary>
-          Name and Institution are required.{" "}
+          {!snapshot && byHand
+            ? "Name, Institution and Currency are required. "
+            : "Name and Institution are required. "}
           {!snapshot
-            ? `An account you add holds a balance you maintain yourself. Leave Balance or Currency blank when unknown.${provider === "manual" ? " Choose PayPal, Venmo or Zelle under Records from to import that service’s CSV exports into it; a CSV can only be imported into an account of the same service." : ` Use Import CSV in this account’s actions to import ${csvProviders[provider]} exports.`}`
+            ? `An account you add holds a balance you maintain yourself. Leave Balance${byHand ? "" : " or Currency"} blank when unknown.${provider === "manual" ? " Choose PayPal, Venmo or Zelle under Records from to import that service’s CSV exports into it; a CSV can only be imported into an account of the same service." : ` Use Import CSV in this account’s actions to import ${csvProviders[provider]} exports.`}`
             : manual
               ? "Leave Balance blank when it is unavailable."
               : snapshot.provider === "plaid"
@@ -355,8 +371,10 @@ function AccountForm({
         </Copy>
         {snapshot && canSetCurrency && (
           <Copy secondary>
-            Check your export first. Setting a currency applies it to every record without one and
-            can’t be undone here.
+            {byHand
+              ? "Without a currency, this account can’t be added to your totals. "
+              : "Check your export first. "}
+            Setting a currency applies it to every record without one and can’t be undone here.
           </Copy>
         )}
         <View style={{ height: 80 }} />
@@ -393,7 +411,7 @@ export function FinanceAccountEditor() {
         />
       ) : (
         <ManualCreationGate account>
-          <AccountForm key={owner} record={null} />
+          <AccountForm key={owner} record={null} accounts={query.data?.accounts ?? []} />
         </ManualCreationGate>
       )}
     </ReadState>

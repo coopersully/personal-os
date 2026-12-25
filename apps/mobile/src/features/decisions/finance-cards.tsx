@@ -22,7 +22,7 @@ export type FinanceCard = StackDecision & {
 };
 
 /** Every record the answer would change, each of which can be left out. */
-function BatchRows({
+export function BatchRows({
   reviews,
   included,
   onToggle,

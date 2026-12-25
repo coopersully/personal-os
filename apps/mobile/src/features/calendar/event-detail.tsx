@@ -1,13 +1,17 @@
 import { readableText } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef } from "react";
+import { type PropsWithChildren, useEffect, useRef } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Icon, type IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
+import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { AttendanceActions } from "./attendance";
@@ -22,6 +26,7 @@ import {
 import { blockSummary, blockTargets, canBlockEvent } from "./event-blocks";
 import { EventConflicts } from "./event-conflicts";
 import { canChangeEvent, canRestoreFaithfully } from "./event-draft";
+import { EventPage } from "./event-page";
 import {
   attendeeLabel,
   calendarFreshness,
@@ -41,6 +46,18 @@ const conferenceStates = {
 
 function open(url: string) {
   void Linking.openURL(url).catch(() => actionToast("Couldn’t open this link.").error());
+}
+
+/** The iPhone page's own Back and "…", there in every state. The browser keeps the system's bar. */
+function Chrome({ menu, children }: PropsWithChildren<{ menu?: readonly RowAction[] }>) {
+  if (!hasPictures) return children;
+  return (
+    <WorkspaceChrome
+      detail={{ title: "", onBack: () => leaveTo("/calendar"), ...(menu?.length && { menu }) }}
+    >
+      {children}
+    </WorkspaceChrome>
+  );
 }
 
 /**
@@ -71,17 +88,19 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   if (!event) {
     const gone = !id || isNotFound(query.error);
     return (
-      <Screen refreshScope={["calendar", "settings"]}>
-        {query.isError || gone ? (
-          <RecordRow
-            title={gone ? "This event is no longer available." : "Retry loading"}
-            leading={<Icon name="disconnected" color={tint} />}
-            onPress={gone ? undefined : () => void query.refetch()}
-          />
-        ) : (
-          <Placeholder label="Loading event" shape="card" />
-        )}
-      </Screen>
+      <Chrome>
+        <Screen chrome={hasPictures} refreshScope={["calendar", "settings"]}>
+          {query.isError || gone ? (
+            <RecordRow
+              title={gone ? "This event is no longer available." : "Retry loading"}
+              leading={<Icon name="disconnected" color={tint} />}
+              onPress={gone ? undefined : () => void query.refetch()}
+            />
+          ) : (
+            <Placeholder label="Loading event" shape="card" />
+          )}
+        </Screen>
+      </Chrome>
     );
   }
   const calendar = calendars.data?.find((candidate) => candidate.id === event.calendarId);
@@ -117,56 +136,70 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
         .join(" "),
       () =>
         void writes.remove(event).then((result) => {
-          if (result.ok && shown.current) (close ?? (() => router.back()))();
+          if (result.ok && shown.current) (close ?? (() => leaveTo("/calendar")))();
         }),
       true,
+    );
+  const actions: RowAction[] = [
+    ...(blockable
+      ? [
+          {
+            id: "block",
+            label: "Block time",
+            icon: "calendar" as const,
+            menuOnly: hasPictures,
+            disabled: writes.pending,
+            onPress: openBlocks,
+          },
+        ]
+      : []),
+    ...(changeable
+      ? [
+          {
+            id: "edit",
+            label: "Edit",
+            icon: "edit" as const,
+            disabled: writes.pending,
+            onPress: () =>
+              router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
+          },
+          {
+            id: "delete",
+            label: "Delete",
+            icon: "trash" as const,
+            destructive: true,
+            disabled: writes.pending,
+            onPress: remove,
+          },
+        ]
+      : []),
+  ];
+  if (hasPictures)
+    return (
+      <Chrome menu={actions}>
+        <EventPage
+          event={event}
+          calendars={calendars.data}
+          timeZone={timeZone}
+          onOpenLink={open}
+          onBlocks={blockable ? openBlocks : undefined}
+        />
+      </Chrome>
     );
   return (
     <Screen refreshScope={["calendar", "settings"]}>
       <Stack.Screen
         options={{
           ...(close ? { headerShown: true } : {}),
-          ...editorActionsOptions(
-            "Event actions",
-            [
-              ...(blockable
-                ? [
-                    {
-                      id: "block",
-                      label: "Block time",
-                      icon: "calendar" as const,
-                      disabled: writes.pending,
-                      onPress: openBlocks,
-                    },
-                  ]
-                : []),
-              ...(changeable
-                ? [
-                    {
-                      id: "edit",
-                      label: "Edit",
-                      icon: "edit" as const,
-                      disabled: writes.pending,
-                      onPress: () =>
-                        router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
-                    },
-                    {
-                      id: "delete",
-                      label: "Delete",
-                      icon: "trash" as const,
-                      destructive: true,
-                      disabled: writes.pending,
-                      onPress: remove,
-                    },
-                  ]
-                : []),
-            ],
-            t,
-          ),
+          ...editorActionsOptions("Event actions", actions, t),
         }}
       />
       <View style={{ gap: spacing.lg }}>
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
+        <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={1.6}
+          style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+        >
           {event.title}
         </Text>
         <Card rows>

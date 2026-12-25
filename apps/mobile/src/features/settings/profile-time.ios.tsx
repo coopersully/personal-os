@@ -1,6 +1,7 @@
 import DateTimePicker from "@expo/ui/community/datetime-picker";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { Action, Actions, formRow } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { useSettingsAccent } from "../../components/settings-accent";
@@ -33,7 +34,7 @@ export function ProfileTime({ label, value, onChange, end, disabled }: ProfileTi
         <Icon name="clock" size={22} color={t.secondary} />
         <SettingLabel>{label}</SettingLabel>
         <SettingValue>{display}</SettingValue>
-        <Icon name="chevron" size={16} color={t.secondary} />
+        <Chevron direction={editing ? "up" : "down"} />
       </Pressable>
       {editing && !disabled && (
         <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.sm }}>

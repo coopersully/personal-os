@@ -1,5 +1,32 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Every iPhone screen follows its mockup
+
+- The search bar is gone. A page starts with its name, a search button and a "…" menu. The name opens Go to,
+  with one line from each workspace. Search is one page for everything.
+- Memory is a main page: what nohmi knows as a night sky, and one question at a time about guesses. Agents is
+  one too, with a dot for each run.
+- Today, Tasks, Calendar, Finances, rituals, chat, Settings, first setup and the create screens follow the
+  mockups. Calendar folds copies of one event, asks about likely duplicates, and offers free time for a clash.
+- Net worth uses the balances nohmi already stored, so it shows change over time.
+- Drop-down menus are drawn by nohmi in its own color and size, and every chevron is one shared piece.
+- Event times on iPhone follow the phone's time zone. A record without a chosen color keeps one of its own.
+- The browser and the Mac keep their layout, except that Today's empty headline says "Nothing left for today".
+- New read-only API routes: memory overview and use, agents overview, balance history, event copies. No
+  migration. Deploy the API before the iPhone build. See the [checklist](../issues/iphone-mockups.md). Not yet
+  released.
+
+## 2026-12-24 — Hand-entered accounts always count, and large text holds together
+
+- An account added by hand starts with your usual currency and needs one. An older one without a currency
+  can be given one, once, and a hand-entered account can be removed on iPhone.
+- Change cost changes what a bill costs. Agents can't use it for that. A changed bill's schedule is
+  confirmed again.
+- On iPhone, notices rest above the bar, words don't break at the largest text, and drawings are shorter on
+  small phones.
+- No migration. Deploy the API before the iPhone build. See the
+  [checklist](../issues/iphone-pictures.md). Not yet released.
+
 ## 2026-12-24 — Mail arrives instead of appearing
 
 - The inbox's rows arrive one after another when they replace the loading placeholder, and so do an

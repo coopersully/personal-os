@@ -34,6 +34,7 @@ vi.mock("sonner-native", () => ({
   toast: { error: h.error, loading: h.loading, success: h.success, dismiss: h.dismiss },
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children, style }: PropsWithChildren<{ style?: object }>) => (
     <div style={style}>{children}</div>

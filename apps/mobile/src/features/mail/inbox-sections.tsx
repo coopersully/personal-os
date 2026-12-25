@@ -7,7 +7,7 @@ import {
   mailFilingLabel,
 } from "@personal-os/domain";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { separatorWidth } from "../../components/separator";
 import { spacing, touchTarget, useTheme } from "../../theme";
@@ -52,6 +52,9 @@ function PersonRow({
   onPress: () => void;
 }) {
   const t = useTheme();
+  // At accessibility text sizes the time goes below, so the name keeps the row.
+  const large = useWindowDimensions().fontScale > 1.4;
+  const when = time && <Text style={{ color: t.secondary, fontSize: 14 }}>{time}</Text>;
   return (
     <Pressable
       accessibilityRole="button"
@@ -72,14 +75,18 @@ function PersonRow({
     >
       <SenderAvatar from={from} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
+        <Text
+          numberOfLines={large ? 2 : 1}
+          style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}
+        >
           {title}
         </Text>
         <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
           {detail}
         </Text>
+        {large && when}
       </View>
-      {time && <Text style={{ color: t.secondary, fontSize: 14 }}>{time}</Text>}
+      {!large && when}
     </Pressable>
   );
 }

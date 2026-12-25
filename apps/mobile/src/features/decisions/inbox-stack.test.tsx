@@ -59,6 +59,7 @@ vi.mock("../finances/data", () => ({
     return { api: h, owner, currentSession: () => h.owner === owner };
   },
 }));
+vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 afterEach(() => {
   cleanup();
@@ -153,7 +154,7 @@ it("asks what a paycheck is for ahead of filing and later choices, with no way t
   });
   mount({ workspaces: ["finances"], heading: "Decide" });
   const hold = await screen.findByRole("button", {
-    name: "Hold: Hold $200.00 of this paycheck for Emergency fund?",
+    name: "Yes: Put $200 toward Emergency fund?",
   });
   expect(screen.queryByRole("button", { name: "Remind me tomorrow" })).toBeNull();
   fireEvent.click(hold);
@@ -205,7 +206,7 @@ it("waits for a slower payday read, so its question still comes first", async ()
   expect(screen.queryByText(/Corner Cafe/)).toBeNull();
   await act(async () => arrive(payday("Emergency fund")));
   expect(await screen.findByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^Hold: Hold/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Yes: Put/ })).toBeVisible();
 });
 
 it("reads payday only where Finances is asked, and reports its failure once", async () => {

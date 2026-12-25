@@ -65,6 +65,7 @@ vi.mock("expo-router", () => ({
   usePreventRemove: () => () => {},
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
   Linking: { openURL: h.open },

@@ -80,7 +80,7 @@ export function todayHeadline(
   if (isTodayEvening(now, timeZone)) {
     const { tomorrowEvent } = glance;
     return {
-      title: "That’s everything for today",
+      title: "Nothing left for today",
       detail: tomorrowEvent
         ? `Tomorrow starts at ${shortClock(tomorrowEvent.startsAt, timeZone)} with ${eventTitle(tomorrowEvent)}.`
         : null,

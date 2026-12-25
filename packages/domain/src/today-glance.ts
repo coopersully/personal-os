@@ -84,6 +84,8 @@ export const todayGlanceItemSchema = z.object({
   decisionRevision: decisionRevisionSchema.optional(),
   /** An agent's one-line reason. Always null until an agent is connected. */
   reason: z.string().nullable(),
+  /** Who is waiting, for a mail row whose title is only the subject. */
+  person: z.string().min(1).optional(),
 });
 export type TodayGlanceItem = z.infer<typeof todayGlanceItemSchema>;
 
@@ -109,9 +111,26 @@ export const todayGlanceNextEventSchema = z.object({
 });
 export type TodayGlanceNextEvent = z.infer<typeof todayGlanceNextEventSchema>;
 
+/** One thing already set for tomorrow: an event, or a task planned for or due that day. */
+export const todayGlanceTomorrowItemSchema = z.object({
+  recordId: idSchema,
+  kind: z.enum(["event", "planned", "due"]),
+  title: z.string(),
+  at: isoDateTimeSchema,
+  location: z.string().nullable(),
+  path: z.string().startsWith("/"),
+});
+export type TodayGlanceTomorrowItem = z.infer<typeof todayGlanceTomorrowItemSchema>;
+/** Most rows Today shows about tomorrow. */
+export const TODAY_GLANCE_TOMORROW_LIMIT = 4;
+
 export const todayGlanceMoneySchema = z.object({
   /** One plain line, for example "$420 left to spend this month". */
   text: z.string(),
+  /** The same money spread over the days it has to last: "$42 a day until Friday". */
+  daily: z.string().min(1).optional(),
+  /** Finance's own verdict in two or three words: "You’re okay". */
+  verdict: z.string().min(1).optional(),
   path: z.string().startsWith("/"),
 });
 export type TodayGlanceMoney = z.infer<typeof todayGlanceMoneySchema>;
@@ -177,6 +196,8 @@ export const todayGlanceSchema = z.object({
   nextEvent: todayGlanceNextEventSchema.nullable(),
   /** Tomorrow's first timed event. Sent only in the evening, when Today looks ahead. */
   tomorrowEvent: todayGlanceNextEventSchema.optional(),
+  /** Tomorrow's first events and tasks in time order, sent with `tomorrowEvent`. */
+  tomorrow: z.array(todayGlanceTomorrowItemSchema).max(TODAY_GLANCE_TOMORROW_LIMIT).optional(),
   money: todayGlanceMoneySchema.nullable(),
   /** Work handled for the person since local midnight: rule-filed mail, agent actions. */
   handledCount: z.int().nonnegative(),

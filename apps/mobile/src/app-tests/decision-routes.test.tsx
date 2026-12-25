@@ -83,6 +83,17 @@ vi.mock("../features/briefing/today", () => ({ default: () => <h1>Daily brief</h
 vi.mock("../features/manager/conversation", () => ({
   ManagerConversation: () => <h1>Manager conversation</h1>,
 }));
+const pictures = vi.hoisted(() => ({ on: false }));
+vi.mock("../components/picture-screen", () => ({
+  get hasPictures() {
+    return pictures.on;
+  },
+}));
+vi.mock("../features/finances/assistant", () => ({
+  FinanceAssistantScreen: ({ message }: { message?: string }) => (
+    <h1>Ask Finances {message ?? "latest"}</h1>
+  ),
+}));
 vi.mock("../features/finances/ui", () => ({
   FinanceScreen: ({ title, children }: PropsWithChildren<{ title: string }>) => (
     <main aria-label={title}>{children}</main>
@@ -93,6 +104,7 @@ vi.mock("../features/finances/conversation", () => ({
 }));
 afterEach(() => {
   cleanup();
+  pictures.on = false;
   params.current = {};
 });
 it.each([
@@ -117,8 +129,17 @@ it("keeps both manager bookmarks distinct from the Finance specialist and shows 
   view.rerender(<Today />);
   expect(screen.getByRole("region", { name: "Local sky" })).toHaveTextContent("Daily brief");
 });
+it("opens a finance chat link on iPhone as the Ask Finances page, at its message", () => {
+  pictures.on = true;
+  const view = render(<Specialist />);
+  expect(screen.getByRole("heading", { name: "Ask Finances latest" })).toBeVisible();
+  params.current = { message: "message-1" };
+  view.rerender(<Specialist />);
+  expect(screen.getByRole("heading", { name: "Ask Finances message-1" })).toBeVisible();
+  expect(screen.queryByRole("main", { name: "Finance chat" })).toBeNull();
+});
 it.each([
-  [LegacyManage, "/finances/assistant"],
+  [LegacyManage, "/finances/assistant?view=For+you"],
   [LegacyMoney, "/finances/spending"],
   [LegacyPlanning, "/finances/plan"],
 ] as const)("preserves the destination for legacy finance links", (Route, path) => {

@@ -1,4 +1,4 @@
-import { Circle, Path, Rect, Text } from "react-native-svg";
+import { Circle, Path, Text } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
 import { step } from "../../components/drawing-steps";
 import { climb } from "./picture-logic";
@@ -18,11 +18,8 @@ export function Summit({
   const progress = useDrawing();
   const { you: at, behind, ahead } = climb(share * step(progress, 0, 0.9));
   const words = step(progress, 0.75, 1);
-  // Beside the dot while there is room to its left, otherwise above it.
-  const width = (you?.length ?? 0) * 8.6 + 14;
-  const beside = at.x - 18 - width > 8;
-  const left = beside ? at.x - 18 - width : Math.max(12, at.x - 14);
-  const top = at.y - (beside ? 34 : 50);
+  // Ends beside the dot, or starts at the edge while the dot is still near it.
+  const beside = at.x - 16 - (you?.length ?? 0) * 9 > 8;
   return (
     <>
       <Path d="M0 250 L70 150 L120 180 L280 28 L390 170 V250Z" fill="#ffffff" opacity={0.14} />
@@ -57,28 +54,17 @@ export function Summit({
       <Circle cx={at.x} cy={at.y} r={18} fill="#ffd98a" opacity={0.35} />
       <Circle cx={at.x} cy={at.y} r={10} fill="#ffd98a" />
       {!!you && (
-        <>
-          <Rect
-            x={left}
-            y={top}
-            width={width}
-            height={24}
-            rx={12}
-            fill="#3a2300"
-            opacity={0.55 * words}
-          />
-          <Text
-            x={left + width / 2}
-            y={top + 17}
-            opacity={words}
-            textAnchor="middle"
-            fontSize={15}
-            fontWeight="700"
-            fill="#ffffff"
-          >
-            {you}
-          </Text>
-        </>
+        <Text
+          x={beside ? at.x - 16 : 12}
+          y={at.y - (beside ? 18 : 28)}
+          textAnchor={beside ? "end" : "start"}
+          fontSize={15}
+          fontWeight="700"
+          opacity={words}
+          fill="#ffffff"
+        >
+          {you}
+        </Text>
       )}
       <Text x={310} y={18} fontSize={14} fontWeight="600" fill="#ffffff">
         {summit}

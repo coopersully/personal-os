@@ -1,6 +1,7 @@
 import type { KnowledgeSaveResult } from "@personal-os/domain";
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
+import { emptyUsage } from "../knowledge/usage.js";
 import type { AppEnv } from "../types.js";
 import { registerKnowledgeRoutes } from "./knowledge.js";
 
@@ -263,4 +264,43 @@ it("folds from/to query bounds into one time window and refuses a body-supplied 
     error: { code: "invalid_request", message: "The ID must come from the path." },
   });
   expect(mutate).not.toHaveBeenCalled();
+});
+
+it("reads the person's overview and one memory's usage", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const app = new Hono<AppEnv>();
+  app.use("*", async (context, next) => {
+    context.set("principal", { actorId: id, actorType: "user", scopes: new Set(), userId: id });
+    context.set("requestId", "memory-overview-test");
+    await next();
+  });
+  app.onError(errorResponse);
+  const overview = {
+    total: 0,
+    newThisWeek: 0,
+    sensitive: 0,
+    clusters: [],
+    memories: [],
+    questions: [],
+    questionCount: 0,
+  };
+  const context = {
+    overview: vi.fn(async () => overview),
+    usage: vi.fn(async () => emptyUsage()),
+  };
+  type Routes = Parameters<typeof registerKnowledgeRoutes>[0];
+  registerKnowledgeRoutes({
+    app,
+    knowledge: {} as Routes["knowledge"],
+    lifecycle: {} as Routes["lifecycle"],
+    search: {} as Routes["search"],
+    context: context as unknown as Routes["context"],
+    export: {} as Routes["export"],
+    tags: {} as Routes["tags"],
+  });
+  expect(await (await app.request("/v1/knowledge/overview")).json()).toEqual(overview);
+  const usage = await app.request(`/v1/knowledge/${id}/usage`);
+  expect(await usage.json()).toEqual(emptyUsage());
+  expect(context.usage).toHaveBeenCalledWith(expect.anything(), id);
+  expect((await app.request("/v1/knowledge/nope/usage")).status).toBe(404);
 });

@@ -72,6 +72,11 @@ type TaskEditorParams = {
   projectId?: string;
   readOnly?: string;
   deleted?: string;
+  /** What the small New task sheet had filled in before More. */
+  title?: string;
+  workDay?: string;
+  dueAt?: string;
+  estimate?: string;
   /** Destination origin written by `taskEditorRoute`: `from=today`, `list`, `project`. */
   from?: string;
   list?: string;
@@ -178,7 +183,7 @@ function TaskEditor({
 }: {
   kind: "task" | "reminder";
   initial?: Task | Reminder;
-  params: { listId?: string; projectId?: string; readOnly?: string; deleted?: string };
+  params: TaskEditorParams;
   destination: TaskDestination | null;
   refresh: () => void;
   close?: (() => void) | undefined;
@@ -191,27 +196,27 @@ function TaskEditor({
   const busy = action.pending || completion.pending;
   const [persisted, setPersisted] = useState(initial);
   const task = kind === "task" ? (persisted as Task | undefined) : undefined;
-  const [edited, setEdited] = useState(false);
+  const [edited, setEdited] = useState(!initial && !!params.title);
   // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
   useLeaveGuard(edited, (proceed) =>
     confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
   );
   const markEdited = () => setEdited(true);
-  const [title, setTitle] = useDraftField(initial?.title ?? "", markEdited);
+  const [title, setTitle] = useDraftField(initial?.title ?? params.title ?? "", markEdited);
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);
   const [priority, setPriority] = useDraftField(initial?.priority ?? "medium", markEdited);
-  const [dueAt, setDueAt] = useDraftField(initial?.dueAt ?? null, markEdited);
+  const [dueAt, setDueAt] = useDraftField(initial?.dueAt ?? params.dueAt ?? null, markEdited);
   const [scheduledAt, setScheduledAt, initializeScheduledAt] = useDraftField(
     task?.scheduledAt ?? null,
     markEdited,
   );
   const [why, setWhy] = useDraftField(task?.why ?? "", markEdited);
   const [workDay, setWorkDay, initializeWorkDay] = useDraftField<string | null>(
-    task?.workDay ?? null,
+    task?.workDay ?? params.workDay ?? null,
     markEdited,
   );
   const [estimate, setEstimate, initializeEstimate] = useDraftField(
-    task?.estimateMinutes?.toString() ?? "",
+    task?.estimateMinutes?.toString() ?? params.estimate ?? "",
     markEdited,
   );
   const [tags, setTags] = useDraftField<string[]>(task?.tags ?? [], markEdited);
@@ -901,7 +906,7 @@ function TaskEditor({
           </Section>
         )}
       </FormBody>
-      {writable && <FormSaveSpace />}
+      {writable && <FormSaveSpace always />}
       {writable && (
         <FormSave
           label={persisted ? "Save changes" : `Add ${kind}`}

@@ -45,6 +45,7 @@ import { type AuthenticatedPrincipal, requireEntitledRoute } from "./account-ent
 import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
+import { createAgentOverviewService } from "./agent-overview-service.js";
 import { createAppearanceService } from "./appearance-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
@@ -70,6 +71,7 @@ import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { createFinanceActivityService } from "./finance/activity-service.js";
 import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
+import { createFinanceBalanceHistoryService } from "./finance/balance-history-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createFinanceBudgetCloseService } from "./finance/budget-close-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
@@ -166,6 +168,7 @@ import { createRitualService } from "./ritual-service.js";
 import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
 
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
+import { registerAgentOverviewRoutes } from "./routes/agent-overview.js";
 import { registerAppearanceRoutes } from "./routes/appearances.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
@@ -176,6 +179,7 @@ import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
 import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
+import { registerFinanceBalanceHistoryRoutes } from "./routes/finance-balance-history.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
 import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
@@ -320,6 +324,10 @@ export type PersonalOsApp = Hono<AppEnv> & {
 const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
 const knowledgePurgeBatchSize = 100;
 const auditQuerySchema = z.object({
+  /** What the person did themselves, or everything done for them. */
+  actor: z.enum(["agent", "user"]).optional(),
+  /** Leaves out routine syncs and check-ins, so a page holds only what changed. */
+  changes: z.literal("true").optional(),
   cursor: z.string().min(1).max(512).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
@@ -1628,6 +1636,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/motives", authenticate);
   app.use("/v1/agent-accounts", authenticate);
   app.use("/v1/agent-accounts/*", authenticate);
+  app.use("/v1/agents/*", authenticate);
   app.use("/v1/automation-hosts", authenticate);
   app.use("/v1/automation-hosts/*", authenticate);
   app.use("/v1/finances/*", authenticate);
@@ -2164,6 +2173,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     glance: financeGlance,
   });
+  registerFinanceBalanceHistoryRoutes({
+    app,
+    balanceHistory: createFinanceBalanceHistoryService({ db: dependencies.db, now }),
+  });
   registerFinancePaydayRoutes({
     app,
     payday: financePayday,
@@ -2237,6 +2250,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     accounts: agentAccounts,
   });
+  registerAgentOverviewRoutes(app, createAgentOverviewService(dependencies.db, now));
   registerAutomationHostRoutes({
     app,
     hosts: createAutomationHostService({

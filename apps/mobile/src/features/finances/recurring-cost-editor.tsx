@@ -14,10 +14,11 @@ import {
   costStatement,
   exactCents,
   isObligation,
-  recurringAmount,
+  parseCents,
 } from "./cashflow-rules";
 import { useFinance } from "./data";
 import { isCalendarDate } from "./goal-progress";
+import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const kinds = [
@@ -40,6 +41,9 @@ function CostForm(props: {
   const earlier = costStatement(item);
   const [fixedness, setFixedness] = useState<string>(earlier?.fixedness ?? "");
   const [currency, setCurrency] = useState(account?.currencyCode ?? earlier?.currencyCode ?? "");
+  const cents = exactCents(item.expectedAmount);
+  const [typed, setTyped] = useState(cents === undefined ? "" : (cents / 100).toFixed(2));
+  const [typingAmount, setTypingAmount] = useState(false);
   const [asOf, setAsOf] = useState<string | null>(today);
   const [edited, setEdited] = useState(false);
   const edit = <T,>(set: (value: T) => void) => {
@@ -49,14 +53,21 @@ function CostForm(props: {
       setEdited(true);
     };
   };
-  const cents = exactCents(item.expectedAmount);
+  const amountCents = parseCents(typed);
+  const changed = !!amountCents && cents !== undefined && amountCents !== cents;
   const invalidCurrency = !!currency && !/^[A-Z]{3}$/.test(currency);
+  // Money reads as money until the person edits it; the field then holds exactly what they type.
+  const amount =
+    typingAmount || amountCents === undefined || !currency || invalidCurrency
+      ? typed
+      : formatMoney(amountCents / 100, currency);
   const wrongCurrency =
     !invalidCurrency && !!currency && !!account?.currencyCode && account.currencyCode !== currency;
   const invalidDate = !!asOf && !isCalendarDate(asOf);
   const futureDate = !!asOf && !invalidDate && !!today && asOf > today;
   const invalid =
     cents === undefined ||
+    !amountCents ||
     (fixedness !== "fixed" && fixedness !== "variable") ||
     !/^[A-Z]{3}$/.test(currency) ||
     wrongCurrency ||
@@ -72,6 +83,7 @@ function CostForm(props: {
       itemId: item.id,
       expectedRevision: item.revision,
       expectedAmountCents: cents,
+      ...(changed ? { newAmountCents: amountCents } : {}),
       cadence: item.cadence,
       accountId: item.accountId,
       currencyCode: currency,
@@ -83,9 +95,10 @@ function CostForm(props: {
       (idempotencyKey) => api.manageFinanceRecurringItem({ ...input, idempotencyKey }),
       {
         loading: "Saving…",
-        done: "Cost confirmed",
+        done: changed ? "Cost changed" : "Cost confirmed",
         conflict: "This bill changed elsewhere. Close and reopen it to confirm the latest version.",
-        rejected: "Couldn’t save this. Check the currency and date; your entries are still here.",
+        rejected:
+          "Couldn’t save this. Check the amount, currency and date; your entries are still here.",
         unknown:
           "Couldn’t confirm this was saved. Your entries are still here. Check the bill before retrying.",
       },
@@ -95,14 +108,14 @@ function CostForm(props: {
   return (
     <CashflowForm
       title={item.displayName}
-      saveLabel="Confirm cost"
+      saveLabel={changed ? "Save new cost" : "Confirm cost"}
       edited={edited}
       pending={write.pending}
       invalid={invalid || props.closed}
       discard="What you entered has not been saved."
       onSave={() => void save()}
     >
-      <Copy secondary>Is this what it costs?</Copy>
+      <Copy secondary>How much does it cost now?</Copy>
       {props.closed && (
         <Copy>
           This bill is now paused, cancelled or unavailable, so its cost can’t be confirmed. Your
@@ -111,16 +124,20 @@ function CostForm(props: {
       )}
       <Card rows>
         <PaddedSurfaceRows>
-          <SectionItem>
-            <FinanceRow
-              centered
-              title="How much"
-              value={recurringAmount(
-                item,
-                account ? [{ ...account, id: item.accountId ?? "" }] : [],
-              )}
-              icon="receipt"
+          {cents !== undefined && (
+            <TextRow
+              label="How much"
+              value={amount}
+              onFocus={() => setTypingAmount(true)}
+              onBlur={() => setTypingAmount(false)}
+              onChangeText={edit(setTyped)}
+              editable={!write.pending}
+              correction={amountCents ? undefined : "Enter an amount such as 1250.00."}
+              keyboardType="decimal-pad"
+              placeholder="Required"
             />
+          )}
+          <SectionItem>
             <FinanceRow
               centered
               title="How often"
@@ -183,14 +200,13 @@ function CostForm(props: {
       {futureDate && <Copy>The date can’t be in the future.</Copy>}
       {!today && <Copy>Set your account timezone in Settings to choose the date.</Copy>}
       <Copy secondary>
-        This tells nohmi what to expect. It doesn’t change anything with the company. If the bill
-        has a schedule, nohmi will ask you to confirm that again.
+        This tells nohmi what to expect. It doesn’t change anything with the company.
       </Copy>
     </CashflowForm>
   );
 }
 
-/** Records whether the bill or subscription named by `id` has a fixed or a variable cost. */
+/** Records what the bill or subscription named by `id` costs, and whether that changes. */
 export function FinanceRecurringCost() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { query, accounts, item, account, today } = useRecurringItem("obligation", id);

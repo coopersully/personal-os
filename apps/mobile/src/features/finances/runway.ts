@@ -349,9 +349,23 @@ export type OverviewWords = {
 
 const sentence = (text: string | null) => (text ? `${text}.` : "");
 
+/** "the 31st" this month, and "January 14" after it. */
+export function dayInTitle(date: string, today: string) {
+  if (date.slice(0, 7) !== today.slice(0, 7))
+    return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", {
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  const day = Number(date.slice(8));
+  const ending =
+    day % 100 > 10 && day % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th");
+  return `the ${day}${ending}`;
+}
+
 /**
- * What Overview says first. The verdict and its reason are the server's; the only arithmetic is
- * the same left-to-spend shared over the days until payday.
+ * What Overview says first. The verdict is the server's; the only arithmetic is the same
+ * left-to-spend shared over the days until payday.
  */
 export function overviewWords(
   glance: Verdict,
@@ -362,7 +376,7 @@ export function overviewWords(
     placed,
   }: {
     today: string;
-    /** Such as "$1,200.00 in cash"; null when there is no total. */
+    /** Such as "$1,200 in cash now"; null when there is no total. */
     cash: string | null;
     payday: Pick<FinancePayday, "nextPayday" | "billsBeforePaydayCents"> | undefined;
     /** The bills the drawing shows; null while they are still being read. */
@@ -374,9 +388,7 @@ export function overviewWords(
     return {
       tone: "fog",
       title: glance.headline,
-      detail: [sentence(glance.reason), cash ? `Your accounts last showed ${cash}.` : ""]
-        .filter(Boolean)
-        .join(" "),
+      detail: [sentence(glance.reason), cash ? `You have ${cash}.` : ""].filter(Boolean).join(" "),
     };
   const total = payday?.nextPayday === left.untilDate ? (payday.billsBeforePaydayCents ?? 0) : 0;
   const unplaced = placed ? total - placed.reduce((sum, bill) => sum + bill.cents, 0) : 0;
@@ -385,20 +397,34 @@ export function overviewWords(
     unplaced >= 100
       ? `That already leaves out ${wholeMoney(unplaced, glance.currencyCode)} in bills not drawn here.`
       : "";
-  if (glance.state === "heads_up")
-    return { tone: "tight", title: glance.reason ?? glance.headline, detail: rest };
+  const words = (...parts: string[]) => parts.filter(Boolean).join(" ");
+  if (glance.state === "heads_up") {
+    // The minimum someone keeps is a different line than running out, so the server's words say it.
+    const kept = !!glance.reason?.includes("minimum");
+    return {
+      tone: "tight",
+      title: `It’s tight until ${dayInTitle(left.untilDate, today)}`,
+      figure: financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "up"),
+      detail: words(
+        kept ? "below the minimum you keep, before payday." : "short before payday, after bills.",
+        glance.reason?.includes("below zero") ? sentence(glance.reason) : "",
+        rest,
+      ),
+    };
+  }
   const days = dayNumber(left.untilDate) - dayNumber(today);
   const each = days > 1 ? Math.floor(left.amountCents / days / 100) * 100 : 0;
   return {
     tone: "okay",
     title: glance.headline,
     figure: financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "down"),
-    detail: [
-      `left after bills until ${financeGlanceDayWords(left.untilDate, today)}.`,
+    detail: words(
+      // The drawing writes the day; without one the words have to.
+      placed
+        ? "to spend by payday."
+        : `to spend by payday, ${financeGlanceDayWords(left.untilDate, today)}.`,
       each > 0 ? `That’s ${wholeMoney(each, glance.currencyCode)} a day.` : "",
       rest,
-    ]
-      .filter(Boolean)
-      .join(" "),
+    ),
   };
 }

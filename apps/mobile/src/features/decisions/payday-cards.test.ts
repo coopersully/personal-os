@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { decidePaycheckCard, decidePaydayCard, paycheckCards } from "./payday-cards";
 
+vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("expo-router", () => ({ router: { navigate: vi.fn() } }));
+vi.mock("../../theme", () => ({ tabular: {}, useTheme: () => ({}) }));
+
 const payday = {
   id: "card",
   revision: 0,
@@ -67,8 +71,9 @@ it("asks about a suggested paycheck, and asks nothing without one", () => {
   expect(paycheckCards("owner", undefined)).toEqual([]);
   const [card] = paycheckCards("owner", { suggestedPaycheck: suggested } as never);
   expect(card).toMatchObject({
-    question: "Is Harbor payroll your paycheck?",
-    detail: "About $3,000.00 every month",
+    question: "Is this your paycheck?",
+    detail: "Harbor payroll, every month",
+    reason: "About $3,000.00, next around Dec 31.",
   });
 });
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { manageFinanceGoalInputSchema } from "./budget.js";
-import { manageFinanceRecurringItemInputSchema } from "./ledger.js";
+import {
+  manageFinanceRecurringItemAgentInputSchema,
+  manageFinanceRecurringItemInputSchema,
+} from "./ledger.js";
 import {
   type FinanceGoalPlanningEvidence,
   type FinanceGoalPlanningSource,
@@ -244,6 +247,14 @@ it("rejects unversioned recurring operations and requires an exact obligation st
   expect(
     manageFinanceRecurringItemInputSchema.safeParse({ ...input, today: "2027-01-01" }).success,
   ).toBe(false);
+  const changed = { ...input, newAmountCents: 15000 };
+  expect(manageFinanceRecurringItemInputSchema.safeParse(changed).success).toBe(true);
+  expect(
+    manageFinanceRecurringItemInputSchema.safeParse({ ...changed, newAmountCents: 0 }).success,
+  ).toBe(false);
+  // Changing what a bill costs is the owner's alone; an agent's tool doesn't offer it.
+  expect(manageFinanceRecurringItemAgentInputSchema.safeParse(input).success).toBe(true);
+  expect(manageFinanceRecurringItemAgentInputSchema.safeParse(changed).success).toBe(false);
 });
 
 it("validates canonical explicit goal progress without accepting provider freshness or overlarge compatibility amounts", () => {

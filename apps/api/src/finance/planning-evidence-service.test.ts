@@ -4,6 +4,7 @@ import {
   financeGoals,
   financePlanningEvidence,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   users,
 } from "@personal-os/database";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -103,11 +104,13 @@ function fixture(
                           options.accountCurrency === undefined ? "EUR" : options.accountCurrency,
                       },
                     ]
-                : table === financePlanningEvidence
-                  ? (options.evidenceRows ?? [])
-                  : options.missingSource
-                    ? []
-                    : [options.source ?? (table === financeGoals ? goal : obligation)];
+                : table === financeRecurringScheduleVersions
+                  ? []
+                  : table === financePlanningEvidence
+                    ? (options.evidenceRows ?? [])
+                    : options.missingSource
+                      ? []
+                      : [options.source ?? (table === financeGoals ? goal : obligation)];
           return {
             limit: () => ({
               for: async (lock: string) => {
@@ -115,7 +118,7 @@ function fixture(
                 return rows;
               },
             }),
-            orderBy: async () => rows,
+            orderBy: () => Object.assign(Promise.resolve(rows), { limit: async () => rows }),
           };
         },
       }),
@@ -381,4 +384,33 @@ it("guards canonical confirmation before idempotency can read or replay a receip
       agent,
     ),
   ).rejects.toMatchObject({ code: "forbidden" });
+});
+
+it("lets only the owner change what a bill costs, and never carries the old schedule terms", async () => {
+  const change = { ...cost, newAmountCents: 15000 };
+  const f = fixture();
+  const result = await f.service.confirmObligation({ tx: f.tx, context, input: change });
+  expect(result.source).toMatchObject({ expectedAmount: 15000, source: "user", revision: 4 });
+  expect(result.source.scheduleCarry).toBeNull();
+  expect(result.evidence).toMatchObject({ expectedAmountCents: 15000 });
+  const same = fixture();
+  await same.service.confirmObligation({ tx: same.tx, context, input: cost });
+  expect(same.updates[0]?.values).not.toHaveProperty("expectedAmount");
+  expect(same.updates[0]?.values.scheduleCarry).toEqual({ from: 3, through: 4 });
+  const agent = fixture();
+  await expect(
+    agent.service.confirmObligation({
+      tx: agent.tx,
+      context: {
+        ...context,
+        actorType: "agent",
+        actorId: "synthetic-agent",
+        bypassEnabled: true,
+        canSelfApprove: true,
+        executionPrincipal: { scopes: new Set(["finances:execute"]) },
+      } as unknown as FinanceMutationContext,
+      input: change,
+    }),
+  ).rejects.toMatchObject({ code: "forbidden" });
+  expect(agent.reads).toHaveLength(0);
 });

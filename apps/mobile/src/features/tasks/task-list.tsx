@@ -1,14 +1,16 @@
 import type {
+  TaskList,
   TasksWorkspacePreferences,
   TaskWorkspaceItem,
   TaskWorkspaceQuery,
 } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, Stack } from "expo-router";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { FlatList, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
+import { editorActionsOptions } from "../../components/editor-header";
 import { FloatingAdd } from "../../components/floating-add";
 import { Modal } from "../../components/modal";
 import {
@@ -16,12 +18,12 @@ import {
   PageRefreshMark,
   usePageRefresh,
 } from "../../components/page-refresh";
-import { Picture, pictureOverlap } from "../../components/picture";
-import { hasPictures, PictureTone, usePictureScroll } from "../../components/picture-chrome";
-import { picturePalette } from "../../components/picture-palette";
+import { hasPictures } from "../../components/picture-chrome";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
+import { RoundButton } from "../../components/round-button";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
+import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
@@ -29,6 +31,7 @@ import { useAuth } from "../auth/context";
 import { usePeople, useSharedProject, useSharedProjectNames } from "../sharing/data";
 import { ProjectShareBar } from "../sharing/project-bar";
 import { ActiveFilters } from "./active-filters";
+import { useContainerActions } from "./container-actions";
 import { projectAcceptsNewWork } from "./container-directory";
 import { useContainerOption } from "./container-options";
 import {
@@ -52,14 +55,11 @@ import {
 } from "./date-shortcuts";
 import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
-import { todayPicture } from "./picture-logic";
-import { activeFilters, formatTargetDate, itemCount } from "./presentation";
-import { ProjectProgressLine } from "./project-path";
+import { PageTitle } from "./page-parts";
+import { formatTargetDate, itemCount } from "./presentation";
 import { SearchableChoice } from "./searchable-choice";
 import { useTaskCompletion } from "./task-completion";
 import { TaskRow } from "./task-row";
-import { useDoneToday } from "./today-data";
-import { archHeight, TodayArch } from "./today-picture";
 import {
   Action,
   Choice,
@@ -74,9 +74,6 @@ import {
 } from "./ui";
 import { buildViewOptions } from "./view-options";
 
-/** The same filters, whatever order they were chosen in. */
-const filterKey = (filters: Partial<TaskWorkspaceQuery>) =>
-  JSON.stringify(activeFilters(filters).sort(([a], [b]) => a.localeCompare(b)));
 /** What a pull rereads on a Tasks page. */
 const taskReads = ["tasks"];
 export function TaskListScreen({
@@ -85,7 +82,6 @@ export function TaskListScreen({
   standalone = false,
   initialFilters = {},
   lead,
-  today = false,
   browser,
 }: {
   title: string;
@@ -94,8 +90,6 @@ export function TaskListScreen({
   initialFilters?: Partial<TaskWorkspaceQuery>;
   /** Shown between the title and the list, except while searching. */
   lead?: ReactNode;
-  /** To-do: on iPhone its own view opens on the drawing of the day. */
-  today?: boolean;
   browser?: {
     setFilters: (filters: Partial<TaskWorkspaceQuery>) => void;
     open: (item: TaskWorkspaceItem, index: number) => void;
@@ -109,8 +103,7 @@ export function TaskListScreen({
   };
 }) {
   const t = useTheme();
-  const sky = usePictureScroll();
-  const headerInset = sky.inset;
+  const headerInset = useWorkspaceHeaderInset();
   const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
   // The compatibility host's web shell draws Tasks' create button; one capture per page.
@@ -136,6 +129,7 @@ export function TaskListScreen({
     else setLocalFilters(update);
   }
   const [showFilters, setShowFilters] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const action = useTaskAction();
   // One task's completion follows the shared contract from the container it was listed in;
@@ -373,6 +367,17 @@ export function TaskListScreen({
       ...(after && before ? { dueAfter: after, dueBefore: before } : {}),
     }));
   };
+  const reminders = scope.kind === "reminder";
+  const addLabel = reminders ? "Add reminder" : "Add task";
+  const add = () =>
+    router.push({
+      pathname: hasPictures && !reminders ? "/task-new" : "/task-editor",
+      params: {
+        kind: reminders ? "reminder" : "task",
+        listId: scope.listId ?? joinedProject?.listId,
+        projectId: scope.projectId,
+      },
+    });
   const edit = (item: TaskWorkspaceItem, index: number) =>
     browser
       ? browser.open(item, index)
@@ -452,24 +457,6 @@ export function TaskListScreen({
   const allSelected =
     selectedItems.length === selectable.length && selectable.every((key) => selected.includes(key));
   const canAct = selectedItems.length > 0 && selectedItems.every((item) => !item.readOnly);
-  // The drawing is of the day as it is, so a search, a selection or another view stays plain.
-  const drawsToday = hasPictures && today;
-  const pictured =
-    drawsToday &&
-    !search.trim() &&
-    !debounced &&
-    !selectedItems.length &&
-    filterKey(filters) === filterKey(initialFilters);
-  const doneToday = useDoneToday(drawsToday);
-  const day = todayPicture({
-    open: total,
-    done: doneToday,
-    failed: page.isError && !page.data,
-    next: items[0],
-  });
-  const listRef = useRef<FlatList<TaskWorkspaceItem>>(null);
-  const scrolled = useRef(0);
-  const header = useRef({ pictured, height: 0 });
   const optionsMenu = (
     <OptionsMenu
       choices={menuChoices}
@@ -481,6 +468,12 @@ export function TaskListScreen({
       }}
     />
   );
+  // On iPhone a pushed list keeps its tools in the header's "…", so the page is only its rows.
+  const inHeader = hasPictures && standalone;
+  const containerActions = useContainerActions(
+    "list",
+    scope.projectId ? undefined : (scopeRecord as TaskList | undefined),
+  );
   const summary = (
     <Text style={{ color: t.secondary, marginRight: "auto" }}>
       {total === null ? "" : itemCount(total)}
@@ -490,40 +483,43 @@ export function TaskListScreen({
   );
   const plainHeader = (
     <>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          marginBottom: spacing.md,
-        }}
-      >
-        <View style={{ flex: 1 }}>
-          <Heading
-            compact
-            icon={
-              scope.projectId
-                ? scopeRecord
-                  ? containerOption("project", scopeRecord).icon
-                  : entityDictionary.project.icon
-                : scope.listId
-                  ? scopeRecord
-                    ? containerOption("list", scopeRecord).icon
-                    : entityDictionary.list.icon
-                  : undefined
-            }
-          >
-            {title}
-          </Heading>
+      {inHeader ? (
+        <View style={{ marginBottom: spacing.md }}>
+          <PageTitle title={title} />
         </View>
-        <View>{optionsMenu}</View>
-      </View>
+      ) : (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            marginBottom: spacing.md,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Heading
+              compact
+              icon={
+                scope.projectId
+                  ? scopeRecord
+                    ? containerOption("project", scopeRecord).icon
+                    : entityDictionary.project.icon
+                  : scope.listId
+                    ? scopeRecord
+                      ? containerOption("list", scopeRecord).icon
+                      : entityDictionary.list.icon
+                    : undefined
+              }
+            >
+              {title}
+            </Heading>
+          </View>
+          <View>{optionsMenu}</View>
+        </View>
+      )}
       {!search.trim() && lead}
       {scope.projectId && (
         <ProjectShareBar projectId={scope.projectId} canShare={!closedProject && !!scopedProject} />
-      )}
-      {hasPictures && scopedProject && !search.trim() && (
-        <ProjectProgressLine project={scopedProject} />
       )}
       {scopedProject && (scopedProject.why || scopedProject.targetDate) && (
         <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
@@ -551,8 +547,9 @@ export function TaskListScreen({
           setSearch("");
         }}
       />
-      {standalone && (
+      {standalone && (!inHeader || findOpen || !!search) && (
         <SearchField
+          autoFocus={inHeader}
           accessibilityLabel="Search tasks"
           placeholder="Plan meals"
           placeholderTextColor={t.secondary}
@@ -560,7 +557,7 @@ export function TaskListScreen({
           onChangeText={setSearch}
         />
       )}
-      <View style={[styles.toolbar, { marginBottom: spacing.md }]}>{summary}</View>
+      {!inHeader && <View style={[styles.toolbar, { marginBottom: spacing.md }]}>{summary}</View>}
       {selectedItems.length > 0 && (
         <Section>
           <View style={styles.toolbar}>
@@ -612,56 +609,45 @@ export function TaskListScreen({
       )}
     </>
   );
-  const pictureHeader = (
-    <View style={{ marginHorizontal: -spacing.page, marginTop: -(headerInset + spacing.page) }}>
-      <View onLayout={sky.onLayout}>
-        <Picture
-          palette={picturePalette[day.sky]}
-          title={day.title}
-          detail={day.detail}
-          artHeight={archHeight}
-          art={day.arch && <TodayArch {...day.arch} />}
-          artLabel={
-            day.arch?.done == null
-              ? undefined
-              : `${day.arch.done} done, ${day.arch.total - day.arch.done} left today`
-          }
-          inset={headerInset}
-        />
-      </View>
-      <View
-        style={{
-          marginTop: -pictureOverlap,
-          borderTopLeftRadius: pictureOverlap,
-          borderTopRightRadius: pictureOverlap,
-          backgroundColor: t.canvas,
-          paddingHorizontal: spacing.page,
-          paddingTop: spacing.page,
-        }}
-      >
-        {lead}
-        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: spacing.sm }}>
-          {summary}
-          {optionsMenu}
-        </View>
-      </View>
-    </View>
-  );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
-      {drawsToday && (
-        <PictureTone palette={pictured ? picturePalette[day.sky] : null} scroll={sky} />
+      {inHeader && (
+        <Stack.Screen
+          options={{
+            title: "",
+            ...editorActionsOptions(
+              `Actions for ${title}`,
+              [
+                {
+                  id: "search",
+                  label: "Search",
+                  icon: "search",
+                  onPress: () => setFindOpen(true),
+                },
+                {
+                  id: "arrange",
+                  label: "Sort and filter",
+                  icon: "views",
+                  onPress: () => setShowFilters(true),
+                },
+                ...(selectable.length > 0 && !selectedItems.length
+                  ? [
+                      {
+                        id: "select",
+                        label: "Select all",
+                        icon: "check" as const,
+                        onPress: () => setSelected(selectable),
+                      },
+                    ]
+                  : []),
+                ...containerActions,
+              ],
+              t,
+            ),
+          }}
+        />
       )}
       <FlatList
-        ref={listRef}
-        onScroll={
-          drawsToday
-            ? (event) => {
-                scrolled.current = event.nativeEvent.contentOffset.y;
-                sky.onScroll(event);
-              }
-            : undefined
-        }
         data={items}
         keyExtractor={itemKey}
         keyboardShouldPersistTaps="handled"
@@ -675,24 +661,9 @@ export function TaskListScreen({
         }}
         refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset} />}
         ListHeaderComponent={
-          <View
-            onLayout={
-              drawsToday
-                ? ({ nativeEvent: { layout } }) => {
-                    // Switching between the drawing and the plain header keeps the rows in place.
-                    const { height, pictured: before } = header.current;
-                    header.current = { pictured, height: layout.height };
-                    if (before !== pictured && scrolled.current > 0)
-                      listRef.current?.scrollToOffset({
-                        offset: Math.max(0, scrolled.current + layout.height - height),
-                        animated: false,
-                      });
-                  }
-                : undefined
-            }
-          >
+          <View>
             <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
-            {pictured ? pictureHeader : plainHeader}
+            {plainHeader}
           </View>
         }
         ListEmptyComponent={
@@ -805,8 +776,27 @@ export function TaskListScreen({
         onRequestClose={() => setShowFilters(false)}
       >
         <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-          <SheetHeader title="Filters" label="Done" onClose={() => setShowFilters(false)} />
+          <SheetHeader
+            title={inHeader ? "Sort and filter" : "Filters"}
+            label="Done"
+            onClose={() => setShowFilters(false)}
+          />
           <FormBody>
+            {inHeader && (
+              <Section title="Arrange">
+                {menuChoices
+                  .filter((choice) => choice.section === "presentation")
+                  .map((choice) => (
+                    <Choice
+                      key={choice.key}
+                      label={choice.label}
+                      value={choice.value}
+                      options={choice.options}
+                      onChange={(value) => updateFilter(choice.key, value)}
+                    />
+                  ))}
+              </Section>
+            )}
             <Section title="Match items">
               {menuChoices
                 .filter((choice) => choice.section === "filter")
@@ -929,21 +919,12 @@ export function TaskListScreen({
         scope.view !== "history" &&
         scope.view !== "trash" &&
         !closedProject &&
-        !closedList && (
-          <FloatingAdd
-            label={scope.kind === "reminder" ? "Add reminder" : "Add task"}
-            onPress={() =>
-              router.push({
-                pathname: "/task-editor",
-                params: {
-                  kind: scope.kind === "reminder" ? "reminder" : "task",
-                  listId: scope.listId ?? joinedProject?.listId,
-                  projectId: scope.projectId,
-                },
-              })
-            }
-          />
-        )}
+        !closedList &&
+        (inHeader ? (
+          <RoundButton icon="add" workspace="tasks" label={addLabel} onPress={add} />
+        ) : (
+          <FloatingAdd workspace="tasks" label={addLabel} onPress={add} />
+        ))}
     </View>
   );
 }

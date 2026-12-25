@@ -24,8 +24,9 @@ drawings for the iPhone app on December 23, 2026. The rules are in [pictures](..
 ## Decisions
 
 - iPhone only. The browser and the Mac keep their layout.
-- Net worth shows today only, because no history is stored. The hill steps down at real bills and does not
-  guess daily spending.
+- Net worth over time comes from the balances the bank reported each day. It starts on the first day every
+  account has one, and shows today only when an account is kept by hand. The hill steps down at real bills
+  and does not guess daily spending.
 - Leave-by times and the clash and duplicate screens from the mockups are left out: Calendar has no data for them.
 
 ## After the first look at the drawings on a simulator
@@ -36,7 +37,18 @@ drawings for the iPhone app on December 23, 2026. The rules are in [pictures](..
 - [x] Create and edit sheets end above their button. Bills can be added on iPhone.
 - [x] Calendar leads with what is happening now, and looks three hours past midnight for what is next.
 
+## After the look in dark, large text and a small iPhone
+
+- [x] No crashes in dark appearance, at the largest text or on an iPhone SE.
+- [x] An account added by hand has a currency, can be given a missing one, and can be removed. A blank
+  currency hid net worth.
+- [x] Change cost changes a bill's amount. Only the owner can; agents can't.
+- [x] Words don't break at large text, and dates move below names.
+- [x] Notices on iPhone rest above the bar instead of over the title.
+- [x] Shorter drawings on short screens, so tabs and filters clear the round button.
+- [x] Each net worth amount rounds the way Cash and the rows do.
+
 ## Remaining
 
-- [ ] Look at dark appearance, largest text and a small iPhone.
-- [ ] Merge, then install on Cooper's iPhone.
+- [x] See these last fixes on a simulator. The rest continues in [iphone-mockups](iphone-mockups.md).
+- [ ] Install on Cooper's iPhone.

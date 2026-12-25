@@ -1,0 +1,76 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
+import { Platform } from "react-native";
+import { useAuth } from "../features/auth/context";
+import { useBrowserMailSearch } from "../features/mail/header-search";
+import { usePrivateMailSearch } from "../features/mail/private-search";
+import { useTaskSearch } from "../features/tasks/data";
+import type { Workspace } from "./current-workspace";
+
+/**
+ * The search a page does in its own list. Tasks and Accounts filter what they show and Mail asks
+ * the server; `text` is undefined on every other page, which has nothing to filter.
+ */
+export function usePageSearch(path: string, workspace: Workspace, isSettings = false) {
+  const { state: auth, session } = useAuth();
+  const isFinanceAccounts = path === "/finances/accounts";
+  const {
+    accountSearch = "",
+    mailSearch = "",
+    q = "",
+  } = useLocalSearchParams<{ accountSearch?: string; q?: string; mailSearch?: string }>();
+  // The browser task list keeps its search in the address, so links and reloads restore it.
+  const isTaskAddress = Platform.OS === "web" && (path === "/tasks" || path === "/reminders");
+  // Mail lists resolve the same session-bound reference and search on the server.
+  const isMail = !isSettings && workspace.id === "mail";
+  const browserMail = useBrowserMailSearch();
+  const epoch = session.epoch?.();
+  const privateSearch = usePrivateMailSearch(
+    isMail ? auth.user?.id : undefined,
+    epoch,
+    browserMail?.scope,
+  );
+  const mailRoute = browserMail?.route ?? mailSearch;
+  const mailText = isMail ? privateSearch.read(mailRoute) : "";
+  const taskSearch = useTaskSearch();
+  // The address settles after each keystroke, so the field shows what was typed until it does.
+  const address = isFinanceAccounts ? accountSearch : isTaskAddress ? q : undefined;
+  const [typed, setTyped] = useState<string>();
+  useEffect(() => {
+    setTyped((value) => (value === address ? undefined : value));
+  }, [address]);
+  const isTasks = workspace.id === "tasks";
+  const change = (value: string) => {
+    if (address !== undefined) setTyped(value === address ? undefined : value);
+    if (isFinanceAccounts) router.setParams({ accountSearch: value });
+    else if (isMail) {
+      const save = () => privateSearch.save(value, privateSearch.accounts(mailRoute));
+      if (!browserMail) router.setParams({ mailSearch: save() });
+      else
+        browserMail.change(() => {
+          if (session.epoch?.() !== epoch || privateSearch.read(mailRoute) === undefined)
+            return undefined;
+          return save();
+        });
+    } else if (isTaskAddress) router.setParams({ q: value || undefined });
+    else if (isTasks) taskSearch.setSearch(value);
+  };
+  return {
+    /** What the page's own search is about, in words. */
+    noun: isFinanceAccounts ? "accounts" : isSettings ? "settings" : workspace.label,
+    text:
+      address !== undefined
+        ? (typed ?? address)
+        : isMail
+          ? (mailText ?? "")
+          : isTasks
+            ? taskSearch.search
+            : undefined,
+    /** A Mail reference from an earlier session can no longer be edited. */
+    editable: !isMail || !browserMail || mailText !== undefined,
+    change,
+    /** Forgets what was typed but has not reached the address. */
+    settle: () => setTyped(undefined),
+    clearTasks: () => taskSearch.setSearch(""),
+  };
+}

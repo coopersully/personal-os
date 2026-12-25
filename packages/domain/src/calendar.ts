@@ -267,6 +267,13 @@ export const calendarEventSchema = eventFieldsSchema
   });
 export type CalendarEvent = z.infer<typeof calendarEventSchema>;
 
+/** The other records of one real event, folded into the event Calendar shows. */
+export const calendarEventCopiesSchema = z.object({
+  eventId: idSchema,
+  copies: z.array(calendarEventSchema).min(1),
+});
+export type CalendarEventCopies = z.infer<typeof calendarEventCopiesSchema>;
+
 export const calendarCommitmentEvidenceKindSchema = z.enum([
   "ticket",
   "booking",

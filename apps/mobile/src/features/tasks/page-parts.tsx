@@ -1,0 +1,330 @@
+import { Children, type PropsWithChildren, type ReactNode } from "react";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Icon, type IconName } from "../../components/icons";
+import { spacing, tabular, touchTarget, useTheme, withAlpha } from "../../theme";
+
+/** The pieces the iPhone Tasks pages are built from. The browser keeps the shared form rows. */
+
+/** Space beside a page's content on iPhone. */
+export const pageSide = 18;
+
+export function PageTitle({ title }: { title: string }) {
+  const t = useTheme();
+  return (
+    <Text
+      accessibilityRole="header"
+      maxFontSizeMultiplier={1.6}
+      style={{ color: t.ink, fontSize: 34, lineHeight: 38, fontWeight: "700", letterSpacing: -0.6 }}
+    >
+      {title}
+    </Text>
+  );
+}
+
+export function SectionTitle({ title }: { title: string }) {
+  const t = useTheme();
+  return (
+    <Text
+      accessibilityRole="header"
+      maxFontSizeMultiplier={1.6}
+      style={{ color: t.ink, fontSize: 20, fontWeight: "700", marginTop: 10 }}
+    >
+      {title}
+    </Text>
+  );
+}
+
+/** Rows on one rounded surface, with a line between them. */
+export function RowGroup({ children }: PropsWithChildren) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        borderRadius: 20,
+        borderCurve: "continuous",
+        overflow: "hidden",
+        backgroundColor: t.surface,
+      }}
+    >
+      {Children.toArray(children).map((child, index) => (
+        <View
+          key={(child as { key?: string }).key ?? index}
+          style={
+            index > 0 && {
+              borderTopWidth: StyleSheet.hairlineWidth * 2,
+              borderTopColor: withAlpha(t.ink, 0.08),
+            }
+          }
+        >
+          {child}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** A solid patch of color with a white glyph, as wide as every other row's. */
+export function Patch({
+  icon,
+  color,
+  round = false,
+}: {
+  icon: IconName;
+  color: string;
+  round?: boolean;
+}) {
+  return (
+    <View
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: round ? 18 : 11,
+        borderCurve: "continuous",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: color,
+      }}
+    >
+      <Icon name={icon} size={20} color="#ffffff" />
+    </View>
+  );
+}
+
+export type PageRowProps = {
+  title: string;
+  /** A finished task keeps its place, struck through. */
+  done?: boolean;
+  detail?: ReactNode;
+  leading?: ReactNode;
+  /** A control of its own at the start, such as `CheckCircle`. */
+  check?: ReactNode;
+  /** A control of its own at the end, such as `RowButton`. */
+  trailing?: ReactNode;
+  /** A value on the right: quiet when it is a fact, in ink when tapping changes it. */
+  value?: string | undefined;
+  action?: boolean;
+  accessibilityLabel?: string;
+  accessibilityValue?: string | undefined;
+  disabled?: boolean;
+  onPress?: (() => void) | undefined;
+  onLongPress?: (() => void) | undefined;
+};
+
+/** One row: something round or square, a title with a line under it, and one value. */
+export function PageRow({
+  title,
+  done = false,
+  detail,
+  leading,
+  check,
+  trailing,
+  value,
+  action = false,
+  accessibilityLabel = title,
+  accessibilityValue = value,
+  disabled = false,
+  onPress,
+  onLongPress,
+}: PageRowProps) {
+  const t = useTheme();
+  // At accessibility sizes the value takes a line of its own, so the title keeps whole words.
+  const large = useWindowDimensions().fontScale > 1.4;
+  const fact = !!value && (
+    <Text
+      maxFontSizeMultiplier={1.6}
+      style={{ color: action ? t.ink : t.secondary, fontSize: 16, ...tabular }}
+    >
+      {value}
+    </Text>
+  );
+  const row = (
+    <Pressable
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityValue={accessibilityValue ? { text: accessibilityValue } : undefined}
+      accessibilityState={{ disabled }}
+      disabled={disabled || !onPress}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      style={({ pressed }) => ({
+        flex: trailing || check ? 1 : undefined,
+        minHeight: 60,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        paddingLeft: check ? spacing.md : spacing.lg,
+        paddingRight: trailing ? 0 : spacing.lg,
+        paddingVertical: spacing.md,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      {leading}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          // The longest words in a row still fit on one line of a small iPhone.
+          maxFontSizeMultiplier={1.6}
+          style={{
+            color: done ? t.secondary : t.ink,
+            fontSize: 16,
+            fontWeight: "500",
+            textDecorationLine: done ? "line-through" : "none",
+          }}
+        >
+          {title}
+        </Text>
+        {typeof detail === "string" ? (
+          <Text
+            maxFontSizeMultiplier={1.6}
+            style={{ color: t.secondary, fontSize: 13, marginTop: 1 }}
+          >
+            {detail}
+          </Text>
+        ) : (
+          detail
+        )}
+        {large && fact}
+      </View>
+      {!large && fact}
+    </Pressable>
+  );
+  // A control inside another control can't be reached with VoiceOver, so they sit side by side.
+  return trailing || check ? (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {check}
+      {row}
+      {trailing}
+    </View>
+  ) : (
+    row
+  );
+}
+
+/** One word at the end of a row that acts at once. */
+export function RowButton({
+  label,
+  accessibilityLabel,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: touchTarget,
+        minWidth: touchTarget,
+        justifyContent: "center",
+        paddingHorizontal: spacing.lg,
+        opacity: disabled || pressed ? 0.6 : 1,
+      })}
+    >
+      <Text maxFontSizeMultiplier={1.6} style={{ color: t.ink, fontSize: 16 }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** The round check at the start of a task. It fills with the workspace's color. */
+export function CheckCircle({
+  label,
+  checked,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={label}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      // The circle is small; the whole left end of the row checks it.
+      style={{
+        width: 40,
+        minHeight: touchTarget,
+        alignSelf: "stretch",
+        alignItems: "flex-end",
+        justifyContent: "center",
+      }}
+    >
+      <View
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: 12,
+          alignItems: "center",
+          justifyContent: "center",
+          borderWidth: checked ? 0 : 2,
+          borderColor: withAlpha(t.ink, 0.22),
+          backgroundColor: checked ? t.tasks : "transparent",
+        }}
+      >
+        {checked && <Icon name="save" size={16} color={t.white} />}
+      </View>
+    </Pressable>
+  );
+}
+
+/** A small choice. The one that is on is ink, so it never depends on a color. */
+export function PageChip({
+  label,
+  icon,
+  on = false,
+  raised = false,
+  disabled = false,
+  accessibilityLabel = label,
+  onPress,
+}: {
+  label: string;
+  icon?: IconName;
+  on?: boolean;
+  /** On a surface instead of the page, where the usual fill would not show. */
+  raised?: boolean;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const color = on ? t.canvas : t.ink;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected: on, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={({ pressed }) => ({
+        minHeight: 32,
+        borderRadius: 16,
+        paddingHorizontal: spacing.md,
+        paddingVertical: 6,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        backgroundColor: on ? t.ink : raised ? t.canvas : t.surface,
+        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+      })}
+    >
+      {icon && <Icon name={icon} size={16} color={color} />}
+      <Text style={{ color, fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  );
+}
+export const chipWrap = { flexDirection: "row", flexWrap: "wrap", gap: 8, rowGap: 10 } as const;

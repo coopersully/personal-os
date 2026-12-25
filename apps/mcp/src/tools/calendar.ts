@@ -59,6 +59,27 @@ export function registerCalendarEventTools(server: McpServer, api: PersonalOsApi
     async (input) => apiResult(() => api.listEvents(input)),
   );
   server.registerTool(
+    "list_event_copies",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "List the records nohmi folded into one event for an explicit time window. list_events returns each event once; this returns the other calendars' copies under its eventId, with their own identity and revision. Events without copies are left out.",
+      inputSchema: z.object({
+        calendarIds: z.array(id).optional(),
+        from: isoDateTime,
+        query: z.string().max(200).optional(),
+        to: isoDateTime,
+      }),
+      title: "List copies of calendar events",
+    },
+    async (input) => apiResult(() => api.listEventCopies(input)),
+  );
+  server.registerTool(
     "get_event",
     {
       annotations: {

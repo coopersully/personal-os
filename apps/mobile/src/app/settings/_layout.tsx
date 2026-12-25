@@ -1,10 +1,13 @@
-import { router, Stack, useGlobalSearchParams, usePathname } from "expo-router";
+import { Stack, useGlobalSearchParams, usePathname } from "expo-router";
+import { Platform } from "react-native";
 import { editorDismissOptions, stackChromeOptions } from "../../components/editor-header";
+import { RowTiles } from "../../components/forms/row-look";
 import {
   SettingsAccentProvider,
   settingsWorkspaceForRoute,
 } from "../../components/settings-accent";
 import { grantedScreens } from "../../navigation/access";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 export const unstable_settings = { anchor: "index" };
 const screenLayout = grantedScreens("/settings");
@@ -14,19 +17,24 @@ export default function SettingsLayout() {
   const params = useGlobalSearchParams<{ workspace?: string; domain?: string }>();
   const workspace = settingsWorkspaceForRoute(path, params);
   return (
-    <SettingsAccentProvider workspace={workspace}>
-      <Stack screenLayout={screenLayout} screenOptions={stackChromeOptions(t)}>
-        <Stack.Screen
-          name="index"
-          options={{
-            title: "Settings",
-            ...editorDismissOptions({
-              label: "Back",
-              onPress: () => (router.canGoBack() ? router.back() : router.replace("/")),
-            }),
-          }}
-        />
-      </Stack>
-    </SettingsAccentProvider>
+    <RowTiles.Provider value>
+      <SettingsAccentProvider workspace={workspace}>
+        <Stack
+          screenLayout={screenLayout}
+          screenOptions={({ navigation, route }) => ({
+            ...stackChromeOptions(t),
+            // Opened from elsewhere, such as Browse, a page is the first in this stack, so iOS
+            // draws no way back.
+            ...(Platform.OS !== "web" &&
+              navigation.getState().routes[0]?.key === route.key &&
+              editorDismissOptions({ label: "Back", onPress: () => leaveTo("/settings") })),
+          })}
+        >
+          {/* The page draws its own title and Close. */}
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="activity-log" options={{ title: "Full log" }} />
+        </Stack>
+      </SettingsAccentProvider>
+    </RowTiles.Provider>
   );
 }

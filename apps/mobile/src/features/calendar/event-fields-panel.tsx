@@ -23,12 +23,15 @@ export function EventFieldsPanel({
   calendar,
   editing,
   locked,
+  open = false,
   onChange,
 }: {
   draft: EventDraft;
   calendar: Calendar | undefined;
   editing: boolean;
   locked: boolean;
+  /** Already behind the page's own More options. */
+  open?: boolean;
   onChange: (change: Partial<EventDraft>) => void;
 }) {
   if (calendar?.provider !== "local") {
@@ -61,8 +64,8 @@ export function EventFieldsPanel({
         ? String(reminders[0])
         : null;
   return (
-    <MoreOptions open={hasLocalOptions(draft)}>
-      <Section title="More options">
+    <MoreOptions open={open || hasLocalOptions(draft)}>
+      <Section title={open ? "Options" : "More options"}>
         <EnumChoice
           label="Reminder"
           icon="notification"

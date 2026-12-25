@@ -224,6 +224,39 @@ describe("memory guard paths", { timeout: 30_000 }, () => {
     });
   });
 
+  it("keeps a replaced memory's protections on its replacement", async () => {
+    const f = await fixture();
+    const original = await f.save(fact("Tuesday", ["day"], { sensitivity: "sensitive" }));
+    await f.act(original, { action: "set_access", agentAccess: "blocked" });
+    const replacement = await f.save(fact("Wednesday", ["day"], { core: true }));
+    await f.act(await f.get(original.id), {
+      action: "supersede",
+      replacementId: replacement.id,
+    });
+    const kept = await f.get(replacement.id);
+    expect(kept).toMatchObject({
+      status: "active",
+      revision: 2,
+      sensitivity: "sensitive",
+      agentAccess: "blocked",
+      core: false,
+    });
+    // Lowering it afterwards is the person's own, separate decision.
+    await f.act(kept, { action: "set_sensitivity", sensitivity: "standard" });
+    expect(await f.get(replacement.id)).toMatchObject({ sensitivity: "standard" });
+
+    // An ordinary memory changes nothing on its replacement.
+    const plain = await f.save(fact("Thursday", ["day"]));
+    const next = await f.save(fact("Friday", ["day"], { core: true }));
+    await f.act(plain, { action: "supersede", replacementId: next.id });
+    expect(await f.get(next.id)).toMatchObject({
+      revision: 1,
+      sensitivity: "standard",
+      agentAccess: "allowed",
+      core: true,
+    });
+  });
+
   it("revises with an explicit validity window", async () => {
     const f = await fixture();
     const saved = await f.save(fact("Rent", ["money"]));

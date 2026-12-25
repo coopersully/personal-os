@@ -1,22 +1,7 @@
-import type { TaskProject } from "@personal-os/domain";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
 import { step } from "../../components/drawing-steps";
-import { radius, spacing, useTheme, withAlpha, workspaceColor } from "../../theme";
-import { useLooks } from "../appearance/data";
-import { containerLook } from "../appearance/record-icon";
-import { listTint } from "./list-presentation";
-import { useProjectProgress } from "./navigation-counts";
-
-const point = (share: number) => ({
-  x: 12 + share * 296,
-  y: 40 - 20 * Math.sin((share * Math.PI) / 2),
-});
-const line = (share: number) =>
-  Array.from({ length: 25 }, (_, index) => point((share * index) / 24))
-    .map(({ x, y }, index) => `${index ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
-    .join(" ");
 
 /** How far a project is, as a path to its flag. The words beside it say the same. */
 export function ProjectPath({
@@ -30,21 +15,20 @@ export function ProjectPath({
   color: string;
   testID?: string;
 }) {
-  const t = useTheme();
   const share = Math.min(1, Math.max(0, done / total));
   const walked = share * step(useDrawing(), 0, 0.8);
-  const at = point(walked);
+  const at = { x: 8 + walked * 300, y: 34 - walked * 22 };
   return (
     <View
       testID={testID}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ width: "100%", aspectRatio: 324 / 52 }}
+      style={{ width: "100%", aspectRatio: 318 / 44 }}
     >
-      <Svg width="100%" height="100%" viewBox="0 0 324 52">
+      <Svg width="100%" height="100%" viewBox="0 0 318 44">
         <Path
-          d={line(1)}
+          d="M8 34 L308 12"
           fill="none"
           stroke={color}
           strokeOpacity={0.3}
@@ -53,7 +37,7 @@ export function ProjectPath({
         />
         {walked > 0 && (
           <Path
-            d={line(walked)}
+            d={`M8 34 L${at.x.toFixed(1)} ${at.y.toFixed(1)}`}
             fill="none"
             stroke={color}
             strokeWidth={5}
@@ -71,35 +55,34 @@ export function ProjectPath({
         />
         {/* At the end the flag is filled instead, so nothing covers it. */}
         {share < 1 && (
-          <Circle cx={at.x} cy={at.y} r={9} fill={color} stroke={t.canvas} strokeWidth={3} />
+          <Circle cx={at.x} cy={at.y} r={9} fill={color} stroke="#ffffff" strokeWidth={3} />
         )}
       </Svg>
     </View>
   );
 }
 
-/** An opened project's own line: the path and how much of it is behind you. */
-export function ProjectProgressLine({ project }: { project: TaskProject }) {
-  const t = useTheme();
-  const progress = useProjectProgress(project);
-  const look = containerLook("project", project, useLooks()("task_project", project.id));
-  const color = listTint(look.color, t.dark, workspaceColor(t, "tasks"));
-  if (!progress?.total) return null;
+/** The same road, wider, across an opened project's sky. */
+export function ProjectRoad({ share }: { share: number }) {
+  const walked = Math.min(1, Math.max(0, share)) * step(useDrawing(), 0, 0.9);
+  const at = roadPoint(walked);
+  const part = Array.from({ length: 33 }, (_, index) => roadPoint((walked * index) / 32))
+    .map(({ x, y }, index) => `${index ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
+    .join(" ");
+  const road = { fill: "none", stroke: "#ffffff", strokeWidth: 7, strokeLinecap: "round" } as const;
   return (
-    <View
-      style={{
-        padding: spacing.lg,
-        gap: spacing.sm,
-        marginBottom: spacing.md,
-        borderRadius: radius.panel,
-        borderCurve: "continuous",
-        backgroundColor: withAlpha(color, t.dark ? 0.2 : 0.13),
-      }}
-    >
-      <ProjectPath {...progress} color={color} />
-      <Text style={{ color: t.ink, fontSize: 15 }}>
-        {`${progress.done} of ${progress.total} done`}
-      </Text>
-    </View>
+    <>
+      <Path {...road} d="M24 64 C120 60 240 40 356 16" strokeOpacity={0.4} />
+      {walked > 0 && <Path {...road} d={part} />}
+      <Circle cx={at.x} cy={at.y} r={13} fill="#ffd98a" />
+    </>
   );
+}
+export const roadHeight = 112;
+/** The curve above, as one point for a share of the way. */
+function roadPoint(share: number) {
+  const s = share;
+  const at = (a: number, b: number, c: number, d: number) =>
+    (1 - s) ** 3 * a + 3 * (1 - s) ** 2 * s * b + 3 * (1 - s) * s ** 2 * c + s ** 3 * d;
+  return { x: at(24, 120, 240, 356), y: at(64, 60, 40, 16) };
 }

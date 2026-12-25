@@ -4,11 +4,11 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { DetailsBody } from "../../components/forms/details-body";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
-import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { dayAndTime } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
@@ -128,7 +128,6 @@ const exactTime = (value: string) => dayAndTime(value);
  * At accessibility text sizes each line may take a second line rather than lose its end.
  */
 function DeviceRow({ device }: { device: Device }) {
-  const t = useTheme();
   const { fontScale } = useWindowDimensions();
   const lines = fontScale >= 1.3 ? 2 : 1;
   return (
@@ -146,7 +145,7 @@ function DeviceRow({ device }: { device: Device }) {
         </SettingLabel>
         <SettingDetail numberOfLines={lines}>{device.summary}</SettingDetail>
       </View>
-      <Icon name="chevron" color={t.secondary} size={16} />
+      <Chevron />
     </Pressable>
   );
 }

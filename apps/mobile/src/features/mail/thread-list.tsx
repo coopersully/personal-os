@@ -650,6 +650,7 @@ export function MailThreadList({
       ) : (
         <Text
           accessibilityRole="header"
+          maxFontSizeMultiplier={1.6}
           style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
         >
           {title}
@@ -735,6 +736,7 @@ export function MailThreadList({
               <Text
                 accessibilityRole="header"
                 numberOfLines={2}
+                maxFontSizeMultiplier={1.6}
                 style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
               >
                 {phoneTitle}

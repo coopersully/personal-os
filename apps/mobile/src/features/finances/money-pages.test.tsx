@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import type {
   FinanceAccountList,
+  FinanceBalanceHistory,
   FinanceBudgetStatus,
   FinanceBudgetVersion,
   FinanceRecurringOccurrence,
   FinanceSpendingDashboard,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { HeaderPage } from "../../components/header-page";
 import { Picture, type PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { FinanceAccountsScreen } from "./accounts";
@@ -17,6 +19,8 @@ import { CashBlocks, NetWorthLayers } from "./accounts-picture";
 import { FinanceBudgetCategoryScreen } from "./budget-category";
 import { BudgetOverview } from "./budget-overview";
 import { categoryPicture } from "./budget-picture";
+import { Conversation } from "./conversation";
+import { bandTargets } from "./money-pictures";
 import { cashPicture, netWorthPicture } from "./net-worth";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinancePlanScreen } from "./plan";
@@ -26,6 +30,7 @@ import { FinanceSpendingScreen } from "./spending";
 import { BucketTile, SpendingClimb, SpendingWater } from "./spending-picture";
 import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -43,15 +48,23 @@ const h = vi.hoisted(() => ({
     dismiss: vi.fn(),
   }),
   link: vi.fn(),
+  window: { width: 390, height: 844, fontScale: 1, scale: 3 },
   canLink: true,
   timezone: "America/New_York" as string | undefined,
   params: {} as Record<string, string>,
   router: { navigate: vi.fn(), push: vi.fn(), setParams: vi.fn(), back: vi.fn() },
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  page: undefined as HeaderPage | undefined,
+}));
+vi.mock("../../components/header-page", () => ({
+  useWorkspaceHeader: (page: HeaderPage) => {
+    h.page = page;
+  },
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Platform: { OS: "ios" },
+  useWindowDimensions: () => h.window,
   Alert: { alert: vi.fn() },
   AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
 }));
@@ -190,6 +203,13 @@ function mount(node: ReactNode) {
   return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+/** Taps a row of the header's "…" menu. */
+const menu = (label: string) =>
+  act(async () => {
+    const row = h.page?.menu?.find((item) => item.label === label);
+    if (!row) throw new Error(`No ${label} in ${h.page?.menu?.map((item) => item.label)}`);
+    row.onPress();
+  });
 const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
 
 const account = (value: Record<string, unknown>) => ({
@@ -488,45 +508,95 @@ it("lists an open bucket by shop and adds up the small ones", () => {
   );
   const view = render(shops(reference));
   expect(screen.getByText("Shop 0")).toBeTruthy();
-  expect(screen.getByText("3 more")).toBeTruthy();
-  expect(screen.getByText("3 charges")).toBeTruthy();
+  expect(screen.getAllByText("1 visit")).toHaveLength(5);
+  expect(screen.queryByText("Shop 7")).toBeNull();
+  press(/^3 more/);
+  expect(screen.getByText("Shop 7")).toBeTruthy();
+  press(/^Shop 0/);
+  press(/^Nov 5/);
+  expect(h.router.push).toHaveBeenCalledWith({
+    pathname: "/finance-transaction",
+    params: { id: "t0" },
+  });
+  press(/^Shop 0/);
+  expect(screen.queryByRole("button", { name: /^Nov 5/ })).toBeNull();
   value.groups = [
     { id: "food", label: "Food", netCents: 1000, drillDown: { contributionIds: ["c1"] } },
   ] as never;
   view.rerender(shops({ groupId: "food", ...month } as never));
   expect(screen.getByText("Shop 1")).toBeTruthy();
   expect(screen.queryByText("Shop 0")).toBeNull();
+  value.snapshot.contributions = [];
+  view.rerender(shops({ groupId: null, ...month } as never));
+  expect(screen.getByText("No spending in this period.")).toBeTruthy();
 });
 
-it("opens Spending on the drawing and keeps its period, views, add and transactions", async () => {
+it("draws a usual month from three real ones, and never from fewer", () => {
+  const two = [dashboard(6000, {}, before), dashboard(9000, {}, before)];
+  const usual = compared({ earlier: two });
+  expect(usual.title).toBe("$360 under your usual pace");
+  expect(show(usual).textContent).toContain("Usual by Nov 18");
+  expect(compared({ earlier: [undefined, dashboard(0, {}, before)] }).title).toBe(
+    "$180 less than last month by now",
+  );
+  expect(
+    compared({
+      earlier: two,
+      dashboard: dashboard(20_000, {}, month, month.through),
+      today: "2026-12-02",
+    }).title,
+  ).toMatch(/over your usual pace$/);
+});
+
+it("opens Spending on the drawing and keeps everything else in the menu", async () => {
   h.params = { period: "month" };
   mount(<FinanceSpendingScreen />);
-  expect(await heading("$180 less than last month by now")).toBeTruthy();
+  expect(await heading(/under your usual pace$|less than last month by now$/)).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: /^Food/ }));
   expect(await heading("$600 spent on Food")).toBeTruthy();
+  expect(h.page?.detail?.title).toBe("Food");
+  await menu("Show every charge");
   expect(await screen.findByText(/Spending contribution/)).toBeTruthy();
-  // Going back is drawn as going back.
-  expect(
-    screen.getByRole("button", { name: "All buckets" }).querySelector('[data-testid="back-arrow"]'),
-  ).not.toBeNull();
-  press(/All buckets/);
-  expect(await heading("$180 less than last month by now")).toBeTruthy();
-  press(/^View, List/);
-  fireEvent.click(within(screen.getByRole("dialog")).getByLabelText("Trends"));
+  await menu("Show shops");
+  expect(screen.queryByText(/Spending contribution/)).toBeNull();
+  await menu("Edit buckets");
+  expect(h.router.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-budget-plan",
+    params: { view: "buckets" },
+  });
+  act(() => h.page?.detail?.onBack?.());
+  expect(await screen.findByRole("button", { name: /^Food/ })).toBeTruthy();
+  expect(h.page?.detail).toBeUndefined();
+  await menu("Trends");
   expect(await screen.findByText(/Previous month/)).toBeTruthy();
-  // Trends reads only the days so far; the sentence is still about a running month.
-  expect(await heading("$180 less than last month by now")).toBeTruthy();
-  press("Add transaction");
+  act(() => h.page?.detail?.onBack?.());
+  await menu("Add transaction");
   expect(h.router.push).toHaveBeenCalledWith("/finance-transaction-edit");
-  press(/^Period, This month/);
-  fireEvent.click(within(screen.getByRole("dialog")).getByLabelText("This week"));
-  expect(h.router.setParams).toHaveBeenCalledWith({ period: "week" });
-  press("Transactions");
+  await menu("Tidy up");
+  expect(h.router.setParams).toHaveBeenLastCalledWith({ mode: "Tidy" });
+  await menu("Check a statement");
+  expect(h.page?.detail?.title).toBe("Statements");
+  act(() => h.page?.detail?.onBack?.());
+  await menu("All transactions");
+  // The list is only its rows until a command in the menu asks for more.
+  await menu("Search transactions");
   expect(await screen.findByPlaceholderText("Search transactions")).toBeTruthy();
-  expect(document.querySelector('[data-icon="search"]')).toBeTruthy();
+  await menu("Close search");
+  expect(screen.queryByPlaceholderText("Search transactions")).toBeNull();
+  await menu("Change dates");
+  fireEvent.click(await screen.findByRole("radio", { name: "Today" }));
+  expect(h.router.setParams).toHaveBeenLastCalledWith({ period: "today" });
 });
 
-it("keeps the budget, the running period and the exact total in every view", async () => {
+it("opens on the month when the saved period is the weekly default", async () => {
+  mount(<FinanceSpendingScreen />);
+  expect(await heading(/by now$|usual pace$/)).toBeTruthy();
+  expect(h.api.getFinanceSpending).toHaveBeenCalledWith(
+    expect.objectContaining({ scope: expect.objectContaining(month) }),
+  );
+});
+
+it("keeps the budget's verdict in every view", async () => {
   h.params = { period: "month" };
   h.api.getFinanceSpending.mockImplementation(
     async ({ scope }: { scope: { from: string; through: string } }) =>
@@ -540,16 +610,11 @@ it("keeps the budget, the running period and the exact total in every view", asy
   );
   mount(<FinanceSpendingScreen />);
   expect(await heading("$401 over your November budget")).toBeTruthy();
-  const total = await screen.findByText("$3,600.90");
-  expect(total).toBeTruthy();
-  expect(screen.getByText(/^Nov 1.* – Nov 30/)).toBeTruthy();
   for (const view of ["Trends", "Rhythm"]) {
-    press(/^View, /);
-    fireEvent.click(within(screen.getByRole("dialog")).getByLabelText(view));
+    await menu(view);
     await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
     expect(await heading("$401 over your November budget")).toBeTruthy();
-    expect((await screen.findAllByText("$3,600.90")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/^Nov 1.* – Nov 30/)).toBeTruthy();
+    act(() => h.page?.detail?.onBack?.());
   }
 });
 
@@ -611,7 +676,7 @@ it("parts the plan's money into what it is for", () => {
     figure: "$4,000",
     artLabel: "Bills $1,500, Everyday $500, Goals $2,000",
   });
-  expect(picture.detail).toMatch(/^Bills first, then you\. Next payday is .*27/);
+  expect(picture.detail).toBe("Bills first, then you. The next paycheck lands November 27.");
   const drawn = show(picture).textContent;
   for (const word of ["Bills", "Everyday", "Goals"]) expect(drawn).toContain(word);
   const words = (value: Record<string, unknown>) =>
@@ -637,29 +702,90 @@ it("parts the plan's money into what it is for", () => {
   );
 });
 
-it("keeps every part of Plan under the drawing", async () => {
+it("shows Plan and its goals, with every other part a page of its own", async () => {
   mount(<FinancePlanScreen />);
   expect(await heading("November’s money has a job")).toBeTruthy();
-  expect(await screen.findByText("Rent")).toBeTruthy();
-  expect(screen.getByText("Paychecks")).toBeTruthy();
   press("Edit plan");
   expect(h.router.push).toHaveBeenCalledWith({
     pathname: "/finance-budget-plan",
     params: { view: "edit" },
   });
-  press("Cash flow");
+  for (const [label, view] of [
+    ["Plan details", "Details"],
+    ["Payday", "Payday"],
+    ["Coming up", "Cash flow"],
+    ["What you own and owe", "Wealth"],
+  ] as const) {
+    await menu(label);
+    expect(h.router.setParams).toHaveBeenLastCalledWith({ view });
+  }
+  const page = async (view: string, title: string) => {
+    cleanup();
+    h.params = { view };
+    mount(<FinancePlanScreen />);
+    expect(h.page?.detail?.title).toBe(title);
+    h.page?.detail?.onBack?.();
+    expect(h.router.setParams).toHaveBeenLastCalledWith({ view: "" });
+  };
+  await page("Details", "Plan details");
+  expect(await screen.findByText("Rent")).toBeTruthy();
+  expect(screen.getByText("Paychecks")).toBeTruthy();
+  await page("Cash flow", "Coming up");
   expect(screen.getByText("Cash flow plan")).toBeTruthy();
   // Cash flow says its own thing, not the budget's.
   expect(await screen.findByText("$2,500 expected in and $40 expected out.")).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "The next 30 days" })).toBeTruthy();
-  expect(screen.queryByText("November’s money has a job")).toBeNull();
   expect(screen.queryByText("$4,000")).toBeNull();
-  press("Wealth");
-  expect(await heading("Net worth")).toBeTruthy();
-  expect(screen.getByText("$13,500")).toBeTruthy();
+  await page("Wealth", "What you own and owe");
+  expect(await screen.findByText("$13,500")).toBeTruthy();
   // The drawing already says it, so there is no second total.
   expect(screen.queryByText("$13,500.00")).toBeNull();
   expect(screen.getByText("Investments")).toBeTruthy();
+  cleanup();
+  h.params = { view: "Payday" };
+  mount(<FinancePlanScreen />);
+  await menu("Your plan");
+  expect(h.router.setParams).toHaveBeenLastCalledWith({ view: "" });
+});
+
+it("offers a proposed plan for review", async () => {
+  h.api.getFinanceBudget.mockResolvedValue({
+    data: { ...plan, status: "proposed", planId: "plan", id: "version" },
+  });
+  mount(<FinancePlanScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Review this plan/ }));
+  expect(h.router.push).toHaveBeenCalledWith({
+    pathname: "/finance-chat-reference",
+    params: { kind: "budget_plan", id: "plan", versionId: "version" },
+  });
+});
+
+it("opens the budget at the band that was tapped", async () => {
+  mount(<FinancePlanScreen />);
+  const [band] = await screen.findAllByRole("button", { name: /^Change (Bills|Everyday) \$/ });
+  fireEvent.click(band as HTMLElement);
+  expect(h.router.push).toHaveBeenCalledWith({
+    pathname: "/finance-budget-plan",
+    params: { view: "edit", band: expect.stringMatching(/^(bills|everyday)$/) },
+  });
+});
+
+it("gives each band its own place to tap, without overlap, on tall and short phones", () => {
+  const bands = [
+    { key: "bills", label: "Bills", amount: 2000 },
+    { key: "debt", label: "Debt", amount: 20 },
+    { key: "goals", label: "Goals", amount: 600 },
+  ] as const;
+  for (const height of [262, 168]) {
+    const targets = bandTargets(bands, height);
+    expect(targets.map(({ key }) => key)).toEqual(["bills", "debt", "goals"]);
+    targets.forEach((target, index) => {
+      expect(target.height).toBeGreaterThan(20);
+      const next = targets[index + 1];
+      if (next) expect(target.y + target.height).toBeCloseTo(next.y);
+      else expect(target.y + target.height).toBe(height - 26);
+    });
+  }
+  expect(bandTargets([], 262)).toEqual([]);
 });
 
 it("says what the next 30 days hold without guessing amounts", () => {
@@ -777,14 +903,14 @@ it("keeps the words of thin bands and layers clear of them", () => {
   rerender(
     <NetWorthLayers
       layers={[cash, { key: "other", label: "Other assets", amount: 9000 }]}
-      owed={8000}
+      owed={{ amount: 8000 }}
       currency="USD"
     />,
   );
   // The sliver of cash is drawn; its amount is in the drawing's spoken label and the list.
   expect(container.textContent).not.toContain("Cash");
   expect(container.textContent).toContain("Other assets");
-  rerender(<NetWorthLayers layers={[]} owed={0} currency="USD" />);
+  rerender(<NetWorthLayers layers={[]} owed={{ amount: 0 }} currency="USD" />);
   expect(container.textContent).toBe("");
 });
 
@@ -797,7 +923,7 @@ it("puts the largest account first and one with no balance last", () => {
     detail: "Example bank",
     amount,
     value: amount === null ? "Unavailable" : `$${amount}`,
-    leading: null,
+    icon: "wallet" as const,
   });
   const onOpen = vi.fn();
   render(
@@ -807,8 +933,8 @@ it("puts the largest account first and one with no balance last", () => {
     />,
   );
   expect(screen.getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
-    "Large, $900, 99% of this cash · Example bank",
-    "Small, $10, 1% of this cash · Example bank",
+    "Large, $900, Example bank",
+    "Small, $10, Example bank",
     "Low, $-5, Example bank",
     "Unknown, Unavailable, Example bank",
   ]);
@@ -834,7 +960,7 @@ it("draws what is owned in layers and what is owed below them, and claims no cha
     detail: "You own $20,000 and owe $1,500.",
   });
   expect(picture.artLabel).toBe(
-    "Cash $4,000, Investing $9,000, Retirement $3,000, Other assets $4,000",
+    "Cash $4,000, Investing $9,000, Retirement $3,000, Other assets $4,000, Owed −$1,500",
   );
   const drawn = show(picture).textContent;
   expect(drawn).toContain("$1,500");
@@ -844,7 +970,7 @@ it("draws what is owned in layers and what is owed below them, and claims no cha
   );
 });
 
-it("rounds once, so the drawing, the sentence and the total agree", () => {
+it("shows each amount rounded the way Cash and the rows do", () => {
   const picture = netWorthPicture(
     accountList([
       { ...checking, balance: 1000.4 },
@@ -856,8 +982,8 @@ it("rounds once, so the drawing, the sentence and the total agree", () => {
   );
   expect(picture).toMatchObject({
     figure: "$4,754",
-    detail: "You own $6,002 and owe $1,248.",
-    artLabel: "Cash $1,001, Investing $2,001, Other assets $3,000",
+    detail: "You own $6,001 and owe $1,248.",
+    artLabel: "Cash $1,000, Investing $2,001, Other assets $3,000, Owed −$1,248",
   });
   expect(show(picture).textContent).toContain("−$1,248");
 });
@@ -880,7 +1006,16 @@ it("counts a card's credit as owned, so the sentence adds up to the total", () =
 it("leaves a missing account out by name, and says when nothing can be added", () => {
   expect(netWorthPicture(accountList([checking, dropped]), false)).toMatchObject({
     title: "Net worth, without one account",
-    detail: expect.stringContaining("Without Closing A."),
+    artLabel: "Cash $4,000",
+  });
+  // Once the bank gave an amount for it, its place is drawn and still not counted.
+  const history = {
+    points: [{ accountId: "dropped", date: "2026-11-01", balanceCents: 80_000 }],
+  } as unknown as FinanceBalanceHistory;
+  const kept = netWorthPicture(accountList([checking, dropped]), false, history);
+  expect(kept).toMatchObject({
+    figure: "$4,000",
+    artLabel: "Cash $4,000, Closing A, not counted",
   });
   const two = accountList([checking, dropped, { ...dropped, id: "b", name: "Closing B" }]);
   expect(netWorthPicture(two, false).title).toBe("Net worth, without 2 accounts");
@@ -899,7 +1034,7 @@ it("says how long the cash would last only from an approved plan", () => {
   const detail = (balance: number, value: Partial<FinanceBudgetVersion> | null = plan) =>
     cashPicture(accountList([{ ...checking, balance }]), false, value as FinanceBudgetVersion)
       .detail;
-  expect(detail(12_000)).toBe("About 6 months of bills and everyday money.");
+  expect(detail(12_000)).toBe("About 6 months of bills and everyday money");
   expect(detail(2000)).toMatch(/^About a month/);
   expect(detail(1000)).toMatch(/^Less than a month/);
   expect(detail(1000, { ...plan, status: "proposed" })).toBeUndefined();
@@ -915,21 +1050,55 @@ it("puts Connect beside the Accounts heading, with nothing floating over the pag
   expect(h.link).toHaveBeenCalled();
   expect(screen.queryByText("Loose link")).toBeNull();
   expect(screen.queryByRole("button", { name: "Add account" })).toBeNull();
-  press(/Add an account by hand/);
+  await menu("Add account by hand");
   expect(h.router.push).toHaveBeenCalledWith("/finance-account-edit");
   for (const name of ["Everyday checking", "Rainy day", "Brokerage", "Travel card"])
     expect(screen.getByText(name)).toBeTruthy();
+  expect(screen.getByText("−$1,500")).toBeTruthy();
+  await menu("What you own and owe");
+  expect(h.router.navigate).toHaveBeenCalledWith({
+    pathname: "/finances/plan",
+    params: { view: "Wealth" },
+  });
+  await menu("Cash");
+  expect(h.router.setParams).toHaveBeenCalledWith({ view: "Cash" });
+  cleanup();
 
-  press("Debt");
-  expect(screen.queryByText("Brokerage")).toBeNull();
-  press("Cash");
+  h.params = { view: "Cash" };
+  mount(<FinanceAccountsScreen />);
   expect(await screen.findByText("$6,000")).toBeTruthy();
-  expect(await screen.findByText("About 3 months of bills and everyday money.")).toBeTruthy();
+  expect(await screen.findByText("About 3 months of bills and everyday money")).toBeTruthy();
   press(/^Rainy day/);
   expect(h.router.push).toHaveBeenCalledWith({
     pathname: "/finance-account",
     params: { id: "savings" },
   });
+  h.page?.detail?.onBack?.();
+  expect(h.router.setParams).toHaveBeenLastCalledWith({ view: "" });
+});
+
+it("says what a lone spending account has left after bills", async () => {
+  h.params = { view: "Cash" };
+  h.api.listFinanceAccounts.mockResolvedValue(accountList([checking]));
+  h.api.getFinanceGlance = vi
+    .fn()
+    .mockResolvedValue({ currencyCode: "USD", leftToSpend: { amountCents: 120_050 } });
+  mount(<FinanceAccountsScreen />);
+  expect(await screen.findByText("$1,200 left after bills")).toBeTruthy();
+});
+
+it("lists cash in two currencies without drawing them on one scale", async () => {
+  h.params = { view: "Cash" };
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accountList([checking, { ...savings, currencyCode: "EUR" }]),
+  );
+  mount(<FinanceAccountsScreen />);
+  expect(await screen.findByRole("button", { name: /^Rainy day/ })).toBeTruthy();
+  expect(screen.queryByText(/of your cash/)).toBeNull();
+  cleanup();
+  h.api.listFinanceAccounts.mockResolvedValue(accountList([brokerage]));
+  mount(<FinanceAccountsScreen />);
+  expect(await screen.findByText("No cash accounts yet.")).toBeTruthy();
 });
 
 it("adds by hand from the heading where a bank can't be linked", async () => {
@@ -947,19 +1116,20 @@ it("asks about a missing account above the list, and keeps search as a plain lis
   h.params = { accountSearch: "everyday" };
   mount(<FinanceAccountsScreen />);
   expect(await heading("Net worth, without one account")).toBeTruthy();
-  await waitFor(() => expect(screen.getAllByText(/Closing A/).length).toBeGreaterThan(0));
-  press("Cash");
+  expect(screen.getByText("Did you close Closing A?")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Closing A.*Example bank/ })).toBeNull();
   expect(screen.getByText("Everyday checking")).toBeTruthy();
   cleanup();
   h.params = { accountSearch: "nothing like it" };
   mount(<FinanceAccountsScreen />);
-  expect(await screen.findByText("No matching accounts in this tab.")).toBeTruthy();
+  expect(await screen.findByText("No matching accounts.")).toBeTruthy();
 });
 
 it("says only what it knows when debts can't be read, and keeps other currencies out of the plan", () => {
   const unread = { ...card, balance: null };
-  expect(netWorthPicture(accountList([checking, unread]), false).detail).toBe(
-    "You own $4,000. Without Travel card.",
+  expect(netWorthPicture(accountList([checking, unread]), false).detail).toBe(undefined);
+  expect(netWorthPicture(accountList([checking, unread]), false).title).toBe(
+    "Net worth, without one account",
   );
   const euros = cashPicture(accountList([{ ...checking, currencyCode: "EUR" }]), false, plan);
   expect(euros.figure).toMatch(/4,000/);
@@ -977,16 +1147,15 @@ it("lists an account kept out of planning without giving it a share of the cash"
       { ...checking, id: "vague", name: "Joint", ownershipShare: null, ownershipType: "unknown" },
     ]),
   );
+  h.params = { view: "Cash" };
   mount(<FinanceAccountsScreen />);
-  await heading(/^Net worth/);
-  press("Cash");
   const names = (await screen.findAllByRole("button", { name: /Example bank/ })).map(
     (item) => item.getAttribute("aria-label")?.split(",")[0],
   );
   // The larger one is not part of the total, so it does not lead.
   expect(names[0]).toBe("Everyday checking");
   expect(names).toEqual(expect.arrayContaining(["Rainy day", "Joint"]));
-  expect(screen.getByRole("button", { name: /Rainy day.*Excluded from planning/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Rainy day.*Not in your totals/ })).toBeTruthy();
 });
 
 it("asks for usable custom dates before it draws, then draws a single day", async () => {
@@ -995,7 +1164,6 @@ it("asks for usable custom dates before it draws, then draws a single day", asyn
   expect(
     await heading(/spent on these dates|than the day before|same as the day before/),
   ).toBeTruthy();
-  expect(await screen.findByText("Nov 18")).toBeTruthy();
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-11-20" } });
   expect(await heading("I need two dates to add up")).toBeTruthy();
 });
@@ -1063,4 +1231,88 @@ it("opens Plan without a plan or a timezone", async () => {
   h.api.getFinanceBudget.mockResolvedValue({ data: null });
   mount(<FinancePlanScreen />);
   expect(await heading("Your money has no plan yet")).toBeTruthy();
+});
+
+it("draws a lower picture on a short phone, with every amount still written", () => {
+  const picture = netWorthPicture(accountList([checking, card, brokerage]), false);
+  const drawing = () => {
+    const view = render(<Picture {...picture} />);
+    const art = view.container.querySelectorAll("svg")[1];
+    const result = { height: Number(art?.getAttribute("height")), words: art?.textContent };
+    view.unmount();
+    return result;
+  };
+  const tall = drawing();
+  h.window = { ...h.window, width: 375, height: 667 };
+  const short = drawing();
+  h.window = { ...h.window, width: 390, height: 844 };
+  expect(tall.height).toBe(236);
+  // At least 75 points lower, which lifts the filters under it clear of the round button.
+  expect(short.height).toBeLessThan((236 * 375) / 390 - 75);
+  expect(short.words).toBe(tall.words);
+});
+
+it("shows each goal under the plan with only its confirmed progress", async () => {
+  const goal = (id: string, name: string, extra = {}) => ({
+    id,
+    name,
+    status: "active",
+    targetAmount: 1200,
+    deadline: null,
+    version: 1,
+    ...extra,
+  });
+  h.api.listFinanceGoals.mockResolvedValue({
+    outcome: "completed",
+    data: [
+      goal("car", "Car", { deadline: "2026-12-31" }),
+      goal("trip", "Trip", { deadline: "2027-05-31", status: "paused" }),
+      goal("done", "Bike", { status: "completed" }),
+    ],
+  });
+  mount(<FinancePlanScreen />);
+  expect(await screen.findByText("Car by December")).toBeTruthy();
+  expect(screen.getByText("$1,200 to save. Progress isn’t confirmed yet.")).toBeTruthy();
+  expect(screen.getByText(/· Paused$/)).toBeTruthy();
+  expect(screen.queryByText("Bike")).toBeNull();
+  press(/^Trip by May 2027/);
+  expect(h.router.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-goal",
+    params: { id: "trip" },
+  });
+  cleanup();
+  h.api.listFinanceGoals.mockResolvedValue({ outcome: "completed", data: [] });
+  mount(<FinancePlanScreen />);
+  fireEvent.click(await screen.findByText("Save for something"));
+  expect(h.router.push).toHaveBeenLastCalledWith("/finance-goal-edit");
+});
+
+it("answers in bubbles, with what the newest reply points at as the quick answers", async () => {
+  const message = (id: string, authorKind: "user" | "agent", text: string, refs: unknown[]) => ({
+    id,
+    authorKind,
+    text,
+    sequence: id,
+    createdAt: "2026-11-18T12:00:00Z",
+    recordRefs: refs,
+  });
+  h.api.getFinanceConversationReadiness = vi.fn().mockResolvedValue({ canSend: true });
+  h.api.getFinanceConversationHistory = vi.fn().mockResolvedValue({
+    messages: [
+      message("1", "agent", "Checking went down.", [{ kind: "account", id: "checking" }]),
+      message("2", "user", "Can I afford a jacket?", []),
+      message("3", "agent", "Yes, from Shopping.", [{ kind: "budget_plan", id: "plan" }]),
+    ],
+    nextCursor: null,
+  });
+  mount(<Conversation />);
+  expect(await screen.findByText("Can I afford a jacket?")).toBeTruthy();
+  const answers = screen.getAllByRole("button").map((button) => button.textContent);
+  expect(answers.indexOf("View account")).toBeLessThan(answers.indexOf("View budget proposal"));
+  press("View budget proposal");
+  expect(h.router.push).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pathname: "/finance-chat-reference" }),
+  );
+  // Nothing is drawn for an answer that carries only words.
+  expect(screen.queryByRole("image")).toBeNull();
 });

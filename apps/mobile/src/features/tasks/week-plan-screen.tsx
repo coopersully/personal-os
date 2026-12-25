@@ -6,15 +6,21 @@ import {
   type WeekPlanLeftOut,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { actionToast, confirmWithUndo } from "../../components/action-toast";
 import { FilterChip } from "../../components/filter-chip";
 import { Action, Section, SectionNote, ToggleRow } from "../../components/forms/form-rows";
+import { MoreOptions } from "../../components/forms/more-options";
+import { picturePalette } from "../../components/picture-palette";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
+import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
-import { spacing, useTheme, workspaceColor } from "../../theme";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
+import { leaveTo } from "../../navigation/leave-to";
+import { spacing, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
   type DecisionResult,
@@ -22,9 +28,14 @@ import {
   DecisionStack,
   type StackDecision,
 } from "../decisions/decision-stack";
+import { managerDraft } from "../manager/conversation-draft";
 import { undoOutcome } from "./agent-screen";
 import { errorMessage } from "./data";
+import { PageRow, Patch, RowGroup } from "./page-parts";
+import { weekLoad, weekRange, weekTitle, weekWords } from "./week-load";
+import { WeekTowers, weekPictureHeight } from "./week-picture";
 
+const screenTitle = hasPictures ? "Your week" : "Plan your week";
 const lengths = [15, 30, 60, 90, 120];
 const lengthLabel = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} hr`);
 
@@ -51,6 +62,28 @@ const leftOutReason: Record<WeekPlanLeftOut["why"], string> = {
   calendar_unavailable: "waiting for your calendar",
 };
 
+/** "Tuesday at 9:00 AM", in the plan's own time zone. */
+export function offeredTime({ startsAt }: Pick<WeekPlanCard, "startsAt">, timeZone: string) {
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(undefined, { ...options, timeZone }).format(new Date(startsAt));
+  return `${format({ weekday: "long" })} at ${format({ hour: "numeric", minute: "2-digit" })}`;
+}
+
+const spanLabel = ({ startsAt, endsAt }: WeekPlanCard) => {
+  const minutes = Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000);
+  const rest = minutes % 60;
+  return minutes < 60
+    ? `${minutes} min`
+    : `${Math.floor(minutes / 60)} hr${rest ? ` ${rest} min` : ""}`;
+};
+
+const talkPrompt =
+  "Help me plan my week in nohmi. Read my week plan and my calendar, then go through what needs time one task at a time. Only schedule what I say yes to.";
+const talkItThrough = () =>
+  void Linking.openURL(`https://claude.ai/new?q=${encodeURIComponent(talkPrompt)}`).catch(() =>
+    actionToast("Couldn’t open Claude.").error(),
+  );
+
 /**
  * The Sunday plan by hand: ask how long a task takes when nobody has said, offer times on the
  * shared decision stack, and leave the rest alone. The same cards appear on Today, so an answer in
@@ -72,6 +105,11 @@ export function WeekPlanScreen() {
     enabled: !!owner,
   });
   const [busy, setBusy] = useState(false);
+  const events = useQuery({
+    queryKey: ["tasks", "week-events", owner, plan.data?.weekOf, plan.data?.timezone],
+    queryFn: () => api.listEvents(weekRange(plan.data as WeekPlan)),
+    enabled: hasPictures && !!owner && !!plan.data?.calendarReady,
+  });
   const connected = agent.data?.schedules.some((s) => s.state === "active") ?? false;
   const data = plan.data;
 
@@ -153,10 +191,11 @@ export function WeekPlanScreen() {
     };
   }
 
-  if (!data)
-    return (
+  const back = () => leaveTo("/tasks");
+  if (!data) {
+    const waiting = (
       <Screen refreshScope={["tasks", "coordinator"]}>
-        <Stack.Screen options={{ title: "Plan your week" }} />
+        {!hasPictures && <Stack.Screen options={{ title: screenTitle }} />}
         <Section>
           {plan.isError ? (
             <Action label="Try again" onPress={() => void plan.refetch()} />
@@ -166,6 +205,11 @@ export function WeekPlanScreen() {
         </Section>
       </Screen>
     );
+    if (!hasPictures) return waiting;
+    return (
+      <WorkspaceChrome detail={{ title: screenTitle, onBack: back }}>{waiting}</WorkspaceChrome>
+    );
+  }
 
   const { weekOf, revision, timezone } = data;
   const decisions = data.cards
@@ -173,9 +217,23 @@ export function WeekPlanScreen() {
     .map((card): StackDecision & { card: WeekPlanCard } => ({
       key: `${card.id}:${card.decisionRevision}`,
       workspace: "tasks",
-      question: `Do “${card.title}” ${plannedTime(card, timezone)}?`,
-      reason: card.reason,
-      noLabel: "Not this week",
+      ...(hasPictures
+        ? {
+            question: `${card.title} on ${offeredTime(card, timezone)}?`,
+            reason: `${card.reason} Takes ${spanLabel(card)}.`,
+            helper: "with Calendar",
+            onAsk: () => {
+              const draft = managerDraft.forOwner(owner, session.epoch());
+              if (!draft.read().text)
+                draft.change(`About ${card.title} on ${offeredTime(card, timezone)}: `, null, []);
+              router.push("/agent-chat");
+            },
+          }
+        : {
+            question: `Do “${card.title}” ${plannedTime(card, timezone)}?`,
+            reason: card.reason,
+            noLabel: "Not this week",
+          }),
       card,
     }));
   const planned = data.cards.filter((card) => card.status === "accepted");
@@ -187,6 +245,213 @@ export function WeekPlanScreen() {
       ? data.leftOut.find((task) => task.why === "needs_estimate")
       : undefined;
   const rest = data.leftOut.filter((task) => task.why !== "needs_estimate");
+  const skip = () =>
+    run(
+      "Skipping this week…",
+      () => "Week skipped",
+      () => api.skipWeekPlan({ weekOf, expectedRevision: revision, skipped: true }),
+      (saved) =>
+        api.skipWeekPlan({
+          weekOf,
+          expectedRevision: saved?.revision ?? revision + 1,
+          skipped: false,
+        }),
+    );
+  const resume = () =>
+    run(
+      "Bringing this week back…",
+      () => "This week is back",
+      () => api.skipWeekPlan({ weekOf, expectedRevision: revision, skipped: false }),
+    );
+  const suggest = () =>
+    run(
+      "Finding times…",
+      (saved) => {
+        const waiting = saved?.cards.filter((card) => card.status === "pending").length ?? 0;
+        return `${waiting} ${waiting === 1 ? "time" : "times"} to look at`;
+      },
+      () => api.prepareWeekPlan({ weekOf, expectedRevision: revision }),
+    );
+  const setAutomatic = (automatic: boolean) =>
+    run(
+      "Saving…",
+      () => (automatic ? "Sunday plan on" : "Sunday plan off"),
+      () => api.setWeekPlanAutomatic(automatic),
+    );
+  const lengthQuestion = unknown && !data.skipped && (
+    <Section title="How long will this take?">
+      <SectionNote>{unknown.title}</SectionNote>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: spacing.sm,
+          padding: spacing.md,
+        }}
+      >
+        {lengths.map((minutes) => (
+          <FilterChip
+            key={minutes}
+            label={lengthLabel(minutes)}
+            selected={false}
+            color={workspaceColor(t, "tasks")}
+            disabled={busy}
+            onPress={() =>
+              void run(
+                "Saving…",
+                () => `${unknown.title} takes ${lengthLabel(minutes)}`,
+                async () => {
+                  await api.updateTask(unknown.taskId, {
+                    expectedRevision: unknown.taskRevision,
+                    estimateMinutes: minutes,
+                  });
+                  return undefined;
+                },
+              )
+            }
+          />
+        ))}
+      </View>
+    </Section>
+  );
+  const settled = !data.skipped && (
+    <>
+      {planned.length > 0 && (
+        <Section title="Planned">
+          {planned.map((card) => (
+            <SectionNote key={card.id}>
+              {card.title} · {plannedTime(card, timezone)}
+            </SectionNote>
+          ))}
+        </Section>
+      )}
+      {data.calendarReady && rest.length > 0 && (
+        <Section title="Left for later">
+          {rest.map((task) => (
+            <SectionNote key={task.taskId}>
+              {task.title} · {leftOutReason[task.why]}
+            </SectionNote>
+          ))}
+        </Section>
+      )}
+    </>
+  );
+
+  if (hasPictures) {
+    const days = weekLoad(data, events.data ?? null);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+    const offers = decisions.length + count;
+    // A calendar that didn't load must not look like an empty week.
+    const unread = data.calendarReady && !events.data;
+    const menu: RowAction[] = data.skipped
+      ? []
+      : [
+          ...(count > 0 && data.calendarReady && decisions.length > 0
+            ? [
+                {
+                  id: "suggest",
+                  label: "Suggest more",
+                  icon: "add" as const,
+                  disabled: busy,
+                  onPress: () => void suggest(),
+                },
+              ]
+            : []),
+          {
+            id: "skip",
+            label: "Skip this week",
+            icon: "calendar",
+            disabled: busy,
+            onPress: () => void skip(),
+          },
+          {
+            id: "ask",
+            label: "Ask Coordinator",
+            icon: "comment",
+            onPress: () => router.push("/agent-chat"),
+          },
+          ...(connected
+            ? [
+                {
+                  id: "automatic",
+                  label: data.automatic ? "Stop preparing on Sundays" : "Prepare on Sundays",
+                  icon: "agent" as const,
+                  disabled: busy,
+                  onPress: () => void setAutomatic(!data.automatic),
+                },
+              ]
+            : []),
+        ];
+    const answered = data.cards.length - decisions.length;
+    return (
+      <WorkspaceChrome detail={{ title: screenTitle, menu, onBack: back }}>
+        <PictureScreen
+          tabBar={false}
+          refreshScope={["tasks", "coordinator"]}
+          picture={{
+            palette: picturePalette.tasks,
+            title: weekTitle(data, today),
+            detail: data.skipped
+              ? "nohmi won’t suggest any times."
+              : !data.calendarReady
+                ? "nohmi can’t tell when you’re free until it updates."
+                : unread
+                  ? events.isError
+                    ? "Your booked time didn’t load. Pull down to try again."
+                    : "Reading your calendar…"
+                  : offers
+                    ? "White is booked. Yellow is what I’d add."
+                    : days.some((day) => day.booked)
+                      ? "White is booked."
+                      : "Nothing is booked yet.",
+            art: (height) => <WeekTowers days={days} height={height} />,
+            artHeight: weekPictureHeight,
+            artLabel: unread || !data.calendarReady ? undefined : weekWords(days),
+          }}
+        >
+          {decisions.length > 0 && !data.skipped && (
+            <DecisionStack
+              decisions={decisions}
+              decide={decide}
+              count={data.cards.length > 1 ? `${answered + 1} of ${data.cards.length}` : null}
+            />
+          )}
+          {!decisions.length && lengthQuestion}
+          <RowGroup>
+            {data.skipped && (
+              <PageRow
+                key="resume"
+                title="Plan this week"
+                leading={<Patch icon="calendar" color={t.tasks} />}
+                disabled={busy}
+                onPress={() => void resume()}
+              />
+            )}
+            {!data.skipped && data.calendarReady && !decisions.length && count > 0 && (
+              <PageRow
+                key="suggest"
+                title={data.cards.length ? "Suggest more" : "Plan my week"}
+                detail="One yes or no at a time"
+                leading={<Patch icon="tasks" color={t.tasks} />}
+                disabled={busy}
+                onPress={() => void suggest()}
+              />
+            )}
+            <PageRow
+              key="talk"
+              title="Talk it through"
+              detail="Continue with Claude"
+              leading={<Patch icon="memory" color={t.dark ? withAlpha(t.white, 0.16) : t.ink} />}
+              onPress={talkItThrough}
+            />
+          </RowGroup>
+          {!data.skipped && (planned.length > 0 || (data.calendarReady && rest.length > 0)) && (
+            <MoreOptions>{settled}</MoreOptions>
+          )}
+        </PictureScreen>
+      </WorkspaceChrome>
+    );
+  }
   return (
     <Screen refreshScope={["tasks", "coordinator"]}>
       <Stack.Screen options={{ title: "Plan your week" }} />
@@ -199,17 +464,7 @@ export function WeekPlanScreen() {
       {data.skipped ? (
         <Section>
           <SectionNote>You skipped this week. nohmi won’t suggest any times.</SectionNote>
-          <Action
-            label="Plan this week"
-            disabled={busy}
-            onPress={() =>
-              void run(
-                "Bringing this week back…",
-                () => "This week is back",
-                () => api.skipWeekPlan({ weekOf, expectedRevision: revision, skipped: false }),
-              )
-            }
-          />
+          <Action label="Plan this week" disabled={busy} onPress={() => void resume()} />
         </Section>
       ) : (
         <>
@@ -218,42 +473,7 @@ export function WeekPlanScreen() {
               <DecisionStack decisions={decisions} decide={decide} />
             </View>
           )}
-          {unknown && (
-            <Section title="How long will this take?">
-              <SectionNote>{unknown.title}</SectionNote>
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  gap: spacing.sm,
-                  padding: spacing.md,
-                }}
-              >
-                {lengths.map((minutes) => (
-                  <FilterChip
-                    key={minutes}
-                    label={lengthLabel(minutes)}
-                    selected={false}
-                    color={workspaceColor(t, "tasks")}
-                    disabled={busy}
-                    onPress={() =>
-                      void run(
-                        "Saving…",
-                        () => `${unknown.title} takes ${lengthLabel(minutes)}`,
-                        async () => {
-                          await api.updateTask(unknown.taskId, {
-                            expectedRevision: unknown.taskRevision,
-                            estimateMinutes: minutes,
-                          });
-                          return undefined;
-                        },
-                      )
-                    }
-                  />
-                ))}
-              </View>
-            </Section>
-          )}
+          {lengthQuestion}
           <Section>
             {!data.calendarReady ? (
               <SectionNote>
@@ -268,17 +488,7 @@ export function WeekPlanScreen() {
                 <Action
                   label={data.cards.length ? "Suggest more" : "Plan my week"}
                   disabled={busy}
-                  onPress={() =>
-                    void run(
-                      "Finding times…",
-                      (saved) => {
-                        const waiting =
-                          saved?.cards.filter((card) => card.status === "pending").length ?? 0;
-                        return `${waiting} ${waiting === 1 ? "time" : "times"} to look at`;
-                      },
-                      () => api.prepareWeekPlan({ weekOf, expectedRevision: revision }),
-                    )
-                  }
+                  onPress={() => void suggest()}
                 />
               </>
             ) : (
@@ -288,42 +498,9 @@ export function WeekPlanScreen() {
                 </SectionNote>
               )
             )}
-            <Action
-              label="Skip this week"
-              disabled={busy}
-              onPress={() =>
-                void run(
-                  "Skipping this week…",
-                  () => "Week skipped",
-                  () => api.skipWeekPlan({ weekOf, expectedRevision: revision, skipped: true }),
-                  (saved) =>
-                    api.skipWeekPlan({
-                      weekOf,
-                      expectedRevision: saved?.revision ?? revision + 1,
-                      skipped: false,
-                    }),
-                )
-              }
-            />
+            <Action label="Skip this week" disabled={busy} onPress={() => void skip()} />
           </Section>
-          {planned.length > 0 && (
-            <Section title="Planned">
-              {planned.map((card) => (
-                <SectionNote key={card.id}>
-                  {card.title} · {plannedTime(card, timezone)}
-                </SectionNote>
-              ))}
-            </Section>
-          )}
-          {data.calendarReady && rest.length > 0 && (
-            <Section title="Left for later">
-              {rest.map((task) => (
-                <SectionNote key={task.taskId}>
-                  {task.title} · {leftOutReason[task.why]}
-                </SectionNote>
-              ))}
-            </Section>
-          )}
+          {settled}
         </>
       )}
       {connected && (
@@ -333,13 +510,7 @@ export function WeekPlanScreen() {
             detail="nohmi has your plan ready on Today. You still answer each one."
             value={data.automatic}
             disabled={busy}
-            onChange={(automatic) =>
-              void run(
-                "Saving…",
-                () => (automatic ? "Sunday plan on" : "Sunday plan off"),
-                () => api.setWeekPlanAutomatic(automatic),
-              )
-            }
+            onChange={(automatic) => void setAutomatic(automatic)}
           />
         </Section>
       )}

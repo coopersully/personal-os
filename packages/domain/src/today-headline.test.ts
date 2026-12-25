@@ -79,7 +79,7 @@ describe("todayHeadline", () => {
     ).toEqual({ title: "You’re clear today", detail: null });
     const evening = new Date("2026-12-22T19:30:00Z");
     expect(headline({ verdict: verdict("clear") }, evening)).toEqual({
-      title: "That’s everything for today",
+      title: "Nothing left for today",
       detail: null,
     });
     const tomorrowEvent = event("2026-12-23T09:00:00Z", { title: " " });

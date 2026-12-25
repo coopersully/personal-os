@@ -301,6 +301,17 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
     ]);
   });
 
+  it("finds the tasks that have no date of any kind", async () => {
+    await insert("Someday", { kind: "task" });
+    await insert("Planned", { kind: "task", taskWorkDay: "2026-09-05" });
+    await insert("Due", { kind: "task", dueAt: instant });
+    const query = { kind: "task", due: "none", reserved: "none" };
+    expect((await list({ ...query, workDay: "none" })).items.map((i) => i.record.title)).toEqual([
+      "Someday",
+    ]);
+    expect((await list({ ...query, workDay: "any" })).total).toBe(2);
+  });
+
   it("separates active, History, archived context and recoverable trash", async () => {
     await insert("Open task", { kind: "task" });
     await insert("Done", { completedAt: instant });

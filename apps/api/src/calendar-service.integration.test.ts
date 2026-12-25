@@ -738,6 +738,13 @@ describe.sequential("Calendar commitment proposals", () => {
     expect(visible[0]?.sourceCalendarIds?.sort()).toEqual(
       [remoteCalendarId, mirrorCalendar.id, bridgeCalendar.id].sort(),
     );
+    // Its copies are on hidden calendars, so there is nothing to list beside it.
+    expect(
+      await service.listEventCopies(userId, {
+        from: "2026-08-06T00:00:00.000Z",
+        to: "2026-08-07T00:00:00.000Z",
+      }),
+    ).toEqual([]);
     expect(visible[0]?.blocks).toEqual([
       expect.objectContaining({
         calendarId: secondRemoteCalendarId,

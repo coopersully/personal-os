@@ -28,6 +28,16 @@ describe("agent account API client", () => {
     }
   });
 
+  it("reads what every agent did since a moment", async () => {
+    const { api, fetch } = fixture();
+    const overview = { since: "s", asOf: "a", agents: [], runs: [] };
+    fetch.mockResolvedValueOnce(Response.json(overview));
+    expect(await api.getAgentOverview("2026-07-14T04:00:00.000Z")).toEqual(overview);
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "https://example.test/v1/agents/overview?since=2026-07-14T04%3A00%3A00.000Z",
+    );
+  });
+
   it("POSTs registration with an empty default or only the declared platform", async () => {
     const { api, fetch } = fixture();
     await api.registerCurrentAgentAccount();

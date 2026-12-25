@@ -20,6 +20,8 @@ export const taskWorkspaceQuerySchema = paginationSchema
     tag: z.string().trim().min(1).max(60).optional(),
     due: z.enum(["any", "today", "overdue", "none", "dated"]).default("any"),
     reserved: z.enum(["any", "none", "scheduled"]).default("any"),
+    // "none": no chosen work day. With due=none and reserved=none it finds work without any date.
+    workDay: z.enum(["any", "none"]).optional(),
     dueAfter: isoDateTimeSchema.optional(),
     dueBefore: isoDateTimeSchema.optional(),
     scheduledAfter: isoDateTimeSchema.optional(),

@@ -101,7 +101,7 @@ describe("the words over today", () => {
     });
   });
   it("counts only what was due by today, finished today and yours", () => {
-    const day = { from: "2026-12-24T05:00:00Z", to: "2026-12-25T05:00:00Z" };
+    const day = { from: "2026-12-24T05:00:00Z", to: "2026-12-25T05:00:00Z", date: "2026-12-24" };
     const finished = { completedAt: "2026-12-24T15:00:00Z", dueAt: "2026-12-23T12:00:00Z" };
     const counts = (record: object, kind?: string) =>
       finishedToday(item({ ...finished, ...record }, kind), day, "me");
@@ -111,6 +111,10 @@ describe("the words over today", () => {
     expect(counts({ assigneeUserId: "other" })).toBe(false);
     expect(counts({ lifecycle: "cancelled" })).toBe(false);
     expect(counts({ dueAt: null })).toBe(false);
+    // Planned for today counts without a deadline, and so does reserved time.
+    expect(counts({ dueAt: null, workDay: "2026-12-24" })).toBe(true);
+    expect(counts({ dueAt: null, workDay: "2026-12-25" })).toBe(false);
+    expect(counts({ dueAt: null, scheduledAt: "2026-12-24T14:00:00Z" })).toBe(true);
     expect(counts({ dueAt: "2026-12-26T12:00:00Z" })).toBe(false);
     expect(counts({ completedAt: null })).toBe(false);
     expect(counts({ completedAt: "2026-12-24T04:59:00Z" })).toBe(false);
@@ -120,7 +124,14 @@ describe("the words over today", () => {
 
 describe("the mountain", () => {
   const goal = (overrides: object) =>
-    ({ status: "active", progress: 42, measure: null, targetDate: null, ...overrides }) as Goal;
+    ({
+      status: "active",
+      progress: 42,
+      measure: null,
+      targetDate: null,
+      createdAt: "2026-06-01T12:00:00Z",
+      ...overrides,
+    }) as Goal;
   it("puts the person on the trail, from its foot to its top", () => {
     expect(climb(0).you).toEqual({ x: 28, y: 199 });
     expect(climb(-1).you).toEqual(climb(0).you);
@@ -136,6 +147,8 @@ describe("the mountain", () => {
   it("shortens long amounts so they fit", () => {
     expect(shortAmount(10, "km")).toBe("10 km");
     expect(shortAmount(4200, null)).toBe("4,200");
+    expect(shortAmount(4200, "$")).toBe("$4,200");
+    expect(shortAmount(12_500_000, "$")).toBe("$12.5M");
     expect(shortAmount(10_000, "dollars")).toBe("10,000");
     expect(shortAmount(12_500_000, "words")).toBe("12.5M");
   });
@@ -156,6 +169,8 @@ describe("the mountain", () => {
     const detail = (targetDate: string | null) => climbDetail(goal({ targetDate }), "2026-12-24");
     expect(detail(null)).toBe("42% of the way.");
     expect(detail("2026-12-30")).toBe("42% of the way, with 6 days left until December 30.");
+    // A goal set in June with a date a year away is ahead of a straight line.
+    expect(detail("2027-12-24")).toBe("42% of the way, and on pace");
     expect(detail("2026-12-24")).toBe("42% of the way. The date is today.");
     expect(detail("2026-12-25")).toBe("42% of the way. The date is tomorrow.");
     expect(detail("2026-12-01")).toBe("42% of the way. The date was December 1.");

@@ -1,4 +1,4 @@
-import { type Database, todayDashboardDays } from "@personal-os/database";
+import { type Database, todayDashboardDays, users } from "@personal-os/database";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { createAgentAccountService } from "./agent-account-service.js";
@@ -39,9 +39,19 @@ export type TodayGlanceWiringDependencies = {
 export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependencies) {
   const { agentAccounts, calendar, db, finances, log, mail, payday, reminders, tasks } =
     dependencies;
+  // Put-off choices and the coordinator's order are saved under the account's own day, whatever
+  // clock the glance is read on.
+  const homeZone = async (userId: string) => {
+    const [owner] = await db
+      .select({ timeZone: users.planningTimezone })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!owner) throw new AppError("not_found", "Account unavailable.");
+    return owner.timeZone;
+  };
   return createTodayGlanceService({
-    coordinator: async (principal, at, zone) => {
-      const date = localDateToIso(localDateAt(at, zone));
+    coordinator: async (principal, at) => {
+      const date = localDateToIso(localDateAt(at, await homeZone(principal.userId)));
       const [day] = await db
         .select({ composition: todayDashboardDays.composition })
         .from(todayDashboardDays)
@@ -92,15 +102,32 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       })),
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
-      ((userId, workspace, at, zone) => listTodayChoices(db, userId, workspace, at, zone)),
-    listTasks: async (userId, signal) =>
+      (async (userId, workspace, at) =>
+        listTodayChoices(db, userId, workspace, at, await homeZone(userId))),
+    listTasks: async (userId, zone, signal) =>
       (
         await collectPages(
           (cursor) =>
-            tasks.list(userId, { limit: 100, view: "today", ...(cursor ? { cursor } : {}) }),
+            tasks.list(
+              userId,
+              { limit: 100, view: "today", ...(cursor ? { cursor } : {}) },
+              false,
+              zone,
+            ),
           signal,
         )
       )
+        .filter((task) => task.lifecycle === "open" && task.deletedAt === null)
+        .map((task) => ({
+          dueAt: task.dueAt,
+          id: task.id,
+          kind: "task" as const,
+          scheduledAt: task.scheduledAt,
+          title: task.title,
+        })),
+    // One page is enough: it starts with tomorrow, and Today shows a few rows of it.
+    listUpcomingTasks: async (userId, zone) =>
+      (await tasks.list(userId, { limit: 100, view: "upcoming" }, false, zone)).items
         .filter((task) => task.lifecycle === "open" && task.deletedAt === null)
         .map((task) => ({
           dueAt: task.dueAt,

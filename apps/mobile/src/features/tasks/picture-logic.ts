@@ -6,7 +6,7 @@ import {
   type TaskWorkspaceItem,
   type TrackedHabit,
 } from "@personal-os/domain";
-import { goalDay, showsProgress, timeLeft } from "./goal-logic";
+import { amountText, goalDay, showsProgress, timeLeft } from "./goal-logic";
 import { habitToday } from "./habit-logic";
 import { formatEstimate } from "./presentation";
 
@@ -86,24 +86,27 @@ export function todayPicture({ open, done, failed, next }: TodayFacts) {
 }
 
 /**
- * Whether a finished item was one of today's: finished in this day, due by its end (which is what
- * To-do lists), and not someone else's.
+ * Whether a finished item was one of today's: finished in this day, planned or due by its end
+ * (which is what To-do lists), and not someone else's.
  */
 export function finishedToday(
   item: TaskWorkspaceItem,
-  day: { from: string; to: string },
+  day: { from: string; to: string; date: string },
   userId: string | undefined,
 ) {
   const { completedAt, dueAt } = item.record;
-  if (!completedAt || !dueAt) return false;
+  if (!completedAt) return false;
+  const by = (at: string | null | undefined) => !!at && Date.parse(at) < Date.parse(day.to);
+  const planned =
+    item.kind === "task" &&
+    ((!!item.record.workDay && item.record.workDay <= day.date) || by(item.record.scheduledAt));
+  if (!planned && !by(dueAt)) return false;
   if (item.kind === "task") {
     if (item.record.lifecycle !== "completed") return false;
     if (item.record.assigneeUserId && item.record.assigneeUserId !== userId) return false;
   }
   const at = Date.parse(completedAt);
-  return (
-    at >= Date.parse(day.from) && at < Date.parse(day.to) && Date.parse(dueAt) < Date.parse(day.to)
-  );
+  return at >= Date.parse(day.from) && at < Date.parse(day.to);
 }
 
 type Point = { x: number; y: number };
@@ -176,13 +179,16 @@ export function climb(share: number) {
 
 /** An amount short enough for the drawing: without its unit, then rounded, when it is long. */
 export function shortAmount(value: number, unit: string | null) {
-  const plain = Number(value.toFixed(2)).toLocaleString("en-US");
-  const whole = unit ? `${plain} ${unit}` : plain;
+  const whole = amountText(value, unit);
   if (whole.length <= 10) return whole;
-  if (plain.length <= 9) return plain;
-  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(
-    value,
-  );
+  const plain = amountText(value, null);
+  if (plain.length <= 9 && unit !== "$") return plain;
+  const money = unit === "$" ? ({ style: "currency", currency: "USD" } as const) : {};
+  return new Intl.NumberFormat("en-US", {
+    ...money,
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
 }
 
 /** The two names on the mountain: where the person is and what the top is. */
@@ -204,10 +210,20 @@ export function goalLabels(goal: { progress: number; measure: GoalMeasure | null
 export const climbingGoal = (goals: readonly Goal[]) =>
   goals.find((goal) => goal.status === "active" && showsProgress(goal));
 
-/** "42% of the way, with 15 weeks left until April 12." A passed date is stated, never scolded. */
+/** Keeps up with a straight line from the day the goal was set to its date. */
+function onPace(goal: Goal, today: string) {
+  if (!goal.targetDate) return false;
+  const start = Date.parse(goal.createdAt.slice(0, 10));
+  const all = Date.parse(goal.targetDate) - start;
+  const gone = Date.parse(today) - start;
+  return gone > 0 && gone <= all && goal.progress > 0 && goal.progress / 100 >= gone / all;
+}
+
+/** "42% of the way, and on pace", or "with 15 weeks left until April 12." A passed date is stated, never scolded. */
 export function climbDetail(goal: Goal, today: string) {
   const way = `${goal.progress}% of the way`;
   if (!goal.targetDate) return `${way}.`;
+  if (onPace(goal, today)) return `${way}, and on pace`;
   const date = goalDay(goal.targetDate, today);
   const left = timeLeft(goal.targetDate, today);
   if (left === null) return `${way}. The date was ${date}.`;

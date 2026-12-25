@@ -635,6 +635,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
               />
               <Choice
                 label="Busy-block privacy"
+                pair
                 icon="calendar"
                 value={String(preferences.busyBlockPrivacy ?? "busy")}
                 options={["busy", "details"].map((value) => ({ value, label: human(value) }))}

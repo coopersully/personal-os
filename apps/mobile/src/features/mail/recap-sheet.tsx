@@ -9,6 +9,7 @@ import { Modal } from "../../components/modal";
 import { Picture } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { separatorWidth } from "../../components/separator";
+import { plainReason } from "../../lib/plain-reason";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { retryMailRead, useMail } from "./data";
 import { RecapArt, recapArtHeight } from "./inbox-picture";
@@ -73,9 +74,7 @@ export function RecapSheet({
       await api.undoMailRecapItem(item.kind, item.id);
     } catch (error) {
       dismissToast(id);
-      actionToast(copy.failed).error(
-        error instanceof Error && error.message ? error.message : "Nothing changed. Try again.",
-      );
+      actionToast(copy.failed).error(plainReason(error));
       return;
     }
     actionToast(copy.done).success({ id });

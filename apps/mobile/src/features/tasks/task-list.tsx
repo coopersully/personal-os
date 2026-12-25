@@ -11,6 +11,7 @@ import { FlatList, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
+import { PageProblems } from "../../components/feedback-places";
 import { FloatingAdd } from "../../components/floating-add";
 import { Modal } from "../../components/modal";
 import {
@@ -667,6 +668,7 @@ export function TaskListScreen({
         ListHeaderComponent={
           <View>
             <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
+            <PageProblems />
             {plainHeader}
           </View>
         }

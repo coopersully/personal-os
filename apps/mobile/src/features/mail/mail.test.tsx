@@ -634,7 +634,6 @@ it("saves and corrects a named Mail view with both stable accounts, intent and r
   });
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(2));
   const undo = h.toast.success.mock.calls[1][1];
-  expect(undo.duration).toBe(10000);
   await act(async () => {
     undo.action.onClick();
     undo.action.onClick();
@@ -1656,7 +1655,7 @@ it("archives from the list and offers one Undo that moves the conversation back"
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   const [title, options] = h.toast.success.mock.calls[0];
   expect(title).toBe("Conversation archived");
-  expect(options).toMatchObject({ id: "archive-toast", duration: 10_000 });
+  expect(options).toMatchObject({ id: "archive-toast" });
   expect(options.action.label).toBe("Undo");
   expect(screen.queryByRole("button", unreadRow)).toBeNull();
   noInlineResult();
@@ -1970,7 +1969,6 @@ it("reports the outcome of a change that settles after its list has closed", asy
   await act(async () => confirm(confirmedThread("one", { mailboxIds: [] })));
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   expect(h.toast.success.mock.calls[0][0]).toBe("Conversation archived");
-  expect(h.toast.dismiss).not.toHaveBeenCalled();
 });
 
 it("does not undo an archive once the session has changed", async () => {
@@ -2215,7 +2213,7 @@ it("snoozes a conversation until a chosen time and ends the snooze on Undo", asy
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   const [title, options] = h.toast.success.mock.calls[0];
   expect(title).toBe(`Snoozed until ${snoozeTime(expected, new Date(), tokyo)}`);
-  expect(options).toMatchObject({ id: "snooze-toast", duration: 10_000 });
+  expect(options).toMatchObject({ id: "snooze-toast" });
   expect(options.action.label).toBe("Undo");
   await waitFor(() => expect(h.summaries).toHaveBeenCalledTimes(2));
   noSnoozeResult();
@@ -2361,7 +2359,7 @@ it("lists snoozed conversations and ends a snooze from the list", async () => {
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   const [title, options] = h.toast.success.mock.calls[0];
   expect(title).toBe("Snooze ended");
-  expect(options).toMatchObject({ id: "toast-1", duration: 10_000 });
+  expect(options).toMatchObject({ id: "toast-1" });
   expect(options.action.label).toBe("Undo");
   // The snooze is removed outright; no time is written to end it.
   expect(h.unsnooze).toHaveBeenCalledExactlyOnceWith("later");
@@ -2792,7 +2790,7 @@ it("ends the snooze on a selection and puts back only the confirmed ones on Undo
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
   const [text, options] = h.toast.error.mock.calls[0];
   expect(text).toBe("2 conversations unsnoozed; 1 not confirmed. Check Mail before trying again.");
-  expect(options).toMatchObject({ id: "toast-1", duration: 10_000 });
+  expect(options).toMatchObject({ id: "toast-1" });
   expect(h.unsnooze.mock.calls).toEqual([["one"], ["two"], ["three"]]);
   expect(h.snooze).not.toHaveBeenCalled();
   // The timed-out conversation stays selected and is never asked a second time.
@@ -3062,7 +3060,6 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
     expect(h.toast.success).toHaveBeenCalledWith(
       "Moved to inbox",
       expect.objectContaining({
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
@@ -3116,7 +3113,6 @@ it("asks once about a new sender, records the answer and undoes it from the toas
       "Sender screened out",
       expect.objectContaining({
         description: "Mail from pat@new.example stays out of your inbox.",
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
@@ -3251,7 +3247,13 @@ it("takes one recap Undo at a time and reports a conflict with Sonner", async ()
   fireEvent.click(undo);
   await waitFor(() => expect(undo).toHaveProperty("disabled", true));
   expect(h.undoRecap).toHaveBeenCalledTimes(1);
-  fail(new Error("That draft was already sent, so it can’t be undone."));
+  fail(
+    new ApiClientError({
+      status: 409,
+      code: "draft_already_sent",
+      message: "That draft was already sent, so it can’t be undone.",
+    }),
+  );
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t delete the draft", {
       description: "That draft was already sent, so it can’t be undone.",
@@ -3314,7 +3316,7 @@ it("lists unnamed and undone recap items plainly and explains an Undo that faile
   fireEvent.click(screen.getByRole("button", { name: /^Undo snoozed/ }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith(expect.any(String), {
-      description: "Nothing changed. Try again.",
+      description: "Try again in a moment.",
     }),
   );
   expect(h.undoRecap).toHaveBeenCalledWith("snoozed", "gone");
@@ -3929,7 +3931,7 @@ it("removes a learned habit with Undo and turns on a domain rule only after a ye
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
       "Preference removed",
-      expect.objectContaining({ id: "toast-1", duration: 10_000 }),
+      expect.objectContaining({ id: "toast-1" }),
     ),
   );
   const undo = h.toast.success.mock.calls.at(-1)?.[1] as { action: { onClick: () => void } };
@@ -4179,10 +4181,7 @@ it("keeps Reply later feedback on Retry and clears it on an owner switch", async
   await act(async () => undoOf(h.toast.error.mock.calls)?.onClick());
   expect(h.snooze).toHaveBeenCalledTimes(2);
   expect(h.toast.loading).toHaveBeenLastCalledWith("Setting reply reminder…");
-  expect(h.toast.success).toHaveBeenCalledWith(
-    "Reply reminder set",
-    expect.objectContaining({ duration: 10000 }),
-  );
+  expect(h.toast.success).toHaveBeenCalledWith("Reply reminder set", expect.objectContaining({}));
   h.epoch++;
   undoOf(h.toast.success.mock.calls)?.onClick();
   expect(h.unsnooze).not.toHaveBeenCalled();
@@ -4230,7 +4229,6 @@ it("uses Reply later only for the open browser thread and submits one hold after
   expect(h.toast.success).toHaveBeenCalledWith(
     "Reply reminder set",
     expect.objectContaining({
-      duration: 10000,
       id: "toast-1",
       description: snoozeTime(new Date(h.snooze.mock.calls[0][1]), new Date(), h.zone),
     }),
@@ -4477,9 +4475,9 @@ it("opens a saved draft from a link only once unsettled sends are restored, with
     await openDraftLink();
     await waitFor(() => expect(errorsWith("Couldn’t load mail.")).toHaveLength(1));
     expect(errorsWith("Couldn’t load mail.")[0]?.[1]).toMatchObject({ id: "mail-read-retry" });
-    // Nothing is composed, and the failure is reported only through Sonner.
+    // Nothing is composed, and the failure is said once, on the page.
     expect(draftMessage()).toBeNull();
-    expect(screen.queryByText(/Couldn’t/)).toBeNull();
+    expect(screen.getAllByText(/Couldn’t/)).toHaveLength(1);
 
     h.marksFail = false;
     await act(async () => retryOf("Couldn’t load mail.")());

@@ -320,6 +320,39 @@ What nohmi can't prove: that the app will start a run on time, that the person t
 the app's own card, or that they chose **Always allow** for nohmi's tools. The Agents page shows a late
 run from the missing check-in, and the waiting page names these taps.
 
+## The person's own automations
+
+Under **Yours** on the Agents page the person makes automations of their own. They say what it should
+do, then pick when it runs, where, and what it may use in nohmi. Their words fill in the schedule and
+read-only access, which they can change before anything is made. The rest works like turning an agent
+on, with these differences:
+
+- `list_automations` returns every automation, and a setup for each one waiting, with the app
+  it is for. An agent does only its own app's. It names the automation and splits the request into one to
+  twelve steps with `update_automation`, creates the scheduled task, and calls
+  `finish_automation_setup`. Until then nohmi says it is waiting.
+- An agent can bring in one that already runs with `create_automation`.
+- Every run calls `start_automation_run` and ends with `finish_automation_run`. `since` follows the
+  same rules as above, but reaches back up to three of its own periods when that is longer than 14 days,
+  so a monthly one misses nothing.
+- Changing the steps needs nothing from the app, because each run reads them fresh. When only what it is
+  for changes, the next run first rewrites the steps to match, and the page says so. A new time or app
+  waits for the app to change its scheduled task. Until then the old task keeps running.
+- **Set up again** hands it back to the app when its scheduled task was deleted there. The page offers it
+  when a run is late. nohmi remembers what the task was called, so a renamed one isn't added twice.
+- A run is told the date and time zone where the person is, and to cover the whole of a period a step
+  names, such as this week, even if an earlier run read part of it.
+- Paused or deleted takes effect at once. A task left in the app is told so and does nothing.
+- An account holds at most 30. Only accounts with every workspace have them.
+
+What an automation may use is part of its instructions. It is told to stay within it, never to send a
+message, move money or delete anything, and to leave such a step for the person. nohmi's API holds the
+connection to the connection's own permissions and approval rules, not to one automation's access, and
+the page says "It's told to". An agent can lower an automation's access but never raise it. It can't
+change or delete one that may use more than its own connection. An agent that adds one sets its access
+from what the person said, and the page shows it. If the connection lacks a permission, the page names
+it. nohmi can't see what a step does in another app, such as Notion.
+
 ## Scheduled-only Claude registration
 
 The current application contract accepts `trigger: { type: "scheduled", localTimes: ["08:00",

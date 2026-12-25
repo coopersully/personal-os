@@ -831,6 +831,13 @@ export const updateFinanceIncomeStreamInputSchema = z.object({
   status: z.enum(["active", "paused"]),
   /** Corrects a confirmed schedule. Only with `status: "active"`. */
   schedule: financePayScheduleSchema.optional(),
+  /** The person's answer about a deposit that differs from their usual pay: it was that payday's
+   * paycheck, either at their new usual amount or just this once. */
+  paycheck: z.object({ transactionId: idSchema, newUsual: z.boolean() }).strict().optional(),
+});
+/** What an agent may send. Only the person can say what a changed deposit was. */
+export const updateFinanceIncomeStreamAgentInputSchema = updateFinanceIncomeStreamInputSchema.omit({
+  paycheck: true,
 });
 export type UpdateFinanceIncomeStreamInput = z.infer<typeof updateFinanceIncomeStreamInputSchema>;
 export const updateFinanceRecurringObligationInputSchema = z.object({

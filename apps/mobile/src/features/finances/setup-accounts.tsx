@@ -369,7 +369,6 @@ export function AccountStep({
       let used = false;
       actionToast(`Saved ${account.name}`).success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {

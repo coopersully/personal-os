@@ -38,7 +38,8 @@ export function useSettingsAction() {
   const busy = useRef(false);
   const run = async <T>(
     action: (api: SettingsApi) => Promise<T>,
-    success?: string | ((value: T) => string),
+    /** What happened. `unseen` is for a result no page shows, such as an email on its way. */
+    success?: string | ((value: T) => string) | { unseen: string },
     loadingLabel = "Working…",
     explain: (error: unknown) => string = errorMessage,
   ): Promise<{ ok: true; value: T } | { ok: false }> => {
@@ -59,7 +60,8 @@ export function useSettingsAction() {
         if (id) dismissToast(id);
         return { ok: false };
       }
-      if (success)
+      if (typeof success === "object") actionToast(success.unseen).unseen({ id });
+      else if (success)
         actionToast(typeof success === "function" ? success(result) : success).success({ id });
       return { ok: true, value: result };
     } catch (error) {

@@ -19,7 +19,7 @@ export function useReadFailure(
   useEffect(() => {
     // Each failed read stamps `errorUpdatedAt`, so a repeated failure renews the toast.
     if (isError && errorUpdatedAt)
-      actionToast(title).error({
+      actionToast(title).problem({
         id,
         action: { label: "Retry", onClick: () => void refetch() },
       });

@@ -1,4 +1,4 @@
-import type { AgentOverviewAgent, WorkspaceAgentKey } from "@personal-os/domain";
+import type { AgentOverviewAgent, CustomAutomation, WorkspaceAgentKey } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type Href, router } from "expo-router";
 import { useMemo } from "react";
@@ -22,6 +22,12 @@ import {
 } from "./agent-activity";
 import { agentPitch, isHosted, TurnOnChip } from "./agent-turn-on";
 import { AgentsNight, nightHeight, nightLabel, nightPalette, nightRows } from "./agents-night";
+import {
+  automationGlyphs,
+  automationLine,
+  automationPath,
+  useAutomations,
+} from "./automation-look";
 import { useAgentOverview } from "./overview-data";
 import { LoadState } from "./phone-page";
 import { turnOnPath } from "./turn-on-path";
@@ -44,6 +50,7 @@ function Overview() {
   const { state, session } = useAuth();
   const access = useWorkspaceAccess();
   const overview = useAgentOverview();
+  const automations = useAutomations(access.full);
   const glance = useQuery({
     queryKey: ["today", state.user?.id, "glance"],
     queryFn: () => session.api().getTodayGlance(awayZone(state.user?.planningTimezone)),
@@ -191,10 +198,53 @@ function Overview() {
               <RowGroup>{upkeep.map(row)}</RowGroup>
             </>
           )}
+          {access.full && automations.data && (
+            <Yours
+              automations={automations.data.automations}
+              now={new Date(automations.data.asOf)}
+            />
+          )}
         </>
       ) : (
         <LoadState query={overview} label="Loading agents" />
       )}
     </PictureScreen>
+  );
+}
+
+/** The automations the person made, or the way to make a first one. */
+function Yours({ automations, now }: { automations: readonly CustomAutomation[]; now: Date }) {
+  const add = () => router.push("/settings/agents/automation-new" as Href);
+  if (!automations.length)
+    return (
+      <RowGroup>
+        <PageRow
+          leading={<RowTile icon="add" color={rowTone.orange} />}
+          title="Make your own"
+          detail="Say what to do and when, and Claude or Codex does it"
+          onPress={add}
+        />
+      </RowGroup>
+    );
+  return (
+    <>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <SectionTitle title="Yours" />
+        <RowButton label="New" accessibilityLabel="New automation" onPress={add} />
+      </View>
+      <RowGroup>
+        {automations.map((automation) => (
+          <PageRow
+            key={automation.id}
+            leading={<RowTile icon={automationGlyphs[automation.icon]} color={rowTone.orange} />}
+            title={automation.name}
+            detail={automationLine(automation, now)}
+            value={automation.lastRun ? runTime(automation.lastRun.startedAt, now) : undefined}
+            action
+            onPress={() => router.push(automationPath(automation.id))}
+          />
+        ))}
+      </RowGroup>
+    </>
   );
 }

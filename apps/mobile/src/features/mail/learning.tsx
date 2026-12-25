@@ -26,7 +26,7 @@ export function useMailLearning() {
 }
 
 /**
- * Answers one learned preference with a single Sonner toast. Every answer has a ten-second Undo
+ * Answers one learned preference with a single Sonner toast. Every answer has an Undo
  * that puts the previous choice back: a removed habit or answered suggestion returns as it was,
  * and a removed domain rule is turned back on rather than left unanswered.
  */
@@ -64,7 +64,6 @@ export function useAnswerMailLearning() {
       id,
       ...(undoable
         ? {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {

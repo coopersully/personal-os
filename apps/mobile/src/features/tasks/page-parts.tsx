@@ -1,5 +1,6 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { usePressFeedback } from "../../components/feedback-places";
 import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive, Pop } from "../../components/motion";
@@ -241,23 +242,25 @@ export function RowButton({
   onPress: () => void;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={disabled || feedback.busy}
+      onPress={feedback.press(onPress)}
       style={({ pressed }) => ({
         minHeight: touchTarget,
         minWidth: touchTarget,
         justifyContent: "center",
         paddingHorizontal: spacing.lg,
-        opacity: disabled || pressed ? 0.6 : 1,
+        opacity: disabled || feedback.busy || pressed ? 0.6 : 1,
       })}
     >
       <Text maxFontSizeMultiplier={1.6} style={{ color: t.ink, fontSize: 16 }}>
-        {label}
+        {feedback.label}
       </Text>
     </Pressable>
   );

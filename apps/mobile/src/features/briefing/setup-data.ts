@@ -10,6 +10,7 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from "@tansta
 import { randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { plainReason } from "../../lib/plain-reason";
 import { useAuth } from "../auth/context";
 import { ritualDeviceId } from "../rituals/device";
 
@@ -19,9 +20,6 @@ export const currentRitualKey = (owner: string | undefined) => ["today", owner, 
 export const todaySetupKey = (owner: string | undefined) => ["today", owner, "setup"] as const;
 
 type Api = ReturnType<ReturnType<typeof useAuth>["session"]["api"]>;
-
-const message = (error: unknown) =>
-  error instanceof Error && error.message ? error.message : "Try again in a moment.";
 
 /** Setup progress and the morning briefing setting, read from the account (not this device). */
 export function useTodaySetup() {
@@ -78,7 +76,7 @@ export function useMorningBriefingChange() {
         .filter((variables) => variables !== change);
       const fields = Object.keys(change) as (keyof TodayMorningBriefingUpdate)[];
       const replaced = fields.every((field) => later.some((next) => next[field] !== undefined));
-      if (!replaced) actionToast("Morning briefing not saved").error(message(error));
+      if (!replaced) actionToast("Morning briefing not saved").error(plainReason(error));
       if (later.length === 0) void client.invalidateQueries({ queryKey: key });
     },
     onSuccess: (setup) => client.setQueryData(key, setup),
@@ -95,7 +93,7 @@ export function useDecisionAlertsChange() {
     mutationFn: (enabled: boolean) => session.api().updateDecisionAlerts({ enabled }),
     onMutate: () => client.cancelQueries({ queryKey: key }),
     onError: (error) => {
-      actionToast("Decision alerts not saved").error(message(error));
+      actionToast("Decision alerts not saved").error(plainReason(error));
       void client.invalidateQueries({ queryKey: key });
     },
     onSuccess: (setup) => client.setQueryData(key, setup),
@@ -122,7 +120,7 @@ export function useTodaySetupStep() {
       session.api().recordTodaySetupStep(step),
     // A setup read already in flight must not land after the answer and bring the question back.
     onMutate: () => client.cancelQueries({ queryKey: key }),
-    onError: (error, step) => actionToast(stepFailure[step]).error(message(error)),
+    onError: (error, step) => actionToast(stepFailure[step]).error(plainReason(error)),
     onSuccess: (setup) => client.setQueryData(key, setup),
   });
 }

@@ -3,6 +3,7 @@ import { Animated, Platform, type ScrollViewProps, StyleSheet, View } from "reac
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
+import { PageProblems } from "./feedback-places";
 import { KeyboardScrollView } from "./keyboard-scroll-view";
 import { PageRefreshIndicator, PageRefreshMark, usePageRefresh } from "./page-refresh";
 import { WorkspaceClearance } from "./workspace-clearance";
@@ -100,6 +101,7 @@ export function Screen({
                 {refresh.enabled && (
                   <PageRefreshMark refreshing={refresh.refreshing} top={headerInset} />
                 )}
+                {!edgeToEdge && <PageProblems />}
                 {children}
               </KeyboardScrollView>
             ) : (
@@ -114,6 +116,7 @@ export function Screen({
                   },
                 ]}
               >
+                {!edgeToEdge && <PageProblems />}
                 {children}
               </View>
             )}

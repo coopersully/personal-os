@@ -114,7 +114,7 @@ function DecisionQueue({
   const unavailable = missingRoute || (managed.isPending && legacyHost);
   useEffect(() => {
     if (managed.isError && !unavailable && !isReadFailureOwned(managed.error))
-      actionToast("Couldn’t load Mail decisions.").error({
+      actionToast("Couldn’t load Mail decisions.").problem({
         id: `managed-mail-load-${owner}`,
         action: { label: "Retry", onClick: () => void managed.refetch() },
       });
@@ -150,7 +150,7 @@ function DecisionQueue({
       return;
     }
     if (sourceFailure.announced) return;
-    actionToast(sourceFailure.message).error({
+    actionToast(sourceFailure.message).problem({
       id: `decisions-sources-${owner}`,
       ...(sourceFailure.retryable.length
         ? { action: { label: "Retry", onClick: () => retrySources.current() } }

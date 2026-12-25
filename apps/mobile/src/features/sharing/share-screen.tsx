@@ -215,7 +215,7 @@ async function deliverLink(url: string, name: string) {
   if (Platform.OS === "web") {
     try {
       await globalThis.navigator?.clipboard?.writeText(url);
-      actionToast("Invite link copied").success();
+      actionToast("Invite link copied").unseen();
     } catch {
       actionToast("Couldn’t copy the link. Select it from the address bar instead.").error();
     }

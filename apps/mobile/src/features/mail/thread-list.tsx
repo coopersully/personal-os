@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { BackLink } from "../../components/back-link";
+import { PageProblems } from "../../components/feedback-places";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
@@ -1285,7 +1286,13 @@ function ListHead({
 }) {
   const t = useTheme();
   const room = { paddingHorizontal: spacing.page, paddingBottom: spacing.sm };
-  if (!onHeight) return <View style={room}>{children}</View>;
+  if (!onHeight)
+    return (
+      <View style={room}>
+        <PageProblems />
+        {children}
+      </View>
+    );
   return (
     <View
       onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}
@@ -1308,6 +1315,7 @@ function ListHead({
           },
         ]}
       >
+        <PageProblems />
         {children}
       </View>
     </View>

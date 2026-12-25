@@ -1793,9 +1793,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   ? {}
                   : {
                       taskRecurrence: input.recurrence,
-                      // An occurrence keeps the date it was planned for; a new repeat starts one.
-                      ...(input.recurrence && before.taskOccurrenceDate === null
-                        ? { taskOccurrenceDate: input.recurrence.startsOn }
+                      // An occurrence keeps the date it was planned for. A new repeat starts its
+                      // own series, even on a Task that repeated before.
+                      ...(input.recurrence && before.taskRecurrence === null
+                        ? { taskOccurrenceDate: input.recurrence.startsOn, taskSeriesId: null }
                         : {}),
                     }),
                 ...(timingChanged

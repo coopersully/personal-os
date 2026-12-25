@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   AccessibilityInfo,
+  ActivityIndicator,
   Animated,
   Easing,
   Platform,
@@ -20,20 +21,24 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import Svg, { Circle, Path } from "react-native-svg";
-import { Toaster } from "sonner-native";
+import { Toaster, toast } from "sonner-native";
 import { spacing, touchTarget, useTheme } from "../theme";
 import { dismissToast, type ToastId, useNoticesKept } from "./action-toast";
 import { Announcements } from "./feedback-places";
 import { formSaveGap, useFormKeyboardOffset } from "./forms/form-save";
-import { captureGap, captureSize } from "./workspace-clearance";
+import { captureGap, captureSize, dockBottomPadding, dockRowHeight } from "./workspace-clearance";
 
 /** Notices stop growing here, so the largest text still leaves room for the page. */
 const maxNoticeText = 1.6;
 /** How long a notice stays: a plain one, and one with something to press or a failure to read. */
 export const noticeMs = { plain: 2500, action: 6000 } as const;
+const wordsScale = (fontScale: number) => Math.min(maxNoticeText, Math.max(1, fontScale));
+const wordsLine = 20;
 const noticeHeight = 48;
-/** The icon row at the bottom of a workspace, on an iPhone and in a browser. */
-const dockRow = { native: 56, web: 64 } as const;
+/** Room above and below the words. One line with it is as high as a button. */
+const wordsInset = 10;
+/** The icon row at the bottom of a workspace in a browser. */
+const webDockRow = 64;
 /** From this width a browser shows the sidebar layout, where a notice rests in the middle. */
 const wideWidth = 768;
 /** Centers the notice on the round button, which is 56 points high and rests `captureGap` up. */
@@ -69,23 +74,35 @@ function useScreenReader() {
   return on;
 }
 
+/** `onClick` returns false when it could not act yet, and the notice keeps its button. */
+type NoticeAction = { onClick?: () => unknown };
 type Shown = {
   variant?: string;
-  action?: unknown;
+  action?: NoticeAction;
   duration?: number;
   icon?: ReactNode;
   title?: string;
   description?: string;
-  styles?: { textContainer?: object };
+  styles?: { textContainer?: object; toastContent?: object; title?: object; description?: object };
   actionButtonStyle?: object;
 };
 
-/** A notice with more than one line of words puts its button below them, at the bottom right. */
-const stacked = {
-  styles: { textContainer: { flexDirection: "column", alignItems: "stretch" } },
-  actionButtonStyle: { borderLeftWidth: 0, paddingLeft: spacing.lg, marginLeft: "auto" },
-} satisfies Partial<Shown>;
-/** About as many letters as fit on one line beside a button. */
+/**
+ * A notice with more than one line of words puts its button below them, at the bottom right. Its
+ * first line and its mark stay where a notice of one line has them.
+ */
+const stacked = (button: boolean) =>
+  ({
+    styles: {
+      toastContent: { alignItems: "flex-start" },
+      textContainer: { flexDirection: "column", alignItems: "stretch" },
+      title: { paddingBottom: 0 },
+      // The button brings its own room.
+      ...(button && { description: { paddingBottom: 0 } }),
+    },
+    actionButtonStyle: { borderLeftWidth: 0, paddingLeft: spacing.lg, marginLeft: "auto" },
+  }) satisfies Partial<Shown>;
+/** About as many letters as fit on one line beside a button, at the usual text size. */
 const lineLetters = 26;
 
 /**
@@ -97,7 +114,9 @@ export function TimedToast({ toastId, children }: PropsWithChildren<{ toastId: T
   const { variant, action, title, description, duration = Number.POSITIVE_INFINITY } = shown;
   const own = Number.isFinite(duration);
   const screenReader = useScreenReader();
+  const scale = wordsScale(useWindowDimensions().fontScale);
   const [held, setHeld] = useState(false);
+  const [used, setUsed] = useState<NoticeAction>();
   const time = own ? duration : action || variant === "error" ? noticeMs.action : noticeMs.plain;
   // Work that is still going stays until its result replaces it.
   const waits = variant === "loading" || held || (screenReader && !!action);
@@ -108,15 +127,29 @@ export function TimedToast({ toastId, children }: PropsWithChildren<{ toastId: T
     const timer = setTimeout(() => dismissToast(toastId), time);
     return () => clearTimeout(timer);
   }, [own, waits, time, toastId, variant, title, description, action]);
+  // The library leaves a notice up after its button was pressed. Its words are out of date by then,
+  // unless the press itself gave it new ones.
+  const spent = !!used && used === action;
+  useEffect(() => {
+    if (spent) toast.dismiss(toastId);
+  }, [spent, toastId]);
   if (!isValidElement<Shown>(children)) return children;
+  const press = action?.onClick;
+  const once = press && {
+    ...action,
+    onClick: () => {
+      if (press() !== false) setUsed(action);
+    },
+  };
+  const tall = !!description || (!!action && (title?.length ?? 0) > lineLetters / scale);
   const icon =
     variant === "success" || variant === "error" ? (
       <NoticeMark
         good={variant === "success"}
+        top={tall ? wordsInset + (wordsLine * scale - markSize) / 2 : 0}
         {...(variant === "success" && action && !waits ? { ring: time } : {})}
       />
     ) : undefined;
-  const tall = !!description || (!!action && (title?.length ?? 0) > lineLetters);
   return (
     <View
       pointerEvents="box-none"
@@ -126,11 +159,16 @@ export function TimedToast({ toastId, children }: PropsWithChildren<{ toastId: T
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
     >
-      {cloneElement(children, { ...(icon && { icon }), ...(tall && stacked) })}
+      {cloneElement(children, {
+        ...(icon && { icon }),
+        ...(once && { action: once }),
+        ...(tall && stacked(!!action)),
+      })}
     </View>
   );
 }
 
+const markSize = 30;
 const ringLength = 2 * Math.PI * 13;
 
 /** An outline that empties while Undo is still possible. */
@@ -164,13 +202,13 @@ function Ring({ time, color }: { time: number; color: string }) {
   );
 }
 
-/** A tick or an exclamation mark on a disc, with a ring around it for as long as `ring` says. */
-function NoticeMark({ good, ring }: { good: boolean; ring?: number }) {
+/** A tick or an exclamation mark on a disc, with a ring for as long as `ring` says, `top` down. */
+function NoticeMark({ good, ring, top }: { good: boolean; ring?: number; top: number }) {
   const t = useTheme();
   const inverse = colorRoles[t.dark ? "light" : "dark"];
   const color = good ? inverse.success : inverse.destructive;
   return (
-    <Svg width={30} height={30} viewBox="0 0 30 30">
+    <Svg width={markSize} height={markSize} viewBox="0 0 30 30" style={{ marginTop: top }}>
       {ring !== undefined && <Ring time={ring} color={color} />}
       <Circle cx={15} cy={15} r={ring === undefined ? 12 : 9.5} fill={color} />
       <Path
@@ -201,8 +239,8 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const keyboard = useFormKeyboardOffset(Platform.OS !== "web");
   const { height, width, fontScale } = useWindowDimensions();
   // A notice reports; it never takes over the page. Its words keep to a third of the screen.
-  const line = 20 * Math.min(maxNoticeText, Math.max(1, fontScale));
-  const lines = Math.max(2, Math.floor((height / 3 - spacing.sm * 2) / line));
+  const line = wordsLine * wordsScale(fontScale);
+  const lines = Math.max(2, Math.floor((height / 3 - (spacing.xs + wordsInset) * 2) / line));
   const kept = useNoticesKept();
   const inEditor =
     pathname === "/task-editor" ||
@@ -241,8 +279,8 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           keyboard
             ? keyboard + formSaveGap + captureSize + spacing.sm
             : (web
-                ? insets.bottom + dockRow.web
-                : Math.max(insets.bottom, spacing.lg) + dockRow.native) + buttonRow
+                ? insets.bottom + webDockRow
+                : dockBottomPadding(insets.bottom) + dockRowHeight) + buttonRow
         }
         // One notice at a time: a newer outcome replaces the last instead of piling up.
         // A message waiting to send keeps its Undo, so others show beside it for those seconds.
@@ -255,7 +293,15 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         autoWiggleOnUpdate="never"
         // Plain news is not a problem, so its words stand alone. The library shows both plain and
         // info notices with this one.
-        icons={{ info: null }}
+        icons={{
+          info: null,
+          // As wide as the mark that replaces it, so the words stay put when the work ends.
+          loading: (
+            <View style={{ width: markSize, height: markSize, justifyContent: "center" }}>
+              <ActivityIndicator color={inverse.foregroundSecondary} />
+            </View>
+          ),
+        }}
         toastOptions={{
           style: {
             alignSelf: wide ? "center" : "flex-start",
@@ -288,17 +334,19 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           titleStyle: {
             color: inverse.foreground,
             fontSize: 15,
-            lineHeight: 20,
-            maxHeight: lines * line,
+            lineHeight: wordsLine,
+            paddingVertical: wordsInset,
+            maxHeight: lines * line + wordsInset * 2,
             fontWeight: "600",
             flexShrink: 1,
           },
           descriptionStyle: {
             color: inverse.foregroundSecondary,
             fontSize: 14,
-            lineHeight: 20,
+            lineHeight: wordsLine,
             marginTop: 0,
-            maxHeight: Math.max(2, lines - 2) * line,
+            paddingBottom: wordsInset,
+            maxHeight: Math.max(2, lines - 2) * line + wordsInset,
           },
           buttonsStyle: { marginTop: 0, flexDirection: "row" },
           actionButtonStyle: {

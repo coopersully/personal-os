@@ -16,7 +16,9 @@ import { Icon } from "./icons";
 import { PageBarBackdrop } from "./page-bar-backdrop";
 import { roundButtonTone } from "./round-button";
 import {
+  dockBottomPadding,
   dockOverlap,
+  dockRowHeight,
   hasWorkspaceDock,
   nativePageClearance,
   WorkspaceClearance,
@@ -26,13 +28,6 @@ import {
 type DockBadge = { value: string; label: string };
 
 /** Height of the icon row; the page fade starts above it. */
-const dockRowHeight = 56;
-
-/** Space under the icons: just clear of the home indicator on iPhone, a small margin elsewhere. */
-function dockBottomPadding(bottomInset: number) {
-  return Math.max(Platform.OS === "ios" ? bottomInset - 12 : bottomInset, 8);
-}
-
 /** Icons with their names, on the page itself: no material, border or capsule, only a fade of the page behind. */
 export function WorkspaceDock() {
   const owner = usePathname().split("/")[1];

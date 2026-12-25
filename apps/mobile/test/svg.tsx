@@ -8,6 +8,7 @@ export {
   Shape as ClipPath,
   Shape as Defs,
   Shape as G,
+  Shape as Image,
   Shape as Line,
   Shape as LinearGradient,
   Shape as Mask,

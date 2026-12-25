@@ -130,6 +130,18 @@ export function createBrowserSession(options: {
         }
         signedOut();
       }),
+    /** After the account itself was deleted: the API ended the session and cleared its cookie. */
+    accountDeleted: () =>
+      exclusive(async () => {
+        // The Mac app holds the session itself. It lets go on sign-out, or, when sign-out waits for
+        // rituals that can no longer sync, on the 401 any read now gets.
+        if (options.kind === "desktop-bridge")
+          await client()
+            .logout()
+            .catch(() => client().getMe())
+            .catch(() => undefined);
+        signedOut();
+      }),
     /** Redeems an invitation and signs in as the new account (the API sets the cookie). */
     register: (input: RegisterInput) =>
       exclusive(async () => {

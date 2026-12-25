@@ -22,6 +22,7 @@ import {
   coordinatorHostScopes,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
+  deleteAccountInputSchema,
   desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
@@ -54,6 +55,7 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { createAccountDeletionService } from "./account-deletion-service.js";
 import {
   type AuthenticatedPrincipal,
   getAccountEntitlements,
@@ -326,6 +328,8 @@ export type PersonalOsApp = Hono<AppEnv> & {
   runTextingRecovery: () => Promise<void> | null;
   runFinanceNotifications: () => Promise<void> | null;
   runKnowledgePurge: () => Promise<void>;
+  /** Withdraws bank, Google and X access left behind by deleted accounts. */
+  revokeDeletedCredentials: () => Promise<{ failed: number; expired: number }>;
   dispatchNativePush: () => Promise<void> | null;
   /** One pass over due looks through Mail for missed accounts; `null` while quiescing. */
   runFinanceMailScans: () => Promise<{ claimed: number }> | null;
@@ -607,19 +611,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         }
       : {}),
   });
+  const x =
+    dependencies.x ??
+    createXConnector({
+      clientId: dependencies.config.xClientId,
+      clientSecret: dependencies.config.xClientSecret,
+      now,
+      redirectUri: dependencies.config.xRedirectUri,
+    });
   const xBookmarks = createXBookmarksService({
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
     now,
     xRedirectUri: dependencies.config.xRedirectUri,
-    x:
-      dependencies.x ??
-      createXConnector({
-        clientId: dependencies.config.xClientId,
-        clientSecret: dependencies.config.xClientSecret,
-        now,
-        redirectUri: dependencies.config.xRedirectUri,
-      }),
+    x,
   });
   function connectorCallbackRedirect(
     context: Context<AppEnv>,
@@ -709,6 +714,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           secret: dependencies.config.plaidSecret,
         })
       : undefined);
+  const accountDeletion = createAccountDeletionService({
+    db: dependencies.db,
+    encryptionKey: dependencies.config.encryptionKey,
+    google,
+    now,
+    plaid,
+    x,
+  });
   const financeProviderItems = createFinanceProviderItemService({
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
@@ -1291,6 +1304,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/recovery", rateLimitAuth);
   app.use("/v1/auth/password-reset", rateLimitAuth);
   app.use("/v1/auth/email-verification/confirm", rateLimitAuth);
+  app.use("/v1/me/delete", rateLimitAuth);
   // Every field here is short. The waitlist routes set their own limit.
   const limitAuthBody = bodyLimit({
     maxSize: 32 * 1024,
@@ -1305,6 +1319,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/recovery", limitAuthBody);
   app.use("/v1/auth/password-reset", limitAuthBody);
   app.use("/v1/auth/email-verification/confirm", limitAuthBody);
+  app.use("/v1/me/delete", limitAuthBody);
 
   const desktopRelease = createDesktopReleaseService(
     dependencies.config.apiBaseUrl,
@@ -1663,6 +1678,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/logout", authenticate);
   app.use("/v1/auth/email-verification", authenticate, requireHuman);
   app.use("/v1/me", authenticate);
+  app.use("/v1/me/delete", authenticate, requireHuman);
   app.use("/v1/setup", authenticate, requireHuman);
   app.use("/v1/sessions/*", authenticate, requireHuman);
   app.use("/v1/sessions", authenticate, requireHuman);
@@ -1814,7 +1830,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
   app.use("/v1/desktop/active-reminders", authenticate, requireHuman);
-  app.use("/v1/active-reminders/*", authenticate, requireHuman);
+  app.use("/v1/active-reminders/*", authenticate);
   app.get("/v1/desktop/activity", async (context) => {
     const query = desktopActivityQuerySchema.parse(context.req.query());
     return context.json(
@@ -1828,6 +1844,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/pinterest", authenticate, requireHuman);
   app.use("/v1/pinterest/*", authenticate, requireHuman);
 
+  function clearSessionCookie(context: Context<AppEnv>) {
+    setCookie(context, dependencies.config.sessionCookieName, "", {
+      httpOnly: true,
+      maxAge: 0,
+      path: "/",
+      sameSite: "Lax",
+      secure: dependencies.config.production,
+    });
+  }
   app.post("/v1/auth/logout", async (context) => {
     const authorization = context.req.header("authorization");
     const token = authorization?.startsWith("Session ")
@@ -1836,13 +1861,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     if (token) {
       await auth.revokeSessionToken(token);
     }
-    setCookie(context, dependencies.config.sessionCookieName, "", {
-      httpOnly: true,
-      maxAge: 0,
-      path: "/",
-      sameSite: "Lax",
-      secure: dependencies.config.production,
-    });
+    clearSessionCookie(context);
     return context.body(null, 204);
   });
   app.get("/v1/me", async (context) =>
@@ -1860,6 +1879,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const user = await auth.updateUser(context.get("principal").userId, input);
     if (input.email !== undefined) await sendVerificationAfterSave(context, user);
     return context.json({ user });
+  });
+  app.post("/v1/me/delete", async (context) => {
+    await accountDeletion.deleteAccount(
+      context.get("principal").userId,
+      await parseBody(context, deleteAccountInputSchema),
+    );
+    clearSessionCookie(context);
+    return context.body(null, 204);
   });
   app.patch("/v1/setup", async (context) =>
     context.json({
@@ -2534,6 +2561,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     runFinanceNotifications() {
       return financeNotificationRuntime.run();
     },
+    revokeDeletedCredentials: accountDeletion.revokeCredentials,
     /** Purges memory past its Trash retention at most every six hours. A failed pass retries
      * on the next scheduler tick. */
     async runKnowledgePurge() {

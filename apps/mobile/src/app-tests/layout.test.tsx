@@ -69,7 +69,7 @@ vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("expo-router", () => ({
   Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {
     Protected: ({ guard, children }: PropsWithChildren<{ guard: boolean }>) =>
-      guard ? <>{children}</> : null,
+      guard ? children : null,
     Screen: ({ name, options }: { name: string; options: unknown }) => {
       h.options[name] = options;
       return <span data-testid="route">{name}</span>;

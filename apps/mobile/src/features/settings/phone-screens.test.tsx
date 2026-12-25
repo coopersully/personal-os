@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-/** The iPhone's Settings home, Agents, one agent's steps, Connect, Activity and Texting pages. */
+/** The iPhone's Settings home, Agents, one agent's steps, Activity and Texting pages. */
 import { ApiClientError } from "@personal-os/api-client";
-import type { AgentOverview, AgentOverviewAgent } from "@personal-os/domain";
+import type { AgentOverview, AgentOverviewAgent, ConnectedApp } from "@personal-os/domain";
 import { workspaceAgentKeys } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RowTiles } from "../../components/forms/row-look";
 import { failedRuns, PhoneActivityScreen } from "./activity-phone";
 import { cadenceLine } from "./agent-cadence";
-import { ConnectAgentScreen, reachLine, workspacePower } from "./agent-connect";
 import { AgentUpkeepScreen, rebaseSteps } from "./agent-upkeep";
-import { AgentsOverviewScreen } from "./agents-overview";
+import { AgentsDeskScreen, AgentsOverviewScreen, deskWires } from "./agents-overview";
+import { phoneWires } from "./agents-wires";
+import { GuideScreen } from "./guide";
 import {
   accountRows,
   accountsLine,
@@ -59,6 +60,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
+  Platform: { OS: "ios" },
   Share: { share: h.share },
   Linking: { openURL: h.openURL, openSettings: h.openSettings },
   AppState: {
@@ -225,6 +227,21 @@ const overview = (change: Partial<AgentOverview> = {}): AgentOverview => ({
   ],
   ...change,
 });
+const claude: ConnectedApp = {
+  id: "claude",
+  kind: "app",
+  name: "Claude",
+  returnsTo: "claude.ai",
+  account: null,
+  access: { mail: "change", tasks: "change", calendar: "read", finances: "change" },
+  actsAlone: [],
+  allOrNothing: false,
+  live: true,
+  connectedAt: at(1),
+  lastUsedAt: at(13),
+  expiresAt: null,
+  agents: ["mail", "tasks"],
+};
 const allOff = () =>
   overview({
     agents: workspaceAgentKeys.map((key) =>
@@ -284,6 +301,7 @@ beforeEach(() => {
     turnOffAgent: vi.fn(async () => {}),
     getFinanceAgentSteps: vi.fn(async () => financeSteps),
     updateFinanceAgentSteps: vi.fn(async () => ({})),
+    listConnectedApps: vi.fn(async () => [claude]),
     listAgentAccounts: vi.fn(async () => ({
       accounts: [{ id: "a1", platform: "claude" }],
       connections: [
@@ -411,7 +429,6 @@ describe("Settings home", () => {
     for (const Page of [
       PhoneSettingsHome,
       AgentsOverviewScreen,
-      ConnectAgentScreen,
       PhoneActivityScreen,
       PhoneTextingScreen,
     ]) {
@@ -453,25 +470,89 @@ describe("The pages behind Settings", () => {
 });
 
 describe("Agents", () => {
-  it("draws the night from real runs and lists the coordinator, then upkeep", async () => {
+  it("draws the apps, what they reach and the day, then lists it all", async () => {
     show(<AgentsOverviewScreen />);
     const coordinator = await row("Coordinator");
     expect(within(coordinator).getByText("Nothing needed changing")).toBeVisible();
-    await screen.findByText("3 runs, 0 changes, 2 questions for you");
-    expect(screen.getByRole("heading", { name: "Upkeep" })).toBeVisible();
+    // Trouble comes before the count of apps.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "One app is working for you",
+    );
+    await screen.findByText("Nothing changed yet today. 2 questions for you.");
+    expect(
+      screen.getByRole("img", {
+        name: "Claude can change Mail, Tasks, and Finances and can read Calendar. Mail: 1 run. Finances: 2 runs, 1 failed",
+      }),
+    ).toBeVisible();
     fireEvent.click(await row("Mail"));
     expect(h.router.push).toHaveBeenCalledWith("/settings/agents/upkeep?agent=mail");
     for (const [label, path] of [
       ["Activity", "/settings/activity"],
-      ["Connect an agent", "/settings/agents/setup"],
-      ["Connected agents", "/settings/agents/connected"],
-      ["Reviews", "/settings/agents/reviews"],
-      ["What agents can do", "/settings/agents/access"],
-      ["Review policy", "/settings/agents/policy"],
+      ["Connect an app", "/settings/agents/setup"],
     ] as const) {
       choose(label);
       expect(h.router.push).toHaveBeenLastCalledWith(path);
     }
+    for (const [name, path] of [
+      ["Claude", "/settings/agents/app?id=claude"],
+      ["Connect another", "/settings/agents/setup"],
+      ["Who can see what", "/settings/agents/access"],
+      ["When they ask you", "/settings/agents/policy"],
+      ["Waiting for your yes", "/settings/agents/reviews"],
+      ["Make your own", "/settings/agents/automation-new"],
+    ] as const) {
+      fireEvent.click(await row(name));
+      expect(h.router.push).toHaveBeenLastCalledWith(path);
+    }
+  });
+
+  it("puts a signed-out app first, then trouble with an agent", async () => {
+    h.api.getAgentOverview?.mockResolvedValue(
+      overview({ runs: [{ id: "r", agent: "tasks", at: at(9), changes: 0, failed: true }] }),
+    );
+    const view = show(<AgentsOverviewScreen />);
+    expect(await screen.findByText("Tasks didn’t finish its last run")).toBeVisible();
+    view.unmount();
+    h.api.listConnectedApps?.mockResolvedValue([{ ...claude, live: false }]);
+    show(<AgentsOverviewScreen />);
+    expect(await screen.findByText("Claude is signed out")).toBeVisible();
+    expect(screen.getByText(/Its agents wait until you sign it in again/)).toBeVisible();
+  });
+
+  it("starts with connecting an app when there is none", async () => {
+    h.api.listConnectedApps?.mockResolvedValue([]);
+    h.api.getAgentOverview?.mockResolvedValue(allOff());
+    show(<AgentsOverviewScreen />);
+    expect(await screen.findByText("Connect the AI you already use")).toBeVisible();
+    // Nothing can run them yet.
+    expect(screen.queryByRole("button", { name: /^Turn on all/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Who can see what" })).toBeNull();
+    fireEvent.click(await row("Connect an app"));
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/setup");
+  });
+
+  it("keeps keys apart, and counts what nobody uses", async () => {
+    h.api.listConnectedApps?.mockResolvedValue([
+      claude,
+      {
+        ...claude,
+        id: "key",
+        kind: "key",
+        name: "Backup script",
+        returnsTo: null,
+        lastUsedAt: null,
+        connectedAt: new Date(2026, 4, 1).toISOString(),
+        expiresAt: new Date(2026, 6, 24, 13, 10).toISOString(),
+        agents: [],
+      },
+    ]);
+    show(<AgentsOverviewScreen />);
+    const key = await row("Backup script");
+    expect(within(key).getByText("Private key. Expires in 10 days.")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "One app is working for you",
+    );
+    expect(within(await row("Who can see what")).getByText("1 to check")).toBeVisible();
   });
 
   it("turns on one, or all but Finances at once, when they are off", async () => {
@@ -540,6 +621,63 @@ describe("Agents", () => {
     expect(screen.queryByRole("button", { name: "Mail" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Coordinator" })).toBeNull();
     expect(h.menu.map(({ id }) => id)).not.toContain("activity");
+  });
+});
+
+describe("How nohmi works", () => {
+  it("lists the pages and opens one, without the notes meant for agents", async () => {
+    show(<GuideScreen />);
+    fireEvent.click(await row("Finances"));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/guide?topic=finances");
+    cleanup();
+    h.params = { topic: "finances" };
+    show(<GuideScreen />);
+    expect(screen.getByText("Where the numbers come from")).toBeVisible();
+    expect(screen.queryByText(/get_finance_glance|For agents/)).toBeNull();
+  });
+
+  it("shows a limited account its own workspace", () => {
+    h.workspaces = ["finances"];
+    show(<GuideScreen />);
+    expect(screen.getAllByRole("button").map((page) => page.getAttribute("aria-label"))).toEqual([
+      "What nohmi is",
+      "Finances",
+      "What apps can do",
+    ]);
+  });
+});
+
+describe("Agents in the browser", () => {
+  it("shows the same page beside the sidebar", async () => {
+    show(<AgentsDeskScreen />);
+    expect(
+      await screen.findByRole("heading", { name: "One app is working for you" }),
+    ).toBeVisible();
+    fireEvent.click(await row("Activity"));
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/activity");
+    fireEvent.click(await row("Connect an app"));
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/setup");
+    expect(await row("Coordinator")).toBeVisible();
+  });
+
+  it("offers to sign a lost app in again", async () => {
+    h.api.listConnectedApps?.mockResolvedValue([{ ...claude, live: false }]);
+    show(<AgentsDeskScreen />);
+    fireEvent.click(await row("Sign in again"));
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/setup?app=claude");
+  });
+
+  it("draws nothing once the person has signed out", () => {
+    h.signedIn = false;
+    show(<AgentsDeskScreen />);
+    expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("gives the drawing the window’s extra width", () => {
+    expect(deskWires(500).node).toEqual(phoneWires.node);
+    expect(deskWires(500).lines).toEqual({ left: 112, right: 482 });
+    expect(deskWires(1_000).lines).toEqual({ left: 340, right: 994 });
+    expect(deskWires(2_000).lines.left).toBe(420);
   });
 });
 
@@ -913,74 +1051,6 @@ describe("One agent’s steps", () => {
     show(<AgentUpkeepScreen />);
     fireEvent.click(await row("Turn on"));
     expect(h.router.push).toHaveBeenCalledWith("/finance-automations");
-  });
-});
-
-describe("Connect an agent", () => {
-  it("words what permissions allow", () => {
-    expect(workspacePower(new Set(), "mail")).toBeNull();
-    expect(workspacePower(new Set(["mail:read"]), "mail")).toBe(
-      "Read only. Never sends without you.",
-    );
-    expect(workspacePower(new Set(["tasks:read", "tasks:write"]), "tasks")).toBe("Read and act");
-    expect(reachLine(new Set())).toBe("Nothing chosen yet");
-    expect(reachLine(new Set(["mail:read"]))).toBe("Read only, in one workspace");
-  });
-
-  it("marks finished steps and offers what is left", async () => {
-    h.api.getAgentOverview?.mockResolvedValue(
-      overview({
-        agents: workspaceAgentKeys.map((key) =>
-          agent(key, key === "mail" ? {} : { state: "off", surface: null }),
-        ),
-      }),
-    );
-    show(<ConnectAgentScreen />);
-    expect(await row("Add nohmi in Claude, done")).toBeVisible();
-    expect(screen.getByText("Read and act, in three workspaces")).toBeVisible();
-    expect(screen.getByText("1 of 5 on in Claude")).toBeVisible();
-    expect(screen.getByText("Read and act. Never sends without you.")).toBeVisible();
-    expect(within(await row("Calendar")).getByText("Can’t see it")).toBeVisible();
-    fireEvent.click(await row("Turn on"));
-    expect(h.router.push).toHaveBeenLastCalledWith(
-      "/settings/agents/turn-on?agents=coordinator,tasks,calendar",
-    );
-    fireEvent.click(await row("Calendar"));
-    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/access");
-    fireEvent.click(await row("Later"));
-    expect(h.router.back).toHaveBeenCalledOnce();
-    choose("Setup details");
-    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/guide");
-    choose("Connected agents");
-    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/connected");
-  });
-
-  it("ends when every agent is on", async () => {
-    show(<ConnectAgentScreen />);
-    expect(await screen.findByText("All set")).toBeVisible();
-    fireEvent.click(await row("See agents"));
-    expect(h.router.push).toHaveBeenCalledWith("/settings/agents");
-  });
-
-  it("starts the other app from its address, with a toast when sharing fails", async () => {
-    show(<ConnectAgentScreen />);
-    await screen.findByText("All set");
-    choose("Connect Codex instead");
-    expect(await row("Add nohmi in Codex, not done")).toBeVisible();
-    expect(screen.getByText("Creates 5 scheduled runs in Codex")).toBeVisible();
-    expect(screen.queryByText("What it can do")).toBeNull();
-    h.share.mockRejectedValueOnce(new Error("no"));
-    fireEvent.click(await row("Share address"));
-    expect(h.share).toHaveBeenCalledWith({ message: "https://nohmi.example.test/mcp" });
-    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
-  });
-
-  it("reads again only what failed", async () => {
-    h.api.getAgentConnectionGuide?.mockRejectedValueOnce(new Error("offline"));
-    show(<ConnectAgentScreen />);
-    fireEvent.click(await row("Try again"));
-    expect(await screen.findByText("All set")).toBeVisible();
-    expect(h.api.listAgentAccounts).toHaveBeenCalledOnce();
   });
 });
 

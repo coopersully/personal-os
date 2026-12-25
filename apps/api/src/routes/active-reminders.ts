@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { createActiveReminderService } from "../active-reminder-service.js";
 import { AppError } from "../errors.js";
 import type { AppEnv } from "../types.js";
-import { parseBody, requireHuman } from "./support.js";
+import { parseBody, personOrDirectedAgent, requireHuman } from "./support.js";
 
 const querySchema = z.object({
   cursor: z.string().min(1).max(2048).optional(),
@@ -23,17 +23,20 @@ export function registerActiveReminderRoutes({
       throw new AppError("conflict", "Your account changed. Reload these settings.");
     await next();
   });
-  app.get("/v1/active-reminders/preferences", requireHuman, async (c) =>
+  app.get("/v1/active-reminders/preferences", personOrDirectedAgent("reminders:read"), async (c) =>
     c.json(await activeReminders.getPreferences(c.get("principal").userId)),
   );
-  app.patch("/v1/active-reminders/preferences", requireHuman, async (c) =>
-    c.json(
-      await activeReminders.savePreferences(
-        c.get("principal").userId,
-        await parseBody(c, saveActiveReminderPreferencesSchema),
-        { principal: c.get("principal"), requestId: c.get("requestId") },
+  app.patch(
+    "/v1/active-reminders/preferences",
+    personOrDirectedAgent("reminders:write"),
+    async (c) =>
+      c.json(
+        await activeReminders.savePreferences(
+          c.get("principal").userId,
+          await parseBody(c, saveActiveReminderPreferencesSchema),
+          { principal: c.get("principal"), requestId: c.get("requestId") },
+        ),
       ),
-    ),
   );
   app.get("/v1/desktop/active-reminders", requireHuman, async (c) =>
     c.json(

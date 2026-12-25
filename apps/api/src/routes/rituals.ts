@@ -8,7 +8,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { createRitualService } from "../ritual-service.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, requireHuman, requireScope } from "./support.js";
+import { parseBody, personOrDirectedAgent, requireHuman, requireScope } from "./support.js";
 export function registerRitualRoutes({
   app,
   rituals,
@@ -22,7 +22,10 @@ export function registerRitualRoutes({
     await requireScope("tracking:read")(c, async () => {
       if (c.req.method !== "GET")
         await requireScope("tracking:write")(c, async () => {
-          await requireHuman(c, next);
+          // An agent can set a ritual up. Answering, finishing, skipping and deleting stay the
+          // person's own.
+          const setUp = c.req.method === "PUT" && /^\/v1\/rituals\/[^/]+$/.test(c.req.path);
+          await (setUp ? personOrDirectedAgent() : requireHuman)(c, next);
         });
       else await next();
     });

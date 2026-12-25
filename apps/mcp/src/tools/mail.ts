@@ -527,6 +527,17 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
     async (input) => apiResult(() => api.previewMailRule({ ...input, confidenceThreshold: null })),
   );
   server.registerTool(
+    "decline_mail_rule",
+    {
+      description:
+        "Turn down one proposed Mail rule for the person, using the version you read. It stays off and is not proposed again as is. Decline only what the person said no to.",
+      inputSchema: z.object({ id, expectedVersion: z.int().positive() }),
+      title: "Decline a Mail rule",
+    },
+    async ({ id: ruleId, expectedVersion }) =>
+      apiResult(() => api.declineMailRule(ruleId, expectedVersion)),
+  );
+  server.registerTool(
     "review_mail_rule",
     {
       annotations: {

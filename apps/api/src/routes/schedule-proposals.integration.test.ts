@@ -25,6 +25,7 @@ import {
   type AccessScope,
   createTaskInputSchema,
   type ScheduleProposal,
+  tasksHostScopes,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
@@ -1470,5 +1471,40 @@ describe.sequential("workspace decision routes", () => {
     await expect(
       (await app.request(`/v1/decisions/schedule/tasks/${seeded.id}`)).json(),
     ).resolves.toMatchObject({ status: "declined" });
+  });
+
+  it("takes an answer and its undo from an agent the person directs, not a reader or a scheduled agent", async () => {
+    const { input, task } = await freshTaskProposal();
+    const path = `/v1/decisions/schedule/tasks/${input.id}`;
+    const person = principal;
+    const as = (scopes: readonly AccessScope[]) => {
+      principal = {
+        ...person,
+        actorType: "agent",
+        actorId: crypto.randomUUID(),
+        scopes: new Set(scopes),
+      };
+    };
+    try {
+      as(["tasks:read"]);
+      expect(await listed("tasks")).toContain(input.id);
+      expect((await post(`${path}/answer`, { choice: "accept" })).status).toBe(403);
+      as(tasksHostScopes);
+      expect((await post(`${path}/answer`, { choice: "accept" })).status).toBe(403);
+      as(["tasks:read", "tasks:write"]);
+      const accepted = await post(`${path}/answer`, { choice: "accept" });
+      expect(accepted.status, await accepted.clone().text()).toBe(200);
+      expect((await tasks.get(input.sourceId, owner)).scheduledAt).toBe(input.scheduledAt);
+      const undone = await post(`${path}/undo`, {
+        expectedRevision: ((await accepted.json()) as ScheduleProposal).decisionRevision,
+      });
+      expect(undone.status, await undone.clone().text()).toBe(200);
+      expect((await tasks.get(input.sourceId, owner)).scheduledAt).toBe(task.scheduledAt);
+      expect(
+        (await post(`${path}/answer`, { choice: "decline", expectedRevision: "3" })).status,
+      ).toBe(200);
+    } finally {
+      principal = person;
+    }
   });
 });

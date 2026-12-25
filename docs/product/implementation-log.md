@@ -1,11 +1,52 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Agents get a short tool list
+
+- An ordinary connection lists 96 tools instead of 340, in about a quarter of the text. The other tools are
+  one search away with `find_nohmi_tools` and run with the same checks, access and approval as before.
+- nohmi's own agents keep every tool their instructions name. See [the MCP guide](../mcp.md#the-everyday-tool-list).
+- No migration. See the [checklist](../issues/agent-connections.md). Not yet released.
+
+## 2026-12-25 — Agents can do more of what you can
+
+- An agent the person directs can log and change habits, run habit timers, set up rituals, change Today,
+  reminder and Mail settings, answer suggested times and pick icons and colors, with change access to that
+  workspace. nohmi's own scheduled agents cannot.
+- Private habits stay hidden from agents. Security settings, answering a ritual and erasing for good stay
+  the person's. Each change shows in Activity under the agent's name.
+- No migration. See the [checklist](../issues/agent-connections.md). Not yet released.
+
+## 2026-12-25 — How nohmi works, for people and agents
+
+- Ten short pages explain what each part of nohmi is for. Settings has them under **How nohmi works**, and an
+  agent opens one at a time with `read_nohmi_guide`, with notes on which tools to use.
+- No migration. See the [checklist](../issues/agent-connections.md). Not yet released.
+
+## 2026-12-25 — One Agents page: what is connected, what it can touch, what it did
+
+- Agents opens on a drawing of the connected apps wired to the workspaces they can read or change, with
+  today's runs. Below it are the apps, upkeep, the person's own automations and private keys. iPhone, Mac and
+  web share it; Turn on and Yours were only on iPhone before.
+- An app's page changes Off, Read or Change per workspace in place, renames it and disconnects it. **Who can
+  see what** is one table, and asks about connections nothing has used for three weeks.
+- **Connect an app** has short steps for Claude, Claude Code, Codex, ChatGPT and other apps, and moves on by
+  itself once the app is in. Old addresses for these pages lead to the new ones.
+- No migration. Copying needs a new iPhone build. See the [checklist](../issues/agent-connections.md). Not yet
+  released.
+
 ## 2026-12-25 — Messages show where you are looking
 
 - Most results no longer show a toast. A pressed button says “Saving…”, a form's problem shows in the
   form, and a problem that lasts shows on its page with the fix.
 - The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
 - No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
+
+## 2026-12-25 — Delete your account
+
+- Settings, Security has Delete account. It asks for the words "delete my account" and the password, erases
+  everything the person has in nohmi, and signs out every device and agent.
+- nohmi then asks Plaid, Google and X to end its access, and keeps asking for 30 days if one is down.
+- Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
 
 ## 2026-12-25 — Today opens on the day, not a count
 

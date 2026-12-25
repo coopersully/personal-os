@@ -26,7 +26,6 @@ export type ExpoSettingsScreen =
   | "profile"
   | "connections"
   | "agent-settings"
-  | "agent-connections"
   | "security"
   | "workspace-access"
   | "invitations"
@@ -46,7 +45,11 @@ const sectionTargets: Readonly<Partial<Record<SettingsSection, ExpoSettingsTarge
   profile: { screen: "profile" },
   connections: { screen: "connections" },
   "agent-settings": { screen: "agent-settings" },
-  "agent-connections": { screen: "agent-connections" },
+  // The Agents page lists every connected app itself.
+  "agent-connections": {
+    screen: "redirect",
+    href: "/settings?page=connections&subpage=agent-settings",
+  },
   security: { screen: "security" },
   // Signed-in devices are the first section of the Security screen, as on iPhone.
   sessions: { screen: "security" },
@@ -94,7 +97,6 @@ export function expoSettingsTarget(
 export function settingsTargetOwner(target: ExpoSettingsTarget): SettingsDestinationId {
   switch (target.screen) {
     case "agent-settings":
-    case "agent-connections":
     case "workspace-access":
       return "agents";
     case "invitations":
@@ -123,7 +125,13 @@ export const settingsScreenPaths: ReadonlySet<string> = new Set([
   "/settings/friends/person",
   "/settings/workspace-tour",
   "/settings/guidance",
+  "/settings/guide",
   "/settings/agents/setup",
+  // The old setup guide, which redirects to the page above.
+  "/settings/agents/guide",
+  "/settings/agents/app",
+  "/settings/agents/key",
+  "/settings/agents/upkeep",
   "/settings/agents/turn-on",
   "/settings/agents/automation",
   "/settings/agents/automation-new",
@@ -132,6 +140,7 @@ export const settingsScreenPaths: ReadonlySet<string> = new Set([
   "/settings/agents/policy",
   "/settings/security/device",
   "/settings/security/create-invitation",
+  "/settings/security/delete-account",
   "/settings/calendar/new",
   "/settings/calendar/source",
   "/settings/connections/account",

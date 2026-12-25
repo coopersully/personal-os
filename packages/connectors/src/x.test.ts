@@ -33,6 +33,21 @@ function connector(fetch: typeof globalThis.fetch, configured = true) {
 }
 
 describe("X Bookmarks connector", () => {
+  it("withdraws both tokens and reports a refusal", async () => {
+    const fetch = queued(response({ revoked: true }), response({ revoked: true }));
+    await connector(fetch).revokeAccess?.(credentials);
+    expect(fetch.mock.calls.map(([url, init]) => [String(url), String(init?.body)])).toEqual([
+      ["https://api.x.com/2/oauth2/revoke", "client_id=x-client&token=refresh"],
+      ["https://api.x.com/2/oauth2/revoke", "client_id=x-client&token=access"],
+    ]);
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toMatch(/^Basic /);
+    const withoutRefresh = queued(response({}, 503));
+    await expect(
+      connector(withoutRefresh).revokeAccess?.({ ...credentials, refreshToken: "" }),
+    ).rejects.toMatchObject({ code: "x_temporary_failure" });
+    expect(withoutRefresh).toHaveBeenCalledOnce();
+  });
+
   it("uses OAuth PKCE and exchanges a code", async () => {
     const fetch = queued(
       response({ access_token: "new", expires_in: 3600, refresh_token: "offline" }),

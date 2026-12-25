@@ -14,11 +14,23 @@ type DiscoveryOptions = {
   api: PersonalOsApiClient;
   appBaseUrl: string;
   includeCompatibility: boolean;
+  /** The tools listed up front, when that is not all of them. */
+  listed?: ReadonlySet<string> | undefined;
   now: () => Date;
   readOnly: boolean;
   scopes: ReadonlySet<AccessScope>;
   timeZone: string;
 };
+
+/** The names an agent can call, and how many more a search reaches. */
+function toolNames({ listed }: Pick<DiscoveryOptions, "listed">, available: readonly string[]) {
+  if (!listed) return { availableTools: available };
+  const unlisted = available.filter((name) => !listed.has(name)).length;
+  return {
+    availableTools: [...listed],
+    ...(unlisted ? { moreTools: `${unlisted} more through find_nohmi_tools` } : {}),
+  };
+}
 
 export function registerPersonalOsContextTool(server: McpServer, options: DiscoveryOptions): void {
   const availableTools = availableToolNames(
@@ -38,7 +50,7 @@ export function registerPersonalOsContextTool(server: McpServer, options: Discov
       apiResult(async () => ({
         ...(await options.api.getPersonalOsContext()),
         mcp: {
-          availableTools,
+          ...toolNames(options, availableTools),
           readOnly: options.readOnly,
           ...(availableTools.includes("get_context_for_intent")
             ? {
@@ -90,10 +102,13 @@ export function registerPersonalOsDiscovery(server: McpServer, options: Discover
             {
               ...(await options.api.getPersonalOsContext()),
               mcp: {
-                availableTools: availableToolNames(
-                  options.scopes,
-                  options.readOnly,
-                  options.includeCompatibility,
+                ...toolNames(
+                  options,
+                  availableToolNames(
+                    options.scopes,
+                    options.readOnly,
+                    options.includeCompatibility,
+                  ),
                 ),
                 readOnly: options.readOnly,
               },

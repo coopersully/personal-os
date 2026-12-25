@@ -1,204 +1,230 @@
-import { type AgentPlatform, hostedAgentKeys, workspaceAgentKeys } from "@personal-os/domain";
-import { type Href, router, Stack } from "expo-router";
-import { useState } from "react";
-import { Share, View } from "react-native";
+import { type ConnectedApp, hostedAgentKeys } from "@personal-os/domain";
+import { type Href, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { type ReactNode, useCallback, useState } from "react";
+import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { editorActionsOptions } from "../../components/editor-header";
-import { RowTile } from "../../components/forms/row-look";
-import { Icon } from "../../components/icons";
 import { useWorkspaceAccess } from "../../navigation/access";
-import { useTheme, withAlpha } from "../../theme";
+import { leaveTo } from "../../navigation/leave-to";
+import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
-import { upkeepAgents } from "./agent-activity";
-import { platformLabels } from "./agent-copy";
+import { MarkTile } from "./app-tile";
+import {
+  type AppBrand,
+  appPath,
+  type ConnectKind,
+  connectKinds,
+  connectPath,
+} from "./connected-apps";
+import { CopyLine } from "./copy-line";
 import { useSettingsResource } from "./data";
 import { useAgentOverview } from "./overview-data";
-import { LoadState, PageButton, PhonePage } from "./phone-page";
+import { LoadState, PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 import { turnOnPath } from "./turn-on-path";
 
-/** What a set of permissions lets an agent do in one workspace. */
-export function workspacePower(scopes: ReadonlySet<string>, workspace: string) {
-  if (!scopes.has(`${workspace}:read`)) return null;
-  const act = scopes.has(`${workspace}:write`);
-  const base = act ? "Read and act" : "Read only";
-  // Sending needs a permission of its own, so its absence is a promise nohmi keeps.
-  return workspace === "mail" && !scopes.has("mail:execute")
-    ? `${base}. Never sends without you.`
-    : base;
-}
-const words = ["no", "one", "two", "three", "four"];
-/** "Read and act, in four workspaces". */
-export function reachLine(scopes: ReadonlySet<string>) {
-  const seen = upkeepAgents.filter((key) => scopes.has(`${key}:read`));
-  if (!seen.length) return "Nothing chosen yet";
-  const act = seen.some((key) => scopes.has(`${key}:write`));
-  return `${act ? "Read and act" : "Read only"}, in ${words[seen.length]} ${seen.length === 1 ? "workspace" : "workspaces"}`;
-}
+type Step = { text: string; copy?: { label: string; text: string } };
+type Way = {
+  name: string;
+  where: string;
+  brand?: AppBrand;
+  /** Where the first step happens, when it has an address. */
+  opens?: { label: string; url: string };
+  steps: (address: string) => readonly Step[];
+};
+
+/** Each app's own way in, as its maker documents it (checked December 2026). */
+export const connectWays: Record<ConnectKind, Way> = {
+  claude: {
+    name: "Claude",
+    where: "The app on your phone, computer or the web",
+    brand: "claude",
+    opens: { label: "Open Claude", url: "https://claude.ai/customize/connectors" },
+    steps: (address) => [
+      { text: "Copy nohmi’s address", copy: { label: "address", text: address } },
+      { text: "In Claude, choose Add custom connector, paste it and choose Add" },
+      { text: "Choose Connect, then pick what it can see" },
+    ],
+  },
+  chatgpt: {
+    name: "ChatGPT",
+    where: "Set it up on the web, then use it anywhere",
+    brand: "chatgpt",
+    opens: { label: "Open ChatGPT", url: "https://chatgpt.com/plugins" },
+    steps: (address) => [
+      { text: "Copy nohmi’s address", copy: { label: "address", text: address } },
+      { text: "In ChatGPT, choose +, then Add custom MCP server" },
+      { text: "Paste it as the server URL, keep OAuth, and create it" },
+      { text: "Sign in, then pick what it can see" },
+    ],
+  },
+  codex: {
+    name: "Codex",
+    where: "The app or the terminal on your computer",
+    brand: "codex",
+    steps: (address) => [
+      {
+        text: "Run this in a terminal",
+        copy: { label: "first command", text: `codex mcp add nohmi --url ${address}` },
+      },
+      {
+        text: "Then sign in with this",
+        copy: { label: "sign-in command", text: "codex mcp login nohmi" },
+      },
+      { text: "Pick what it can see. The Codex app has it too." },
+    ],
+  },
+  "claude-code": {
+    name: "Claude Code",
+    where: "In the terminal on your computer",
+    brand: "claude",
+    steps: (address) => [
+      {
+        text: "Run this in a terminal",
+        copy: {
+          label: "first command",
+          text: `claude mcp add --transport http --scope user nohmi ${address}`,
+        },
+      },
+      {
+        text: "Then sign in with this",
+        copy: { label: "sign-in command", text: "claude mcp login nohmi" },
+      },
+      { text: "Pick what it can see" },
+    ],
+  },
+  other: {
+    name: "another app",
+    where: "Any app that speaks MCP",
+    steps: (address) => [
+      { text: "Copy nohmi’s address", copy: { label: "address", text: address } },
+      { text: "Add it where the app keeps its MCP servers or connectors" },
+      { text: "Sign in when it asks, then pick what it can see" },
+    ],
+  },
+};
 
 export function ConnectAgentScreen() {
+  const { app } = useLocalSearchParams<{ app?: string }>();
   const { state, session } = useAuth();
-  return state.user ? <Connect key={`${state.user.id}:${session.epoch()}`} /> : null;
+  const kind = connectKinds.find((value) => value === app);
+  if (!state.user) return null;
+  return kind ? (
+    <ConnectOne key={`${state.user.id}:${session.epoch()}:${kind}`} kind={kind} />
+  ) : (
+    <Choose />
+  );
 }
 
-/** Three steps from no agent to every workspace looking after itself, each with its real state. */
-function Connect() {
-  const t = useTheme();
+function Choose() {
+  return (
+    <PhonePage>
+      <PageBar title="Connect an app" />
+      <PageTitle title="Which app do you use?" />
+      <RowGroup>
+        {connectKinds.map((kind) => {
+          const { name, where, brand } = connectWays[kind];
+          return (
+            <PageRow
+              key={kind}
+              leading={<MarkTile brand={brand} name={kind === "other" ? "…" : name} size={36} />}
+              title={kind === "other" ? "Another app" : name}
+              detail={where}
+              onPress={() => router.push(connectPath(kind))}
+            />
+          );
+        })}
+      </RowGroup>
+      <SectionTitle title="For something you wrote" />
+      <RowGroup>
+        <PageRow
+          leading={<MarkTile size={36} />}
+          title="Make a private key"
+          detail="For a script or a program that can’t sign in"
+          onPress={() => router.push("/settings/agents/key" as Href)}
+        />
+      </RowGroup>
+    </PhonePage>
+  );
+}
+
+const pollMs = 4_000;
+const signature = (app: ConnectedApp) => `${app.id}:${app.connectedAt}:${app.live}`;
+
+/** One app's steps. It watches for the app to arrive and then says so by itself. */
+function ConnectOne({ kind }: { kind: ConnectKind }) {
   const access = useWorkspaceAccess();
-  const directory = useSettingsResource("agent-directory", (api) => api.listAgentAccounts());
+  const way = connectWays[kind];
   const guide = useSettingsResource("agent-guide", (api) => api.getAgentConnectionGuide());
-  const overview = useAgentOverview();
-  const [chosen, setChosen] = useState<AgentPlatform | null>(null);
-  const open = (path: string) => () => router.push(path as Href);
-
-  const connections = (directory.data?.connections ?? []).filter(({ active }) => active);
-  const platformOf = (id: string | null) =>
-    directory.data?.accounts.find((account) => account.id === id)?.platform;
-  const platform =
-    chosen ??
-    (connections.some(({ agentAccountId }) => platformOf(agentAccountId) === "claude")
-      ? "claude"
-      : connections.some(({ agentAccountId }) => platformOf(agentAccountId) === "codex")
-        ? "codex"
-        : "claude");
-  const name = platformLabels[platform];
-  const other = platform === "claude" ? "codex" : "claude";
-  const own = connections.filter(
-    ({ agentAccountId }) => platformOf(agentAccountId ?? null) === platform,
+  // A missed check is made again in seconds, so it has nothing to report.
+  const list = useSettingsResource("connected-apps", (api) => api.listConnectedApps(), true, true);
+  const { refetch } = list;
+  const [before, setBefore] = useState<ReadonlySet<string> | null>(null);
+  // Only a list read since this page opened counts; an older copy could miss an app.
+  const [opened] = useState(() => Date.now());
+  if (!before && list.data && list.dataUpdatedAt >= opened)
+    setBefore(new Set(list.data.map(signature)));
+  const arrived =
+    before &&
+    list.data?.find((app) => app.kind === "app" && app.live && !before.has(signature(app)));
+  useFocusEffect(
+    useCallback(() => {
+      if (arrived) return;
+      void refetch();
+      const timer = setInterval(() => void refetch(), pollMs);
+      return () => clearInterval(timer);
+    }, [refetch, arrived]),
   );
-  const scopes = new Set<string>(own.flatMap((connection) => connection.scopes));
-  const surface = platform === "codex" ? "codex_desktop" : "claude_code_routine";
-  const wanted = workspaceAgentKeys.filter((key) =>
-    key === "coordinator" ? access.full : access.includes(key),
-  ).length;
-  const on = (overview.data?.agents ?? []).filter(
-    (agent) => agent.state !== "off" && agent.surface === surface,
-  ).length;
-  const done = {
-    added: own.length > 0,
-    sees: upkeepAgents.some((key) => scopes.has(`${key}:read`)),
-    upkeep: on >= wanted,
-  };
-
-  const share = (message: string | undefined) => () => {
-    if (!message) return;
-    void Share.share({ message }).catch(() =>
-      actionToast("Couldn’t share it").error("Try again in a moment."),
-    );
-  };
-  const address = share(guide.data?.mcpUrl);
-  const left = hostedAgentKeys.filter(
-    (key) =>
-      (key === "coordinator" ? access.full : access.includes(key)) &&
-      overview.data?.agents.some(({ agent, state: status }) => agent === key && status === "off"),
-  );
-  // Finances turns on from its own page, so it comes once the others are on.
-  const turnOn = () =>
-    router.push(left.length ? turnOnPath(left) : ("/finance-automations" as Href));
-  const failed = [directory, guide, overview].find((query) => query.isError);
-  const ready = directory.data && guide.data && overview.data;
+  if (arrived) return <Arrived app={arrived} full={access.full} />;
+  const address = guide.data?.mcpUrl;
+  const { opens } = way;
   return (
     <PhonePage
-      refreshScope={["settings"]}
       footer={
-        ready && (
+        address && (
           <>
-            <PageButton label="Later" onPress={() => router.back()} />
-            {!done.added ? (
-              <PageButton primary label="Share address" onPress={address} />
-            ) : done.upkeep ? (
-              <PageButton primary label="See agents" onPress={open("/settings/agents")} />
-            ) : (
-              <PageButton primary label="Turn on" onPress={turnOn} />
+            <PageButton
+              label="Another app"
+              onPress={() => router.replace("/settings/agents/setup" as Href)}
+            />
+            {opens && (
+              <PageButton
+                primary
+                label={opens.label}
+                onPress={() =>
+                  void Linking.openURL(opens.url).catch(() =>
+                    actionToast(`Couldn’t open ${way.name}`).error(`Go to ${opens.url} yourself.`),
+                  )
+                }
+              />
             )}
           </>
         )
       }
     >
-      <Stack.Screen
-        options={{
-          title: `Connect ${name}`,
-          ...editorActionsOptions(
-            "More",
-            [
-              {
-                id: "other",
-                label: `Connect ${platformLabels[other]} instead`,
-                icon: "agent",
-                onPress: () => setChosen(other),
-              },
-              {
-                id: "guide",
-                label: "Setup details",
-                icon: "note",
-                onPress: open("/settings/agents/guide"),
-              },
-              {
-                id: "connected",
-                label: "Connected agents",
-                icon: "people",
-                onPress: open("/settings/agents/connected"),
-              },
-            ],
-            t,
-          ),
-        }}
-      />
-      <PageTitle title={ready && done.added && done.upkeep ? "All set" : "Three steps"} />
-      {!ready ? (
-        <LoadState
-          label="Loading setup"
-          query={{
-            isError: !!failed,
-            refetch: () => {
-              for (const query of [directory, guide, overview])
-                if (query.isError) void query.refetch();
-            },
-          }}
-        />
+      <PageBar title={`Connect ${way.name}`} />
+      <PageTitle title={`Add nohmi to ${way.name}`} />
+      {!address ? (
+        <LoadState query={guide} label="Loading steps" />
       ) : (
         <>
           <RowGroup>
-            <Step
-              done={done.added}
-              title={`Add nohmi in ${name}`}
-              detail={done.added ? "Done" : `Share the address, then add it in ${name}`}
-              onPress={address}
-            />
-            <Step
-              done={done.sees}
-              title="Choose what it can see"
-              detail={done.added ? reachLine(scopes) : `${name} asks when you add nohmi`}
-              onPress={open("/settings/agents/access")}
-            />
-            <Step
-              done={done.upkeep}
-              title="Turn on upkeep"
-              detail={
-                done.upkeep
-                  ? "Done"
-                  : on
-                    ? `${on} of ${wanted} on in ${name}`
-                    : `Creates ${wanted} scheduled ${wanted === 1 ? "run" : "runs"} in ${name}`
-              }
-              onPress={turnOn}
-            />
+            {way.steps(address).map((step, index) => (
+              <StepRow key={step.text} number={index + 1} text={step.text}>
+                {step.copy && <CopyLine {...step.copy} />}
+              </StepRow>
+            ))}
           </RowGroup>
-          {done.added && (
+          <PageNote text="Keep this page open. It moves on by itself once the app is in." />
+          {kind === "claude" && guide.data?.textingMcpUrl && (
             <>
-              <SectionTitle title="What it can do" />
+              <SectionTitle title="To answer your texts" />
               <RowGroup>
-                {(["finances", "mail", "tasks", "calendar"] as const)
-                  .filter(access.includes)
-                  .map((key) => (
-                    <PageRow
-                      key={key}
-                      leading={<RowTile icon={key} color={t[key]} />}
-                      title={key.charAt(0).toUpperCase() + key.slice(1)}
-                      detail={workspacePower(scopes, key) ?? "Can’t see it"}
-                      onPress={open("/settings/agents/access")}
-                    />
-                  ))}
+                <StepRow
+                  number={1}
+                  text="Add a second connector called nohmi Texting, and pick it in the routine that replies"
+                >
+                  <CopyLine label="texting address" text={guide.data.textingMcpUrl} />
+                </StepRow>
               </RowGroup>
             </>
           )}
@@ -208,40 +234,76 @@ function Connect() {
   );
 }
 
-function Step({
-  done,
-  title,
-  detail,
-  onPress,
+function StepRow({
+  number,
+  text,
+  children,
 }: {
-  done: boolean;
-  title: string;
-  detail: string;
-  onPress: () => void;
+  number: number;
+  text: string;
+  children?: ReactNode;
 }) {
   const t = useTheme();
   return (
-    <PageRow
-      leading={
-        <View
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 12,
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: done ? 0 : 2,
-            borderColor: withAlpha(t.ink, 0.15),
-            backgroundColor: done ? t.primary : undefined,
-          }}
-        >
-          {done && <Icon name="save" size={16} color={t.onPrimary} />}
-        </View>
+    <View style={{ flexDirection: "row", gap: 12, padding: 14 }}>
+      <View
+        accessible={false}
+        aria-hidden
+        style={{
+          width: 26,
+          height: 26,
+          borderRadius: 13,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: t.canvas,
+        }}
+      >
+        <Text allowFontScaling={false} style={{ color: t.ink, fontSize: 14, fontWeight: "600" }}>
+          {number}
+        </Text>
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 10, paddingTop: 2 }}>
+        <Text style={{ color: t.ink, fontSize: 16, lineHeight: 22 }}>{text}</Text>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/** The app is in: what it got, and the one thing left that makes it useful. */
+function Arrived({ app, full }: { app: ConnectedApp; full: boolean }) {
+  const overview = useAgentOverview();
+  const off = hostedAgentKeys.filter((key) =>
+    overview.data?.agents.some((agent) => agent.agent === key && agent.state === "off"),
+  );
+  const upkeep = full && off.length > 0;
+  return (
+    <PhonePage
+      footer={
+        <>
+          <PageButton primary={!upkeep} label="Done" onPress={() => leaveTo("/settings/agents")} />
+          {upkeep && (
+            <PageButton
+              primary
+              label="Turn on upkeep"
+              onPress={() => router.replace(turnOnPath(off))}
+            />
+          )}
+        </>
       }
-      title={title}
-      detail={detail}
-      accessibilityLabel={`${title}, ${done ? "done" : "not done"}`}
-      onPress={onPress}
-    />
+    >
+      <PageBar title="Connected" />
+      <PageTitle title={`${app.name} is in`} />
+      <RowGroup>
+        <PageRow
+          title="See what it can do"
+          detail="Change it any time"
+          onPress={() => router.push(appPath(app.id))}
+        />
+      </RowGroup>
+      {upkeep && (
+        <PageNote text="Upkeep is when it tidies your workspaces on a schedule and asks you what it can’t decide." />
+      )}
+    </PhonePage>
   );
 }

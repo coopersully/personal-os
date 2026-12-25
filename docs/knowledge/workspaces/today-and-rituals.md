@@ -60,7 +60,7 @@ Decided Dec 8, still in force:
 - No full-screen takeover, no 30-second skip hold, no snooze.
 - Mac floating card off by default, with a menu bar dot. On web nothing floats.
 - Agents may pre-fill suggestions; a suggestion needs one tap to count. Agents never answer,
-  finish or skip.
+  finish or skip. An agent you direct may set a ritual up (Dec 25).
 - Agents read past answers by default, with a switch to turn it off.
 - Every ritual notifies by default (per-ritual switch). Live Activity is on by default for morning
   and evening.

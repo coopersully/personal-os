@@ -49,12 +49,12 @@ struct TasksPicture<Below: View, Rows: View>: View {
           title: isFresh ? "Clear for today" : "Clear when last checked", note: note,
           sky: isFresh ? .tasks : .fog), family: family)
     } else {
-      WidgetPicture(story: picture, family: family, artHeight: showsSheet && large ? 200 : nil) {
+      WidgetPicture(story: picture, family: family, artHeight: showsSheet && large ? top + 22 : nil) {
         frame in
         caption(frame)
         if showsSheet {
           if large {
-            WidgetFootSheet(frame: frame, top: 178) { rows(frame) }
+            WidgetFootSheet(frame: frame, top: top) { rows(frame) }
           } else {
             WidgetSideSheet(frame: frame, left: 152) { rows(frame) }
           }
@@ -64,14 +64,16 @@ struct TasksPicture<Below: View, Rows: View>: View {
   }
 
   private var large: Bool { family == .systemLarge }
+  /// A large widget's rows are 38 points tall.
+  private var top: Double { WidgetSheet.top(rows: rowCount, each: 38) }
+  private var middle: Double { showsSheet ? 126 + (top - 178) / 2 : 230 }
   private var picture: WidgetStory {
-    let (story, showsSheet) = (self.story, self.showsSheet)
+    let (story, large, middle) = (self.story, self.large, self.middle)
     let side = showsSheet && !large
     return WidgetStory(
       title: "", sky: .tasks, spoken: story.spoken,
       art: { canvas, plain in
-        if canvas.height > 180 {
-          let middle = showsSheet ? 126 : canvas.height / 2 + 40
+        if large {
           return story.art(
             center: ArtPoint(canvas.width / 2, middle), radius: 96, stone: 13, plain: plain)
         }
@@ -96,7 +98,7 @@ struct TasksPicture<Below: View, Rows: View>: View {
     .foregroundStyle(.white)
     .padding(.horizontal, frame(12))
     .frame(width: width, height: frame(30))
-    .offset(y: large ? frame(showsSheet ? 146 : 266) : frame(132))
+    .offset(y: frame(large ? middle + 18 : 132))
   }
 }
 

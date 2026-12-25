@@ -247,6 +247,10 @@ struct WidgetWords: View {
 enum WidgetSheet {
   static let paper = Color(hex: 0xfaf9f7)
   static let quiet = Color(hex: 0x626268)
+  /// Where the sheet of a large widget starts, in design points, with `extra` for a closing line.
+  static func top(rows: Int, each: Double, extra: Double = 0) -> Double {
+    382 - Double(rows) * each - extra - 14
+  }
 }
 
 extension View {
@@ -414,14 +418,15 @@ struct WidgetSideSheet<Rows: View>: View {
   }
 }
 
-/// The rows of a large widget, on the sheet along its foot.
+/// The rows of a large widget, on the sheet along its foot. The sheet is as tall as its rows, and
+/// the drawing takes the rest.
 struct WidgetFootSheet<Rows: View>: View {
   let frame: WidgetFrame
-  var top: Double = 208
+  let top: Double
   @ViewBuilder var rows: () -> Rows
   var body: some View {
     VStack(spacing: 0) { rows() }
-      .padding(.horizontal, frame(16)).padding(.vertical, frame(6))
+      .padding(.horizontal, frame(16)).padding(.top, frame(5)).padding(.bottom, frame(9))
       .frame(width: frame.size.width, height: frame.size.height - frame(top))
       .foregroundStyle(frame.plain ? .white : Color(art: .ink))
       .background(

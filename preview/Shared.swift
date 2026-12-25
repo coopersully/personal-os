@@ -4,6 +4,12 @@ import WidgetKit
 import UIKit
 #endif
 
+/// ImageRenderer can't draw a real Link, so previews show only its label.
+struct Link<L: View>: View {
+  let label: L
+  init(destination: URL, @ViewBuilder label: () -> L) { self.label = label() }
+  var body: some View { label }
+}
 let pvNow = parseDate("2027-01-13T14:48:00Z")!
 let pvZone = TimeZone(identifier: "America/New_York")!
 let pvS = CGSize(width: 170, height: 170), pvM = CGSize(width: 364, height: 170)

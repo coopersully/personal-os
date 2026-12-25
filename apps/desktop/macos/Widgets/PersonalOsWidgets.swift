@@ -169,7 +169,7 @@ struct WorkTodayView: View {
         let limit = family == .systemLarge ? 5 : 3
         TasksPicture(
           story: TasksStory(open: rows.count, finished: nil), family: family,
-          rowCount: rows.count, isFresh: !entry.stale,
+          rowCount: min(rows.count, limit), isFresh: !entry.stale,
           note: entry.stale ? "May be outdated" : nil
         ) { frame in
           if let next = rows.first {
@@ -187,9 +187,8 @@ struct WorkTodayView: View {
             ) {
               check(row, s, color: Color(hex: 0x7928ff), plain: frame.plain)
             }
-            .frame(height: frame(family == .systemLarge ? 34 : 43))
+            .frame(height: frame(family == .systemLarge ? 38 : 43))
           }
-          if family == .systemLarge { Spacer(minLength: 0) }
         }
       } else {
         signedOut(family)
@@ -231,14 +230,16 @@ struct GlanceView: View {
       headline, hour: TodayHeadline.hour(entry.date, timeZone: glance.timeZone), bars: bars(s))
     let rows = Array(glance.needsYou.prefix(large ? 5 : 3))
     let money = large && entry.configuration.finances ? glance.money : nil
+    let hidden = verdict.kind.isSetupState ? 0 : verdict.count - rows.count
     if rows.isEmpty && money == nil {
       WidgetPicture(story: story, family: family)
     } else if large {
-      WidgetPicture(story: story, family: family, artHeight: 190) { frame in
-        WidgetFootSheet(frame: frame, top: 178) {
+      let notes = (hidden > 0 ? 20.0 : 0) + (money == nil ? 0 : 20)
+      let top = WidgetSheet.top(rows: rows.count, each: 37, extra: notes)
+      WidgetPicture(story: story, family: family, artHeight: top + 12) { frame in
+        WidgetFootSheet(frame: frame, top: top) {
           list(rows, s, frame)
-          let hidden = verdict.count - rows.count
-          if !verdict.kind.isSetupState, hidden > 0 {
+          if hidden > 0 {
             Link(destination: widgetRoute("/today")) {
               footnote("\(hidden) more in nohmi", frame)
             }
@@ -246,7 +247,6 @@ struct GlanceView: View {
           if let money {
             Link(destination: s.briefingURL(money.path)) { footnote(money.text, frame) }
           }
-          Spacer(minLength: 0)
         }
       }
     } else {
@@ -267,14 +267,14 @@ struct GlanceView: View {
           EmptyView()
         }
       }
-      .frame(height: frame(large ? 33 : 45))
+      .frame(height: frame(large ? 37 : 45))
       .accessibilityElement(children: .combine)
     }
   }
   private func footnote(_ words: String, _ frame: WidgetFrame) -> some View {
     Text(words).font(.system(size: frame(12))).lineLimit(1)
       .foregroundStyle(frame.plain ? .white : WidgetSheet.quiet)
-      .frame(maxWidth: .infinity, alignment: .leading).padding(.top, frame(3))
+      .frame(maxWidth: .infinity, alignment: .leading).frame(height: frame(20))
   }
 
   /// This widget's own workspace choices narrow what the host already stored.

@@ -689,7 +689,8 @@ enum WidgetArt {
     let (from, to) = (6.0, 22.0)
     func x(_ hour: Double) -> Double { 16 + (min(to, max(from, hour)) - from) / (to - from) * (w - 32) }
     func y(_ hour: Double) -> Double {
-      h - 32 - 50 * sin(.pi * min(1, max(0, (hour - 6) / 14)))
+      // Lower beside a sheet, where the words take more lines.
+      h - 32 - (w < 160 ? 30 : 50) * sin(.pi * min(1, max(0, (hour - 6) / 14)))
     }
     var marks: [ArtMark] = []
     if night {

@@ -35,9 +35,11 @@ struct MailNeedsYouContent: View {
         WidgetPicture(story: story, family: family) { frame in
           if !hidden { letters(Array(glance.needsReply.prefix(3)), frame).privacySensitive() }
         }
-      } else if family == .systemLarge, !glance.needsReply.isEmpty {
-        WidgetPicture(story: story, family: family, artHeight: 250) { frame in
-          if !hidden { list(Array(glance.needsReply.prefix(3)), frame).privacySensitive() }
+      } else if family == .systemLarge, !hidden, !glance.needsReply.isEmpty {
+        let rows = Array(glance.needsReply.prefix(3))
+        let top = WidgetSheet.top(rows: rows.count, each: 52)
+        WidgetPicture(story: story, family: family, artHeight: top + 32) { frame in
+          list(rows, top, frame).privacySensitive()
         }
       } else {
         WidgetPicture(story: story, family: family)
@@ -59,8 +61,8 @@ struct MailNeedsYouContent: View {
     }
   }
 
-  private func list(_ rows: [MailGlanceNeedsReply], _ frame: WidgetFrame) -> some View {
-    WidgetFootSheet(frame: frame, top: 210) {
+  private func list(_ rows: [MailGlanceNeedsReply], _ top: Double, _ frame: WidgetFrame) -> some View {
+    WidgetFootSheet(frame: frame, top: top) {
       ForEach(rows) { row in
         Link(destination: MailWidgetBackend.threadURL(row.threadId)) {
           WidgetRow(
@@ -76,10 +78,6 @@ struct MailNeedsYouContent: View {
           .accessibilityElement(children: .combine)
         }
         if row.id != rows.last?.id { Divider().overlay(.primary.opacity(0.08)) }
-      }
-      if rows.count < 3 {
-        // Rows keep one height, so one letter doesn't float in an empty sheet.
-        ForEach(rows.count..<3, id: \.self) { _ in Color.clear.frame(maxHeight: .infinity) }
       }
     }
   }

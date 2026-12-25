@@ -390,9 +390,10 @@ enum MailStory {
             initial: hidden ? "" : initial(name), color: color)
       case .medium: return WidgetArt.rings(canvas.width / 2, 170, 1.7)
       case .large:
-        return WidgetArt.rings(canvas.width / 2, 176, 1.7)
+        return WidgetArt.rings(canvas.width / 2, 176 + (canvas.height - 250) / 2, 1.7)
           + WidgetArt.letter(
-            x: canvas.width / 2 - 100, y: 160, width: 200, bottom: 250, others: more,
+            x: canvas.width / 2 - 100, y: 160 + (canvas.height - 250) / 2, width: 200,
+            bottom: canvas.height, others: more,
             initial: hidden ? "" : initial(name), color: color, name: hidden ? nil : name,
             subject: hidden ? nil : first.subject)
       }

@@ -100,3 +100,20 @@ describe("iCloud calendar writes", () => {
     });
   });
 });
+
+describe("iCloud calendar list", () => {
+  it("leaves out reminder lists, which cannot hold events", async () => {
+    const { connector } = icloud(timed, {
+      fetchCalendars: vi.fn(async () => [
+        { components: ["VEVENT"], displayName: "Home", url: calendarId },
+        { components: ["VEVENT", "VTODO"], displayName: "Family", url: `${calendarId}family/` },
+        { components: ["VTODO"], displayName: "Reminders", url: `${calendarId}tasks/` },
+        { components: [], displayName: "Unspecified", url: `${calendarId}other/` },
+      ]),
+    });
+
+    const calendars = await connector.listCalendars(credentials);
+
+    expect(calendars.map(({ name }) => name)).toEqual(["Home", "Family", "Unspecified"]);
+  });
+});

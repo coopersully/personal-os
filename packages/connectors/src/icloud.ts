@@ -466,7 +466,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       const client = await dav(credentials, operation);
       throwIfProviderOperationCancelled(operation);
       const calendars = await client.fetchCalendars(fetchOptions(operation));
-      return calendars.map(remoteCalendar);
+      return calendars.filter(holdsEvents).map(remoteCalendar);
     },
 
     async syncCalendar(credentials, remoteCalendarId, syncToken, operation) {
@@ -1279,6 +1279,11 @@ function mailDate(...candidates: (Date | string | undefined)[]): Date {
     if (Number.isFinite(date.getTime())) return date;
   }
   return new Date(0);
+}
+
+/** Reminder lists are CalDAV collections too, but refuse events. */
+function holdsEvents(calendar: DAVCalendar): boolean {
+  return !calendar.components?.length || calendar.components.includes("VEVENT");
 }
 
 function remoteCalendar(calendar: DAVCalendar): RemoteCalendar {

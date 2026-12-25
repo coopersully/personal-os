@@ -406,6 +406,35 @@ it("pauses a habit and removes a wrong amount from its week", async () => {
   expect(h.updateHabit).toHaveBeenCalledWith(walk, { expectedRevision: 4, paused: true });
 });
 
+it("undoes the amount just logged, not one that arrived from elsewhere", async () => {
+  const read = habit({ name: "Read", kind: "count", unit: "pages", cue: null });
+  h.params = { id: walk };
+  h.data = { habits: [read], suggestions: [] };
+  // Another device logged 3 pages after this page was read.
+  const entries = [
+    { id: "theirs", revision: 1, value: 3, source: "direct" as const },
+    { id: "mine", revision: 1, value: 20, source: "direct" as const },
+  ];
+  h.checkInHabit.mockResolvedValue({
+    ...read,
+    week: {
+      ...read.week,
+      days: read.week.days.map((day) =>
+        day.date === "2026-12-16" ? { ...day, state: "logged" as const, entries } : day,
+      ),
+    },
+  });
+  show(<HabitEditorScreen />);
+  fireEvent.change(await screen.findByLabelText("Add pages"), { target: { value: "20" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Log 20 for/ }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Read logged", expect.anything()));
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.trashObservation).toHaveBeenCalledWith(expect.objectContaining({ id: "mine" })),
+  );
+});
+
 it("skips a suggestion for the week, and drops one that changed", async () => {
   const suggestion = {
     habitId: walk,

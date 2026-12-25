@@ -52,16 +52,24 @@ function ProjectShare({ projectId }: { projectId: string }) {
   const invitable = (friends.data?.friends ?? []).filter(
     (friend) => !members.some((member) => member.userId === friend.userId),
   );
-  if (!project && !own)
+  if (!project && !own) {
+    // A read that failed says nothing about whether the project is still shared.
+    const failed = shared.isError || resources.projects.isError;
+    const reread = () => {
+      void shared.refetch();
+      void resources.projects.refetch();
+    };
     return (
       <DetailsBody refreshScope={["tasks"]}>
         <Stack.Screen options={{ title: "Share" }} />
         <State
           loading={shared.isPending || resources.projects.isPending}
+          retry={failed ? reread : undefined}
           empty="This project isn’t shared with you anymore."
         />
       </DetailsBody>
     );
+  }
 
   const sendLink = () =>
     void action.run(

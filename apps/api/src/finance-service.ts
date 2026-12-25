@@ -395,11 +395,11 @@ export type FinanceSyncHealthInitializationResult = {
 const financeMaintenanceClaimMs = 2 * 60_000;
 const financeSyncBatchLimit = 25;
 const categoryRules: Array<[RegExp, string]> = [
-  [/uber|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
+  [/uber(?!\W*eats)|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
   [/whole foods|trader joe|grocery|market/i, "Groceries"],
-  [/restaurant|cafe|coffee|doordash|ubereats/i, "Dining"],
+  [/restaurant|cafe|coffee|doordash|uber\W*eats/i, "Dining"],
   [/netflix|spotify|subscription|adobe/i, "Subscriptions"],
-  [/rent|landlord|mortgage/i, "Housing"],
+  [/\brent\b|landlord|mortgage/i, "Housing"],
   [/pharmacy|doctor|therapy|health/i, "Health"],
 ];
 

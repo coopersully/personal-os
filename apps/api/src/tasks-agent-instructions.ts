@@ -5,7 +5,7 @@ import { agentSetupRequest, workspaceAgents } from "@personal-os/domain";
  * evidence shows are done, and asks about stale ones (docs/specs/workspace-agents.md, "Who owns
  * what", open decisions 1 and 6).
  */
-export const TASKS_AGENT_INSTRUCTION_VERSION = 3;
+export const TASKS_AGENT_INSTRUCTION_VERSION = 4;
 
 /** What the person sends to their agent to turn this one on. */
 export const tasksAgentInstallInstructions = agentSetupRequest(["tasks"]);
@@ -43,7 +43,7 @@ export const tasksAgentSteps = [
   {
     id: "stale",
     title: "Ask about stale tasks",
-    text: "A task is stale when it is open, has not changed in 30 days and is overdue or has no due date. Ask about each stale task at most once per revision with ask_about_stale_task, a short reason in plain words, and one proposal: reschedule to a due date the task’s notes or Mail give, otherwise drop. A yes reschedules or drops it (dropping cancels it; nothing is deleted); a no keeps it. Ask about at most five tasks a run.",
+    text: "A task is stale when it is open, has not changed in 30 days and is overdue or has no due date. Ask about each stale task at most once per revision with ask_about_stale_task, a short reason in plain words, and one proposal: reschedule to a due date the task’s notes or Mail give, otherwise drop. A yes reschedules or drops it (dropping cancels it; nothing is deleted); a no keeps it. Keep at most five of these questions waiting: first count the pending stale cards in list_tasks_agent_items, then ask only enough to reach five, and none when five or more are pending. The rest can wait for a later run. This limit never holds back a to-do from Mail.",
   },
   {
     id: "week",

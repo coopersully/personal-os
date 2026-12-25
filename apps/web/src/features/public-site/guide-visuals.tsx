@@ -1,6 +1,6 @@
 import { SearchIcon } from "@/components/icons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DeviceScreen } from "./device-screen.js";
+import { type AppScreen, DeviceScreen, screenSource } from "./device-screen.js";
 import { GuideExample } from "./guide-examples.js";
 import type { GuideChapter } from "./guide-pages.js";
 
@@ -40,31 +40,33 @@ export function GuideNavigation({ chapters }: { chapters: readonly GuideChapter[
     </aside>
   );
 }
+/** Chapters without a worked example still show their screen. */
+const captions = {
+  today: "The day in a sentence, the letters that need a reply, and the tasks left.",
+  agents: "What each agent did overnight, and the one thing left to answer.",
+} as const;
+
 const examples = {
   mail: {
-    image: "mail-premiere.jpg",
-    caption: "A confirmed venue booking, its conversation, and your reply in one view.",
+    caption: "The one letter that needs you on top, and everyone you’re waiting on under it.",
     title: "The venue is confirmed",
     manual: "Open the conversation, check the booking details, and write your reply.",
     agent: "Prepare a thank-you draft. Leave the recipient and final wording for review.",
   },
   tasks: {
-    image: "tasks-premiere.jpg",
-    caption: "A premiere checklist keeps completed work and the remaining next steps together.",
+    caption: "What’s left today, in order, with what’s already done above it.",
     title: "Send the final guest list",
     manual: "Add the task to the premiere project and complete it after sending the list.",
     agent: "Identify remaining tasks and suggest a sequence without changing existing deadlines.",
   },
   calendar: {
-    image: "calendar-premiere.jpg",
-    caption: "Production sessions, opening night, and time with the crew share the same week.",
+    caption: "The next event with when to leave, then the rest of the day.",
     title: "Make time for the final edit",
     manual: "Inspect the week and create an event in a writable calendar.",
     agent: "Compare free time with existing events and preview a focus block before creating it.",
   },
   finances: {
-    image: "finances-premiere.jpg",
-    caption: "Inspect the grant, production costs, and settled expenses as individual records.",
+    caption: "What’s left to spend by payday, with the bills on the way.",
     title: "Review the production budget",
     manual: "Check transaction categories and review the exact proposed plan before approval.",
     agent: "Flag ambiguous expenses and prepare a budget proposal with its assumptions.",
@@ -73,22 +75,26 @@ const examples = {
 type GuideWorkspace = keyof typeof examples;
 type GuideVisualKind = "screenshot" | "manual" | "agent";
 
+function GuideScreenshot({ screen, caption }: { screen: AppScreen; caption: string }) {
+  return (
+    <figure className="public-guide-screenshot">
+      <a href={screenSource(screen)} aria-label={`Open the full-size ${screen} screenshot`}>
+        <DeviceScreen screen={screen} alt={caption} />
+      </a>
+      <figcaption>{caption}</figcaption>
+    </figure>
+  );
+}
+
 export function GuideVisuals({ workspace, kind }: { workspace: string; kind: GuideVisualKind }) {
+  if (kind === "screenshot" && workspace in captions) {
+    const screen = workspace as keyof typeof captions;
+    return <GuideScreenshot screen={screen} caption={captions[screen]} />;
+  }
   if (!(workspace in examples)) return null;
   const key = workspace as GuideWorkspace;
   const example = examples[key];
-  if (kind === "screenshot")
-    return (
-      <figure className={`public-guide-screenshot public-guide-screenshot--${key}`}>
-        <a
-          href={`/brand/devices/${example.image}`}
-          aria-label={`Open the full-size ${key} screenshot`}
-        >
-          <DeviceScreen workspace={key} alt={example.caption} />
-        </a>
-        <figcaption>{example.caption}</figcaption>
-      </figure>
-    );
+  if (kind === "screenshot") return <GuideScreenshot screen={key} caption={example.caption} />;
   return (
     <Card className="public-guide-example">
       <CardHeader>

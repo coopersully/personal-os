@@ -63,7 +63,10 @@ export function applyNoteEdits(blocks: readonly NoteBlock[], edits: readonly Edi
 
 /** Blocks with the shallowest one at `indent` and the rest as deep below it as they were. */
 export function shifted(blocks: readonly NoteBlock[], indent: number): NoteBlock[] {
-  const top = blocks.reduce<number>((least, block) => Math.min(least, block.indent), noteLimits.indent);
+  const top = blocks.reduce<number>(
+    (least, block) => Math.min(least, block.indent),
+    noteLimits.indent,
+  );
   return blocks.map((block) => ({
     ...block,
     indent: Math.min(block.indent - top + indent, noteLimits.indent),

@@ -43,7 +43,7 @@ describe("Calendar agent pack", () => {
 
   it("defers weekly publication to the coordinator without inventing slots", () => {
     const week = calendarAgentSteps.find((step) => step.id === "week")?.text;
-    expect(calendarAgentHostConfig.instructionVersion).toBe(4);
+    expect(calendarAgentHostConfig.instructionVersion).toBe(5);
     expect(week).toContain("coordinator alone");
     expect(week).toContain("weekOf set to the next Monday");
     expect(week).toContain("week was skipped");
@@ -67,6 +67,12 @@ describe("Calendar agent pack", () => {
     expect(calendarAgentWorkflow).not.toMatch(
       /\. Do not create events|the week was skipped, do nothing/,
     );
+  });
+
+  it("raises clashes in pairs so a regrouped clash is not asked again", () => {
+    const conflicts = calendarAgentSteps.find((step) => step.id === "conflicts")?.text;
+    expect(conflicts).toContain("exactly the two items that clash");
+    expect(conflicts).toContain("raise each clashing pair separately");
   });
 
   it("binds every load to the registered schedule", () => {

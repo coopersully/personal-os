@@ -7,7 +7,7 @@ export const mobileApiOrigin = resolveApiOrigin(
   process.env.EXPO_PUBLIC_API_URL ?? productionApiOrigin,
 );
 export const mobileAppOrigin = resolveApiOrigin(
-  process.env.EXPO_PUBLIC_APP_URL ?? "https://nohmi.xyz",
+  process.env.EXPO_PUBLIC_APP_URL ?? "https://app.nohmi.xyz",
 );
 
 /**
@@ -19,7 +19,10 @@ export function originStorageScope(origin: string) {
   return encodeURIComponent(name).replace(/%/g, "_");
 }
 
-/** A web link sent before the production site moved, as the same link on nohmi.xyz. */
+/** A web link sent while the app was at an earlier address, as the same link on app.nohmi.xyz. */
 export function currentWebLink(link: string) {
-  return link.replace(/^https:\/\/nohmi\.coopersully\.me(?=[/?#]|$)/i, "https://nohmi.xyz");
+  return link.replace(
+    /^https:\/\/nohmi\.(?:xyz|coopersully\.me)(?=[/?#]|$)/i,
+    "https://app.nohmi.xyz",
+  );
 }

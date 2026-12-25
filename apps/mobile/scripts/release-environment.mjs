@@ -1,4 +1,4 @@
-export const productionAppOrigin = "https://nohmi.xyz";
+export const productionAppOrigin = "https://app.nohmi.xyz";
 export const productionApiOrigin = "https://api.nohmi.xyz";
 
 export function releaseEnvironment(env) {

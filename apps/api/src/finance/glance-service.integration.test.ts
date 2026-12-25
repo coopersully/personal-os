@@ -1366,6 +1366,15 @@ describe.sequential("Finances glance", () => {
         currentAmount: 50_000,
         priority: "medium",
       },
+      // Never confirmed, so the summary skips it although its deadline is nearer.
+      {
+        userId: person.id,
+        name: "House",
+        targetAmount: 5_000_000,
+        currentAmount: 0,
+        priority: "high",
+        deadline: "2027-01-31",
+      },
       {
         userId: person.id,
         name: "Emergency fund",

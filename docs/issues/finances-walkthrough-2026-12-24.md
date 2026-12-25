@@ -131,6 +131,8 @@ disconnected bank end to end, and duplicate accounts.
       due day.
 - [ ] Budget groups leave out spending with no category without saying so.
 - [x] The agent read an unknown goal balance as zero. It is now empty until someone confirms it.
+- [x] The Finances summary and Mac widget showed $0 saved for a goal nobody had confirmed. They now show
+      the next goal with a confirmed amount, or none.
 
 ### Blocked or dead ends
 
@@ -145,7 +147,7 @@ disconnected bank end to end, and duplicate accounts.
 - [x] **nohmi asked to confirm a transfer with no way to confirm one.** The transaction now offers "It's a
       transfer".
 - [x] **A Finances notification on iPhone sent the person to a browser.** It opens the matching screen.
-- [ ] **Some questions ask for JSON.**
+- [x] **Some questions asked for JSON.** A question with a nested answer now opens the chat.
 
 ### Upkeep and review
 
@@ -206,7 +208,7 @@ Found while cleaning up a real account with a year of history.
 
 - [x] An empty search says so.
 - [x] Offer Clear search.
-- [ ] Offer Search all dates.
+- [x] Offer Search all dates.
 - [ ] Show the year on dates outside this year.
 - [ ] Export on the Mac, or say it is in the iPhone app.
 - [ ] Shorten sentence-long notice titles.

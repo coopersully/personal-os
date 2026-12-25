@@ -121,3 +121,22 @@ describe("Google Calendar names", () => {
     expect(value.map(({ name }) => name)).toEqual(["person@example.com", "Team"]);
   });
 });
+
+describe("Google Calendar deletion", () => {
+  const deleting = (status: number) =>
+    createGoogleConnector({
+      clientId: "client",
+      clientSecret: "secret",
+      fetch: vi.fn(async () => Response.json({ error: { code: status } }, { status })),
+      now: () => new Date("2026-07-13T12:00:00.000Z"),
+      redirectUri: "https://api.example.com/callback",
+    }).deleteEvent(credentials, "primary", "event-1", "etag-1");
+
+  it.each([404, 410])("is done when Google no longer has the event (%i)", async (status) => {
+    await expect(deleting(status)).resolves.toEqual(credentials);
+  });
+
+  it("still reports a deletion Google refused", async () => {
+    await expect(deleting(412)).rejects.toMatchObject({ status: 412 });
+  });
+});

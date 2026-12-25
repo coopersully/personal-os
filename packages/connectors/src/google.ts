@@ -1027,7 +1027,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(remoteCalendarId)}/events/${encodeURIComponent(remoteEventId)}`,
         { ...(etag ? { headers: { "if-match": etag } } : {}), method: "DELETE" },
       );
-      await parseResponse(result.response);
+      // Someone already deleted it at Google, which is what was asked for.
+      if (![404, 410].includes(result.response.status)) await parseResponse(result.response);
       return result.credentials;
     },
 

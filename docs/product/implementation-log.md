@@ -1,18 +1,18 @@
 # nohmi — Implementation Log
 
-## 2026-12-25 — Delete your account
-
-- Settings, Security has Delete account. It asks for the words "delete my account" and the password, erases
-  everything the person has in nohmi, and signs out every device and agent.
-- nohmi then ends its own access at Plaid, Google and X, and keeps trying for 30 days if one is down.
-- Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
-
 ## 2026-12-25 — Messages show where you are looking
 
 - Most results no longer show a toast. A pressed button says “Saving…”, a form's problem shows in the
   form, and a problem that lasts shows on its page with the fix.
 - The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
 - No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
+
+## 2026-12-25 — Delete your account
+
+- Settings, Security has Delete account. It asks for the words "delete my account" and the password, erases
+  everything the person has in nohmi, and signs out every device and agent.
+- nohmi then ends its own access at Plaid, Google and X, and keeps trying for 30 days if one is down.
+- Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
 
 ## 2026-12-25 — Today opens on the day, not a count
 

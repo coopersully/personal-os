@@ -92,6 +92,13 @@ export function useFinanceApprovals({ approvalId, questionId }: Target = {}) {
           .map((review) => ({ key: review.id, workspace: "finances" as const, review })),
       ]
     : [];
+  // A page of answered rows can still have open ones behind it, so it reads on until one is found.
+  const searching = settled && !waiting.length;
+  useEffect(() => {
+    if (!searching) return;
+    for (const query of [approvals, questions])
+      if (query.hasNextPage && !query.isFetching && !query.isError) void query.fetchNextPage();
+  }, [searching, approvals, questions]);
   return { approvals, questions, reviews, targeted, found, settled, waiting };
 }
 type Approvals = ReturnType<typeof useFinanceApprovals>;

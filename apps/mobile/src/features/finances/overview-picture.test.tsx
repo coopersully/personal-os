@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HeaderPage } from "../../components/header-page";
+import type { OwnDecision } from "../decisions/decision-stack";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceOverviewScreen } from "./overview";
 import { paydayPicture } from "./payday";
@@ -75,11 +76,17 @@ vi.mock("../../components/screen", () => ({
 vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
 vi.mock("./plaid-link", () => ({ canLinkBank: () => true }));
 vi.mock("./bank-link", () => ({ useBankLink: () => ({ pending: false, start: h.link }) }));
-vi.mock("../decisions/inbox-stack", () => ({
-  InboxStack: ({ workspaces }: { workspaces: string[] }) => (
-    <div>Stack for {workspaces.join()}</div>
-  ),
-}));
+vi.mock("../decisions/inbox-stack", async () => {
+  const { DecisionStack, decideOwn } = await import("../decisions/decision-stack");
+  return {
+    InboxStack: ({ workspaces, lead }: { workspaces: string[]; lead: OwnDecision[] }) => (
+      <>
+        <DecisionStack decisions={lead} decide={decideOwn} />
+        {workspaces.length > 0 && <div>Stack for {workspaces.join()}</div>}
+      </>
+    ),
+  };
+});
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -191,6 +198,8 @@ beforeEach(() => {
     getFinancePayday: vi.fn().mockResolvedValue(payday),
     getFinanceOnboarding: vi.fn().mockResolvedValue(onboardingFixture()),
     listFinanceAccounts: vi.fn().mockResolvedValue(accountList([account])),
+    listFinanceActionReviews: vi.fn().mockResolvedValue([]),
+    listFinanceQuestions: vi.fn().mockResolvedValue([]),
     listFinanceRecurringOccurrences: vi
       .fn()
       .mockResolvedValue({ occurrences: [electric], unavailableSources: [] }),
@@ -371,16 +380,19 @@ it("asks one question at a time, the paycheck first", async () => {
   await screen.findByText("Is this your paycheck?");
   await waitFor(() => expect(h.api.listFinanceAccounts).toHaveBeenCalled());
   expect(screen.queryByText(/Did you close/)).toBeNull();
+  expect(screen.queryByText(/Stack for/)).toBeNull();
   cleanup();
   h.api.getFinancePayday?.mockResolvedValue(payday);
   open();
+  // Then everything else shares one stack, with the dropped account in front.
   await screen.findByText("Did you close Closing A?");
-  expect(screen.queryByText(/Stack for/)).toBeNull();
-  const answers = screen.getAllByRole("button", { name: /^(Reconnect )?Closing A/ });
+  expect(await screen.findByText("Stack for finances")).toBeTruthy();
+  const answers = screen.getAllByRole("button", { name: /^(Reconnect|Yes, closed): / });
   // The main answer is at the bottom right.
   expect(answers.map((button) => button.textContent)).toEqual(["Reconnect", "Yes, closed"]);
   fireEvent.click(answers[0] as HTMLElement);
   expect(h.link).toHaveBeenCalledWith(expect.objectContaining({ id: "dropped" }));
+  await waitFor(() => expect(answers[1]).toHaveProperty("disabled", false));
   fireEvent.click(answers[1] as HTMLElement);
   expect(h.alert).toHaveBeenCalledWith(
     "Is Closing A closed?",
@@ -553,13 +565,14 @@ it("shows a hold on Overview, and says when pay lands in savings", async () => {
     params: { view: "Payday" },
   });
   expect(screen.getByText("It lands in Savings")).toBeTruthy();
-  expect(screen.getByText("Dec 4")).toBeTruthy();
-  expect(screen.getByText("$2,100")).toBeTruthy();
+  // The deposits themselves are the picture.
+  expect(screen.getByLabelText("$2,100 on Dec 4")).toBeTruthy();
 });
 
 it("opens the conversation to ask about a paycheck", async () => {
   h.api.getFinancePayday?.mockResolvedValue({ ...payday, suggestedPaycheck });
   open();
-  fireEvent.click(await screen.findByRole("button", { name: /^Ask about this/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "More decision actions" }));
+  fireEvent.click(screen.getByText("Ask about this"));
   expect(h.router.navigate).toHaveBeenLastCalledWith("/finances/assistant?view=Conversation");
 });

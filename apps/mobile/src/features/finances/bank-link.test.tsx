@@ -57,7 +57,9 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native-plaid-link-sdk", () => ({ createPlaidLinkSession: h.link.create }));
 vi.mock("react-native", async () => {
-  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import("../../../test/native");
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import(
+    "../../../test/native"
+  );
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
   );
@@ -506,7 +508,7 @@ it("reconnects an account the bank stopped sharing from its question", async () 
   await screen.findByText(/^Did you close Everyday checking/);
   // The question is the only way to reconnect here, so the action never shows twice.
   expect(screen.queryByText("Reconnect account")).toBeNull();
-  press(/^Reconnect /);
+  press(/^Reconnect:/);
   await finishLink("success");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Bank sign-in verified. A sync is scheduled.", {

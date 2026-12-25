@@ -331,6 +331,7 @@ it("sorts what was left from before one card at a time, with Undo", async () => 
     }),
   );
   expect(await screen.findByRole("heading", { name: "Send the form" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Today" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Today" }));
   await waitFor(() =>
     expect(h.updateTask).toHaveBeenLastCalledWith("late", {

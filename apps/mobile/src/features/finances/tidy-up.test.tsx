@@ -136,7 +136,7 @@ it("asks once per shop and remembers the answer", async () => {
   // The answer that settles the most comes first.
   expect(screen.getByText("Corner Coffee · 2 charges")).toBeTruthy();
   expect(screen.getByText("Always Eating out?")).toBeTruthy();
-  expect(screen.getByText("$44 since November.")).toBeTruthy();
+  expect(screen.getByText("$44 since November")).toBeTruthy();
   press(/^Yes, all 2/);
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("2 charges filed. The next one will be too.", {
@@ -163,10 +163,10 @@ it("asks once per shop and remembers the answer", async () => {
 it("files only the chosen charges, and only those are remembered nowhere", async () => {
   mount();
   await screen.findByText("Always Eating out?");
-  press("See the charges");
+  press(/^\$44 since.*See the charges$/);
   fireEvent.click(screen.getAllByRole("checkbox")[0] as HTMLElement);
   expect(screen.getByText("Use Eating out for this one?")).toBeTruthy();
-  press("Hide the details");
+  press(/^\$.*Hide the details$/);
   press(/^Yes/);
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("1 charge filed", { id: "toast" }),
@@ -186,8 +186,8 @@ it("leaves charges alone after No, and can answer without remembering", async ()
   );
   expect(h.manageFinanceRule).not.toHaveBeenCalled();
   await screen.findByText("Always Home?");
-  press("Choose another category");
-  expect(screen.getByRole("button", { name: "Hide the details" })).toBeTruthy();
+  press(/^\$.*Choose another category$/);
+  expect(screen.getByRole("button", { name: /^\$.*Hide the details$/ })).toBeTruthy();
 });
 
 it("puts a shop off until tomorrow and says when it couldn't", async () => {

@@ -135,6 +135,9 @@ vi.mock("./page-bar-backdrop", () => ({
     <div data-testid="page-bar-backdrop" data-color={color} data-overlap={overlap} />
   ),
 }));
+vi.mock("../features/decisions/mail-asking", () => ({
+  useMailDecisionCount: () => ({ agent: { active: false }, count: 0 }),
+}));
 vi.mock("../features/finances/conversation-unread", () => ({
   useAssistantBadge: () => h.financeBadge,
 }));

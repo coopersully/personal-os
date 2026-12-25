@@ -15,7 +15,6 @@ import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
 import { rememberPendingConnect } from "./pending-connect";
 
-vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -47,7 +46,7 @@ const h = vi.hoisted(() => ({
     dismiss: vi.fn(),
   },
   financeBadge: undefined as { value: string; label: string } | undefined,
-  mailHosts: undefined as { schedules: { state: string }[] } | undefined,
+  mailAgent: false,
   compact: undefined as CompactHeader | undefined,
   lists: [] as object[],
   projects: [] as object[],
@@ -125,8 +124,10 @@ vi.mock("../finances/bank-link", () => ({
 }));
 vi.mock("../finances/plaid-link", () => ({ canLinkBank: () => false }));
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => h.financeBadge }));
+vi.mock("../decisions/mail-asking", () => ({
+  useMailDecisionCount: () => ({ agent: { active: h.mailAgent }, count: 0 }),
+}));
 vi.mock("../mail/data", () => ({
-  useMailUpkeep: () => ({ data: h.mailHosts }),
   useMailAccounts: () => ({
     data: [
       {
@@ -728,7 +729,7 @@ it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock"
   ).toHaveAttribute("data-filled", "true");
   expect(screen.queryByRole("link", { name: "Decisions" })).toBeNull();
   mail.unmount();
-  h.mailHosts = { schedules: [{ state: "active" }] };
+  h.mailAgent = true;
   shell();
   expect(await screen.findByRole("link", { name: "Decisions" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "Chat" }));

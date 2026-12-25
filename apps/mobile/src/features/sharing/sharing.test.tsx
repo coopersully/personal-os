@@ -95,6 +95,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("../auth/origin", () => ({ mobileAppOrigin: "https://nohmi.example" }));
 vi.mock("../tasks/data", () => ({
+  refreshTaskReads: async () => {},
   useTaskApi: () => h.api,
   useTaskResources: () => ({
     projects: { data: ownProjects, isPending: false, isError: false, refetch: vi.fn() },

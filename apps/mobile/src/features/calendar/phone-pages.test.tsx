@@ -376,7 +376,7 @@ it("asks whether two alike events are one, keeps the answer, and takes it back",
   mount(<CalendarRoute />);
   expect(await heading("Is this one dinner or two?")).toBeVisible();
   expect(screen.getByText("They overlap, and both are at Olmsted.")).toBeVisible();
-  await press(/See both events$/);
+  await press(/ and .*See both events$/);
   await press("Dinner reservation, Wed 6:15 PM, Work");
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "table" } });
   // What was merged without asking is listed, and opens in place.
@@ -1283,7 +1283,7 @@ it("asks about an event whose calendar is no longer listed", async () => {
   h.api.listEvents = vi.fn().mockResolvedValue([dinner, lost]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, lost]));
   mount(<CalendarRoute />);
-  await press(/See both events$/);
+  await press(/ and .*See both events$/);
   expect(await button("Dinner reservation, Wed 6:15 PM, Another calendar")).toBeVisible();
 });
 

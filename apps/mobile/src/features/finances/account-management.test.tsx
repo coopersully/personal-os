@@ -66,7 +66,9 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", async () => {
-  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import("../../../test/native");
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import(
+    "../../../test/native"
+  );
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
   );
@@ -829,26 +831,26 @@ it("asks whether an account the bank stopped sharing is closed and records the a
     .mockResolvedValueOnce({ outcome: "pending", communication: { headline: "Still saving" } })
     .mockResolvedValueOnce(completed(droppedAccount));
   mount(<FinanceAccountScreen />);
-  await screen.findByText("Morgan Stanley stopped sharing Closing ••2065. Is it closed?");
+  await screen.findByText("Did you close Closing ••2065?");
   expect(screen.getByText("Not shared")).toBeTruthy();
   // Reconnecting needs the iPhone build; this one says where to do it.
-  expect(screen.queryByRole("button", { name: "Reconnect Closing ••2065" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Reconnect:/ })).toBeNull();
   expect(screen.getByText(/To reconnect it, open nohmi on your iPhone/)).toBeTruthy();
   // The browser build's Alert does nothing, so the browser's own confirmation asks.
   const ask = vi.fn(() => false);
   vi.stubGlobal("confirm", ask);
-  press("Closing ••2065 is closed");
+  press(/^Yes, closed:/);
   expect(ask).toHaveBeenCalledWith(expect.stringMatching(/^Is Closing ••2065 closed\?/));
   ask.mockReturnValue(true);
   expect(h.api.disconnectFinanceAccount).not.toHaveBeenCalled();
   const answer = async () => {
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Closing ••2065 is closed" })).toHaveProperty(
+      expect(screen.getByRole("button", { name: /^Yes, closed:/ })).toHaveProperty(
         "disabled",
         false,
       ),
     );
-    press("Closing ••2065 is closed");
+    press(/^Yes, closed:/);
   };
   await answer();
   await waitFor(() =>
@@ -893,7 +895,7 @@ it("drops the answer's feedback after the screen closes", async () => {
     const provider = Promise.withResolvers<unknown>();
     h.api.disconnectFinanceAccount.mockReturnValueOnce(provider.promise);
     const view = mount(<FinanceAccountScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: "Closing ••2065 is closed" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Yes, closed:/ }));
     view.unmount();
     await act(async () =>
       settle === "resolve"

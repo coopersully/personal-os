@@ -203,7 +203,7 @@ function whole(value: number, name: string, min = Number.MIN_SAFE_INTEGER) {
 /**
  * Closes one month. Every line starts with its budget plus what it carried in; spending past
  * that is overrun. Overrun (and spending no line budgets for) is covered by lines giving way,
- * lowest priority first: carried money with no line, the buffer, flexible lines, then goal
+ * lowest priority first: carried or refunded money with no line, the buffer, flexible lines, then goal
  * lines low → medium → high unless goals are protected. Bills, set-asides and committed lines
  * never give way, and nothing is borrowed from next month: what can't be covered is reported
  * as uncovered. What's left carries over or goes to the leftover destination by the settings.
@@ -211,8 +211,9 @@ function whole(value: number, name: string, min = Number.MIN_SAFE_INTEGER) {
 export function projectFinanceRollover(input: FinanceRolloverInput): FinanceRolloverClose {
   const settings = financeRolloverSettingsSchema.parse(input.settings);
   const unbudgeted = whole(input.unbudgetedSpentCents ?? 0, "Unbudgeted spending");
-  let unplaced = whole(input.unplacedCarryInCents ?? 0, "Unplaced carry", 0);
-  const unplacedCarryInCents = unplaced;
+  const unplacedCarryInCents = whole(input.unplacedCarryInCents ?? 0, "Unplaced carry", 0);
+  // More refunds than spending where no line budgets is money with no line too.
+  let unplaced = unplacedCarryInCents + Math.max(-unbudgeted, 0);
   const lines = input.lines.map((line) => {
     const lineClass = financeRolloverLineClass(line);
     const budgetedCents = whole(line.budgetedCents, `${line.key} budget`, 0);
@@ -303,7 +304,7 @@ export function projectFinanceRollover(input: FinanceRolloverInput): FinanceRoll
       cents: give,
     });
   }
-  let leftoverCents = unplaced + Math.max(-unbudgeted, 0);
+  let leftoverCents = unplaced;
   let carryOutCents = 0;
   for (const line of lines) {
     line.carryOutCents = modeFor(line.lineClass, settings) === "carry_over" ? line.leftCents : 0;

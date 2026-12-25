@@ -84,6 +84,10 @@ describe("reviewed payroll calendar", () => {
         [pay("2026-12-15")],
       ),
     ).toMatchObject({ state: "advanced", values: { nextExpectedDate: "2027-01-15" } });
+    // Due on the 1st: August 1 is a Saturday and November 1 a Sunday, so both came in early.
+    expect(
+      payCadenceFromDates(["2026-07-01", "2026-07-31", "2026-09-01", "2026-10-01", "2026-10-30"]),
+    ).toMatchObject({ cadence: "monthly", days: [1], next: "2026-12-01" });
     // The last weekday of the month, ending on February 26.
     expect(
       payCadenceFromDates(["2026-11-30", "2026-12-31", "2027-01-29", "2027-02-26"]),

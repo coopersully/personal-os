@@ -11,7 +11,6 @@ import {
 } from "@personal-os/domain";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import Svg, { Circle, Path } from "react-native-svg";
 import { Icon } from "../../components/icons";
 import { Arrived } from "../../components/motion";
 import { itemKey } from "../tasks/data";
@@ -23,8 +22,8 @@ import {
   type WriteTo,
 } from "./ritual-acts";
 import { type RitualButton, RitualButtons } from "./ritual-buttons";
-import { moonPath } from "./ritual-geometry";
 import { ritualSheet as c } from "./ritual-palette";
+import { RatingMoon } from "./ritual-scene";
 import { RitualSourceItems, useGlance, useRitualSource } from "./ritual-source-step";
 import { RitualTimerRing, useRitualTimer } from "./ritual-timer";
 
@@ -515,10 +514,7 @@ function RateStep({ step, value, onAnswer, onBack }: RitualStepProps) {
                 backgroundColor: on ? c.ink : c.field,
               }}
             >
-              <Svg width={44} height={44}>
-                <Circle cx={22} cy={22} r={20} fill={c.moonShade} />
-                <Path d={moonPath(index + 1)} fill={c.moon} />
-              </Svg>
+              <RatingMoon rating={index + 1} />
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit

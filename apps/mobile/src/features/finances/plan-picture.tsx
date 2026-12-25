@@ -25,7 +25,7 @@ export function PaycheckStream({
   height?: number;
 }) {
   const id = useId().replace(/:/g, "");
-  const progress = useDrawing();
+  const progress = useDrawing("plan");
   const words = step(progress, 0.65, 1);
   const clip = progress < 1 ? { clipPath: `url(#${id})` } : {};
   return (

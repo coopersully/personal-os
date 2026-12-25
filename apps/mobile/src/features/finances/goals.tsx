@@ -368,6 +368,7 @@ export function goalPicture(
     detail: reached ? `You reached ${target}` : `${percent}% of the way to ${target}${when}`,
     art: (
       <Summit
+        id={goal.id}
         share={reached ? 1 : progress.amount / goal.targetAmount}
         you={reached ? undefined : `${percent}%`}
         summit={

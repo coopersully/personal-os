@@ -14,7 +14,8 @@ export function MemorySkyArt({
   clusters: readonly SkyCluster[];
   squeeze?: number;
 }) {
-  const progress = useDrawing();
+  // The sky is empty while it loads, and that isn't the sky the person waits for.
+  const progress = useDrawing(clusters.length ? "memory" : "empty memory");
   // The stars of one cluster after another come out, then the lines between them and their names.
   const shown = (index: number) => (0.4 * index) / Math.max(1, clusters.length);
   // The sheet's rounded top covers the end of the drawing; the lowest names stay above it.

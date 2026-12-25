@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DrawingPlace } from "../../components/drawing";
 import { GlassButton } from "../../components/glass-button";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useReduceMotion, useTheme } from "../../theme";
@@ -99,7 +100,9 @@ export function PictureTour({ onFinish }: { onFinish: () => void }) {
                 </Text>
               </View>
               <View style={{ gap: spacing.lg }}>
-                <TourPicturePhone page={item} />
+                <DrawingPlace.Provider value="tour ">
+                  <TourPicturePhone page={item} />
+                </DrawingPlace.Provider>
                 <Text style={{ color: t.secondary, fontSize: 14, textAlign: "center" }}>
                   {count > 1
                     ? `Example ${at + 1} of ${count}, not your own data`

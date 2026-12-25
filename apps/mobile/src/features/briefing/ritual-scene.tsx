@@ -12,8 +12,8 @@ import Svg, {
 } from "react-native-svg";
 import { motionIsStill, playMotion, settle } from "../../components/motion";
 import { motion } from "../../theme";
-import { sceneHills, scenePage, starLine, stars, sunHeight } from "./ritual-geometry";
-import { type RitualPhase, ritualPalette } from "./ritual-palette";
+import { moonPath, sceneHills, scenePage, starLine, stars, sunHeight } from "./ritual-geometry";
+import { type RitualPhase, ritualPalette, ritualSheet } from "./ritual-palette";
 
 /** Moves to a new amount when it changes, and starts at the amount it is first given. */
 export function useGlide(target: number) {
@@ -184,3 +184,11 @@ export function RitualScene({
     </View>
   );
 }
+
+/** A moon as full as the rating, from 1 to 5. The word under it says the same. */
+export const RatingMoon = ({ rating }: { rating: number }) => (
+  <Svg width={44} height={44}>
+    <Circle cx={22} cy={22} r={20} fill={ritualSheet.moonShade} />
+    <Path d={moonPath(rating)} fill={ritualSheet.moon} />
+  </Svg>
+);

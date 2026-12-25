@@ -16,7 +16,7 @@ export function ProjectPath({
   testID?: string;
 }) {
   const share = Math.min(1, Math.max(0, done / total));
-  const walked = share * step(useDrawing(), 0, 0.8);
+  const walked = share * step(useDrawing("project paths"), 0, 0.8);
   const at = { x: 8 + walked * 300, y: 34 - walked * 22 };
   return (
     <View
@@ -64,7 +64,7 @@ export function ProjectPath({
 
 /** The same road, wider, across an opened project's sky. */
 export function ProjectRoad({ share }: { share: number }) {
-  const walked = Math.min(1, Math.max(0, share)) * step(useDrawing(), 0, 0.9);
+  const walked = Math.min(1, Math.max(0, share)) * step(useDrawing("project road"), 0, 0.9);
   const at = roadPoint(walked);
   const part = Array.from({ length: 33 }, (_, index) => roadPoint((walked * index) / 32))
     .map(({ x, y }, index) => `${index ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)

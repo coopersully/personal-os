@@ -888,6 +888,22 @@ it("shows confirmed pay and bills on their next date before they have a schedule
   });
 });
 
+it("says when confirmed items could not be read and keeps scheduled ones", async () => {
+  h.api.listFinanceRecurringItems.mockRejectedValue(new Error("offline"));
+  h.api.listFinanceRecurringOccurrences.mockResolvedValue({
+    occurrences: [{ ...rentDue, localDate: shiftDate(today, 4) }],
+    matchEvents: [],
+    unavailableSources: [{ source: { kind: "income", id: "inc-1" }, reason: "source_changed" }],
+  });
+  mount(<FinanceCashflow />);
+  const retry = await screen.findByRole("button", { name: /try again|retry/i });
+  expect(button(/^Rent/)).toBeTruthy();
+  expect(screen.queryByText(/confirmed next date/)).toBeNull();
+  h.api.listFinanceRecurringItems.mockResolvedValue(items());
+  fireEvent.click(retry);
+  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
+});
+
 it("lists the last 30 days of expected items and opens one for matching", async () => {
   h.api.listFinanceRecurringOccurrences.mockResolvedValue({
     occurrences: [rentDue, { ...payday, inCurrentSchedule: false, expectedAmountCents: null }],

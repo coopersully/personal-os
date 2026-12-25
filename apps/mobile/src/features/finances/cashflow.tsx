@@ -101,6 +101,8 @@ export function FinanceCashflow() {
     <>
       <ReadState query={query}>
         {categories.isError && <ReadState query={categories}>{null}</ReadState>}
+        {recurring.isError && <ReadState query={recurring}>{null}</ReadState>}
+        {!!next.length && accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
         <Copy secondary>
           Expected income and bills · next 30 days. This is an upcoming schedule, not a projected
           account balance.
@@ -112,7 +114,7 @@ export function FinanceCashflow() {
             <Copy secondary>No scheduled income or bills in the next 30 days.</Copy>
           )}
         </Card>
-        {!recurring.isPending && !!unscheduled && (
+        {!!recurring.data && !!unscheduled && (
           <Copy secondary>
             {unscheduled === 1
               ? "1 item needs a confirmed next date before it can appear here."

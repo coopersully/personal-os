@@ -131,6 +131,7 @@ const h = vi.hoisted(() => ({
     getFinanceConversationReceipt: vi.fn().mockResolvedValue(null),
     listFinanceGoals: vi.fn(),
     listFinanceRecurringOccurrences: vi.fn(),
+    listFinanceRecurringItems: vi.fn(),
     listFinanceRecurringObligations: vi.fn().mockResolvedValue([]),
     getFinanceReviewQueue: vi.fn(),
     listFinanceQuestions: vi.fn(),
@@ -927,6 +928,7 @@ it("keeps expected bill and income signs and reports unconfirmed source schedule
     ],
     unavailableSources: [{ reason: "unknown_amount" }],
   });
+  h.api.listFinanceRecurringItems.mockResolvedValue({ data: { income: [], obligations: [] } });
   mount(<FinancePlanScreen />);
   await screen.findByText(/−\$500.00/);
   expect(screen.getByText("Unavailable")).toBeTruthy();

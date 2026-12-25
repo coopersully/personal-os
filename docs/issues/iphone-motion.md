@@ -33,5 +33,5 @@ asked for this on December 24, 2026. The rules are in
 
 ## Remaining
 
-- [ ] Repeat the tap test in the iPhone simulator on Today, Memory and Tasks.
+- [x] Repeat the tap test in the iPhone simulator on Today, Memory and Tasks. 51 taps left nothing faint.
 - [ ] Watch it on an iPhone.

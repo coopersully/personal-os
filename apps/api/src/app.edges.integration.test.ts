@@ -101,15 +101,35 @@ describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
       form({ grant_type: "authorization_code", resource: "https://elsewhere.example.com/mcp" }),
     );
     expect(foreign.status).toBe(400);
-    expect(await foreign.json()).toMatchObject({
-      error: {
-        message: "This authorization server only issues tokens for the nohmi MCP resource.",
-      },
+    expect(foreign.headers.get("cache-control")).toBe("no-store");
+    expect(await foreign.json()).toEqual({
+      error: "invalid_request",
+      error_description: "This authorization server only issues tokens for the nohmi MCP resource.",
+    });
+    const ended = await app.request(
+      form({
+        client_id: "client",
+        grant_type: "refresh_token",
+        refresh_token: "gone",
+        resource: "http://localhost:8787/mcp",
+      }),
+    );
+    expect(ended.status).toBe(400);
+    expect(await ended.json()).toEqual({
+      error: "invalid_grant",
+      error_description: "The refresh token is invalid or expired.",
+    });
+    const incomplete = await app.request(form({}));
+    expect(incomplete.status).toBe(400);
+    expect(await incomplete.json()).toEqual({
+      error: "invalid_request",
+      error_description: "The grant_type field is required.",
     });
     const unsupported = await app.request(form({ grant_type: "password" }));
     expect(unsupported.status).toBe(400);
-    expect(await unsupported.json()).toMatchObject({
-      error: { message: "Unsupported OAuth grant type." },
+    expect(await unsupported.json()).toEqual({
+      error: "unsupported_grant_type",
+      error_description: "Unsupported OAuth grant type.",
     });
   });
 

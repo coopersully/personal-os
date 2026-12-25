@@ -35,8 +35,8 @@ import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const bases = [
-  { value: "fixed", label: "The same every time" },
-  { value: "variable", label: "It changes" },
+  { value: "fixed", label: "No" },
+  { value: "variable", label: "Yes" },
 ];
 
 function ScheduleForm(props: {
@@ -133,9 +133,9 @@ function ScheduleForm(props: {
         <PaddedSurfaceRows>
           <EnumChoice
             label="Does it change?"
+            pair
             icon="wallet"
             value={draft.amountBasis || null}
-            valueLabel={draft.amountBasis ? undefined : "Choose"}
             disabled={write.pending}
             options={bases}
             onChange={set("amountBasis")}

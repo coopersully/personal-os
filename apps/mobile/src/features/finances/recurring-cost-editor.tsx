@@ -22,8 +22,8 @@ import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const kinds = [
-  { value: "fixed", label: "The same every time" },
-  { value: "variable", label: "It changes" },
+  { value: "fixed", label: "No" },
+  { value: "variable", label: "Yes" },
 ];
 
 function CostForm(props: {
@@ -161,9 +161,9 @@ function CostForm(props: {
           </SectionItem>
           <EnumChoice
             label="Does it change?"
+            pair
             icon="wallet"
             value={fixedness || null}
-            valueLabel={fixedness ? undefined : "Choose"}
             disabled={write.pending}
             options={kinds}
             onChange={edit(setFixedness)}

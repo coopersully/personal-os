@@ -94,7 +94,8 @@ export function Pressable({
   "aria-checked": ariaChecked,
   style,
   ref,
-}: Props & {
+}: Omit<Props, "children"> & {
+  children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
   "aria-checked"?: boolean;
   accessibilityHint?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -148,7 +149,7 @@ export function Pressable({
       onMouseEnter={onHoverIn}
       onMouseLeave={onHoverOut}
     >
-      {children}
+      {typeof children === "function" ? children({ pressed }) : children}
     </button>
   );
 }

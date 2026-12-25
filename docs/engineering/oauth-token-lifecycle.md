@@ -25,8 +25,17 @@ These are the complete production access/refresh writers; fixture insertion is s
 
 Client revoke affects issued grants, not an unused already-consented five-minute authorization
 code. A valid PKCE code may exchange afterward as new authorization. No revocation epoch is
-claimed. A committed refresh with a lost response consumes the old refresh once: reconnect/new
-authorization is required, never secret persistence, replay, or a fabricated successor.
+claimed. 
+A committed refresh whose response is lost does not end the connection. The client still holds the
+token it presented, so presenting it again renews from the newest successor: that successor's refresh
+is retired, and a fresh pair and rotation edge follow it in the same transaction. This works only
+while no access token issued after the presented one has been used or revoked, for at most eight lost
+renewals in a row, and within the presented token's own thirty days. Once any later token is used,
+the presented token is a replay and is refused. No secret is stored or returned twice.
+
+`/oauth/token` refuses with the RFC 6749 body (`invalid_grant`, `invalid_request` or
+`unsupported_grant_type`, HTTP 400) so clients can tell an ended grant from a fault. The MCP endpoint
+answers 401 only when the API refuses the credential; an API outage is 503 with `Retry-After`.
 
 `oauth_access_token_rotations` contains safe owner/client/audience/connection/actor IDs, scope
 snapshots and issuance time only. No hashes or credentials are copied. There is no historical

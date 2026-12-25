@@ -253,6 +253,9 @@ const choose = (name: string | RegExp) =>
 const save = () => screen.getByRole("button", { name: "Save splits" });
 const amount = (part: number) =>
   (screen.getByLabelText(`Part ${part} amount`) as HTMLInputElement).value;
+const treatment = (part: number, name: string) =>
+  screen.getAllByRole("button", { name })[part - 1] as HTMLElement;
+const treat = (part: number, name: string) => fireEvent.click(treatment(part, name));
 /** Picks the category of a part; parts are listed in order. */
 function categorize(part: number, name: string) {
   fireEvent.click(screen.getAllByRole("button", { name: /^Category/ })[part - 1] as HTMLElement);
@@ -338,8 +341,7 @@ it("saves a new split against the revision it was opened from and returns", asyn
   type("Part 1 amount", "40");
   categorize(2, "Travel");
   type("Part 2 amount", "20.00");
-  fireEvent.click(screen.getAllByRole("button", { name: /^Treatment, Mine/ })[1] as HTMLElement);
-  choose("Reimbursable");
+  treat(2, "Reimbursable");
   press("Save splits");
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Splits saved", { id: "feedback" }));
   expect(h.loading).toHaveBeenCalledWith("Saving splits…");
@@ -387,8 +389,7 @@ it("will not save two parts with the same category and treatment", async () => {
   type("Part 2 amount", "20");
   expect(screen.getByText(/Two parts use the same category and treatment/)).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
-  fireEvent.click(screen.getAllByRole("button", { name: /^Treatment, Mine/ })[1] as HTMLElement);
-  choose("Reimbursable");
+  treat(2, "Reimbursable");
   expect(screen.queryByText(/Two parts use the same category and treatment/)).toBeNull();
   expect(save()).toHaveProperty("disabled", false);
 });
@@ -400,7 +401,7 @@ it("opens saved parts in their saved order and changes them", async () => {
   await openSplits(split);
   expect(amount(1)).toBe("40.00");
   expect(amount(2)).toBe("20.00");
-  expect(screen.getByRole("button", { name: /^Treatment, Reimbursable/ })).toBeTruthy();
+  expect(treatment(2, "Reimbursable")).toHaveAttribute("aria-pressed", "true");
   type("Part 1 amount", "35");
   press("Add part");
   // A new part takes what is still unassigned.

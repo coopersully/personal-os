@@ -95,7 +95,7 @@ organization, accessibility and notification feedback. Apply its linked forms co
 
 Follow `docs/design/system.md#expo-trailing-record-actions`: content-card icons and task checkboxes
 anchor top-left, trailing record actions anchor top-right, and overflow uses vertical `⋮`. A single
-action is an icon button; multiple actions use the native iOS menu. Project/list detail headings
+action is an icon button; multiple actions use the shared menu (`RowActions`). Project/list detail headings
 include their leading semantic icon. Keep title/content gaps compact while preserving 44-point
 touch targets. Apply the shared mobile components rather than page-only positioning overrides.
 
@@ -103,7 +103,7 @@ Settings-style form rows center the icon, label, value and accessory vertically.
 precedence over content-card top alignment. Follow `docs/design/mobile-forms.md`; use visible
 named sections rather than Show more/More details disclosures for ordinary or optional fields.
 Use the shared RecordIdentity title/description block, TagsField badge grid, and leading-icon
-appearance picker. Keep lifecycle actions top-right (single icon or native ⋮ menu). Use the floating bottom-right
+appearance picker. Keep lifecycle actions top-right (single icon or the shared menu). Use the floating bottom-right
 checkmark Save; untouched forms show Close at top-left and disabled Save, while edited forms
 show Cancel with discard confirmation. Automatic defaults do not mark forms edited.
 
@@ -203,4 +203,5 @@ and remain visible. Allow rows to grow for accessibility rather than forcing cli
 Action menus show semantic icons. Put ordinary actions first, then a separated destructive
 group at the bottom in red. Cancelling a record and deleting/trashing are destructive; dismissing
 a picker or cancelling an unsaved editor is not a destructive record action. Preserve confirmations
-and disabled states. Native menus own their section separators and destructive rendering.
+and disabled states. The shared menu draws the lines and the destructive color.
+Before adding any menu or picker, answer the six questions in `docs/design/menus.md`.

@@ -67,6 +67,9 @@ const defaultScopes = new Set<AccessScope>(
   ),
 );
 
+/** How many renewals in a row may go missing before the person has to sign in again. */
+const maxUndeliveredRenewals = 8;
+
 export function createOAuthService(options: {
   db: Database;
   now: () => Date;
@@ -156,6 +159,58 @@ export function createOAuthService(options: {
         token_type: "Bearer",
       },
     };
+  };
+  /**
+   * Follow rotations from a retired refresh token to the newest one and retire that. Runs behind the
+   * grant lock. Fails once any renewal along the way was used or revoked, because then the client
+   * did receive it and the presented token is a replay. Each token row stays share-locked until the
+   * new pair commits, so a use or revocation either is seen here or waits for it.
+   */
+  const retireUndeliveredRenewal = async (
+    transaction: Pick<Database, "select" | "update">,
+    presented: { accessTokenId: string; clientId: string; userId: string },
+  ): Promise<string> => {
+    const used = () => new AppError("unauthorized", "The refresh token has already been used.");
+    const [origin] = await transaction
+      .select({ revokedAt: accessTokens.revokedAt })
+      .from(accessTokens)
+      .where(eq(accessTokens.id, presented.accessTokenId))
+      .for("share")
+      .limit(1);
+    if (!origin || origin.revokedAt) throw used();
+    let accessTokenId = presented.accessTokenId;
+    for (let attempt = 0; attempt < maxUndeliveredRenewals; attempt++) {
+      const [renewal] = await transaction
+        .select({
+          accessTokenId: accessTokens.id,
+          lastUsedAt: accessTokens.lastUsedAt,
+          refreshId: oauthRefreshTokens.id,
+          replacedAt: oauthRefreshTokens.replacedAt,
+          revokedAt: accessTokens.revokedAt,
+        })
+        .from(oauthAccessTokenRotations)
+        .innerJoin(accessTokens, eq(accessTokens.id, oauthAccessTokenRotations.toAccessTokenId))
+        .innerJoin(oauthRefreshTokens, eq(oauthRefreshTokens.accessTokenId, accessTokens.id))
+        .where(
+          and(
+            eq(oauthAccessTokenRotations.fromAccessTokenId, accessTokenId),
+            eq(oauthAccessTokenRotations.userId, presented.userId),
+            eq(oauthAccessTokenRotations.clientId, presented.clientId),
+            eq(oauthAccessTokenRotations.audience, resource),
+          ),
+        )
+        .for("share", { of: accessTokens })
+        .limit(1);
+      if (!renewal || renewal.lastUsedAt || renewal.revokedAt) throw used();
+      accessTokenId = renewal.accessTokenId;
+      if (renewal.replacedAt) continue;
+      await transaction
+        .update(oauthRefreshTokens)
+        .set({ replacedAt: now() })
+        .where(eq(oauthRefreshTokens.id, renewal.refreshId));
+      return accessTokenId;
+    }
+    throw used();
   };
   return {
     getAuthorizationClient,
@@ -367,7 +422,6 @@ export function createOAuthService(options: {
             eq(oauthRefreshTokens.tokenHash, hashToken(input.refreshToken)),
             eq(oauthRefreshTokens.clientId, input.clientId),
             sql`EXISTS (SELECT 1 FROM ${accessTokens} WHERE ${accessTokens.id}=${oauthRefreshTokens.accessTokenId} AND ${accessTokens.userId}=${oauthRefreshTokens.userId} AND ${accessTokens.clientId}=${oauthRefreshTokens.clientId} AND ${accessTokens.audience}=${resource})`,
-            isNull(oauthRefreshTokens.replacedAt),
             gt(oauthRefreshTokens.expiresAt, now()),
           ),
         )
@@ -387,12 +441,15 @@ export function createOAuthService(options: {
             ),
           )
           .returning({ id: oauthRefreshTokens.id });
-        if (!replaced)
-          throw new AppError("unauthorized", "The refresh token has already been used.");
+        // A client that never received its renewal still holds the token it presented. While
+        // nothing issued from that token has been used, renew from the newest one instead.
+        const accessTokenId = replaced
+          ? record.accessTokenId
+          : await retireUndeliveredRenewal(transaction, record);
         const [access] = await transaction
           .select({ ...oauthActorIdentitySelection, revokedAt: accessTokens.revokedAt })
           .from(accessTokens)
-          .where(eq(accessTokens.id, record.accessTokenId))
+          .where(eq(accessTokens.id, accessTokenId))
           .for("share")
           .limit(1);
         if (

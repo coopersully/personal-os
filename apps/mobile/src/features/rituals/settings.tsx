@@ -720,10 +720,11 @@ function RitualHistory({ close }: { close: () => void }) {
             />
             <EnumChoice
               label="Order"
+              pair
               value={sort}
               options={[
-                { label: "Newest First", value: "newest" },
-                { label: "Oldest First", value: "oldest" },
+                { label: "Newest first", value: "newest" },
+                { label: "Oldest first", value: "oldest" },
               ]}
               onChange={(value) => setSort(value as "newest" | "oldest")}
             />

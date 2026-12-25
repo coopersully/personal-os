@@ -425,6 +425,30 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       await expect(settle()).resolves.toMatchObject({ paired: 0 });
     });
 
+    it("counts older payments to people as money out or in, and keeps the question", async () => {
+      const { add, ask, read, settle } = await ledger("Payments to people");
+      const app = (amount: number, providerDirection: "expense" | "income") =>
+        add({
+          amount,
+          direction: "transfer",
+          merchant: "Venmo",
+          providerCategory: providerDirection === "income" ? "TRANSFER_IN" : "TRANSFER_OUT",
+          providerDirection,
+          reconciliationStatus: "candidate",
+          transactionDate: "2026-06-01",
+        });
+      const sent = await app(3_100, "expense");
+      const received = await app(3_200, "income");
+      await ask(sent.id, "possible_transfer");
+      await settle();
+      expect(await read(sent.id)).toMatchObject({
+        direction: "expense",
+        needsReview: true,
+        open: 1,
+      });
+      expect(await read(received.id)).toMatchObject({ direction: "income" });
+    });
+
     it("links a returned wire to the payment it brought back", async () => {
       const { add, ask, ownerId, read, settle } = await ledger("Returned wires");
       const wire = (amount: number) =>

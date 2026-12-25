@@ -227,6 +227,7 @@ import {
 import { createFinanceMerchantService } from "./finance/merchant-service.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
 import { resolvePayrollLinks } from "./finance/payroll-links.js";
+import { misfiledPersonPayments, oneQuestionPerPerson } from "./finance/person-payment.js";
 import {
   claimDirectLink,
   DirectLinkDuplicateError,
@@ -947,8 +948,23 @@ async function upkeepQuestionsToAsk(
       impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,
       merchant: transactionById.get(row.transactionId)?.merchant ?? "",
     }));
+  const askedApps = await tx
+    .selectDistinct({ merchant: financeTransactions.merchant })
+    .from(financeReviewCases)
+    .innerJoin(financeTransactions, eq(financeTransactions.id, financeReviewCases.transactionId))
+    .where(
+      and(
+        eq(financeReviewCases.userId, userId),
+        eq(financeReviewCases.status, "open"),
+        sql`${financeReviewCases.humanAction}->>'state' = 'open'`,
+      ),
+    );
   const next = nextUpkeepQuestions(
-    fresh,
+    oneQuestionPerPerson(
+      fresh,
+      (row) => row.merchant,
+      askedApps.map((row) => row.merchant),
+    ),
     (row) => row.merchant,
     await freeUpkeepQuestionSlots(tx, userId),
   );
@@ -2601,6 +2617,71 @@ export function createFinanceService({
         now(),
       );
       return paired;
+    });
+  }
+  /** Counts older app payments as money out or in. What each was for stays a question. */
+  async function countPersonPayments(userId: string, context: MutationContext) {
+    await db.transaction(async (tx) => {
+      await lockReimbursementTopology(tx, userId);
+      await assertMaintenanceClaim(tx, context);
+      const accounts = await tx
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId))
+        .orderBy(financeAccounts.id)
+        .for("update");
+      const accountById = new Map(accounts.map((account) => [account.id, account]));
+      const rows = await tx
+        .select()
+        .from(financeTransactions)
+        .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.pending, false)))
+        .orderBy(financeTransactions.id);
+      const found = misfiledPersonPayments(rows, accounts, now().toISOString());
+      const reserved = await reservedLedgerTransactions(
+        tx,
+        userId,
+        found.map((row) => row.id),
+      );
+      for (const row of found) {
+        if (reserved.has(row.id)) continue;
+        const [updated] = await tx
+          .update(financeTransactions)
+          .set({
+            direction: row.providerDirection as "expense" | "income",
+            updatedAt: now(),
+          })
+          .where(
+            and(
+              eq(financeTransactions.id, row.id),
+              eq(financeTransactions.userId, userId),
+              eq(financeTransactions.direction, "transfer"),
+              eq(financeTransactions.reconciliationStatus, "candidate"),
+              isNull(financeTransactions.categoryDecidedAt),
+            ),
+          )
+          .returning();
+        // The person sorted it since it was read.
+        if (!updated) continue;
+        await tx.insert(auditEvents).values(
+          auditValues({
+            action: "finance.transfer_heuristic_repaired",
+            after: {
+              ...transactionAuditSnapshot(transaction(updated)),
+              ...maintenanceAuditAttribution(
+                context,
+                financeTransactionSourceValue(
+                  accountById.get(row.accountId) as typeof financeAccounts.$inferSelect,
+                  updated,
+                ),
+              ),
+            },
+            before: transactionAuditSnapshot(transaction(row)),
+            entityId: row.id,
+            entityType: "finance_transaction",
+            ...context,
+          }),
+        );
+      }
     });
   }
   /**
@@ -7070,6 +7151,8 @@ export function createFinanceService({
       await closeSettledReimbursementQuestions(db, userId, now());
       await onProgress?.();
       await applyConfirmedRules(userId, context, onProgress);
+      await onProgress?.();
+      await countPersonPayments(userId, context);
       return { ...reconciled, paired: reconciled.paired + paired };
     },
     async repairHeuristicTransfersForUser(

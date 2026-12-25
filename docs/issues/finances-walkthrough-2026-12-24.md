@@ -155,9 +155,11 @@ Found while cleaning up a real account with a year of history.
 - [x] **Upkeep settled nothing.** One open question held back every prepared change in the run. Rules,
       exact card payments and linked transfers now settle before questions are prepared.
 - [ ] Changes prepared from past answers, not from a rule, still wait while any question is open.
-- [ ] **Payments to people are held as transfers between the person's own accounts.** With no matching
-      account, count them as spending or income and ask once per person, not once per payment. The bank
-      often sends only the payment app's name, so the person has to come from notes or an answer.
+- [x] **Older payments to people counted as nothing.** Payments through an app such as Venmo or Zelle were
+      stored as transfers, while newer ones counted. Upkeep now counts them as money out or in when no
+      other account shows the other side. It asks about one payment per app at a time.
+- [ ] Sort all payments to one person from one answer. The bank often sends only the app's name, so the
+      person has to come from the app's own export or the person's notes.
 - [x] **Exact card payments never matched.** A payment and its only matching receipt, up to six days
       apart, now link by themselves.
 - [x] **Matched transfers stayed in review.** Linking now clears them, and upkeep clears older ones. A

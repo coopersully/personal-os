@@ -85,7 +85,7 @@ function Get-Reading($state) {
 
 function Send-WakeUp($order) {
   # Only this PC's own networks. An address from somewhere else gets the local one instead.
-  $near = @(Get-WakeAddresses | ForEach-Object { $_.broadcast })
+  $near = @(Try-Get { Get-WakeAddresses } | ForEach-Object { $_.broadcast })
   foreach ($to in $order.wake) {
     if ($to.mac -notmatch '^([0-9a-f]{2}:){5}[0-9a-f]{2}$') { continue }
     $where = $(if ($to.broadcast -in $near) { $to.broadcast } else { '255.255.255.255' })

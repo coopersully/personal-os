@@ -807,16 +807,23 @@ export function createComputerService({
           .update(computerActions)
           .set({ status: "running", startedAt: at })
           .where(
-            inArray(
-              computerActions.id,
-              tx
-                .select({ id: computerActions.id })
-                .from(computerActions)
-                .where(
-                  and(eq(computerActions.runnerId, row.id), eq(computerActions.status, "waiting")),
-                )
-                .orderBy(asc(computerActions.askedAt))
-                .limit(mostOrders),
+            and(
+              // Checked again on the row itself, in case an app was just signed out.
+              eq(computerActions.status, "waiting"),
+              inArray(
+                computerActions.id,
+                tx
+                  .select({ id: computerActions.id })
+                  .from(computerActions)
+                  .where(
+                    and(
+                      eq(computerActions.runnerId, row.id),
+                      eq(computerActions.status, "waiting"),
+                    ),
+                  )
+                  .orderBy(asc(computerActions.askedAt))
+                  .limit(mostOrders),
+              ),
             ),
           )
           .returning();

@@ -38,6 +38,7 @@ import {
   unrestricted,
 } from "./account-entitlements.js";
 import { ensureAgentAccount } from "./agent-account-service.js";
+import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { endComputerAccess } from "./computer-access.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
@@ -1008,7 +1009,7 @@ export function createAuthService(options: AuthServiceOptions) {
             and(
               eq(accessTokens.userId, userId),
               eq(accessTokens.authorizationConnectionId, record.connectionId),
-              isNull(accessTokens.revokedAt),
+              activeHostConnectionGrant(now()),
             ),
           )
           .limit(1);

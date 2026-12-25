@@ -2225,6 +2225,27 @@ describe("iCloud incremental Mail sync", () => {
     expect((await pass()).remainingMessages).toBeUndefined();
   });
 
+  it("reports a deleted or renamed IMAP folder as holding nothing", async () => {
+    const { imap } = changingImap();
+    const [inbox] = await imap.list();
+    if (!inbox) throw new Error("The inbox fixture is missing.");
+    const { value } = connector(davClient(), imap);
+    imap.getMailboxLock.mockImplementation((async (path: string) => {
+      imap.mailbox.path = path;
+      return { release: vi.fn() };
+    }) as never);
+    imap.list.mockResolvedValueOnce([inbox, { ...inbox, name: "Projects", path: "Projects" }]);
+    const first = await value.syncMail(credentials, null);
+    expect(first.mailboxes.map((mailbox) => mailbox.id)).toEqual(["INBOX", "Projects"]);
+    const second = await value.syncMail(credentials, first.nextSyncToken);
+    expect(second.remainingMessages).toEqual([
+      { mailboxId: "Projects", providerRevision: "100", uids: [] },
+    ]);
+    expect((await value.syncMail(credentials, second.nextSyncToken)).remainingMessages).toBe(
+      undefined,
+    );
+  });
+
   it("treats the first arrival in an empty IMAP mailbox as live mail", async () => {
     const { imap } = changingImap();
     const { value } = connector(davClient(), imap);

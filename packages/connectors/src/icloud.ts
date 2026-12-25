@@ -1089,6 +1089,11 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             lock.release();
           }
         }
+        // A folder that was deleted or renamed holds none of its messages any more.
+        for (const [path, prior] of previousMailboxes ?? []) {
+          if (selectable.some((mailbox) => mailbox.path === path)) continue;
+          remainingMessages.push({ mailboxId: path, providerRevision: prior.epoch, uids: [] });
+        }
         return {
           deletedThreadIds: [],
           mailboxes,

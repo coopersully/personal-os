@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,6 +37,9 @@ test("builder archives the explicit commit and routes every Docker call to the d
   writeFileSync(
     join(source, "scripts/build-web-release.mjs"),
     `import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+// The real script does nothing when it is started through a linked path.
+if (process.argv[1] !== fileURLToPath(import.meta.url)) process.exit();
 const args = process.argv.slice(2);
 const output = args[args.indexOf("--output") + 1];
 mkdirSync(output);
@@ -103,6 +107,10 @@ fs.statfsSync = () => ({ bavail: Number(process.env.TEST_FREE_GIB), bsize: 1024 
 syncBuiltinESMExports();
 `,
   );
+  // macOS's own temporary folder is reached through a link.
+  const linked = join(directory, "linked");
+  mkdirSync(join(directory, "temporary"));
+  symlinkSync(join(directory, "temporary"), linked);
   const build = (freeGib) =>
     run(
       process.execPath,
@@ -124,6 +132,7 @@ syncBuiltinESMExports();
           DOCKER_CONTEXT: "desktop-linux",
           DOCKER_HOST: "unix:///shared.sock",
           TEST_FREE_GIB: String(freeGib),
+          TMPDIR: linked,
         },
       },
     );

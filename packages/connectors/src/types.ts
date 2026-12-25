@@ -321,6 +321,8 @@ export type RemoteMailThreadState = {
 
 export type UpdateRemoteMailThreadInput = {
   addMailboxIds?: string[];
+  /** Finds an IMAP message again after a move gave it a new UID in another folder. */
+  messageId?: string;
   removeMailboxIds?: string[];
 };
 

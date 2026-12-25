@@ -1195,6 +1195,63 @@ describe("iCloud connector", () => {
     expect(release).toHaveBeenCalledTimes(2);
   });
 
+  it("changes a message where it is now after a move gave it a new UID", async () => {
+    // Message 42 was archived, where it has UID 7. Message 41 never left the inbox.
+    const uids: Record<string, number[]> = { Archive: [7], INBOX: [41], Trash: [] };
+    let selected = "INBOX";
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      get mailbox() {
+        return { exists: 1, path: selected, uidValidity: 777n };
+      },
+      getMailboxLock: vi.fn(async (path: string) => {
+        selected = path;
+        return { release: vi.fn() };
+      }),
+      list: vi.fn(async () => [
+        { name: "Inbox", path: "INBOX" },
+        { name: "Archive", path: "Archive", specialUse: "\\Archive" },
+        { name: "Trash", path: "Trash", specialUse: "\\Trash" },
+      ]),
+      logout: vi.fn(async () => undefined),
+      messageFlagsAdd: vi.fn(async () => true),
+      messageFlagsRemove: vi.fn(async () => true),
+      messageMove: vi.fn(async () => true),
+      search: vi.fn(async (query: { header?: Record<string, string>; uid?: string }) =>
+        query.uid
+          ? uids[selected]?.filter((uid) => String(uid) === query.uid)
+          : query.header?.["message-id"] === "<hello@example.com>"
+            ? uids[selected]
+            : [],
+      ),
+    };
+    const { value } = connector(davClient(), imap);
+    // Undo after an archive in nohmi.
+    await value.updateMailThread?.(credentials, "INBOX:777:42", {
+      addMailboxIds: ["INBOX", "UNREAD"],
+      messageId: "<hello@example.com>",
+    });
+    expect(imap.messageFlagsRemove).toHaveBeenCalledWith([7], ["\\Seen"], { uid: true });
+    expect(imap.messageMove).toHaveBeenCalledExactlyOnceWith([7], "INBOX", { uid: true });
+
+    await value.updateMailThread?.(credentials, "INBOX:777:41", {
+      addMailboxIds: ["STARRED"],
+      messageId: "<still-here@example.com>",
+    });
+    expect(imap.messageFlagsAdd).toHaveBeenCalledExactlyOnceWith([41], ["\\Flagged"], {
+      uid: true,
+    });
+
+    // A message that is nowhere to be found is reported, not silently skipped.
+    await expect(
+      value.updateMailThread?.(credentials, "INBOX:777:42", {
+        addMailboxIds: ["STARRED"],
+        messageId: "<gone@example.com>",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(imap.messageFlagsAdd).toHaveBeenCalledOnce();
+  });
+
   it("normalizes sparse CalDAV and IMAP responses", async () => {
     const sparseCalendar = { displayName: "Sparse", url: calendarId };
     const sparseDav = davClient({

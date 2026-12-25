@@ -1091,10 +1091,21 @@ export function createConnectorService({
       }
       const appPassword = appPasswordMail(account);
       if (appPassword?.updateMailThread) {
+        const [source] = await db
+          .select({ messageId: mailMessages.messageId })
+          .from(mailMessages)
+          .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+          .where(
+            and(
+              eq(mailThreads.accountId, account.id),
+              eq(mailThreads.remoteThreadId, remoteThreadId),
+            ),
+          )
+          .limit(1);
         await appPassword.updateMailThread(
           credentials<ICloudCredentials>(account),
           remoteThreadId,
-          input,
+          { ...input, ...(source?.messageId ? { messageId: source.messageId } : {}) },
         );
         return;
       }

@@ -80,6 +80,7 @@ describe.sequential("connector service Mail synchronization", () => {
   const updateMailThread = vi.fn(async () => credentials);
   const trashMailThread = vi.fn(async () => credentials);
   const icloudSyncMail = vi.fn();
+  const icloudUpdateMailThread = vi.fn(async () => undefined);
   let service: ReturnType<typeof createConnectorService>;
   let mail: ReturnType<typeof createMailService>;
   let serial = 0;
@@ -152,7 +153,10 @@ describe.sequential("connector service Mail synchronization", () => {
       db: database.db,
       encryptionKey,
       google: { syncMail, trashMailThread, updateMailThread } as unknown as GoogleConnector,
-      icloud: { syncMail: icloudSyncMail } as unknown as ICloudConnector,
+      icloud: {
+        syncMail: icloudSyncMail,
+        updateMailThread: icloudUpdateMailThread,
+      } as unknown as ICloudConnector,
       now: () => clock,
     });
     mail = createMailService({
@@ -442,6 +446,67 @@ describe.sequential("connector service Mail synchronization", () => {
       expect.objectContaining({ role: "inbox", totalCount: 3, unreadCount: 1 }),
       sent,
     ]);
+  });
+
+  describe("on an IMAP account", () => {
+    const person = (userId: string) => ({ actorId: userId, actorType: "user" as const });
+
+    /** One stored message at a folder and UID, as the IMAP connector reports it. */
+    function imapThread(folder: string, uid: number, messageId: string) {
+      const thread = remoteThread(`${folder}:1:${uid}`, start, {
+        arrivals: [],
+        mailboxIds: [folder],
+      });
+      return {
+        ...thread,
+        messages: thread.messages?.map((item) => ({
+          ...item,
+          mailboxIds: [folder],
+          messageId,
+          remoteMessageId: thread.remoteThreadId,
+        })),
+      };
+    }
+
+    async function imapSync(
+      { account, user }: Awaited<ReturnType<typeof fixture>>,
+      threads: NormalizedRemoteMailThread[],
+      overrides: Partial<MailSyncResult["value"]> = {},
+    ) {
+      clock = new Date(clock.getTime() + 10 * 60_000);
+      icloudSyncMail.mockResolvedValueOnce(
+        value({
+          mailboxes: (["inbox", "archive", "trash"] as const).map((role) => ({
+            id: role === "inbox" ? "INBOX" : role,
+            name: role,
+            providerRevision: "1",
+            role,
+            totalCount: 0,
+            unreadCount: 0,
+          })),
+          threads,
+          ...overrides,
+        }),
+      );
+      await service.syncAccount(user.id, account.id);
+    }
+
+    it("tells the provider which message to put back when an archive is undone", async () => {
+      const owned = await fixture("icloud");
+      await imapSync(owned, [imapThread("INBOX", 42, "<hello@example.com>")]);
+      const { id } = await storedThread(owned.account.id);
+      const inbox = (await mail.listMailboxes(owned.user.id)).find((box) => box.role === "inbox");
+      if (!inbox) throw new Error("The inbox was not stored.");
+      const move = (mailboxIds: string[], request: string) =>
+        mail.updateThread(owned.user.id, id, { mailboxIds }, person(owned.user.id), request);
+      await move([], "archive-imap");
+      await move([inbox.id], "undo-archive-imap");
+      expect(icloudUpdateMailThread).toHaveBeenLastCalledWith(expect.anything(), "INBOX:1:42", {
+        addMailboxIds: ["INBOX"],
+        messageId: "<hello@example.com>",
+        removeMailboxIds: [],
+      });
+    });
   });
 
   it("keeps a conversation's revision when a sync changes nothing", async () => {

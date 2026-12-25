@@ -193,6 +193,10 @@ keeps coverage partial until that read, including when UIDNEXT is missing. Chang
 restarts only that folder. A missing source or short page fails the pass without advancing the
 checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
 
+An IMAP message gets a new UID when it moves. A flag change or a move back, such as Undo after an
+archive, finds the message by its Message-ID in the folder it went to. A message that is nowhere
+fails as not found.
+
 Historical pages project searchable threads, messages and attachment locators in the same
 transaction as the checkpoint. They reconcile existing Calendar evidence when attachments
 change or disappear. Only a complete conversation can establish a missing source message.

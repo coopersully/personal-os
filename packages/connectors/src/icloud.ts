@@ -1179,7 +1179,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         const archive = mailboxes.find(
           (mailbox) => imapMailboxRole(mailbox.specialUse, mailbox.path) === "archive",
         );
-        const lock = await client.getMailboxLock(mailboxPath);
+        let target = { path: mailboxPath, uid };
+        let lock = await client.getMailboxLock(mailboxPath);
         try {
           const selectedMailbox = client.mailbox;
           if (
@@ -1197,17 +1198,49 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           }
           const add = new Set(input.addMailboxIds ?? []);
           const remove = new Set(input.removeMailboxIds ?? []);
+          // A move gives the message a new UID in its new folder, and the server ignores a change to
+          // the old one. Undo after an archive must reach the message where it is now.
+          const here = input.messageId
+            ? await client.search?.({ uid: String(uid) }, { uid: true })
+            : undefined;
+          if (input.messageId && here && here.length === 0) {
+            let found: typeof target | undefined;
+            for (const path of new Set([...remove, archive?.path])) {
+              if (!path || path === mailboxPath) continue;
+              if (!mailboxes.some((mailbox) => mailbox.path === path)) continue;
+              lock.release();
+              lock = await client.getMailboxLock(path);
+              const matches = await client.search?.(
+                { header: { "message-id": input.messageId } },
+                { uid: true },
+              );
+              const current = matches ? matches.at(-1) : undefined;
+              if (current === undefined) continue;
+              found = { path, uid: current };
+              break;
+            }
+            if (!found) {
+              throw new ConnectorError({
+                category: "not_found",
+                code: `${brand.codePrefix}_message_not_found`,
+                disposition: "operator",
+                message: `This ${brandNoun}message can no longer be updated.`,
+                status: 404,
+              });
+            }
+            target = found;
+          }
           if (add.delete("STARRED"))
-            await client.messageFlagsAdd([uid], ["\\Flagged"], { uid: true });
+            await client.messageFlagsAdd([target.uid], ["\\Flagged"], { uid: true });
           if (remove.delete("STARRED"))
-            await client.messageFlagsRemove([uid], ["\\Flagged"], { uid: true });
+            await client.messageFlagsRemove([target.uid], ["\\Flagged"], { uid: true });
           if (add.delete("UNREAD"))
-            await client.messageFlagsRemove([uid], ["\\Seen"], { uid: true });
+            await client.messageFlagsRemove([target.uid], ["\\Seen"], { uid: true });
           if (remove.delete("UNREAD"))
-            await client.messageFlagsAdd([uid], ["\\Seen"], { uid: true });
-          const destination = [...add][0] ?? (remove.has(mailboxPath) ? archive?.path : undefined);
-          if (destination && destination !== mailboxPath) {
-            await client.messageMove([uid], destination, { uid: true });
+            await client.messageFlagsAdd([target.uid], ["\\Seen"], { uid: true });
+          const destination = [...add][0] ?? (remove.has(target.path) ? archive?.path : undefined);
+          if (destination && destination !== target.path) {
+            await client.messageMove([target.uid], destination, { uid: true });
           }
         } finally {
           lock.release();

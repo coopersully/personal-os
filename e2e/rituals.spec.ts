@@ -116,13 +116,14 @@ test("a due ritual waits on Today, survives Close and reload, and saves real ans
       status: string;
       responses: { stepId: string; value: unknown }[];
     };
-  const card = page.getByRole("button", { name: /^Browser morning · 0 of 2/ });
+  const card = page.getByRole("button", { name: /^Browser morning\. 2 left, any order/ });
   const ritual = page.getByRole("dialog");
+  const step = (name: string) => ritual.getByRole("checkbox", { name });
   await page.reload();
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(ritual).toHaveCount(0);
   await card.click();
-  await expect(ritual.getByRole("heading", { name: "Drink browser water" })).toBeVisible();
+  await expect(step("Drink browser water")).toBeVisible();
   await ritual.getByRole("button", { name: "Close", exact: true }).click();
   await expect(ritual).toHaveCount(0);
   // Closing answers nothing: the ritual is still waiting after a reload.
@@ -130,14 +131,19 @@ test("a due ritual waits on Today, survives Close and reload, and saves real ans
   await expect(card).toBeVisible({ timeout: 30_000 });
   expect((await current()).status).toBe("pending");
   await card.click();
-  await ritual.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(ritual.getByRole("heading", { name: "Browser optional stretch" })).toBeVisible();
-  await ritual.getByRole("button", { name: "Done", exact: true }).click();
+  // Steps go in any order, and the last tick finishes the ritual.
+  await step("Browser optional stretch").click();
+  await expect(ritual.getByRole("heading", { name: /^One left/ })).toBeVisible();
+  expect((await current()).status).toBe("pending");
+  await step("Drink browser water").click();
   await expect.poll(async () => (await current()).status).toBe("completed");
   expect((await current()).responses).toEqual(
-    expect.arrayContaining([expect.objectContaining({ stepId: "water", value: true })]),
+    expect.arrayContaining([
+      expect.objectContaining({ stepId: "water", value: true }),
+      expect.objectContaining({ stepId: "stretch", value: true }),
+    ]),
   );
   await page.reload();
   await expect(page.getByRole("button", { name: /^Open Mail$/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: /^Browser morning ·/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Browser morning\./ })).toHaveCount(0);
 });

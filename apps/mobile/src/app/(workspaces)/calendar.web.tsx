@@ -12,6 +12,7 @@ import {
 import { useCalendarLayoutPreferences } from "../../features/calendar/data";
 import { CalendarEventRecord } from "../../features/calendar/event-detail";
 import { BrowserCalendarGrid } from "../../features/calendar/grid.web";
+import { rememberOccurrence } from "../../features/calendar/opened-occurrence";
 import { CalendarEventNavigation } from "../../features/calendar/ui";
 import { CalendarScreen } from "../../features/calendar/workspace";
 import { useTheme } from "../../theme";
@@ -48,7 +49,10 @@ export default function BrowserCalendar() {
   const waiting = !layout || (grid && destination.weekends === undefined && !preferences.ready);
   return (
     <CalendarEventNavigation.Provider
-      value={(row) => navigate(browserCalendarEventHref(destination, row))}
+      value={(event) => {
+        rememberOccurrence(event);
+        navigate(browserCalendarEventHref(destination, event));
+      }}
     >
       {eventId ? (
         <View style={{ flex: 1 }}>

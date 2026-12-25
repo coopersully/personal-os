@@ -22,14 +22,7 @@ import {
   type useCalendarToday,
   useNow,
 } from "./data";
-import {
-  daySky,
-  daySkyLabel,
-  finishedEvents,
-  mayMissRepeating,
-  missingRepeating,
-  todayHeadline,
-} from "./day-sky";
+import { daySky, daySkyLabel, finishedEvents, todayHeadline } from "./day-sky";
 import { DaySkyPicture, daySkyHeight } from "./day-sky-picture";
 import { formatClock } from "./logic";
 import { PageRow, Patch, Quiet, RowGroup, solidColor } from "./phone-parts";
@@ -38,9 +31,8 @@ import { AwayRows, PairTiles } from "./question-parts";
 import { awayQuestion, type CalendarQuestion, clashQuestion, pairQuestion } from "./questions";
 import { AddedForYou, MergedForYou, RestOfToday } from "./rest-of-today";
 import { maybeSame, withoutEvents } from "./same-event";
-import { nextOnYourDay, todayAt } from "./today";
-import { currentAnswer } from "./today-view";
-import type { CalendarsById } from "./ui";
+import { currentAnswer, nextOnYourDay, occurrenceEvent, todayAt } from "./today";
+import { type CalendarsById, openEvent } from "./ui";
 
 const soon = 60 * 60_000;
 const openCalendars = () => router.push("/settings/calendar");
@@ -125,8 +117,7 @@ export function TodayPage({
   const [first] = questions;
   const lead = headline?.lead?.event;
   const attendance = useAttendance(lead);
-  const openLead = () =>
-    lead && router.push({ pathname: "/calendar-event", params: { id: lead.id } });
+  const openLead = () => headline?.lead && openEvent(occurrenceEvent(headline.lead));
   const timeZone = data?.timeZone ?? state.user?.planningTimezone ?? "UTC";
   const name = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
   const asks = today && questionPicture(first, today, now) ? first : undefined;
@@ -192,7 +183,6 @@ export function TodayPage({
         });
     const missing = [
       !events.events && eventsFailed ? "Events from earlier today couldn’t be loaded." : null,
-      earlier(today) === "repeating" ? missingRepeating : null,
     ].filter((words) => words !== null);
     const rest = (
       <>
@@ -278,13 +268,6 @@ export function TodayPage({
     </PictureScreen>
   );
 
-  function earlier(day: CalendarToday) {
-    return !events.events
-      ? "unread"
-      : mayMissRepeating(events.events, day, calendars, now)
-        ? "repeating"
-        : "complete";
-  }
   function dayPicture({
     detail,
     offer,
@@ -308,7 +291,14 @@ export function TodayPage({
       artHeight: daySkyHeight,
       // Only the part of the day that fades into the sky goes behind the title.
       tuck: detail ? undefined : daySkyHeight - summaryArtHeight,
-      artLabel: daySkyLabel(sky, earlier(day)),
+      artLabel: daySkyLabel(
+        sky,
+        !events.events
+          ? "unread"
+          : day.freeTime.unexpandedRepeatingEvents
+            ? "repeating"
+            : "complete",
+      ),
     };
   }
   function headPicture(question: CalendarQuestion, day: CalendarToday): PictureProps {

@@ -403,18 +403,18 @@ it.each([
   expect(await screen.findByText(/^Nothing else today\./)).toBeVisible();
 });
 
-it("says a finished repeating event may be missing, on the page and in the drawing's label", async () => {
+it("draws this morning's time of a repeating event as finished", async () => {
   const series = occurrence("Series", "", "", {
     provider: "icloud",
-    startsAt: "2026-12-02T13:00:00.000Z",
-    endsAt: "2026-12-02T14:00:00.000Z",
+    startsAt: "2026-12-09T13:00:00.000Z",
+    endsAt: "2026-12-09T14:00:00.000Z",
     recurrence: ["RRULE:FREQ=DAILY"],
   }).event;
   h.api.listEvents.mockResolvedValue([series]);
   mount(<CalendarRoute />);
-  const line = "Repeating events that finished earlier today may be missing from the drawing.";
-  expect(await screen.findByText(line)).toBeVisible();
-  expect(screen.getByLabelText(new RegExp(line))).toBeInTheDocument();
+  expect(
+    await screen.findByLabelText("Your day as a sky. Events: 1 finished, 2 still to come."),
+  ).toBeInTheDocument();
 });
 
 it("keeps quiet about a failed refresh while the earlier events are still drawn", async () => {

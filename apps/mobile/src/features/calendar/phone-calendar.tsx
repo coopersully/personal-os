@@ -9,6 +9,7 @@ import { RoundButton } from "../../components/round-button";
 import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useTheme } from "../../theme";
+import { AgendaDays } from "./agenda-days";
 import { calendarOpeningView } from "./browser-route";
 import {
   useAnsweredEvents,
@@ -24,7 +25,7 @@ import {
   useToday,
   useWeekStart,
 } from "./data";
-import { AgendaPage, DayPage, WeekStrip } from "./day-page";
+import { DayPage, WeekStrip } from "./day-page";
 import { agendaDayCount, calendarFreshness, dayTitle, formatDay, weekDays } from "./logic";
 import { MonthPicker } from "./month-picker";
 import {
@@ -234,7 +235,15 @@ export function PhoneCalendar() {
           ) : view === "Day" ? (
             <DayPage {...page} day={day} canAdd={canAdd} />
           ) : (
-            <AgendaPage {...page} from={day} today={today} />
+            <AgendaDays
+              events={page.events}
+              items={page.items}
+              from={day}
+              today={today}
+              timeZone={timeZone}
+              calendars={byId}
+              loading={page.loading}
+            />
           )}
           {!!answered.hidden.length && (
             <Quiet words="Some events at home are hidden while you’re away." />

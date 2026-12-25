@@ -254,6 +254,17 @@ it("opens on the verdict and the hill, and keeps every section below", async () 
   expect(screen.queryByText(/Stack for/)).toBeNull();
 });
 
+it("shows the next bills together with the payday row above them, so they are never pushed down", async () => {
+  let answer = (_: FinancePayday) => {};
+  h.api.getFinancePayday?.mockReturnValue(new Promise<FinancePayday>((done) => (answer = done)));
+  open();
+  await screen.findByRole("heading", { name: /^\$900 until payday/ });
+  await screen.findByRole("image", { name: /Bills on the way/ });
+  expect(screen.queryByText("$84")).toBeNull();
+  await act(async () => answer(payday));
+  expect(await screen.findByText("$84")).toBeTruthy();
+});
+
 it("turns amber with the server's reason when bills leave too little", async () => {
   h.api.getFinanceGlance?.mockResolvedValue({
     ...glance,

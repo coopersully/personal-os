@@ -10,6 +10,9 @@ import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { allDayItems } from "./agenda-day";
+import { AgendaDays } from "./agenda-days";
+import { AllDayStrip } from "./agenda-timeline";
 import { calendarOpeningView } from "./browser-route";
 import { CalendarPicker } from "./calendar-picker";
 import {
@@ -28,7 +31,6 @@ import { leastEventMinutes } from "./day-timeline";
 import { EventPressable } from "./held-event";
 import {
   agendaDayCount,
-  agendaSections,
   calendarFreshness,
   type DayEventLayout,
   dayEvents,
@@ -39,6 +41,7 @@ import {
   formatHour,
   itemsDueOnDay,
   localMinuteAt,
+  occurrenceKey,
   overlapsAnother,
   timelineHours,
   timelineTitleLines,
@@ -54,9 +57,7 @@ import {
   type CalendarsById,
   Card,
   Copy,
-  EventRow,
   eventColor,
-  SectionTitle,
   Segments,
 } from "./ui";
 
@@ -380,7 +381,8 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
               loading={events.isPlaceholderData}
             />
           ) : (
-            <AgendaView
+            <AgendaDays
+              dayInTitle
               events={events.data}
               items={dueItems}
               from={day}
@@ -487,22 +489,7 @@ function DayView({
       {(listing || due.length <= dueRowLimit) && (
         <DayTaskItems items={due} {...(due.length > dueRowLimit && { title: null })} />
       )}
-      {!!allDay.length && (
-        <View style={{ gap: spacing.sm }}>
-          <SectionTitle>All day</SectionTitle>
-          <Card rows>
-            {allDay.map((event) => (
-              <EventRow
-                key={event.id}
-                event={event}
-                day={day}
-                timeZone={timeZone}
-                calendars={calendars}
-              />
-            ))}
-          </Card>
-        </View>
-      )}
+      <AllDayStrip items={allDayItems(allDay, day, timeZone)} calendars={calendars} />
       {timed.length ? (
         <Timeline layouts={timed} day={day} timeZone={timeZone} calendars={calendars} />
       ) : (
@@ -568,7 +555,7 @@ function Timeline({
           const textWidth = eventsWidth / columns - 2 - 3 - padding * 2;
           return (
             <EventPressable
-              key={event.id}
+              key={occurrenceKey(event)}
               event={event}
               testID="calendar-timeline-event"
               accessibilityRole="button"
@@ -648,57 +635,6 @@ function Timeline({
         )}
       </View>
     </View>
-  );
-}
-
-function AgendaView({
-  events,
-  items,
-  from,
-  today,
-  timeZone,
-  calendars,
-  loading,
-}: ViewProps & { from: LocalDate; today: LocalDate }) {
-  const sections = useMemo(() => {
-    const eventDays = agendaSections(events, from, agendaDayCount, timeZone);
-    // A day with only tasks or reminders due still gets a section.
-    return Array.from({ length: agendaDayCount }, (_, index) => addLocalDays(from, index))
-      .map((day) => ({
-        day,
-        allDay: [] as CalendarEvent[],
-        timed: [] as CalendarEvent[],
-        ...eventDays.find((section) => sameLocalDate(section.day, day)),
-        due: itemsDueOnDay(items, day, timeZone),
-      }))
-      .filter((section) => section.allDay.length + section.timed.length + section.due.length);
-  }, [events, items, from, timeZone]);
-  if (!sections.length)
-    return <Empty loading={loading}>{`Nothing scheduled in these ${agendaDayCount} days.`}</Empty>;
-  return (
-    <>
-      {sections.map(({ day, allDay, timed, due }) => (
-        <View key={`${day.month}-${day.day}`} style={{ gap: spacing.sm }}>
-          <SectionTitle>
-            {sameLocalDate(day, today) ? `Today · ${formatDay(day, "short")}` : formatDay(day)}
-          </SectionTitle>
-          {!!due.length && <DayTaskItems items={due} title={null} />}
-          {allDay.length + timed.length > 0 && (
-            <Card rows>
-              {[...allDay, ...timed].map((event) => (
-                <EventRow
-                  key={event.id}
-                  event={event}
-                  day={day}
-                  timeZone={timeZone}
-                  calendars={calendars}
-                />
-              ))}
-            </Card>
-          )}
-        </View>
-      ))}
-    </>
   );
 }
 

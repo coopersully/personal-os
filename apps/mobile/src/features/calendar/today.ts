@@ -115,37 +115,9 @@ export function todayAt(today: CalendarToday, now: Date): CalendarToday {
   };
 }
 
-export type TodayRow =
-  | { kind: "event"; key: string; occurrence: CalendarOccurrence }
-  | { kind: "free"; key: string; block: CalendarFreeBlock };
-
 /** Only current, complete occupancy can support a capacity conclusion. */
 export function hasCompleteAvailability(today: CalendarToday) {
   return today.freeTime.coverage?.complete === true;
-}
-
-/**
- * The rest of today in time order: the events after the next commitment, and each free block
- * placed where it falls between them. Events in progress have their own section.
- */
-export function restOfToday(today: CalendarToday): TodayRow[] {
-  const rows: (TodayRow & { at: number })[] = [
-    ...today.later.map((occurrence) => ({
-      kind: "event" as const,
-      key: `later-${occurrence.event.id}-${occurrence.startsAt}`,
-      occurrence,
-      at: new Date(occurrence.startsAt).getTime(),
-    })),
-    ...(hasCompleteAvailability(today) ? today.freeTime.blocks : []).map((block) => ({
-      kind: "free" as const,
-      key: `free-${block.startsAt}`,
-      block,
-      at: new Date(block.startsAt).getTime(),
-    })),
-  ];
-  return rows
-    .sort((left, right) => left.at - right.at || (left.kind === "free" ? 1 : -1))
-    .map(({ at: _at, ...row }) => row as TodayRow);
 }
 
 /** What Calendar says about free time it cannot fully see; empty when nothing is missing. */
@@ -175,7 +147,13 @@ export function freeTimeCaveats(today: CalendarToday): string[] {
  */
 export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date) {
   const current = now.getTime();
-  const notes: { key: string; kind: "meal" | "overload"; title: string; when: string }[] = [];
+  const notes: {
+    key: string;
+    kind: "meal" | "overload";
+    title: string;
+    when: string;
+    startsAt: string;
+  }[] = [];
   for (const meal of checks.meals) {
     if (meal.hasRoom || Date.parse(meal.window.endsAt) <= current) continue;
     notes.push({
@@ -183,6 +161,7 @@ export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date)
       kind: "meal",
       title: `No room for ${meal.meal}`,
       when: freeBlockLabel(meal.window, timeZone),
+      startsAt: meal.window.startsAt,
     });
   }
   const { overload } = checks;
@@ -192,6 +171,7 @@ export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date)
       kind: "overload",
       title: `${durationLabel(overload.minutes)} with no break`,
       when: freeBlockLabel(overload, timeZone),
+      startsAt: overload.startsAt,
     });
   return notes;
 }
@@ -206,4 +186,20 @@ export function mustDoSummary(mustDos: CalendarDayChecks["mustDos"], availabilit
     ? `${durationLabel(mustDos.estimatedMinutes)} of must-dos`
     : `${mustDos.tasks.length} must-do${mustDos.tasks.length === 1 ? "" : "s"}`;
   return availabilityComplete ? `${work} · ${free}` : work;
+}
+
+/**
+ * On reconnect a paused read resumes fetching with the old success still cached. Keep its event
+ * details, but wait for the new answer before showing free time.
+ */
+export function currentAnswer(
+  today: CalendarToday,
+  read: { isRefetchError: boolean; fetchStatus: string },
+): CalendarToday {
+  return read.isRefetchError || read.fetchStatus !== "idle"
+    ? {
+        ...today,
+        freeTime: { ...today.freeTime, coverage: { complete: false, reasons: ["stale"] } },
+      }
+    : today;
 }

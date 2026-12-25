@@ -44,6 +44,12 @@ it("shows nothing for no action and one button for one", () => {
   expect(screen.queryByRole("group")).toBeNull();
 });
 
+it("keeps an action whose icon says too little behind the dots", () => {
+  render(<RowActions label="Actions" actions={[{ ...action("Block time"), menuOnly: true }]} />);
+  expect(h.groups).toEqual([["Block time"], []]);
+  expect(screen.getByTestId("more")).toBeTruthy();
+});
+
 it("opens the shared menu for several, with what cannot be taken back last", () => {
   const actions = [action("Remove", true), action("Edit"), action("Archive")];
   const { rerender } = render(<RowActions label="Actions" actions={actions} />);

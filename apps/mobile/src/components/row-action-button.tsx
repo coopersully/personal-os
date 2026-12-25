@@ -8,6 +8,8 @@ export type RowAction = {
   onPress: () => void;
   disabled?: boolean;
   destructive?: boolean;
+  /** Its icon says too little alone, so it stays behind "…" even as the only action. */
+  menuOnly?: boolean;
 };
 export type RowActionsProps = {
   chevron?: boolean;

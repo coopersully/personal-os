@@ -147,6 +147,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
             id: "block",
             label: "Block time",
             icon: "calendar" as const,
+            menuOnly: hasPictures,
             disabled: writes.pending,
             onPress: openBlocks,
           },

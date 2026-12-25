@@ -372,13 +372,34 @@ function Transcript({
                       >
                         {words}
                       </Text>
-                      {refs.map((ref) => (
-                        <FinanceRow
-                          key={refKey(ref)}
-                          title={refLabel(ref)}
-                          onPress={() => openRef(ref)}
-                        />
-                      ))}
+                      {hasPictures
+                        ? refs.length > 0 && (
+                            // A row is as wide as its page, which a bubble as wide as its words has not.
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                flexWrap: "wrap",
+                                gap: 8,
+                                marginTop: 10,
+                              }}
+                            >
+                              {refs.map((ref) => (
+                                <RefPill
+                                  key={refKey(ref)}
+                                  label={refLabel(ref)}
+                                  color={t.canvas}
+                                  onPress={() => openRef(ref)}
+                                />
+                              ))}
+                            </View>
+                          )
+                        : refs.map((ref) => (
+                            <FinanceRow
+                              key={refKey(ref)}
+                              title={refLabel(ref)}
+                              onPress={() => openRef(ref)}
+                            />
+                          ))}
                     </View>
                   </View>
                 );
@@ -405,20 +426,12 @@ function Transcript({
           {replies.length > 0 && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
               {replies.map((ref) => (
-                <Pressable
+                <RefPill
                   key={refKey(ref)}
-                  accessibilityRole="button"
-                  hitSlop={6}
+                  label={refLabel(ref)}
+                  color={t.surface}
                   onPress={() => openRef(ref)}
-                  style={({ pressed }) => ({
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                    borderRadius: 16,
-                    backgroundColor: pressed ? t.pressed : t.surface,
-                  })}
-                >
-                  <Text style={{ color: t.ink, fontSize: 14.5 }}>{refLabel(ref)}</Text>
-                </Pressable>
+                />
               ))}
             </View>
           )}
@@ -426,5 +439,25 @@ function Transcript({
         </View>
       </View>
     </View>
+  );
+}
+
+/** Opens a record a message is about. */
+function RefPill({ label, color, onPress }: { label: string; color: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      hitSlop={6}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 16,
+        backgroundColor: pressed ? t.pressed : color,
+      })}
+    >
+      <Text style={{ color: t.ink, fontSize: 14.5 }}>{label}</Text>
+    </Pressable>
   );
 }

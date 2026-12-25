@@ -573,12 +573,18 @@ export default function TodayHome() {
                 onPress={() => void atmosphere.requestLocation()}
                 hitSlop={{ top: 14, bottom: 12 }}
               >
-                <Text style={{ color: quiet, fontSize: 14, fontWeight: "500" }}>
+                <Text
+                  maxFontSizeMultiplier={1.6}
+                  style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
+                >
                   {[...today, "Use local weather"].filter(Boolean).join(" · ")}
                 </Text>
               </Pressable>
             ) : (
-              <Text style={{ color: quiet, fontSize: 14, fontWeight: "500" }}>
+              <Text
+                maxFontSizeMultiplier={1.6}
+                style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
+              >
                 {today.filter(Boolean).join(" · ")}
               </Text>
             )}
@@ -597,7 +603,10 @@ export default function TodayHome() {
               {headline.title}
             </Text>
             {!!headline.detail && (
-              <Text style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}>
+              <Text
+                maxFontSizeMultiplier={1.6}
+                style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+              >
                 {headline.detail}
               </Text>
             )}

@@ -51,28 +51,38 @@ export function FootButton({
 }) {
   const t = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 52,
-        paddingHorizontal: 24,
-        paddingVertical: 8,
+    // Opaque, so the page can't be read through a button that waits, with an edge that shows the
+    // quiet one over cards of its own color.
+    <View
+      style={{
         borderRadius: 26,
-        justifyContent: "center",
-        backgroundColor: color ?? t.surface,
-        opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
-      })}
+        backgroundColor: t.canvas,
+        ...(!color && { boxShadow: `0px 0px 0px 4px ${t.canvas}` }),
+      }}
     >
-      <Text
-        maxFontSizeMultiplier={1.4}
-        style={{ color: color ? ink : t.ink, fontSize: 17, fontWeight: "600" }}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          minHeight: 52,
+          paddingHorizontal: 24,
+          paddingVertical: 8,
+          borderRadius: 26,
+          justifyContent: "center",
+          backgroundColor: color ?? t.surface,
+          opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+        })}
       >
-        {label}
-      </Text>
-    </Pressable>
+        <Text
+          maxFontSizeMultiplier={1.4}
+          style={{ color: color ? ink : t.ink, fontSize: 17, fontWeight: "600" }}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    </View>
   );
 }

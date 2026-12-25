@@ -153,22 +153,29 @@ const gone = () => tell("onDismiss");
 const placed = () => h.views.findLast(({ style }) => (style as { minWidth?: number }).minWidth);
 
 it("opens under its control, lined up with the nearer side", () => {
-  const right = dropdownPlace({ x: 300, y: 200, width: 44, height: 44 }, 200, window, insets);
+  const right = dropdownPlace({ x: 300, y: 200, width: 44, height: 44 }, 200, 300, window, insets);
   expect(right).toMatchObject({ up: false, right: true, style: { top: 250, right: 46 } });
-  const left = dropdownPlace({ x: 20, y: 200, width: 44, height: 44 }, 200, window, insets);
+  const left = dropdownPlace({ x: 20, y: 200, width: 44, height: 44 }, 200, 300, window, insets);
   expect(left).toMatchObject({ right: false, style: { top: 250, left: 20 } });
 });
 
 it("opens above when only there it fits, and never past the safe area", () => {
-  const up = dropdownPlace({ x: 380, y: 700, width: 44, height: 44 }, 300, window, insets);
+  const up = dropdownPlace({ x: 380, y: 700, width: 44, height: 44 }, 300, 300, window, insets);
   expect(up).toMatchObject({ up: true, style: { bottom: 150, right: 12 } });
   expect(up.maxHeight).toBe(700 - 6 - 59 - 12);
   // Too tall for either side: it takes the larger one and scrolls.
-  const tall = dropdownPlace({ x: 0, y: 300, width: 44, height: 44 }, 2000, window, insets);
+  const tall = dropdownPlace({ x: 0, y: 300, width: 44, height: 44 }, 2000, 300, window, insets);
   expect(tall).toMatchObject({ up: false, maxHeight: 844 - 34 - 12 - 350, style: { left: 12 } });
   // A control scrolled off the screen still gets a menu a person can use.
-  const off = dropdownPlace({ x: 0, y: 900, width: 10, height: 10 }, 100, window, insets);
+  const off = dropdownPlace({ x: 0, y: 900, width: 10, height: 10 }, 100, 300, window, insets);
   expect(off.style).toEqual({ bottom: 46, left: 12 });
+});
+
+it("stays whole on the screen when it opens in the middle", () => {
+  const touch = (x: number) =>
+    dropdownPlace({ x, y: 200, width: 0, height: 0 }, 200, 300, window, insets).style;
+  expect(touch(180)).toMatchObject({ left: 78 });
+  expect(touch(200)).toMatchObject({ right: 78 });
 });
 
 it("reads a touch inside a sheet as a place on the screen", () => {

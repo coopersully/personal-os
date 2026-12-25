@@ -17,7 +17,7 @@ const row = ({ id, label, icon, disabled, destructive, onPress }: RowAction) => 
 export function RowActions({ label, actions, placement, chevron, color }: RowActionsProps) {
   const t = useTheme();
   if (!actions.length) return null;
-  if (actions.length === 1)
+  if (actions.length === 1 && !actions[0]?.menuOnly)
     return <RowActionButton action={actions[0]} placement={placement} color={color} />;
   const centered = placement === "header";
   return (

@@ -1,6 +1,6 @@
 import type { LocalDate } from "@personal-os/domain";
 import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
-import { router } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
@@ -252,10 +252,21 @@ export function PhoneCalendar() {
   );
 }
 
-/** Adds the view's rows to the header above it. */
+/**
+ * Adds a plain view's rows to the header above it, and gives the clock back to the app's colors: a
+ * screen keeps the options Next's sky set last.
+ */
 function HeaderMenu({ menu }: { menu: readonly RowAction[] }) {
+  const t = useTheme();
   useWorkspaceHeader({ menu });
-  return null;
+  return (
+    <Stack.Screen
+      options={{
+        statusBarStyle: t.dark ? "light" : "dark",
+        scrollEdgeEffects: { top: "automatic" },
+      }}
+    />
+  );
 }
 
 /** The page in one large word with its first day beside it. Tapping it opens the month. */

@@ -72,6 +72,8 @@ export type RitualScreenProps = {
   /** Ends the ritual with its remaining optional steps unanswered; undefined while one is required. */
   onFinish?: (() => void) | undefined;
   onClose: () => void;
+  /** The page has finished opening. iOS ignores a clock color that is set before then. */
+  opened?: boolean;
 };
 
 type StepProps = RitualScreenProps & { onMenu: () => void };
@@ -82,7 +84,7 @@ type StepProps = RitualScreenProps & { onMenu: () => void };
  * than a tap takes the screen while it is the current one.
  */
 export function RitualScreen(props: RitualScreenProps) {
-  const { name, progress, current, palette, onUndo, onClose } = props;
+  const { name, progress, current, palette, onUndo, onClose, opened = true } = props;
   const insets = useSafeAreaInsets();
   const total = progress.steps.length;
   const [menu, setMenu] = useState(false);
@@ -110,7 +112,7 @@ export function RitualScreen(props: RitualScreenProps) {
   const bar = { ...props, onMenu: openMenu };
   return (
     <View style={{ flex: 1, backgroundColor: palette.top }}>
-      <StatusBar barStyle={palette.dark ? "light-content" : "dark-content"} animated />
+      {opened && <StatusBar barStyle={palette.dark ? "light-content" : "dark-content"} animated />}
       <Sky palette={palette} />
       <KeyboardAvoidingPage
         gap={10}

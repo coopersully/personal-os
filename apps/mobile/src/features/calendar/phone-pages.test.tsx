@@ -124,9 +124,14 @@ vi.mock("expo-router", () => ({
     Screen: ({
       options,
     }: {
-      options: { title?: string; headerLeft?: () => ReactNode; headerRight?: () => ReactNode };
+      options: {
+        title?: string;
+        statusBarStyle?: string;
+        headerLeft?: () => ReactNode;
+        headerRight?: () => ReactNode;
+      };
     }) => (
-      <nav aria-label={options.title}>
+      <nav aria-label={options.title} data-clock={options.statusBarStyle}>
         {options.headerLeft?.()}
         {options.headerRight?.()}
       </nav>
@@ -775,6 +780,8 @@ it("keeps an event that ran into the first hour under Earlier today", async () =
 it("moves between days and weeks, from the week, the month and the menu", async () => {
   mount(<CalendarRoute />);
   await press("Day");
+  // Next's sky may have made the clock white, and this page is paper.
+  expect(document.querySelector("[data-clock='dark']")).not.toBeNull();
   expect(screen.queryByRole("button", { name: "Menu: Go to today" })).toBeNull();
   await press("Thursday, December 10");
   expect(await button("Thursday, December 10, choose a date")).toHaveTextContent("Tomorrow");

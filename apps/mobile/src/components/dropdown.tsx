@@ -81,6 +81,8 @@ const maxText = 2;
 export function dropdownPlace(
   anchor: Anchor,
   tall: number,
+  /** The widest the menu gets. */
+  wide: number,
   window: { width: number; height: number },
   insets: { top: number; bottom: number; left: number; right: number },
 ) {
@@ -92,6 +94,9 @@ export function dropdownPlace(
   const above = over - top;
   const up = tall > below && above > below;
   const right = anchor.x + anchor.width / 2 >= window.width / 2;
+  // As far in from one side as still leaves the widest menu whole at the other.
+  const from = (side: number, near: number, far: number) =>
+    Math.max(near + edge, Math.min(side, window.width - far - edge - wide));
   return {
     up,
     right,
@@ -101,8 +106,8 @@ export function dropdownPlace(
         ? { bottom: Math.max(insets.bottom + edge, window.height - over) }
         : { top: Math.min(under, bottom - dropdownRow * 2) }),
       ...(right
-        ? { right: Math.max(insets.right + edge, window.width - anchor.x - anchor.width) }
-        : { left: Math.max(insets.left + edge, anchor.x) }),
+        ? { right: from(window.width - anchor.x - anchor.width, insets.right, insets.left) }
+        : { left: from(anchor.x, insets.left, insets.right) }),
     } satisfies ViewStyle,
   };
 }
@@ -207,11 +212,11 @@ export function DropdownMenu({
         sum + (title ? 34 * scale : 0) + items.length * Math.max(dropdownRow, 26 * scale + 22) + 13,
       0,
     );
-  const place = last && dropdownPlace(last, tall, window, insets);
   const wide = Math.min(
     window.width - insets.left - insets.right - edge * 2,
     300 * Math.min(scale, 1.3),
   );
+  const place = last && dropdownPlace(last, tall, wide, window, insets);
   const firstId = visible.flatMap(({ items }) => items).find((item) => !item.disabled)?.id;
   // Every row keeps the icon column when any of them has one, so the words line up.
   const pictured = visible.some(({ items }) => items.some((item) => item.icon || item.leading));

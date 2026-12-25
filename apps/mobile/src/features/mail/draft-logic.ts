@@ -290,12 +290,15 @@ export function newStart(accountId: string): ComposeStart {
 
 export function mailtoStart(accountId: string, url: string): ComposeStart {
   const result = newStart(accountId);
-  const link = new URL(url);
+  // An email link writes a space as %20, so a plus is a plus, and its field names ignore case.
+  const link = new URL(url.replaceAll("+", "%2B"));
+  const field = (name: string) =>
+    [...link.searchParams].flatMap(([key, value]) => (key.toLowerCase() === name ? [value] : []));
   const to = decodeURIComponent(link.pathname);
-  result.form.to = [to, ...link.searchParams.getAll("to")].filter(Boolean).join(", ");
-  result.form.cc = link.searchParams.getAll("cc").join(", ");
-  result.form.subject = link.searchParams.get("subject") ?? "";
-  result.form.body = link.searchParams.get("body") ?? "";
+  result.form.to = [to, ...field("to")].filter(Boolean).join(", ");
+  result.form.cc = field("cc").join(", ");
+  result.form.subject = field("subject")[0] ?? "";
+  result.form.body = field("body")[0] ?? "";
   return result;
 }
 

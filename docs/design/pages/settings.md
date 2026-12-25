@@ -997,6 +997,8 @@ its first section begins the body. Preserve useful section and field description
 Security's Log out is a full-width `ProfileRow` in the danger variant with a trailing
 chevron and the existing safe-default confirmation. Keep pending/error feedback in
 Sonner and preserve the existing web/native session reset behavior.
+Delete account sits under it and opens its own page: what is erased, the typed words, the
+password, then the destructive button last. It never deletes from the row itself.
 
 Mobile account navigation uses Account, Personal, Workspaces, and App section landing pages. Each reuses the sidebar permission rules, attention indicators, and destination rows; the active child keeps its owning app-bar section selected. There is no generic More drawer.
 

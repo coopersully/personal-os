@@ -1437,6 +1437,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: { security, responses: { 200: { description: "Current user" } } },
         patch: { security, responses: { 200: { description: "Current user updated" } } },
       },
+      "/v1/me/delete": {
+        post: { security, responses: { 204: { description: "Account and its data deleted" } } },
+      },
       "/v1/setup": {
         patch: { security, responses: { 200: { description: "Account setup progress saved" } } },
       },

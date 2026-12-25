@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Delete your account
+
+- Settings, Security has Delete account. It asks for the words "delete my account" and the password, erases
+  everything the person has in nohmi, and signs out every device and agent.
+- nohmi then ends its own access at Plaid, Google and X, and keeps trying for 30 days if one is down.
+- Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
+
 ## 2026-12-25 — Compact menus, and a menu for switching workspaces
 
 - The workspace's name opens a menu under it instead of the Go to page. Each workspace has its color and one

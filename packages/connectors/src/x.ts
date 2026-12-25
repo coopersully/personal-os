@@ -66,8 +66,7 @@ export function createXConnector(options: XConnectorOptions): XConnector {
     return response.json();
   }
 
-  async function exchange(parameters: URLSearchParams): Promise<XCredentials> {
-    requireConfiguration();
+  function clientHeaders(): Headers {
     const headers = new Headers({ "content-type": "application/x-www-form-urlencoded" });
     if (options.clientSecret) {
       headers.set(
@@ -75,9 +74,14 @@ export function createXConnector(options: XConnectorOptions): XConnector {
         `Basic ${Buffer.from(`${options.clientId}:${options.clientSecret}`).toString("base64")}`,
       );
     }
+    return headers;
+  }
+
+  async function exchange(parameters: URLSearchParams): Promise<XCredentials> {
+    requireConfiguration();
     const response = await providerFetch(request, "https://api.x.com/2/oauth2/token", {
       body: parameters,
-      headers,
+      headers: clientHeaders(),
       method: "POST",
     });
     const token = tokenSchema.parse(await parseResponse(response));
@@ -131,6 +135,20 @@ export function createXConnector(options: XConnectorOptions): XConnector {
         state,
       }).toString();
       return url.toString();
+    },
+    async revokeAccess(credentials) {
+      requireConfiguration();
+      // The refresh token outlives the access token, so it goes first; X ends each separately.
+      for (const token of [credentials.refreshToken, credentials.accessToken]) {
+        if (!token) continue;
+        const response = await providerFetch(request, "https://api.x.com/2/oauth2/revoke", {
+          body: new URLSearchParams({ client_id: options.clientId, token }),
+          headers: clientHeaders(),
+          method: "POST",
+        });
+        if (!response.ok) throw await connectorHttpError(response, "x");
+        await response.body?.cancel().catch(() => undefined);
+      }
     },
     async exchangeCode(code, codeVerifier, redirectUri = options.redirectUri) {
       return exchange(

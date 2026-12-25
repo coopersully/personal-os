@@ -1119,6 +1119,29 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       );
     },
 
+    async revokeAccess(credentials) {
+      const response = await providerFetch(request, "https://oauth2.googleapis.com/revoke", {
+        body: new URLSearchParams({ token: credentials.refreshToken || credentials.accessToken }),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        method: "POST",
+      });
+      // Google answers 400 invalid_token once the grant is gone, however it went.
+      if (response.status === 400) {
+        const body: unknown = await response.json().catch(() => null);
+        if (body && typeof body === "object" && "error" in body && body.error === "invalid_token")
+          return;
+        throw new ConnectorError({
+          category: "rejected",
+          code: "google_revoke_rejected",
+          disposition: "retry",
+          message: "Google rejected the request.",
+          status: 400,
+        });
+      }
+      if (!response.ok) throw await connectorHttpError(response, "google");
+      await response.body?.cancel().catch(() => undefined);
+    },
+
     async stopCalendarWatch(credentials, channelId, resourceId, operation) {
       const result = await authenticatedRequest(
         credentials,

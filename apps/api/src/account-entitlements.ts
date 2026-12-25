@@ -131,7 +131,7 @@ export function entitledPrincipal(principal: Principal, row: AuthorityRow): Auth
 const accountRoutes: readonly [method: string, path: RegExp][] = [
   ["GET", /^\/v1\/(?:me|sessions|access-tokens|oauth\/clients)$/],
   ["PATCH", /^\/v1\/(?:me|setup)$/],
-  ["POST", /^\/v1\/(?:access-tokens|auth\/logout|auth\/email-verification)$/],
+  ["POST", /^\/v1\/(?:access-tokens|me\/delete|auth\/logout|auth\/email-verification)$/],
   ["DELETE", /^\/v1\/(?:sessions|access-tokens|oauth\/clients)\/[^/]+$/],
   ["GET", /^\/oauth\/authorize$/],
   ["POST", /^\/oauth\/authorize$/],

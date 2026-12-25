@@ -25,5 +25,5 @@ Requested by Cooper on December 25, 2026: look through Grafana and the freshness
 ## Remaining
 
 - [ ] After deployment: the account's next calendar attempt asks to reconnect, and the alert resolves.
-- [ ] The collector on the Mac Mini is restarted with the current `config.alloy`, so the app probe
-      checks `app.nohmi.xyz`. The app.nohmi.xyz move does this as its last step.
+- [x] The collector on the Mac Mini is restarted with the current `config.alloy`, so the app probe
+      checks `app.nohmi.xyz`. The app.nohmi.xyz move did this, and all three probes pass.

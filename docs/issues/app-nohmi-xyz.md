@@ -24,10 +24,11 @@ Constraint: the API and MCP addresses used by the iPhone and Mac apps do not cha
 ## Live move
 
 Follow [the app's own address](../../deploy/mac-mini/README.md#the-apps-own-address).
+Live since December 25, 2026, 20:03 UTC, on `4043728d`.
 
 - [x] Add DNS and tunnel ingress for `app.nohmi.xyz`.
-- [ ] Back up the runtime, install the controller and gateway, and set the new origins.
-- [ ] Check both sites, redirects, sign-in, the waitlist form, app links, the API and MCP.
+- [x] Back up the runtime, install the controller and gateway, and set the new origins.
+- [x] Check both sites, redirects, sign-in, the waitlist form, app links, the API and MCP.
 - [ ] Ship iPhone and Mac builds with the new origin. Until then, an iPhone build from earlier today
       does not open finance notification links that point to the new address.
 

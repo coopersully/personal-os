@@ -726,7 +726,7 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     expect((await answer(claude, true)).status).toBe(403);
     expect((await answer(owner, true)).status).toBe(200);
     await pass();
-    expect(dropbox.trashFile).toHaveBeenCalledWith(expect.anything(), "/old.zip", "rev-id:b");
+    expect(dropbox.trashFile).toHaveBeenCalledWith(expect.anything(), "id:b", "rev-id:b");
     expect((await owner.files()).files.map(({ name }) => name)).toEqual(["scan.pdf"]);
     expect((await answer(owner, true)).status).toBe(409);
     expect((await owner.change(`/changes/${asked.change.id}/undo`)).status).toBe(202);
@@ -738,6 +738,20 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     expect((await answer(owner, false, again.change.id)).status).toBe(200);
     expect((await owner.all()).questions).toEqual([]);
     expect(dropbox.trashFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a file that is already gone as in the trash, and can bring it back", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    dropbox.trashFile.mockRejectedValueOnce(failure("operator", "Gone."));
+    const sent = await owner.change("/changes", {
+      accountId: id,
+      reason: "Old",
+      files: [{ id: "id:b", trash: true }],
+    });
+    expect(sent.status).toBe(202);
+    await pass();
+    expect((await owner.all()).changes).toMatchObject([{ status: "done", canUndo: true }]);
   });
 
   it("keeps a change waiting while Dropbox is down, and says why one failed", async () => {

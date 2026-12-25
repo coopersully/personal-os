@@ -415,7 +415,13 @@ export function createCloudStorageFilesService(options: {
       await db.transaction((tx) => saveFiles(tx, account.id, [dropboxRow(moved)], now()));
       return moved.path;
     }
-    await call((credentials) => dropbox.trashFile(credentials, row.fromPath, row.revision));
+    try {
+      // Its id finds the file even where it was renamed while the question waited.
+      await call((credentials) => dropbox.trashFile(credentials, row.remoteId, row.revision));
+    } catch (error) {
+      // Already gone, perhaps by an earlier try whose answer was lost. It can still be brought back.
+      if (!(error instanceof ConnectorError && error.category === "not_found")) throw error;
+    }
     await db
       .delete(cloudStorageFiles)
       .where(

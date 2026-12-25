@@ -17,6 +17,7 @@ import {
   financePersonFactIds,
   financePersonFactsSchema,
   financeProtectionHistoryDays,
+  financeSetupBillAnchor,
   financeSpendingAccount,
   inferFinancePersonFacts,
   isBankInterestDeposit,
@@ -123,6 +124,7 @@ export function createFinancePersonFactsService({
         anchorTransactionId: financeRecurringObligations.anchorTransactionId,
         lastObservedDate: financeRecurringObligations.lastObservedDate,
         anchorDate: ownerPostingDay(userId),
+        dueAnchorDate: financeRecurringObligations.dueAnchorDate,
         currencyCode: financeRecurringObligations.sourceCurrencyCode,
         displayName: financeRecurringObligations.displayName,
         kind: financeRecurringObligations.kind,
@@ -179,7 +181,9 @@ export function createFinancePersonFactsService({
       ...row,
       expectedAmountCents: row.expectedAmount,
       datesBetween: row.confirmed?.datesBetween,
-      anchorDate: row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null,
+      anchorDate:
+        financeSetupBillAnchor(row.nextExpectedDate, row.cadence, row.dueAnchorDate) ??
+        (row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null),
       currencyCode:
         (
           row.confirmed?.currencyCode ??

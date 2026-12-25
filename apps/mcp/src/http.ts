@@ -21,14 +21,31 @@ const appBaseUrl = resolveAppBaseUrl(process.env, {
 const appLinks = createPersonalOsAppLinks(appBaseUrl, "assistant");
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 8789);
-const publicUrl = (process.env.MCP_PUBLIC_URL ?? `http://${host}:${port}`).replace(/\/$/, "");
-const resourceUrl = new URL(`${publicUrl}/mcp`);
-const resourceMetadataUrl = `${publicUrl}/.well-known/oauth-protected-resource/mcp`;
-const authorizationServer = (
-  process.env.OAUTH_AUTHORIZATION_SERVER_URL ??
-  process.env.PERSONAL_OS_API_URL ??
-  apiUrl
-).replace(/\/$/, "");
+/** One public address of this server, with the resource and authorization server it advertises. */
+function publicAddress(url: string, authorizationServerUrl: string) {
+  const publicUrl = url.replace(/\/$/, "");
+  return {
+    authorizationServer: authorizationServerUrl.replace(/\/$/, ""),
+    hostname: new URL(publicUrl).hostname,
+    resourceMetadataUrl: `${publicUrl}/.well-known/oauth-protected-resource/mcp`,
+    resourceUrl: new URL(`${publicUrl}/mcp`),
+    textingResource: new URL(`${publicUrl}/mcp/texting`),
+  };
+}
+const currentAddress = publicAddress(
+  process.env.MCP_PUBLIC_URL ?? `http://${host}:${port}`,
+  process.env.OAUTH_AUTHORIZATION_SERVER_URL ?? process.env.PERSONAL_OS_API_URL ?? apiUrl,
+);
+// Clients connected before a domain move keep the address their tokens were issued for.
+const legacyAddress =
+  process.env.LEGACY_MCP_PUBLIC_URL && process.env.LEGACY_OAUTH_AUTHORIZATION_SERVER_URL
+    ? publicAddress(
+        process.env.LEGACY_MCP_PUBLIC_URL,
+        process.env.LEGACY_OAUTH_AUTHORIZATION_SERVER_URL,
+      )
+    : undefined;
+const addressOf = (request: Request) =>
+  legacyAddress && request.hostname === legacyAddress.hostname ? legacyAddress : currentAddress;
 const security = loadMcpSecurityConfig(process.env);
 const rateLimiter = createFixedWindowRateLimiter({
   maxRequests: security.rateLimitMaxRequests,
@@ -74,10 +91,15 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/health/live", (_request, response) => response.json({ status: "ok" }));
-app.use(hostHeaderValidation([new URL(publicUrl).hostname]));
-const protectedResourceMetadata = {
-  authorization_servers: [authorizationServer],
-  resource: resourceUrl.href,
+app.use(
+  hostHeaderValidation([
+    currentAddress.hostname,
+    ...(legacyAddress ? [legacyAddress.hostname] : []),
+  ]),
+);
+const protectedResourceMetadata = (request: Request) => ({
+  authorization_servers: [addressOf(request).authorizationServer],
+  resource: addressOf(request).resourceUrl.href,
   resource_documentation: appLinks.agentAccess,
   resource_name: "nohmi",
   scopes_supported: [
@@ -107,19 +129,18 @@ const protectedResourceMetadata = {
     "texting:write",
     "texting:execute",
   ],
-};
-app.get("/.well-known/oauth-protected-resource", (_request, response) =>
-  response.json(protectedResourceMetadata),
+});
+app.get("/.well-known/oauth-protected-resource", (request, response) =>
+  response.json(protectedResourceMetadata(request)),
 );
-app.get("/.well-known/oauth-protected-resource/mcp", (_request, response) =>
-  response.json(protectedResourceMetadata),
+app.get("/.well-known/oauth-protected-resource/mcp", (request, response) =>
+  response.json(protectedResourceMetadata(request)),
 );
 
-const textingResource = new URL(`${resourceUrl.href}/texting`);
-app.get("/.well-known/oauth-protected-resource/mcp/texting", (_request, response) =>
+app.get("/.well-known/oauth-protected-resource/mcp/texting", (request, response) =>
   response.json({
-    ...protectedResourceMetadata,
-    resource: textingResource.href,
+    ...protectedResourceMetadata(request),
+    resource: addressOf(request).textingResource.href,
     resource_name: "nohmi Texting",
     scopes_supported: textingAgentScopes,
   }),
@@ -130,9 +151,7 @@ for (const path of ["/mcp", "/mcp/readonly", "/mcp/texting"]) {
   app.delete(path, methodNotAllowed);
 }
 app.post("/mcp", (request, response) => serveMcp(request, response, false));
-app.post("/mcp/texting", (request, response) =>
-  serveMcp(request, response, false, textingResource),
-);
+app.post("/mcp/texting", (request, response) => serveMcp(request, response, false, true));
 app.post("/mcp/readonly", (request, response) => serveMcp(request, response, true));
 
 const listener = app.listen(port, host, () => {
@@ -143,10 +162,11 @@ async function serveMcp(
   request: Request,
   response: Response,
   readOnly: boolean,
-  resource = resourceUrl,
+  texting = false,
 ): Promise<void> {
-  const metadata =
-    resource === textingResource ? `${resourceMetadataUrl}/texting` : resourceMetadataUrl;
+  const address = addressOf(request);
+  const resource = texting ? address.textingResource : address.resourceUrl;
+  const metadata = texting ? `${address.resourceMetadataUrl}/texting` : address.resourceMetadataUrl;
   if (!isAllowedOrigin(request.header("origin"), security.allowedOrigins)) {
     response.status(403).json({
       error: { code: -32_001, message: "This browser origin is not allowed." },

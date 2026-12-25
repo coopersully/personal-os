@@ -59,6 +59,9 @@ const configSchema = z
     ICLOUD_MAIL_IDLE_CONCURRENCY: z.coerce.number().int().min(1).max(25).default(5),
     ICLOUD_MAIL_IDLE_ENABLED: z.enum(["true", "false"]).default("false"),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+    LEGACY_API_BASE_URL: z.url().optional(),
+    LEGACY_APP_BASE_URL: z.url().optional(),
+    LEGACY_MCP_RESOURCE_URL: z.url().optional(),
     MCP_RESOURCE_URL: z.url().optional(),
     MCP_INTERNAL_SECRET: z.string().min(32).optional(),
     NATIVE_PUSH_ENABLED: z.enum(["true", "false"]).default("false"),
@@ -300,6 +303,10 @@ export type AppConfig = {
   icloudMailIdleConcurrency?: number;
   icloudMailIdleEnabled?: boolean;
   logLevel: "debug" | "info" | "warn" | "error";
+  /** The API origin and MCP resource that connections made before a domain move still use. */
+  legacyApiBaseUrl?: string;
+  legacyAppBaseUrl?: string;
+  legacyMcpResourceUrl?: string;
   mcpResourceUrl?: string;
   mcpInternalSecret?: string;
   port: number;
@@ -396,6 +403,11 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     googleRedirectUri: value.GOOGLE_REDIRECT_URI,
     icloudMailIdleConcurrency: value.ICLOUD_MAIL_IDLE_CONCURRENCY,
     icloudMailIdleEnabled: value.ICLOUD_MAIL_IDLE_ENABLED === "true",
+    ...(value.LEGACY_API_BASE_URL ? { legacyApiBaseUrl: value.LEGACY_API_BASE_URL } : {}),
+    ...(value.LEGACY_APP_BASE_URL ? { legacyAppBaseUrl: value.LEGACY_APP_BASE_URL } : {}),
+    ...(value.LEGACY_MCP_RESOURCE_URL
+      ? { legacyMcpResourceUrl: value.LEGACY_MCP_RESOURCE_URL }
+      : {}),
     logLevel: value.LOG_LEVEL,
     mcpResourceUrl: value.MCP_RESOURCE_URL ?? `${value.API_BASE_URL}/mcp`,
     ...(value.MCP_INTERNAL_SECRET ? { mcpInternalSecret: value.MCP_INTERNAL_SECRET } : {}),

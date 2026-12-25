@@ -427,6 +427,81 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     ).toEqual([4000, 6000]);
     expect(await spending()).toBe(100);
   });
+  it("keeps a manual transaction that a bill match or reimbursement still points at", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const remove = async (id: string) => {
+      const { data } = await f.service.getFinanceTransaction(userId, id);
+      if (!data.editRevision) throw new Error("Missing edit revision");
+      return f.service.removeFinanceTransaction(
+        id,
+        {
+          expectedEditRevision: data.editRevision,
+          expectedTransactionUpdatedAt: data.updatedAt,
+          idempotencyKey: randomUUID(),
+        },
+        f.context,
+      );
+    };
+    const kept = { code: "conflict", message: expect.stringContaining("can't be removed") };
+    await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    await expect(remove(f.actual.id)).rejects.toMatchObject(kept);
+
+    const manual = {
+      userId,
+      accountId: f.account.id,
+      amount: 3000,
+      currencyCode: "USD",
+      transactionDate: "2026-03-01",
+    };
+    const [lunch] = await database.db
+      .insert(financeTransactions)
+      .values({ ...manual, merchant: "Lunch", direction: "expense" })
+      .returning();
+    const [repayment] = await database.db
+      .insert(financeTransactions)
+      .values({ ...manual, merchant: "Alex", direction: "income" })
+      .returning();
+    const [mistake] = await database.db
+      .insert(financeTransactions)
+      .values({ ...manual, merchant: "Typed twice", direction: "expense" })
+      .returning();
+    if (!lunch || !repayment || !mistake) throw new Error("Missing manual transactions");
+    const [share] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        userId,
+        transactionId: lunch.id,
+        categoryId: f.allocation.categoryId,
+        amount: 3000,
+        allocationOrder: 0,
+        treatment: "reimbursable",
+      })
+      .returning();
+    if (!share) throw new Error("Missing reimbursable share");
+    const [claim] = await database.db
+      .insert(financeReimbursements)
+      .values({
+        userId,
+        allocationId: share.id,
+        expectedAmount: 3000,
+        receivedAmount: 3000,
+        status: "received",
+        rationale: "Alex paid back lunch",
+      })
+      .returning();
+    if (!claim) throw new Error("Missing claim");
+    await database.db.insert(financeReimbursementMatches).values({
+      userId,
+      reimbursementId: claim.id,
+      creditTransactionId: repayment.id,
+      amount: 3000,
+      rationale: "Alex paid back lunch",
+    });
+    await expect(remove(lunch.id)).rejects.toMatchObject(kept);
+    await expect(remove(repayment.id)).rejects.toMatchObject(kept);
+    await expect(remove(mistake.id)).resolves.toMatchObject({ data: { removed: true } });
+  });
   it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
     const f = await fixture();
     const userId = f.user.id;

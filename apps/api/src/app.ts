@@ -56,6 +56,7 @@ import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { createAccountDeletionService } from "./account-deletion-service.js";
+import { createAccountEmailService } from "./account-email-service.js";
 import {
   type AuthenticatedPrincipal,
   getAccountEntitlements,
@@ -263,7 +264,7 @@ import { registerWeekPlanRoutes } from "./routes/week-plan.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
-import { hashToken } from "./security.js";
+import { hashToken, secretMatches } from "./security.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
@@ -329,6 +330,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
   runFinanceNotifications: () => Promise<void> | null;
   runKnowledgePurge: () => Promise<void>;
   /** Withdraws bank, Google and X access left behind by deleted accounts. */
+  sendAccountEmails: () => Promise<{ failed: number; expired: number }>;
   revokeDeletedCredentials: () => Promise<{ failed: number; expired: number }>;
   dispatchNativePush: () => Promise<void> | null;
   /** One pass over due looks through Mail for missed accounts; `null` while quiescing. */
@@ -460,11 +462,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now: () => now().getTime(),
     windowMs: 15 * 60_000,
   });
-  // Anyone can type an address here; bound how many reset emails one inbox can be sent.
-  const recoveryEmailRateLimiter = createFixedWindowRateLimiter({
+  // Anyone can type an address here. Each network gets a few reset emails for it, so nobody else
+  // can use up the owner's, and the wider limit bounds what one inbox can be sent in all.
+  const recoveryNetworkRateLimiter = createFixedWindowRateLimiter({
     maxRequests: 5,
     now: () => now().getTime(),
     windowMs: 15 * 60_000,
+  });
+  const recoveryEmailRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 15,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
+  });
+  // Wrong passwords for one address, however many networks they come from.
+  const wrongPasswordRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 30,
+    now: () => now().getTime(),
+    windowMs: 60 * 60_000,
   });
   const auth = createAuthService({
     db: dependencies.db,
@@ -714,6 +728,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           secret: dependencies.config.plaidSecret,
         })
       : undefined);
+  const accountEmails = createAccountEmailService({
+    db: dependencies.db,
+    now,
+    send: {
+      email_changed: (address) => sendEmailChangedNotice(address),
+      password_reset: (address) => sendPasswordReset(address),
+    },
+  });
   const accountDeletion = createAccountDeletionService({
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
@@ -1390,34 +1412,51 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     return context.json({ challenge: await invitePhone.start(inviteCode, phone) });
   });
   app.post("/v1/auth/login", async (context) => {
-    const result = await auth.login(
-      await parseBody(context, loginInputSchema),
-      metadata(context, dependencies.config.trustProxy),
-    );
+    const input = await parseBody(context, loginInputSchema);
+    // Counted for any address typed, so a refusal doesn't say whether it has an account.
+    const account = hashToken(input.email);
+    const limit = wrongPasswordRateLimiter.check(account);
+    // Guessing on purpose must not lock the owner out where they already use nohmi. Elsewhere,
+    // resetting the password opens it again.
+    if (
+      !limit.allowed &&
+      !(await auth.signedInFrom(
+        input.email,
+        requestSource(context, dependencies.config.trustProxy),
+      ))
+    ) {
+      context.header("retry-after", String(limit.retryAfterSeconds));
+      throw new AppError(
+        "rate_limited",
+        "Too many wrong passwords. Reset your password, or try again in an hour.",
+      );
+    }
+    const result = await auth.login(input, metadata(context, dependencies.config.trustProxy));
+    if (limit.allowed) wrongPasswordRateLimiter.refund(account);
     setSessionCookie(context, dependencies, result.token, result.expiresAt);
     return context.json({ sessionToken: result.token, user: result.user });
   });
   app.post("/v1/auth/recovery", async (context) => {
     const input = await parseBody(context, requestPasswordResetInputSchema);
     // Counted before looking for an account, so a refusal doesn't say whether there is one.
-    const limit = recoveryEmailRateLimiter.check(hashToken(input.email));
+    const address = hashToken(input.email);
+    const network = recoveryNetworkRateLimiter.check(
+      `${address}:${requestSource(context, dependencies.config.trustProxy)}`,
+    );
+    const limit = network.allowed ? recoveryEmailRateLimiter.check(address) : network;
     if (!limit.allowed) {
       context.header("retry-after", String(limit.retryAfterSeconds));
       throw new AppError("rate_limited", "Too many reset emails. Try again in a few minutes.");
     }
-    const reset = await auth.createPasswordResetToken(input.email);
-    if (reset) {
-      try {
-        await sendPasswordReset(reset.email, reset.token);
-      } catch {
-        // Keep this response identical whether the account exists or delivery is temporarily unavailable.
-      }
-    }
+    await accountEmails.requestPasswordReset(input.email);
+    // Not awaited: waiting only when there is an account would show that there is one.
+    void sendAccountEmails();
     return context.body(null, 204);
   });
   app.post("/v1/auth/password-reset", async (context) => {
     const input = await parseBody(context, resetPasswordInputSchema);
-    await auth.resetPassword(input.token, input.password);
+    const address = await auth.resetPassword(input.token, input.password, input.disconnectAgents);
+    wrongPasswordRateLimiter.clear(hashToken(address));
     return context.body(null, 204);
   });
   app.post("/v1/auth/email-verification/confirm", async (context) => {
@@ -1647,18 +1686,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     let principal: AuthenticatedPrincipal;
     if (authorization?.startsWith("Bearer ")) {
       const audience = context.req.header("x-personal-os-mcp-resource");
-      const internalKey = context.req.header("x-personal-os-mcp-key");
-      if (
-        isTextingResource(audience) &&
-        (!internalKey || internalKey !== dependencies.config.mcpInternalSecret)
-      ) {
+      const internal = secretMatches(
+        context.req.header("x-personal-os-mcp-key"),
+        dependencies.config.mcpInternalSecret,
+      );
+      if (isTextingResource(audience) && !internal) {
         throw new AppError("unauthorized", "The texting connector could not be authenticated.");
       }
       principal = await auth.authenticateAccessToken(
         authorization.slice(7),
-        audience && internalKey && internalKey === dependencies.config.mcpInternalSecret
-          ? audience
-          : undefined,
+        audience && internal ? audience : undefined,
         context.get("requestId"),
         isTextingResource(audience),
       );
@@ -1877,7 +1914,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const input = await parseBody(context, updateUserInputSchema);
     if (input.email !== undefined) limitConfirmationEmail(context);
     const user = await auth.updateUser(context.get("principal").userId, input);
-    if (input.email !== undefined) await sendVerificationAfterSave(context, user);
+    if (input.email !== undefined) {
+      void sendAccountEmails();
+      await sendVerificationAfterSave(context, user);
+    }
     return context.json({ user });
   });
   app.post("/v1/me/delete", async (context) => {
@@ -2544,7 +2584,35 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }
   }
 
-  async function sendPasswordReset(emailAddress: string, token: string): Promise<void> {
+  /** The per-minute job sends whatever this misses. */
+  async function sendAccountEmails(): Promise<void> {
+    await accountEmails.deliver().catch(() => {
+      dependencies.log?.({
+        durationMs: 0,
+        event: "account_email_failed",
+        method: "SCHEDULER",
+        path: "/internal/account-emails",
+        requestId: randomUUID(),
+        status: 503,
+      });
+    });
+  }
+
+  async function sendEmailChangedNotice(emailAddress: string): Promise<void> {
+    const url = `${dependencies.config.appBaseUrl}/support`;
+    await email.send({
+      html: `<p>The email for your nohmi account was changed, so this address no longer signs in.</p><p>If you didn’t do this, <a href="${url}">contact support</a> right away.</p>`,
+      subject: "Your nohmi email was changed",
+      text: `The email for your nohmi account was changed, so this address no longer signs in. If you didn’t do this, contact support right away: ${url}`,
+      to: emailAddress,
+    });
+  }
+
+  async function sendPasswordReset(emailAddress: string): Promise<void> {
+    const reset = await auth.createPasswordResetToken(emailAddress);
+    // The account moved to another address since the link was asked for.
+    if (!reset) return;
+    const { token } = reset;
     const url = `${dependencies.config.appBaseUrl}/?resetPassword=${encodeURIComponent(token)}`;
     await email.send({
       html: `<p>Reset your nohmi password:</p><p><a href="${url}">Reset password</a></p>`,
@@ -2561,6 +2629,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     runFinanceNotifications() {
       return financeNotificationRuntime.run();
     },
+    sendAccountEmails: accountEmails.deliver,
     revokeDeletedCredentials: accountDeletion.revokeCredentials,
     /** Purges memory past its Trash retention at most every six hours. A failed pass retries
      * on the next scheduler tick. */

@@ -89,7 +89,7 @@ it("signs in with a trimmed email, locks inputs while waiting and clears the pas
 });
 it.each([
   [401, "Email or password is incorrect."],
-  [429, "Too many attempts. Please try again later."],
+  [429, "Too many attempts. Reset your password or try again later."],
   [500, "Couldn’t sign in. Check your connection and try again."],
 ])(
   "reports a %i login failure and leaves credentials available for correction",

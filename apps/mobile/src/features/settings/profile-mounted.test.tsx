@@ -289,13 +289,22 @@ it("counts an email as saved when only its capital letters differ from the store
   const email = screen.getByLabelText("Email");
   fireEvent.change(email, { target: { value: h.user.email.toUpperCase() } });
   expect(screen.getByText("Save changes")).toBeDisabled();
+  expect(screen.queryByLabelText("Password")).toBeNull();
   h.update.mockResolvedValueOnce({ ...h.user, email: "alex.new@example.com" });
   fireEvent.change(email, { target: { value: "Alex.New@Example.com" } });
+  // A new address needs the password; without one nothing is sent.
+  fireEvent.click(screen.getByText("Save changes"));
+  expect(h.update).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2hunter2" } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Profile updated", { id: "profile-toast" }),
   );
-  expect(h.update).toHaveBeenCalledWith({ email: "alex.new@example.com" });
+  expect(h.update).toHaveBeenCalledWith({
+    email: "alex.new@example.com",
+    currentPassword: "hunter2hunter2",
+  });
+  expect(screen.queryByLabelText("Password")).toBeNull();
   expect(screen.getByText("Save changes")).toBeDisabled();
   act(() => h.close?.());
   expect(h.confirm).not.toHaveBeenCalled();

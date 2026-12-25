@@ -95,7 +95,7 @@ operational ledger.
 | `GOOGLE_CALENDAR_WEBHOOK_URL` | Exact API Calendar notification endpoint; no query or fragment |
 | `ICLOUD_MAIL_IDLE_ENABLED` | Independent bounded IMAP IDLE signal gate; defaults off |
 | `ICLOUD_MAIL_IDLE_CONCURRENCY` | Per-task IDLE concurrency, from 1 through 25 (default: 5) |
-| `RESEND_API_KEY` | Resend API key used only for account verification and password recovery email |
+| `RESEND_API_KEY` | Resend API key used only for account verification, password recovery and email-change notices |
 | `AUTH_RATE_LIMIT_MAX_REQUESTS` | Maximum register/login/recovery and app registration attempts per source and endpoint window (default: `20`). App token renewals get 20 times as many. An IPv6 `/64` counts as one source |
 | `AUTH_RATE_LIMIT_WINDOW_SECONDS` | Auth request rate-limit window in seconds (default: `300`) |
 | `TRUST_PROXY` | Set only behind a trusted reverse proxy so forwarded client IPs can be used safely |

@@ -1498,7 +1498,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/me": {
         get: { security, responses: { 200: { description: "Current user" } } },
-        patch: { security, responses: { 200: { description: "Current user updated" } } },
+        patch: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          responses: {
+            200: { description: "Current user updated" },
+            403: { description: "Changing the email needs the current password" },
+          },
+        },
       },
       "/v1/me/delete": {
         post: {

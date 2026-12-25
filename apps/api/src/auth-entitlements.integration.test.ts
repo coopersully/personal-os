@@ -98,7 +98,8 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       metadata,
     );
     const session = `Session ${created.token}`;
-    const change = (email: string) => request(session, "/v1/me", "PATCH", { email });
+    const change = (email: string) =>
+      request(session, "/v1/me", "PATCH", { currentPassword: account.password, email });
     const resend = () => request(session, "/v1/auth/email-verification", "POST");
     expect((await resend()).status).toBe(204);
     for (let sent = 1; sent < 5; sent += 1)
@@ -125,7 +126,6 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       log: () => {},
       email: { send: sent },
     });
-    // A new network each time, so only the address typed can be what is counted.
     const ask = (email: string, network: number) =>
       recovery.request("/v1/auth/recovery", {
         body: JSON.stringify({ email }),
@@ -135,18 +135,24 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
         },
         method: "POST",
       });
-    for (let network = 1; network <= 5; network += 1)
-      expect((await ask("owner@example.com", network)).status).toBe(204);
-    const refused = await ask("OWNER@example.com", 6);
+    for (let asked = 1; asked <= 5; asked += 1)
+      expect((await ask("owner@example.com", 1)).status).toBe(204);
+    const refused = await ask("OWNER@example.com", 1);
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect(sent).toHaveBeenCalledTimes(5);
+
+    // Someone else using up theirs leaves the owner's own, until one inbox has had 15 in all.
+    for (let network = 2; network <= 11; network += 1)
+      expect((await ask("owner@example.com", network)).status).toBe(204);
+    expect((await ask("owner@example.com", 12)).status).toBe(429);
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(15));
 
     // An address with no account is refused at the same point, so the limit gives nothing away.
-    for (let network = 7; network <= 11; network += 1)
+    for (let network = 1; network <= 15; network += 1)
       expect((await ask("nobody@example.com", network)).status).toBe(204);
-    expect((await ask("nobody@example.com", 12)).status).toBe(429);
-    expect(sent).toHaveBeenCalledTimes(5);
+    expect((await ask("nobody@example.com", 16)).status).toBe(429);
+    await recovery.sendAccountEmails();
+    expect(sent).toHaveBeenCalledTimes(15);
   });
 
   it("counts every address in one IPv6 network as the same sign-in source", async () => {
@@ -884,6 +890,21 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     await expect(auth.login({ email, password }, metadata)).resolves.toMatchObject({
       user: { email },
     });
+  });
+
+  it("ends agent access with a reset only when asked", async () => {
+    const email = "reset-agents@example.com";
+    const { bearer } = await credentials(email);
+    const reset = async (disconnectAgents: boolean) => {
+      const link = await auth.createPasswordResetToken(email);
+      await auth.resetPassword(link?.token ?? "", account.password, disconnectAgents);
+    };
+    const path = "/v1/finances/authority-probe";
+    await reset(false);
+    expect((await request(bearer, path)).status).toBe(200);
+    await reset(true);
+    expect((await request(bearer, path)).status).toBe(401);
+    handler.mockClear();
   });
 
   it("redacts corrupted grants before any handler can run for either credential", async () => {

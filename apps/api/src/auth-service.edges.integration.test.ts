@@ -48,8 +48,14 @@ describe.sequential("auth service edges", { timeout: 30_000 }, () => {
     expect(await auth.isOwner(ownerId)).toBe(true);
 
     // Moving away and back asks for a new confirmation.
-    await auth.updateUser(ownerId, { email: "owner-elsewhere@example.com" });
-    const returned = await auth.updateUser(ownerId, { email: "owner@example.com" });
+    await auth.updateUser(ownerId, {
+      currentPassword: "FixtureOnly123!",
+      email: "owner-elsewhere@example.com",
+    });
+    const returned = await auth.updateUser(ownerId, {
+      currentPassword: "FixtureOnly123!",
+      email: "owner@example.com",
+    });
     expect(returned.canManageInvitations).toBe(false);
     expect(await auth.isOwner(ownerId)).toBe(false);
   });
@@ -82,7 +88,10 @@ describe.sequential("auth service edges", { timeout: 30_000 }, () => {
     expect((await auth.verifyEmail(verification)).emailVerified).toBe(true);
 
     const sentToOld = await auth.createEmailVerificationToken(user.id);
-    await auth.updateUser(user.id, { email: "someone-else@example.com" });
+    await auth.updateUser(user.id, {
+      currentPassword: "FixtureOnly123!",
+      email: "someone-else@example.com",
+    });
     await expect(auth.verifyEmail(sentToOld)).rejects.toMatchObject({ code: "invalid_request" });
     expect((await auth.getUser(user.id)).emailVerified).toBe(false);
     await expect(auth.resetPassword(reset?.token ?? "", "AnotherOnly123!")).rejects.toMatchObject({

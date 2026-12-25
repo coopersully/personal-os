@@ -31,8 +31,11 @@ the same data, and setup that repeats itself and stalls at the end.
 - [x] **Any real profile change still blocked a waiting budget.** Notes, employment and insurance no longer
       do. Income, household, savings, debts and planning still ask for a new look.
 - [x] **A blocked budget offered no way forward.** Its page now opens the budget for changes.
-- [ ] **Cash flow stays empty after setup confirms pay and bills.** Setup never writes the schedule.
-      Write it, fill in items already confirmed, and leave interest and ended sources out of the count.
+- [x] **Cash flow stayed empty after setup confirmed pay and bills.** Confirmed items now show on their next
+      date, and interest is left out of the count. Setup still writes no schedule, on purpose: a bill with
+      one stops moving to its next date when its charge arrives, until each payment is matched by hand.
+- [ ] **A bill with a confirmed schedule needs every payment matched by hand.** Match clear charges
+      automatically, as bills without a schedule already do. Then setup can write schedules.
 - [ ] **Detail pages on the Mac have no Back or actions.**
 - [ ] **"Needs your input" never asks the question.** Use the one-card decision with answers.
 - [ ] **The setup budget step can stop with no history and no way to type an amount.**

@@ -930,7 +930,7 @@ it("keeps expected bill and income signs and reports unconfirmed source schedule
   mount(<FinancePlanScreen />);
   await screen.findByText(/−\$500.00/);
   expect(screen.getByText("Unavailable")).toBeTruthy();
-  expect(screen.getByText(/1 sources need schedule confirmation/)).toBeTruthy();
+  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
 });
 it("shows goals and suppresses untrustworthy wealth aggregates", async () => {
   h.params = { view: "Wealth" };

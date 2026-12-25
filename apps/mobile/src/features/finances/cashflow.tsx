@@ -13,6 +13,7 @@ import {
   useRecurringItems,
 } from "./cashflow-data";
 import {
+  confirmedWithoutSchedule,
   isObligation,
   occurrenceStateLabel,
   openOccurrences,
@@ -60,7 +61,42 @@ export function FinanceCashflow() {
     !!query.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
   const occurrences = openOccurrences(query.data?.occurrences);
+  const recurring = useRecurringItems();
+  const accounts = useCashflowAccounts();
+  const itemIcon = useItemIcon();
+  const { next, unscheduled } = confirmedWithoutSchedule(query.data, recurring.data?.data, range);
   const hold = useRecurringHold();
+  const rows = [
+    ...occurrences.map((item) => ({
+      date: item.localDate,
+      row: (
+        <FinanceRow
+          key={item.key}
+          title={item.displayName}
+          subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · ${financeLabel(item.matchState)}`}
+          value={expectedAmount(item)}
+          valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
+          icon={upcomingCategory(item, categories.data).icon}
+          onPress={range ? () => openOccurrence(item, range) : undefined}
+          hold={hold(item.source.kind, item.source.id)}
+        />
+      ),
+    })),
+    ...next.map(({ kind, item, date }) => ({
+      date,
+      row: (
+        <FinanceRow
+          key={`${kind}:${item.id}`}
+          title={item.displayName}
+          subtitle={recurringSummary(item)}
+          value={`${kind === "income" ? "" : "−"}${recurringAmount(item, accounts.data?.accounts)}`}
+          icon={itemIcon(item)}
+          onPress={() => page("item", { kind, id: item.id })}
+          hold={hold(kind, item.id)}
+        />
+      ),
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
   return (
     <>
       <ReadState query={query}>
@@ -70,27 +106,17 @@ export function FinanceCashflow() {
           account balance.
         </Copy>
         <Card>
-          {occurrences.length ? (
-            occurrences.map((item) => (
-              <FinanceRow
-                key={item.key}
-                title={item.displayName}
-                subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · ${financeLabel(item.matchState)}`}
-                value={expectedAmount(item)}
-                valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
-                icon={upcomingCategory(item, categories.data).icon}
-                onPress={range ? () => openOccurrence(item, range) : undefined}
-                hold={hold(item.source.kind, item.source.id)}
-              />
-            ))
+          {rows.length ? (
+            rows.map(({ row }) => row)
           ) : (
             <Copy secondary>No scheduled income or bills in the next 30 days.</Copy>
           )}
         </Card>
-        {!!query.data?.unavailableSources.length && (
+        {!recurring.isPending && !!unscheduled && (
           <Copy secondary>
-            {query.data.unavailableSources.length} sources need schedule confirmation before they
-            can appear here.
+            {unscheduled === 1
+              ? "1 item needs a confirmed next date before it can appear here."
+              : `${unscheduled} items need a confirmed next date before they can appear here.`}
           </Copy>
         )}
       </ReadState>

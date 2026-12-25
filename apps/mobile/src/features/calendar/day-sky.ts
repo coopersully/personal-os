@@ -30,6 +30,8 @@ export type SkyBlock = {
   finished: boolean;
   /** On a calendar the person shows but can't change, so it is drawn as an outline. */
   theirs?: boolean;
+  /** It marks when the person works, so it is drawn but takes no free time. */
+  workHours?: boolean;
 };
 
 const hour = 60;
@@ -174,6 +176,7 @@ export function daySky({
       lanes: columns,
       finished: Date.parse(event.endsAt) <= now.getTime(),
       theirs: theirs.has(event),
+      workHours: marksWorkHours(event.title),
     }))
     // Last night's event is over; it must not stretch today's sky back to midnight.
     .filter((block) => !(block.finished && block.start === 0));
@@ -185,7 +188,12 @@ export function daySky({
     })
     .filter((block) => block.end > block.start);
   // The server leaves other people's events out of what is busy, but a gap never runs under one.
-  const free = offer ? gaps : carve(gaps, blocks);
+  const free = offer
+    ? gaps
+    : carve(
+        gaps,
+        blocks.filter(({ workHours }) => !workHours),
+      );
   const first = Math.min(minute - nowMargin, ...[...blocks, ...free].map(({ start }) => start));
   const last = Math.max(minute + nowMargin, ...[...blocks, ...free].map(({ end }) => end));
   return {
@@ -200,9 +208,9 @@ export function daySky({
 
 /**
  * What the drawing shows, in words; the times and names are in the list below it. `earlier` says
- * whether the events that already ended today are all known.
+ * whether the events that already ended today are all known, or a repeating event could not be read.
  */
-export function daySkyLabel(sky: DaySky, earlier: "complete" | "unread") {
+export function daySkyLabel(sky: DaySky, earlier: "complete" | "repeating" | "unread") {
   const finished = sky.blocks.filter((block) => block.finished).length;
   const current = sky.blocks.filter((block) => !block.finished && block.start <= sky.now).length;
   const ahead = sky.blocks.length - finished - current;
@@ -219,6 +227,7 @@ export function daySkyLabel(sky: DaySky, earlier: "complete" | "unread") {
         ? "No events that hold your time."
         : null,
     earlier === "unread" ? "Events from earlier today aren’t shown." : null,
+    earlier === "repeating" ? "Some repeating events may be missing." : null,
   ]
     .filter(Boolean)
     .join(" ");

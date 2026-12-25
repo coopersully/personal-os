@@ -538,6 +538,7 @@ it("keeps a nohmi all-day event on its own dates while the phone keeps another t
     provider: "local",
     calendarId: "local",
     allDay: true,
+    status: "tentative",
     // Thursday, between New York midnights.
     startsAt: "2026-12-10T05:00:00.000Z",
     endsAt: "2026-12-11T05:00:00.000Z",
@@ -546,7 +547,9 @@ it("keeps a nohmi all-day event on its own dates while the phone keeps another t
   h.api.listEvents = vi.fn().mockResolvedValue([trip]);
   mount(<CalendarRoute />);
   await press("Agenda");
-  expect(await screen.findAllByRole("button", { name: /^Conference/ })).toHaveLength(1);
+  expect(
+    await screen.findAllByRole("button", { name: /^Conference, All day, Tentative/ }),
+  ).toHaveLength(1);
   cleanup();
 
   await openEvent(trip);

@@ -127,9 +127,12 @@ export function eventOccursOnDay(event: CalendarEvent, day: LocalDate, timeZone:
   );
 }
 
-/** One time an event happens. A repeating event is listed once for each, always under one id. */
-export const occurrenceKey = (event: Pick<CalendarEvent, "id" | "startsAt">) =>
-  `${event.id}-${event.startsAt}`;
+/**
+ * One time an event happens. A repeating event is listed once for each, always under one id. An
+ * event that happens once keeps its key when it moves, so a moved one keeps the keyboard focus.
+ */
+export const occurrenceKey = (event: Pick<CalendarEvent, "id" | "startsAt" | "recurrence">) =>
+  event.recurrence?.length ? `${event.id}-${event.startsAt}` : event.id;
 
 const byStart = (left: CalendarEvent, right: CalendarEvent) =>
   new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime() ||

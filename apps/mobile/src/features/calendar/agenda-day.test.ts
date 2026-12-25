@@ -104,6 +104,34 @@ describe("one day of the agenda", () => {
     ]);
   });
 
+  it("keeps the clock of a marker whose time is already said", () => {
+    const { rows } = agendaDay({
+      events: [lunch],
+      day,
+      timeZone: zone,
+      now: new Date(at("13:00")),
+      today: true,
+    });
+    expect(rows[1]).toMatchObject({ kind: "now", time: null, clock: "1:00 PM" });
+  });
+
+  it("keeps free time from another zone's day inside this one", () => {
+    const { rows } = agendaDay({
+      events: [standup],
+      day,
+      timeZone: zone,
+      now: new Date(at("08:00")),
+      free: [
+        { startsAt: at("22:00"), endsAt: at("02:00", 18), minutes: 240 },
+        { startsAt: at("02:00", 18), endsAt: at("10:00", 18), minutes: 480 },
+      ],
+    });
+    expect(said(rows)).toEqual([
+      ["9:30 AM", "Standup: 15 min"],
+      ["10:00 PM", "2 hr free"],
+    ]);
+  });
+
   it("leaves out the marker once the day is over", () => {
     const { earlier, rows } = agendaDay({
       events: [standup],
@@ -132,6 +160,9 @@ describe("one day of the agenda", () => {
     expect(details(19, trip)).toEqual([[null, "Trip: Until 12:00 PM"]]);
     expect(details(17, event("Train", at("23:00"), at("01:00", 18)))).toEqual([
       ["11:00 PM", "Train: Until 1:00 AM the next day"],
+    ]);
+    expect(details(17, event("Party", at("23:00"), at("00:00", 19)))).toEqual([
+      ["11:00 PM", "Party: Until Wed, Nov 18"],
     ]);
     expect(
       details(17, event("Pick up", at("16:00"), at("16:00"), { status: "tentative" })),

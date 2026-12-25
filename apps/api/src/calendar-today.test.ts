@@ -638,9 +638,21 @@ describe("day checks", () => {
       longestStretch([
         { from: 0, to: hour },
         { from: hour + 5 * 60_000, to: 2 * hour },
+        // One long event is a choice, and does not hide the stretch before it.
         { from: 3 * hour, to: 6 * hour },
       ]),
-    ).toEqual({ from: 3 * hour, to: 6 * hour });
+    ).toEqual({ from: 0, to: 2 * hour });
+    expect(longestStretch([{ from: 0, to: 3 * hour }])).toBeNull();
+  });
+
+  it("takes a planned meal for a break, however short", () => {
+    const minute = 60_000;
+    const meetings = [
+      { from: 0, to: 90 * minute },
+      { from: 100 * minute, to: 190 * minute },
+    ];
+    expect(longestStretch(meetings)).toEqual({ from: 0, to: 190 * minute });
+    expect(longestStretch(meetings, [{ from: 90 * minute, to: 100 * minute }])).toBeNull();
   });
 });
 

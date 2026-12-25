@@ -11380,7 +11380,7 @@ List the records nohmi folded into one event for an explicit time window. list_e
 
 ## list_events
 
-List the unified Calendar projection for an explicit time window. A repeating event is listed once for each time it happens in the window, always under the same id; changing it by that id changes the whole series. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.
+List the unified Calendar projection for an explicit time window. A repeating event is listed once for each time it happens in the window, with the times of that occurrence. A Google occurrence has its own id, and changing it changes only that one. Occurrences of any other calendar share the series id, and changing it changes the whole series, so read the series times with get_event before editing them. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.
 
 - Domain: calendar; stage: inspect; policy: read_only.
 - Grants (all): calendar:read.

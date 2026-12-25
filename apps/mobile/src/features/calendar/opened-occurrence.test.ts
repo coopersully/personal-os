@@ -1,6 +1,11 @@
 import type { CalendarEvent } from "@personal-os/domain";
 import { expect, it } from "vitest";
-import { asOpened, rememberOccurrence } from "./opened-occurrence";
+import {
+  asOpened,
+  forgetOccurrence,
+  openedOccurrence,
+  rememberOccurrence,
+} from "./opened-occurrence";
 
 const series = {
   id: "work",
@@ -17,14 +22,21 @@ const opened = {
 
 it("shows a repeating event at the time that was opened, until the event changes", () => {
   rememberOccurrence(opened);
-  expect(asOpened(series)).toEqual(opened);
-  expect(asOpened({ ...series, id: "other" }).startsAt).toBe(series.startsAt);
+  const time = openedOccurrence();
+  expect(asOpened(series, time)).toEqual(opened);
+  expect(asOpened({ ...series, id: "other" }, time).startsAt).toBe(series.startsAt);
   const changed = { ...series, updatedAt: "2026-12-26T00:00:00.000Z" };
-  expect(asOpened(changed)).toBe(changed);
-  expect(asOpened(undefined)).toBeUndefined();
+  expect(asOpened(changed, time)).toBe(changed);
+  expect(asOpened(undefined, time)).toBeUndefined();
 });
 
 it("keeps nothing for an event that happens once", () => {
   rememberOccurrence({ ...opened, recurrence: [] });
-  expect(asOpened(series)).toBe(series);
+  expect(asOpened(series, openedOccurrence())).toBe(series);
+});
+
+it("hands a time to one page only, so the event's address alone opens its own record", () => {
+  rememberOccurrence(opened);
+  forgetOccurrence();
+  expect(asOpened(series, openedOccurrence())).toBe(series);
 });

@@ -384,23 +384,36 @@ function without(ranges: readonly Range[], taken: readonly Range[]) {
 }
 
 /**
- * The longest stretch of `busy` with no break, where gaps shorter than `breakMinutes` join two
- * commitments into one stretch; null when there is nothing busy.
+ * The longest stretch of back-to-back `commitments` with no break; null when there is none. A gap
+ * shorter than `calendarBreakMinimumMinutes` is no break, but a planned `meal` always is, however
+ * short. One event alone is a choice, so it is not a stretch.
  */
 export function longestStretch(
-  busy: readonly Range[],
-  breakMinutes = calendarBreakMinimumMinutes,
+  commitments: readonly Range[],
+  meals: readonly Range[] = [],
 ): Range | null {
-  const sorted = [...busy].sort((left, right) => left.from - right.from);
-  let longest: Range | null = null;
-  let stretch: Range | null = null;
-  for (const interval of sorted) {
-    if (stretch && interval.from - stretch.to < breakMinutes * 60_000)
-      stretch = { from: stretch.from, to: Math.max(stretch.to, interval.to) };
-    else stretch = { ...interval };
-    if (!longest || stretch.to - stretch.from > longest.to - longest.from) longest = stretch;
+  const stretches: Range[] = [];
+  for (const { from, to } of without(commitments, meals).sort(
+    (left, right) => left.from - right.from,
+  )) {
+    const last = stretches.at(-1);
+    if (
+      last &&
+      from - last.to < calendarBreakMinimumMinutes * 60_000 &&
+      !meals.some((meal) => meal.from < from && meal.to > last.to)
+    )
+      last.to = Math.max(last.to, to);
+    else stretches.push({ from, to });
   }
-  return longest;
+  return stretches
+    .filter(
+      (stretch) => !commitments.some(({ from, to }) => from <= stretch.from && to >= stretch.to),
+    )
+    .reduce<Range | null>(
+      (longest, stretch) =>
+        longest && longest.to - longest.from >= stretch.to - stretch.from ? longest : stretch,
+      null,
+    );
 }
 
 export type WeekStart = "sunday" | "monday";
@@ -778,10 +791,7 @@ function dayChecks(input: {
         freeBlocks(window, commitments, calendarMealMinimumMinutes).length > 0,
     };
   });
-  const run = longestStretch(without(commitments, planned));
-  // One event alone is a choice; only events back to back leave no break between them.
-  const stretch =
-    run && commitments.some(({ from, to }) => from <= run.from && to >= run.to) ? null : run;
+  const stretch = longestStretch(commitments, planned);
   const stretchMinutes = stretch ? Math.floor((stretch.to - stretch.from) / 60_000) : 0;
   const tasks = (input.tasks ?? [])
     .filter(

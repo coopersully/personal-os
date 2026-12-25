@@ -561,6 +561,18 @@ it("offers a retry after a failed read and one notice for a failed pull-to-refre
   expect(screen.getByRole("button", { name: /^Founders day/ })).toBeVisible();
 });
 
+it("rereads today's free time when the agenda is pulled to refresh", async () => {
+  const today = vi.fn().mockRejectedValue(new Error("offline"));
+  (h.api as Record<string, unknown>).getCalendarToday = today;
+  mount(<CalendarRoute />);
+  press("Agenda");
+  await waitFor(() => expect(today).toHaveBeenCalledTimes(1));
+  await screen.findByRole("button", { name: /^Founders day/ });
+  press("Pull to refresh");
+  await waitFor(() => expect(today).toHaveBeenCalledTimes(2));
+  expect(h.refreshFailed).not.toHaveBeenCalled();
+});
+
 it("asks for a timezone before reading any events", () => {
   h.timezone = undefined;
   mount(<CalendarRoute />);

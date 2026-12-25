@@ -7,6 +7,7 @@ import type {
 } from "@personal-os/domain";
 import { isNotionCalendarCopy } from "@personal-os/domain";
 import { eventPlace, occurrenceKey } from "./logic";
+import { occurrenceEvent } from "./today";
 
 /*
  * One real event can sit on several calendars. The API folds the copies it is sure about
@@ -177,7 +178,13 @@ export function applyAnswers(
     for (const copy of copies) {
       if (answers[pairKey(original, copy)] === "different" && !byId.has(copy.id)) {
         byId.set(copy.id, copy);
-        shown.set(occurrenceKey(copy), copy);
+        // A copy of a series comes once, at its first date; it happens whenever the original does.
+        for (const { startsAt, endsAt } of copy.recurrence.length
+          ? events.filter(({ id }) => id === eventId)
+          : [copy]) {
+          const occurrence = { ...copy, startsAt, endsAt };
+          shown.set(occurrenceKey(occurrence), occurrence);
+        }
       } else folded.set(eventId, [...(folded.get(eventId) ?? []), copy]);
     }
   }
@@ -211,10 +218,10 @@ export function applyAnswers(
   };
 }
 
-/** Today's answer without the events in `hidden`, such as a copy or one hidden while away. */
+/** Today's answer without the occurrences in `hidden`, by key, such as a copy or one hidden while away. */
 export function withoutEvents(today: CalendarToday, hidden: ReadonlySet<string>): CalendarToday {
   if (!hidden.size) return today;
-  const keep = (item: CalendarOccurrence) => !hidden.has(item.event.id);
+  const keep = (item: CalendarOccurrence) => !hidden.has(occurrenceKey(occurrenceEvent(item)));
   const later = today.later.filter(keep);
   const next =
     today.next && !keep(today.next.occurrence)

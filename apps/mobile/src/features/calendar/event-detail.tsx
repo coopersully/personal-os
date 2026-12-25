@@ -1,6 +1,6 @@
 import { readableText } from "@personal-os/domain";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { type PropsWithChildren, useEffect, useMemo, useRef } from "react";
+import { type PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
@@ -35,7 +35,7 @@ import {
   reminderLabel,
   timeZoneName,
 } from "./logic";
-import { asOpened } from "./opened-occurrence";
+import { asOpened, forgetOccurrence, openedOccurrence } from "./opened-occurrence";
 import { CalendarDot, Card, Copy, SectionTitle } from "./ui";
 
 const conferenceStates = {
@@ -73,6 +73,8 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   const { timeZone = "UTC" } = useCalendarScope();
   const query = useCalendarEvent(typeof id === "string" ? id : undefined);
   const calendars = useCalendars();
+  const [opened] = useState(openedOccurrence);
+  useEffect(forgetOccurrence, []);
   // A delete that settles after the person left this page must not close whatever is open now.
   const shown = useRef(true);
   useEffect(() => {
@@ -82,7 +84,9 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
     };
   }, []);
   // Blocks linked to the same occurrence on another calendar come with the list read.
-  const { event } = useEventOccurrence(useMemo(() => asOpened(query.data), [query.data]));
+  const { event } = useEventOccurrence(
+    useMemo(() => asOpened(query.data, opened), [query.data, opened]),
+  );
   // The list's copy may be stale; actions wait for the record the API confirms.
   const confirmed = !query.isPlaceholderData;
   // Changes apply to the saved record, whose times are the series' own.

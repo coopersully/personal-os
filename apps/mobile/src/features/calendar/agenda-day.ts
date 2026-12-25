@@ -33,7 +33,7 @@ export type AgendaRow = {
   | { kind: "event"; event: CalendarEvent; running: boolean; detail: string }
   | { kind: "free"; words: string }
   | { kind: "note"; note: DayNote }
-  | { kind: "now" }
+  | { kind: "now"; clock: string }
 );
 export type AgendaDay = { allDay: AllDayItem[]; earlier: AgendaRow[]; rows: AgendaRow[] };
 
@@ -49,9 +49,8 @@ export function agendaDetail(event: CalendarEvent, day: LocalDate, timeZone: str
   const running = start <= now.getTime() && end > now.getTime();
   // What holds other events, such as a work day, is read by when it ends.
   const long = minutes >= calendarLongEventMinutes || marksWorkHours(event.title);
-  const lastDay = localDateAt(new Date(end - 1), timeZone);
   const time = label.startsWith("From ")
-    ? `Until ${sameLocalDate(lastDay, addLocalDays(day, 1)) ? `${formatClock(event.endsAt, timeZone)} the next day` : formatDay(lastDay, "short")}`
+    ? `Until ${sameLocalDate(localDateAt(new Date(end), timeZone), addLocalDays(day, 1)) ? `${formatClock(event.endsAt, timeZone)} the next day` : formatDay(localDateAt(new Date(end - 1), timeZone), "short")}`
     : label.startsWith("Until ")
       ? label
       : long
@@ -150,8 +149,9 @@ export function agendaDay({
     });
   }
   for (const block of free) {
-    const at = Math.max(Date.parse(block.startsAt), today ? current : 0);
-    const minutes = Math.floor((Date.parse(block.endsAt) - at) / 60_000);
+    // Away from home, the account's day can reach into another day here.
+    const at = Math.max(Date.parse(block.startsAt), today ? current : 0, from);
+    const minutes = Math.floor((Math.min(Date.parse(block.endsAt), to) - at) / 60_000);
     if (minutes < 1) continue;
     timed.push({
       at,
@@ -172,12 +172,13 @@ export function agendaDay({
       over: false,
       row: { kind: "note", key: note.key, time: null, note },
     });
+  const clock = formatClock(now.toISOString(), timeZone);
   if (today && timed.some(({ over }) => !over))
     timed.push({
       at: current,
       order: 1.5,
       over: false,
-      row: { kind: "now", key: "now", time: formatClock(now.toISOString(), timeZone) },
+      row: { kind: "now", key: "now", time: clock, clock },
     });
   timed.sort(
     (one, other) =>

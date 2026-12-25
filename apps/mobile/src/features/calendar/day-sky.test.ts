@@ -184,12 +184,26 @@ describe("the sky", () => {
     ]);
   });
 
+  it("keeps free time under work hours, and takes it out under other people's events", () => {
+    const free = { startsAt: at("10:00"), endsAt: at("17:00"), minutes: 420 };
+    const day = (title: string) =>
+      answer({
+        happeningNow: [occurrence(title, at("09:00"), at("17:00"), {}, { countsAsNext: false })],
+        freeTime: { ...answer().freeTime, blocks: [free] },
+      });
+    expect(sky(day("Work")).free).toEqual([{ start: 600, end: 1020 }]);
+    expect(sky(day("Offsite")).free).toEqual([]);
+  });
+
   it("says in words what it draws", () => {
     expect(daySkyLabel(sky(answer()), "complete")).toBe(
       "Your day as a sky. No events that hold your time.",
     );
     expect(daySkyLabel(sky(answer()), "unread")).toBe(
       "Your day as a sky. Events from earlier today aren’t shown.",
+    );
+    expect(daySkyLabel(sky(answer()), "repeating")).toBe(
+      "Your day as a sky. Some repeating events may be missing.",
     );
     const today = answer({
       happeningNow: [occurrence("Now", at("09:30"), at("10:30"))],

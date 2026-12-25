@@ -32,53 +32,59 @@ export function AllDayStrip({
   if (!items.length) return null;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      {items.map(({ key, event, count }) => (
-        <EventPressable
-          key={key}
-          event={event}
-          accessibilityRole="button"
-          accessibilityLabel={[
-            event.title,
-            "All day",
-            count,
-            event.status === "cancelled" ? "Cancelled" : null,
-            calendars.get(event.calendarId)?.name,
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          accessibilityHint="Opens event details"
-          hitSlop={{ top: 4, bottom: 4 }}
-          onPress={() => open(event)}
-          style={({ pressed }) => ({
-            minHeight: 36,
-            maxWidth: "100%",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 12,
-            paddingVertical: 6,
-            borderRadius: 18,
-            backgroundColor: withAlpha(eventColor(event, calendars), 0.17),
-            opacity: pressed || event.status === "cancelled" ? 0.6 : 1,
-          })}
-        >
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={largestText}
-            style={{ ...textStyle.subheadline, flexShrink: 1, color: t.ink, fontWeight: "600" }}
+      {items.map(({ key, event, count }) => {
+        const facts = [count, event.status === "tentative" ? "Tentative" : null]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <EventPressable
+            key={key}
+            event={event}
+            accessibilityRole="button"
+            accessibilityLabel={[
+              event.title,
+              "All day",
+              count,
+              event.status === "tentative" ? "Tentative" : null,
+              event.status === "cancelled" ? "Cancelled" : null,
+              calendars.get(event.calendarId)?.name,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            accessibilityHint="Opens event details"
+            hitSlop={{ top: 4, bottom: 4 }}
+            onPress={() => open(event)}
+            style={({ pressed }) => ({
+              minHeight: 36,
+              maxWidth: "100%",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 18,
+              backgroundColor: withAlpha(eventColor(event, calendars), 0.17),
+              opacity: pressed || event.status === "cancelled" ? 0.6 : 1,
+            })}
           >
-            {event.title}
-          </Text>
-          {!!count && (
             <Text
+              numberOfLines={1}
               maxFontSizeMultiplier={largestText}
-              style={{ ...textStyle.footnote, color: t.ink }}
+              style={{ ...textStyle.subheadline, flexShrink: 1, color: t.ink, fontWeight: "600" }}
             >
-              {count}
+              {event.title}
             </Text>
-          )}
-        </EventPressable>
-      ))}
+            {!!facts && (
+              <Text
+                maxFontSizeMultiplier={largestText}
+                style={{ ...textStyle.footnote, color: t.ink }}
+              >
+                {facts}
+              </Text>
+            )}
+          </EventPressable>
+        );
+      })}
     </View>
   );
 }
@@ -200,7 +206,7 @@ export function AgendaTimeline({
               <View
                 testID="agenda-now"
                 accessible
-                accessibilityLabel={`Now, ${row.time}`}
+                accessibilityLabel={`Now, ${row.clock}`}
                 style={{ height: textStyle.headline.lineHeight, justifyContent: "center" }}
               >
                 <View style={{ height: 2, borderRadius: 1, backgroundColor: nowColor }} />

@@ -89,7 +89,8 @@ export function roundButtonTone(theme: ReturnType<typeof useTheme>, workspace: s
   return workspace === "tasks" ||
     workspace === "mail" ||
     workspace === "calendar" ||
-    workspace === "finances"
+    workspace === "finances" ||
+    workspace === "notes"
     ? { fill: theme[workspace], ink: theme.white }
     : { fill: theme.ink, ink: theme.canvas };
 }

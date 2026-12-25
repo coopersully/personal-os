@@ -8,10 +8,8 @@ const runs = {
   js: "js",
   javascript: "js",
   mjs: "js",
-  jsx: "jsx",
   ts: "ts",
   typescript: "ts",
-  tsx: "tsx",
 } as const;
 export type RunnableLanguage = (typeof runs)[keyof typeof runs];
 export const runnableLanguage = (language: string): RunnableLanguage | null =>

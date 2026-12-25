@@ -13,6 +13,7 @@ export const icons = {
   location: require("../../assets/navigation/MapPin.png"),
   send: require("../../assets/navigation/CircleArrowUp.png"),
   arrowUp: require("../../assets/navigation/ArrowUp.png"),
+  arrowDown: require("../../assets/navigation/ArrowDown.png"),
   categoryTags: require("../../assets/navigation/Tags.png"),
   categoryLayers: require("../../assets/navigation/Layers.png"),
   categoryCircleHelp: require("../../assets/navigation/CircleHelp.png"),
@@ -116,6 +117,23 @@ export const icons = {
   basketball: require("../../assets/navigation/Basketball.png"),
   swimming: require("../../assets/navigation/Swimming.png"),
   moneyBag: require("../../assets/navigation/MoneyBag.png"),
+
+  bold: require("../../assets/navigation/Bold.png"),
+  italic: require("../../assets/navigation/Italic.png"),
+  link: require("../../assets/navigation/Link.png"),
+  undo: require("../../assets/navigation/Undo.png"),
+  redo: require("../../assets/navigation/Redo.png"),
+  numberList: require("../../assets/navigation/NumberList.png"),
+  bulletList: require("../../assets/navigation/BulletList.png"),
+  quote: require("../../assets/navigation/Quote.png"),
+  board: require("../../assets/navigation/Board.png"),
+  text: require("../../assets/navigation/Text.png"),
+  keyboard: require("../../assets/navigation/Keyboard.png"),
+  outdent: require("../../assets/navigation/ArrowLeft.png"),
+  indent: require("../../assets/navigation/ArrowRight.png"),
+  play: require("../../assets/navigation/Play.png"),
+  divider: require("../../assets/navigation/Minus.png"),
+  copy: require("../../assets/navigation/Copy.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof icons;

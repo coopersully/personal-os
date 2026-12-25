@@ -8,7 +8,16 @@ import {
   noteRecordRefSchema,
 } from "./blocks.js";
 
-export const noteColors = ["amber", "red", "pink", "purple", "blue", "green", "gray"] as const;
+export const noteColors = [
+  "orange",
+  "amber",
+  "green",
+  "teal",
+  "blue",
+  "purple",
+  "pink",
+  "gray",
+] as const;
 export const noteColorSchema = z.enum(noteColors);
 export type NoteColor = z.infer<typeof noteColorSchema>;
 

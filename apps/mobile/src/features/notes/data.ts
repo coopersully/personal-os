@@ -1,0 +1,190 @@
+import type { Note, NoteBlock, UpdateNoteInput } from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
+import { actionToast, confirmWithUndo } from "../../components/action-toast";
+import { plainReason } from "../../lib/plain-reason";
+import { useShownInterval } from "../../navigation/shown";
+import { useAuth } from "../auth/context";
+import { forgetDraft, readDraft, readDrafts, writeDraft } from "./drafts";
+import { pageKey, refreshLists } from "./queries";
+import { type NewPage, NoteSession } from "./session";
+
+/** Open pages, and closed ones with words still on their way. Leaving a page loses nothing. */
+const sessions = new Map<string, { session: NoteSession; open: number }>();
+let owner: string | undefined;
+const drafts = (user: string) => ({
+  write: (draft: Parameters<typeof writeDraft>[1]) => writeDraft(user, draft),
+  forget: (id: string) => forgetDraft(user, id),
+});
+type Opening = { note: Note } | { start: NewPage; blocks?: NoteBlock[] };
+
+function useSessions() {
+  const { session: auth, state } = useAuth();
+  const client = useQueryClient();
+  const user = state.user?.id;
+  if (user && user !== owner) {
+    // Another person signed in on this device. Their pages are not these.
+    for (const { session } of sessions.values()) session.stop();
+    sessions.clear();
+    owner = user;
+  }
+  const get = useCallback(
+    (id: string, opening: Opening | null): NoteSession | null => {
+      const known = sessions.get(id);
+      if (known) return known.session;
+      if (!user) return null;
+      const draft = readDraft(user, id);
+      if (!draft && !opening) return null;
+      const session = new NoteSession({
+        id,
+        api: () => auth.api(),
+        drafts: drafts(user),
+        onSaved: (note) => client.setQueryData(pageKey(id), note),
+        ...(draft ? { draft } : (opening as Opening)),
+      });
+      sessions.set(id, { session, open: 0 });
+      return session;
+    },
+    [auth, client, user],
+  );
+  return { get, client, user };
+}
+const settled = (id: string) => {
+  const held = sessions.get(id);
+  if (held && !held.open && !held.session.dirty) sessions.delete(id);
+};
+
+/** One open page: its words as they are here, kept in step with the server. */
+export function useNoteSession(id: string, start: { page: NewPage; blocks?: NoteBlock[] } | null) {
+  const { get, client } = useSessions();
+  const api = useAuth().session.api();
+  const known = !!sessions.get(id)?.session.read().note;
+  const page = useQuery({
+    queryKey: pageKey(id),
+    queryFn: () => api.getNote(id),
+    // A page that was never saved is not on the server to read.
+    enabled: !start || known,
+    refetchInterval: useShownInterval(20_000),
+    refetchOnMount: "always",
+  });
+  const session = get(
+    id,
+    page.data
+      ? { note: page.data }
+      : start
+        ? { start: start.page, ...(start.blocks && { blocks: start.blocks }) }
+        : null,
+  );
+  const { data } = page;
+  useEffect(() => {
+    if (data) session?.receive(data);
+  }, [data, session]);
+  useEffect(() => {
+    const held = sessions.get(id);
+    if (!session || !held) return;
+    held.open += 1;
+    if (session.dirty) void session.save();
+    const app = AppState.addEventListener("change", (state) => {
+      if (state !== "active") void session.save();
+    });
+    return () => {
+      app.remove();
+      held.open -= 1;
+      session.close();
+      void session.save().then(() => {
+        settled(id);
+        void refreshLists(client);
+      });
+    };
+  }, [id, session, client]);
+  return { session, page };
+}
+const never = () => () => {};
+const nothing = () => null;
+export const useSnapshot = (session: NoteSession | null) =>
+  useSyncExternalStore(session?.subscribe ?? never, session?.read ?? nothing);
+
+/** Sends what an earlier visit could not, once Notes is opened again. */
+export function useKeptDrafts() {
+  const { get, client, user } = useSessions();
+  useEffect(() => {
+    if (!user) return;
+    for (const { id } of readDrafts(user)) {
+      if (sessions.has(id)) continue;
+      const session = get(id, null);
+      void session?.save().then((saved) => {
+        settled(id);
+        if (saved) void refreshLists(client);
+      });
+    }
+  }, [get, client, user]);
+}
+
+/** Changes to a page that are not its words: where it is, how it looks and whether it is there. */
+export function useNoteChanges() {
+  const api = useAuth().session.api();
+  const client = useQueryClient();
+  const applied = (note: Note) => {
+    client.setQueryData(pageKey(note.id), note);
+    sessions.get(note.id)?.session.receive(note);
+    void refreshLists(client);
+    return note;
+  };
+  const failed = (what: string, error: unknown) => {
+    actionToast(what).error(plainReason(error));
+    return null;
+  };
+  const update = async (id: string, input: UpdateNoteInput, what = "Couldn’t change this page") => {
+    try {
+      return applied(await api.updateNote(id, input));
+    } catch (error) {
+      return failed(what, error);
+    }
+  };
+  const restore = async (id: string) => {
+    try {
+      return applied(await api.restoreNote(id));
+    } catch (error) {
+      return failed("Couldn’t put this page back", error);
+    }
+  };
+  return {
+    applied,
+    update,
+    restore,
+    trash: async (id: string) => {
+      try {
+        await sessions.get(id)?.session.save();
+        applied(await api.trashNote(id));
+      } catch (error) {
+        failed("Couldn’t move this page to Trash", error);
+        return false;
+      }
+      confirmWithUndo(
+        "Moved to Trash",
+        {},
+        {
+          revert: async () => {
+            applied(await api.restoreNote(id));
+            return "undone";
+          },
+          current: () => true,
+        },
+      );
+      return true;
+    },
+    remove: async (id: string) => {
+      try {
+        await api.deleteNoteForever(id);
+      } catch (error) {
+        failed("Couldn’t delete this page", error);
+        return false;
+      }
+      sessions.delete(id);
+      client.removeQueries({ queryKey: pageKey(id) });
+      void refreshLists(client);
+      return true;
+    },
+  };
+}

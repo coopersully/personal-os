@@ -1,0 +1,425 @@
+import {
+  hasBlockText,
+  type NoteBlock,
+  type NoteExample,
+  type NoteRecord,
+  noteRecordHref,
+} from "@personal-os/domain";
+import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+  Platform,
+  Pressable,
+  type StyleProp,
+  Text,
+  TextInput,
+  type TextInputInstance,
+  type TextLayoutEvent,
+  type TextStyle,
+  View,
+} from "react-native";
+import { Chevron } from "../../components/chevron";
+import { useHoldMenu } from "../../components/hold-menu";
+import { Icon } from "../../components/icons";
+import { Pop } from "../../components/motion";
+import type { RowAction } from "../../components/row-action-button";
+import { RowActions } from "../../components/row-actions";
+import { tabular, useTheme, withAlpha } from "../../theme";
+import { CodeFoot, codeText, HighlightedCode } from "./code-block";
+import type { Caret, Selection } from "./editing";
+import { type FieldKeys, useFieldKeys } from "./field-keys";
+import { InlineText } from "./inline-text";
+import { RecordCard } from "./record-block";
+import { TableBlockView } from "./table-block";
+import { tappedCharacter } from "./tap";
+
+/** What a block asks of the page it is on. The page keeps one of these for its whole life. */
+export type BlockHost = FieldKeys & {
+  open: (id: string, shown: number | null) => void;
+  type: (id: string, text: string) => void;
+  select: (id: string, selection: Selection) => void;
+  focused: (id: string) => void;
+  blurred: (id: string) => void;
+  check: (id: string) => void;
+  fold: (id: string) => void;
+  language: (id: string, language: string) => void;
+  table: (id: string, rows: string[][]) => void;
+  pick: (id: string) => void;
+  menu: (block: NoteBlock) => RowAction[];
+  save: () => Promise<unknown>;
+};
+
+const textStyles: Record<string, TextStyle> = {
+  heading1: { fontSize: 26, lineHeight: 32, fontWeight: "700", letterSpacing: -0.4 },
+  heading2: { fontSize: 21, lineHeight: 27, fontWeight: "700", letterSpacing: -0.2 },
+  heading3: { fontSize: 18, lineHeight: 24, fontWeight: "600" },
+  body: { fontSize: 17, lineHeight: 25 },
+};
+const indentWidth = 28;
+const styleOf = (block: NoteBlock): TextStyle =>
+  block.type === "heading"
+    ? (textStyles[`heading${block.level}`] as TextStyle)
+    : (textStyles.body as TextStyle);
+const hints: Partial<Record<NoteBlock["type"], string>> = {
+  heading: "Heading",
+  todo: "To-do",
+  bullet: "List",
+  number: "List",
+  toggle: "Section",
+  quote: "Quote",
+  code: "Code",
+};
+
+function BlockField({
+  id,
+  text,
+  style,
+  hint,
+  code,
+  caret,
+  host,
+}: {
+  id: string;
+  text: string;
+  style: StyleProp<TextStyle>;
+  hint: string;
+  code: boolean;
+  caret: Caret | null;
+  host: BlockHost;
+}) {
+  const t = useTheme();
+  const field = useRef<TextInputInstance>(null);
+  const keys = useFieldKeys(field, { id, text, code, host });
+  useLayoutEffect(() => {
+    if (!caret || !field.current) return;
+    field.current.focus();
+    const input = field.current as unknown as {
+      setSelection?: (start: number, end: number) => void;
+      setSelectionRange?: (start: number, end: number) => void;
+    };
+    (input.setSelectionRange ?? input.setSelection)?.call(input, caret.at, caret.end ?? caret.at);
+  }, [caret]);
+  return (
+    <TextInput
+      ref={field}
+      multiline
+      scrollEnabled={false}
+      accessibilityLabel={hint}
+      value={text}
+      placeholder={hint}
+      placeholderTextColor={withAlpha(t.ink, 0.32)}
+      selectionColor={t.notes}
+      onChangeText={(next) => host.type(id, next)}
+      onSelectionChange={({ nativeEvent }) => host.select(id, nativeEvent.selection)}
+      onFocus={() => host.focused(id)}
+      onBlur={() => host.blurred(id)}
+      {...(code && { autoCorrect: false, autoCapitalize: "none", spellCheck: false })}
+      {...keys}
+      style={[
+        style,
+        {
+          padding: 0,
+          paddingTop: 0,
+          paddingBottom: 0,
+          margin: 0,
+          borderWidth: 0,
+          textAlignVertical: "top",
+        },
+        Platform.OS === "web" &&
+          ({ outlineWidth: 0, resize: "none", overflow: "hidden" } as object),
+      ]}
+    />
+  );
+}
+
+function Lead({
+  block,
+  number,
+  folded,
+  disabled,
+  host,
+}: {
+  block: NoteBlock;
+  number: number | undefined;
+  folded: boolean;
+  disabled: boolean;
+  host: BlockHost;
+}): ReactNode {
+  const t = useTheme();
+  const line = { height: 25, alignItems: "center", justifyContent: "center" } as const;
+  switch (block.type) {
+    case "bullet":
+      return (
+        <View style={[line, { width: indentWidth }]}>
+          <View
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 3,
+              ...(block.indent % 2
+                ? { borderWidth: 1.5, borderColor: t.ink }
+                : { backgroundColor: t.ink }),
+            }}
+          />
+        </View>
+      );
+    case "number":
+      return (
+        <View style={[line, { minWidth: indentWidth, paddingRight: 6 }]}>
+          <Text style={{ color: t.ink, fontSize: 17, ...tabular }}>{number}.</Text>
+        </View>
+      );
+    case "todo":
+      return (
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={block.text || "To-do"}
+          accessibilityState={{ checked: block.checked, disabled }}
+          aria-checked={block.checked}
+          disabled={disabled}
+          onPress={() => host.check(block.id)}
+          hitSlop={{ top: 9, bottom: 9, left: 12, right: 6 }}
+          style={{ width: indentWidth + 4, height: 25, justifyContent: "center" }}
+        >
+          <Pop
+            on={block.checked}
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: 7,
+              borderCurve: "continuous",
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: block.checked ? 0 : 2,
+              borderColor: withAlpha(t.ink, 0.28),
+              backgroundColor: block.checked ? t.notes : "transparent",
+            }}
+          >
+            {block.checked && <Icon name="save" size={14} color={t.white} />}
+          </Pop>
+        </Pressable>
+      );
+    case "toggle":
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${folded ? "Open" : "Fold"} ${block.text || "section"}`}
+          accessibilityState={{ expanded: !folded }}
+          aria-expanded={!folded}
+          onPress={() => host.fold(block.id)}
+          hitSlop={{ top: 9, bottom: 9, left: 12, right: 6 }}
+          style={[line, { width: indentWidth }]}
+        >
+          <Chevron direction={folded ? "right" : "down"} size="text" />
+        </Pressable>
+      );
+    default:
+      return null;
+  }
+}
+
+export type BlockRowProps = {
+  block: NoteBlock;
+  pageId: string;
+  number: number | undefined;
+  folded: boolean;
+  /** Drawn as a field. The one being left stays a field until the next has the keyboard. */
+  field: boolean;
+  /** Where to put the caret. A new object each time it should move. */
+  caret: Caret | null;
+  /** Only the first line of an empty page says what to do. */
+  first: boolean;
+  /** Null while nothing is being selected. */
+  picked: boolean | null;
+  example: NoteExample | undefined;
+  records: ReadonlyMap<string, NoteRecord> | undefined;
+  readOnly: boolean;
+  host: BlockHost;
+};
+
+export const BlockRow = memo(function BlockRow({
+  block,
+  pageId,
+  number,
+  folded,
+  field,
+  caret,
+  first,
+  picked,
+  example,
+  records,
+  readOnly,
+  host,
+}: BlockRowProps) {
+  const t = useTheme();
+  const lines = useRef<TextLayoutEvent["nativeEvent"]["lines"] | null>(null);
+  const selecting = picked !== null;
+  const words = hasBlockText(block) ? block.text : "";
+  const name = words || hints[block.type] || "Line";
+  const actions = readOnly || selecting ? undefined : host.menu(block);
+  const { props: holding, menu, held } = useHoldMenu(name.slice(0, 60), actions);
+  const more = actions && (block.type === "record" || block.type === "divider") && (
+    <RowActions label="Actions" actions={actions} />
+  );
+
+  let body: ReactNode;
+  if (!hasBlockText(block)) {
+    body =
+      block.type === "record" ? (
+        <Pressable {...holding} disabled={!actions} accessible={false} style={{ flex: 1 }}>
+          <RecordCard
+            reference={block.record}
+            record={records?.get(noteRecordHref(block.record))}
+            disabled={selecting}
+          />
+        </Pressable>
+      ) : block.type === "table" ? (
+        <TableBlockView
+          block={block}
+          disabled={readOnly || selecting}
+          onChange={(rows) => host.table(block.id, rows)}
+        />
+      ) : (
+        <Pressable
+          {...holding}
+          accessibilityLabel="Divider"
+          style={{ flex: 1, height: 28, justifyContent: "center" }}
+        >
+          <View style={{ height: 1, backgroundColor: withAlpha(t.ink, 0.16) }} />
+        </Pressable>
+      );
+  } else {
+    const code = block.type === "code";
+    const done = block.type === "todo" && block.checked;
+    const style: TextStyle = {
+      ...(code ? codeText : styleOf(block)),
+      color: done ? t.secondary : t.ink,
+      ...(done && { textDecorationLine: "line-through" }),
+    };
+    const text = field ? (
+      <BlockField
+        id={block.id}
+        text={block.text}
+        style={style}
+        hint={hints[block.type] ?? (first ? "Start writing, or type / to add something" : "")}
+        code={code}
+        caret={caret}
+        host={host}
+      />
+    ) : (
+      <Pressable
+        {...holding}
+        accessibilityRole={readOnly ? "text" : undefined}
+        accessibilityLabel={words || hints[block.type] || "Empty line"}
+        accessibilityHint={readOnly || selecting ? undefined : "Edits this line"}
+        disabled={readOnly || selecting}
+        onPress={(event) => host.open(block.id, tappedCharacter(event, lines.current))}
+        {...(Platform.OS === "web" && { dataSet: { words: "" } })}
+        style={{ cursor: "text", opacity: held ? 0.6 : 1 } as object}
+      >
+        {code ? (
+          <HighlightedCode text={block.text} language={block.language} />
+        ) : words || !first ? (
+          <InlineText
+            source={block.text}
+            style={style}
+            records={records}
+            onTextLayout={({ nativeEvent }) => {
+              lines.current = nativeEvent.lines;
+            }}
+          />
+        ) : (
+          <Text style={[style, { color: withAlpha(t.ink, 0.32) }]}>
+            Start writing, or type / to add something
+          </Text>
+        )}
+      </Pressable>
+    );
+    body =
+      code || block.type === "quote" ? (
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            borderRadius: 14,
+            borderCurve: "continuous",
+            backgroundColor: t.surface,
+            paddingHorizontal: 14,
+            paddingTop: 12,
+            paddingBottom: code ? 6 : 12,
+          }}
+        >
+          {text}
+          {code && (
+            <CodeFoot
+              block={block}
+              example={example}
+              pageId={pageId}
+              beforeRun={host.save}
+              onLanguage={(language) => host.language(block.id, language)}
+            />
+          )}
+        </View>
+      ) : (
+        <View style={{ flex: 1, minWidth: 0 }}>{text}</View>
+      );
+  }
+  const roomy = block.type === "code" || block.type === "quote" || !hasBlockText(block);
+  const row = (
+    <View
+      pointerEvents={selecting ? "none" : "auto"}
+      style={{
+        flex: selecting ? 1 : undefined,
+        flexDirection: "row",
+        alignItems: "flex-start",
+        paddingLeft: block.indent * indentWidth,
+        paddingTop: block.type === "heading" ? 16 : roomy ? 6 : 4,
+        paddingBottom: roomy ? 6 : 4,
+      }}
+    >
+      <Lead
+        block={block}
+        number={number}
+        folded={folded}
+        disabled={readOnly || selecting}
+        host={host}
+      />
+      {body}
+      {more}
+      {menu}
+    </View>
+  );
+  if (!selecting) return row;
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={`Select ${name}`}
+      accessibilityState={{ checked: picked }}
+      aria-checked={picked}
+      onPress={() => host.pick(block.id)}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        borderRadius: 10,
+        backgroundColor: picked ? withAlpha(t.notes, 0.14) : "transparent",
+      }}
+    >
+      <View
+        style={{
+          width: 22,
+          height: 22,
+          marginLeft: 6,
+          borderRadius: 11,
+          alignItems: "center",
+          justifyContent: "center",
+          borderWidth: picked ? 0 : 2,
+          borderColor: withAlpha(t.ink, 0.22),
+          backgroundColor: picked ? t.notes : "transparent",
+        }}
+      >
+        {picked && <Icon name="save" size={14} color={t.white} />}
+      </View>
+      {row}
+    </Pressable>
+  );
+});

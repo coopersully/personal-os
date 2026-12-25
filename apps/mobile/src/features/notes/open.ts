@@ -1,0 +1,50 @@
+import type { NoteRecordKind, NoteRecordRef } from "@personal-os/domain";
+import { randomUUID } from "expo-crypto";
+import { type Href, router } from "expo-router";
+import { offerLink } from "../links/pending";
+
+/** Where a record opens. An email has no page of its own: it opens over the one on screen. */
+function recordPath({ kind, id }: NoteRecordRef & { kind: Exclude<NoteRecordKind, "mail"> }): Href {
+  switch (kind) {
+    case "page":
+      return { pathname: "/notes/page", params: { id } } as Href;
+    case "task":
+      return { pathname: "/task-editor", params: { id, kind: "task" } };
+    case "project":
+      return { pathname: "/tasks/project", params: { projectId: id, view: "all" } };
+    case "goal":
+      return { pathname: "/task-goal", params: { id } };
+    case "event":
+      return { pathname: "/calendar-event", params: { id } };
+    case "account":
+      return { pathname: "/finance-account", params: { id } };
+  }
+}
+export function openRecord({ kind, id }: NoteRecordRef) {
+  if (kind === "mail") offerLink({ kind: "conversation", id });
+  else router.push(recordPath({ kind, id }));
+}
+export const openNote = (id: string) => openRecord({ kind: "page", id });
+
+/** Opens an empty page. Nothing is made on the server until something is written on it. */
+export function newNote(
+  start: {
+    parentId?: string;
+    kind?: "collection";
+    about?: NoteRecordRef;
+    /** The choice a page starts with, for one added to a board's column. */
+    value?: { field: string; option: string };
+  } = {},
+) {
+  router.push({
+    pathname: "/notes/page",
+    params: {
+      id: randomUUID(),
+      new: "1",
+      ...(start.parentId && { parent: start.parentId }),
+      ...(start.kind && { kind: start.kind }),
+      ...(start.value && { value: `${start.value.field}:${start.value.option}` }),
+      ...(start.about && { about: `${start.about.kind}:${start.about.id}` }),
+    },
+  } as Href);
+}

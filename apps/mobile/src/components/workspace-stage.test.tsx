@@ -137,7 +137,7 @@ it("keeps every workspace in place and says which one is shown", async () => {
 
 it("declares every workspace, because the tabs leave out any page that isn't", () => {
   render(stage(new QueryClient()));
-  expect(declared(tabs())).toEqual(["index", "tasks", "mail", "finances", "calendar"]);
+  expect(declared(tabs())).toEqual(["index", "tasks", "mail", "finances", "calendar", "notes"]);
 });
 
 it("fades the new page in over the old one, which stays solid", () => {
@@ -174,7 +174,7 @@ it("loads the other workspaces one by one, only when it is quiet and they may be
   await pass(1_200);
   expect(h.prefetch.mock.calls).toEqual([["/tasks"]]);
   await pass(10_000);
-  expect(h.prefetch.mock.calls).toEqual([["/tasks"], ["/finances"], ["/calendar"]]);
+  expect(h.prefetch.mock.calls).toEqual([["/tasks"], ["/finances"], ["/calendar"], ["/notes"]]);
 });
 
 it("rereads what went stale when a workspace is opened again, and nothing else", async () => {

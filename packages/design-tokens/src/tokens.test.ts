@@ -102,13 +102,13 @@ describe("design tokens", () => {
       pairs.push(["focusRing", background, roles.focusRing, 3]);
       pairs.push(["task-row statusOpen", background, rows.statusOpen, 3]);
       pairs.push(["task-row statusCompleted", background, rows.statusCompleted, 3]);
-      for (const workspace of ["Today", "Tasks", "Mail", "Calendar", "Finances"] as const) {
+      for (const workspace of ["Today", "Tasks", "Mail", "Calendar", "Finances", "Notes"] as const) {
         // Identity tints label navigation on the canvas; on cards they mark icons and edges.
         const minimum = background === "canvas" ? 4.5 : 3;
         pairs.push([`workspace${workspace}`, background, roles[`workspace${workspace}`], minimum]);
       }
     }
-    for (const workspace of ["Tasks", "Mail", "Calendar", "Finances"] as const) {
+    for (const workspace of ["Tasks", "Mail", "Calendar", "Finances", "Notes"] as const) {
       pairs.push([`workspaceFill${workspace}`, "white", roles[`workspaceFill${workspace}`], 4.5]);
     }
     pairs.push(["onPrimary", "primary", roles.onPrimary, 4.5]);

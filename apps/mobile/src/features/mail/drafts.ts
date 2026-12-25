@@ -406,7 +406,7 @@ export function useDraftWrites() {
         if (owner) {
           const key = sendKey(owner, draft.id);
           const unprepared = () => {
-            failed("Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.");
+            failed("Couldn’t prepare this device to send safely, so nothing was sent. Try again.");
             return { state: "unsent" as const, draft };
           };
           if (!(await restoreMarks(owner))) return unprepared();

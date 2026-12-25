@@ -667,7 +667,7 @@ function ConversationReader({
                 This conversation isn’t available
               </Text>
               <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
-                Message text is never stored on this iPhone, so reading it needs a connection.
+                Message text is never stored on this device, so reading it needs a connection.
               </Text>
               <SettingsAccentProvider workspace="mail">
                 {/* The row sizes the line to its label, so the label starts on the copy's edge. */}

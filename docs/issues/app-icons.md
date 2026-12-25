@@ -19,6 +19,7 @@ workspace icons.
 - [x] A setup page in the iPhone app (Settings, Look, Workspace icons) that opens each one to add
 - [x] The same guide on the public site at `/home-screen/`
 - [x] Both paths kept on nohmi.xyz when the app moves to app.nohmi.xyz
+- [x] Mail added from Safari on iOS 27: right icon and name, and the steps name the buttons iOS shows
 - [ ] Opened from the Home Screen on a simulator, with "Open as Web App" on and off
 
 ## Acceptance

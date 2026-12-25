@@ -49,3 +49,9 @@ export function dayAndTime(value: string, now = Date.now(), timeZone?: string) {
   const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
   return `${name ?? shortDate(value, now, timeZone)} at ${time}`;
 }
+
+/** The same day and time in the middle of a sentence: "Move to today at 8:00 PM?". */
+export const dayAndTimeInSentence = (value: string, now = Date.now(), timeZone?: string) =>
+  dayAndTime(value, now, timeZone).replace(/^(Today|Yesterday|Tomorrow)/, (name) =>
+    name.toLowerCase(),
+  );

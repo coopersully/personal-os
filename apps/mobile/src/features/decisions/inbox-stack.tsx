@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
-import { dayAndTime } from "../../components/when";
+import { dayAndTimeInSentence } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
@@ -32,7 +32,7 @@ type InboxCard = FinanceCard | PaydayCard | (StackDecision & { row: ScheduleRow 
 /** The workspaces whose choices one swipe can answer. Mail's need its own editor. */
 export type InboxWorkspace = "calendar" | "tasks" | "finances";
 
-const at = (value: string, timeZone: string) => dayAndTime(value, Date.now(), timeZone);
+const at = (value: string, timeZone: string) => dayAndTimeInSentence(value, Date.now(), timeZone);
 
 function scheduleCard(owner: string | undefined, row: ScheduleRow) {
   const { schedule } = row;
@@ -41,7 +41,7 @@ function scheduleCard(owner: string | undefined, row: ScheduleRow) {
     key: JSON.stringify([owner, workspaceDecisionKey(row)]),
     workspace: row.workspace,
     question: schedule.title,
-    detail: `${move ? "Move" : "Schedule"} to ${at(schedule.scheduledAt, schedule.timezone)}?`,
+    detail: `${move ? "Move to" : "Schedule for"} ${at(schedule.scheduledAt, schedule.timezone)}?`,
     reason: schedule.reason,
     body: schedule.previousAt ? (
       <CurrentTime value={at(schedule.previousAt, schedule.timezone)} />

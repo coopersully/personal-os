@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dayAndTime, relativeTime, shortDate } from "./when";
+import { dayAndTime, dayAndTimeInSentence, relativeTime, shortDate } from "./when";
 
 const now = Date.parse("2026-12-08T18:00:00Z");
 
@@ -26,4 +26,11 @@ it("names yesterday, today and tomorrow in the person's timezone", () => {
   expect(dayAndTime("2026-12-10T01:00:00Z", now, zone)).toBe("Tomorrow at 8:00 PM");
   expect(dayAndTime("2026-11-02T13:00:00Z", now, zone)).toBe("Nov 2 at 8:00 AM");
   expect(dayAndTime("", now)).toBe("Unknown");
+});
+
+it("writes a day in lowercase inside a sentence and leaves a month alone", () => {
+  const zone = "America/New_York";
+  expect(dayAndTimeInSentence("2026-12-08T13:00:00Z", now, zone)).toBe("today at 8:00 AM");
+  expect(dayAndTimeInSentence("2026-12-10T01:00:00Z", now, zone)).toBe("tomorrow at 8:00 PM");
+  expect(dayAndTimeInSentence("2026-11-02T13:00:00Z", now, zone)).toBe("Nov 2 at 8:00 AM");
 });

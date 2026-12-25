@@ -16180,12 +16180,12 @@ Publish the morning card order or refresh existing cards. Read the current dashb
 
 ## put_managed_mail_decision
 
-Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. Ordered reply segments support editable details, dates and times. Does not send mail.
+Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. A revision keeps the saved urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear a date. A new decision starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `putManagedMailDecision`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `getManagedMailDecision`, `putManagedMailDecision`.
 
 ```json
 {
@@ -16236,7 +16236,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       ]
     },
     "urgency": {
-      "default": "digest",
       "type": "string",
       "enum": [
         "silent",
@@ -16245,7 +16244,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       ]
     },
     "deadlineAt": {
-      "default": null,
       "anyOf": [
         {
           "anyOf": [
@@ -16266,7 +16264,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       ]
     },
     "consequential": {
-      "default": false,
       "type": "boolean"
     },
     "candidates": {
@@ -16333,7 +16330,6 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
       "type": "boolean"
     },
     "expectedReplyAt": {
-      "default": null,
       "anyOf": [
         {
           "anyOf": [

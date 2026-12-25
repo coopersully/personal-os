@@ -10,9 +10,14 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-const h = vi.hoisted(() => ({ saved: new Map<string, string>(), fail: false }));
+const h = vi.hoisted(() => ({
+  saved: new Map<string, string>(),
+  fail: false,
+  slow: undefined as undefined | Promise<void>,
+}));
 vi.mock("./device-storage", () => ({
   getItemAsync: async (key: string) => {
+    await h.slow;
     if (h.fail) throw new Error("locked");
     return h.saved.get(key) ?? null;
   },
@@ -85,6 +90,7 @@ const words = () => screen.queryByText("One person needs you");
 beforeEach(() => {
   h.saved.clear();
   h.fail = false;
+  h.slow = undefined;
   reply.mockClear();
 });
 afterEach(cleanup);
@@ -153,5 +159,18 @@ it("still works when the device can't save", async () => {
   expect(words()).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
   await act(async () => {});
+  expect(words()).toBeNull();
+});
+
+it("keeps a summary dismissed before the device has answered", async () => {
+  let answer = () => {};
+  h.slow = new Promise((done) => {
+    answer = done;
+  });
+  h.saved.set("personal-os.mail.summary-dismissed.v1.a", "0");
+  await show({ id: "1" });
+  fireEvent.click(screen.getByRole("button", { name: "Show summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
+  await act(async () => answer());
   expect(words()).toBeNull();
 });

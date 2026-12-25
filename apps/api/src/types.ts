@@ -17,6 +17,7 @@ import type {
   ConnectorSyncRecovery,
   ConnectorSyncTriggerReason,
   MailMessageIngestedConsumer,
+  WithheldWorkspace,
 } from "@personal-os/domain";
 import type { AppConfig } from "./config.js";
 import type { EmailDelivery } from "./email-delivery.js";
@@ -29,6 +30,8 @@ export type Principal = {
   actorType: Extract<ActorType, "agent" | "user">;
   scopes: ReadonlySet<AccessScope>;
   userId: string;
+  /** Closed to this agent by GOOGLE_AGENT_ACCESS_WITHHELD; `scopes` already leaves them out. */
+  withheldWorkspaces?: readonly WithheldWorkspace[];
 };
 
 export type AppDependencies = {

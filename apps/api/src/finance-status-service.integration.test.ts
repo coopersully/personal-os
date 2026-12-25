@@ -18,6 +18,7 @@ import {
   financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   financeReimbursements,
   financeReviewCases,
   financeTransactionAllocations,
@@ -1197,6 +1198,57 @@ describe.sequential("Finance status service", () => {
 
     // $5,000 against $1,000 of rent. The $500 stays in cash, in another account.
     expect(status.details.cashFlow.reserveRunwayMonths).toBe(5);
+  });
+
+  it("counts a bill twice a month when its confirmed schedule says so", async () => {
+    const userId = await makeUser("Twice-monthly rent");
+    const source = await account(userId, "current");
+    const [rent] = await database.db
+      .insert(financeRecurringObligations)
+      .values({
+        accountId: source.id,
+        amountTolerance: 0,
+        cadence: "monthly",
+        confidence: 10_000,
+        displayName: "Rent",
+        expectedAmount: 50_000,
+        kind: "bill",
+        merchant: "Rent",
+        source: "user",
+        status: "active",
+        userId,
+      })
+      .returning();
+    if (!rent) throw new Error("Missing rent");
+    const runway = async () =>
+      (await service().getFinanceStatus(userId, { type: "all_outstanding" })).details.cashFlow
+        .reserveRunwayMonths;
+    expect(await runway()).toBe(10);
+
+    await database.db.insert(financeRecurringScheduleVersions).values({
+      userId,
+      actorUserId: userId,
+      obligationId: rent.id,
+      sourceRevision: rent.revision,
+      accountId: source.id,
+      cadence: "semimonthly",
+      semimonthlyDays: [1, 15],
+      timezone: "UTC",
+      anchorLocalDate: "2026-01-01",
+      effectiveFrom: "2026-01-01",
+      amountCents: 50_000,
+      amountBasis: "fixed",
+      currencyCode: "USD",
+    });
+    // $5,000 against $500 on the 1st and $500 on the 15th.
+    expect(await runway()).toBe(5);
+
+    // The bill changed after the schedule was confirmed, so the schedule no longer speaks for it.
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ revision: rent.revision + 1 })
+      .where(eq(financeRecurringObligations.id, rent.id));
+    expect(await runway()).toBe(10);
   });
 
   it("returns planning evidence before asking for a first budget", async () => {

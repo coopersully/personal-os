@@ -124,12 +124,15 @@ disconnected bank end to end, and duplicate accounts.
       limit look overspent.
 - [x] **"Left to spend" disappeared on payday and the day after a late bill.** It now reserves the late
       bill and says it is waiting for the paycheck.
-- [ ] **The agent's spendable figure uses a different formula from the screens.** Return the same number.
+- [x] **The agent's spendable figure uses a different formula from the screens.** The position read now
+      also returns the amount the screens show, and tells the agent to quote only that one. The stricter
+      figure stays as the check for budget changes.
 - [ ] **Joint accounts scale the balance to the person's share but not the bills.** Needs a product
       decision.
 - [x] **A budget tied to a pay source that ended has no payday.** It now uses the next confirmed one.
 - [ ] A net refund in a category with no limit does not cover an overrun.
-- [ ] Twice-monthly bills count once a month.
+- [x] Twice-monthly bills count once a month. Monthly totals, the cash reserve and money set aside before
+      payday now follow the schedule the person confirmed.
 - [ ] Monthly pay due on the 1st but paid early can be learned as the 30th.
 - [ ] A month-end bill paid a day or two late can settle on the 28th after February. Keep the original
       due day.

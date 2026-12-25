@@ -48,6 +48,7 @@ const configSchema = z
     EMAIL_FROM: z.string().default(""),
     GOOGLE_CLIENT_ID: z.string().default(""),
     GOOGLE_CLIENT_SECRET: z.string().default(""),
+    GOOGLE_AGENT_ACCESS_WITHHELD: z.enum(["true", "false"]).default("false"),
     GOOGLE_CALENDAR_PUSH_ENABLED: z.enum(["true", "false"]).default("false"),
     GOOGLE_CALENDAR_WEBHOOK_URL: z.string().default(""),
     GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION: z.string().default(""),
@@ -292,6 +293,8 @@ export type AppConfig = {
   encryptionKey: string;
   googleClientId: string;
   googleClientSecret: string;
+  /** Close Mail and Calendar to agents on accounts where they hold Google data. */
+  googleAgentAccessWithheld?: boolean;
   googleCalendarPushEnabled?: boolean;
   googleCalendarWebhookUrl?: string;
   googleGmailPubsubSubscription?: string;
@@ -393,6 +396,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     encryptionKey: value.APP_ENCRYPTION_KEY,
     googleClientId: value.GOOGLE_CLIENT_ID,
     googleClientSecret: value.GOOGLE_CLIENT_SECRET,
+    googleAgentAccessWithheld: value.GOOGLE_AGENT_ACCESS_WITHHELD === "true",
     googleCalendarPushEnabled: value.GOOGLE_CALENDAR_PUSH_ENABLED === "true",
     googleCalendarWebhookUrl: value.GOOGLE_CALENDAR_WEBHOOK_URL,
     googleGmailPubsubSubscription: value.GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION,

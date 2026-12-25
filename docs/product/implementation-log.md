@@ -1,12 +1,10 @@
 # nohmi — Implementation Log
 
-## 2026-12-25 — A new landing page, and the app at app.nohmi.xyz
+## 2026-12-25 — A switch that closes Google mail and events to agents
 
-- `nohmi.xyz` is the landing page and the documents. The app opens at `app.nohmi.xyz`, and older app
-  links on `nohmi.xyz` go there.
-- The landing and the guide show the iPhone app's current screens. The landing no longer loads the app.
-- The guide's text is rewritten for the app as it is now, with new chapters on rituals and on iPhone, Mac and web.
-- See the [checklist](../issues/app-nohmi-xyz.md) for the live move.
+- `GOOGLE_AGENT_ACCESS_WITHHELD` closes Mail, Calendar and Activity to agents on accounts where Google
+  supplies Mail or Calendar. It is off, so nothing changes until an operator sets it. See the
+  [checklist](../issues/google-agent-access.md).
 
 ## 2026-12-25 — The iPhone's workspaces are no longer blank
 
@@ -26,6 +24,14 @@
 - The Expo export is the only web build. `pnpm dev` starts it on port 5173.
 - Nothing changes for people using nohmi. Older pages the new shell still opens stay until they are
   ported; see the [cutover checklist](../issues/expo-cutover-and-auto-ship.md).
+
+## 2026-12-25 — A new landing page, and the app at app.nohmi.xyz
+
+- `nohmi.xyz` is the landing page and the documents. The app opens at `app.nohmi.xyz`, and older app
+  links on `nohmi.xyz` go there.
+- The landing and the guide show the iPhone app's current screens. The landing no longer loads the app.
+- The guide's text is rewritten for the app as it is now, with new chapters on rituals and on iPhone, Mac and web.
+- See the [checklist](../issues/app-nohmi-xyz.md) for the live move.
 
 ## 2026-12-25 — Browser fixes, and browser tests run on the shipped interface
 
@@ -687,6 +693,7 @@ rituals need no migration.
 - Web and iPhone editors offer Ask, Show or Decide per step, with the source to show or decide on.
 - Not in this slice: Tasks and Calendar sources (they follow the stacked-draft rule), moving the
   Sunday plan and payday onto rituals, and the payday event trigger they need.
+
 ## 2026-12-11 — Ritual Live Activity on iPhone (NOH-59, NOH-271)
 
 A due ritual can show as a Live Activity on the Lock Screen and in the Dynamic Island: "Morning
@@ -947,6 +954,7 @@ person's own flexible categories, settable only through the existing settings up
 - Verified with domain unit tests, a PostgreSQL integration test of the service and settings
   validation, route, API client and MCP tests. No widget, Siri intent, settings screen or refresh
   push exists yet, and nothing has run in production.
+
 ## 2026-12-07 — Background Mail look for missed accounts (NOH-257, not merged)
 
 - Finance setup's Missed accounts page no longer searches Mail inside the request. Migration

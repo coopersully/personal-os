@@ -9553,7 +9553,7 @@ Read nohmi's approved, versioned Finance playbook and current assessment before 
 
 ## get_finance_position
 
-Read ownership-qualified financial position for the inclusive date range and optional canonical account IDs. Requires finances:read.
+Read ownership-qualified financial position for the inclusive date range and optional canonical account IDs. leftToSpend is the amount the person sees in nohmi, across all their spending accounts: use it whenever you tell them what they can spend, and give its unavailableReason when it has no amount. spendable is a stricter check for budget changes that also keeps a protected minimum back; never quote it as what they can spend. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

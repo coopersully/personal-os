@@ -10,7 +10,7 @@ for (const width of [390, 1100, 1440]) {
       // Keep the real application/API flow; stub only the native process boundary.
       await page.addInitScript(() => {
         const settings = {
-          serverUrl: "https://nohmi-api.coopersully.me",
+          serverUrl: "https://api.nohmi.xyz",
           launchAtLogin: false,
           petEnabled: false,
           petColor: "#c7d23c",

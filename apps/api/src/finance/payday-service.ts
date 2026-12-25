@@ -213,7 +213,11 @@ export function createFinancePaydayService({
       basis.today,
       basis.spendingAccounts.map((account) => account.id),
     );
-    const paycheck = await readPaycheck(tx, userId, basis);
+    // The last paycheck is nearly spent when the next one is due: wait for that one instead.
+    const paycheck =
+      verdict.state === "estimate" && verdict.waitingForPay
+        ? null
+        : await readPaycheck(tx, userId, basis);
     const choices = paycheck
       ? await tx
           .select()

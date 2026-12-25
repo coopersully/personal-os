@@ -403,7 +403,10 @@ export function overviewWords(
     const kept = !!glance.reason?.includes("minimum");
     return {
       tone: "tight",
-      title: `It’s tight until ${dayInTitle(left.untilDate, today)}`,
+      title:
+        left.untilDate > today
+          ? `It’s tight until ${dayInTitle(left.untilDate, today)}`
+          : "It’s tight until your paycheck arrives",
       figure: financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "up"),
       detail: words(
         kept ? "below the minimum you keep, before payday." : "short before payday, after bills.",
@@ -420,9 +423,11 @@ export function overviewWords(
     figure: financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "down"),
     detail: words(
       // The drawing writes the day; without one the words have to.
-      placed
-        ? "to spend by payday."
-        : `to spend by payday, ${financeGlanceDayWords(left.untilDate, today)}.`,
+      left.untilDate <= today
+        ? "to spend until your paycheck arrives."
+        : placed
+          ? "to spend by payday."
+          : `to spend by payday, ${financeGlanceDayWords(left.untilDate, today)}.`,
       each > 0 ? `That’s ${wholeMoney(each, glance.currencyCode)} a day.` : "",
       rest,
     ),

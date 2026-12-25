@@ -30,10 +30,18 @@ export const usePayday = () => useFinanceRead(["payday"], (api) => api.getFinanc
 
 export const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
 
-const waitingWords = (data: FinancePayday, next: string) =>
-  data.payLandsInSavings
+/** The next payday, or what to say once its day has come and the money has not. */
+export const paydayWords = (data: Pick<FinancePayday, "asOf">, nextPayday: string) =>
+  nextPayday > data.asOf ? formatLocalDate(nextPayday) : "your paycheck arrives";
+
+const waitingWords = (data: FinancePayday, nextPayday: string) => {
+  if (nextPayday <= data.asOf)
+    return "It’s due but hasn’t shown up yet. nohmi doesn’t count it until it does.";
+  const next = formatLocalDate(nextPayday);
+  return data.payLandsInSavings
     ? `Your next paycheck is due ${next}. It lands in savings, so nohmi doesn’t count it as money to spend. Move some to checking to cover bills after that day.`
     : `Your next paycheck is due ${next}. Once it arrives, nohmi asks which goals should get some of it.`;
+};
 const unavailableWords =
   "nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills in Finances.";
 
@@ -72,8 +80,8 @@ export function paydayPicture(data: FinancePayday | undefined, failed: boolean):
           ? `Payday is in ${days} days`
           : days === 1
             ? "Payday is tomorrow"
-            : "Payday is today",
-      detail: waitingWords(data, formatLocalDate(nextPayday)),
+            : "Waiting for your paycheck",
+      detail: waitingWords(data, nextPayday),
       art: <SunrisePicture arrived={false} />,
       artHeight: sunriseHeight,
     };
@@ -252,7 +260,7 @@ export function usePaydayChanges() {
 export function FinancePaydayScreen() {
   const { query, owner, busy, moved, askAgain, decide } = usePaydayChanges();
   const data = query.data;
-  const next = data?.nextPayday ? formatLocalDate(data.nextPayday) : null;
+  const next = data?.nextPayday ? paydayWords(data, data.nextPayday) : null;
   const skipped = data ? skippedGoals(data) : [];
   return (
     <FinanceScreen title="Payday">
@@ -291,8 +299,8 @@ export function FinancePaydayScreen() {
                   />
                 )}
               </Card>
-            ) : data.state === "waiting" && next ? (
-              <Copy>{waitingWords(data, next)}</Copy>
+            ) : data.state === "waiting" && data.nextPayday ? (
+              <Copy>{waitingWords(data, data.nextPayday)}</Copy>
             ) : null}
             <PaycheckQuestion />
             {data.state === "unavailable" && <Copy>{unavailableWords}</Copy>}

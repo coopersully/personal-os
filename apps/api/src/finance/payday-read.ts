@@ -21,13 +21,14 @@ import {
   financePaydaySources,
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
+  isAwaitedPay,
   localDateAt,
   localDateToIso,
   nextPayCalendarDate,
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
@@ -242,6 +243,36 @@ async function pendingSetupBills(tx: Reader, userId: string, facts: Facts, today
   return onboarding?.completedAt ? [] : candidates;
 }
 
+/**
+ * Whether money the size of an awaited paycheck already reached its account. The balance may then
+ * hold the paycheck, so an estimate that says it is still waiting would offer it as spare.
+ */
+async function awaitedPayMayHaveArrived(
+  tx: Reader,
+  userId: string,
+  awaited: readonly FinanceLeftToSpend["pay"][number][],
+) {
+  for (const row of awaited) {
+    if (!row.accountId || !row.nextDate) return true;
+    const from = new Date(Date.parse(row.nextDate) - 3 * 86_400_000).toISOString().slice(0, 10);
+    const [deposit] = await tx
+      .select({ id: financeTransactions.id })
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.accountId, row.accountId),
+          eq(financeTransactions.direction, "income"),
+          gte(financeTransactions.amount, Math.ceil(row.amountCents / 2)),
+          gte(ownerPostingDay(userId), from),
+        ),
+      )
+      .limit(1);
+    if (deposit) return true;
+  }
+  return false;
+}
+
 async function billReadStarts(
   tx: Reader,
   userId: string,
@@ -400,12 +431,23 @@ export async function qualifyPayday(
   const { pay, landsInSavings } = financePaydaySources(left.pay, split);
   const approved = await selectApplicableBudgetVersion(tx, userId, today.slice(0, 7));
   const selected = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
-  const horizon = selected
-    ? pay.find((row) => row.id === selected)?.nextDate
-    : left.verdict.untilDate;
-  if (!horizon || horizon <= today || Date.parse(horizon) - Date.parse(today) > 365 * 86400000)
+  const awaited = pay.filter((row) => isAwaitedPay(row, today));
+  const awaitedIds = new Set(awaited.map((row) => row.id));
+  const waitingForPay = selected ? awaitedIds.has(selected) : awaited.length > 0;
+  const horizon = waitingForPay
+    ? today
+    : selected
+      ? pay.find((row) => row.id === selected)?.nextDate
+      : left.verdict.untilDate;
+  if (
+    !horizon ||
+    (horizon <= today && !waitingForPay) ||
+    Date.parse(horizon) - Date.parse(today) > 365 * 86400000
+  )
     return unavailable("no_payday");
-  if (pay.some((row) => !row.nextDate || row.nextDate <= today))
+  if (pay.some((row) => !row.nextDate || (row.nextDate <= today && !awaitedIds.has(row.id))))
+    return unavailable("unconfirmed_schedule");
+  if (await awaitedPayMayHaveArrived(tx, userId, awaited))
     return unavailable("unconfirmed_schedule");
   const through = new Date(Date.parse(horizon) + 86400000).toISOString().slice(0, 10);
   if (facts.incomeStreams.length > 1000 || facts.obligations.length > 1000)
@@ -451,8 +493,13 @@ export async function qualifyPayday(
     const gap = versionGaps.get((isPay ? "income:" : "obligation:") + row.id);
     if (gap && gap !== "unconfirmed_schedule") return unavailable("unconfirmed_schedule");
     if (!row.accountId || row.currencyCode !== "USD") return unavailable("missing_source");
+    // Late pay is never counted as money until its deposit is matched.
+    if (isPay && awaitedIds.has(row.id)) continue;
     if (gap === "unconfirmed_schedule") {
-      if (!row.nextDate || row.nextDate < today || row.cadence === "irregular")
+      if (!row.nextDate || row.cadence === "irregular") return unavailable("unconfirmed_schedule");
+      // A bill just past its date is still owed. One a whole cycle late needs the person.
+      const late = (Date.parse(today) - Date.parse(row.nextDate)) / 86_400_000;
+      if (late > 0 && (isPay || late >= (cadenceDays[row.cadence] ?? 0)))
         return unavailable("unconfirmed_schedule");
       if (isPay) {
         const dates = payDatesThrough(row.nextDate, row.cadence, row.payCalendarDays, horizon);
@@ -463,7 +510,7 @@ export async function qualifyPayday(
         for (const date of financeSetupOccurrencesBetween(
           row.nextDate,
           row.cadence,
-          today,
+          late > 0 ? row.nextDate : today,
           through,
           anchors.get(row.id),
         ))
@@ -472,6 +519,12 @@ export async function qualifyPayday(
             name: row.name,
             date,
             amountCents: row.amountCents,
+          });
+        if (late > 0)
+          adjustedBills.set(row.id, {
+            amountCents: row.amountCents,
+            nextDate: row.nextDate,
+            outstanding: true,
           });
       }
       continue;
@@ -606,8 +659,10 @@ export async function qualifyPayday(
     (await readPaydayHolds(tx, userId, today, ids)).reduce((sum, row) => sum + row.amount, 0),
     Math.max(0, room),
   );
+  const { waitingForPay: _shared, ...shared } = left.verdict;
   const verdict: FinanceSetupVerdict = {
-    ...left.verdict,
+    ...shared,
+    ...(waitingForPay ? { waitingForPay: true } : {}),
     untilDate: horizon,
     // A selected payday can be later than another deposit. The forecast reserves every
     // same-day debit first and never lets a future deposit raise today's spending limit.

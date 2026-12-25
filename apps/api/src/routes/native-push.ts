@@ -8,6 +8,8 @@ import type { AppEnv } from "../types.js";
 export function registerNativePushRoutes(
   app: Hono<AppEnv>,
   service: ReturnType<typeof createNativePushService>,
+  /** Installed apps open only links to the website they were built for. */
+  previous?: { apiBaseUrl: string; appBaseUrl: string },
 ) {
   app.put("/v1/native-push/devices/:installationId", async (context) => {
     const installationId = z.uuid().parse(context.req.param("installationId"));
@@ -29,6 +31,12 @@ export function registerNativePushRoutes(
       .strict()
       .parse(context.req.query());
     context.header("cache-control", "no-store");
-    return context.json(await service.resolve(context.get("principal"), eventId, installationId));
+    const event = await service.resolve(context.get("principal"), eventId, installationId);
+    const { detail } = event;
+    if (previous && detail && new URL(context.req.url).host === new URL(previous.apiBaseUrl).host) {
+      const webUrl = new URL(detail.webPath, previous.appBaseUrl).href;
+      return context.json({ ...event, detail: { ...detail, webUrl } });
+    }
+    return context.json(event);
   });
 }

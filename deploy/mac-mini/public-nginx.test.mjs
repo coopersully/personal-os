@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -63,7 +64,7 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   const request = (path) =>
     fetch(`${origin}${path}`, {
       redirect: "manual",
-      headers: { Host: "nohmi.coopersully.me", "X-Forwarded-Proto": "https" },
+      headers: { Host: "nohmi.xyz", "X-Forwarded-Proto": "https" },
       signal: AbortSignal.timeout(2000),
     });
   let lastFailure;
@@ -114,10 +115,86 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     assert.equal(response.status, 301);
     const location = response.headers.get("location");
     assert.equal(location, `/${path}/?source=policy`);
-    const publicDestination = new URL(location, "https://nohmi.coopersully.me");
-    assert.equal(publicDestination.origin, "https://nohmi.coopersully.me");
+    const publicDestination = new URL(location, "https://nohmi.xyz");
+    assert.equal(publicDestination.origin, "https://nohmi.xyz");
     const document = await request(publicDestination.pathname + publicDestination.search);
     assert.equal(document.status, 200);
     assert.equal(await document.text(), `<h1>${path}</h1>`);
   }
+});
+
+test("the gateway sends people to the current site and keeps connected clients working", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nohmi-gateway-"));
+  chmodSync(directory, 0o755);
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const gateway = readFileSync(new URL("./gateway.conf", import.meta.url), "utf8");
+  assert.ok(gateway.includes("listen 172.30.253.2:8080;"));
+  const configuration = join(directory, "gateway.conf");
+  // Nothing listens on the discard port, so a request the gateway passes on answers 502 at once.
+  writeFileSync(
+    configuration,
+    gateway
+      .replace("listen 172.30.253.2:8080;", "listen 8080;")
+      .replaceAll(/http:\/\/(?:web|api|mcp):\d+/g, "http://127.0.0.1:9"),
+  );
+  chmodSync(configuration, 0o444);
+  const dockerfile = readFileSync(new URL("../../Dockerfile", import.meta.url), "utf8");
+  const { stdout } = await execute("docker", [
+    "run",
+    "--detach",
+    "--read-only",
+    "--tmpfs",
+    "/tmp:rw,noexec,nosuid,size=64m",
+    "--publish",
+    "127.0.0.1::8080",
+    "--volume",
+    `${configuration}:/etc/nginx/conf.d/default.conf:ro`,
+    dockerfile.match(/^FROM (\S+) AS web$/m)[1],
+  ]);
+  const container = stdout.trim();
+  t.after(() => execute("docker", ["rm", "--force", container]));
+  const { stdout: port } = await execute("docker", ["port", container, "8080/tcp"]);
+  // Node's fetch refuses to set Host, so ask with the plain HTTP client.
+  const ask = (host, path) =>
+    new Promise((resolve, reject) => {
+      get(`http://${port.trim()}${path}`, { headers: { Host: host }, timeout: 10_000 }, (reply) => {
+        reply.resume();
+        resolve([reply.statusCode, reply.headers.location]);
+      }).on("error", reject);
+    });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await ask("unknown.example.test", "/");
+      break;
+    } catch (error) {
+      if (attempt === 50) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  assert.deepEqual(await ask("unknown.example.test", "/"), [404, undefined]);
+  for (const [host, path, status, location] of [
+    ["nohmi.coopersully.me", "/", 302, "https://nohmi.xyz/"],
+    ["nohmi.coopersully.me", "/mail?thread=a%2Fb", 302, "https://nohmi.xyz/mail?thread=a%2Fb"],
+    ["www.nohmi.xyz", "/about/", 302, "https://nohmi.xyz/about/"],
+    [
+      "nohmi-api.coopersully.me",
+      "/oauth/authorize?client_id=a",
+      307,
+      "https://api.nohmi.xyz/oauth/authorize?client_id=a",
+    ],
+  ])
+    assert.deepEqual(await ask(host, path), [status, location], `${host}${path}`);
+  for (const [host, path] of [
+    ["nohmi.xyz", "/"],
+    ["api.nohmi.xyz", "/oauth/authorize"],
+    ["mcp.nohmi.xyz", "/mcp"],
+    ["nohmi.coopersully.me", "/.well-known/apple-app-site-association"],
+    ["nohmi.coopersully.me", "/sw.js"],
+    ["nohmi-api.coopersully.me", "/v1/me"],
+    ["nohmi-api.coopersully.me", "/v1/connectors/google/callback"],
+    ["nohmi-api.coopersully.me", "/v1/x-bookmarks/callback"],
+    ["nohmi-api.coopersully.me", "/oauth/token"],
+    ["nohmi-mcp.coopersully.me", "/mcp"],
+  ])
+    assert.equal((await ask(host, path))[0], 502, `${host}${path}`);
 });

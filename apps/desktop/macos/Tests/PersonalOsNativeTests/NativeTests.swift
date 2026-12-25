@@ -95,6 +95,22 @@ final class NativeTests: XCTestCase {
     XCTAssertEqual(filtered.tasks.count, 100)
     XCTAssertEqual(filtered.dueToday(filtered.tasks, now: now).map(\.id), ["today"])
   }
+  func testHostedRecordsKeepTheirNameAcrossTheMove() {
+    XCTAssertEqual(
+      recordIdentity("https://api.nohmi.xyz|a"), "https://nohmi-api.coopersully.me|a")
+    XCTAssertEqual(
+      recordIdentity("https://nohmi-api.coopersully.me|a"), "https://nohmi-api.coopersully.me|a")
+    for other in ["https://custom.test|a", "https://api.nohmi.xyz.custom.test|a"] {
+      XCTAssertEqual(recordIdentity(other), other)
+    }
+    let due = "2026-12-24T12:00:00Z"
+    XCTAssertEqual(
+      notificationID("https://api.nohmi.xyz|a", "task", "1", due),
+      notificationID("https://nohmi-api.coopersully.me|a", "task", "1", due))
+    XCTAssertNotEqual(
+      notificationID("https://api.nohmi.xyz|a", "task", "1", due),
+      notificationID("https://api.nohmi.xyz|b", "task", "1", due))
+  }
   func testCanonicalServerIsolation() throws {
     XCTAssertEqual(try canonicalOrigin("https://API.EXAMPLE.com:443/"), "https://api.example.com")
     XCTAssertEqual(try canonicalOrigin("http://localhost:8787"), "http://localhost:8787")

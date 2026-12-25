@@ -9,7 +9,7 @@ import {
   users,
 } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
   accountEntitlementFields,
   accountEntitlements,
@@ -159,7 +159,7 @@ export function createOAuthService(options: {
   };
   return {
     getAuthorizationClient,
-    async listAuthorizedClients(userId: string) {
+    async listAuthorizedClients(userId: string, resources: readonly string[] = [resource]) {
       const records = await db
         .select({
           client: {
@@ -188,7 +188,7 @@ export function createOAuthService(options: {
         .where(
           and(
             eq(oauthRefreshTokens.userId, userId),
-            eq(accessTokens.audience, resource),
+            inArray(accessTokens.audience, [...resources]),
             isNull(accessTokens.revokedAt),
             isNull(oauthRefreshTokens.replacedAt),
             gt(oauthRefreshTokens.expiresAt, now()),

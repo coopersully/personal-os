@@ -40,7 +40,7 @@ import {
 } from "./setup-pieces";
 
 /** The Finances chapter of the nohmi guide on the web. */
-export const financeGuideUrl = "https://nohmi.coopersully.me/docs/guide/#finances";
+export const financeGuideUrl = "https://nohmi.xyz/docs/guide/#finances";
 
 type Common = Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
 

@@ -141,7 +141,13 @@ try {
         ],
         {
           cwd: root,
-          env: { ...process.env, EXPO_PUBLIC_API_URL: webUrl, EXPO_PUBLIC_APP_URL: webUrl },
+          env: {
+            ...process.env,
+            // Same-origin requests, whatever the developer's own environment points at.
+            EXPO_PUBLIC_API_BASE_URL: "",
+            EXPO_PUBLIC_API_URL: webUrl,
+            EXPO_PUBLIC_APP_URL: webUrl,
+          },
           maxBuffer: 64 * 1024 * 1024,
         },
       );

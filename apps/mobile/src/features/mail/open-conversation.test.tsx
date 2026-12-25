@@ -447,3 +447,18 @@ it("says when what was handled today could not be read, and reads it again", asy
   expect(await screen.findByText("1 handled today")).toBeVisible();
   expect(screen.queryByText("Today’s list isn’t available")).toBeNull();
 });
+
+it("marks a conversation read when it changed after the list was loaded", async () => {
+  render(wrap(<BrowserMailWorkspace />));
+  const row = await screen.findByRole("button", { name: /Sender 1/ });
+  // A sync moves the conversation on before the person opens it.
+  h.threads.set(id(1), summary(1, { starred: true, updatedAt: "2026-11-09T13:30:00.000Z" }));
+  fireEvent.click(row);
+  expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+  await read(1);
+  await act(async () => {});
+  expect(h.toast.error).not.toHaveBeenCalled();
+  await choose("Remove star");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.toast.error).not.toHaveBeenCalled();
+});

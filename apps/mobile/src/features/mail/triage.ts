@@ -91,6 +91,9 @@ const local = (action: Action) => action === "snooze" || action === "unsnooze";
 /** How long after an unconfirmed write Mail is read a second time. */
 export const UNCONFIRMED_RECHECK_MS = 5_000;
 
+const conflicted = (error: unknown) =>
+  mailWriteRejected(error) && (error as ApiClientError).status === 409;
+
 function failure(action: Action, error: unknown) {
   const { verb, state } = copy[action];
   if (!mailWriteRejected(error))
@@ -456,7 +459,20 @@ export function useMailTriage(onChanged?: (after: MailThreadSummary) => void) {
     async markViewed(thread: MailThreadSummary) {
       if (!thread.unread || !owner) return;
       const current = asked();
-      const result = await write("read", { thread, change: { unread: false } }, current);
+      const change = { unread: false };
+      let result = await write("read", { thread, change }, current);
+      // A list can be older than the conversation opened from it. The reader shows what the API
+      // holds now, so that is the revision marked read.
+      if (result.state === "failed" && conflicted(result.error)) {
+        const fresh = await api.getMailThread(thread.id).catch(() => undefined);
+        if (!current()) return;
+        if (fresh)
+          result = await write(
+            "read",
+            { thread: { ...thread, updatedAt: fresh.updatedAt }, change },
+            current,
+          );
+      }
       if (!current() || result.state === "skipped") return;
       if (result.state === "failed") {
         actionToast(failure("read", result.error)).error();

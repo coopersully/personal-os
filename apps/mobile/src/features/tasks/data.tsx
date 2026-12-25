@@ -30,12 +30,15 @@ import {
   useState,
 } from "react";
 import { actionToast } from "../../components/action-toast";
+import { clearPageProblem } from "../../components/feedback-store";
 import { useAuth } from "../auth/context";
 import {
   bindQueryClientSession,
   queryClientSession,
   useQueryClientSession,
 } from "../auth/query-session";
+
+const readProblem = (hash: string) => `read:${hash}`;
 
 const Search = createContext({ search: "", setSearch: (_value: string) => {} });
 export function createMobileQueryClient() {
@@ -51,7 +54,14 @@ export function createMobileQueryClient() {
         if (error instanceof ApiClientError && error.status === 401)
           queryClientSession(client)?.reject();
         if (isReadFeedbackHeld(query)) ownReadFailure(error);
-        else if (!query.meta?.scopedReadFeedback) actionToast(errorMessage(error)).error();
+        else if (!query.meta?.scopedReadFeedback)
+          actionToast(errorMessage(error)).problem({
+            id: readProblem(query.queryHash),
+            action: { label: "Retry", onClick: () => void query.fetch().catch(() => {}) },
+          });
+      },
+      onSuccess: (_data, query) => {
+        clearPageProblem(readProblem(query.queryHash));
       },
     }),
     defaultOptions: {
@@ -141,7 +151,8 @@ export function useTaskAction() {
     action: () => Promise<T>,
     onSuccess?: (value: T) => void,
     onError?: (error: unknown) => void,
-    feedback?: (value: T) => { message: string; error?: boolean },
+    /** `unseen` is for a result this page does not show, such as a saved template. */
+    feedback?: (value: T) => { message: string; error?: boolean; unseen?: boolean },
     undo?: (value: T) => Promise<U>,
     /** Says what Undo did when it can leave something in place. */
     undone?: (result: U) => string,
@@ -174,9 +185,9 @@ export function useTaskAction() {
             },
           }
         : undefined;
-      const options = { id, action: undoAction, duration: undoAction ? 10000 : undefined };
+      const options = { id, action: undoAction };
       if (result?.error) actionToast(result.message).error(options);
-      else actionToast(result?.message ?? "Saved").success(options);
+      else actionToast(result?.message ?? "Saved")[result?.unseen ? "unseen" : "success"](options);
       onSuccess?.(value);
       await refresh();
       return true;

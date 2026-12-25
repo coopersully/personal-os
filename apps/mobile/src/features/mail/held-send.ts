@@ -5,7 +5,7 @@ import {
   actionToast,
   dismissToast,
   keepNotices,
-  UNDO_WINDOW_MS,
+  SEND_WINDOW_MS,
 } from "../../components/action-toast";
 import { senderName } from "./logic";
 
@@ -58,14 +58,14 @@ export function holdSend(draft: MailDraft, send: () => Promise<unknown>, current
     if (live) void send().then(over, over);
     else over();
   };
-  const timer = setTimeout(go, UNDO_WINDOW_MS);
+  const timer = setTimeout(go, SEND_WINDOW_MS);
   const leaving = AppState.addEventListener("change", (state) => {
     if (state === "background" && !settled) go();
   });
   const id = actionToast(`Sending to ${sendingTo(draft)}`).message({
     description: "It goes out in 10 seconds.",
     // The timer ends it, so the toast never leaves before the message does.
-    duration: UNDO_WINDOW_MS + 1_000,
+    duration: SEND_WINDOW_MS + 1_000,
     action: {
       label: "Undo",
       onClick: () => {
@@ -73,7 +73,7 @@ export function holdSend(draft: MailDraft, send: () => Promise<unknown>, current
         const live = settle();
         mark(draft.id, false);
         if (!live) return void dismissToast(id);
-        actionToast("Not sent").success({
+        actionToast("Not sent").unseen({
           id,
           action: undefined,
           description: "Your message is in Drafts.",

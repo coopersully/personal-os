@@ -23,6 +23,7 @@ import { executeFinanceIdempotently, loadFinanceAuthorization } from "./finance/
 import { activeLinks } from "./finance/ledger-relationships.js";
 import { ownerPostingDay } from "./finance/posting-day.js";
 import { createClaimFingerprint, findClaimReplay } from "./finance/reimbursement-create-replay.js";
+import { closeSettledReimbursementQuestions } from "./finance/reimbursement-questions.js";
 import { stableFinanceActionInput } from "./finance-action-identity.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { qualifyReimbursementPersonalCost } from "./finance-reimbursement-cost.js";
@@ -835,6 +836,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             .returning();
           if (!cancelled)
             throw new AppError("conflict", "The reimbursement could not be cancelled.");
+          await closeSettledReimbursementQuestions(tx, userId, now());
           await tx.insert(auditEvents).values(
             auditValues({
               action: "finance.reimbursement_cancelled",
@@ -896,6 +898,15 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             "invalid_request",
             "A credit cannot be matched for more than its amount.",
           );
+        // A repayment counts as money in, so it can no longer be stored as a transfer. The row's
+        // updated time stays, because the match evidence just recorded points at it.
+        if (credit.direction !== "income")
+          await tx
+            .update(financeTransactions)
+            .set({ direction: "income" })
+            .where(
+              and(eq(financeTransactions.id, credit.id), eq(financeTransactions.userId, userId)),
+            );
         const receivedAmount = row.receivedAmount + amount;
         const status = deriveReimbursementStatus({
           timezone,
@@ -928,11 +939,24 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
           .returning();
         if (!updated || !match)
           throw new AppError("conflict", "The reimbursement could not be reconciled.");
+        await closeSettledReimbursementQuestions(tx, userId, now());
         await tx.insert(auditEvents).values(
           auditValues({
             action: "finance.reimbursement_reconciled",
-            after: { matchCount: matches.length + 1, revision: updated.revision, status },
-            before: { status: row.status },
+            after: {
+              matchCount: matches.length + 1,
+              revision: updated.revision,
+              status,
+              ...(credit.direction === "income"
+                ? {}
+                : { credit: { id: credit.id, direction: "income" } }),
+            },
+            before: {
+              status: row.status,
+              ...(credit.direction === "income"
+                ? {}
+                : { credit: { id: credit.id, direction: credit.direction } }),
+            },
             entityId: row.id,
             entityType: "finance_reimbursement",
             ...context,

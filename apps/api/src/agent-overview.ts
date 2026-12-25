@@ -45,7 +45,9 @@ function agentFor(activity: AgentActivity) {
   const owner = ownerOf(activity.action);
   const connected = activity.connectionAgents;
   if (!connected) return owner;
-  return connected.length > 1 && owner && connected.includes(owner) ? owner : connected[0];
+  // Several agents can share a connection with ordinary chats, so only the owner is credited there.
+  if (connected.length > 1) return owner && connected.includes(owner) ? owner : undefined;
+  return connected[0];
 }
 
 /** Turns saved history into runs. A change counts toward the run of that agent it follows. */

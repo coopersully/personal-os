@@ -264,7 +264,7 @@ it("forgets the shop on Undo even when its charge can't be taken back, and says 
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());
   act(() => h.toast.success.mock.calls[0]?.[1].action.onClick());
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
-  expect(h.toast.error.mock.lastCall?.[1].description).toMatch(/^Couldn’t confirm the undo/);
+  expect(h.toast.error.mock.lastCall?.[0]).toMatch(/^Couldn’t confirm the undo/);
   expect(h.manageFinanceRule).toHaveBeenLastCalledWith(
     expect.objectContaining({ operation: "remove", ruleId: "rule" }),
   );

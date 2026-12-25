@@ -419,6 +419,64 @@ describe.sequential("Payday", () => {
     );
   });
 
+  it("asks about a paycheck of another amount and moves the payday on either answer", async () => {
+    const answer = async (newUsual: boolean) => {
+      const { userId, account, stream } = await person({ received: false });
+      await database.db
+        .update(financeIncomeStreams)
+        .set({ nextExpectedDate: "2026-12-11" })
+        .where(eq(financeIncomeStreams.id, stream.id));
+      const deposit = await paycheck(userId, account.id, { amount: 260_000 });
+      const { changedPaycheck } = await service().read(userId);
+      expect(changedPaycheck).toEqual({
+        incomeStreamId: stream.id,
+        revision: stream.revision,
+        name: "Harbor payroll",
+        transactionId: deposit.id,
+        expectedCents: 200_000,
+        amountCents: 260_000,
+        receivedDate: "2026-12-11",
+      });
+      const input = {
+        expectedRevision: stream.revision,
+        status: "active" as const,
+        paycheck: { transactionId: deposit.id, newUsual },
+      };
+      const agent = context(userId);
+      await expect(
+        finances().updateIncomeStream(stream.id, input, {
+          ...agent,
+          principal: { ...agent.principal, actorType: "agent" } as Principal,
+        }),
+      ).rejects.toThrow("Only the person can say");
+      await expect(
+        finances().updateIncomeStream(
+          stream.id,
+          { ...input, paycheck: { transactionId: crypto.randomUUID(), newUsual } },
+          context(userId),
+        ),
+      ).rejects.toThrow("This deposit changed");
+      const saved = await finances().updateIncomeStream(stream.id, input, context(userId));
+      expect((await service().read(userId)).changedPaycheck).toBeUndefined();
+      return saved;
+    };
+    const moved = { nextExpectedDate: "2026-12-25", lastObservedDate: "2026-12-11" };
+    await expect(answer(true)).resolves.toMatchObject({ ...moved, expectedAmount: 2_600 });
+    await expect(answer(false)).resolves.toMatchObject({ ...moved, expectedAmount: 2_000 });
+  });
+
+  it("does not ask when the usual amount arrived, or when two deposits could be the paycheck", async () => {
+    for (const amounts of [[200_000], [260_000, 270_000]]) {
+      const { userId, account, stream } = await person({ received: false });
+      await database.db
+        .update(financeIncomeStreams)
+        .set({ nextExpectedDate: "2026-12-11" })
+        .where(eq(financeIncomeStreams.id, stream.id));
+      for (const amount of amounts) await paycheck(userId, account.id, { amount });
+      expect((await service().read(userId)).changedPaycheck).toBeUndefined();
+    }
+  });
+
   it("keeps both halves of a split paycheck on one schedule", async () => {
     const { userId, account, stream } = await person();
     const { db } = database;

@@ -55,6 +55,7 @@ const h = vi.hoisted(() => ({
   ready: true,
 }));
 
+vi.mock("../../components/feedback-places", () => ({ PageProblems: () => null }));
 vi.mock("../../components/action-toast", () => ({
   actionToast: (title: string) => ({
     error: (description: string) => h.resizeError(title, description),

@@ -208,7 +208,7 @@ export function MailQuestionsReview() {
   }, [empty]);
   useEffect(() => {
     if (!unchecked) return;
-    actionToast("Couldn’t check Mail questions").error({
+    actionToast("Couldn’t check Mail questions").problem({
       id: "mail-questions-unchecked",
       description: "Mail couldn’t be read. Try again shortly.",
       action: { label: "Retry", onClick: () => void refetch() },

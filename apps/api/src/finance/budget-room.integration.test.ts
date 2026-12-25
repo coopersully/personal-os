@@ -268,9 +268,11 @@ describe.sequential("Canonical budget status category room", () => {
     expect(value.planContext.state).toBe("approved");
     expect(value.communication.requiredDisclosures).toContainEqual(
       expect.objectContaining({
-        message: expect.stringContaining("Usable category room is unavailable"),
+        message: expect.stringContaining("the accounts this budget covers are not confirmed"),
       }),
     );
+    // The payday was never looked up, so nothing may say it is missing.
+    expect(JSON.stringify(value.communication)).not.toContain("payday is not established");
   });
   it("uses the caller's uncommitted ledger, coverage and schedule state without another snapshot", async () => {
     const f = await qualifiedFixture();

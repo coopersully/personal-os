@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
-import { Share } from "react-native";
+import { router, Stack } from "expo-router";
 import { actionToast } from "../../components/action-toast";
 import { Action, Section, SectionNote } from "../../components/forms/form-rows";
 import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
 import { dayAndTime, relativeTime } from "../../components/when";
 import { useAuth } from "../auth/context";
+import { turnOnPath } from "../settings/turn-on-path";
 
 /**
  * "Add the Calendar agent": one message to share with the person's Claude or Codex, the agent
@@ -80,18 +80,12 @@ export function CalendarAgentScreen() {
               ))}
             <SectionNote>
               {connected
-                ? "Your Calendar agent is connected. Each hour it adds events Mail shows an agreed time for, and asks about clashes."
-                : "Start a dedicated Calendar chat with your agent and give it this message. It adds events only when Mail shows an agreed or given time, and asks before anything reaches other people."}
+                ? "Your Calendar agent is connected. It adds events Mail shows an agreed time for, and asks about clashes."
+                : "Turn it on and it works in your own Claude or Codex. It adds events only when Mail shows an agreed or given time, and asks before anything reaches other people."}
             </SectionNote>
             <Action
-              label="Share Calendar setup message"
-              onPress={() => {
-                const message = setup.data?.bootstrap;
-                if (message)
-                  void Share.share({ message }).catch(() =>
-                    actionToast("Couldn’t share the message").error("Try again in a moment."),
-                  );
-              }}
+              label={connected ? "Change how often it runs" : "Turn on the Calendar agent"}
+              onPress={() => router.push(turnOnPath(["calendar"]))}
             />
           </>
         ) : setup.isPending ? (

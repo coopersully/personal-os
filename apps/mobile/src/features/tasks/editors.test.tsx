@@ -680,7 +680,7 @@ it("confirms release of another assignee separately and keeps the draft through 
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Cannot save changes", { id: "action" }),
   );
-  expect(screen.queryByText("Cannot save changes")).not.toBeInTheDocument();
+  expect(screen.getAllByText("Cannot save changes")).toHaveLength(1);
   expect(h.api.moveTask).toHaveBeenCalledOnce();
   expect(h.api.updateTask).toHaveBeenCalledOnce();
   expect(h.api.updateTask).toHaveBeenCalledWith(

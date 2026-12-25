@@ -235,11 +235,13 @@ const type = (label: string, value: string) =>
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const save = () => screen.getByRole("button", { name: /^(Save changes|Add goal)$/ });
 const sent = (call = 0) => h.api.manageFinanceGoal.mock.calls[call]?.[0];
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 
 beforeEach(() => {
@@ -464,7 +466,7 @@ it("pauses a goal against the version shown, through one toast", async () => {
   expect(h.alert).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
   await waitFor(() => expect(h.api.listFinanceGoals.mock.calls.length).toBeGreaterThan(reads));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("resumes a paused goal", async () => {
@@ -474,7 +476,7 @@ it("resumes a paused goal", async () => {
   press(await screen.findByText("Resume goal").then(() => "Resume goal"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal resumed", { id: "feedback" }));
   expect(sent()).toMatchObject({ operation: "resume", goalId: "goal-2", expectedVersion: 1 });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("completes a goal only after confirmation", async () => {
@@ -496,7 +498,7 @@ it("completes a goal only after confirmation", async () => {
     expect(h.success).toHaveBeenCalledWith("Goal marked complete", { id: "feedback" }),
   );
   expect(sent()).toMatchObject({ operation: "complete", goalId: "goal-1", expectedVersion: 3 });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("removes a goal only after a destructive confirmation, then leaves its page", async () => {
@@ -520,7 +522,7 @@ it("removes a goal only after a destructive confirmation, then leaves its page",
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal removed", { id: "feedback" }));
   expect(sent()).toMatchObject({ operation: "remove", goalId: "goal-1", expectedVersion: 3 });
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a rejected change as unchanged and retries it under a new key", async () => {
@@ -540,7 +542,7 @@ it("reports a rejected change as unchanged and retries it under a new key", asyn
   press("Pause goal");
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(sent(1).idempotencyKey).not.toBe(sent(0).idempotencyKey);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 /** Whether the goal's actions are disabled while a change is pending. */
 const save0 = () => screen.getByRole("button", { name: "Pause goal" }).hasAttribute("disabled");
@@ -565,7 +567,7 @@ it("never claims an unconfirmed change, and repeats it under the same key", asyn
   press("Pause goal");
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
   expect(new Set([0, 1, 2].map((call) => sent(call).idempotencyKey)).size).toBe(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("explains a conflict and a declined change without claiming success", async () => {
@@ -604,7 +606,7 @@ it("explains a conflict and a declined change without claiming success", async (
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("disables the goal's actions while a change is pending and ignores a second press", async () => {
@@ -746,7 +748,7 @@ it("adds a goal only once its fields are valid", async () => {
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Adding goal…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the draft when adding is rejected and sends no deadline when none is chosen", async () => {
@@ -773,7 +775,7 @@ it("keeps the draft when adding is rejected and sends no deadline when none is c
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(sent(1).idempotencyKey).not.toBe(sent(0).idempotencyKey);
   expect(h.api.listFinanceGoals).toHaveBeenCalledTimes(reads + 1); // refresh after success only
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("repeats an unconfirmed add of the same draft under the same key", async () => {
@@ -796,7 +798,7 @@ it("repeats an unconfirmed add of the same draft under the same key", async () =
   fireEvent.click(save());
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal added", { id: "feedback" }));
   expect(sent(1).idempotencyKey).toBe(sent(0).idempotencyKey);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not add a second goal when a corrected draft follows an add that was recorded", async () => {
@@ -822,7 +824,7 @@ it("does not add a second goal when a corrected draft follows an add that was re
   expect(h.api.manageFinanceGoal).toHaveBeenCalledOnce();
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("adds a corrected draft once the earlier attempt is known not to be recorded", async () => {
@@ -864,7 +866,7 @@ it("writes nothing when it cannot check for the earlier attempt", async () => {
   );
   expect(h.api.manageFinanceGoal).toHaveBeenCalledOnce();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says nothing when the form is left while it checks for the earlier attempt", async () => {
@@ -917,7 +919,7 @@ it("saves only the changed fields of a goal against the version that was opened"
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Saving goal…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("writes nothing when an edit returns every field to its saved value", async () => {
@@ -977,7 +979,7 @@ it("keeps the draft and never reports a save that was rejected, conflicted or un
   expect(new Set(keys).size).toBe(3);
   expect(keys[2]).toBe(keys[3]);
   expect(keys[3]).toBe(keys[4]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a save the server answered without applying", async () => {
@@ -1006,7 +1008,7 @@ it("reports a save the server answered without applying", async () => {
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("closes an untouched form at once and asks before discarding edits", async () => {
@@ -1109,7 +1111,7 @@ it("records a progress statement for the version that was opened", async () => {
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Recording goal progress…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("accepts zero and offers the currency of the last statement", async () => {
@@ -1165,7 +1167,7 @@ it("keeps the entries and never reports progress that was rejected, conflicted o
   const keys = [0, 1, 2, 3].map((call) => sent(call).idempotencyKey);
   expect(new Set(keys).size).toBe(3);
   expect(keys[2]).toBe(keys[3]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a statement the server answered without recording", async () => {
@@ -1196,7 +1198,7 @@ it("reports a statement the server answered without recording", async () => {
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks before discarding a statement, and says nothing once the form has been left", async () => {
@@ -1336,7 +1338,7 @@ it("shows a chosen priority without opening More options, and saves a new one", 
   );
   expect(sent().changes).toEqual({ priority: "low" });
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the add form open when the server declines the goal", async () => {
@@ -1374,5 +1376,4 @@ it("pauses, resumes and edits a goal from its row, and keeps finishing it on its
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal paused", { id: "feedback" }));
   expect(sent()).toMatchObject({ operation: "pause", goalId: "goal-1", expectedVersion: 3 });
   expect(held(screen.getByRole("button", { name: /Summer trip/ }))).toContain("Resume goal");
-  expectNoInlineResult();
 });

@@ -214,3 +214,6 @@ for all six epics. Keep implementation and release evidence separate.
 - Never test or review an old build. The goal is that every merge to main builds and installs the
   Mac and iPhone apps by itself; the [checklist](../issues/expo-cutover-and-auto-ship.md) says how
   far that is.
+- Toasts are for what can be undone or happened out of sight. Everything else shows on the button, in
+  the form, on the page, or not at all. The [five questions](../design/feedback.md) decide, for settings
+  too, and Undo stays six seconds. A held email keeps its ten.

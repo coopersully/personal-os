@@ -252,6 +252,43 @@ it("asks once whether a deposit is the paycheck and confirms it with one toast",
   await waitFor(() => expect(screen.queryByText("Is this your paycheck?")).toBeNull());
 });
 
+it("asks whether a changed paycheck is the new pay, or was just this once", async () => {
+  const changedPaycheck = {
+    incomeStreamId: "00000000-0000-4000-8000-000000000041",
+    revision: 4,
+    name: "Harbor payroll",
+    transactionId: "00000000-0000-4000-8000-000000000051",
+    expectedCents: 300_000,
+    amountCents: 360_000,
+    receivedDate: "2026-12-11",
+  };
+  for (const [answer, newUsual, said] of [
+    [/^Yes, from now on:/, true, "Your pay is now $3,600"],
+    [/^Just this once:/, false, "Your usual pay stays $3,000"],
+  ] as const) {
+    open({ paycheck: null, state: "waiting", changedPaycheck }, <PaycheckQuestion />);
+    await screen.findByText("Is $3,600 your new pay?");
+    expect(screen.getByText(/paid \$3,600 on Dec 11\. It’s usually \$3,000\./)).toBeTruthy();
+    h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "active" });
+    h.api.getFinancePayday.mockResolvedValue({ ...base, changedPaycheck: null });
+    await press(answer);
+    await waitFor(() =>
+      expect(h.api.updateFinanceIncomeStream).toHaveBeenLastCalledWith(
+        changedPaycheck.incomeStreamId,
+        {
+          expectedRevision: 4,
+          status: "active",
+          paycheck: { transactionId: changedPaycheck.transactionId, newUsual },
+        },
+      ),
+    );
+    await waitFor(() => expect(JSON.stringify(h.toast.success.mock.calls)).toContain(said));
+    expect(screen.queryByText(said)).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Is $3,600 your new pay?")).toBeNull());
+    cleanup();
+  }
+});
+
 it("explains that pay landing in savings isn’t money to spend", async () => {
   open({ paycheck: null, state: "waiting", payLandsInSavings: true });
   await screen.findByText(/It lands in savings, so nohmi doesn’t count it as money to spend/);

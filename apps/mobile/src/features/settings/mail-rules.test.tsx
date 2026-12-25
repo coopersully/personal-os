@@ -311,11 +311,11 @@ const approve = async () => {
   if (!callback) throw new Error("Missing native confirmation");
   await act(async () => callback());
 };
-/** No toast text may also be rendered on the page. */
-function expectNoInlineResult() {
+/** What is reported is written at most once: in the form or in the page’s alert. */
+function expectResultSaidOnce() {
   const calls = [...h.error.mock.calls, ...h.success.mock.calls, ...h.loading.mock.calls];
   expect(calls.length).toBeGreaterThan(0);
-  for (const call of calls) expect(screen.queryByText(call[0] as string)).toBeNull();
+  for (const call of calls) expect(screen.queryAllByText(call[0] as string).length).toBeLessThan(2);
 }
 const fillRule = async () => {
   fireEvent.change(await screen.findByLabelText("Rule name"), { target: { value: "Receipts" } });
@@ -420,7 +420,7 @@ it("creates a disabled rule from the form and lists it Off", async () => {
     profileId,
     sourceIds: [workAccount],
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
   expect(h.permitDismiss).toHaveBeenCalledOnce();
   expect(h.back).toHaveBeenCalledOnce();
   expect(
@@ -450,7 +450,7 @@ it("keeps the draft and reports a rejected create with the server's reason", asy
   expect(screen.getByLabelText("Rule name")).toHaveValue("Receipts");
   expect(h.back).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -488,7 +488,7 @@ it.each([
     expect(screen.getByLabelText("Rule name")).toHaveValue("Receipts");
     expect(h.back).not.toHaveBeenCalled();
     expect(h.success).not.toHaveBeenCalled();
-    expectNoInlineResult();
+    expectResultSaidOnce();
   },
 );
 
@@ -525,7 +525,7 @@ it("previews a saved rule's scope and offers Turn on only afterwards", async () 
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Checking matches…");
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Preview ready", { id: "toast-id" });
   expect(h.activateRule).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("omits the truncated note when the whole window was checked", async () => {
@@ -578,7 +578,7 @@ it("turns on with the previewed fingerprint, candidates and version, and shows O
   expect(client().getQueryData(key("mail-rules"))).toEqual([accepted]);
   expect(screen.queryByRole("button", { name: /Turn on/ })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Disable Newsletters" })).toBeEnabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("clears the preview and keeps the rule Off when it changed before activation", async () => {
@@ -603,7 +603,7 @@ it("clears the preview and keeps the rule Off when it changed before activation"
   await waitFor(() =>
     expect(client().getQueryData<MailRule[]>(key("mail-rules"))?.[0]?.version).toBe(5),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -627,7 +627,7 @@ it.each([
   await waitFor(() => expect(h.listRules).toHaveBeenCalledOnce());
   expect(screen.getByText("Status: Disabled")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Turn on/ })).not.toBeInTheDocument();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a confirmed rejection with the server's reason and keeps the preview", async () => {
@@ -646,7 +646,7 @@ it("reports a confirmed rejection with the server's reason and keeps the preview
   );
   expect(screen.getByText("Matches: 2")).toBeVisible();
   expect(screen.getByText("Status: Disabled")).toBeVisible();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires a new preview once the rule's version no longer matches the previewed one", async () => {
@@ -671,7 +671,7 @@ it("reports a failed preview once and shows no scope", async () => {
   );
   expect(screen.queryByText(/^Matches:/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Turn on/ })).not.toBeInTheDocument();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -691,7 +691,7 @@ it.each([
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.queryByText(/^Matches:/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Turn on/ })).not.toBeInTheDocument();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -753,7 +753,7 @@ it.each([
     expect(h.success).not.toHaveBeenCalled();
     // The rule may be off already, so its real state is read again.
     await waitFor(() => expect(h.listRules).toHaveBeenCalledOnce());
-    expectNoInlineResult();
+    expectResultSaidOnce();
   },
 );
 
@@ -771,7 +771,7 @@ it("reports a refused Disable with the server's reason and leaves the rule on", 
   );
   expect(h.listRules).not.toHaveBeenCalled();
   expect(screen.getByText("Status: Enabled")).toBeVisible();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says a rule changed elsewhere when Disable conflicts, and reads it again", async () => {
@@ -789,5 +789,5 @@ it("says a rule changed elsewhere when Disable conflicts, and reads it again", a
   );
   await waitFor(() => expect(h.listRules).toHaveBeenCalledOnce());
   expect(h.updateRule).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });

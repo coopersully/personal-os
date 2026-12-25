@@ -6,7 +6,6 @@ import {
   type RitualOccurrence,
   type RitualState,
   resolveTodayDashboard,
-  ritualSkipUndoMs,
   type TodayGlance,
   type TodayGlanceItem,
 } from "@personal-os/domain";
@@ -88,7 +87,7 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { status: "signedIn", user: { id: "owner", planningTimezone: h.timezone } },
-    session: { api: () => h.api },
+    session: { api: () => h.api, epoch: () => 1 },
   }),
 }));
 vi.mock("../../components/dashboard-ui", () => ({
@@ -330,19 +329,19 @@ it("opens timezone settings before rendering the briefing", () => {
 it.each([
   [
     { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
-    "2 things need you",
+    "A few things are waiting in your workspaces.",
   ],
   [
     { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
-    "You’re clear today",
+    "Nothing needs you today.",
   ],
   [
     { kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
-    "1 thing needs you",
+    "A few things are waiting in your workspaces.",
   ],
   [
     { kind: "stale", count: 0, lastCheckedAt: "2026-12-06T06:10:00Z", uncheckedWorkspace: null },
-    "Nothing needs you so far",
+    "Nothing needs you so far.",
   ],
   [
     { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
@@ -560,7 +559,7 @@ it("shows only the next event with its leave-by time and links to Calendar", () 
   };
   h.data = data(glance({ nextEvent: event }));
   const view = mount();
-  expect(screen.getByRole("heading", { name: "You’re clear until 12:00" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Lunch with Dana at 12:00." })).toBeVisible();
   fireEvent.click(
     screen.getByRole("button", { name: "Lunch with Dana, Cafe · leave by 11:40, 12:00" }),
   );
@@ -688,7 +687,7 @@ it("raises one alert at a time for a source that fell behind, and the X puts it 
     }),
   );
   const view = mount();
-  expect(screen.getByRole("heading", { name: "Nothing needs you so far" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Nothing needs you so far." })).toBeVisible();
   const alert = screen.getByRole("group", { name: "Couldn’t check Finances" });
   expect(within(alert).getByText("New charges may be missing from today.")).toBeVisible();
   // The likelier answer sits at the bottom right, after the other one.
@@ -763,8 +762,11 @@ it("pulls to refresh through the glance and keeps an initial failure bounded and
   cleanup();
   h.data = { ...data(undefined), loadFailed: true };
   mount();
-  expect(screen.getByRole("heading", { name: "Today couldn’t load" })).toBeVisible();
-  expect(screen.getByText("This is not an all-clear.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Good morning" })).toBeVisible();
+  expect(screen.getByText("nohmi couldn’t check your day yet.")).toBeVisible();
+  const alert = screen.getByRole("group", { name: "Today couldn’t load" });
+  expect(within(alert).getByText(/This doesn’t mean you’re clear/)).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(h.data.retryLoad).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText("Scroll past hero"));
@@ -785,13 +787,13 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   const card = await ritualCard();
   // The streak is a quiet number: no warnings and no week strip.
   expect(screen.getByText("Morning · 0 of 2 · 4-day streak")).toBeVisible();
-  expect(screen.getByRole("heading", { name: "1 thing needs you" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "“Task 1” is due." })).toBeVisible();
   expect(screen.getByText("Task 1")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
   fireEvent.click(card);
-  // Skip sits under Later: no confirmation, one Sonner result with a ten-second Undo.
+  // Skip sits under Later: no confirmation, one toast with Undo.
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Later" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Skip today" }));
   await waitFor(() =>
@@ -803,7 +805,6 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
       id: "toast-1",
-      duration: ritualSkipUndoMs,
       action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
@@ -833,7 +834,7 @@ it("rests the due ritual last in the header: under the title, above everything e
   const card = await ritualCard();
   const follows = (first: Node, second: Node) =>
     first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING;
-  expect(follows(screen.getByRole("heading", { name: "2 things need you" }), card)).toBeTruthy();
+  expect(follows(screen.getByRole("heading", { name: "“Task 1” is due." }), card)).toBeTruthy();
   for (const name of ["Decide", "Needs you"])
     expect(follows(card, screen.getByRole("heading", { name }))).toBeTruthy();
 });
@@ -843,7 +844,7 @@ it("still rests the due ritual when the glance fails to load", async () => {
   h.data = { ...data(undefined), loadFailed: true };
   mount();
   expect(await ritualCard()).toBeVisible();
-  expect(screen.getByRole("heading", { name: "Today couldn’t load" })).toBeVisible();
+  expect(screen.getByRole("group", { name: "Today couldn’t load" })).toBeVisible();
 });
 
 it("saves ritual answers one at a time at the latest revision and reapplies once after a conflict", async () => {
@@ -922,7 +923,7 @@ it("reapplies finishing early once at the reread revision after a conflict", asy
   expect(revisions).toEqual([2, 4]);
 });
 
-it("raises one Sonner error when the ritual cannot be read", async () => {
+it("says once on the page when the ritual cannot be read", async () => {
   h.api.getCurrentRitual.mockRejectedValue(new Error("offline"));
   mount();
   await waitFor(() =>
@@ -932,7 +933,7 @@ it("raises one Sonner error when the ritual cannot be read", async () => {
     ),
   );
   expect(h.toast.error).toHaveBeenCalledOnce();
-  expect(screen.queryByText(/check-in/)).toBeNull();
+  expect(screen.getAllByText("Couldn’t check your check-in")).toHaveLength(1);
 });
 
 it("shows no ritual card when nothing is due", async () => {
@@ -993,7 +994,6 @@ it.each([
     await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated", undo }));
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", {
       id: "toast-1",
-      duration: 10_000,
       action: { label: "Undo", onClick: expect.any(Function) },
     });
     expect(screen.queryByText(/Schedule updated|Undo/)).toBeNull();
@@ -1127,7 +1127,7 @@ it("shows the money line under Coming up and names an untitled event", () => {
   expect(screen.getByRole("button", { name: "Untitled event, 12:00" })).toBeVisible();
 });
 
-it("keeps the iPhone briefing in one column: the checklist sits under the next event", () => {
+it("keeps the iPhone briefing in one column: the checklist sits under the rest of today", () => {
   Platform.OS = "ios";
   try {
     h.data = data(
@@ -1145,21 +1145,22 @@ it("keeps the iPhone briefing in one column: the checklist sits under the next e
       }),
     );
     mount();
-    expect(screen.getByRole("heading", { name: "Coming up" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Coming up" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Daily checklist" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Water plants" }));
     expect(h.open).toHaveBeenCalledWith("/tasks?task=a");
-    expect(screen.queryByRole("heading", { name: "Daily checklist" })).toBeNull();
     expect(h.api.getTodayDashboard).not.toHaveBeenCalled();
   } finally {
     Platform.OS = "web";
   }
 });
 
-it("says it is checking the day while the first glance loads", () => {
+it("greets the person over the shape of the page while the first glance loads", () => {
   h.data = { ...data(undefined), loading: true };
   mount();
-  expect(screen.getByRole("heading", { name: "Checking your day…" })).toBeVisible();
-  expect(screen.queryByRole("heading", { name: "Today couldn’t load" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Good morning" })).toBeVisible();
+  expect(screen.getByRole("progressbar", { name: "Loading today" })).toBeVisible();
+  expect(screen.queryByText("Today couldn’t load")).toBeNull();
 });
 
 it("dates the iPhone briefing and offers local weather only for a time-based sky", () => {
@@ -1212,7 +1213,7 @@ describe("on iPhone", () => {
     Platform.OS = "web";
   });
 
-  it("says what to do on one line and why on the next, and checks a task by its mark", () => {
+  it("shows mail as letters and tasks as short rows checked by their circle", () => {
     h.data = data(
       glance({
         needsYou: [
@@ -1230,6 +1231,8 @@ describe("on iPhone", () => {
             action: "open",
             title: "Picnic",
             person: "Maya",
+            personAddress: "maya@example.test",
+            at: "2026-12-06T18:00:00Z",
           }),
           item(3, { title: "Renew passport", context: "Due 5:00 PM" }),
         ],
@@ -1239,38 +1242,141 @@ describe("on iPhone", () => {
     expect(
       screen.getByRole("button", { name: "Reply to Dana Kim, Lease renewal, due today" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Reply to Maya, Picnic" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Reply to Maya, Picnic, Since yesterday" }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Renew passport, Due 5:00 PM" })).toBeVisible();
     fireEvent.click(screen.getByRole("checkbox", { name: "Complete Renew passport" }));
     expect(h.data.complete).toHaveBeenCalledOnce();
   });
 
-  it("counts down to the next event and spreads the money over the days it has to last", () => {
-    h.data = data(
-      glance({
-        nextEvent: {
-          recordId: "event",
-          title: "Lunch with Maya",
-          startsAt: "2026-12-07T12:30:00Z",
-          endsAt: "2026-12-07T13:00:00Z",
-          location: "Olmsted",
-          leaveBy: "2026-12-07T12:05:00Z",
-          path: "/calendar?event=event",
-        },
-        money: {
-          text: "$1,260 left until Friday",
-          daily: "$180 a day until payday",
-          verdict: "You’re okay",
-          path: "/finances",
-        },
+  const nextEvent = {
+    recordId: "event",
+    title: "Lunch with Maya",
+    startsAt: "2026-12-07T12:30:00Z",
+    endsAt: "2026-12-07T13:00:00Z",
+    location: "Olmsted",
+    leaveBy: "2026-12-07T12:05:00Z",
+    path: "/calendar?event=event",
+  };
+  const work = { id: "work", name: "Work", color: "#005be6", isSelected: true, source: {} };
+  const occurrenceOf = (title: string, startsAt: string, endsAt: string, extra = {}) => ({
+    event: {
+      id: `id-${title}`,
+      title,
+      startsAt,
+      endsAt,
+      allDay: false,
+      provider: "google",
+      calendarId: "work",
+      timezone: "UTC",
+      status: "confirmed",
+      recurrence: [],
+      location: null,
+      ...extra,
+    },
+    startsAt,
+    endsAt,
+    repeating: false,
+  });
+  const calendarToday = () => ({
+    generatedAt: "2026-12-07T08:00:00Z",
+    timeZone: "UTC",
+    date: "2026-12-07",
+    next: {
+      occurrence: occurrenceOf("Lunch with Maya", nextEvent.startsAt, nextEvent.endsAt, {
+        location: "Olmsted",
+      }),
+      startsInMinutes: 270,
+      joinUrl: null,
+    },
+    happeningNow: [],
+    later: [occurrenceOf("Design review", "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z")],
+    allDay: [],
+    nothingLeft: false,
+    ahead: { from: "2026-12-08", through: "2026-12-12", tasksIncluded: true, items: [] },
+    freeTime: {
+      coverage: { complete: true, reasons: [] },
+      window: null,
+      blocks: [],
+      totalMinutes: 180,
+      othersCalendars: [],
+    },
+    checks: {
+      meals: [],
+      overload: null,
+      mustDos: { included: true, tasks: [], estimatedMinutes: 0, unestimated: 0, freeMinutes: 180 },
+    },
+  });
+  const withCalendar = () =>
+    glance({
+      nextEvent,
+      sources: [{ workspace: "calendar", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" }],
+    });
+
+  it("lists the rest of today in Calendar's own rows, under the day drawn in the sky", async () => {
+    h.api.listCalendars = vi.fn(async () => [work]);
+    h.api.getCalendarToday = vi.fn(async () => calendarToday());
+    h.data = data(withCalendar());
+    mount();
+    expect(screen.getByTestId("today-arc")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Loading your calendar" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Lunch with Maya" }));
+    expect(h.push).toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: /^Rest of today/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    fireEvent.click(screen.getByText("Pull to refresh"));
+    await waitFor(() => expect(h.api.getCalendarToday).toHaveBeenCalledTimes(2));
+  });
+
+  it("puts the due ritual where the day is drawn", async () => {
+    h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
+    mount();
+    expect(await ritualCard()).toBeVisible();
+    expect(screen.queryByTestId("today-arc")).toBeNull();
+  });
+
+  it("falls back to the next event when Calendar can't be read, and spreads the money", async () => {
+    h.api.listCalendars = vi.fn(async () => {
+      throw new ApiClientError({ code: "UNAVAILABLE", message: "offline", status: 503 });
+    });
+    h.data = data({
+      ...withCalendar(),
+      money: {
+        text: "$1,260 left until Friday",
+        daily: "$180 a day until payday",
+        verdict: "You’re okay",
+        path: "/finances",
+      },
+    });
+    mount();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Lunch with Maya, 12:30 at Olmsted · leave by 12:05, /,
+      }),
+    );
+    expect(h.open).toHaveBeenLastCalledWith("/calendar?event=event");
+    expect(screen.getByRole("heading", { name: "Next" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "$180 a day until payday, You’re okay" }));
+    expect(h.open).toHaveBeenLastCalledWith("/finances");
+    expect(h.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("fills a task's circle at the tap and opens it again when the save fails", async () => {
+    h.data = data(glance({ needsYou: [item(1)] }));
+    let settle = () => {};
+    (h.data.complete as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise<void>((resolve) => {
+        settle = resolve;
       }),
     );
     mount();
-    expect(
-      screen.getByRole("button", { name: /^Lunch with Maya, 12:30 at Olmsted · leave by 12:05, / }),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "$180 a day until payday, You’re okay" }));
-    expect(h.open).toHaveBeenLastCalledWith("/finances");
+    const circle = screen.getByRole("checkbox", { name: "Complete Task 1" });
+    fireEvent.click(circle);
+    expect(circle).toHaveAttribute("aria-checked", "true");
+    await act(async () => settle());
+    expect(circle).toHaveAttribute("aria-checked", "false");
   });
 
   it("looks ahead at tomorrow's events and tasks", () => {
@@ -1287,7 +1393,7 @@ describe("on iPhone", () => {
     );
     mount();
     for (const name of [
-      "Standup, 9:30 at Home",
+      "Standup, 9:30 · Home",
       "Untitled event, 10:00",
       "Pack, Planned for 11:00",
       "Rent, Due 5:00",

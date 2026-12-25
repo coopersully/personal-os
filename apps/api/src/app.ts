@@ -12,19 +12,23 @@ import {
   type AgentConnectionGuide,
   activityVolumeQuerySchema,
   assistantDomains,
+  calendarHostScopes,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
   connectImapInputSchema,
+  coordinatorHostScopes,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
+  managedMailHostScopes,
   pinterestPinsQuerySchema,
   registerInputSchema,
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
   startGoogleAuthorizationInputSchema,
+  tasksHostScopes,
   textingAgentScopes,
   updateAccountSetupInputSchema,
   updatePinterestWallpaperSettingsInputSchema,
@@ -46,6 +50,7 @@ import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAgentOverviewService } from "./agent-overview-service.js";
+import { createAgentSetupService, workspaceAgentHost } from "./agent-setup-service.js";
 import { createAppearanceService } from "./appearance-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
@@ -62,6 +67,7 @@ import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
 import { createCoordinatorHostService } from "./coordinator-host-service.js";
+import { createCustomAutomationService } from "./custom-automation-service.js";
 import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
 import { createDesktopActivityService } from "./desktop-activity-service.js";
 import { createDesktopReleaseService } from "./desktop-release-service.js";
@@ -170,12 +176,14 @@ import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
 
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAgentOverviewRoutes } from "./routes/agent-overview.js";
+import { registerAgentSetupRoutes } from "./routes/agent-setup.js";
 import { registerAppearanceRoutes } from "./routes/appearances.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
+import { registerCustomAutomationRoutes } from "./routes/custom-automations.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
@@ -2304,6 +2312,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     accounts: agentAccounts,
   });
+  registerAgentSetupRoutes(
+    app,
+    createAgentSetupService({
+      db: dependencies.db,
+      now,
+      hosts: {
+        coordinator: workspaceAgentHost(coordinatorHosts, coordinatorHostScopes, now),
+        mail: workspaceAgentHost(managedMailHosts, managedMailHostScopes, now),
+        tasks: workspaceAgentHost(tasksAgentHosts, tasksHostScopes, now),
+        calendar: workspaceAgentHost(calendarAgentHosts, calendarHostScopes, now),
+      },
+    }),
+  );
+  registerCustomAutomationRoutes(app, createCustomAutomationService({ db: dependencies.db, now }));
   registerAgentOverviewRoutes(app, createAgentOverviewService(dependencies.db, now));
   registerAutomationHostRoutes({
     app,

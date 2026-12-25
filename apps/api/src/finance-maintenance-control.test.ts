@@ -87,6 +87,7 @@ function fixture() {
     },
     maintenance: {
       claim: vi.fn(async () => ({ claimId: id, run })),
+      createOrResume: vi.fn(async () => run),
       listStepRecords: vi.fn(async () => records),
       completeStep: vi.fn(async (input: { step: string; result: unknown }) => {
         records.push({
@@ -373,7 +374,7 @@ it("fails verification recoverably while Finance sources are not current", async
   expect(f.options.maintenance.settle).not.toHaveBeenCalled();
 });
 
-it("settles terminally when the Finance rulebook changes mid-run", async () => {
+it("starts over under the new rules when they change mid-run", async () => {
   const f = fixture();
   const observed = await f.options.status.getFinanceStatus();
   f.options.status.getFinanceStatus.mockResolvedValue({
@@ -387,6 +388,12 @@ it("settles terminally when the Finance rulebook changes mid-run", async () => {
       message: "The Finance rulebook changed while maintenance was running.",
     },
   });
+  expect(f.options.maintenance.createOrResume).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    "finances",
+    expect.anything(),
+    `sha256:${"b".repeat(64)}`,
+  );
   expect(f.health).not.toHaveBeenCalled();
 });
 

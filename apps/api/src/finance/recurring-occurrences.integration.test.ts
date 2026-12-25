@@ -423,6 +423,65 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       Jump: "2026-02-20",
     });
   });
+  it("advances a monthly bill paid up to a week off unless another date could explain it", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const shared = { userId, accountId: f.account.id };
+    // Today is March 1.
+    const cases = [
+      { name: "Late", due: "2026-02-20", paid: ["2026-02-26"], next: "2026-03-20" },
+      { name: "Early", due: "2026-02-24", paid: ["2026-02-18"], next: "2026-03-24" },
+      { name: "Moved", due: "2026-03-02", paid: ["2026-02-24"], next: "2026-03-02" },
+      { name: "Twice", due: "2026-02-20", paid: ["2026-02-14", "2026-02-26"], next: "2026-02-20" },
+      { name: "Usual", due: "2026-02-20", paid: ["2026-02-21", "2026-02-26"], next: "2026-03-20" },
+      { name: "Biweekly", due: "2026-02-20", paid: ["2026-02-26"], next: "2026-02-20" },
+      { name: "Twin", due: "2026-02-10", paid: ["2026-02-16"], next: "2026-02-10" },
+      { name: "Twin", due: "2026-02-16", paid: [], next: "2026-03-16" },
+    ];
+    await database.db.insert(financeRecurringObligations).values(
+      cases.map(({ name, due }) => ({
+        ...shared,
+        merchant: name.toLowerCase(),
+        displayName: name,
+        kind: "bill" as const,
+        cadence: name === "Biweekly" ? ("biweekly" as const) : ("monthly" as const),
+        expectedAmount: 6500,
+        amountTolerance: 0,
+        sourceCurrencyCode: "USD",
+        nextExpectedDate: due,
+        confidence: 10000,
+        source: "user" as const,
+        status: "active" as const,
+        anchorTransactionId: randomUUID(),
+      })),
+    );
+    await database.db.insert(financeTransactions).values(
+      cases.flatMap(({ name, paid }) =>
+        paid.map((transactionDate) => ({
+          ...shared,
+          merchant: name,
+          amount: 6500,
+          direction: "expense" as const,
+          currencyCode: "USD",
+          transactionDate,
+        })),
+      ),
+    );
+    await f.service.refreshCashflowInsights(userId);
+    const rows = await database.db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
+    const dates = (list: { name: string; next: string | null }[]) =>
+      list.map(({ name, next }) => `${name} ${next}`).sort();
+    expect(
+      dates(
+        rows
+          .filter((row) => row.source === "user" && row.anchorTransactionId)
+          .map((row) => ({ name: row.displayName, next: row.nextExpectedDate })),
+      ),
+    ).toEqual(dates(cases));
+  });
   it("does not infer settlement from partial, foreign, pending, ambiguous or off-account charges", async () => {
     const f = await fixture();
     const userId = f.user.id;

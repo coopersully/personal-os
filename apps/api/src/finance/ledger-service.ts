@@ -26,7 +26,12 @@ import {
 } from "./context.js";
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
 import { classifyOwnedTransaction, prepareBreakdown } from "./ledger-allocations.js";
-import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
+import {
+  activeLinks,
+  linkLedgerTransactions,
+  provenance,
+  settleLinkedTransferReviews,
+} from "./ledger-relationships.js";
 import { ownerTransactionColumns } from "./posting-day.js";
 import {
   checkEditRevision,
@@ -416,6 +421,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             expectedEdits: input.expectedEdits,
           });
           const ids = linked.transactionIds;
+          await settleLinkedTransferReviews(tx, context.userId, ids, now());
           return result(
             relationship(linked),
             `Linked ${ids.length} transactions as ${input.relationship}.`,

@@ -145,7 +145,14 @@ export function toolForScopes(
   if (definition.calendarVariant && isCalendarHostScopeSet([...scopes]))
     return definition.calendarVariant;
   if (definition.tasksVariant && isTasksHostScopeSet([...scopes])) return definition.tasksVariant;
-  return definition;
+  if (definition.requiredScopes.every((scope) => scopes.has(scope))) return definition;
+  // Without Mail's permissions a broader connection can still host the others.
+  const hosted = [
+    definition.calendarVariant,
+    definition.tasksVariant,
+    definition.coordinatorVariant,
+  ].find((variant) => variant?.requiredScopes.every((scope) => scopes.has(scope)));
+  return hosted ?? definition;
 }
 
 /** A general write in the Tasks or Calendar agent's own workspace, hidden on its exact grant. */
@@ -690,6 +697,34 @@ export const personalOsToolCatalog = {
   }),
   get_managed_mail_state: read("mail", ["mail:read"]),
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
+  get_agent_setup: read("assistant", []),
+  finish_agent_setup: write("assistant", [], { idempotent: true, openWorld: false }),
+  start_agent_run: write("assistant", [], { openWorld: false, policy: "approved_rule" }),
+  finish_agent_run: write("assistant", [], {
+    idempotent: true,
+    openWorld: false,
+    policy: "approved_rule",
+  }),
+  post_agent_message: write("assistant", ["mail:write", "tasks:write", "calendar:write"], {
+    idempotent: true,
+    openWorld: false,
+    policy: "approved_rule",
+  }),
+  list_automations: read("assistant", []),
+  create_automation: write("assistant", [], { openWorld: false }),
+  update_automation: write("assistant", [], { openWorld: false }),
+  remove_automation: write("assistant", [], {
+    destructive: true,
+    idempotent: true,
+    openWorld: false,
+  }),
+  finish_automation_setup: write("assistant", [], { idempotent: true, openWorld: false }),
+  start_automation_run: write("assistant", [], { openWorld: false, policy: "approved_rule" }),
+  finish_automation_run: write("assistant", [], {
+    idempotent: true,
+    openWorld: false,
+    policy: "approved_rule",
+  }),
   register_workspace_agent: workspaceHostTool,
   load_workspace_instructions: workspaceHostTool,
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),

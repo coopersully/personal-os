@@ -35,12 +35,30 @@ function nextBillDate(bill: Bill, due: string, anchor: string | undefined) {
 /** Tax rounding does not make it another bill. A real price change or part payment still waits. */
 const chargeTolerance = (amount: number) => Math.max(5, Math.round(amount * 0.005));
 
-function plausible(bill: Bill, row: Charge, due: string) {
+const daysAfter = (date: string, due: string) => (Date.parse(date) - Date.parse(due)) / 86400000;
+
+/** A usual posting delay. */
+const onTime = (bill: Bill, row: Charge, due: string) =>
+  Math.abs(daysAfter(row.transactionDate, due)) <= (bill.cadence === "weekly" ? 2 : 3);
+
+/** Up to a week off, for bills a month or more apart. An early charge counts only once the due
+ * date has passed without one, because it could belong to a date the person just moved. */
+function offSchedule(bill: Bill, row: Charge, due: string, today: string) {
+  const days = daysAfter(row.transactionDate, due);
+  return (
+    ["monthly", "quarterly", "yearly"].includes(bill.cadence) &&
+    Math.abs(days) <= 7 &&
+    (days > 0 || daysAfter(today, due) > 3)
+  );
+}
+
+function sameCharge(
+  bill: Bill,
+  row: Pick<Bill, "accountId" | "merchant" | "merchantId"> & { amount: number },
+) {
   if (
     row.accountId !== bill.accountId ||
-    Math.abs(row.amount - bill.expectedAmount) > chargeTolerance(bill.expectedAmount) ||
-    Math.abs(Date.parse(row.transactionDate) - Date.parse(due)) >
-      (bill.cadence === "weekly" ? 2 : 3) * 86400000
+    Math.abs(row.amount - bill.expectedAmount) > chargeTolerance(bill.expectedAmount)
   )
     return false;
   if (bill.merchantId && row.merchantId) return bill.merchantId === row.merchantId;
@@ -150,6 +168,14 @@ export async function advanceConfirmedBills(
     rows.push(row);
     byAccount.set(row.accountId, rows);
   }
+  const twins = (bill: Bill) =>
+    obligations.some(
+      (row) =>
+        row.id !== bill.id &&
+        row.source === "user" &&
+        row.status === "active" &&
+        sameCharge(bill, { ...row, amount: row.expectedAmount }),
+    );
   const claimed = new Map<string, number>();
   const advances = [];
   for (const bill of bills) {
@@ -198,9 +224,13 @@ export async function advanceConfirmedBills(
           .sort((a, b) => (a?.transactionDate ?? "").localeCompare(b?.transactionDate ?? ""))
           .at(-1);
       } else {
-        const near = history.filter(
-          (row) => (!last || row.transactionDate > last) && plausible(bill, row, due),
+        const later = history.filter(
+          (row) => (!last || row.transactionDate > last) && sameCharge(bill, row),
         );
+        let near = later.filter((row) => onTime(bill, row, due));
+        // Two bills alike in payee and amount are told apart only by their dates.
+        if (!near.length && !twins(bill))
+          near = later.filter((row) => offSchedule(bill, row, due, today));
         const exact = near.filter((row) => row.amount === bill.expectedAmount);
         const candidates = exact.length ? exact : near;
         for (const row of candidates) claimed.set(row.id, (claimed.get(row.id) ?? 0) + 1);

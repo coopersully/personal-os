@@ -106,7 +106,7 @@ function NotificationDetail({
       if (fresh.isError || fresh.data?.detail?.webUrl !== url) throw new Error("Unavailable");
       await Linking.openURL(financeNotificationWebUrl(url));
       if (live.current && session.epoch() === epoch)
-        actionToast("Finance opened in your browser.").success({ id });
+        actionToast("Finance opened in your browser.").unseen({ id });
       else dismissToast(id);
     } catch {
       if (live.current && session.epoch() === epoch)

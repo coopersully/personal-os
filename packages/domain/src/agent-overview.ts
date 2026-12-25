@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentLastRunSchema, agentSetupPendingSchema } from "./agent-setup.js";
 import {
   automationHostSurfaceSchema,
   automationHostTriggerSchema,
@@ -45,6 +46,10 @@ export const agentOverviewAgentSchema = z.object({
   lastRunAt: isoDateTimeSchema.nullable(),
   /** When its app is next expected to run it, if known. */
   nextRunAt: isoDateTimeSchema.nullable(),
+  /** The person asked for it, or for a new cadence, and their agent's app hasn't set it up yet. */
+  pending: agentSetupPendingSchema.nullable(),
+  /** What the last run said it did. Null until a run reports. */
+  lastRun: agentLastRunSchema.nullable(),
   steps: z.array(agentOverviewStepSchema),
   /** What it changed since `since`, by activity action, most first. */
   changes: z.array(z.object({ action: z.string(), count: z.int().positive() })),

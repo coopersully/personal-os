@@ -477,6 +477,20 @@
       "when": 1798138378292,
       "tag": "0273_mail_thread_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798171903519,
+      "tag": "0280_agent_setups_and_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798174881997,
+      "tag": "0281_own_automations",
+      "breakpoints": true
     }
   ]
 }

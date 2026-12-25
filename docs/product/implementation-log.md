@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Toasts you can read on iPhone
+
+- Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a
+  narrow, tall shape with no room for the words. The fix is in the app, so it needs a new iPhone build. See
+  the [checklist](../issues/toast-redesign.md).
+
 ## 2026-12-25 — Cloud storage: iCloud, Google and Dropbox in one place
 
 - **Settings, Cloud storage** shows how full each account is, when it fills up at the current pace and

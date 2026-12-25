@@ -25,7 +25,7 @@ with the same `AgendaTimeline`.
 - The first day has no heading where the page title already names it.
 
 A meal named on the calendar is room for that meal and a break. An event that only marks work hours
-("Work", "Office hours") holds other events, so it takes no free time, is never an overlap and never makes a
+("Work", "Office", "WFH") holds other events, so it takes no free time, is never an overlap and never makes a
 stretch without a break. The words are in `packages/domain/src/calendar-titles.ts`.
 
 A repeating event is listed once for each time it happens, under one id. Use `occurrenceKey` for keys.

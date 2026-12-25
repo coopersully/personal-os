@@ -165,6 +165,33 @@ describe.sequential("repeating tasks", { timeout: 30_000 }, () => {
     expect(await series(task.id)).toHaveLength(1);
   });
 
+  const afterDone = (interval: number, startsOn: string) => ({
+    basis: "completion" as const,
+    frequency: "daily" as const,
+    interval,
+    startsOn,
+    timeZone: NY,
+  });
+
+  it("keeps a completion repeat going when the next one is done early", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(1, "2027-01-18"), title: "Journal" }),
+      as(),
+    );
+    await tasks.complete(task.id, {}, as());
+    const [tomorrow] = await series(task.id);
+    expect(tomorrow?.taskOccurrenceDate).toBe("2027-01-19");
+    // Tomorrow's, done today as well.
+    await tasks.complete(tomorrow?.id as string, {}, as());
+    expect(
+      (await series(task.id)).map((row) => [row.taskOccurrenceDate, row.taskLifecycle]),
+    ).toEqual([
+      ["2027-01-19", "completed"],
+      ["2027-01-20", "open"],
+    ]);
+  });
+
   it("adds nothing for a one-off, a cancelled repeat or a repeat that was turned off", async () => {
     clock = new Date("2027-02-01T15:00:00.000Z");
     const rule = {

@@ -937,11 +937,25 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     "list_finance_goals",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
-      description: "List versioned financial goals used by budget allocations and advice.",
+      description:
+        "List versioned financial goals used by budget allocations and advice. A null currentAmount means nobody has confirmed how much is saved. It does not mean zero, so ask before working out what is left.",
       inputSchema: {},
       title: "List Finance goals",
     },
-    async () => financeApiResult(() => api.listFinanceGoals()),
+    async () =>
+      financeApiResult(async () => {
+        const goals = await api.listFinanceGoals();
+        return {
+          ...goals,
+          data: goals.data.map((goal) => ({
+            ...goal,
+            currentAmount:
+              goal.currentAmount === 0 && goal.progress?.state !== "applicable"
+                ? null
+                : goal.currentAmount,
+          })),
+        };
+      }),
   );
 
   server.registerTool(

@@ -11,7 +11,10 @@ const sent = {
   reconciliationStatus: "candidate",
   transactionDate: "2026-03-02",
 };
-const bank = [{ institution: "Harbor Bank", name: "Checking" }];
+const bank = [
+  { id: "checking", institution: "Harbor Bank", name: "Checking" },
+  { confirmedRole: "credit_card", id: "card", institution: "Harbor Bank", name: "Card" },
+];
 const find = (rows: Array<typeof sent>, accounts = bank, today = "2026-04-01") =>
   misfiledPersonPayments(rows, accounts, today).map((row) => row.id);
 
@@ -56,8 +59,35 @@ describe("payments to people", () => {
   ])("leaves a payment alone when %s", (_, rows) => {
     expect(find(rows as Array<typeof sent>)).toEqual([]);
   });
+  it.each(["not_applicable", "matched", "confirmed"])(
+    "is not hidden by a same-size row that is already %s",
+    (reconciliationStatus) => {
+      const purchase = {
+        ...sent,
+        accountId: "card",
+        direction: "expense",
+        id: "purchase",
+        merchant: "Harbor Corner",
+        reconciliationStatus,
+      };
+      expect(find([{ ...sent, id: "got", providerDirection: "income" }, purchase])).toEqual([
+        "got",
+      ]);
+    },
+  );
+  it("counts check deposits and credit card charges, but no payment to a card", () => {
+    const check = { ...sent, merchant: "Mobile Check Deposit", providerDirection: "income" };
+    const charge = { ...sent, accountId: "card", id: "charge", merchant: "Harbor Corner" };
+    const paid = { ...charge, amount: 700, id: "paid", providerDirection: "income" };
+    expect(find([{ ...check, amount: 900, id: "check" }, charge, paid])).toEqual([
+      "check",
+      "charge",
+    ]);
+  });
   it("leaves an app alone when the person connected it as an account", () => {
-    expect(find([sent], [...bank, { institution: "Venmo", name: "Balance" }])).toEqual([]);
+    expect(find([sent], [...bank, { id: "app", institution: "Venmo", name: "Balance" }])).toEqual(
+      [],
+    );
   });
   it("asks nothing more about an app while one of its payments is being asked about", () => {
     const rows = ["Venmo", "Harbor Corner"];

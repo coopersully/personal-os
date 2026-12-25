@@ -243,6 +243,27 @@ describe("Finance MCP workflows", () => {
     });
   });
 
+  it("tells agents an unconfirmed goal balance is unknown, not zero", async () => {
+    const goal = { id, name: "Trip", currentAmount: 0, targetAmount: 900 };
+    const unknown = { state: "unknown", reason: "missing_evidence" };
+    const listFinanceGoals = vi.fn(async () => ({
+      data: [
+        { ...goal, progress: unknown },
+        { ...goal, progress: { state: "applicable", amountCents: 0 } },
+        { ...goal, currentAmount: 50, progress: unknown },
+      ],
+    }));
+    const server = new McpServer({ name: "finance-goals-test", version: "1" });
+    registerFinanceTools(server, { listFinanceGoals } as unknown as PersonalOsApiClient);
+    const client = new Client({ name: "test", version: "1" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    const response = await client.callTool({ arguments: {}, name: "list_finance_goals" });
+    expect(response.structuredContent).toMatchObject({
+      data: [{ currentAmount: null }, { currentAmount: 0 }, { currentAmount: 50 }],
+    });
+  });
+
   it("delivers saved Inbox notes and account context to the next maintenance caller", async () => {
     const inboxCases = [
       {

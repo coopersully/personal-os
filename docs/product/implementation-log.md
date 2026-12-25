@@ -5,6 +5,7 @@
 - `nohmi.xyz` is the landing page and the documents. The app opens at `app.nohmi.xyz`, and older app
   links on `nohmi.xyz` go there.
 - The landing and the guide show the iPhone app's current screens. The landing no longer loads the app.
+- The guide's text is rewritten for the app as it is now, with new chapters on rituals and on iPhone, Mac and web.
 - See the [checklist](../issues/app-nohmi-xyz.md) for the live move.
 
 ## 2026-12-25 — The iPhone's workspaces are no longer blank

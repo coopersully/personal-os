@@ -1,6 +1,6 @@
 import { SearchIcon } from "@/components/icons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DeviceScreen, screenSource } from "./device-screen.js";
+import { type AppScreen, DeviceScreen, screenSource } from "./device-screen.js";
 import { GuideExample } from "./guide-examples.js";
 import type { GuideChapter } from "./guide-pages.js";
 
@@ -40,6 +40,12 @@ export function GuideNavigation({ chapters }: { chapters: readonly GuideChapter[
     </aside>
   );
 }
+/** Chapters without a worked example still show their screen. */
+const captions = {
+  today: "The day in a sentence, the letters that need a reply, and the tasks left.",
+  agents: "What each agent did overnight, and the one thing left to answer.",
+} as const;
+
 const examples = {
   mail: {
     caption: "The one letter that needs you on top, and everyone you’re waiting on under it.",
@@ -69,19 +75,26 @@ const examples = {
 type GuideWorkspace = keyof typeof examples;
 type GuideVisualKind = "screenshot" | "manual" | "agent";
 
+function GuideScreenshot({ screen, caption }: { screen: AppScreen; caption: string }) {
+  return (
+    <figure className="public-guide-screenshot">
+      <a href={screenSource(screen)} aria-label={`Open the full-size ${screen} screenshot`}>
+        <DeviceScreen screen={screen} alt={caption} />
+      </a>
+      <figcaption>{caption}</figcaption>
+    </figure>
+  );
+}
+
 export function GuideVisuals({ workspace, kind }: { workspace: string; kind: GuideVisualKind }) {
+  if (kind === "screenshot" && workspace in captions) {
+    const screen = workspace as keyof typeof captions;
+    return <GuideScreenshot screen={screen} caption={captions[screen]} />;
+  }
   if (!(workspace in examples)) return null;
   const key = workspace as GuideWorkspace;
   const example = examples[key];
-  if (kind === "screenshot")
-    return (
-      <figure className="public-guide-screenshot">
-        <a href={screenSource(key)} aria-label={`Open the full-size ${key} screenshot`}>
-          <DeviceScreen screen={key} alt={example.caption} />
-        </a>
-        <figcaption>{example.caption}</figcaption>
-      </figure>
-    );
+  if (kind === "screenshot") return <GuideScreenshot screen={key} caption={example.caption} />;
   return (
     <Card className="public-guide-example">
       <CardHeader>

@@ -74,10 +74,10 @@ The guide is one continuous page. `content/public/docs/guide.html` marks each ch
 `<!-- chapter:<id>:<Label> -->`; the generator turns chapters into numbered sections with stable
 anchors and a contents list. Search and the contents highlight come from `content/public/guide.js`,
 which the generator inlines into `/docs/guide/` only; without JavaScript the search field stays hidden and
-the page reads the same. At Cooper's direction (2026-12-05) the guide describes the finished
-product, not only what is deployed, and says so in its alpha note. That exception covers the guide
-alone and only its description of product capability: the landing page, about page, manifesto and
-legal pages keep the rule below, and the guide still may not make the promises that rule forbids.
+the page reads the same. The guide describes the app as it
+ships (rewritten December 25, 2026) and must stay consistent with the short pages people and agents read
+inside nohmi, `packages/domain/src/guide.ts`: change both when behavior changes. Its alpha note says that
+some parts reach the website before the iPhone and Mac apps.
 
 Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
 using the production origin. `public/robots.txt` is maintained by hand; `sitemap.xml` is generated

@@ -1378,7 +1378,8 @@
 .public-research-prose strong {
   font-weight: 600;
 }
-.public-research-prose code {
+.public-research-prose code,
+.public-guide .public-prose code {
   padding: 0.1em 0.3em;
   border-radius: 0.25rem;
   background: var(--secondary);
@@ -1768,6 +1769,9 @@
   color: var(--background);
   font-size: 0.75rem;
   font-weight: 500;
+}
+.public-guide .public-prose code {
+  overflow-wrap: anywhere;
 }
 .guide-facts {
   display: grid;

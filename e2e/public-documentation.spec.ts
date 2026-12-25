@@ -91,8 +91,8 @@ test.describe("public documentation without JavaScript or a session", () => {
     const response = await page.goto("/docs/guide/");
     expect(response?.status()).toBe(200);
     const contents = page.getByRole("navigation", { name: "Guide contents" });
-    await expect(contents.getByRole("link")).toHaveCount(13);
-    await expect(page.locator(".guide-chapter")).toHaveCount(13);
+    await expect(contents.getByRole("link")).toHaveCount(15);
+    await expect(page.locator(".guide-chapter")).toHaveCount(15);
     // Search needs the page's script, so the form stays out of the way without it.
     await expect(page.locator(".guide-search")).toBeHidden();
     for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
@@ -102,6 +102,11 @@ test.describe("public documentation without JavaScript or a session", () => {
       ).toHaveAttribute("src", `/brand/screens/${workspace}.webp`);
       await expect(chapter.locator(".public-guide-example")).toHaveCount(2);
     }
+    for (const chapter of ["today", "agents"])
+      await expect(page.locator(`#${chapter} .device-screen__capture`)).toHaveAttribute(
+        "src",
+        `/brand/screens/${chapter}.webp`,
+      );
     await contents.getByRole("link", { name: "Finances", exact: true }).click();
     await expect(page).toHaveURL(/\/docs\/guide\/#finances$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -123,7 +128,7 @@ test.describe("public documentation without JavaScript or a session", () => {
     const response = await page.goto("/docs/");
     expect(response?.status()).toBe(200);
     const chapters = page.getByRole("list", { name: "Guide chapters" }).getByRole("link");
-    await expect(chapters).toHaveCount(13);
+    await expect(chapters).toHaveCount(15);
     await expect(page.getByRole("heading", { name: "design research" })).toBeVisible();
     await expect(
       page.locator("main").getByRole("link", { name: "read the manifesto" }),

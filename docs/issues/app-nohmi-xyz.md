@@ -11,6 +11,9 @@ Constraint: the API and MCP addresses used by the iPhone and Mac apps do not cha
 
 - [x] The landing shows the current iPhone screens, with a tab for each workspace and one live decision.
 - [x] The guide uses the same screens. The old premiere captures and the embedded task preview are gone.
+- [x] The guide's text describes the app as it is now: Today's sentence, rituals, Got it and Waiting on in
+      Mail, habits and goals, bills and payday, Off/Read/Change access, connecting each app, turning on
+      upkeep, own automations, widgets and Siri. It had last been rewritten on December 13.
 - [x] The landing is its own static page with its own small script; the app's root opens Today or sign-in.
 - [x] The web image serves the site or the app by host name. App links on `nohmi.xyz` redirect, account
       links mailed earlier included, and documents on `app.nohmi.xyz` redirect to the site.
@@ -22,7 +25,7 @@ Constraint: the API and MCP addresses used by the iPhone and Mac apps do not cha
 
 Follow [the app's own address](../../deploy/mac-mini/README.md#the-apps-own-address).
 
-- [ ] Add DNS and tunnel ingress for `app.nohmi.xyz`.
+- [x] Add DNS and tunnel ingress for `app.nohmi.xyz`.
 - [ ] Back up the runtime, install the controller and gateway, and set the new origins.
 - [ ] Check both sites, redirects, sign-in, the waitlist form, app links, the API and MCP.
 - [ ] Ship iPhone and Mac builds with the new origin. Until then, an iPhone build from earlier today

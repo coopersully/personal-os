@@ -170,6 +170,10 @@ Found while cleaning up a real account with a year of history.
 - [x] **Budget status gave seven reasons, including a missing payday the glance shows.** Only one was
       real: the budget's accounts were not confirmed for the month, so nothing else was read. It now
       gives that reason and how to settle it.
+- [x] **Repayments stored as transfers could not be matched.** A credit the bank reports as money in is
+      now accepted while it still waits for another side, and is saved as money in.
+- [x] **Refused repayment matches left questions nobody could close.** They close when the
+      reimbursement is matched or cancelled, and upkeep closes any left from before.
 - [ ] Confirm the budget's accounts when the person approves a budget, so agents need no extra step.
 - [ ] The glance is worked out on every read, but it looks stale after edits. Its time is the oldest bank
       balance, and its count covers only questions already asked. Name both plainly.

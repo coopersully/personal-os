@@ -105,6 +105,7 @@ import {
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
 import { profileMonthlyNet, reliableMonthlyCapacity } from "./finance-planning.js";
 import {
+  isPostedCredit,
   reimbursementTimezone,
   requireReceiptEligibility,
 } from "./finance-reimbursement-eligibility.js";
@@ -2286,7 +2287,7 @@ export function createFinanceActionService({
             ]);
         }
         if (input.data.operation === "match_credit") {
-          if (!lockedCredit || lockedCredit.pending || lockedCredit.direction !== "income")
+          if (!lockedCredit || !isPostedCredit(lockedCredit))
             return missing("Choose a posted income credit to reconcile.", [
               expectedAnswer("creditTransactionId", "string"),
             ]);

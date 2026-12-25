@@ -257,6 +257,7 @@ import {
 } from "./finance/recognition.js";
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
+import { closeSettledReimbursementQuestions } from "./finance/reimbursement-questions.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import {
   confirmRule,
@@ -7049,6 +7050,7 @@ export function createFinanceService({
       const reconciled = await reconcileBudgetTransfers(userId, scope, context, onProgress, true);
       if (!context || scope.type !== "all_outstanding") return reconciled;
       const paired = await settleLinkedPayments(userId, context);
+      await closeSettledReimbursementQuestions(db, userId, now());
       await onProgress?.();
       await applyConfirmedRules(userId, context, onProgress);
       return { ...reconciled, paired: reconciled.paired + paired };

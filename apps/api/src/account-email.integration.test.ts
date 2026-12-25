@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import {
+  accountEmails,
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
@@ -22,6 +23,7 @@ describe.sequential("verification email delivery", () => {
   let database: DatabaseClient;
   let app: PersonalOsApp;
   let failing = false;
+  let clock = new Date("2026-12-10T15:00:00Z");
   const sent: EmailMessage[] = [];
   const logs: RequestLog[] = [];
 
@@ -48,6 +50,8 @@ describe.sequential("verification email delivery", () => {
         APP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
         GOOGLE_REDIRECT_URI: "http://localhost:8787/v1/connectors/google/callback",
         X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
+        AUTH_RATE_LIMIT_MAX_REQUESTS: "100",
+        TRUST_PROXY: "true",
         OWNER_EMAILS: owner,
         REGISTRATION_MODE: "invite",
       }),
@@ -60,7 +64,7 @@ describe.sequential("verification email delivery", () => {
         },
       },
       log: (entry) => logs.push(entry),
-      now: () => new Date("2026-12-10T15:00:00Z"),
+      now: () => clock,
     });
   }, 120_000);
 
@@ -105,7 +109,7 @@ describe.sequential("verification email delivery", () => {
     failing = true;
     const renamed = await send(
       "/v1/me",
-      { email: "sam.rivera@example.test" },
+      { currentPassword: password, email: "sam.rivera@example.test" },
       created.sessionToken,
       "PATCH",
     );
@@ -120,5 +124,96 @@ describe.sequential("verification email delivery", () => {
     // Asking for the email itself still says when it could not be sent.
     expect((await send("/v1/auth/email-verification", {}, created.sessionToken)).status).toBe(503);
     failing = false;
+  });
+
+  const signIn = (network: number, typed = password, email = owner) =>
+    app.request("/v1/auth/login", {
+      body: JSON.stringify({ email, password: typed }),
+      headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${network}` },
+      method: "POST",
+    });
+
+  it("asks for the password before moving an account, and tells the address it left", async () => {
+    const { sessionToken } = await (await signIn(1)).json();
+    const move = (body: object) => send("/v1/me", body, sessionToken, "PATCH");
+    const email = "owner.new@example.test";
+    sent.length = 0;
+
+    expect((await move({ email: owner, displayName: "Sam" })).status).toBe(200);
+    const unasked = await move({ email });
+    expect(unasked.status).toBe(403);
+    expect((await unasked.json()).error.message).toContain("Enter your password");
+    const wrong = await move({ email, currentPassword: "NotThePassword1!" });
+    expect(wrong.status).toBe(403);
+    expect((await wrong.json()).error.message).toBe("That password is incorrect.");
+    expect(sent.filter(({ subject }) => subject === "Your nohmi email was changed")).toEqual([]);
+
+    // The notice waits out an outage instead of being lost with it.
+    failing = true;
+    expect((await move({ email, currentPassword: password })).status).toBe(200);
+    await vi.waitFor(async () => {
+      const [waiting] = await database.db.select().from(accountEmails);
+      expect(waiting).toMatchObject({ address: owner, attempts: 1, kind: "email_changed" });
+      expect(waiting?.nextAttemptAt).toEqual(new Date(clock.getTime() + 60_000));
+    });
+    failing = false;
+    clock = new Date(clock.getTime() + 60_000);
+    expect(await app.sendAccountEmails()).toEqual({ failed: 0, expired: 0 });
+    expect(sent.at(-1)).toMatchObject({ subject: "Your nohmi email was changed", to: owner });
+    expect(sent.at(-1)?.text).not.toContain(email);
+    expect(await database.db.select().from(accountEmails)).toEqual([]);
+
+    // This address was never confirmed, so nobody at it is told.
+    sent.length = 0;
+    expect((await move({ email: owner, currentPassword: password })).status).toBe(200);
+    expect(await database.db.select().from(accountEmails)).toEqual([]);
+    expect(sent.map(({ subject }) => subject)).toEqual(["Confirm your nohmi email"]);
+  });
+
+  it("gives up on a reset link nobody is waiting for any more", async () => {
+    failing = true;
+    expect((await send("/v1/auth/recovery", { email: owner })).status).toBe(204);
+    await vi.waitFor(async () =>
+      expect(await database.db.select().from(accountEmails)).toMatchObject([{ attempts: 1 }]),
+    );
+    // Asking again replaces the first request, whose retry would end the newer link.
+    const [first] = await database.db.select().from(accountEmails);
+    expect((await send("/v1/auth/recovery", { email: owner })).status).toBe(204);
+    await vi.waitFor(async () => {
+      const waiting = await database.db.select().from(accountEmails);
+      expect(waiting).toMatchObject([{ attempts: 1 }]);
+      expect(waiting[0]?.id).not.toBe(first?.id);
+    });
+    failing = false;
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    sent.length = 0;
+    expect(await app.sendAccountEmails()).toEqual({ failed: 0, expired: 1 });
+    expect(sent).toEqual([]);
+  });
+
+  it("stops guessing from many networks without locking the owner out", async () => {
+    for (let network = 100; network < 130; network += 1)
+      expect((await signIn(network, "Guess1234567!")).status).toBe(401);
+    expect((await signIn(130, "Guess1234567!")).status).toBe(429);
+    // Even the right password waits, or a guess would show it was right.
+    expect((await signIn(130)).status).toBe(429);
+    // The owner is already signed in here.
+    expect((await signIn(1)).status).toBe(200);
+
+    // From anywhere else, a reset opens sign-in again.
+    expect((await send("/v1/auth/recovery", { email: owner })).status).toBe(204);
+    const token = await vi.waitFor(() => {
+      const link = sent.at(-1)?.text.match(/resetPassword=([^\s]+)/)?.[1];
+      if (!link) throw new Error("No reset email yet.");
+      return decodeURIComponent(link);
+    });
+    expect((await send("/v1/auth/password-reset", { password, token })).status).toBe(204);
+    expect((await signIn(130)).status).toBe(200);
+  });
+
+  it("limits guesses at an address with no account the same way", async () => {
+    for (let network = 100; network < 130; network += 1)
+      expect((await signIn(network, "Guess1234567!", "nobody@example.test")).status).toBe(401);
+    expect((await signIn(130, "Guess1234567!", "nobody@example.test")).status).toBe(429);
   });
 });

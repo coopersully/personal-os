@@ -19,6 +19,7 @@ import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { Arrive } from "../motion";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-content";
+import { useSwitchColors } from "../switch-colors";
 import { formBlock, formRow } from "./form-row";
 import { RowIcon, useRowTiles } from "./row-look";
 
@@ -226,7 +227,7 @@ export function ToggleRow({
 }) {
   const t = useTheme();
   const fallbackAccent = useSettingsAccent();
-  const accent = useSettingsAccentColor(fallbackAccent, t.secondary);
+  const switchColors = useSwitchColors(useSettingsAccentColor(fallbackAccent, t.secondary));
   return (
     <View style={styles.settingRow}>
       {icon && <RowIcon name={icon} />}
@@ -247,9 +248,7 @@ export function ToggleRow({
           onChange(next);
         }}
         disabled={disabled}
-        trackColor={{ true: accent }}
-        // React Native Web draws a teal knob unless told otherwise.
-        {...(Platform.OS === "web" && { activeThumbColor: "#ffffff" })}
+        {...switchColors}
       />
     </View>
   );

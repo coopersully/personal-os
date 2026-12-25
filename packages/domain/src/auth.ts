@@ -174,10 +174,12 @@ export const deleteAccountInputSchema = z.object({
 export type DeleteAccountInput = z.infer<typeof deleteAccountInputSchema>;
 
 export const resetPasswordInputSchema = z.object({
+  /** Also ends every agent's access and personal token. */
+  disconnectAgents: z.boolean().default(false),
   password: passwordSchema,
   token: z.string().min(1).max(256),
 });
-export type ResetPasswordInput = z.infer<typeof resetPasswordInputSchema>;
+export type ResetPasswordInput = z.input<typeof resetPasswordInputSchema>;
 
 export const confirmEmailVerificationInputSchema = z.object({
   token: z.string().min(1).max(256),
@@ -252,6 +254,12 @@ export const updateUserInputSchema = z
       .max(80, "Use 80 characters or fewer for your name.")
       .optional(),
     email: emailAddressSchema.optional(),
+    /** Needed when `email` differs from the account's. */
+    currentPassword: z
+      .string()
+      .min(1, "Enter your password to change your email.")
+      .max(PASSWORD_MAX_LENGTH)
+      .optional(),
     theme: themeSchema.optional(),
     planningTimezone: timeZoneSchema.optional(),
     homeLocation: homeLocationSchema.nullable().optional(),

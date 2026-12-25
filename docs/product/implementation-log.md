@@ -1,5 +1,16 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Changing your email asks for your password
+
+- Changing the account's email in Profile needs the password, and the address it left is told.
+- Choosing a new password from a reset link has a **Disconnect my agents** switch, for when someone else got
+  in. It ends every connected agent and personal token.
+- Too many wrong passwords for one account pause sign-in for it. A place already signed in keeps working, and
+  a password reset opens it again. Reset emails are sent from a saved queue and retried.
+- Switches that are off now show their track in Settings on the website and Mac.
+- Migration 0287 adds `account_emails`. Needs a new iPhone build to change an email there. See the
+  [checklist](../issues/account-security.md). Not yet released.
+
 ## 2026-12-25 — Agents get a short tool list
 
 - An ordinary connection lists 96 tools instead of 340, in about a quarter of the text. The other tools are

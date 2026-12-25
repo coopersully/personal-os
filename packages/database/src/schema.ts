@@ -713,6 +713,29 @@ export const accountActionTokens = pgTable(
   ],
 );
 
+/** Account emails sent after the request that asked for them has been answered. */
+export const accountEmails = pgTable(
+  "account_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"password_reset" | "email_changed">().notNull(),
+    address: text("address").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("account_emails_due_idx").on(table.nextAttemptAt),
+    index("account_emails_user_idx").on(table.userId),
+    check("account_emails_kind_check", sql`${table.kind} in ('password_reset', 'email_changed')`),
+    check("account_emails_attempts_check", sql`${table.attempts} >= 0`),
+  ],
+);
+
 export const invitations = pgTable(
   "invitations",
   {

@@ -159,9 +159,9 @@ export function createBrowserSession(options: {
         accept(await client().confirmEmailVerification({ token }), true);
       }),
     /** Resets the password from a reset link. The reset revokes every session, so this one ends. */
-    resetPassword: (token: string, password: string) =>
+    resetPassword: (token: string, password: string, disconnectAgents = false) =>
       exclusive(async () => {
-        await client().resetPassword({ token, password });
+        await client().resetPassword({ token, password, disconnectAgents });
         if (owner) signedOut();
       }),
   } satisfies ReturnType<typeof createSession> & Record<string, unknown>;

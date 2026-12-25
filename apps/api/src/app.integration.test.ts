@@ -7494,6 +7494,7 @@ describe.sequential("Personal OS API", () => {
             body: {
               accentColor: "#6c9cff",
               displayName: "Updated Test",
+              currentPassword: "LocalTestOnly123!",
               email: "updated@example.com",
               theme: "dark",
               planningTimezone: "America/New_York",
@@ -7553,7 +7554,7 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request("/v1/me", {
-          body: { email: "second@example.com" },
+          body: { currentPassword: "LocalTestOnly123!", email: "second@example.com" },
           method: "PATCH",
         })
       ).status,
@@ -9559,8 +9560,11 @@ describe.sequential("Personal OS API", () => {
         })
       ).status,
     ).toBe(204);
-    const resetEmail = deliveredEmails.at(-1);
-    if (!resetEmail) throw new Error("Expected a recovery email.");
+    const resetEmail = await vi.waitFor(() => {
+      const latest = deliveredEmails.at(-1);
+      if (!latest?.text.includes("resetPassword")) throw new Error("Expected a recovery email.");
+      return latest;
+    });
     const resetUrl = resetEmail.text.match(/https:\/\/[^\s]+/)?.[0];
     if (!resetUrl) throw new Error("Expected a reset URL.");
     const resetToken = new URL(resetUrl).searchParams.get("resetPassword");

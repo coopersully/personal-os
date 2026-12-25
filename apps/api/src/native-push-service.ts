@@ -901,11 +901,11 @@ export function createNativePushService(options: {
                 ),
               ),
             );
-          const preferences =
-            prefs.find((p) => p.scope === "finances")?.preferences ??
-            prefs.find((p) => p.scope === "global")?.preferences ??
-            defaultNotificationPreferences;
-          if (!preferences.enabled) {
+          const account =
+            prefs.find((p) => p.scope === "global")?.preferences ?? defaultNotificationPreferences;
+          const preferences = prefs.find((p) => p.scope === "finances")?.preferences ?? account;
+          // Off for the account is off for Finances too, exactly as Finance texts treat it.
+          if (!account.enabled || !preferences.enabled) {
             await finish("suppressed", "preferences_disabled");
             return;
           }

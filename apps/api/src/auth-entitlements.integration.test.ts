@@ -252,6 +252,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       expect(await rows(ledger)).toEqual(after);
       expect(await retained()).toEqual(records);
 
+      await pool.query("UPDATE users SET email_verified_at = $2 WHERE id = $1", [owner, now()]);
       const service = createAuthService({
         db,
         now,

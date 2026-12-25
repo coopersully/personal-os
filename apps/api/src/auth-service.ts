@@ -157,11 +157,14 @@ export function createAuthService(options: AuthServiceOptions) {
   const { db, now, sessionTtlDays } = options;
   const ownerEmails = new Set(options.ownerEmails ?? []);
   const registrationMode = options.registrationMode ?? "invite";
+  /** An owner address counts once the person who holds it has confirmed it. */
+  const holdsOwnerEmail = (user: Pick<typeof users.$inferSelect, "email" | "emailVerifiedAt">) =>
+    user.emailVerifiedAt !== null && ownerEmails.has(user.email);
   const serializeUserWithCapabilities = (user: typeof users.$inferSelect): User => ({
     ...serializeUser(user),
     entitlementRevision: accountEntitlements(user).revision,
     workspaces: user.workspaceGrants,
-    canManageInvitations: ownerEmails.has(user.email) && unrestricted(user.workspaceGrants),
+    canManageInvitations: holdsOwnerEmail(user) && unrestricted(user.workspaceGrants),
   });
 
   async function createSession(
@@ -384,11 +387,11 @@ export function createAuthService(options: AuthServiceOptions) {
 
     async isOwner(userId: string): Promise<boolean> {
       const [user] = await db
-        .select({ email: users.email })
+        .select({ email: users.email, emailVerifiedAt: users.emailVerifiedAt })
         .from(users)
         .where(eq(users.id, userId))
         .limit(1);
-      return user ? ownerEmails.has(user.email) : false;
+      return user ? holdsOwnerEmail(user) : false;
     },
 
     async createInvitation(

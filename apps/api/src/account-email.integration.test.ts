@@ -1,6 +1,12 @@
 import { resolve } from "node:path";
-import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import {
+  createDatabaseClient,
+  type DatabaseClient,
+  migrateDatabase,
+  users,
+} from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import type { EmailMessage } from "./email-delivery.js";
@@ -68,6 +74,10 @@ describe.sequential("verification email delivery", () => {
     const { sessionToken } = await (
       await send("/v1/auth/register", { ...account, email: owner })
     ).json();
+    await database.db
+      .update(users)
+      .set({ emailVerifiedAt: new Date("2026-12-10T15:00:00Z") })
+      .where(eq(users.email, owner));
     const { invitation } = await (await send("/v1/invitations", {}, sessionToken)).json();
     failing = true;
     const registered = await send("/v1/auth/register", {

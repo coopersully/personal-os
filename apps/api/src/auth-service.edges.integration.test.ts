@@ -40,10 +40,23 @@ describe.sequential("auth service edges", { timeout: 30_000 }, () => {
     await container?.stop();
   });
 
+  it("makes an owner of an owner address once it is confirmed", async () => {
+    expect(await auth.isOwner(ownerId)).toBe(false);
+    expect((await auth.getUser(ownerId)).canManageInvitations).toBe(false);
+    const confirmed = await auth.verifyEmail(await auth.createEmailVerificationToken(ownerId));
+    expect(confirmed.canManageInvitations).toBe(true);
+    expect(await auth.isOwner(ownerId)).toBe(true);
+
+    // Moving away and back asks for a new confirmation.
+    await auth.updateUser(ownerId, { email: "owner-elsewhere@example.com" });
+    const returned = await auth.updateUser(ownerId, { email: "owner@example.com" });
+    expect(returned.canManageInvitations).toBe(false);
+    expect(await auth.isOwner(ownerId)).toBe(false);
+  });
+
   it("treats an unknown account as neither an owner nor recoverable", async () => {
     const missing = crypto.randomUUID();
     expect(await auth.isOwner(missing)).toBe(false);
-    expect(await auth.isOwner(ownerId)).toBe(true);
     expect(await auth.createPasswordResetToken("nobody@example.com")).toBeNull();
     await expect(auth.createEmailVerificationToken(missing)).rejects.toMatchObject({
       code: "not_found",

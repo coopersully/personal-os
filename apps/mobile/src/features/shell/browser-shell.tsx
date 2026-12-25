@@ -33,6 +33,7 @@ import { followWorkspaceSettingsChanges } from "../settings/settings-changes.web
 import { MobileDataProvider } from "../tasks/data";
 import { AccountSetupScreen } from "./account-setup";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
+import { ConnectAppScreen } from "./connect-app";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { DesktopChanges } from "./desktop-window";
 import { useDocumentTheme } from "./document-theme";
@@ -184,7 +185,7 @@ function ShellAccount({
   children,
 }: PropsWithChildren<{
   user: User;
-  mode: "app" | "web" | "setup";
+  mode: "app" | "web" | "setup" | "connect";
   search: string;
   blocked: boolean;
   retry: () => Promise<void>;
@@ -204,6 +205,8 @@ function ShellAccount({
         <ManagerPaneProvider>
           {mode === "setup" ? (
             <AccountSetupScreen user={user} search={search} />
+          ) : mode === "connect" ? (
+            <ConnectAppScreen key={search} user={user} search={search} />
           ) : mode === "app" ? (
             <WorkspaceMotion>
               <ShellFrame>
@@ -288,6 +291,7 @@ function ShellGateView({
     case "web":
     case "app":
     case "setup":
+    case "connect":
       if (state.status !== "signedIn") return <WebFallback cache={cache} signedOut={signedOut} />;
       return (
         <ShellAccount

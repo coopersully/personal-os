@@ -1196,6 +1196,7 @@ function recommendationCopy(recommendation: DailyBrief["recommendedTasks"][numbe
     does_not_fit: "does not fit in the remaining planning window",
     fits_remaining_time: "fits in the remaining planning window",
     needs_estimate: "needs an estimate before it can be planned",
+    unknown: "free time is unknown",
   }[recommendation.capacity];
   return `${urgency} · ${capacity}`;
 }

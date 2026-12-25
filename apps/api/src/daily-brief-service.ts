@@ -95,13 +95,19 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
     const todayRange = localDayRange(current, timeZone);
     const localToday = localDateAt(current, timeZone);
     const localTomorrow = addLocalDays(localToday, 1);
-    const canReadTasks = scopes?.has("tasks:read") ?? true;
+    const canRead = (scope: AccessScope) => scopes?.has(scope) ?? true;
+    const canReadTasks = canRead("tasks:read");
+    const withheld = (["calendar", "reminders", "tasks"] as const).filter(
+      (part) => !canRead(`${part}:read`),
+    );
     const [eventCandidates, reminders, tasks, completedTasks, planning] = await Promise.all([
-      options.listEvents(
-        userId,
-        localDateRange(localToday, addLocalDays(localTomorrow, 1), timeZone),
-      ),
-      options.listReminders(userId),
+      canRead("calendar:read")
+        ? options.listEvents(
+            userId,
+            localDateRange(localToday, addLocalDays(localTomorrow, 1), timeZone),
+          )
+        : Promise.resolve([]),
+      canRead("reminders:read") ? options.listReminders(userId) : Promise.resolve([]),
       canReadTasks
         ? listAllTasks(options, userId, { lifecycle: "open", limit: 100 })
         : Promise.resolve([]),
@@ -123,15 +129,19 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
     const currentTime = current.getTime();
     const endOfToday = new Date(todayRange.to).getTime();
     const openTasks = tasks.filter((task) => task.lifecycle === "open" && task.deletedAt === null);
-    const capacity = calculateCapacity({
-      current,
-      events: todayEvents,
-      planningWindow: planning[0] ?? { end: 17 * 60, start: 9 * 60 },
-      tasks: openTasks,
-      timeZone,
-    });
+    // Without the calendar or tasks a full day would look free.
+    const capacity =
+      canRead("calendar:read") && canReadTasks
+        ? calculateCapacity({
+            current,
+            events: todayEvents,
+            planningWindow: planning[0] ?? { end: 17 * 60, start: 9 * 60 },
+            tasks: openTasks,
+            timeZone,
+          })
+        : undefined;
     const recommendedTasks = recommendTasks({
-      availableMinutes: capacity.availableMinutes,
+      availableMinutes: capacity?.availableMinutes,
       current,
       endOfToday,
       tasks: openTasks,
@@ -139,7 +149,7 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
     return {
       allDay: todayEvents.filter((event) => event.allDay),
       anytime: openReminders.filter((reminder) => reminder.dueAt === null),
-      capacity,
+      ...(capacity ? { capacity } : {}),
       generatedAt: current.toISOString(),
       laterToday: todayEvents.filter(
         (event) => !event.allDay && new Date(event.startsAt).getTime() > currentTime,
@@ -160,6 +170,7 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
       recommendedTasks,
       reminderCoverage: { read: reminderPage.items.length, truncated: reminderPage.truncated },
       timeZone,
+      ...(withheld.length ? { withheld } : {}),
       tasks: openTasks,
       completedTasks: completedTasks.filter(
         (task) =>
@@ -184,7 +195,8 @@ function recommendTasks({
   endOfToday,
   tasks,
 }: {
-  availableMinutes: number;
+  /** Undefined when free time is unknown. */
+  availableMinutes: number | undefined;
   current: Date;
   endOfToday: number;
   tasks: DailyBrief["tasks"];
@@ -211,6 +223,8 @@ function recommendTasks({
           urgency: taskUrgency(task, current, endOfToday),
         };
       }
+      if (remainingMinutes === undefined)
+        return { capacity: "unknown", task, urgency: taskUrgency(task, current, endOfToday) };
       const fits = estimate <= remainingMinutes;
       if (fits) remainingMinutes -= estimate;
       return {

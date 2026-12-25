@@ -671,27 +671,33 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       code_challenge_method: "S256",
       resource: "http://localhost:8787/mcp",
     };
-    const url = `/oauth/authorize?${new URLSearchParams(query)}`;
     const cookie = `personal_os_session=${token}`;
     await database.db.update(users).set({ emailVerifiedAt: now() }).where(eq(users.id, user.id));
-    const consent = await app.request(url, { headers: { cookie } });
-    const page = await consent.text();
-    expect(consent.status, page).toBe(200);
-    expect(page).toContain("finances:read");
-    expect(page).not.toMatch(/(?:mail|tasks|calendar|knowledge|today):read/);
+    const asked = await app.request(`/v1/oauth/approval?${new URLSearchParams(query)}`, {
+      headers: { cookie },
+    });
+    expect(asked.status).toBe(200);
+    expect((await asked.json()).approval.options).toEqual([
+      { area: "finances", levels: ["off", "read", "change"] },
+    ]);
+    const withoutAny = await app.request(
+      `/v1/oauth/approval?${new URLSearchParams({ ...query, scope: "mail:read" })}`,
+      { headers: { cookie } },
+    );
+    expect((await withoutAny.json()).approval.options).toEqual([]);
     const approve = (scope?: string) =>
-      app.request("/oauth/authorize", {
+      app.request("/v1/oauth/approval", {
         method: "POST",
-        headers: {
-          cookie,
-          origin: "http://localhost:8787",
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({ ...query, ...(scope ? { scope } : {}), decision: "approve" }),
+        headers: { cookie, origin: "http://localhost:8787", "content-type": "application/json" },
+        body: JSON.stringify({
+          request: { ...query, ...(scope ? { scope } : {}) },
+          access: { finances: "change", mail: "change" },
+          account: user.id,
+        }),
       });
     expect((await approve("mail:read")).status).toBe(403);
     const approved = await approve();
-    const code = new URL(approved.headers.get("location") ?? "").searchParams.get("code") ?? "";
+    const code = new URL((await approved.json()).redirectTo).searchParams.get("code") ?? "";
     const grant = await oauth.exchangeCode({
       code,
       clientId: client.client_id,

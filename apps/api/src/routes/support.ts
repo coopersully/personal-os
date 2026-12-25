@@ -1,6 +1,7 @@
 import {
   type AccessScope,
   type AgentMutationPolicy,
+  addressSource,
   type FeatureAccessPolicyId,
   featureAccessPolicies,
   isCalendarHostScopeSet,
@@ -10,7 +11,6 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import type { ClientMetadata } from "../auth-service.js";
 import { AppError } from "../errors.js";
-import { rateLimitSource } from "../rate-limit.js";
 import type { AppEnv } from "../types.js";
 
 /** Shared route helpers. Feature route modules consume these; they do not
@@ -51,7 +51,7 @@ function requestIp(context: Context, trustProxy = false): string | null {
 
 /** Who a request counts against when its limit applies before anyone has signed in. */
 export function requestSource(context: Context, trustProxy = false): string {
-  return rateLimitSource(requestIp(context, trustProxy) ?? "direct");
+  return addressSource(requestIp(context, trustProxy) ?? "direct");
 }
 
 export function requireScope(scope: AccessScope): MiddlewareHandler<AppEnv> {

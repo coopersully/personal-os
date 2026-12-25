@@ -1,5 +1,3 @@
-import { isIPv6 } from "node:net";
-
 export type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 type RateLimiterOptions = {
@@ -38,22 +36,6 @@ export function createFixedWindowRateLimiter(options: RateLimiterOptions) {
       return { allowed: true };
     },
   };
-}
-
-/**
- * What an address counts as. One IPv6 connection usually comes with a whole /64, so counting full
- * addresses would hand it a fresh allowance for every address it can make up.
- */
-export function rateLimitSource(address: string): string {
-  // An address with dots carries an IPv4 one, which counts whole.
-  if (!isIPv6(address) || address.includes(".")) return address;
-  const [head, tail] = address.split("::").map((part) => (part ? part.split(":") : []));
-  const known = [...(head ?? []), ...(tail ?? [])];
-  const zeros = Array.from({ length: 8 - known.length }, () => "0");
-  return [...(head ?? []), ...zeros, ...(tail ?? [])]
-    .slice(0, 4)
-    .map((group) => Number.parseInt(group, 16).toString(16))
-    .join(":");
 }
 
 function evictRateLimitBuckets(

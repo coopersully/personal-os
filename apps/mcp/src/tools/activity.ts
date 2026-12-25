@@ -194,7 +194,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Get a time-aware daily brief: events happening now, the next event, later-today commitments, overdue reminders, and tomorrow's outlook.",
+        "Get a time-aware daily brief: events happening now, the next event, later-today commitments, overdue reminders, and tomorrow's outlook. `withheld` names the parts this connection may not read: their lists are empty for that reason, not because nothing is there, and free time is then unknown.",
       inputSchema: z.object({}),
       title: "Get daily brief",
     },

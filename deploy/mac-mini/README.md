@@ -50,7 +50,7 @@ those names, so keep their DNS records and tunnel ingress.
 - The previous API and MCP names keep serving. OAuth tokens issued for them stay valid for
   their original audience; Settings lists and revokes them with the current ones.
 - The gateway sends agent sign-in (`/oauth/authorize`) on the previous API name to
-  `api.nohmi.xyz`, because the website session cookie belongs to that host. Provider callbacks
+  `api.nohmi.xyz`, which opens the approval page on the current website. Provider callbacks
   use stored state and are served on either name.
 - A finance notification read through the previous API name links to the previous website,
   because an installed iPhone app opens only the website it was built for.

@@ -43,6 +43,7 @@ Pages the Expo shell still loads from `apps/web` stay.
 
 - [x] Delete the compat mode, the old website's Docker output and the Mac and Windows overlay that
   could still build it. Windows now compiles the Expo renderer.
+- [x] Let the Metro resolver read Windows paths. Without it the Windows build failed on main.
 - [ ] Delete the Vite app entry and its build, and run the browser matrix on the Expo export. The
   matrix still runs on Vite, so its coverage has to move first.
 

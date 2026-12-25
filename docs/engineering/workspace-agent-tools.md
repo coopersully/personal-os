@@ -8027,7 +8027,7 @@ Fetch bounded memory for the current intent; an optional purpose ranks matching 
 
 ## get_daily_brief
 
-Get a time-aware daily brief: events happening now, the next event, later-today commitments, overdue reminders, and tomorrow's outlook.
+Get a time-aware daily brief: events happening now, the next event, later-today commitments, overdue reminders, and tomorrow's outlook. `withheld` names the parts this connection may not read: their lists are empty for that reason, not because nothing is there, and free time is then unknown.
 
 - Domain: today; stage: context; policy: read_only.
 - Grants (all): automations:read.

@@ -304,6 +304,7 @@ describe.sequential("dates in the person's own time zone", () => {
     if (!booking || !forward) throw new Error("Missing messages");
     const host = { id: null };
     const agent = createCalendarAgentService({
+      calendar: {} as never,
       db: database.db,
       hosts: {
         now,

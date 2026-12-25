@@ -608,7 +608,7 @@ export function createFinanceActionService({
             profileValidationAnswer(rawInput),
           ]);
         // Fix the day now, so an approval tomorrow still applies the profile that was reviewed.
-        const input = {
+        const input: Record<string, unknown> = {
           ...parsed,
           effectiveDate:
             parsed.effectiveDate ?? (await readFinancePlanningDate(executor, userId, now())),

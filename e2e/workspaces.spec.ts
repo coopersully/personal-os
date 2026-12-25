@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { signInAs } from "./session.js";
 
 // The everyday journeys in the interface production serves, at desktop and phone widths.
@@ -28,6 +28,9 @@ async function written(page: Page, path: RegExp, method: string, act: () => Prom
   expect(response.ok(), `${method} ${response.url()} → ${response.status()}`).toBe(true);
   return response;
 }
+
+/** A saved editor closes itself; loading another page before that would interrupt it. */
+const closed = (field: Locator) => expect(field).toHaveCount(0);
 
 test("every workspace opens from navigation, and Back and reload keep the place", async ({
   page,
@@ -90,6 +93,7 @@ test("a task is added, found by search, completed and gone after a reload", asyn
   await written(page, /^\/v1\/tasks$/, "POST", () =>
     page.getByRole("main").getByRole("button", { name: "Add task", exact: true }).click(),
   );
+  await closed(page.getByRole("textbox", { name: "Title", exact: true }));
   await page.goto("/tasks");
   await page.getByRole("button", { name: "Search Tasks", exact: true }).click();
   await page.getByRole("banner").getByRole("textbox", { name: "Search Tasks" }).fill(name);
@@ -234,13 +238,18 @@ test("an unconfirmed settings save says so in a toast, keeps the edit and recove
 test("an event is created from its form and shows on its day", async ({ page }) => {
   await signInAs(page, "demo-full");
   const name = `Browser event ${Date.now()}`;
-  await page.goto("/calendar-event-edit?day=2027-03-10&time=14:00");
+  await page.goto("/calendar?view=day&date=2027-03-10");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^(Add|New) event$/ })
+    .click();
   await page.getByRole("textbox", { name: "Event title" }).fill(name);
   const created = await written(page, /^\/v1\/events$/, "POST", () =>
     page.getByRole("button", { name: "Create event", exact: true }).click(),
   );
   const { event } = await created.json();
   try {
+    await closed(page.getByRole("textbox", { name: "Event title" }));
     await page.goto("/calendar?view=day&date=2027-03-10");
     await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
   } finally {
@@ -262,7 +271,8 @@ async function chooseAccount(page: Page, account: string) {
 test("a hand-kept account is added and takes a transaction", async ({ page }) => {
   await signInAs(page, "demo-full");
   const account = `Browser cash ${Date.now()}`;
-  await page.goto("/finance-account-edit");
+  await page.goto("/finances/accounts");
+  await page.getByRole("main").getByRole("button", { name: "Add account", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill(account);
   await page.getByRole("textbox", { name: "Institution", exact: true }).fill("Wallet");
   const added = await written(page, /^\/v1\/finances\/accounts$/, "POST", () =>
@@ -270,13 +280,19 @@ test("a hand-kept account is added and takes a transaction", async ({ page }) =>
   );
   const { id } = (await added.json()).account;
   try {
-    await page.goto("/finance-transaction-edit");
+    await closed(page.getByRole("textbox", { name: "Institution", exact: true }));
+    await page.goto("/finances/transactions");
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: "Add transaction", exact: true })
+      .click();
     await chooseAccount(page, account);
     await page.getByRole("textbox", { name: "Merchant", exact: true }).fill("Browser Lunch");
     await page.getByRole("textbox", { name: "Amount", exact: true }).fill("12.50");
     await written(page, /^\/v1\/finances\/transactions$/, "POST", () =>
       page.getByRole("button", { name: "Add transaction", exact: true }).click(),
     );
+    await closed(page.getByRole("textbox", { name: "Merchant", exact: true }));
     await page.goto("/finances/transactions");
     await expect(page.getByRole("button", { name: /^Browser Lunch\b/ })).toBeVisible();
   } finally {
@@ -294,6 +310,7 @@ test("a memory is added and can be found again", async ({ page }) => {
   await written(page, /^\/v1\/knowledge/, "POST", () =>
     page.getByRole("button", { name: "Add memory", exact: true }).click(),
   );
+  await closed(page.getByRole("textbox", { name: "What should nohmi remember?" }));
   await page.goto("/settings?page=memory");
   await page.getByRole("textbox", { name: "Search memory" }).fill(text);
   await expect(page.getByRole("main").getByText(text).first()).toBeVisible();

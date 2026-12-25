@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Back and calendar keys work in the browser, and tests run on the shipped interface
+
+- A phone browser's Back returns to the workspace you switched from instead of leaving nohmi.
+- The calendar's keyboard shortcuts keep working after you page to another week or month.
+- Browser acceptance now runs on the Expo web release candidate, and a change to the Expo app selects it.
+  The specs for the old screens are gone; the
+  [cutover checklist](../issues/expo-cutover-and-auto-ship.md) lists what replaced them and what lost
+  browser coverage.
+
 ## 2026-12-25 — The old web interface can no longer be built for release
 
 - The build switch that restored it, its Docker image output and its desktop overlay are gone. The website,

@@ -211,6 +211,6 @@ for all six epics. Keep implementation and release evidence separate.
 
 - The website and the signed Mac app switch to the Expo interface, and the old Vite interface is
   deleted once the switch is verified live. Three gaps are accepted as follow-ups.
-- Never test or review an old build. Every merge to main builds and installs the Mac and iPhone
-  apps by itself. See the
-  [checklist](../issues/expo-cutover-and-auto-ship.md).
+- Never test or review an old build. The goal is that every merge to main builds and installs the
+  Mac and iPhone apps by itself; the [checklist](../issues/expo-cutover-and-auto-ship.md) says how
+  far that is.

@@ -155,7 +155,8 @@ test("every workspace opens for a signed-in person without an error", async ({ p
   ]) {
     await test.step(path, async () => {
       await page.goto(path);
-      await expect(page).not.toHaveURL(/\/login/);
+      // A route that silently falls back to Today, or to sign-in, must not count as opened.
+      await expect(page).toHaveURL((url) => url.pathname === path.split("?")[0]);
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText("Something went wrong")).toHaveCount(0);
       expect(

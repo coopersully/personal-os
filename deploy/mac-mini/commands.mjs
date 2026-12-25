@@ -48,7 +48,12 @@ export async function run(
         : fail(new Error(`${command} failed (${code ?? "signal"}); inspect private service logs.`)),
     );
   });
-  const timer = setTimeout(() => child.kill("SIGKILL"), timeout);
+  const timer = setTimeout(() => {
+    child.kill("SIGKILL");
+    // A descendant can hold these pipes open, which would otherwise keep `close` from arriving.
+    child.stdout.destroy();
+    child.stderr.destroy();
+  }, timeout);
   try {
     const streams = [];
     if (input)

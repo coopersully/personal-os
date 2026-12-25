@@ -82,26 +82,43 @@ if (args[2] === 'image') console.log('sha256:'+'d'.repeat(64));
   );
   chmodSync(executable, 0o700);
   const output = join(directory, "images.json");
-  await run(
-    process.execPath,
-    [
-      new URL("./build.mjs", import.meta.url).pathname,
-      revision,
-      output,
-      "--repository",
-      source,
-      "--docker-host",
-      socket,
-    ],
-    {
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        DOCKER_CONTEXT: "desktop-linux",
-        DOCKER_HOST: "unix:///shared.sock",
-      },
-    },
+  // The stand-ins need no real space, so the test decides what the disk check reads.
+  const disk = join(directory, "disk.mjs");
+  writeFileSync(
+    disk,
+    `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+fs.statfsSync = () => ({ bavail: Number(process.env.TEST_FREE_GIB), bsize: 1024 ** 3 });
+syncBuiltinESMExports();
+`,
   );
+  const build = (freeGib) =>
+    run(
+      process.execPath,
+      [
+        "--import",
+        disk,
+        new URL("./build.mjs", import.meta.url).pathname,
+        revision,
+        output,
+        "--repository",
+        source,
+        "--docker-host",
+        socket,
+      ],
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          DOCKER_CONTEXT: "desktop-linux",
+          DOCKER_HOST: "unix:///shared.sock",
+          TEST_FREE_GIB: String(freeGib),
+        },
+      },
+    );
+  await assert.rejects(build(5));
+  assert.ok(!existsSync(installs) && !existsSync(callsPath), "a full disk stops before any work");
+  await build(6);
   const manifest = JSON.parse(readFileSync(output, "utf8"));
   assert.equal(manifest.revision, revision);
   assert.deepEqual(Object.keys(manifest.images).sort(), ["api", "mcp", "web"]);

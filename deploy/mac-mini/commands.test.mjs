@@ -103,6 +103,12 @@ test("command output is complete and failures never reveal stderr", async () => 
   );
 });
 
+test("a timeout settles even while a descendant holds the output open", async () => {
+  const started = Date.now();
+  await assert.rejects(run("/bin/sh", ["-c", "sleep 5 & sleep 5"], { timeout: 50 }), /signal/);
+  assert.ok(Date.now() - started < 3_000);
+});
+
 test("explicit stop records maintenance even while a controller owns the operation lock", async () => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "nohmi-maintenance-test-")));
   const root = join(directory, "nohmi-production");

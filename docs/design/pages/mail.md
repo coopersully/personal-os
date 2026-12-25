@@ -254,7 +254,8 @@ clients that do not ask for rules see the provider inbox unchanged.
 - **Filed this week.** On iPhone the inbox groups the last seven days of filed mail into Receipts,
   Builds and testing, Newsletters and updates, and Sign-in codes, each with its newest senders and
   a count. A row opens that kind; a kind with nothing in it is left out.
-- **You decided.** Decisions is titled by how many are open (“3 quick ones”). Under the stack, the
+- **You decided.** Decisions is titled by how many are open (“3 decisions”), counting replies,
+  rules, questions and new senders, in that order. Under the stack, the
   latest five senders let in or screened out each have Undo, which asks about them again.
 - **Empty day.** With nothing handled that part is left out and there is no recap.
 
@@ -271,7 +272,7 @@ clients that do not ask for rules see the provider inbox unchanged.
   settings ask once: “Mail from anyone at shop.example usually doesn't need you.” with **Yes, use
   this rule** and **No**. Only a yes applies it, and either answer has Undo. Shared mail domains
   such as gmail.com are never suggested.
-- **Not this kind.** On a decision card, the left-swipe menu's **Not this kind** dismisses the card
+- **Not this kind.** In a decision card's menu, **Not this kind** dismisses the card
   and keeps that kind of decision from that sender out. The toast says where to change it: Mail
   settings, Learned preferences.
 - Learning never sends mail or changes anything at the provider, and calls no model.
@@ -464,14 +465,15 @@ domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image
 the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
 blur with a feathered lower edge and a light Mail tint.
 
-On an Expo managed reply card, swipe right or choose **Save draft** to save the wording
-as **Write my own** on the open decision. This private reply stays on the card. It creates
-no separate entry in Drafts or at the provider. Undo restores the previous reply options
-only for the same session and saved revision. Swiping left can snooze a reply.
-**Handled** and **Dismiss** require pressing the selected button.
+A reply waits on the [card every workspace uses](../decisions.md): the letter, who it goes to, **Not now**
+and **Send**. Tapping the letter opens a sheet with all of it, the other drafts and **Write my own**.
+**Save draft** there keeps the wording on the open decision. It creates no separate entry in Drafts or at
+the provider. A reply with a blank says **Finish** and opens that sheet instead of sending.
 
-Review the recipients and message, then choose **Send** to confirm that exact revision.
-A gesture never sends mail. If the reply changes, review the latest version again. When
+**Send**, or a swipe right, saves the exact words shown and holds them for ten seconds with Undo; leaving
+the app sends them at once. Undo leaves the reply in Decisions. **Not now**, or a swipe left, hides it until
+tomorrow. **In a week**, **Already handled** and **Dismiss** are in the menu. Today offers the same card
+for a reply whose words are all written. If the reply changes meanwhile, nothing is sent. When
 delivery is uncertain, open **Check Sent Mail and Drafts**. Look in Sent, then open
 the matching draft marked **Needs review**. Record **It was sent** or **It was not sent**
 only after checking. Return to the card and choose **Check again** to read Mail’s latest

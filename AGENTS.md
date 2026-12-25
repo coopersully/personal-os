@@ -152,6 +152,12 @@ settings error must use Sonner.
   iPhone page that shows data has it; a form holding a draft and a chat do not.
 - Tests assert where the message shows, and that no toast appears when none should.
 
+## Decisions
+
+- Before asking a yes or no in the Expo app, read `docs/design/decisions.md`. Every decision is a
+  `StackDecision` in `DecisionStack`: one stack, never a list, in a section called Decisions.
+- Never draw another decision card, scroll inside one, or ask something above the stack.
+
 ## Frontend Loading and Motion
 
 Before adding a loading state or an animation in Expo, read `docs/design/loading-and-motion.md`.

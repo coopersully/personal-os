@@ -55,7 +55,7 @@ records, or only show them?
 
 | Concept | Definition | It is not | Example |
 | --- | --- | --- | --- |
-| Decision | A yes/no card with the suggested answer in the question, Yes in the workspace's color, and Undo. Lives in that workspace's decision queue and always shows as a stack, never a vertical list. | An open question, a notice or a form | "File it under Subscriptions?" |
+| Decision | A yes/no card with the suggested answer in the question, Yes in the workspace's color, and Undo. Lives in that workspace's decision queue and always shows as a stack, never a vertical list, on [one shared card](../design/decisions.md). | An open question, a notice or a form | "File it under Subscriptions?" |
 | Question | Something only the person can answer in words. Asked rarely, always with a proposed answer, closed after 14 days with a stated assumption. Never "provide the missing detail" without a real question. | A decision with a guess you could tap | "Is this Venmo from Sam rent?" |
 | Attention item | A notice that something changed or broke, with an owner and a one-tap repair. Becomes a Needs you row. | A decision | "Chase needs reconnecting" |
 | MCP / tools | The typed way agents act on nohmi, with the same rules as the app. Aim for the same records and actions within granted scopes. Human-only steps stay with the person. | A separate permission model | `create_task`, `maintain_finances` |

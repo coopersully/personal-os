@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — One card for every decision
+
+- Every yes or no now uses the same card: the workspace's mark and color, a small picture of the thing, one
+  question, one reason and two buttons that stay in place. It never scrolls inside itself. The rules are in
+  [decisions](../design/decisions.md).
+- Today asks everything in one stack, setup and finished Mail replies included. Tasks, Calendar and Finances
+  each ask at the top of their main page. The section is called Decisions everywhere.
+- Mail's Decisions page asks about replies, rules, single conversations and new senders under one count. New
+  senders are no longer asked about in the inbox. A reply opens in a sheet to be read or changed, and Send
+  waits ten seconds with Undo.
+- Needs a new iPhone and Mac build. See the [checklist](../issues/decision-cards.md).
+
 ## 2026-12-25 — Toasts you can read on iPhone
 
 - Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a

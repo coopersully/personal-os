@@ -93,6 +93,23 @@ it("rests beside the round button and leaves the page to VoiceOver on iPhone", (
   expect(h.overlay).toEqual({ unstable_accessibilityContainerViewIsModal: false });
 });
 
+it.each([
+  ["ios", 0],
+  ["web", undefined],
+])("gives the words their own width on %s", (os, flex) => {
+  h.platform.OS = os;
+  render(<AppToaster />);
+  const { textContainerStyle } = h.toaster.toastOptions as { textContainerStyle: object };
+  // The library starts from `flex: 1`. An iPhone reads that with an "auto" basis as zero width, so it
+  // has to be canceled there; a browser reads `flex: 0` as zero width, so it must be left out here.
+  expect({ flex: undefined, ...textContainerStyle }).toMatchObject({
+    flex,
+    flexGrow: 0,
+    flexShrink: 1,
+    flexBasis: "auto",
+  });
+});
+
 it("keeps one height on every page and rises only above an open keyboard", () => {
   render(<AppToaster />);
   const resting = h.toaster.offset;

@@ -576,6 +576,99 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       expect.objectContaining({ status: "resolved" }),
     ]);
   });
+  it.each([
+    { action: "dismiss", closed: "dismissed" },
+    { action: "resolve", closed: "resolved" },
+  ] as const)(
+    "keeps a missing bill alert $closed until another date is missed",
+    async ({ action, closed }) => {
+      const f = await fixture(false, "2026-02-20");
+      const statuses = async () =>
+        (
+          await database.db
+            .select({ status: financeAlerts.status })
+            .from(financeAlerts)
+            .where(eq(financeAlerts.recurringObligationId, f.obligation.id))
+            .orderBy(financeAlerts.createdAt)
+        ).map((row) => row.status);
+      const expectOn = async (nextExpectedDate: string) => {
+        await database.db
+          .update(financeRecurringObligations)
+          .set({ nextExpectedDate })
+          .where(eq(financeRecurringObligations.id, f.obligation.id));
+        await f.service.refreshCashflowInsights(f.user.id);
+      };
+      await f.service.refreshCashflowInsights(f.user.id);
+      const [alert] = await f.service.listAlerts(f.user.id);
+      if (!alert) throw new Error("Missing bill alert.");
+      await f.service.resolveAlert(
+        alert.id,
+        { action, rationale: null },
+        {
+          principal: {
+            userId: f.user.id,
+            actorId: f.user.id,
+            actorType: "user",
+            scopes: new Set(["finances:write"]),
+          },
+          requestId: randomUUID(),
+        },
+      );
+      await f.service.refreshCashflowInsights(f.user.id);
+      expect(await statuses()).toEqual([closed]);
+      await expectOn("2026-02-27");
+      expect(await statuses()).toEqual([closed, "open"]);
+      // The payment arrives, and then the bank takes it back.
+      await expectOn("2026-03-06");
+      expect(await statuses()).toEqual([closed, "resolved"]);
+      await expectOn("2026-02-27");
+      expect(await statuses()).toEqual([closed, "resolved", "open"]);
+    },
+  );
+  it("does not repeat a closed price alert for the same charge", async () => {
+    const f = await fixture();
+    const charge = {
+      userId: f.user.id,
+      accountId: f.account.id,
+      direction: "expense" as const,
+      currencyCode: "USD",
+      merchant: "City Water",
+      category: "Bills",
+    };
+    await database.db.insert(financeRecurringObligations).values({
+      userId: f.user.id,
+      accountId: f.account.id,
+      merchant: "city water",
+      displayName: "City Water",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 4000,
+      amountTolerance: 300,
+      sourceCurrencyCode: "USD",
+      nextExpectedDate: "2026-03-20",
+      confidence: 10000,
+      source: "user",
+      status: "active",
+    });
+    await database.db.insert(financeTransactions).values(
+      ["2025-11-20", "2025-12-20", "2026-01-20", "2026-02-20"].map((transactionDate, index) => ({
+        ...charge,
+        transactionDate,
+        amount: index === 3 ? 9000 : 4000,
+      })),
+    );
+    await f.service.refreshCashflowInsights(f.user.id);
+    const changed = async () =>
+      (await f.service.listAlerts(f.user.id)).filter((row) => row.type.endsWith("_changed"));
+    const [alert] = await changed();
+    if (!alert) throw new Error("Missing price alert.");
+    await database.db
+      .update(financeAlerts)
+      .set({ status: "dismissed", resolvedAt: now() })
+      .where(eq(financeAlerts.id, alert.id));
+    await f.service.refreshCashflowInsights(f.user.id);
+    expect(await changed()).toEqual([]);
+  });
   it("advances a confirmed bill whose price moved a little or whose bank calls it a transfer", async () => {
     const f = await fixture();
     const userId = f.user.id;

@@ -1094,6 +1094,101 @@ describe.sequential("Finance Provider Item synchronization", () => {
     expect(cursors).toEqual([null, "page-one", "page-one"]);
   });
 
+  it("restarts a multi-page update from its first cursor when Plaid's data changes mid-way", async () => {
+    const { accounts, item, userId } = await fixture({ accountCount: 1, cursor: "settled" });
+    const target = accounts[0];
+    if (!target?.providerAccountId) throw new Error("Restart target account was not created.");
+    const providerAccountId = target.providerAccountId;
+    const purchase = {
+      accountId: providerAccountId,
+      amount: 12,
+      currencyCode: "USD",
+      date: "2026-08-15",
+      merchantName: "Page one",
+      name: "PAGE ONE",
+      pending: false,
+      pendingTransactionId: null,
+      personalFinanceCategory: null,
+      transactionId: `restart-${userId}`,
+    };
+    const mutated = () =>
+      new ConnectorError({
+        category: "temporary",
+        code: "plaid_sync_mutated_during_pagination",
+        disposition: "retry",
+        message: "safe pagination mutation",
+        status: 400,
+      });
+    const cursors: Array<string | null> = [];
+    const sync = (
+      requestId: string,
+      page: (cursor: string | null) => ReturnType<typeof emptyPage>,
+    ) =>
+      service(
+        plaid({
+          getAccounts: async () => [remoteAccount(providerAccountId)],
+          syncTransactions: async ({ cursor }) => {
+            cursors.push(cursor);
+            return page(cursor);
+          },
+        }),
+      ).syncAccount(target.id, { principal: principal(userId), requestId });
+    const stored = async () => {
+      const [row] = await database.db
+        .select({
+          code: financeProviderItems.syncErrorCode,
+          cursor: financeProviderItems.syncCursor,
+          recovery: financeProviderItems.syncRecovery,
+          state: financeProviderItems.syncState,
+        })
+        .from(financeProviderItems)
+        .where(eq(financeProviderItems.id, item.id));
+      return row;
+    };
+
+    await expect(
+      sync("mutated-after-page-one", (cursor) => {
+        if (cursor === "settled")
+          return { ...emptyPage("page-one", true), added: [purchase] } as never;
+        throw mutated();
+      }),
+    ).rejects.toMatchObject({ code: "service_unavailable" });
+    await expect(stored()).resolves.toEqual({
+      code: "plaid_sync_mutated_during_pagination",
+      cursor: "settled",
+      recovery: "automatic",
+      state: "retrying",
+    });
+
+    await expect(
+      sync("restarted", (cursor) =>
+        cursor === "settled"
+          ? ({ ...emptyPage("page-one-again", true), added: [purchase] } as never)
+          : emptyPage("settled-again"),
+      ),
+    ).resolves.toEqual({ changed: 1 });
+    await expect(stored()).resolves.toMatchObject({ code: null, cursor: "settled-again" });
+    expect(cursors).toEqual(["settled", "page-one", "settled", "page-one-again"]);
+
+    // A pass that died between pages left a checkpoint Plaid no longer continues.
+    await database.db
+      .update(financeProviderItems)
+      .set({ syncCursor: "abandoned-page" })
+      .where(eq(financeProviderItems.id, item.id));
+    await expect(
+      sync("abandoned-checkpoint", () => {
+        throw mutated();
+      }),
+    ).rejects.toMatchObject({ code: "service_unavailable" });
+    await expect(stored()).resolves.toMatchObject({ cursor: null, recovery: "automatic" });
+    await expect(
+      database.db
+        .select({ id: financeTransactions.id })
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, target.id)),
+    ).resolves.toHaveLength(1);
+  });
+
   it("fences a source Item when its account is relinked during a provider page", async () => {
     const { accounts, item: sourceItem, userId } = await fixture({ accountCount: 1 });
     const target = accounts[0];

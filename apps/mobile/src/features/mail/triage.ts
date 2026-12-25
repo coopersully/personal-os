@@ -17,6 +17,7 @@ import {
   snoozeTime,
   withMailRow,
 } from "./logic";
+import { mailRuleSummaryKey } from "./rules";
 
 type Action = BulkAction | "restore" | "star" | "unstar";
 
@@ -163,6 +164,7 @@ export function useMailTriage(onChanged?: (after: MailThreadSummary) => void) {
     void client.invalidateQueries({ queryKey: summaries });
     void client.invalidateQueries({ queryKey: ["mail", owner, "accounts"] });
     void client.invalidateQueries({ queryKey: ["mail", owner, "glance"] });
+    void client.invalidateQueries({ queryKey: mailRuleSummaryKey(owner) });
   };
   /** nohmi's record can trail the provider after an unknown outcome; look once more. */
   const recheck = (current: () => boolean) =>

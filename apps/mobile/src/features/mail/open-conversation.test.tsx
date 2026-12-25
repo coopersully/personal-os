@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import type { MailMessage, MailSetupAccount, MailThreadSummary } from "@personal-os/domain";
+import type {
+  CreateMailDraftInput,
+  MailMessage,
+  MailSetupAccount,
+  MailThreadSummary,
+} from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useSyncExternalStore } from "react";
@@ -28,6 +33,8 @@ const h = vi.hoisted(() => ({
   /** Who each message was sent to, besides the person. */
   others: [] as { name: string; address: string }[],
   schedules: [] as { state: string }[],
+  /** Conversations the person has answered, so they wait on someone else. */
+  answered: new Set<string>(),
   navigate: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
@@ -57,6 +64,7 @@ vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("./composer-frame", async () => import("./composer-frame.web"));
 vi.mock("./sender-avatar", () => ({ SenderAvatar: () => null }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "20000000-0000-4000-8000-000000000001" }));
 vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => null,
@@ -154,11 +162,27 @@ const api = {
   }),
   getManagedMailHostSetup: async () => ({ schedules: h.schedules }),
   getManagedMailState: async () => ({ lists: [], decisions: [], latestStatus: null }),
-  getMailRuleSummary: async () => ({ needReply: 0, waiting: 0, filedToday: 0, handledToday: 0 }),
+  getMailRuleSummary: async () => ({
+    needReply: stored().filter(
+      (thread) => thread.mailboxIds.includes(inbox) && !h.answered.has(thread.id),
+    ).length,
+    waiting: h.answered.size,
+    filedToday: 0,
+    handledToday: 0,
+  }),
   getMailSenderScreening: async () => ({ next: null, pending: 0 }),
   getMailRecap: h.recap,
   getMailLearning: async () => ({ habits: [], rules: [], suggestions: [] }),
   listMailDrafts: async () => [],
+  createMailDraft: async (input: CreateMailDraftInput) => ({
+    ...input,
+    id: id(7),
+    createdAt: "2026-11-09T14:00:00.000Z",
+    updatedAt: "2026-11-09T14:00:00.000Z",
+  }),
+  sendMailDraft: async () => {
+    h.answered.add(id(1));
+  },
 };
 
 let client: QueryClient;
@@ -168,6 +192,7 @@ beforeEach(() => {
   h.params = {};
   h.others = [];
   h.schedules = [];
+  h.answered.clear();
   h.toast.loading.mockReturnValue("toast-1");
   h.threads = new Map([1, 2, 3, 4].map((n) => [id(n), summary(n)]));
   h.update.mockImplementation(async (thread: string, input: Record<string, unknown>) => {
@@ -311,4 +336,24 @@ it("keeps a typed reply when Ask agent is chosen and the person stays", async ()
   } finally {
     confirm.mockRestore();
   }
+});
+
+it("keeps the counts line in step with an archive and a sent reply", async () => {
+  render(wrap(<BrowserMailWorkspace />));
+  expect(await screen.findByText("4 need a reply")).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: /Sender 2/ }));
+  expect(await screen.findByText("Text of Subject 2")).toBeVisible();
+  await choose("Archive");
+  expect(await screen.findByText("3 need a reply")).toBeVisible();
+
+  await act(async () => go(`/mail?thread=${id(1)}`));
+  expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+  await choose("Reply");
+  fireEvent.change(field("Message"), { target: { value: "On my way" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Review and send" })));
+  await act(async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Send message" })),
+  );
+  expect(await screen.findByText("1 waiting on others")).toBeVisible();
+  expect(screen.getByText("2 need a reply")).toBeVisible();
 });

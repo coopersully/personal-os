@@ -7,6 +7,7 @@ import { useAuth } from "../auth/context";
 import { useMail } from "./data";
 import { draftStage, sameDraft, sendNotAccepted } from "./draft-logic";
 import { mailWriteRejected } from "./logic";
+import { mailRuleSummaryKey } from "./rules";
 
 /**
  * nohmi's drafts, including ones an agent prepared. They carry message text, so they are held
@@ -220,6 +221,7 @@ export function useDraftWrites() {
   const delivered = (draft: MailDraft) => {
     void client.invalidateQueries({ queryKey: ["mail", owner, "summaries"] });
     void client.invalidateQueries({ queryKey: ["mail", owner, "glance"] });
+    void client.invalidateQueries({ queryKey: mailRuleSummaryKey(owner) });
     if (draft.threadId)
       void client.invalidateQueries({ queryKey: ["mail", owner, "messages", draft.threadId] });
   };

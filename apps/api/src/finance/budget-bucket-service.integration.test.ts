@@ -128,6 +128,7 @@ describe.sequential("budget bucket rollups", () => {
       [
         { categoryId: required(dining).id, amount: 38_000 },
         { categoryId: required(fun).id, amount: 2_000 },
+        { categoryId: null, amount: 1_500 },
       ].map((values) => ({
         userId,
         accountId: account.id,
@@ -156,5 +157,7 @@ describe.sequential("budget bucket rollups", () => {
       Treats: { budgeted: 30, spent: 0, remaining: 30 },
       "Unmapped categories": { budgeted: 50, spent: 20, remaining: 30 },
     });
+    // It has no category, so it belongs to no rollup and is reported on its own.
+    expect(read?.uncategorizedSpent).toBe(15);
   });
 });

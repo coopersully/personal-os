@@ -269,6 +269,21 @@ describe("projectFinanceRollover", () => {
     expect(refund.overruns).toEqual([]);
   });
 
+  it("covers an overrun with a net refund no line budgets for before any line gives way", () => {
+    const result = close({
+      lines: [{ ...dining, spentCents: 25_000, carriedInCents: 0 }, buffer],
+      settings: defaults,
+      activeGoalIds: [],
+      unbudgetedSpentCents: -6_000,
+    });
+    expect(line(result, "Dining")?.overrunCents).toBe(5_000);
+    expect(result.coverage.map((row) => [row.source, row.key, row.cents])).toEqual([
+      ["unplaced_carry", null, 5_000],
+    ]);
+    expect(line(result, "Buffer")?.gaveWayCents).toBe(0);
+    expect(result).toMatchObject({ uncoveredCents: 0, unplacedCarryInCents: 0 });
+  });
+
   it("uses committed lines in full and never carries a negative amount", () => {
     const input = {
       lines: [

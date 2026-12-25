@@ -137,9 +137,27 @@ describe("shellGate", () => {
   });
 });
 
+describe("an app asking to sign in", () => {
+  const request = "/connect?request=Y2xpZW50X2lkPWE";
+  it("goes through sign-in and comes back with the whole request", () => {
+    const gate = shellGate({ status: "signedOut" } as never, at(request));
+    if (gate.kind !== "redirect") throw new Error(gate.kind);
+    const back = shellGate(signedIn(), at(gate.href));
+    if (back.kind !== "redirect") throw new Error(back.kind);
+    expect(back.href).toBe(request);
+  });
+  it("comes before setup and opens for an account with one workspace", () => {
+    expect(shellGate(signedIn("not_started"), at(request)).kind).toBe("connect");
+    const limited = { ...user(), workspaces: ["finances" as const] };
+    expect(shellGate({ status: "signedIn", user: limited } as never, at(request)).kind).toBe(
+      "connect",
+    );
+  });
+});
+
 describe("shellDraws", () => {
   it("names the screens the shell draws itself, so their entries preload nothing", () => {
-    for (const path of ["/login", "/forgot-password", "/signup/", "/setup"])
+    for (const path of ["/login", "/forgot-password", "/signup/", "/setup", "/connect"])
       expect(shellDraws(path), path).toBe(true);
     for (const path of ["/", "/downloads", "/settings", "/today"])
       expect(shellDraws(path), path).toBe(false);

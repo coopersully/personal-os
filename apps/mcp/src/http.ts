@@ -7,6 +7,7 @@ import express, { type Request, type Response } from "express";
 import { createPersonalOsAppLinks, resolveAppBaseUrl } from "./app-links.js";
 import {
   createFixedWindowRateLimiter,
+  createNewTokenLimiter,
   isAllowedOrigin,
   loadMcpSecurityConfig,
   requestIp,
@@ -48,6 +49,10 @@ const addressOf = (request: Request) =>
   legacyAddress && request.hostname === legacyAddress.hostname ? legacyAddress : currentAddress;
 const security = loadMcpSecurityConfig(process.env);
 const rateLimiter = createFixedWindowRateLimiter({
+  maxRequests: security.rateLimitMaxRequests,
+  windowMs: security.rateLimitWindowMs,
+});
+const newTokenLimiter = createNewTokenLimiter({
   maxRequests: security.rateLimitMaxRequests,
   windowMs: security.rateLimitWindowMs,
 });
@@ -187,9 +192,10 @@ async function serveMcp(
     return;
   }
 
-  const rateLimit = rateLimiter.check(
-    `${tokenFingerprint(token)}:${requestIp(request, security.trustProxy)}`,
-  );
+  const fingerprint = tokenFingerprint(token);
+  const source = requestIp(request, security.trustProxy);
+  const newToken = newTokenLimiter.check(fingerprint, source);
+  const rateLimit = newToken.allowed ? rateLimiter.check(`${fingerprint}:${source}`) : newToken;
   if (!rateLimit.allowed) {
     response.setHeader("retry-after", String(rateLimit.retryAfterSeconds));
     response.status(429).json({
@@ -203,7 +209,9 @@ async function serveMcp(
   let context: PersonalOsAgentContext;
   try {
     context = await apiClient(token, resource).getPersonalOsContext({ omitMemory: true });
+    newTokenLimiter.accept(fingerprint);
   } catch (error) {
+    if (isRefusedCredential(error)) newTokenLimiter.refuse(fingerprint);
     refuseContext(response, error, metadata);
     return;
   }
@@ -232,6 +240,9 @@ async function serveMcp(
     }
   }
 }
+
+const isRefusedCredential = (error: unknown) =>
+  error instanceof ApiClientError && (error.status === 401 || error.status === 403);
 
 /**
  * Only a rejected credential may answer 401: clients treat it as a lost login and drop the

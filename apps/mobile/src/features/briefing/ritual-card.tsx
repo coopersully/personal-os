@@ -24,6 +24,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { plainReason } from "../../lib/plain-reason";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { InboxStack } from "../decisions/inbox-stack";
 import { ritualDeviceId } from "../rituals/device";
@@ -94,7 +95,7 @@ export function TodayRitualCard({
       receivedAt: Date.now(),
     }),
     enabled: !!owner,
-    refetchInterval: 60_000,
+    refetchInterval: useShownInterval(60_000),
     // A step checked on the Lock Screen is newer than any read, so opening nohmi always rereads.
     refetchOnWindowFocus: "always",
     meta: { scopedReadFeedback: true },
@@ -104,7 +105,10 @@ export function TodayRitualCard({
   const failed = query.isError;
   const refetch = useRef(query.refetch);
   refetch.current = query.refetch;
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const onScreen = useShown();
   useEffect(() => {
+    if (!onScreen) return;
     if (failed)
       actionToast("Couldn’t check your check-in").problem({
         id: feedbackId,
@@ -112,7 +116,7 @@ export function TodayRitualCard({
         action: { label: "Retry", onClick: () => void refetch.current() },
       });
     else dismissToast(feedbackId);
-  }, [failed, feedbackId]);
+  }, [failed, feedbackId, onScreen]);
   useEffect(() => () => void dismissToast(feedbackId), [feedbackId]);
   // Answers, Done and Skip run one at a time so each write carries the latest revision.
   const queue = useRef<Promise<unknown>>(Promise.resolve());

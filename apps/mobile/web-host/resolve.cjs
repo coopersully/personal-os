@@ -4,9 +4,13 @@ const { dirname, join, resolve } = require("node:path");
 
 const appRoot = resolve(__dirname, "..");
 const workspaceRoot = resolve(appRoot, "../..");
-const packagesRoot = `${join(workspaceRoot, "packages")}/`;
-const webRoot = `${join(workspaceRoot, "apps/web")}/`;
-const webSourceRoot = join(webRoot, "src");
+const webSourceRoot = join(workspaceRoot, "apps/web/src");
+
+// Metro passes native paths, which use `\` on Windows. Compare them with `/` everywhere.
+const slashed = (path) => path.replaceAll("\\", "/");
+const mobileRoot = `${slashed(appRoot)}/`;
+const packagesRoot = `${slashed(join(workspaceRoot, "packages"))}/`;
+const webRoot = `${slashed(join(workspaceRoot, "apps/web"))}/`;
 
 // One React renderer per bundle. Shared web sources and their dependencies otherwise resolve
 // the web app's own React copy, and hooks fail across the two instances.
@@ -31,8 +35,9 @@ function typeScriptSource(absoluteSpecifier) {
  * `originModulePath` is the importing file; relative results are absolute paths.
  */
 function rewriteSpecifier(originModulePath, moduleName) {
-  const fromWeb = originModulePath.startsWith(webRoot);
-  const fromShared = fromWeb || originModulePath.startsWith(packagesRoot);
+  const origin = slashed(originModulePath);
+  const fromWeb = origin.startsWith(webRoot);
+  const fromShared = fromWeb || origin.startsWith(packagesRoot);
   if (fromWeb && (moduleName === "@" || moduleName.startsWith("@/"))) {
     // The web app's `@/` alias (apps/web/vite.config.ts and tsconfig paths).
     const target = join(webSourceRoot, moduleName.slice(2));
@@ -66,14 +71,15 @@ const zodOrigin = join(workspaceRoot, "packages/domain/package.json");
 
 /** Returns the web replacement for a resolved package file, or null to keep it. */
 function webBuildFor(moduleName, filePath) {
+  const file = slashed(filePath);
   const umd = umdBuilds.get(moduleName);
   const sourceEntry = `/node_modules/${moduleName}/src/index.js`;
-  if (umd && filePath.endsWith(sourceEntry)) {
-    return `${filePath.slice(0, -"src/index.js".length)}${umd}`;
+  if (umd && file.endsWith(sourceEntry)) {
+    return join(filePath.slice(0, -"src/index.js".length), umd);
   }
   if (
     moduleName === "../locales/index.js" &&
-    /\/node_modules\/zod\/v4\/locales\/index\.js$/.test(filePath)
+    /\/node_modules\/zod\/v4\/locales\/index\.js$/.test(file)
   ) {
     return zodLocales;
   }
@@ -97,7 +103,7 @@ function createResolveRequest() {
         platform,
       );
     }
-    if (isSingleton(moduleName) && !context.originModulePath.startsWith(`${appRoot}/`)) {
+    if (isSingleton(moduleName) && !slashed(context.originModulePath).startsWith(mobileRoot)) {
       return context.resolveRequest(
         { ...context, originModulePath: appOrigin },
         moduleName,

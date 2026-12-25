@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { workspaceSettingsChangedEvent } from "@personal-os/client-features/query";
-import type { User } from "@personal-os/domain";
+import { packAuthorizeRequest, type User } from "@personal-os/domain";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
@@ -12,6 +12,7 @@ import { guardConversationComposer } from "../mail/composer-guard";
 import { ExpoBrowserShell } from "./browser-shell";
 import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
+import { rememberPendingConnect } from "./pending-connect";
 
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -91,7 +92,6 @@ vi.mock("../../components/workspace-dock", () => ({ WorkspaceDock: () => <p>page
 vi.mock("../../navigation/workspace-motion", () => ({
   WorkspaceMotion: ({ children }: PropsWithChildren) => <>{children}</>,
   useWorkspaceMotion: () => null,
-  regionMotion: () => ({}),
   workspaceOrder: ["index", "tasks", "mail", "finances", "calendar"],
 }));
 vi.mock("../tasks/data", async () => {
@@ -160,6 +160,9 @@ vi.mock("../manager/conversation", () => ({
       data-embedded={String(!!embedded)}
     />
   ),
+}));
+vi.mock("./connect-app", () => ({
+  ConnectAppScreen: ({ search }: { search: string }) => <p>approve {search}</p>,
 }));
 vi.mock("@personal-os/web/expo-host", () => ({
   createWebQueryClient: () => {
@@ -383,6 +386,24 @@ it("confirms an email from its link with Sonner progress, then opens Today", asy
   expect(h.toast.loading).toHaveBeenCalledWith("Confirming your email…");
   expect(h.toast.success).toHaveBeenCalledWith("Email confirmed", { id: "toast-id" });
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("returns to the app connection that waited for the confirmed email", async () => {
+  const request = packAuthorizeRequest({
+    client_id: "client",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+    redirect_uri: "https://claude.ai/callback",
+    resource: "https://mcp.nohmi.xyz/mcp",
+  });
+  rememberPendingConnect(`?request=${request}`);
+  h.me = unauthorized;
+  h.path = "/";
+  h.params = { verifyEmail: "secret" };
+  h.routes["/v1/auth/email-verification/confirm"] = () => json(200, { user: account() });
+  shell();
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith(`/connect?request=${request}`));
 });
 
 it("reports an expired verification link through Sonner only", async () => {

@@ -9,11 +9,10 @@ import type {
   PanResponderCallbacks,
   PanResponderGestureState,
 } from "react-native";
-import { Animated } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceLayout from "../app/(workspaces)/_layout";
 import { MobileDataProvider } from "../features/tasks/data";
-import { regionMotion, useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
+import { useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
 import { selectedPage } from "../navigation/workspace-pages";
 import { WorkspaceAddButton } from "./workspace-add-button";
 import { useWorkspaceListPadding } from "./workspace-clearance";
@@ -91,6 +90,10 @@ vi.mock("expo-router", () => ({
     },
   ),
 }));
+vi.mock("./workspace-stage", async () => {
+  const { Stack } = await import("expo-router");
+  return { WorkspaceStage: () => <Stack /> };
+});
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: h.bottom }),
   SafeAreaInsetsContext: {
@@ -678,38 +681,13 @@ it("holds logout pending, reports a failure without claiming success, and allows
   await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("session-toast"));
   expect(h.logout).toHaveBeenCalledTimes(2);
 });
-it("uses vertical workspace motion and horizontal page motion, honoring Reduce Motion", async () => {
-  const progress = new Animated.Value(1);
-  expect(regionMotion(progress, 20)).toEqual({
-    transform: [{ translateY: { inputRange: [-1, 0, 1], outputRange: [-20, 0, 20] } }],
-  });
-  expect(regionMotion(progress, 24, "x")).toEqual({
-    transform: [{ translateX: { inputRange: [-1, 0, 1], outputRange: [-24, 0, 24] } }],
-  });
-  const { rerender, unmount } = render(<Shell />);
+it("opens another workspace from the menu while the header and the bar hold still", async () => {
+  render(<Shell />);
   await act(async () => {});
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
   fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
-  h.path = "/tasks";
-  rerender(<Shell />);
-  expect(h.animations.at(-1)).toMatchObject({ direction: 1, useNativeDriver: false });
-  expect(h.animations.at(-1)?.duration).toBeLessThanOrEqual(180);
-  h.path = "/tasks/projects";
-  rerender(<Shell />);
-  expect(h.animations.at(-1)?.direction).toBe(1);
-  h.path = "/tasks";
-  rerender(<Shell />);
-  expect(h.animations.at(-1)?.direction).toBe(-1);
-  act(() => h.changeReduced?.(true));
-  const count = h.animations.length;
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Tasks" }));
-  fireEvent.click(screen.getByRole("button", { name: "Today" }));
-  expect(h.replace).toHaveBeenLastCalledWith("/");
-  h.path = "/";
-  rerender(<Shell />);
-  expect(h.animations).toHaveLength(count);
-  unmount();
-  expect(h.remove).toHaveBeenCalledOnce();
+  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
+  expect(h.animations).toEqual([]);
 });
 it("offers workspace-specific tabs and contextual capture while leaving previews disabled", async () => {
   h.path = "/tasks";
@@ -904,43 +882,6 @@ it("routes Mail search to the server-backed list without a results list", async 
   }
 });
 
-it("leaves Settings transitions to the native stack and resets workspace motion on return", async () => {
-  h.path = "/tasks";
-  const { rerender } = render(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  await act(async () => {});
-  const count = h.animations.length;
-  h.path = "/settings";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  h.path = "/settings/calendar/new";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  h.path = "/tasks";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  expect(h.animations).toHaveLength(count);
-  h.path = "/tasks/projects";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  expect(h.animations).toHaveLength(count + 1);
-});
-
 it("leaves the iPhone Mail dock and its inset to Mail alone", async () => {
   h.platform.OS = "ios";
   h.path = "/mail/chat";
@@ -1008,65 +949,52 @@ function SwitchProbe() {
   );
 }
 
-it("slides workspaces backward when moving left and ignores a switch to the current one", async () => {
+const switchProbe = () => (
+  <WorkspaceMotion>
+    <SwitchProbe />
+  </WorkspaceMotion>
+);
+const switchTo = (id: string) =>
+  fireEvent.click(screen.getByRole("button", { name: `Switch to ${id}` }));
+
+it("switches workspaces, and ignores a switch to the current one", () => {
   h.path = "/calendar";
-  const view = render(
-    <WorkspaceMotion>
-      <SwitchProbe />
-    </WorkspaceMotion>,
-  );
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "Switch to index" }));
+  const view = render(switchProbe());
+  switchTo("index");
   expect(h.replace).toHaveBeenLastCalledWith("/");
-  h.replace.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Switch to tasks" }));
+  switchTo("tasks");
   expect(h.replace).toHaveBeenLastCalledWith("/tasks");
-  // A Finance page outside the workspace folder still belongs to Finances.
-  h.path = "/finance-review";
-  view.rerender(
-    <WorkspaceMotion>
-      <SwitchProbe />
-    </WorkspaceMotion>,
-  );
-  expect(h.animations.at(-1)).toMatchObject({ duration: 120, direction: -1 });
   h.replace.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Switch to finances" }));
+  h.path = "/finances/spending";
+  view.rerender(switchProbe());
+  switchTo("finances");
   expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("finishes a pending workspace switch at once when reduced motion turns on", async () => {
+it("returns to a workspace that is already there, and opens one that isn't", () => {
   h.path = "/mail";
+  const opened: string[] = [];
+  function Kept() {
+    const opener = useWorkspaceMotion()?.opener;
+    if (opener)
+      opener.current = (id) => {
+        if (id !== "tasks") return false;
+        opened.push(id);
+        return true;
+      };
+    return null;
+  }
   render(
     <WorkspaceMotion>
+      <Kept />
       <SwitchProbe />
     </WorkspaceMotion>,
   );
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "Switch to index" }));
-  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/");
-  act(() => h.changeReduced?.(true));
-  expect(h.replace).toHaveBeenCalledTimes(2);
-  expect(h.replace).toHaveBeenLastCalledWith("/");
-  // With reduced motion the switch navigates directly.
-  fireEvent.click(screen.getByRole("button", { name: "Switch to tasks" }));
-  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
-  h.replace.mockClear();
-  act(() => h.changeReduced?.(false));
-  fireEvent.click(screen.getByRole("button", { name: "Switch to finances" }));
-  act(() => h.changeReduced?.(true));
-  expect(h.replace.mock.calls).toEqual([["/finances"], ["/finances"]]);
-});
-
-it("ignores a reduced-motion answer that arrives after the shell closed", async () => {
-  h.path = "/mail";
-  const view = render(
-    <WorkspaceMotion>
-      <SwitchProbe />
-    </WorkspaceMotion>,
-  );
-  view.unmount();
-  await act(async () => {});
-  expect(h.remove).toHaveBeenCalled();
+  switchTo("tasks");
+  expect(opened).toEqual(["tasks"]);
+  expect(h.replace).not.toHaveBeenCalled();
+  switchTo("finances");
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/finances");
 });
 
 it("puts Ask in one round button on iPhone, and never over the conversation it opens", async () => {

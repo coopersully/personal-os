@@ -1,12 +1,11 @@
 import * as Haptics from "expo-haptics";
 import { router, usePathname } from "expo-router";
 import { type ComponentRef, type PropsWithChildren, useRef, useState } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
 import { useMailUpkeep } from "../features/mail/data";
 import { useStablePan } from "../navigation/use-stable-pan";
-import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import {
   selectedPage,
   type WorkspacePageDefinition,
@@ -94,7 +93,6 @@ export function Dock({
     (page) => Platform.OS !== "ios" || !page.apart,
   );
   const selected = selectedPage(path);
-  const motion = useWorkspaceMotion();
   const row = useRef<ComponentRef<typeof View>>(null);
   const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });
   const candidate = useRef<string | null>(null);
@@ -153,13 +151,7 @@ export function Dock({
       ]}
     >
       <PageBarBackdrop color={theme.canvas} dark={theme.dark} overlap={overlap} />
-      <Animated.View
-        style={[
-          styles.row,
-          { marginBottom: bottom },
-          motion && regionMotion(motion.workspaceProgress, 12),
-        ]}
-      >
+      <View style={[styles.row, { marginBottom: bottom }]}>
         <View
           ref={row}
           {...pan.panHandlers}
@@ -255,7 +247,7 @@ export function Dock({
             )}
           </Pressable>
         )}
-      </Animated.View>
+      </View>
     </View>
   );
 }

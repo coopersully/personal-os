@@ -235,7 +235,7 @@ const heading = (name: string) => screen.findByRole("heading", { name });
 it("opens on the letter waiting longest, with the groups and the whole list below it", async () => {
   render(inbox());
   // While it loads the sky says so and draws nothing.
-  expect(screen.getByRole("heading", { name: "Checking your mail" })).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "Checking your mail" })).toBeTruthy();
   expect(await heading("One person needs you")).toBeTruthy();
   expect(button("5 handled today")).toBeTruthy();
   expect(button("Maya Chen. Board packet · draft ready. Nov 9")).toBeTruthy();
@@ -381,7 +381,7 @@ it("keeps the plain page, with a title, when the glance fails or no inbox is con
   h.api.getMailGlance?.mockRejectedValue(new Error("offline"));
   render(inbox());
   expect(await screen.findByRole("button", { name: "2 need a reply" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "Checking your mail" })).toBeNull();
+  expect(screen.queryByRole("progressbar", { name: "Checking your mail" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
   expect(screen.getByTestId("status-bar").textContent).toBe("dark");
   expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), null, undefined);
@@ -390,7 +390,7 @@ it("keeps the plain page, with a title, when the glance fails or no inbox is con
   h.api.getMailGlance?.mockResolvedValue(glance({ accounts: [] }));
   render(inbox());
   await waitFor(() =>
-    expect(screen.queryByRole("heading", { name: "Checking your mail" })).toBeNull(),
+    expect(screen.queryByRole("progressbar", { name: "Checking your mail" })).toBeNull(),
   );
 });
 

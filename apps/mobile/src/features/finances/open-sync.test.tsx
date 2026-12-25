@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { resetFinanceOpenSyncThrottle } from "@personal-os/api-client/finance-open-sync";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ShownPage } from "../../navigation/shown";
 import { useFinanceOpenSync } from "./open-sync";
 
 // The mobile package pins its own React; render with the single copy Testing Library uses.
@@ -85,4 +86,34 @@ it("does nothing before sign-in and stays silent on failure", async () => {
   renderHook(useFinanceOpenSync, { wrapper: wrapper().wrapper });
   await act(() => vi.advanceTimersByTimeAsync(90_000));
   expect(h.request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a refresh that is due after Finances is left, without reading or asking again", async () => {
+  h.request.mockResolvedValue(pending);
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  function Sync() {
+    useFinanceOpenSync();
+    return null;
+  }
+  const page = (shown: boolean) => (
+    <QueryClientProvider client={client}>
+      <ShownPage shown={shown}>
+        <Sync />
+      </ShownPage>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(page(false));
+  expect(h.request).not.toHaveBeenCalled();
+  rerender(page(true));
+  expect(h.request).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  rerender(page(false));
+  await act(() => vi.advanceTimersByTimeAsync(90_000));
+  for (const listener of h.listeners) listener("active");
+  expect(h.request).toHaveBeenCalledTimes(1);
+  expect(invalidate).toHaveBeenCalledExactlyOnceWith({
+    queryKey: ["finances", "owner"],
+    refetchType: "none",
+  });
 });

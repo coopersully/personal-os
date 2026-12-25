@@ -310,6 +310,8 @@ function PageView({
       <KeyboardAvoidingPage style={{ flex: 1 }}>
         <KeyboardScrollView
           automaticallyAdjustKeyboardInsets={false}
+          // In a browser any scroll would take the caret, also the one that keeps it in view.
+          {...(web && { keyboardDismissMode: "none" as const })}
           contentInsetAdjustmentBehavior={inset > 0 ? "never" : "automatic"}
           scrollIndicatorInsets={{ top: inset }}
           contentContainerStyle={{
@@ -541,6 +543,13 @@ function Title({
   const t = useTheme();
   const field = useRef<TextInputInstance>(null);
   useFitHeight(field, value);
+  // The page this one opened over can still take the focus back while it closes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new page asks for the keyboard, once.
+  useEffect(() => {
+    if (!autoFocus) return;
+    const timer = setTimeout(() => field.current?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <TextInput

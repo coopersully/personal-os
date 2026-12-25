@@ -14,6 +14,7 @@ import { Action, Field, FormBody, Section, SectionNote } from "../../components/
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { Modal } from "../../components/modal";
+import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme, withAlpha } from "../../theme";
 import { DateField } from "../tasks/date-field";
@@ -253,12 +254,20 @@ export function FieldsSheet({
   const [saving, setSaving] = useState(false);
   const change = (id: string, patch: Partial<NoteField>) =>
     setDraft((now) => now.map((field) => (field.id === id ? { ...field, ...patch } : field)));
-  const ready = draft.every(
-    (field) => field.name.trim() && (field.options ?? []).every(({ name }) => name.trim()),
-  );
   const save = async () => {
     setSaving(true);
-    const kept = await onSave(draft.map((field) => ({ ...field, name: field.name.trim() })));
+    // A field nobody named is called what it holds, and a choice nobody named is not one.
+    const kept = await onSave(
+      draft.map(({ options, ...field }) => ({
+        ...field,
+        name: field.name.trim() || fieldTypes[field.type].label,
+        ...(options && {
+          options: options.flatMap(({ id, name }) =>
+            name.trim() ? [{ id, name: name.trim() }] : [],
+          ),
+        }),
+      })),
+    );
     setSaving(false);
     if (kept) onClose();
   };
@@ -266,59 +275,56 @@ export function FieldsSheet({
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: t.canvas }}>
         <SheetHeader title="Fields" label="Cancel" disabled={saving} onClose={onClose} />
-        <FormBody>
-          {!draft.length && (
-            <SectionNote>
-              A field is one thing every page here has, such as a date, a status or a link.
-            </SectionNote>
-          )}
-          {draft.map((field) => (
-            <Section key={field.id}>
-              <Field
-                label="Name"
-                value={field.name}
-                maxLength={60}
-                autoFocus={!field.name}
-                onChangeText={(name) => change(field.id, { name })}
-              />
-              <TypeRow
-                type={field.type}
-                onChange={(type) =>
-                  change(field.id, {
-                    type,
-                    ...(isChoice(type) ? { options: field.options ?? [] } : {}),
-                  })
-                }
-              />
-              {isChoice(field.type) && (
-                <Choices
-                  options={field.options ?? []}
-                  onChange={(options) => change(field.id, { options })}
+        <SettingsAccentProvider workspace="notes">
+          <FormBody>
+            {!draft.length && (
+              <SectionNote>
+                A field is one thing every page here has, such as a date, a status or a link.
+              </SectionNote>
+            )}
+            {draft.map((field) => (
+              <Section key={field.id}>
+                <Field
+                  label="Name"
+                  value={field.name}
+                  maxLength={60}
+                  autoFocus={!field.name}
+                  onChangeText={(name) => change(field.id, { name })}
                 />
-              )}
-              <Action
-                label="Remove field"
-                accessibilityLabel={`Remove ${field.name || "field"}`}
-                destructive
-                onPress={() => setDraft((now) => now.filter(({ id }) => id !== field.id))}
-              />
-            </Section>
-          ))}
-          <Action
-            label="Add field"
-            onPress={() =>
-              setDraft((now) => [...now, { id: newFieldId(), name: "", type: "text" as const }])
-            }
-          />
-          <View style={{ height: 80 }} />
-        </FormBody>
+                <TypeRow
+                  type={field.type}
+                  onChange={(type) =>
+                    change(field.id, {
+                      type,
+                      ...(isChoice(type) ? { options: field.options ?? [] } : {}),
+                    })
+                  }
+                />
+                {isChoice(field.type) && (
+                  <Choices
+                    options={field.options ?? []}
+                    onChange={(options) => change(field.id, { options })}
+                  />
+                )}
+                <Action
+                  label="Remove field"
+                  accessibilityLabel={`Remove ${field.name || "field"}`}
+                  destructive
+                  onPress={() => setDraft((now) => now.filter(({ id }) => id !== field.id))}
+                />
+              </Section>
+            ))}
+            <Action
+              label="Add field"
+              onPress={() =>
+                setDraft((now) => [...now, { id: newFieldId(), name: "", type: "text" as const }])
+              }
+            />
+            <View style={{ height: 80 }} />
+          </FormBody>
+        </SettingsAccentProvider>
         <FormSaveSpace />
-        <FormSave
-          label="Done"
-          workspace="notes"
-          disabled={saving || !ready}
-          onPress={() => void save()}
-        />
+        <FormSave label="Done" workspace="notes" disabled={saving} onPress={() => void save()} />
       </SafeAreaView>
     </Modal>
   );

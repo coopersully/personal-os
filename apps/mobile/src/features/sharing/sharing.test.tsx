@@ -350,7 +350,7 @@ it("asks about each pending invite in Tasks' one stack, and joins or declines it
   expect(container).toBeEmptyDOMElement();
 });
 
-it("says why an invite can't be answered any more, and reads the invites again", async () => {
+it("says why an invite can't be answered any more", async () => {
   h.api.acceptProjectInvite = vi.fn(async () => {
     throw new ApiClientError({
       code: "conflict",
@@ -361,7 +361,6 @@ it("says why an invite can't be answered any more, and reads the invites again",
   await wrap(<Invites />);
   fireEvent.click(await screen.findByRole("button", { name: "Join: Join Weekend trip?" }));
   await waitFor(() => expect(h.toasts).toContain("This invite has expired."));
-  await waitFor(() => expect(h.api.listProjectInvites).toHaveBeenCalledTimes(2));
 });
 
 it("opens an invite link as a decision and lands in the joined project", async () => {

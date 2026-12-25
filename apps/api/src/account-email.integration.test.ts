@@ -176,6 +176,14 @@ describe.sequential("verification email delivery", () => {
     await vi.waitFor(async () =>
       expect(await database.db.select().from(accountEmails)).toMatchObject([{ attempts: 1 }]),
     );
+    // Asking again replaces the first request, whose retry would end the newer link.
+    const [first] = await database.db.select().from(accountEmails);
+    expect((await send("/v1/auth/recovery", { email: owner })).status).toBe(204);
+    await vi.waitFor(async () => {
+      const waiting = await database.db.select().from(accountEmails);
+      expect(waiting).toMatchObject([{ attempts: 1 }]);
+      expect(waiting[0]?.id).not.toBe(first?.id);
+    });
     failing = false;
     clock = new Date(clock.getTime() + 60 * 60_000);
     sent.length = 0;

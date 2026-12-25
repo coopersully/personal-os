@@ -2000,6 +2000,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const token = await auth.createAccessToken(
       context.get("principal").userId,
       await parseBody(context, createAccessTokenInputSchema),
+      context.get("principal").sessionId,
     );
     return context.json({ token }, 201);
   });
@@ -2057,6 +2058,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       redirectUri: request.redirect_uri,
       sameAs,
       scopes,
+      sessionId: context.get("principal").sessionId,
       userId,
     });
     return context.json({ redirectTo: oauthReturnUrl(request, "code", code) });

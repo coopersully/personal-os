@@ -53,7 +53,7 @@ export function SignIn() {
         error instanceof ApiClientError && error.status === 401
           ? "Email or password is incorrect."
           : error instanceof ApiClientError && error.status === 429
-            ? "Too many attempts. Reset your password or try again later."
+            ? "Too many attempts. Wait a few minutes. If that doesn’t work, reset your password."
             : "Couldn’t sign in. Check your connection and try again.";
       actionToast(recovery ? "Couldn’t send the recovery email. Please try again." : message).error(
         {

@@ -135,17 +135,18 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
         },
         method: "POST",
       });
-    for (let asked = 1; asked <= 5; asked += 1)
-      expect((await ask("owner@example.com", 1)).status).toBe(204);
+    const askAndReceive = async (network: number, received: number) => {
+      expect((await ask("owner@example.com", network)).status).toBe(204);
+      await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(received));
+    };
+    for (let asked = 1; asked <= 5; asked += 1) await askAndReceive(1, asked);
     const refused = await ask("OWNER@example.com", 1);
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
 
     // Someone else using up theirs leaves the owner's own, until one inbox has had 15 in all.
-    for (let network = 2; network <= 11; network += 1)
-      expect((await ask("owner@example.com", network)).status).toBe(204);
+    for (let network = 2; network <= 11; network += 1) await askAndReceive(network, network + 4);
     expect((await ask("owner@example.com", 12)).status).toBe(429);
-    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(15));
 
     // An address with no account is refused at the same point, so the limit gives nothing away.
     for (let network = 1; network <= 15; network += 1)
@@ -894,7 +895,8 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
 
   it("ends agent access with a reset only when asked", async () => {
     const email = "reset-agents@example.com";
-    const { bearer } = await credentials(email);
+    const { bearer, session, userId } = await credentials(email);
+    const { sessionId } = await auth.authenticateSession(session.slice("Session ".length));
     const reset = async (disconnectAgents: boolean) => {
       const link = await auth.createPasswordResetToken(email);
       await auth.resetPassword(link?.token ?? "", account.password, disconnectAgents);
@@ -904,6 +906,10 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect((await request(bearer, path)).status).toBe(200);
     await reset(true);
     expect((await request(bearer, path)).status).toBe(401);
+    // A request that arrived on the old session can't make a new token afterwards.
+    await expect(
+      auth.createAccessToken(userId, { name: "Late", scopes: ["finances:read"] }, sessionId),
+    ).rejects.toMatchObject({ code: "unauthorized" });
     handler.mockClear();
   });
 

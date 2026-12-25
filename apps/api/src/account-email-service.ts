@@ -21,6 +21,10 @@ export function createAccountEmailService(options: {
     /** Does the same work whether or not the address has an account, so timing says nothing. */
     async requestPasswordReset(email: string): Promise<void> {
       const at = now();
+      // A retry of an earlier request would replace the link this one sends.
+      await db
+        .delete(accountEmails)
+        .where(and(eq(accountEmails.kind, "password_reset"), eq(accountEmails.address, email)));
       await db.insert(accountEmails).select(
         db
           .select({

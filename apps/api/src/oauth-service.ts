@@ -370,13 +370,14 @@ export function createOAuthService(options: {
       /** The app's earlier connection, which the new sign-in replaces and carries on. */
       sameAs?: string | undefined;
       scopes: AccessScope[];
+      sessionId?: string | undefined;
       userId: string;
     }) {
       if (input.scopes.some((scope) => !allowedScopes.has(scope)))
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       await getAuthorizationClient(input.clientId, input.redirectUri);
       return db.transaction(async (transaction) => {
-        (await requireCredentialIssuance(transaction, input.userId))(input.scopes);
+        (await requireCredentialIssuance(transaction, input.userId, input.sessionId))(input.scopes);
         const code = generateToken("oauth_code");
         await transaction.insert(oauthAuthorizationCodes).values({
           authorizationConnectionId: input.sameAs ?? randomUUID(),

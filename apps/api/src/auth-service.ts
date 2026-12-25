@@ -406,6 +406,7 @@ export function createAuthService(options: AuthServiceOptions) {
     async createAccessToken(
       userId: string,
       input: CreateAccessTokenInput,
+      sessionId?: string,
     ): Promise<CreatedAccessToken> {
       if (input.scopes.some((scope) => inactiveNewTokenScopes.has(scope))) {
         throw new AppError(
@@ -414,7 +415,7 @@ export function createAuthService(options: AuthServiceOptions) {
         );
       }
       return db.transaction(async (tx) => {
-        (await requireCredentialIssuance(tx, userId))(input.scopes);
+        (await requireCredentialIssuance(tx, userId, sessionId))(input.scopes);
         const token = generateToken("pos");
         const record = requireDatabaseRecord(
           (

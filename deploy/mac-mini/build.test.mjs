@@ -69,7 +69,10 @@ writeFileSync(${JSON.stringify(exportPath)}, JSON.stringify({ args, env: process
   const socket = "unix:///Users/nohmi-production/.colima/nohmi-production/docker.sock";
   const callsPath = join(directory, "calls.jsonl");
   const installs = join(directory, "installs.txt");
-  writeFileSync(join(bin, "corepack"), `#!/bin/sh\necho "$@" >> '${installs}'\n`);
+  writeFileSync(
+    join(bin, "corepack"),
+    `#!/bin/sh\necho "$(basename "$PWD"): $@" >> '${installs}'\n`,
+  );
   chmodSync(join(bin, "corepack"), 0o700);
   const executable = join(bin, "docker");
   writeFileSync(
@@ -143,7 +146,7 @@ syncBuiltinESMExports();
     assert.equal(call.includes("--build-context"), web);
     assert.ok(!call.some((arg) => arg.startsWith("WEB_OUTPUT")));
   }
-  assert.match(readFileSync(installs, "utf8"), /install --frozen-lockfile/);
+  assert.match(readFileSync(installs, "utf8"), /^source: pnpm install --frozen-lockfile$/m);
   const built = JSON.parse(readFileSync(exportPath, "utf8"));
   assert.equal(built.args[built.args.indexOf("--target") + 1], "production");
   assert.equal(built.args[built.args.indexOf("--revision") + 1], revision);

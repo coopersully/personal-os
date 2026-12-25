@@ -30,9 +30,13 @@ import { taskRepairPlan, taskRepairStatement } from "./task-repair.mjs";
 export async function run(
   command,
   args,
-  { env = process.env, input, output, errorLog, timeout = 120_000 } = {},
+  { cwd, env = process.env, input, output, errorLog, timeout = 120_000 } = {},
 ) {
-  const child = spawn(command, args, { env, stdio: [input ? "pipe" : "ignore", "pipe", "pipe"] });
+  const child = spawn(command, args, {
+    cwd,
+    env,
+    stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+  });
   let captured = "";
   let diagnostics = "";
   if (errorLog)

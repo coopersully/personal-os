@@ -4,16 +4,16 @@ import black from "../../../assets/app-icons/Black.png";
 import blueprint from "../../../assets/app-icons/Blueprint.png";
 import calendar from "../../../assets/app-icons/Calendar.png";
 import closeUp from "../../../assets/app-icons/CloseUp.png";
-import evening from "../../../assets/app-icons/Evening.png";
 import finances from "../../../assets/app-icons/Finances.png";
+import fingerprint from "../../../assets/app-icons/Fingerprint.png";
 import fourLines from "../../../assets/app-icons/FourLines.png";
 import graphite from "../../../assets/app-icons/Graphite.png";
 import instrument from "../../../assets/app-icons/Instrument.png";
+import keycap from "../../../assets/app-icons/Keycap.png";
 import mail from "../../../assets/app-icons/Mail.png";
-import morning from "../../../assets/app-icons/Morning.png";
-import night from "../../../assets/app-icons/Night.png";
+import moon from "../../../assets/app-icons/Moon.png";
 import paper from "../../../assets/app-icons/Paper.png";
-import ribbon from "../../../assets/app-icons/Ribbon.png";
+import sunrise from "../../../assets/app-icons/Sunrise.png";
 import tasks from "../../../assets/app-icons/Tasks.png";
 import walnut from "../../../assets/app-icons/Walnut.png";
 
@@ -25,11 +25,11 @@ const pictures: Record<string, number> = {
   Blueprint: blueprint,
   CloseUp: closeUp,
   Instrument: instrument,
-  Ribbon: ribbon,
+  Keycap: keycap,
+  Fingerprint: fingerprint,
   FourLines: fourLines,
-  Morning: morning,
-  Evening: evening,
-  Night: night,
+  Sunrise: sunrise,
+  Moon: moon,
   Mail: mail,
   Tasks: tasks,
   Calendar: calendar,

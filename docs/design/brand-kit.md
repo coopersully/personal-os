@@ -110,9 +110,11 @@ EB Garamond, upright, plain italic and large variants are retired; don't use the
 **Icons you can pick.** On iPhone, Settings, Look offers 16 app icons. Graphite stays the default and
 the only mark nohmi uses for itself; the rest are the person's choice for their own Home Screen, so
 they never appear in the App Store listing, on the website or in the product. Cooper asked for them on
-December 25, 2026. They are pictures, so they may use light, shadow and material. Each one is a
-different idea about the n, not a recolor, and it has to hold up at 60 points. The workspace icons
-share one white n, with what the workspace holds standing in its doorway. Draw a new one in
+December 25, 2026, creative but close to the simple brand. Each one is the n with a single idea in
+two or three colors, not a recolor and not a scene, and it has to hold up at 60 points. A material
+such as paper or walnut may show light and shadow; everything else stays flat. The workspace icons
+turn the n into something from the workspace: an @, a checkbox, today's date, a currency sign.
+Draw a new one in
 `apps/mobile/app-icons/artwork.mjs`, name it in `catalog.json` there, then run
 `pnpm --filter @personal-os/mobile app-icons`.
 

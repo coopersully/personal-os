@@ -45,14 +45,14 @@ it("shows nothing where the app can’t change its icon", async () => {
 });
 
 it("rings the icon on the Home Screen and changes it with one tap", async () => {
-  h.native?.current.mockResolvedValue("AppIcon-Night");
+  h.native?.current.mockResolvedValue("AppIcon-Moon");
   await show();
   expect(screen.getAllByRole("radio")).toHaveLength(catalog.length);
-  await waitFor(() => expect(icon("Night")).toHaveAttribute("aria-checked", "true"));
+  await waitFor(() => expect(icon("Moon")).toHaveAttribute("aria-checked", "true"));
   fireEvent.click(icon("Four lines"));
   await waitFor(() => expect(h.native?.set).toHaveBeenCalledWith("AppIcon-FourLines"));
   expect(icon("Four lines")).toHaveAttribute("aria-checked", "true");
-  expect(icon("Night")).toHaveAttribute("aria-checked", "false");
+  expect(icon("Moon")).toHaveAttribute("aria-checked", "false");
   // iOS confirms the change itself.
   expect(h.error).not.toHaveBeenCalled();
 });
@@ -70,7 +70,7 @@ it("puts the ring back and says so when iOS refuses", async () => {
   h.native?.set.mockRejectedValue(new Error("no"));
   await show();
   await waitFor(() => expect(icon("Graphite")).toHaveAttribute("aria-checked", "true"));
-  fireEvent.click(icon("Ribbon"));
+  fireEvent.click(icon("Keycap"));
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
   expect(icon("Graphite")).toHaveAttribute("aria-checked", "true");
 });

@@ -74,9 +74,9 @@ The macOS release needs `APPLE_CERTIFICATE`,
 `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
 `APPLE_PASSWORD`, and `APPLE_TEAM_ID` GitHub secrets. Windows releases need a
 base64-encoded `WINDOWS_CERTIFICATE` PFX plus
-`WINDOWS_CERTIFICATE_PASSWORD`. Set `PERSONAL_OS_API_BASE_URL` as a GitHub
-Actions variable. The release workflow intentionally fails before building if
-any required signing or production-API value is missing.
+`WINDOWS_CERTIFICATE_PASSWORD`. The release workflow intentionally fails before
+building if any required signing value is missing. The production API address is
+written in both release workflows, and `release.sh` accepts no other.
 
 Export the Developer ID certificate **with its private key** as a password-protected
 PKCS#12 (`.p12`) bundle. Verify that macOS `security import` accepts it before

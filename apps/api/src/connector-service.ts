@@ -74,6 +74,7 @@ import {
   notExists,
   notInArray,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -2876,6 +2877,12 @@ export function createConnectorService({
     const staleBefore = new Date(current.getTime() - MAIL_RULE_WORK_CLAIM_LEASE_MS);
     const touchedAccountIds = new Set<string>();
     let maintenanceFailed = 0;
+    // The accepted delay counts from the newest message, so a conversation that got more mail
+    // since the work was queued waits for it. A reconcile only reads what already happened.
+    const acceptedDelayPassed = (receivedAt: SQL) => sql`(
+      work.status = 'reconcile'
+      OR ${receivedAt} + make_interval(days => coalesce((work.action->>'afterDays')::int, 0)) <= ${current}
+    )`;
     await db.transaction(async (transaction) => {
       const exhaustedStaleClaims = await transaction
         .update(mailRuleWorkItems)
@@ -2971,6 +2978,7 @@ export function createConnectorService({
             work.profile_version,
             min(work.due_at) AS next_due
           FROM mail_rule_work_items work
+          INNER JOIN mail_threads source ON source.id = work.thread_id
           WHERE work.thread_id IS NOT NULL
             AND (${userId ?? null}::uuid IS NULL OR work.user_id = ${userId ?? null}::uuid)
             AND ${
@@ -2983,6 +2991,7 @@ export function createConnectorService({
             }
             AND work.status IN ('pending', 'reconcile')
             AND work.due_at <= ${current}
+            AND ${acceptedDelayPassed(sql`source.received_at`)}
             AND work.next_attempt_at <= ${current}
             AND work.attempt_count < ${MAIL_RULE_WORK_MAX_ATTEMPTS}
           GROUP BY work.thread_id, work.rule_id, work.rule_version, work.profile_version
@@ -3000,6 +3009,7 @@ export function createConnectorService({
         candidate_threads AS (
           SELECT
             threads.id,
+            threads.received_at,
             due.rule_id,
             due.rule_version,
             due.profile_version
@@ -3035,6 +3045,7 @@ export function createConnectorService({
           AND work.profile_version = candidate_threads.profile_version
           AND work.status IN ('pending', 'reconcile')
           AND work.due_at <= ${current}
+          AND ${acceptedDelayPassed(sql`candidate_threads.received_at`)}
           AND work.next_attempt_at <= ${current}
           AND work.attempt_count < ${MAIL_RULE_WORK_MAX_ATTEMPTS}
       `);

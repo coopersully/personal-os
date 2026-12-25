@@ -732,10 +732,11 @@ export function createCalendarService({
       inArray(calendarEvents.calendarId, calendarIds),
     ];
     if (query.query) {
+      const pattern = `%${query.query.replace(/[\\%_]/g, "\\$&")}%`;
       const searchCondition = or(
-        ilike(calendarEvents.title, `%${query.query}%`),
-        ilike(calendarEvents.notes, `%${query.query}%`),
-        ilike(calendarEvents.location, `%${query.query}%`),
+        ilike(calendarEvents.title, pattern),
+        ilike(calendarEvents.notes, pattern),
+        ilike(calendarEvents.location, pattern),
       );
       if (searchCondition) {
         conditions.push(searchCondition);

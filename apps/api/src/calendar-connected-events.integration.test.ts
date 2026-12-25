@@ -385,4 +385,13 @@ describe.sequential("events on a connected calendar", () => {
     expect(event.recurrence).toEqual(["RRULE:FREQ=WEEKLY"]);
     await service.deleteEvent(event.id, context());
   });
+
+  it("searches for a percent sign as it was typed", async () => {
+    const sale = await service.createEvent(eventInput({ title: "50% off" }), context());
+    const review = await service.createEvent(eventInput({ title: "Review" }), context());
+    const found = await service.listEvents(userId, { ...week, query: "%" });
+    expect(found.map(({ id }) => id)).toEqual([sale.id]);
+    await service.deleteEvent(sale.id, context());
+    await service.deleteEvent(review.id, context());
+  });
 });

@@ -8,12 +8,16 @@ export function Dropdown({
   hint,
   disabled,
   groups,
+  onOpen,
+  onClosed,
   children,
 }: PropsWithChildren<{
   label: string;
   hint?: string;
   disabled?: boolean;
   groups: readonly DropdownGroup[];
+  onOpen?: () => void;
+  onClosed?: () => void;
 }>) {
   const [open, setOpen] = useState(false);
   return (
@@ -24,7 +28,10 @@ export function Dropdown({
         accessibilityHint={hint}
         accessibilityState={{ disabled: !!disabled, expanded: open }}
         disabled={!!disabled}
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          onOpen?.();
+          setOpen(true);
+        }}
       >
         {children}
       </Pressable>
@@ -34,11 +41,16 @@ export function Dropdown({
             <Pressable
               key={item.id}
               accessibilityRole={item.choice ?? "button"}
-              accessibilityLabel={item.label}
+              accessibilityLabel={
+                item.spoken ?? [item.label, item.detail].filter(Boolean).join(", ")
+              }
               accessibilityState={{ checked: !!item.selected, disabled: !!item.disabled }}
               disabled={!!item.disabled}
               onPress={() => {
-                if (!item.stays) setOpen(false);
+                if (!item.stays) {
+                  setOpen(false);
+                  onClosed?.();
+                }
                 item.onPress();
               }}
             >
@@ -50,3 +62,6 @@ export function Dropdown({
     </>
   );
 }
+
+/** The menu a header opens at its own anchor; suites about that header mock its contents. */
+export const DropdownMenu = ({ children }: PropsWithChildren) => <>{children}</>;

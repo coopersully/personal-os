@@ -9,6 +9,16 @@
 - No migration. Windows is compiled in CI but has not been opened. See the
   [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
 
+## 2026-12-25 — Compact menus, and a menu for switching workspaces
+
+- The workspace's name opens a menu under it instead of the Go to page. Each workspace has its color and one
+  line about how it is doing; Memory, Agents and Settings are three buttons. Holding the name and sliding
+  still works on iPhone. The quiet hours switch that was on Go to is in Settings, under Notifications.
+- Every menu is smaller. Long "…" menus start with a row of the most used actions. Repeat says what each
+  choice means, and calendars show their own icon and color.
+- Fields with two fixed choices show both in the row. Rules are in [menus](../design/menus.md).
+- No migration. Needs a new iPhone build. See the [checklist](../issues/dropdown-redesign.md).
+
 ## 2026-12-25 — The website recovers when a script fails to download
 
 - If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi

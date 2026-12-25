@@ -69,7 +69,8 @@ No browser test covers these on the new screens any more; the Expo app's unit te
 - Weather failure on Today.
 - The desktop title bar and sidebar shortcuts.
 
-Moving to the new screens found four bugs, all fixed:
+Moving to the new screens found four bugs, all fixed in
+[PR #784](https://github.com/coopersully/personal-os/pull/784):
 
 - **Detailed view** in Finances opened Today.
 - A phone browser's Back left nohmi after switching workspaces.

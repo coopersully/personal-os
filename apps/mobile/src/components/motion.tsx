@@ -190,26 +190,27 @@ export function Arrived({ children, ...props }: ViewProps) {
  * A page's key element: the sentence, number or drawing that says what the page is about. It pops
  * into place each time its page is opened, and when its content arrives. It is the one thing that
  * moves on a switch, so a page has one, in at most two parts. `ready` is false while it loads, and
- * `after` holds the second part back a moment.
+ * `after` holds the second part back a moment. `wide` is for a drawing as wide as the page: it grows
+ * up from the ground, so its edges never leave the page's.
  */
 export function KeyElement({
   ready = true,
   after = 0,
-  origin = "left bottom",
+  wide = false,
   style,
   ...props
-}: ViewProps & { ready?: boolean; after?: number; origin?: string }) {
+}: ViewProps & { ready?: boolean; after?: number; wide?: boolean }) {
   const shown = useShown() && ready;
-  const was = useRef(false);
+  const [was, setWas] = useState(false);
   // A new value each time, let go of at the end, for the reason `FadeIn` gives.
   const [value, setValue] = useState<Animated.Value | null>(null);
+  if (shown !== was) {
+    // Set while rendering, so the page's first frame already has it where it starts from.
+    setWas(shown);
+    if (shown && !still) setValue(new Animated.Value(0));
+  }
   const wait = useRef(after);
   wait.current = after;
-  useLayoutEffect(() => {
-    const opened = shown && !was.current;
-    was.current = shown;
-    if (opened && !still) setValue(new Animated.Value(0));
-  }, [shown]);
   useLayoutEffect(() => {
     if (!value) return;
     const over = () => {
@@ -227,20 +228,17 @@ export function KeyElement({
       over,
     );
   }, [value]);
+  const rise = value ? value.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) : 0;
+  const grow = value ? value.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) : 1;
   return (
     <Animated.View
       {...props}
       style={[
         style,
-        { transformOrigin: origin },
-        value
-          ? {
-              transform: [
-                { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) },
-                { scale: value.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
-              ],
-            }
-          : { transform: [{ translateY: 0 }, { scale: 1 }] },
+        {
+          transformOrigin: wide ? "center bottom" : "left bottom",
+          transform: [{ translateY: rise }, wide ? { scaleY: grow } : { scale: grow }],
+        },
       ]}
     />
   );

@@ -40,7 +40,21 @@ Cooper approved these on December 25 from two mockups.
 - The real drawings and waiting states rendered in Chromium at 390 points wide. This found and fixed
   two hard edges: Mail's rings and the level behind the spending climb.
 
+## Found in the simulator, December 25
+
+All 20 switches were recorded twice on a build of `ac15a9a` with demo data.
+
+- [x] Going back up the menu cut instead of fading, and the old page could return for a moment. iOS
+  stacks the kept pages in menu order (react-native-screens drops the tabs' `zIndex`), so the new page
+  was fading in under the old one. Now only the upper page fades, in either direction.
+- [x] Finances flashed at full strength before its fade. The opacity was swapped at the moment of the
+  switch. Each page now already rests at the opacity its first frame needs.
+- [x] The key element showed in place for a frame before it popped, and a drawing left a gap beside it
+  while it grew. It starts in the first frame, and a drawing grows only in height.
+- The clock changes color over 0.4 seconds, a little longer than the fade. That is iOS's own
+  crossfade, started by react-native-screens. Left as it is.
+
 ## Remaining
 
-- [ ] Record every workspace switch in the iPhone simulator, with fast, normal and slow answers: the
-  first frame of the fade, scroll position, the status bar, Back, and the bar around Mail.
+- [ ] Record all 20 switches again on the fixed build, before it is merged.
+- [ ] Record slow answers, very fast switching, a tap during a pop, Back, and Reduce Motion.

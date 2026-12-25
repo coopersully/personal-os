@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { CSSProperties, PropsWithChildren } from "react";
+import { type CSSProperties, type PropsWithChildren, useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RunwayPicture } from "../features/finances/overview-picture";
 import { MemorySkyArt } from "../features/knowledge/memory-picture";
@@ -110,11 +110,13 @@ vi.mock("react-native", async () => {
       };
     });
     const scale = all.transform?.find((item) => "scale" in item)?.scale;
+    const tall = all.transform?.find((item) => "scaleY" in item)?.scaleY;
     return (
       <div
         data-testid={testID}
         data-moving=""
         data-scale={scale === undefined ? undefined : String(read(scale))}
+        data-tall={tall === undefined ? undefined : String(read(tall))}
         style={
           {
             opacity: fade?.native ? fade.onScreen : read(all.opacity),
@@ -531,27 +533,38 @@ it("changes the plain sky into the drawing's sky as the words arrive", () => {
     screen.getByRole("heading", { name: "Standup at 9" }).closest<HTMLElement>("[data-moving]")
       ?.dataset.scale;
   expect(pop()).toBe("0.9");
+  // The drawing is as wide as the page, so it grows only in height: no gap opens beside it.
+  const [drawing] = [...view.container.querySelectorAll<HTMLElement>("[data-moving]")].slice(-1);
+  expect([drawing?.dataset.scale, drawing?.dataset.tall]).toEqual([undefined, "0.9"]);
   act(finishMotion);
   expect(skies()).toBe(1);
   expect(pop()).toBe("1");
 });
 
 it("pops a page's key element each time the page is opened, never out of sight", async () => {
+  const scale = () => screen.getByTestId("key").dataset.scale;
+  const frames: unknown[] = [];
+  function Words() {
+    useLayoutEffect(() => void frames.push(scale()));
+    return "You’re okay";
+  }
   const page = (shown: boolean, ready = true) => (
     <ShownPage shown={shown}>
       <KeyElement testID="key" ready={ready} after={60}>
-        You’re okay
+        <Words />
       </KeyElement>
     </ShownPage>
   );
-  const scale = () => screen.getByTestId("key").dataset.scale;
   const view = render(page(false));
   // Loaded ahead of time: nothing has moved yet.
   expect(h.runs).toHaveLength(0);
   view.rerender(page(true, false));
   expect(h.runs).toHaveLength(0);
+  frames.length = 0;
   view.rerender(page(true));
   expect([scale(), h.runs[0]?.delay]).toEqual(["0.9", 60]);
+  // It was there in the very first frame, not put there in a second one.
+  expect(frames).toEqual(["0.9"]);
   act(() => h.runs[0]?.end());
   expect(scale()).toBe("1");
   // A refresh keeps still, and coming back pops again.

@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — The website recovers when a script fails to download
+
+- If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi
+  didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
+- Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
 ## 2026-12-24 — A tap never leaves an iPhone page half faded
 
 - Tapping while a page's content was fading in could leave parts of it faint or invisible. Now a tap shows

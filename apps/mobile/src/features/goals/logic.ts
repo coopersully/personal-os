@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type { Goal, Motive, UpdateGoalInput, UpdateMotiveInput } from "@personal-os/domain";
 export type PersonalDraft = {
   title: string;
@@ -47,4 +48,14 @@ export function motiveChanges(draft: PersonalDraft, initial?: Motive): UpdateMot
       ([key, value]) => !initial || initial[key as keyof Motive] !== value,
     ),
   );
+}
+/** Why nothing was saved: the field to correct, the server's own reason, or the connection. */
+export function failureReason(error: unknown): string {
+  // A draft the contract refuses carries its issues; its own message is their JSON.
+  if (error instanceof Error && "issues" in error) {
+    const [issue] = error.issues as { message: string }[];
+    if (issue) return issue.message;
+  }
+  if (error instanceof ApiClientError && error.status < 500) return error.message;
+  return "Check your connection and try again.";
 }

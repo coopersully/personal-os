@@ -25,7 +25,7 @@ import { useAuth } from "../auth/context";
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsViewSwitcher } from "../settings/view-switcher";
 import { Action, confirmDelete, Field, ReadState, Section, ToggleRow } from "./controls";
-import { goalChanges, motiveChanges, personalDraft } from "./logic";
+import { failureReason, goalChanges, motiveChanges, personalDraft } from "./logic";
 export function GoalsSettingsScreen() {
   return <GoalsSettings />;
 }
@@ -234,7 +234,10 @@ function PersonalEditor({
       permitDismiss();
       close();
     } catch (error) {
-      actionToast(error instanceof Error ? error.message : "Unable to save changes").error({ id });
+      actionToast(`Couldn’t ${remove ? "delete" : "save"} this ${kind}`).error({
+        id,
+        description: failureReason(error),
+      });
     } finally {
       lock.current = false;
       setPending(false);

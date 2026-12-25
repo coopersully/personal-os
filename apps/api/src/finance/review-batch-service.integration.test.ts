@@ -3882,7 +3882,7 @@ describe.sequential("durable Finance review batches", () => {
         .from(financeChatMessages)
         .where(eq(financeChatMessages.userId, f.userId)),
     ).toEqual([
-      expect.objectContaining({ text: "Batch finished: 0 changes applied; 1 need another look." }),
+      expect.objectContaining({ text: "Batch finished: 0 changes applied; 1 needs another look." }),
     ]);
     await f.service.cancelContinuation(run.id, f.context);
     expect(await f.service.getContinuation(run.id, f.context)).toMatchObject({

@@ -77,6 +77,7 @@ export type RequestLog = TransportDiagnostics & {
   hostOutcome?: "accepted" | "uncertain" | "unavailable";
   eligibleAccountCount?: number;
   event:
+    | "account_email_failed"
     | "calendar_provider_reconciliation"
     | "connector_authorization_callback_failed"
     | "connector_handoff_failed"

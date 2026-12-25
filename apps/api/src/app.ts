@@ -1297,7 +1297,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       metadata(context, dependencies.config.trustProxy),
       verified,
     );
-    if (!result.user.emailVerified) await sendEmailVerification(result.user.email, result.user.id);
+    if (!result.user.emailVerified) await sendVerificationAfterSave(context, result.user);
     setSessionCookie(context, dependencies, result.token, result.expiresAt);
     return context.json({ sessionToken: result.token, user: result.user }, 201);
   });
@@ -1793,7 +1793,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const input = await parseBody(context, updateUserInputSchema);
     if (input.email !== undefined) limitConfirmationEmail(context);
     const user = await auth.updateUser(context.get("principal").userId, input);
-    if (input.email !== undefined) await sendEmailVerification(user.email, user.id);
+    if (input.email !== undefined) await sendVerificationAfterSave(context, user);
     return context.json({ user });
   });
   app.patch("/v1/setup", async (context) =>
@@ -2357,6 +2357,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       text: `Confirm your nohmi email: ${url}`,
       to: emailAddress,
     });
+  }
+
+  /**
+   * For a change that is already committed: a new account has used up its invitation, and a new
+   * address is the one that signs in. Reporting a failed delivery as a failed change would strand
+   * the person, and setup and Profile can both send another email.
+   */
+  async function sendVerificationAfterSave(
+    context: Context<AppEnv>,
+    user: { email: string; id: string },
+  ): Promise<void> {
+    const startedAt = performance.now();
+    try {
+      await sendEmailVerification(user.email, user.id);
+    } catch {
+      dependencies.log?.({
+        durationMs: Math.round(performance.now() - startedAt),
+        event: "account_email_failed",
+        method: context.req.method,
+        path: context.req.path,
+        requestId: context.get("requestId"),
+        status: 503,
+      });
+    }
   }
 
   async function sendPasswordReset(emailAddress: string, token: string): Promise<void> {

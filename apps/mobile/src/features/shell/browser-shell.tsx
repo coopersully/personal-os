@@ -35,6 +35,7 @@ import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./b
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { useDocumentTheme } from "./document-theme";
 import { shellDraws, shellGate, type WrittenLocation } from "./gate";
+import { discardInvitationLink, endsInvitation } from "./invitation-link";
 import { ManagerPaneProvider } from "./manager-pane";
 import { shellNavigate } from "./navigate";
 import { RegisterScreen } from "./registration";
@@ -249,6 +250,10 @@ function ShellGateView({
   useEffect(() => {
     if (target) router.replace(target as Href);
   }, [target]);
+  const invitationOver = endsInvitation(state.status, gate);
+  useEffect(() => {
+    if (invitationOver) discardInvitationLink();
+  }, [invitationOver]);
   // The web host decided the account ended (its own 401, or its sign-out): learn it here too.
   const signedOut = useCallback(() => void session.restore().catch(() => {}), [session]);
   const signedOutOnWeb = useRef(false);

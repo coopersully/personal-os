@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 
-const title = z.string().trim().min(1).max(240);
+const title = z
+  .string()
+  .trim()
+  .min(1, "Enter a title.")
+  .max(240, "Use 240 characters or fewer for the title.");
+const progressRule = "Progress is a whole number from 0 to 100.";
+const progress = z.int(progressRule).min(0, progressRule).max(100, progressRule);
 const nullableDescription = z.string().trim().min(1).max(10_000).nullable();
 const nullableTargetDate = z.iso.date().nullable();
 const description = nullableDescription.default(null);
@@ -96,7 +102,7 @@ export const createGoalInputSchema = z.object({
   id: idSchema.optional(),
   measure: goalMeasureSchema.nullable().optional(),
   priority: goalPrioritySchema.optional(),
-  progress: z.int().min(0).max(100).default(0),
+  progress: progress.default(0),
   reviewCadence: goalReviewCadenceSchema.nullable().optional(),
   targetDate,
   title,
@@ -108,7 +114,7 @@ export const goalChangesSchema = z.object({
   horizon: goalHorizonSchema.nullable().optional(),
   measure: goalMeasureSchema.nullable().optional(),
   priority: goalPrioritySchema.optional(),
-  progress: z.int().min(0).max(100).optional(),
+  progress: progress.optional(),
   reviewCadence: goalReviewCadenceSchema.nullable().optional(),
   status: goalStatusSchema.optional(),
   targetDate: nullableTargetDate.optional(),

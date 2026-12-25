@@ -592,11 +592,24 @@ export function Transactions({
             {rows.length === 0
               ? // Rows kept from the last search say nothing about this one.
                 !query.isPlaceholderData && (
-                  <Copy secondary>
-                    {term
-                      ? `Nothing matches “${term}” in these dates.`
-                      : "No transactions in this view."}
-                  </Copy>
+                  <>
+                    <Copy secondary>
+                      {term
+                        ? `Nothing matches “${term}” in these dates.`
+                        : "No transactions in this view."}
+                    </Copy>
+                    {!!term && (
+                      <Actions inset={false}>
+                        <Action
+                          label="Clear search"
+                          onPress={() => {
+                            setSearch("");
+                            setTerm("");
+                          }}
+                        />
+                      </Actions>
+                    )}
+                  </>
                 )
               : rows.map((item) => {
                   const chosen = !!selection && selection.includes(item.id);

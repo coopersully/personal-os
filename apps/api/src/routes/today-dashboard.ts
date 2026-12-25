@@ -30,7 +30,7 @@ import { activeCoordinator } from "../coordinator-grant.js";
 import { AppError } from "../errors.js";
 import type { DashboardNotifier } from "../today-dashboard-notices.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, requireHuman, requireScope } from "./support.js";
+import { parseBody, personOrDirectedAgent, requireScope } from "./support.js";
 
 // Summaries are free-form and may combine sources even on a single workspace card.
 const summaryScopes: AccessScope[] = [
@@ -214,16 +214,21 @@ export function registerTodayDashboard(
   app.get("/v1/today/dashboard", requireScope("today:read"), async (c) =>
     c.json(await board(c.get("principal"))),
   );
-  app.patch("/v1/today/morning-time", requireHuman, async (c) =>
-    c.json(await board(c.get("principal"), await parseBody(c, morningTimeSchema))),
+  app.patch(
+    "/v1/today/morning-time",
+    personOrDirectedAgent("today:read", "today:publish"),
+    async (c) => c.json(await board(c.get("principal"), await parseBody(c, morningTimeSchema))),
   );
-  app.patch("/v1/today/preferences", requireHuman, async (c) =>
-    c.json(
-      await board(
-        c.get("principal"),
-        await parseBody(c, todayPreferenceSchema.or(weeklyPreferenceSchema)),
+  app.patch(
+    "/v1/today/preferences",
+    personOrDirectedAgent("today:read", "today:publish"),
+    async (c) =>
+      c.json(
+        await board(
+          c.get("principal"),
+          await parseBody(c, todayPreferenceSchema.or(weeklyPreferenceSchema)),
+        ),
       ),
-    ),
   );
   app.put(
     "/v1/today/dashboard",

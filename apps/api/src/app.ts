@@ -1814,7 +1814,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
   app.use("/v1/desktop/active-reminders", authenticate, requireHuman);
-  app.use("/v1/active-reminders/*", authenticate, requireHuman);
+  app.use("/v1/active-reminders/*", authenticate);
   app.get("/v1/desktop/activity", async (context) => {
     const query = desktopActivityQuerySchema.parse(context.req.query());
     return context.json(

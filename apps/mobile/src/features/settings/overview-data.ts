@@ -6,3 +6,7 @@ export const useAgentOverview = () =>
   useSettingsResource("agent-overview", (api) =>
     api.getAgentOverview(nightStart(new Date()).toISOString()),
   );
+
+/** Every app and key that can reach nohmi. */
+export const useConnectedApps = () =>
+  useSettingsResource("connected-apps", (api) => api.listConnectedApps());

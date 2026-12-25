@@ -49,6 +49,9 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/briefing/ritual-timer.tsx",
     // Sky gradient behind the Mail status.
     "apps/mobile/src/features/mail/status-backdrop.ios.tsx",
+    // Connected apps wired to the workspaces they reach, over the day's runs.
+    "apps/mobile/src/features/settings/agents-overview.tsx",
+    "apps/mobile/src/features/settings/agents-wires.tsx",
     // The large page drawings; docs/design/pictures.md holds their rules.
     "apps/mobile/src/components/picture.tsx",
     "apps/mobile/src/features/calendar/away-picture.tsx",

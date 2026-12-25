@@ -117,6 +117,13 @@ export const settingsDestinations = [
     keywords: "sms phone consent verification",
   },
   {
+    id: "guide",
+    label: "How nohmi works",
+    group: "App",
+    icon: "info",
+    keywords: "help guide explain words upkeep permissions",
+  },
+  {
     id: "tour",
     label: "Tour nohmi",
     group: "App",

@@ -266,20 +266,15 @@ await import("./apps/mcp/src/http.ts");`,
     [
       "/mcp",
       [
-        "dream_memories",
         "get_context_for_intent",
         "get_knowledge",
-        "merge_knowledge_tags",
         "record_memory_use",
         "save_knowledge",
         "search_user_knowledge",
         "update_knowledge",
       ],
     ],
-    [
-      "/mcp/readonly",
-      ["dream_memories", "get_context_for_intent", "get_knowledge", "search_user_knowledge"],
-    ],
+    ["/mcp/readonly", ["get_context_for_intent", "get_knowledge", "search_user_knowledge"]],
   ])("discovers the permitted knowledge tools at %s", async (path, expected) => {
     const client = new Client({ name: "knowledge-discovery", version: "1" });
     const transport = new StreamableHTTPClientTransport(new URL(path, origin), {
@@ -291,6 +286,7 @@ await import("./apps/mcp/src/http.ts");`,
         (tool) => tool._meta?.["nohmi/domain"] === "knowledge",
       );
       expect(tools.map((tool) => tool.name).sort()).toEqual(expected);
+      // Unlisted, and still answered for a client that knows it.
       const review = await client.callTool({ name: "dream_memories", arguments: {} });
       expect(review.structuredContent).toMatchObject({
         result: { items: [], epoch: 7, state: "available" },
@@ -312,12 +308,9 @@ await import("./apps/mcp/src/http.ts");`,
         });
       }
       for (const tool of tools) {
-        const write = [
-          "merge_knowledge_tags",
-          "record_memory_use",
-          "save_knowledge",
-          "update_knowledge",
-        ].includes(tool.name);
+        const write = ["record_memory_use", "save_knowledge", "update_knowledge"].includes(
+          tool.name,
+        );
         expect(tool.annotations?.readOnlyHint).toBe(!write);
         expect(tool.outputSchema?.properties).toHaveProperty("_nohmi");
       }

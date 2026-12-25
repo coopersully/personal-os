@@ -32,7 +32,20 @@ const marks: Record<
     light: require("../../../assets/providers/claude-light.png"),
     dark: require("../../../assets/providers/claude-dark.png"),
   },
+  codex: {
+    title: "Codex",
+    light: require("../../../assets/providers/codex-light.png"),
+    dark: require("../../../assets/providers/codex-dark.png"),
+  },
+  chatgpt: {
+    title: "ChatGPT",
+    light: require("../../../assets/providers/chatgpt-light.png"),
+    dark: require("../../../assets/providers/chatgpt-dark.png"),
+  },
 };
+/** A mark's artwork for a light ground, for a drawing that places it itself. */
+export const markOnLight = (brand: string) => marks[brand]?.light;
+
 export function ProviderMark({
   brand,
   size = 24,

@@ -24,6 +24,7 @@ const accountSettings: ReadonlySet<string> = new Set([
   "sessions",
   "workspace-access",
   "connections",
+  "guide",
   "agents",
   "agent-settings",
   "agent-connections",

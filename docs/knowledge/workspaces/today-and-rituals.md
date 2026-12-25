@@ -17,7 +17,7 @@ Today answers **"what needs me today, and is everything else fine?"** It is the 
 no records.
 
 **December 22 wins where it differs from the lists below:** the title says what the day needs and is
-never a check time, check times are gone from the page, and the due ritual is a glass card last in
+never a check time, check times are gone from the page, and the due ritual is a card last in
 the header. See the [iPhone page](../../design/pages/today.md#iphone-page-approved-december-22-2026).
 
 Decided Dec 7 (all 20 as recommended), with later changes marked:
@@ -49,7 +49,7 @@ The coordinator shows on Today (Dec 8 and Dec 13).
 
 ## Rituals
 
-A ritual is the morning or evening chart: a fixed, short checklist the person ticks off (Dec 13).
+A ritual is the morning or evening chart: a short checklist the person does in any order (Dec 13, Dec 24).
 
 Decided Dec 8, still in force:
 
@@ -69,6 +69,12 @@ Changed Dec 13 to 14:
 - Sunday plan and payday are no longer rituals (they had become rituals on Dec 9). The step engine
   (Ask, Show, Decide) stays for the chart.
 - The charts are edited under Tasks.
+
+Changed Dec 24:
+
+- Steps are tiles on a dawn or night landscape and can be done in any order. Finish here ends early
+  as done. Steps act: pick from To-do, sort what's left, look at tomorrow, rate, write or time.
+  See the [spec](../../design/redesigns/rituals/spec.md#card-and-opened-ritual-cooper-december-24-2026).
 
 Built: ritual resting card (509), Mac menu bar dot (559), iPhone Live Activity (560), Show and
 Decide steps (561), Today briefing, glance, setup and morning notification (502 onward).

@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Modal } from "../../components/modal";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, tabular, useTheme } from "../../theme";
-import { actWithUndo, itemKey, useTaskAction, useTaskApi } from "./data";
+import { actWithUndo, itemKey, planWithUndo, useTaskAction, useTaskApi } from "./data";
 import { dayAhead, dueWords, type LocalDay } from "./today-items";
 
 type Answer = "today" | "later" | "done";
@@ -31,23 +31,12 @@ export function OlderPlans({
   const [top] = waiting;
   const [total] = useState(waiting.length);
 
-  async function move(item: TaskWorkspaceItem, days: number) {
+  const move = (item: TaskWorkspaceItem, days: number) => {
     const target = dayAhead(day, days);
-    if (item.kind === "task") {
-      const { id, revision, workDay } = item.record;
-      const saved = await api.updateTask(id, {
-        workDay: target.date,
-        expectedRevision: revision,
-      });
-      return () =>
-        api.updateTask(id, { workDay: workDay ?? null, expectedRevision: saved.revision });
-    }
     // A reminder has only its time, so today is an hour from now.
-    const { id, updatedAt, dueAt } = item.record;
     const at = days ? target.at : new Date(Date.now() + 3_600_000).toISOString();
-    const saved = await api.updateReminder(id, { dueAt: at, expectedUpdatedAt: updatedAt });
-    return () => api.updateReminder(id, { dueAt, expectedUpdatedAt: saved.updatedAt });
-  }
+    return planWithUndo(api, item, { workDay: target.date }, { dueAt: at });
+  };
   const answer = (item: TaskWorkspaceItem, choice: Answer) => {
     const key = itemKey(item);
     void action.run<() => Promise<unknown>>(

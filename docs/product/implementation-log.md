@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Rituals in any order, with steps that do the work
+
+- An opened ritual shows every step as a tile on a dawn or night landscape. Any step can be done next, and
+  Finish here ends the ritual early as done. The sun rises, or stars light, with how much is done.
+- Steps can pick from To-do, sort what is left of today, set reminders for tomorrow, rate, and send a written
+  line to To-do or memory. Each change is one toast with Undo.
+- Today's ritual card is a small landscape. The ritual editor asks one question per step: how do you want to
+  do it? Optional is gone from it, because every step can be left out.
+- The API accepts a tick for a step that is only read, and completes a ritual once any one step is done.
+- Migration 0282 gives the untouched default steps their new behavior. Deploy the API before the iPhone build.
+  See the [checklist](../issues/rituals-any-order.md). Not yet released.
+
 ## 2026-12-24 — One interface on the website and in the Mac app
 
 - The website and signed Mac releases build from the Expo interface, with its own sign-in,

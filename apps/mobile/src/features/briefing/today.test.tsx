@@ -771,7 +771,7 @@ it("pulls to refresh through the glance and keeps an initial failure bounded and
   expect(h.hero).toHaveBeenLastCalledWith(false);
 });
 
-const ritualCard = () => screen.findByRole("button", { name: /^Morning · / });
+const ritualCard = () => screen.findByRole("button", { name: /^Morning\. / });
 
 it("rests a due ritual as a card that never opens by itself, and skips in one tap", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
@@ -784,15 +784,14 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   mount();
   const card = await ritualCard();
   // The streak is a quiet number: no warnings and no week strip.
-  expect(screen.getByText("Morning · 0 of 2 · 4-day streak")).toBeVisible();
+  expect(screen.getByText("Morning · 4-day streak")).toBeVisible();
   expect(screen.getByRole("heading", { name: "1 thing needs you" })).toBeVisible();
   expect(screen.getByText("Task 1")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
   fireEvent.click(card);
-  // Skip sits under Later: no confirmation, one Sonner result with a ten-second Undo.
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Later" }));
+  // No confirmation, one Sonner result with a ten-second Undo.
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Skip today" }));
   await waitFor(() =>
     expect(h.api.recordRitualAction).toHaveBeenCalledExactlyOnceWith(
@@ -809,7 +808,7 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   );
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/skipped/)).toBeNull();
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Morning · / })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Morning\. / })).toBeNull());
 });
 
 it("rests the due ritual last in the header: under the title, above everything else", async () => {
@@ -865,8 +864,7 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
   mount();
   fireEvent.click(await ritualCard());
   const sheet = screen.getByRole("dialog");
-  fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
-  fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
+  for (const step of within(sheet).getAllByRole("checkbox")) fireEvent.click(step);
   await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledOnce());
   // Another device moved the occurrence on before the second answer reached the server.
   h.api.getCurrentRitual.mockResolvedValue(at(5));
@@ -883,10 +881,7 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
 it("reapplies finishing early once at the reread revision after a conflict", async () => {
   const definition = {
     ...occurrence.definition,
-    steps: [
-      ...occurrence.definition.steps,
-      { id: "note", label: "Note", kind: "short_text", optional: true },
-    ],
+    steps: [...occurrence.definition.steps, { id: "note", label: "Note", kind: "short_text" }],
   } satisfies RitualOccurrence["definition"];
   const answered = {
     ...occurrence,
@@ -910,11 +905,9 @@ it("reapplies finishing early once at the reread revision after a conflict", asy
     });
   mount();
   fireEvent.click(await ritualCard());
-  fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "Skip the rest" }),
-  );
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Finish here" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Morning complete", { id: "toast-1" }),
+    expect(within(screen.getByRole("dialog")).getByText("Morning done")).toBeVisible(),
   );
   const revisions = h.api.recordRitualAction.mock.calls.map(
     (call) => (call[1] as { expectedRevision: number }).expectedRevision,
@@ -938,7 +931,7 @@ it("raises one Sonner error when the ritual cannot be read", async () => {
 it("shows no ritual card when nothing is due", async () => {
   mount();
   await waitFor(() => expect(h.api.getCurrentRitual).toHaveBeenCalled());
-  expect(screen.queryByRole("button", { name: /^Morning · / })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Morning\. / })).toBeNull();
   expect(screen.queryByText(/check-in/)).toBeNull();
 });
 

@@ -477,6 +477,13 @@
       "when": 1798138378292,
       "tag": "0273_mail_thread_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798174000000,
+      "tag": "0282_ritual_default_steps",
+      "breakpoints": true
     }
   ]
 }

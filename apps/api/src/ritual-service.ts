@@ -28,8 +28,8 @@ import {
   type RitualState,
   type RitualStep,
   ritualAnswerIsValid,
+  ritualCanFinish,
   ritualDefinitionForDate,
-  ritualIsAnswered,
   ritualIsFullyAnswered,
   ritualMaximumEnabled,
   ritualSkipUndoMs,
@@ -710,8 +710,6 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         fresh(occurrence, input.expectedRevision);
         const step = occurrence.definition.steps.find((s) => s.id === stepId);
         if (!step) throw new AppError("invalid_request", "This step is not part of the ritual.");
-        if (ritualStepType(step) === "show")
-          throw new AppError("invalid_request", "A Show step takes no answer.");
         if (
           step.kind === "checkbox"
             ? typeof input.value !== "boolean"
@@ -743,7 +741,15 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         });
         await logTrackedAnswer(tx, context, occurrence, step, response);
         // A ritual finishes by itself once every step, optional ones included, is answered.
-        const finished = input.submitted && ritualIsFullyAnswered(occurrence);
+        // Reading one of several Show steps leaves the others to read.
+        const unread =
+          ritualStepType(step) === "show" &&
+          occurrence.definition.steps.some(
+            (other) =>
+              ritualStepType(other) === "show" &&
+              !occurrence.responses.some((row) => row.stepId === other.id && row.value === true),
+          );
+        const finished = input.submitted && !unread && ritualIsFullyAnswered(occurrence);
         if (finished) {
           const action: RitualAction = {
             id: randomUUID(),
@@ -816,7 +822,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         const pending = current && occurrence.status === "pending";
         let applied = false;
         if (input.kind === "skip") await event("skip_pressed", pending ? "pending" : "rejected");
-        if (pending && input.kind === "complete" && ritualIsAnswered(occurrence)) {
+        if (pending && input.kind === "complete" && ritualCanFinish(occurrence)) {
           const optional = unfinishedOptionalRitualSteps(occurrence);
           if (input.optionalReminderAt && optional.length) {
             const requestedAt = Date.parse(input.optionalReminderAt);

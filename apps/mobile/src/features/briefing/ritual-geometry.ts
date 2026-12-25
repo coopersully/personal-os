@@ -3,11 +3,6 @@ export type RitualPoint = { x: number; y: number };
 const EDGE = 8;
 const BASE = 10;
 
-/** The halo around a sun or moon of this size. */
-export const haloOf = (orb: number) => orb * 1.45;
-/** Where the arc begins, so that a big sun at the first or last step keeps clear of the screen's edge. */
-export const arcEdge = (orb: number) => Math.max(EDGE, haloOf(orb) / 2 - 14);
-
 /** The arc's drawn line: a low sun path from the left horizon to the right one. */
 export function arcPath(width: number, height: number, edge = EDGE) {
   const base = height - BASE;
@@ -33,31 +28,51 @@ export function arcPoints(
   });
 }
 
-/** Room under the first step and above the last one on the climbing path. */
-const PATH_FOOT = 48;
-const PATH_HEAD = 40;
-const PATH_STEP = { min: 60, max: 84 };
+/** The scene is drawn on this page and stretched to the screen it is on. */
+export const scenePage = { width: 390, height: 844 } as const;
+export const sceneHills = [
+  "M0 306C60 270 112 300 168 286S286 236 390 282V844H0Z",
+  "M0 352C70 322 128 334 196 346S320 300 390 326V844H0Z",
+  "M0 404C54 372 150 388 214 372S330 366 390 388V844H0Z",
+] as const;
 
-const pathX = (index: number) => 66 + 44 * Math.sin(index * 0.95 + 0.4);
+/** How high the sun stands: at the hills with nothing done, clear of them once all is. */
+export const sunHeight = (share: number) => 326 - 166 * Math.min(1, Math.max(0, share));
 
-/**
- * The long ritual's path: it starts at the bottom and winds up, one step per bend. It fills the
- * space it is given, and grows past it (the screen then scrolls) rather than crowd the steps.
- */
-export function climbingPath(viewport: number, count: number) {
-  const gap = Math.min(
-    PATH_STEP.max,
-    Math.max(PATH_STEP.min, (viewport - PATH_FOOT - PATH_HEAD) / Math.max(1, count - 1)),
-  );
-  const height = Math.max(viewport, PATH_FOOT + PATH_HEAD + gap * (count - 1));
-  const at = (index: number): RitualPoint => ({
-    x: pathX(index),
-    y: height - PATH_FOOT - index * gap,
-  });
-  let line = "";
-  for (let index = -0.35; index <= count - 0.6; index += 0.08) {
-    const { x, y } = at(index);
-    line += `${line ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
-  }
-  return { height, line, points: Array.from({ length: count }, (_, index) => at(index)) };
+/** One star for each step a ritual can have (at most 20), right of the title. */
+export const stars: readonly RitualPoint[] = [
+  [236, 150],
+  [272, 112],
+  [322, 132],
+  [350, 184],
+  [300, 206],
+  [258, 196],
+  [214, 214],
+  [196, 164],
+  [330, 226],
+  [366, 146],
+  [296, 160],
+  [240, 236],
+  [282, 238],
+  [364, 214],
+  [340, 104],
+  [224, 122],
+  [252, 170],
+  [326, 172],
+  [306, 248],
+  [214, 188],
+].map(([x, y]) => ({ x, y }) as RitualPoint);
+
+/** The line that joins the finished stars. */
+export const starLine = (count: number) =>
+  stars
+    .slice(0, count)
+    .map(({ x, y }, index) => `${index ? "L" : "M"}${x} ${y}`)
+    .join("");
+
+/** The lit part of a moon, from a thin crescent (1) to full (5), 44 across. */
+export function moonPath(rating: number) {
+  if (rating >= 5) return "M22 2a20 20 0 1 1 0 40a20 20 0 1 1 0-40";
+  const edge = [-14, -6, 0.1, 10][rating - 1] ?? 0.1;
+  return `M22 2A20 20 0 0 1 22 42A${Math.abs(edge)} 20 0 0 ${edge < 0 ? 0 : 1} 22 2Z`;
 }

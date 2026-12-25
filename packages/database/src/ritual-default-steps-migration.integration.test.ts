@@ -1,0 +1,93 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { sql } from "drizzle-orm";
+import { createDatabaseClient, migrateDatabase, ritualDefinitions, users } from "./index.js";
+
+const current = resolve("packages/database/migrations");
+
+type Journal = { entries: { tag: string }[] };
+
+describe.sequential("default ritual steps across migration 0282", () => {
+  let container: StartedPostgreSqlContainer;
+  let scratch: string;
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+    scratch = await mkdtemp(join(tmpdir(), "ritual-default-steps-"));
+  }, 120_000);
+
+  afterAll(async () => {
+    await rm(scratch, { recursive: true, force: true });
+    await container?.stop();
+  });
+
+  it("makes untouched default steps act and leaves every other step alone", async () => {
+    const truncated = join(scratch, "before-0282");
+    await cp(current, truncated, { recursive: true });
+    const journalPath = join(truncated, "meta/_journal.json");
+    const journal = JSON.parse(await readFile(journalPath, "utf8")) as Journal;
+    const at = journal.entries.findIndex((entry) => entry.tag === "0282_ritual_default_steps");
+    expect(at).toBeGreaterThan(-1);
+    journal.entries = journal.entries.slice(0, at);
+    await writeFile(journalPath, JSON.stringify(journal, null, 2));
+
+    const database = createDatabaseClient(container.getConnectionUri());
+    try {
+      await migrateDatabase(database.db, truncated);
+      const [user] = await database.db
+        .insert(users)
+        .values({ displayName: "Owner", email: "owner@example.com", passwordHash: "unused" })
+        .returning({ id: users.id });
+      if (!user) throw new Error("Fixture user was not created.");
+      const checkbox = (id: string, label: string, extra: object = {}) => ({
+        id,
+        label,
+        kind: "checkbox",
+        ...extra,
+      });
+      const steps = [
+        checkbox("own", "Take meds"),
+        checkbox("glance", "Glance at today's briefing"),
+        checkbox("pick", "Pick the one thing that matters most", { optional: true }),
+        checkbox("sort", "Check off what got done", { days: [1, 2] }),
+        checkbox("ahead", "Glance at tomorrow"),
+        checkbox("timed", "Glance at tomorrow", { timerMinutes: 2 }),
+        { id: "text", label: "Check off what got done", kind: "short_text" },
+      ];
+      const data = { title: "Morning", steps } as never;
+      const typed = { title: "Evening", steps: [steps[6]] } as never;
+      await database.db.insert(ritualDefinitions).values([
+        { userId: user.id, template: "morning", data },
+        { userId: user.id, template: "evening", data: typed },
+      ]);
+
+      await migrateDatabase(database.db, current);
+
+      const rows = await database.db.execute<{ template: string; data: unknown }>(
+        sql`SELECT template, data FROM ritual_definitions ORDER BY template DESC`,
+      );
+      expect(rows.rows).toEqual([
+        {
+          template: "morning",
+          data: {
+            title: "Morning",
+            steps: [
+              steps[0],
+              { ...steps[1], type: "show", source: "today.glance" },
+              { ...steps[2], kind: "short_text", suggest: "today.tasks" },
+              { ...steps[3], kind: "short_text", suggest: "today.sort" },
+              { ...steps[4], suggest: "tomorrow" },
+              steps[5],
+              steps[6],
+            ],
+          },
+        },
+        { template: "evening", data: typed },
+      ]);
+    } finally {
+      await database.close();
+    }
+  }, 120_000);
+});

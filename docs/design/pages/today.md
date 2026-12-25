@@ -16,7 +16,7 @@ over the older sections below where they differ. The Expo page on the web shares
 the arrangeable cards for the checklist, schedule and weather.
 
 - **Header, on the sky:** the date and weather in one quiet line, then the title, one line of
-  detail, and the due ritual's glass card last. The whole card opens the ritual.
+  detail, and the due ritual's landscape card last. The whole card opens the ritual.
 - **Title:** what the day needs, as the most important text on the page: “3 things need you before
   10:30”, “2 quick decisions, then the dentist”, “You’re clear until 4:00”, “That’s everything for
   today”. It is never a time something was checked. When a source fell behind and nothing is

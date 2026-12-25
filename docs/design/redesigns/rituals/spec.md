@@ -58,7 +58,7 @@ A ritual has five parts.
 | Name | A plain title | "Morning check-in" |
 | Owner | Today or one workspace. The owner decides where the ritual's card shows and which agent pre-fills it | Today owns morning and evening. Tasks owns the Sunday plan. Finances owns the payday stack |
 | When | A time and days, or an event | 7:30 every weekday. Sunday at 6 PM. When a paycheck lands |
-| Steps | Any number of short steps, in order. nohmi suggests keeping it to 7 | See below |
+| Steps | Any number of short steps, done in any order. nohmi suggests keeping it to 7 | See below |
 | Window | How long it stays due before it quietly ends | Until the next ritual is due, or end of day |
 
 ### Kinds of step
@@ -113,23 +113,36 @@ one-tap extras you can add.
 - Not a reminder. A reminder pings you about one thing. A ritual rests until you're ready.
 - Not a habit tracker. Answers are kept as quiet history, never scored.
 
-## Card and opened ritual on iPhone (Cooper, December 22, 2026)
+## Card and opened ritual (Cooper, December 24, 2026)
 
-These replace the older card and step descriptions below for iPhone
-([design](https://claude.ai/artifact/ENGKjo3wfVk6ecb9jyzJxj)).
+Cooper asked for prettier rituals, steps in any order, and steps that let the person do something,
+and picked the tiles ([design](https://claude.ai/artifact/LM9CHZUGDcDMwZ7g1PJKvF)). This replaces
+the December 22 card and one-step-at-a-time screens in the Expo app.
 
-- **The card** is the last thing in Today's header. It is semi-transparent glass over the sky, never
-  a list: the sun or moon on an arc with a dot per step, “Morning · 1 of 5”, the current step's name,
-  and what comes after it. Tapping anywhere on it opens the ritual.
-- **Up to five steps** open one at a time: the arc, the step's name in large type, and two buttons.
-- **Six steps or more** open as the whole path: every step named on a winding climb, tappable in any
-  order. A step that needs more than a tap takes the screen while it is the current one.
-- **Step kinds:** a check, a timer (`timerMinutes`), one choice, a typed answer, one of today's tasks
-  (`suggest: "today.tasks"`), something to read, and something to decide or reply to.
-- **Buttons:** the way out is on the left (Later, Skip today, Skip the rest, or the timer's Start and
-  Pause) and Done or Next is on the right. Undo reopens the step finished last. When the left
-  button does something else, Skip today sits at the top.
-- **The end** says “Morning done” with what the day needs next, and any waiting choices below it.
+- **The card** is the last thing in Today's header: a small landscape with “4 left, any order” and
+  a mark for each step. Tapping anywhere on it opens the ritual.
+- **Opened, every step is a tile** on the same landscape, in the ritual's own order. Any tile can be
+  done next. A tick happens on its tile, and a second tap takes it back. Over six steps the tiles
+  get smaller so they fit one screen.
+- **The scene shows progress, not position.** In the morning the sun rises with how much is done.
+  In the evening each finished step lights a star, joined to the last.
+- **Anything longer opens as a sheet** with the question, one line of why, the answer, and two
+  buttons: Back on the left, the main one at the bottom right. Saving returns to the tiles, and a
+  finished tile shows its answer. Opening it again starts from that answer.
+- **Steps do the work.** The outside change happens first and the step counts only if it worked.
+  Each change is one toast with Undo.
+  - **Check it off** and **Time it.**
+  - **Pick from To-do:** up to three, or something new. They become high priority for today.
+  - **Sort today's tasks:** done, tomorrow (what happens if nothing is tapped), or dropped.
+  - **Look at tomorrow:** a reminder 30 minutes before an event, or a planned task an hour later.
+  - **Rate it:** five moons, from Awful to Great.
+  - **Write or talk:** keep it here, add it to To-do, or remember it.
+  - **Choose one**, enter a time, date or number, **read something**, **decide on something.**
+- **Leaving early is fine.** Skip today shows while nothing is done. After that it is Finish here,
+  which ends the ritual as done with the rest left undone. The X always leaves it as it is. No step
+  is marked optional, because every step can be left out.
+- **The end** says “Morning done” with what the day needs next, and any waiting choices above the
+  tiles.
 - Closing keeps every answer. Nothing opens by itself, and a missed or skipped ritual stays quiet.
 
 ## Live Activity (Cooper, December 22, 2026)
@@ -162,7 +175,9 @@ One layout for every ritual that has a Live Activity ([design](https://claude.ai
   No notification follows up, nothing counts misses, and the next one replaces it. Old rituals
   never pile up.
 - **Skip is one tap with Undo.** No confirmation dialog, no hold, no count.
-- **Done is automatic, unless optional steps are left.** When every step has an answer, the ritual
+- **Done is automatic, or early.** (The Expo app has no optional steps since December 24; see
+  [Finish here](#card-and-opened-ritual-cooper-december-24-2026). The rest describes the older web
+  app.) When every step has an answer, the ritual
   is done with no separate button. If required steps are answered but an optional one isn't, the
   ritual stays open and shows a Done button with the existing "Remind me about these later"
   choice, so an optional step is never dropped by accident.

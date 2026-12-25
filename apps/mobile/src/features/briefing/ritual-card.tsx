@@ -6,14 +6,12 @@ import {
   type RitualState,
   type RitualStep,
   ritualAnswerIsValid,
-  ritualIsAnswered,
   ritualPhase,
   ritualProgress,
   ritualShouldPresent,
   ritualSkipUndoMs,
-  ritualStepAnswered,
   ritualStepType,
-  ritualThenLine,
+  ritualStepWay,
   type TodayGlance,
   todayHeadline,
 } from "@personal-os/domain";
@@ -21,12 +19,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { GlassSurface } from "../../components/glass-surface";
+import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
-import { tabular } from "../../theme";
 import { useAuth } from "../auth/context";
 import { InboxStack } from "../decisions/inbox-stack";
 import { ritualDeviceId } from "../rituals/device";
@@ -37,12 +34,12 @@ import {
   syncRitualLiveActivity,
 } from "../widgets/ritual-live-activity";
 import { glanceKey } from "./live-data";
-import { RitualArc } from "./ritual-arc";
-import { cardPalette, ritualPalette } from "./ritual-palette";
-import { RitualScreen } from "./ritual-screen";
+import { ritualPalette, ritualSheet } from "./ritual-palette";
+import { RitualScene } from "./ritual-scene";
+import { RitualScreen, ritualLeft } from "./ritual-screen";
 import { chartWorkspaces, useChartChoices } from "./ritual-source-step";
+import { stepLook } from "./ritual-tiles";
 import { currentRitualKey } from "./setup-data";
-import { useTodaySky } from "./sky-context";
 
 const ritualKey = currentRitualKey;
 type Snapshot = { state: RitualState; receivedAt: number };
@@ -50,10 +47,13 @@ const isConflict = (error: unknown) => error instanceof ApiClientError && error.
 const ritualName = (occurrence: RitualOccurrence) => occurrence.definition.title;
 
 type Draft = { value: string | boolean; token: number };
-const nothing: ReadonlySet<string> = new Set();
+
+/** How many step marks fit across the card before the rest become a number. */
+const cardMarks = 7;
+const cardHeight = 178;
 
 /**
- * The due ritual as a glass card at the foot of Today's header. The whole card opens it; it never
+ * The due ritual as a small landscape at the foot of Today's header. The whole card opens it; it never
  * opens itself. Inside, skip is one tap (Dec 8 rituals decision 6) with a ten-second Undo on its
  * Sonner result, and the ritual finishes on its own once every step is answered.
  *
@@ -61,7 +61,6 @@ const nothing: ReadonlySet<string> = new Set();
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
  */
 export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}) {
-  const { sky } = useTodaySky();
   const { session, state: auth } = useAuth();
   const api = session.api();
   const owner = auth.user?.id;
@@ -77,13 +76,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   // Answers whose save failed: their step comes back with them still in place.
   const [unsaved, setUnsaved] = useState<Record<string, string | boolean>>({});
   const token = useRef(0);
-  // This visit's own bookkeeping: Show steps read, records opened, steps put off or reopened, and
-  // the order of the answers for Undo. None of it needs to outlive the ritual.
-  const [seen, setSeen] = useState(nothing);
-  const [visited, setVisited] = useState(nothing);
-  const [later, setLater] = useState<string[]>([]);
-  const [focus, setFocus] = useState<string | null>(null);
-  const [trail, setTrail] = useState<string[]>([]);
+  const [width, setWidth] = useState(0);
   const query = useQuery({
     queryKey: ritualKey(owner),
     queryFn: async (): Promise<Snapshot> => ({
@@ -130,16 +123,9 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     visit.current = occurrenceId;
     setDrafts({});
     setUnsaved({});
-    setSeen(nothing);
-    setVisited(nothing);
-    setLater([]);
-    setFocus(null);
-    setTrail([]);
   }, [occurrenceId]);
   const live = snapshot
     ? ritualLiveActivity(due ? occurrence : null, {
-        seen,
-        later,
         glance: client.getQueryData<TodayGlance>(glanceKey(owner)),
       })
     : undefined;
@@ -198,7 +184,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
 
   /**
    * Records Done or Skip at the latest revision; one revision conflict rereads and reapplies.
-   * Reading the last step finishes quietly, like the last answer: the screen already says so.
+   * Finishing early is quiet, like the last answer: the screen already says so.
    * Resolves to whether it was recorded.
    */
   async function act(
@@ -286,7 +272,6 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   function answer(step: RitualStep, value: string | boolean) {
     const mine = ++token.current;
     setDrafts((all) => ({ ...all, [step.id]: { value, token: mine } }));
-    setFocus(null);
     setUnsaved(({ [step.id]: _retried, ...rest }) => rest);
     const save = async () => {
       const target = latest();
@@ -325,7 +310,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       ...current.definition.steps.flatMap((step) => {
         const draft = drafts[step.id];
         if (!draft) return [];
-        const at = current.dueAt;
+        const at = now.toISOString();
         return [
           {
             id: step.id,
@@ -340,169 +325,141 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       }),
     ],
   };
-  const saved = ritualProgress(shown, { seen, later });
-  // The last answer completes the ritual on the server even when something to read comes after it.
-  // While it is open, that is still offered before the screen says it is done.
-  const reading = finished
-    ? ritualProgress({ ...shown, status: "pending" }, { seen, later })
-    : null;
-  const unread =
-    reading?.current &&
-    [reading.current, ...reading.upcoming].every((row) => ritualStepType(row) === "show");
-  const progress = unread ? reading : saved;
-  const step =
-    current.status === "completed" && !unread
-      ? null
-      : (progress.steps.find((row) => row.step.id === focus)?.step ?? progress.current);
+  const progress = ritualProgress(shown);
   const total = progress.steps.length;
   const phase = ritualPhase(current.definition);
+  const palette = ritualPalette(phase);
   const streak = snapshot.state.streakCount ?? 0;
-  const waiting = current.status === "pending" && ritualIsAnswered(shown);
-
-  function finish(done: RitualStep, record: () => void) {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setTrail((all) => [...all.filter((id) => id !== done.id), done.id]);
-    record();
-  }
-  /** A tick comes off at once; anything typed or chosen opens again with its answer in place. */
-  function reopen(target: RitualStep) {
-    setTrail((all) => all.filter((id) => id !== target.id));
-    setLater((all) => all.filter((id) => id !== target.id));
-    if (ritualStepType(target) === "show")
-      setSeen((all) => new Set([...all].filter((id) => id !== target.id)));
-    else if (
-      target.kind === "checkbox" &&
-      progress.steps.some((row) => row.step.id === target.id && row.done)
-    )
-      answer(target, false);
-    setFocus(target.id);
-  }
-  /** It opens again where the card says it is, not on a step that was only looked at again. */
-  function close() {
-    setOpen(false);
-    setFocus(null);
-  }
-  const last = progress.steps.find((row) => row.step.id === trail.at(-1))?.step;
-  // The answer that settles the ritual cannot be taken back, even while something is left to read.
-  const values = latestRitualResponses(shown);
-  const settling =
-    current.status !== "pending" || defined.every((row) => ritualStepAnswered(row, values[row.id]));
-  const undoable = last && (ritualStepType(last) === "show" || !settling);
-
-  const palette = cardPalette(phase, { ...sky, dark: sky.inkOnDark });
-  const then = progress.current ? ritualThenLine(progress.upcoming) : "";
-  const count = `${name} · ${progress.doneCount} of ${total}`;
+  const left = ritualLeft(progress);
+  const marks = progress.steps.slice(0, total > cardMarks ? cardMarks - 1 : total);
   return (
     <>
       {due && progress.current && (
-        <GlassSurface
-          onSky
-          isInteractive
-          colorScheme={palette.dark ? "dark" : "light"}
-          style={[{ borderRadius: 26, overflow: "hidden" }, style]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${name}. ${left}. ${progress.steps.map(({ step, done }) => (done ? `${step.label}, done` : step.label)).join(". ")}`}
+          accessibilityHint={`Opens ${name.toLowerCase()}`}
+          onPress={() => setOpen(true)}
+          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+          style={({ pressed }) => [
+            {
+              minHeight: cardHeight,
+              borderRadius: 28,
+              borderCurve: "continuous",
+              overflow: "hidden",
+              justifyContent: "space-between",
+              gap: 12,
+              paddingHorizontal: 18,
+              paddingTop: 16,
+              paddingBottom: 14,
+              backgroundColor: palette.hills[2],
+              opacity: pressed ? 0.85 : 1,
+            },
+            style,
+          ]}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${count}. ${progress.current.label}. ${then}`}
-            accessibilityHint={`Opens ${name.toLowerCase()}`}
-            onPress={() => setOpen(true)}
-            style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, gap: 6 }}
-          >
-            <RitualArc
-              height={40}
-              count={total}
+          {width > 0 && (
+            <RitualScene
+              card
+              phase={phase}
               done={progress.doneCount}
-              palette={palette}
-              orb={24}
-              dot={8}
+              total={total}
+              width={width}
+              height={cardHeight}
             />
-            <View>
-              <Text
-                maxFontSizeMultiplier={1.6}
-                style={[tabular, { color: palette.secondary, fontSize: 14, fontWeight: "500" }]}
-              >
-                {streak > 1 ? `${count} · ${streak}-day streak` : count}
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.6}
-                numberOfLines={2}
-                style={{
-                  color: palette.ink,
-                  fontSize: 22,
-                  lineHeight: 27,
-                  fontWeight: "700",
-                  letterSpacing: -0.3,
-                }}
-              >
-                {progress.current.label}
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.6}
-                numberOfLines={2}
-                style={{ color: palette.secondary, fontSize: 14, marginTop: 2 }}
-              >
-                {then}
-              </Text>
-            </View>
-          </Pressable>
-        </GlassSurface>
+          )}
+          <View style={{ width: "62%", minHeight: 74 }}>
+            <Text
+              maxFontSizeMultiplier={1.4}
+              style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}
+            >
+              {streak > 1 ? `${name} · ${streak}-day streak` : name}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.4}
+              style={{
+                color: palette.ink,
+                fontSize: 25,
+                lineHeight: 28,
+                fontWeight: "700",
+                letterSpacing: -0.6,
+                marginTop: 3,
+              }}
+            >
+              {left}
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {marks.map(({ step, done }) => (
+              <CardMark key={step.id} fill={done ? palette.tick : ritualSheet.paper}>
+                <Icon name={done ? "save" : stepLook(step).icon} size={18} color={palette.onTick} />
+              </CardMark>
+            ))}
+            {marks.length < total && (
+              <CardMark fill={ritualSheet.paper}>
+                <Text
+                  maxFontSizeMultiplier={1}
+                  style={{ color: palette.onTick, fontSize: 14, fontWeight: "700" }}
+                >
+                  {`+${total - marks.length}`}
+                </Text>
+              </CardMark>
+            )}
+          </View>
+        </Pressable>
       )}
       <Modal
         visible={open}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={close}
+        onRequestClose={() => setOpen(false)}
         onShow={() => setOpened(true)}
       >
         <RitualScreen
           opened={opened}
           name={name}
           template={template}
+          phase={phase}
+          timeZone={current.timeZone}
           progress={progress}
-          current={step}
-          value={
-            (step && unsaved[step.id]) ??
-            shown.responses.find((response) => response.stepId === step?.id)?.value
-          }
-          palette={ritualPalette(phase)}
+          answers={Object.fromEntries(
+            Object.values(latestRitualResponses(shown)).map((row) => [
+              row.stepId,
+              { value: unsaved[row.stepId] ?? row.value, at: row.recordedAt },
+            ]),
+          )}
+          unsaved={unsaved}
+          over={current.status === "completed"}
           after={afterRitual(client.getQueryData<TodayGlance>(glanceKey(owner)), now)}
           choices={choices ? <InboxStack workspaces={chartWorkspaces(template)} /> : null}
           busy={busy}
-          onUndo={undoable ? () => reopen(last) : undefined}
-          onAnswer={(done, value) => finish(done, () => answer(done, value))}
-          visited={!!step && visited.has(step.id)}
-          onVisit={(target) => setVisited((all) => new Set([...all, target.id]))}
-          onSeen={(done) =>
-            finish(done, () => {
-              setSeen((all) => new Set([...all, done.id]));
-              setFocus(null);
-              if (waiting && !progress.upcoming.length)
-                void act("complete", { quiet: true }).then((recorded) => {
-                  // Not recorded: the reading comes back, so it can be finished again.
-                  if (!recorded) setSeen((all) => new Set([...all].filter((id) => id !== done.id)));
-                });
-            })
-          }
-          onReopen={reopen}
-          onLater={(target) => {
-            setLater((all) => [...all.filter((id) => id !== target.id), target.id]);
-            setFocus(null);
+          onAnswer={(step, value) => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            answer(step, value);
           }}
           onSkip={() => void act("skip")}
-          onFinish={
-            waiting && defined.some((row) => row.optional)
-              ? () => {
-                  setSeen(new Set(defined.map((row) => row.id)));
-                  void act("complete").then((recorded) => {
-                    if (!recorded) setSeen(seen);
-                  });
-                }
-              : undefined
-          }
-          onClose={close}
+          onFinish={() => void act("complete", { quiet: true })}
+          onClose={() => setOpen(false)}
         />
       </Modal>
     </>
+  );
+}
+
+function CardMark({ fill, children }: PropsWithChildren<{ fill: string }>) {
+  return (
+    <View
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: fill,
+      }}
+    >
+      {children}
+    </View>
   );
 }
 
@@ -524,19 +481,17 @@ function afterOnLockScreen(glance: TodayGlance | undefined): string | null {
 const liveKind = (step: RitualStep): RitualLiveActivityStep["kind"] => {
   const type = ritualStepType(step);
   if (type !== "ask") return type;
-  return step.kind === "checkbox" ? "check" : "answer";
+  const way = ritualStepWay(step);
+  return way === "check" || way === "time" ? "check" : "answer";
 };
 
 /** The Live Activity for a due ritual, or null when none should show. */
 export function ritualLiveActivity(
   occurrence: RitualOccurrence | null,
-  {
-    glance,
-    ...visit
-  }: { seen?: ReadonlySet<string>; later?: readonly string[]; glance?: TodayGlance } = {},
+  { glance }: { glance?: TodayGlance | undefined } = {},
 ): RitualLiveActivity | null {
   if (!occurrence?.definition.liveActivity) return null;
-  const { steps, doneCount, current, upcoming } = ritualProgress(occurrence, visit);
+  const { steps, doneCount, current, upcoming } = ritualProgress(occurrence);
   return {
     ritualId: occurrence.id,
     title: ritualName(occurrence),

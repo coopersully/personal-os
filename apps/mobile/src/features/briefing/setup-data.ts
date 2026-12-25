@@ -127,10 +127,18 @@ export function useTodaySetupStep() {
   });
 }
 
-/** The steps a new morning or evening check-in starts with. Each is a single tap. */
-export const defaultRitualSteps: Record<"morning" | "night", readonly string[]> = {
-  morning: ["Glance at today's briefing", "Pick the one thing that matters most"],
-  night: ["Check off what got done", "Glance at tomorrow"],
+/** The steps a new morning or evening check-in starts with. Each one does its own work. */
+export const defaultRitualSteps: Record<"morning" | "night", readonly Omit<RitualStep, "id">[]> = {
+  morning: [
+    { label: "Glance at today's briefing", kind: "checkbox", type: "show", source: "today.glance" },
+    { label: "Pick the one thing that matters most", kind: "short_text", suggest: "today.tasks" },
+    { label: "How did you sleep?", kind: "number", suggest: "rating" },
+  ],
+  night: [
+    { label: "Check off what got done", kind: "short_text", suggest: "today.sort" },
+    { label: "Glance at tomorrow", kind: "checkbox", suggest: "tomorrow" },
+    { label: "What’s on your mind?", kind: "short_text" },
+  ],
 };
 
 /**
@@ -151,8 +159,7 @@ export async function setRitualEnabled(
   if (!existing && !enabled) return;
   if (existing && existing.enabled === enabled) return;
   const steps: RitualStep[] =
-    existing?.steps ??
-    defaultRitualSteps[kind].map((label) => ({ id: randomUUID(), label, kind: "checkbox" }));
+    existing?.steps ?? defaultRitualSteps[kind].map((step) => ({ id: randomUUID(), ...step }));
   await api.saveRitual(
     existing?.id ?? randomUUID(),
     ritualDefinitionInputSchema.parse({

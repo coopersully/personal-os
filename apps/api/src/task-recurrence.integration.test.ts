@@ -192,6 +192,27 @@ describe.sequential("repeating tasks", { timeout: 30_000 }, () => {
     ]);
   });
 
+  it("adds no second one when a reopened repeat is completed on a later day", async () => {
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: afterDone(3, "2027-01-18"), title: "Water" }),
+      as(),
+    );
+    await tasks.complete(task.id, {}, as());
+    await tasks.reopen(task.id, {}, as());
+    clock = new Date("2027-01-19T15:00:00.000Z");
+    await tasks.complete(task.id, {}, as());
+    expect((await series(task.id)).map((row) => row.taskOccurrenceDate)).toEqual(["2027-01-21"]);
+
+    // Cancelling the next one ends the repeat. Completing this one again does not bring it back.
+    const [next] = await series(task.id);
+    await tasks.cancel(next?.id as string, {}, as());
+    await tasks.reopen(task.id, {}, as());
+    clock = new Date("2027-01-18T15:00:00.000Z");
+    await tasks.complete(task.id, {}, as());
+    expect((await series(task.id)).map((row) => row.taskLifecycle)).toEqual(["cancelled"]);
+  });
+
   it("adds nothing for a one-off, a cancelled repeat or a repeat that was turned off", async () => {
     clock = new Date("2027-02-01T15:00:00.000Z");
     const rule = {

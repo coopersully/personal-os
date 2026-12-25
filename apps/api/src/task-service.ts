@@ -777,10 +777,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   }
 
   /**
-   * Completing or skipping an occurrence adds the next one in the same transaction. The series and
-   * occurrence date are unique per owner, so completing, reopening and completing again (or two
-   * devices racing) never adds a second one. Reserved time, alerts already sent, completion state
-   * and edits made to just this one are not carried over.
+   * Completing or skipping an occurrence adds the next one in the same transaction. A later one
+   * that is still open is the next one, so completing, reopening and completing again never adds a
+   * second, even on another day. The series and occurrence date are also unique per owner. Reserved
+   * time, alerts already sent, completion state and edits made to just this one are not carried over.
    */
   async function createNextOccurrence(
     transaction: DbTransaction,
@@ -790,6 +790,22 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   ): Promise<TaskRow | null> {
     const rule = completed.taskRecurrence;
     if (!rule) return null;
+    const seriesId = completed.taskSeriesId ?? completed.id;
+    const [following] = await transaction
+      .select()
+      .from(reminders)
+      .where(
+        and(
+          eq(reminders.userId, completed.userId),
+          eq(reminders.taskSeriesId, seriesId),
+          gt(reminders.taskOccurrenceDate, completed.taskOccurrenceDate ?? rule.startsOn),
+          eq(reminders.taskLifecycle, "open"),
+          isNull(reminders.deletedAt),
+        ),
+      )
+      .orderBy(asc(reminders.taskOccurrenceDate))
+      .limit(1);
+    if (following) return following;
     const next = nextTaskOccurrence(rule, completed.taskOccurrenceDate, changedAt);
     if (!next) return null;
     const content = seriesContent(completed);
@@ -814,7 +830,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           taskProjectId: completed.taskProjectId,
           taskRecurrence: rule,
           taskRevision: 1,
-          taskSeriesId: completed.taskSeriesId ?? completed.id,
+          taskSeriesId: seriesId,
           taskWhy: content.why,
           taskWorkDay: next.date,
           timezone: content.timezone,
@@ -827,23 +843,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         })
         .returning()
     )[0];
-    if (!created) {
-      // Already added, by an earlier completion that was reopened or by another device.
-      const [existing] = await transaction
-        .select()
-        .from(reminders)
-        .where(
-          and(
-            eq(reminders.userId, completed.userId),
-            eq(reminders.taskSeriesId, completed.taskSeriesId ?? completed.id),
-            eq(reminders.taskOccurrenceDate, next.date),
-            eq(reminders.taskLifecycle, "open"),
-            isNull(reminders.deletedAt),
-          ),
-        )
-        .limit(1);
-      return existing ?? null;
-    }
+    // That date already came and was finished, cancelled or trashed.
+    if (!created) return null;
     await transaction.insert(auditEvents).values(
       auditValues({
         action: "task.created",

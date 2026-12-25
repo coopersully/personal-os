@@ -53,7 +53,9 @@ try {
     NODE_OPTIONS: "--max-old-space-size=4096",
   };
   console.log(`Building the web export from ${revision}.`);
-  await run("corepack", ["pnpm", "--dir", source, "install", "--frozen-lockfile"], {
+  // Corepack picks the pnpm version pinned by the folder it runs in, not by `--dir`.
+  await run("corepack", ["pnpm", "install", "--frozen-lockfile"], {
+    cwd: source,
     env: buildEnv,
     timeout: 1_800_000,
   });
@@ -70,7 +72,7 @@ try {
       "--max-workers",
       "2",
     ],
-    { env: buildEnv, timeout: 1_800_000 },
+    { cwd: source, env: buildEnv, timeout: 1_800_000 },
   );
   // Nginx runs unprivileged and must read these files despite our private host umask.
   await run("chmod", ["-R", "a+rX", web]);

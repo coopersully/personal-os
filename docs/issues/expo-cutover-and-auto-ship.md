@@ -7,7 +7,7 @@ merge. See the [migration record](../engineering/expo-web-migration.md) and
 
 ## Switch to Expo
 
-[PR #754](https://github.com/coopersully/personal-os/pull/754) carries the code. Merging it does not
+[PR #754](https://github.com/coopersully/personal-os/pull/754) merged on December 25. Merging it did not
 change production: the Mac Mini runs an installed copy of the controller, so the last three items
 happen after the merge.
 
@@ -22,6 +22,9 @@ happen after the merge.
 - [ ] Confirm a signed Mac release from the Expo renderer.
 
 ## Automatic app builds
+
+The job is `deploy/apps/`; it runs on the MacBook, which has Xcode, the signing identity, the paired
+iPhone and the installed Mac app.
 
 - [ ] Build and install the Mac app after each deployed merge.
 - [ ] Build and install the iPhone app after each deployed merge.

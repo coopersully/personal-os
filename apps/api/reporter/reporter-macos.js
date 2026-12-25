@@ -168,24 +168,7 @@ function machine() {
       return "";
     }
   };
-  /** Puts a file in the trash like Finder. Says where it went, "" when macOS doesn't tell, or null. */
-  const trash = (path) => {
-    ObjC.import("Foundation");
-    // Not Ref(): reading a file address out of one crashes osascript.
-    const went = $();
-    const done = $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(
-      $.NSURL.fileURLWithPath(path),
-      went,
-      null,
-    );
-    if (!done) return null;
-    try {
-      return ObjC.unwrap(went.path) || "";
-    } catch {
-      return "";
-    }
-  };
-  return { sh, tried, trash };
+  return { sh, tried };
 }
 
 function read(host) {
@@ -464,6 +447,11 @@ const doing = {
 
 /* ---------- iCloud Drive, once the person turns its file names on in nohmi. ---------- */
 
+/**
+ * Where Finder puts what is trashed from iCloud Drive. macOS's own way to trash a file wants access
+ * to the whole disk, so a file moves here like anywhere else.
+ */
+const icloudTrash = ({ home }) => `${home}/Library/Mobile Documents/.Trash`;
 const icloudRoot = ({ home }) => `${home}/Library/Mobile Documents/com~apple~CloudDocs`;
 
 /*
@@ -508,7 +496,7 @@ part(1); print $parts;
  */
 const perlMove = String.raw`${perlFiles}
 use Cwd qw(realpath);
-my ($root, $from, $to, $id, $size, $changed, $kept) = @ARGV;
+my ($root, $from, $to, $id, $size, $changed, $base, $kept) = @ARGV;
 sub say_no { print $json->encode({ reason => $_[0] }); exit }
 my $home = realpath($root) or say_no("macOS doesn’t let nohmi open iCloud Drive on this Mac.");
 my $same = sub { my ($now, $when, $inode) = weigh($_[0]) or return; $inode eq $id && $now == $size && $when == $changed };
@@ -520,13 +508,13 @@ my $answer = sub { print $json->encode({ path => decode("UTF-8", join("/", "", @
 if (!lstat $from) {
   say_no("macOS doesn’t let nohmi look there.") unless $!{ENOENT} || $!{ENOTDIR};
   # Moved before, and the Mac stopped before it could say so.
-  if ($to ne "") { for (1 .. 50) { my $was = $numbered->($_); $answer->($was) if $same->(join("/", $root, @parts, $was)) } }
+  for (1 .. 50) { my $was = $numbered->($_); $answer->($was) if $same->(join("/", $base, @parts, $was)) }
   say_no("The file is no longer there.") }
 say_no("The file changed since nohmi last looked.") unless $same->($from);
 (my $in = $from) =~ s{/[^/]*$}{};
 $kept || $inside->($in) or say_no("The file isn’t in iCloud Drive.");
-if ($to eq "") { print $json->encode({ ready => 1 }); exit }
-my $at = $root;
+-d $base or say_no("This Mac has no iCloud trash.");
+my $at = $base;
 for my $part (@parts) { say_no("That folder can’t be used.") if $part eq "" || $part eq "." || $part eq ".." || $part =~ $whole;
   $at .= "/$part"; -e $at || mkdir $at; -d $at && $inside->($at) or say_no("The folder couldn’t be made.") }
 say_no("That name can’t be used.") if !defined $name || $name eq "" || $name =~ /^\.\.?$/;
@@ -575,14 +563,6 @@ function sendNames(host, list, now) {
   }
 }
 
-/** Where a trashed file is, when macOS didn't say or this Mac stopped before writing it down. */
-const inTrash = (host, file) =>
-  host
-    .tried(
-      `find ${quoted(`${host.home}/Library/Mobile Documents/.Trash`)} -maxdepth 1 -inum ${quoted(file)} -print 2>/dev/null; true`,
-    )
-    .split("\n")[0];
-
 /** Makes one change nohmi asked for, once. The answer is kept, in case nohmi never heard it. */
 function changeICloud(host, order, now) {
   const { sh, tried, folder } = host;
@@ -591,10 +571,10 @@ function changeICloud(host, order, now) {
   // A small file for each change says where a trashed file went, for as long as nohmi can undo.
   const kept = (undone) => `icloud/${id}.${undone ? "undone" : "done"}.json`;
   const save = (value) => write(host, kept(undo), { at: now, ...value });
-  const move = (source, goal, trashed = "") =>
+  const move = (source, goal, { base = root, trashed = "" } = {}) =>
     JSON.parse(
       sh(
-        `/usr/bin/perl -e ${quoted(perlMove)} ${[root, source, goal, file, order.size, order.changed, trashed].map(quoted).join(" ")}`,
+        `/usr/bin/perl -e ${quoted(perlMove)} ${[root, source, goal, file, order.size, order.changed, base, trashed].map(quoted).join(" ")}`,
       ),
     );
   const plain = (path) =>
@@ -616,20 +596,14 @@ function changeICloud(host, order, now) {
     if (before.done) return { id, undo, ok: true, path: before.path };
     let answer;
     if (kind === "trash") {
-      const { reason } = move(`${root}${from}`, "");
-      const gone = /no longer there/.test(reason);
-      if (reason && !(gone && before.trashing)) throw told(reason);
-      let trashed = "";
-      if (!gone) {
-        save({ trashing: true });
-        trashed = host.trash(`${root}${from}`);
-        if (trashed === null) throw told("macOS didn’t let nohmi put it in the trash.");
-      }
-      answer = { path: null, trashed: trashed || inTrash(host, file) };
+      const put = move(`${root}${from}`, from.slice(from.lastIndexOf("/")), {
+        base: icloudTrash(host),
+      });
+      answer = put.reason ? put : { path: null, trashed: `${icloudTrash(host)}${put.path}` };
     } else if (kind === "restore") {
       const { trashed } = read(host)(kept(false), {});
       if (!trashed) throw told("This Mac doesn’t know where it went in the trash.");
-      answer = move(trashed, to, "1");
+      answer = move(trashed, to, { trashed: "1" });
       if (/no longer there/.test(answer.reason)) answer.reason = "It is no longer in the trash.";
     } else answer = move(`${root}${from}`, to);
     if (answer.reason) throw told(answer.reason);

@@ -33,13 +33,16 @@ Owner: Cooper. Approved in full December 25, 2026, from the
       change only when the file is still the same, never replaces one, and puts it back on Undo.
 - [x] (Dec 25) Tried on a MacBook with macOS 27.2: a full list of 1,217 files in a second, a move onto a
       taken name, the trash and both undos, also with a file that wasn't downloaded. Nothing was
-      downloaded. It found that the trash crashed the reporter, which is fixed.
-- [ ] The same through launchd, once the person answers macOS's question for osascript.
+      downloaded.
+- [x] (Dec 25) The list and moves through launchd, with macOS's question answered. macOS's own way to
+      trash a file wants access to the whole disk there, so the reporter moves it into iCloud's trash
+      folder itself.
+- [ ] The trash and its undo through launchd, built that way.
 
 ## After merging
 
 - [x] (Dec 25) Merge the first part, PR 805.
-- [ ] Register nohmi with Dropbox and set `DROPBOX_CLIENT_ID` and `DROPBOX_CLIENT_SECRET` in production.
+- [ ] Deferred by Cooper on December 25: register nohmi with Dropbox and set `DROPBOX_CLIENT_ID` and `DROPBOX_CLIENT_SECRET` in production.
       Until then Dropbox is not offered.
 - [x] (Dec 25) Turn on the Drive API in nohmi's Google project and declare the two Drive permissions.
 - [ ] Set the reporter up again on the Macs, so they read iCloud.
@@ -62,5 +65,5 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 - Every page: `apps/mobile/src/features/settings/cloud-storage.test.tsx`. The pages were looked at in a
   browser with sample data, in phone and desktop sizes, not in an iPhone build.
 - iCloud through the Mac: `apps/api/src/icloud-reporter.test.ts` runs the reporter's own programs on real
-  files, with the call to nohmi and macOS's trash as stand-ins. The server's side is in the integration
+  files, with the call to nohmi as a stand-in. The server's side is in the integration
   test above.

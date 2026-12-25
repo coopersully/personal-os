@@ -5,7 +5,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -22,8 +21,8 @@ import {
 } from "@personal-os/domain";
 
 /**
- * The reporter's iCloud half, run for real on a folder made here. Only the call to nohmi and the
- * trash are stand-ins, so what macOS itself allows still has to be seen on a Mac.
+ * The reporter's iCloud half, run for real on a folder made here. Only the call to nohmi is
+ * a stand-in, but what macOS itself allows still has to be seen on a Mac.
  */
 const source = readFileSync(resolve(process.cwd(), "apps/api/reporter/reporter-macos.js"), "utf8");
 type Host = ReturnType<typeof host>;
@@ -60,14 +59,9 @@ function host(status = "204", settings: unknown = {}) {
       return "";
     }
   };
-  const trash = (path: string) => {
-    const went = join(home, "Library/Mobile Documents/.Trash", path.split("/").at(-1) ?? "");
-    renameSync(path, went);
-    return went;
-  };
   const folder = join(home, "nohmi reporter");
   writeFileSync(join(folder, "settings.json"), JSON.stringify(settings));
-  return { sh, tried, trash, home, folder, sent };
+  return { sh, tried, home, folder, sent };
 }
 function put(path: string, text = "text") {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -196,6 +190,14 @@ describe("changing iCloud files", () => {
     expect(change(one, { ...undo, id: list }).reason).toBe(
       "This Mac doesn’t know where it went in the trash.",
     );
+    // A name the trash already holds gets a number, so nothing in there is replaced either.
+    writeFileSync(join(home, "Library/Mobile Documents/.Trash/notes.txt"), "older");
+    const twice = { ...asked, id: "8b0e7a52-6d0c-4c60-9d3e-3f7b7e6a1f10" };
+    expect(change(one, twice).ok).toBe(true);
+    expect(change(one, { ...undo, id: twice.id })).toMatchObject({ ok: true });
+    expect(readFileSync(join(root, "Old/notes.txt"), "utf8")).toBe("text");
+    rmSync(join(home, "Library/Mobile Documents/.Trash/notes.txt"));
+
     const again = { ...asked, id: list };
     change(one, again);
     rmSync(join(home, "Library/Mobile Documents/.Trash/notes.txt"));
@@ -214,8 +216,7 @@ describe("changing iCloud files", () => {
 
     const trashed = { ...order("trash", "/b.txt", null), id: list };
     change(one, trashed);
-    // As it was between the trash and the record.
-    writeFileSync(join(records, `${list}.done.json`), JSON.stringify({ trashing: true }));
+    rmSync(records, { recursive: true });
     expect(change(one, trashed)).toMatchObject({ ok: true, path: null });
     const undo: ICloudOrder = { ...trashed, kind: "restore", to: "/b.txt", undo: true };
     expect(change(one, undo)).toMatchObject({ ok: true, path: "/b.txt" });

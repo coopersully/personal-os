@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import {
   calendarAccounts,
+  calendarEvents,
   calendars,
   createDatabaseClient,
   type DatabaseClient,
@@ -341,6 +342,70 @@ describe.sequential("dates in the person's own time zone", () => {
       startsAt: "2027-01-05T05:00:00.000Z",
       endsAt: "2027-01-08T05:00:00.000Z",
     });
+  });
+
+  it("blocks a Google all-day event on a nohmi calendar for the same days", async () => {
+    const userId = await person("America/New_York");
+    const own = await ownCalendar(userId);
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "google", calendarEnabled: true, label: "Work" })
+      .returning();
+    if (!account) throw new Error("Missing account");
+    const [work] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: account.id,
+        isWritable: true,
+        name: "Work",
+        provider: "google",
+        remoteCalendarId: "work",
+        timezone: "America/New_York",
+        userId,
+      })
+      .returning();
+    if (!work) throw new Error("Missing work calendar");
+    const [offsite] = await database.db
+      .insert(calendarEvents)
+      .values({
+        allDay: true,
+        calendarId: work.id,
+        endsAt: new Date("2026-12-30T00:00:00Z"),
+        provider: "google",
+        remoteEventId: "offsite",
+        startsAt: new Date("2026-12-28T00:00:00Z"),
+        timezone: "America/New_York",
+        title: "Offsite",
+        userId,
+      })
+      .returning();
+    if (!offsite) throw new Error("Missing event");
+    const refuse = async (): Promise<never> => {
+      throw new Error("This calendar has no provider.");
+    };
+    const service = createCalendarService({
+      connectedEvents: { create: refuse, delete: refuse, update: refuse },
+      db: database.db,
+      now: () => new Date("2026-12-26T02:00:00Z"),
+    });
+    await service.createEventBlock(
+      offsite.id,
+      { calendarId: own.id, mode: "busy" },
+      {
+        principal: { actorId: userId, actorType: "user", scopes: new Set(), userId } as Principal,
+        requestId: "own-block",
+      },
+    );
+    const blocks = await database.db
+      .select({ startsAt: calendarEvents.startsAt, endsAt: calendarEvents.endsAt })
+      .from(calendarEvents)
+      .where(eq(calendarEvents.blockSourceEventId, offsite.id));
+    expect(blocks).toEqual([
+      {
+        startsAt: new Date("2026-12-28T05:00:00Z"),
+        endsAt: new Date("2026-12-30T05:00:00Z"),
+      },
+    ]);
   });
 
   it("adds a stay from Mail once, however its dates are written, and undoes it", async () => {

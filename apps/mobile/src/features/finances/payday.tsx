@@ -305,7 +305,7 @@ export function usePaydayChanges() {
  * payday. Holding lowers Safe to spend and nothing else; the person moves the money themselves.
  */
 export function FinancePaydayScreen() {
-  const { query, owner, moved, askAgain, decide } = usePaydayChanges();
+  const { query, busy, moved, askAgain, decide } = usePaydayChanges();
   const data = query.data;
   const next = data?.nextPayday ? paydayWords(data, data.nextPayday) : null;
   const skipped = data ? skippedGoals(data) : [];

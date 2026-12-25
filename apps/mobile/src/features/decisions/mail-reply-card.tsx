@@ -416,7 +416,6 @@ export function MailReplyCard({
               onPress: readConversation,
             },
             ...actions,
-            { id: "days", label: "In 3 days", icon: "clock", onPress: () => answer("snooze", 3) },
             { id: "week", label: "In a week", icon: "clock", onPress: () => answer("snooze", 7) },
             {
               id: "resolve",

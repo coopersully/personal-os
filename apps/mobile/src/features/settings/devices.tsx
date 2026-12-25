@@ -8,7 +8,7 @@ import {
 } from "@personal-os/domain";
 import { type Href, router } from "expo-router";
 import { type ReactNode, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import Svg from "react-native-svg";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";

@@ -167,6 +167,9 @@ export function ActionReviews(target: Target = {}) {
         ),
       ].filter((words) => !!words)
     : [];
+  // Nothing to decide needs no heading, but a read that is still coming or failed says so.
+  if (!targeted && settled && !waiting.length && !approvals.isError && !questions.isError)
+    return null;
   return (
     <Section title={targeted ? "Requested review" : "Decisions"}>
       {questions.isEnabled && <ReadState query={questions}>{null}</ReadState>}
@@ -182,11 +185,7 @@ export function ActionReviews(target: Target = {}) {
         !answered.length &&
         !approvals.isError &&
         !questions.isError && (
-          <Copy secondary>
-            {targeted
-              ? "This review is unavailable. It may have expired or been replaced."
-              : "No changes waiting for your approval."}
-          </Copy>
+          <Copy secondary>This review is unavailable. It may have expired or been replaced.</Copy>
         )}
     </Section>
   );

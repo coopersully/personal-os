@@ -39,6 +39,8 @@ export type DecisionFace = {
   onMore?: (() => void) | undefined;
   /** Material that lets the person check or correct the proposal. The card itself stays short. */
   body?: ReactNode;
+  /** The answer needs `body` first, such as a choice to make, so it shows from the start. */
+  needsBody?: boolean | undefined;
   /** Opens a conversation about this question, from "…". */
   onAsk?: (() => void) | undefined;
   /** What else can be done, behind "…", such as "Remind me tomorrow". */
@@ -221,6 +223,8 @@ export function DecisionCard({
             borderCurve: "continuous",
             backgroundColor: wash,
             boxShadow: `0 0 0 2px ${t.canvas}`,
+            // A mouse that drags the card must not select its words.
+            ...(swipes && { userSelect: "none" as const }),
             transform: [
               ...(drag ? [{ translateX: drag }] : []),
               ...(forward
@@ -378,7 +382,7 @@ export function DecisionCard({
           </View>
         </Animated.View>
       </View>
-      {(opened || (!face.picture && !!face.body)) && <View>{face.body}</View>}
+      {!!face.body && (opened || face.needsBody || !face.picture) && <View>{face.body}</View>}
     </View>
   );
 }

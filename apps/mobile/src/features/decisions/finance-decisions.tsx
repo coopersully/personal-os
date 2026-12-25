@@ -264,7 +264,14 @@ function DecisionQueue({
     : requestedMailReply
       ? undefined
       : rows[index];
-  const topId = focused ? undefined : top?.id;
+  // Mail's reads show together: the card being read keeps its place, so whichever read finished
+  // first would otherwise end up in front.
+  const gathering =
+    mailDeck &&
+    !replyRef &&
+    [mail, managed, deferrals].some((q) => q.isPending) &&
+    ![mail, managed, deferrals].some((q) => q.isError);
+  const topId = focused || gathering ? undefined : top?.id;
   useLayoutEffect(() => {
     reading.current = topId;
   }, [topId]);
@@ -328,7 +335,8 @@ function DecisionQueue({
     }
   }
   const seen = useRef<string>(undefined);
-  const frontKey = top && ("managed" in top ? `managed:${top.id}` : refId(top));
+  const frontKey =
+    top && !gathering ? ("managed" in top ? `managed:${top.id}` : refId(top)) : undefined;
   const enters = seen.current !== undefined && seen.current !== frontKey;
   useLayoutEffect(() => {
     if (frontKey) seen.current = frontKey;
@@ -340,13 +348,7 @@ function DecisionQueue({
     return <Text style={{ color: t.secondary }}>This reply is no longer available.</Text>;
   }
   if (empty && mailDeck && !replyRef && unavailable) return <InboxReview />;
-  if (
-    mailDeck &&
-    !replyRef &&
-    !rows.length &&
-    [mail, managed, deferrals].some((q) => q.isPending) &&
-    ![mail, managed, deferrals].some((q) => q.isError)
-  ) {
+  if (gathering) {
     return <MailLoading kind="decision" label="Loading decisions" />;
   }
   const waiting: WaitingCard[] = [

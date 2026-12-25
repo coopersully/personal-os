@@ -142,27 +142,28 @@ export function ReplySheet({
                   </View>
                 );
               return (
-                <Field
-                  key={key}
-                  compact={false}
-                  label={label}
-                  multiline
-                  placeholder="Type your reply…"
-                  editable={!pending}
-                  style={{
-                    backgroundColor: t.surface,
-                    borderRadius: 18,
-                    padding: spacing.lg,
-                    minHeight: 120,
-                    fontSize: 17,
-                    lineHeight: 24,
-                  }}
-                  value={part.value}
-                  onChangeText={(value) => change(index, value)}
-                />
+                <View key={key} style={{ marginHorizontal: -spacing.lg }}>
+                  <Field
+                    compact={false}
+                    label={label}
+                    multiline
+                    placeholder="Type your reply…"
+                    editable={!pending}
+                    style={{
+                      backgroundColor: t.surface,
+                      borderRadius: 18,
+                      padding: spacing.lg,
+                      minHeight: words ? 220 : 60,
+                      fontSize: 17,
+                      lineHeight: 24,
+                    }}
+                    value={part.value}
+                    onChangeText={(value) => change(index, value)}
+                  />
+                </View>
               );
             })}
-            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -spacing.md }}>
               {!words && active.segments.length > 1 && (
                 <Action
                   label="Edit the words"

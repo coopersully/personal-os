@@ -15,7 +15,6 @@ import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import { RoundButton } from "../../components/round-button";
 import type { RowAction } from "../../components/row-action-button";
-import { useTheme } from "../../theme";
 import { ThingPicture } from "../decisions/decision-pictures";
 import {
   type DecisionResult,

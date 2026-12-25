@@ -9,7 +9,9 @@ import { InlineOptions } from "../../components/forms/inline-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing } from "../../theme";
 import { useFinance } from "../finances/data";
+import { SenderAvatar } from "../mail/sender-avatar";
 import type { WaitingCard } from "./decision-card";
+import { LetterPicture } from "./decision-pictures";
 import { DecisionStack, type StackDecision } from "./decision-stack";
 import { useReadFailure } from "./read-failure";
 
@@ -193,61 +195,80 @@ export function MailQuestionStack({
     return {
       key: revision(question),
       workspace: "mail",
-      question: filing ? subject : question.reason,
-      detail: filing ? from : about ? [subject, from].join(" · ") : null,
+      question: !filing ? question.reason : chosen ? `${chosen.label}?` : "Where does this belong?",
+      detail: about ? [subject, from].join(" · ") : null,
+      ...(about && {
+        picture: (
+          <LetterPicture
+            leading={<SenderAvatar from={{ name: about.from, address: about.from }} size={24} />}
+            from={about.from}
+            words={subject}
+          />
+        ),
+        more: "Read it",
+        onMore: () => openConversation(question.threadId),
+      }),
       reason: !filing
         ? null
         : question.suggestion && chosen?.value === question.suggestion.answer
           ? question.suggestion.reason
           : question.reason,
-      yesLabel:
-        chosen?.label ??
-        (filing ? "Choose a place" : question.options.length ? "Choose an answer" : "Send answer"),
+      yesLabel: filing
+        ? chosen
+          ? "Yes"
+          : "Choose a place"
+        : (chosen?.label ?? (question.options.length ? "Choose an answer" : "Send answer")),
       noLabel: "Later",
       canYes: !!chosen && !saving,
-      body: (
-        <SettingsAccentProvider workspace="mail">
-          {!question.options.length && (
-            <Field
-              compact={false}
-              label="Your answer"
-              value={typed[question.id] ?? ""}
-              maxLength={2000}
-              editable={!saving && answering === 0}
-              onChangeText={(value) =>
-                setTyped((current) => ({ ...current, [question.id]: value }))
-              }
-            />
-          )}
-          {question.options.length > 0 && (choosing === question.id || (!filing && !chosen)) ? (
-            <InlineOptions
-              value={chosen?.value ?? null}
-              options={question.options}
-              onChange={(value) => {
-                setPicked((current) => ({ ...current, [question.id]: value }));
-                setChoosing(undefined);
-              }}
-            />
-          ) : (
-            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-              <Action
-                label="Open conversation"
-                onPress={() => openConversation(question.threadId)}
-              />
-              {question.options.length > 0 && (
-                <Action
-                  label={filing ? "Choose another place" : "Choose another answer"}
-                  onPress={() => setChoosing(question.id)}
-                />
-              )}
-            </View>
-          )}
-        </SettingsAccentProvider>
-      ),
+      ...(question.options.length > 0 &&
+        chosen &&
+        choosing !== question.id && {
+          actions: [
+            {
+              id: "other",
+              label: filing ? "Another place" : "Another answer",
+              icon: "archive" as const,
+              onPress: () => setChoosing(question.id),
+            },
+          ],
+        }),
+      ...(!question.options.length || choosing === question.id || !chosen
+        ? {
+            needsBody: true,
+            body: (
+              <SettingsAccentProvider workspace="mail">
+                {question.options.length ? (
+                  <InlineOptions
+                    value={chosen?.value ?? null}
+                    options={question.options}
+                    onChange={(value) => {
+                      setPicked((current) => ({ ...current, [question.id]: value }));
+                      setChoosing(undefined);
+                    }}
+                  />
+                ) : (
+                  <View style={{ marginHorizontal: -spacing.lg }}>
+                    <Field
+                      compact={false}
+                      label="Your answer"
+                      value={typed[question.id] ?? ""}
+                      maxLength={2000}
+                      editable={!saving && answering === 0}
+                      onChangeText={(value) =>
+                        setTyped((current) => ({ ...current, [question.id]: value }))
+                      }
+                    />
+                  </View>
+                )}
+              </SettingsAccentProvider>
+            ),
+          }
+        : {}),
       source: question,
     };
   });
 
+  if (!waiting.length) return null;
   return (
     <SettingsAccentProvider workspace="mail">
       <View style={{ gap: spacing.sm }}>

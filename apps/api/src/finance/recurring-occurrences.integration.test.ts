@@ -383,6 +383,12 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     expect(await bill()).toMatchObject({ matchState: "invalidated", matchedAmountCents: 0 });
     expect(await spending()).toBe(100);
 
+    // The matched part is history now, but it is still there, so clearing would hide the purchase.
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: null }, owner),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("bill") });
+    expect(await spending()).toBe(100);
+
     const current = await database.db.query.financeTransactions.findFirst({
       where: eq(financeTransactions.id, f.actual.id),
     });

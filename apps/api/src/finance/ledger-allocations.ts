@@ -116,11 +116,11 @@ export async function clearActiveAllocations(
   replaced: boolean,
   now: () => Date,
 ) {
-  const active = and(
+  const own = and(
     eq(financeTransactionAllocations.userId, row.userId),
     eq(financeTransactionAllocations.transactionId, row.id),
-    eq(financeTransactionAllocations.state, "active"),
   );
+  const active = and(own, eq(financeTransactionAllocations.state, "active"));
   const matched = await tx
     .select({ id: financeTransactionAllocations.id })
     .from(financeTransactionAllocations)
@@ -131,7 +131,8 @@ export async function clearActiveAllocations(
         eq(financeOccurrenceMatchEvents.allocationId, financeTransactionAllocations.id),
       ),
     )
-    .where(active);
+    // An earlier category change may have kept its matched part, so clearing looks at every part.
+    .where(replaced ? active : own);
   if (matched.length) {
     if (!replaced)
       throw new AppError(

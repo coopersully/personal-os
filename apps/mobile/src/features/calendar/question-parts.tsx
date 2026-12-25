@@ -1,5 +1,4 @@
 import type { CalendarEvent } from "@personal-os/domain";
-import { router } from "expo-router";
 import { useContext } from "react";
 import { Pressable, Text, View } from "react-native";
 import { spacing, useTheme } from "../../theme";
@@ -14,7 +13,7 @@ import { useCalendarScope } from "./data";
 import { eventPlace, formatClock } from "./logic";
 import { clockWord, EventLine, PageRow, Patch, quietColor, RowGroup } from "./phone-parts";
 import type { CalendarQuestion } from "./questions";
-import { CalendarEventNavigation, type CalendarsById } from "./ui";
+import { CalendarEventNavigation, type CalendarsById, openEvent } from "./ui";
 
 const weekday = (instant: string, timeZone: string, style: "short" | "long") =>
   new Intl.DateTimeFormat("en-US", { timeZone, weekday: style }).format(new Date(instant));
@@ -94,9 +93,7 @@ export function AwayRows({
               : `${waiting.length} events are still tentative`
           }
           leading={<Patch icon="clock" color={quietColor} />}
-          onPress={() =>
-            router.push({ pathname: "/calendar-event", params: { id: waiting[0]?.id as string } })
-          }
+          onPress={() => openEvent(waiting[0] as CalendarEvent)}
         />
       )}
     </RowGroup>

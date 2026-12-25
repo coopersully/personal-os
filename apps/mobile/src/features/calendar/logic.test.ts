@@ -1,7 +1,6 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import {
-  agendaSections,
   attendeeLabel,
   calendarFreshness,
   calendarRange,
@@ -171,25 +170,6 @@ describe("calendar day model", () => {
       endHour: 24,
     });
     expect([0, 9, 12, 15, 24].map(formatHour)).toEqual(["12 AM", "9 AM", "12 PM", "3 PM", "12 AM"]);
-  });
-
-  it("groups an agenda by day and leaves empty days out", () => {
-    const sections = agendaSections(
-      [overnight, lunch, holiday, standup],
-      { ...friday, day: 12 },
-      4,
-      zone,
-    );
-    expect(
-      sections.map((section) => [
-        section.day.day,
-        section.allDay.map((item) => item.id),
-        section.timed.map((item) => item.id),
-      ]),
-    ).toEqual([
-      [13, ["holiday"], ["standup", "lunch", "overnight"]],
-      [14, [], ["overnight"]],
-    ]);
   });
 });
 

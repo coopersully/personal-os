@@ -8,6 +8,29 @@ event without losing the shape of the day.
 Calendar stays bounded to the viewport across all view modes. When narrow app chrome grows taller,
 the calendar takes the remaining height and scrolls its own timeline rather than extending the page.
 
+## Agenda timeline
+
+Agenda on iPhone, the browser and the Mac is one component, `AgendaDays`. Next draws the rest of today
+with the same `AgendaTimeline`.
+
+- **All day is not a time.** What lasts all day is a chip under the day's name, tinted with its calendar's
+  color. Longer ones say "day 6 of 8". The middle day of a timed event that runs for days is a chip too.
+- **One rail.** Time on the left, a dot in the calendar's color, the name, then one quiet line: how long
+  it lasts, then where. A start time shared by two events is said once.
+- **What is on says what is left** ("Now, 21 min left"). A work day or anything of four hours or more says
+  when it ends.
+- **Today** folds what is over under "Earlier today", marks the present moment in red, and names free time
+  only when every calendar was read. A meal with no room or a stretch with no break sits at its own time.
+- Tasks and reminders due that day follow the timeline.
+- The first day has no heading where the page title already names it.
+
+A meal named on the calendar is room for that meal and a break. An event that only marks work hours
+("Work", "Office", "WFH") holds other events, so it takes no free time, is never an overlap and never makes a
+stretch without a break. The words are in `packages/domain/src/calendar-titles.ts`.
+
+A repeating event is listed once for each time it happens, under one id. Use `occurrenceKey` for keys.
+Opening one shows the time that was opened; a change still applies to the whole series.
+
 ## Axis layout contract
 
 Calendar has two wayfinding axes: the top date/all-day rail and the leading time rail.

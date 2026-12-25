@@ -418,9 +418,11 @@ export function useMailTriage(onChanged?: (after: MailThreadSummary) => void) {
             label: "Undo",
             onClick: () => {
               // While another selection's action is in flight this Undo waits, unspent.
-              if (undone || bulking.current || !current()) return;
+              if (bulking.current) return false;
+              if (undone || !current()) return true;
               undone = true;
               void sendMany(undo.action, undo.steps, () => {}, false);
+              return true;
             },
           },
         }

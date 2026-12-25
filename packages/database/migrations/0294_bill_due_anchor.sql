@@ -1,0 +1,1 @@
+ALTER TABLE "finance_recurring_obligations" ADD COLUMN "due_anchor_date" text;

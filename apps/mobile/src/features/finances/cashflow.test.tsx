@@ -1220,6 +1220,35 @@ it("marks a bill cancelled only after a destructive confirmation", async () => {
   expectResultSaidOnce();
 });
 
+it("says a guessed pattern is wrong, in words that fit it, and offers no cancel for it", async () => {
+  const guess = { ...rent, id: "ob-9", source: "inferred", status: "needs_review" };
+  h.api.listFinanceRecurringItems.mockResolvedValue(
+    items([payroll], [rent, guess, { ...guess, id: "ob-8", kind: "savings" }]),
+  );
+  h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
+  h.api.manageFinanceRecurringItem.mockResolvedValue(completed({}));
+  for (const [kind, id, label, done, operation] of [
+    ["income", "inc-1", "Not income", "No longer expected as income", "pause"],
+    ["obligation", "ob-9", "Not a bill", "No longer expected as a bill", "cancel"],
+    ["obligation", "ob-8", "Not savings", "No longer expected as savings", "cancel"],
+  ] as const) {
+    const view = open("item", { kind, id });
+    await screen.findByRole("button", { name: label });
+    expect(screen.queryByRole("button", { name: "Mark cancelled" })).toBeNull();
+    press(label);
+    await waitFor(() => expect(h.success).toHaveBeenCalledWith(done, { id: "feedback" }));
+    expect(h.api.manageFinanceRecurringItem).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operation, itemType: kind, itemId: id }),
+    );
+    expectResultSaidOnce();
+    view.unmount();
+  }
+  // What the person already confirmed is not a guess.
+  open("item", { kind: "obligation", id: "ob-1" });
+  await screen.findByRole("button", { name: "Mark cancelled" });
+  expect(screen.queryByRole("button", { name: "Not a bill" })).toBeNull();
+});
+
 it("drops the result of a change when the account changes meanwhile", async () => {
   const answer = deferred<unknown>();
   h.api.manageFinanceRecurringItem.mockReturnValue(answer.promise);

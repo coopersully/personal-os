@@ -7,19 +7,20 @@ import { Icon } from "../../components/icons";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { spacing, useTheme, workspaceColor } from "../../theme";
+import { agendaDay } from "./agenda-day";
+import { AgendaTimeline, AllDayStrip } from "./agenda-timeline";
 import { AttendanceActions } from "./attendance";
 import { useCalendarToday, useNow } from "./data";
 import { EventRecordRow } from "./held-event";
 import { eventPlace, formatClock, formatDay } from "./logic";
 import {
+  currentAnswer,
   dayNotes,
   durationLabel,
-  freeBlockLabel,
   freeTimeCaveats,
   hasCompleteAvailability,
   mustDoSummary,
   occurrenceEvent,
-  restOfToday,
   startsInLabel,
   untilLabel,
 } from "./today";
@@ -29,7 +30,6 @@ import {
   type CalendarsById,
   Card,
   Copy,
-  EventRow,
   eventColor,
   SectionTitle,
 } from "./ui";
@@ -57,22 +57,6 @@ export function TodayView({ calendars }: { calendars: CalendarsById }) {
   return <TodayAnswer today={answer} now={now} calendars={calendars} />;
 }
 
-/**
- * On reconnect a paused read resumes fetching with the old success still cached. Keep its event
- * details, but wait for the new answer before showing free time.
- */
-export function currentAnswer(
-  today: CalendarToday,
-  read: Pick<ReturnType<typeof useCalendarToday>, "isRefetchError" | "fetchStatus">,
-): CalendarToday {
-  return read.isRefetchError || read.fetchStatus !== "idle"
-    ? {
-        ...today,
-        freeTime: { ...today.freeTime, coverage: { complete: false, reasons: ["stale"] } },
-      }
-    : today;
-}
-
 export function TodayAnswer({
   today,
   now,
@@ -89,24 +73,35 @@ export function TodayAnswer({
   // Late in the evening the next commitment can be just past midnight, so not part of today.
   const tomorrow =
     !!next && localDateToIso(localDateAt(new Date(next.startsAt), today.timeZone)) > today.date;
-  const rows = restOfToday(today);
   const caveats = freeTimeCaveats(today);
   const availabilityComplete = hasCompleteAvailability(today);
   const notes = availabilityComplete ? dayNotes(today.checks, today.timeZone, now) : [];
+  // Now and Next name their own events above, so the timeline holds what comes after them.
+  const { allDay, rows } = agendaDay({
+    events: [...today.allDay, ...today.later].map(occurrenceEvent),
+    day,
+    timeZone: today.timeZone,
+    now,
+    free: availabilityComplete ? today.freeTime.blocks : [],
+    notes,
+  });
   const { mustDos } = today.checks;
   const mustDoLine = mustDoSummary(mustDos, availabilityComplete);
   const hasRest =
-    today.allDay.length + rows.length > 0 ||
-    notes.length > 0 ||
+    rows.length > 0 ||
     caveats.length > 0 ||
     (availabilityComplete && today.freeTime.totalMinutes > 0);
-  const freeTotal = availabilityComplete && !!today.freeTime.totalMinutes && (
-    <Copy>{`${durationLabel(today.freeTime.totalMinutes)} free`}</Copy>
-  );
+  // One stretch of free time says its own length in the timeline.
+  const freeTotal = availabilityComplete &&
+    !!today.freeTime.totalMinutes &&
+    rows.filter(({ kind }) => kind === "free").length !== 1 && (
+      <Copy>{`${durationLabel(today.freeTime.totalMinutes)} free`}</Copy>
+    );
   // An event can end between two reads of the answer; it is then no longer happening.
   const happening = today.happeningNow.filter(({ endsAt }) => Date.parse(endsAt) > now.getTime());
   return (
     <>
+      <AllDayStrip items={allDay} calendars={calendars} />
       {happening.length > 0 && (
         <View style={{ gap: spacing.sm }}>
           <SectionTitle>Now</SectionTitle>
@@ -161,51 +156,7 @@ export function TodayAnswer({
         <View style={{ gap: spacing.sm }}>
           <SectionTitle>Rest of today</SectionTitle>
           {freeTotal}
-          {today.allDay.length + rows.length ? (
-            <Card rows>
-              {today.allDay.map((occurrence) => (
-                <EventRow
-                  key={`all-day-${occurrence.event.id}-${occurrence.startsAt}`}
-                  event={occurrenceEvent(occurrence)}
-                  day={day}
-                  timeZone={today.timeZone}
-                  calendars={calendars}
-                />
-              ))}
-              {rows.map((row) =>
-                row.kind === "free" ? (
-                  <RecordRow
-                    key={row.key}
-                    title={`Free · ${durationLabel(row.block.minutes)}`}
-                    subtitle={freeBlockLabel(row.block, today.timeZone)}
-                    leading={<Icon name="clock" size={18} color={t.secondary} />}
-                    interactive={false}
-                  />
-                ) : (
-                  <EventRow
-                    key={row.key}
-                    event={occurrenceEvent(row.occurrence)}
-                    day={day}
-                    timeZone={today.timeZone}
-                    calendars={calendars}
-                  />
-                ),
-              )}
-            </Card>
-          ) : null}
-          {notes.map((note) => (
-            <View
-              key={note.key}
-              style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}
-            >
-              <Icon
-                name={note.kind === "meal" ? "categoryDining" : "attention"}
-                size={16}
-                color={t.secondary}
-              />
-              <Copy>{`${note.title}, ${note.when}.`}</Copy>
-            </View>
-          ))}
+          <AgendaTimeline rows={rows} day={day} timeZone={today.timeZone} calendars={calendars} />
           {caveats.map((caveat) => (
             <Copy key={caveat}>{caveat}</Copy>
           ))}

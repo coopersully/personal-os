@@ -626,6 +626,8 @@ export interface FinanceSetupDraftInput {
     accountId?: string | null;
     currencyCode?: string | null;
     anchorDate?: string | null;
+    /** An earlier due date on the bill's own day of the month, when one is known. */
+    dueAnchorDate?: string | null;
     id: string;
     revision: number;
     displayName: string;
@@ -872,6 +874,18 @@ function billCalendar(date: string, cadence: string, anchor?: string | null) {
   return { start: date, offset: 0 };
 }
 
+/** The first of `anchors` whose day of the month a bill due on `date` still keeps, if any does. */
+export function financeSetupBillAnchor(
+  date: string | null,
+  cadence: string,
+  ...anchors: readonly (string | null | undefined)[]
+): string | null {
+  if (!date) return null;
+  return (
+    anchors.find((anchor) => anchor && billCalendar(date, cadence, anchor).start === anchor) ?? null
+  );
+}
+
 /**
  * The next expected date of a bill last charged on `last`: one step after it, moved forward a
  * step at a time until it's on or after `asOf`.
@@ -1031,7 +1045,9 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     const balanceCents = cash.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
     let billsBeforePaydayCents = 0;
     let billsBeforePaydayCount = 0;
-    const anchors = new Map(input.obligations.map((row) => [row.id, row.anchorDate]));
+    const anchors = new Map(
+      input.obligations.map((row) => [row.id, row.dueAnchorDate ?? row.anchorDate]),
+    );
     let chargedToCard = false;
     const cardIds = new Set(
       input.accounts.filter((account) => account.kind === "debt").map((account) => account.id),

@@ -3,7 +3,7 @@ import { localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { useContext } from "react";
 import { gridDayLabel, monthCellEvents } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
-import { formatDay } from "./logic";
+import { formatDay, occurrenceKey } from "./logic";
 import { CalendarEventNavigation, type CalendarsById } from "./ui";
 import { EventChip } from "./week-grid.web";
 
@@ -100,7 +100,7 @@ export function MonthGrid({
               </button>
               {shown.map((event) => (
                 <EventChip
-                  key={event.id}
+                  key={occurrenceKey(event)}
                   t={t}
                   event={event}
                   day={day}

@@ -161,8 +161,8 @@ A full-scope configuration is not successful execution. Collect every distinct s
 matrix member and exact candidate identity required above, then check the normal metadata gate.
 Browser jobs allow 50 minutes including dependency downloads and artifact retention, with browser execution separately
 bounded to 30 minutes. Metadata uses [one bounded source observation](#ci-metadata-isolation)
-and releases its runner while source jobs are pending. Individual test timeouts and
-assertions remain unchanged.
+and releases its runner while source jobs are pending. These budgets do not change
+individual test timeouts.
 
 Hosted capacity, permissions, provider outages and native dependencies can still block delivery.
 Existing failure diagnosis and bounded retry rules continue to apply; a failed metadata gate after

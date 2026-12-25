@@ -571,17 +571,17 @@ the Mac Mini itself and passes it that way: Metro peaked at 5.0 GB in a measured
 export, more than the Mini's Docker VM has. Production has served this output since December 25.
 
 CI builds one export per run in **Web release candidate**, checks nginx delivery and compares
-the image's stamp with the uploaded candidate. Shard 1 of each browser project downloads that
+the image's stamp with the uploaded candidate. Every browser shard downloads that
 output and runs `node scripts/check-web-release.mjs <output-dir> --ci-candidate`. It requires
 target `e2e`, revision `GITHUB_SHA`, an empty `EXPO_PUBLIC_API_BASE_URL` for same-origin
-requests and exactly `http://127.0.0.1:5184` for both public URLs. Then `release-host-journey`
-`public-documentation` and `expo-account-journeys` run against `PERSONAL_OS_E2E_EXPORT_DIR`. The browser compares
+requests and exactly `http://127.0.0.1:5184` for both public URLs. Then the whole suite runs
+against `PERSONAL_OS_E2E_EXPORT_DIR`. The browser compares
 the served shell identity with the sign-in control and exercises signup and an authenticated
 deep link. The Mail journey creates a temporary draft on the isolated API, restores two
 pending markers and clicks **Check again**. It blocks and counts send attempts, requires a
 new revision with the same content and checks that the other draft and marker survived.
 This tests recovery within the export. The old-tab rollback uses a simulated write on fixture
-builds. Rollback across identified candidates remains open. The standard matrix runs on Vite.
+builds. Rollback across identified candidates remains open.
 
 **macOS package (Intel, unsigned)** packages the separate Expo desktop export with
 `tauri build --bundles app --no-sign`. It remains a reporting job. Promotion requires

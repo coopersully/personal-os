@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, request } from "@playwright/test";
+import { test } from "./recovery-fixtures.js";
 import { signInAs } from "./session.js";
 
 // The everyday journeys in the interface production serves, at desktop and phone widths.
@@ -90,15 +91,16 @@ test("no page scrolls sideways, down to a 320 px phone", async ({ page, isMobile
   }
 });
 
-test("a task is added, found by search, completed and gone after a reload", async ({ page }) => {
+test("a task is added, found by search, completed and gone from a fresh page", async ({ page }) => {
   await signInAs(page, "demo-full");
   const name = `Browser task ${Date.now()}`;
   await page.goto("/tasks");
   await page.getByRole("main").getByRole("button", { name: "Add task", exact: true }).click();
   await page.getByRole("textbox", { name: "Title", exact: true }).fill(name);
-  await written(page, /^\/v1\/tasks$/, "POST", () =>
+  const added = await written(page, /^\/v1\/tasks$/, "POST", () =>
     page.getByRole("main").getByRole("button", { name: "Add task", exact: true }).click(),
   );
+  const { id } = (await added.json()).task;
   await closed(page.getByRole("textbox", { name: "Title", exact: true }));
   await page.goto("/tasks");
   await page.getByRole("button", { name: "Search Tasks", exact: true }).click();
@@ -108,8 +110,15 @@ test("a task is added, found by search, completed and gone after a reload", asyn
   await written(page, /^\/v1\/tasks\//, "POST", () =>
     page.getByRole("checkbox", { name: `Complete ${name}` }).click(),
   );
-  await page.reload();
-  await expect(title(page, "To-do")).toBeVisible({ timeout: 30_000 });
+  expect((await (await page.request.get(`/v1/tasks/${id}`)).json()).task.lifecycle).toBe(
+    "completed",
+  );
+  // The address keeps the search, so load the page without it.
+  await page.goto("/tasks");
+  // Other tasks are listed before this one's absence means anything.
+  await expect(page.getByRole("button", { name: /^Open task: / }).first()).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(page.getByRole("button", { name: `Open task: ${name}` })).toHaveCount(0);
 });
 
@@ -162,8 +171,8 @@ test("transactions filter by search and open their own record", async ({ page })
     .getByRole("button", { name: /^Corner Cafe\b/ })
     .first()
     .click();
-  await expect(page).toHaveURL(/transaction/);
-  await expect(page.getByRole("main").getByText("Corner Cafe").first()).toBeVisible();
+  await expect(page).toHaveURL(/[?&]transactionId=/);
+  await expect(page.getByText("Discuss this transaction")).toBeVisible();
 });
 
 test("another account sees none of the first account's records", async ({ page }) => {
@@ -176,8 +185,18 @@ test("another account sees none of the first account's records", async ({ page }
   expect((await page.request.get(`/v1/finances/transactions/${id}`)).status()).toBe(404);
 });
 
-test("a profile change saves, survives a reload and can be put back", async ({ page }) => {
+test("a profile change saves, survives a reload and can be put back", async ({ page, cleanup }) => {
   await signInAs(page, "demo-full");
+  const context = await request.newContext({
+    baseURL: new URL(page.url()).origin,
+    storageState: await page.context().storageState(),
+  });
+  const { displayName } = (await (await context.get("/v1/me")).json()).user;
+  cleanup(async () => {
+    const restored = await context.patch("/v1/me", { data: { displayName } });
+    expect(restored.ok()).toBe(true);
+    await context.dispose();
+  });
   await page.goto("/settings?page=profile");
   const first = page.getByLabel("First name", { exact: true });
   const original = await first.inputValue();

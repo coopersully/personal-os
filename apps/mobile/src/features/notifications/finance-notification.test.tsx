@@ -122,6 +122,30 @@ it("renders a contextual question absent from the transaction queue with an actu
     params: { view: "Conversation" },
   });
 });
+it("opens the app's own screen for each kind of update", async () => {
+  const id = "20000000-0000-4000-8000-000000000001";
+  for (const [webPath, target] of [
+    [
+      `/finances/review?contextualQuestion=${id}`,
+      `/finance-chat-reference?id=${id}&kind=contextual_question`,
+    ],
+    [`/finances/review?case=${id}`, `/finance-chat-reference?id=${id}&kind=review_case`],
+    [
+      `/finances/review?approval=${id}`,
+      `/finances/assistant?view=For+you&review=finance-approval%3A${id}`,
+    ],
+    ["/finances/review", "/finances/assistant?view=For+you"],
+    ["/finances/activity", "/finances/assistant?view=Activity"],
+  ]) {
+    h.get.mockResolvedValue({ detail: { ...detail, webPath } });
+    const view = mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    expect(h.push).toHaveBeenLastCalledWith(target);
+    expect(screen.queryByRole("button", { name: /Open in web/ })).toBeNull();
+    view.unmount();
+  }
+  expect(h.open).not.toHaveBeenCalled();
+});
 it("shows current pending action and blocked run summaries rather than an empty transaction queue", async () => {
   for (const source of [
     {

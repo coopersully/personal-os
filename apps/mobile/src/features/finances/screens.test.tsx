@@ -1664,6 +1664,15 @@ it("does not offer category approval for an ambiguous transfer", async () => {
   mount(<FinanceTransactionScreen />);
   await screen.findByRole("button", { name: /^Category/ });
   expect(screen.queryByRole("button", { name: "Approve category" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "It’s a transfer" }));
+  await waitFor(() =>
+    expect(h.api.resolveFinanceReview).toHaveBeenCalledWith("review", {
+      action: "confirm_transfer",
+      expectedTransactionUpdatedAt: transaction.updatedAt,
+      learnMerchant: "never",
+      rationale: null,
+    }),
+  );
 });
 
 it("keeps healthy overview cards quiet and opens account explanations without navigating", async () => {
@@ -3598,14 +3607,13 @@ it("retains a transaction's review on failed categorization and reports recovery
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
       id: expect.anything(),
-      description:
-        "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+      description: "Couldn’t confirm the change. Refreshing the transaction before you try again.",
     }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(
     screen.queryByText(
-      "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+      "Couldn’t confirm the change. Refreshing the transaction before you try again.",
     ),
   ).toBeNull();
 });

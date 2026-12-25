@@ -140,6 +140,7 @@ export const settingsScreenPaths: ReadonlySet<string> = new Set([
   "/settings/agents/policy",
   "/settings/security/device",
   "/settings/security/create-invitation",
+  "/settings/security/delete-account",
   "/settings/calendar/new",
   "/settings/calendar/source",
   "/settings/connections/account",

@@ -318,6 +318,11 @@ function Security({
                 )
               }
             />
+            <SettingsRow
+              label="Delete account"
+              icon="trash"
+              onPress={() => router.push("/settings/security/delete-account")}
+            />
           </Section>
         </>
       )}

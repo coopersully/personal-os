@@ -5,10 +5,10 @@ const page = (name: string) =>
   readFileSync(new URL(`../../../content/public/${name}.html`, import.meta.url), "utf8");
 
 describe("what the public pages say people can do", () => {
-  it("sends account deletion to support, because Settings has no such control", () => {
+  it("sends account deletion to Settings, and to support only without a sign-in", () => {
     const [, chapter = ""] = page("docs/guide").split("<!-- chapter:data:Your data -->");
-    expect(chapter).toContain('to delete your account, <a href="/support/">contact support</a>.');
-    expect(chapter).not.toMatch(/from Settings/);
+    expect(chapter).toContain("open Settings, Security, Delete account.");
+    expect(page("privacy")).toContain("open Settings, Security, Delete account in nohmi.");
     expect(page("support")).toContain("account deletion");
   });
 

@@ -25,6 +25,7 @@ import {
   createCustomAutomationSchema,
   createHabitInputSchema,
   createManagedMailListSchema,
+  deleteAccountInputSchema,
   executeFinanceReviewBatchInputSchema,
   financeAgentStepsSchema,
   financeAttentionSnapshotSchema,
@@ -1498,6 +1499,23 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/me": {
         get: { security, responses: { 200: { description: "Current user" } } },
         patch: { security, responses: { 200: { description: "Current user updated" } } },
+      },
+      "/v1/me/delete": {
+        post: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(deleteAccountInputSchema, { io: "input" }),
+              },
+            },
+          },
+          responses: {
+            204: { description: "Account and its data deleted" },
+            403: { description: "Wrong password, or not the person's own session" },
+          },
+        },
       },
       "/v1/setup": {
         patch: { security, responses: { 200: { description: "Account setup progress saved" } } },

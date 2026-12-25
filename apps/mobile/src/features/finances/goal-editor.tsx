@@ -283,7 +283,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           <SectionFootnote>
             {timezone ? "" : "Set your account timezone in Settings to choose a deadline. "}
             {snapshot
-              ? "Saving a change starts a new version of the goal, so its progress will need confirming again."
+              ? "Your confirmed progress stays as it is."
               : "Progress is confirmed separately once the goal exists."}
           </SectionFootnote>
         </FormBody>

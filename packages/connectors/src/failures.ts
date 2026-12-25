@@ -143,6 +143,15 @@ export async function connectorHttpError(
       status: response.status,
     });
   }
+  if (provider === "plaid" && safeProviderError === "ITEM_NOT_FOUND") {
+    return new ConnectorError({
+      category: "rejected",
+      code: "plaid_item_not_found",
+      disposition: "operator",
+      message: "Plaid rejected the request.",
+      status: response.status,
+    });
+  }
   if (provider === "plaid" && safeProviderError === "RATE_LIMIT_EXCEEDED") {
     return new ConnectorError({
       category: "rate_limited",
@@ -437,6 +446,7 @@ async function readPlaidErrorCode(response: Response): Promise<string | null> {
     const errorCode = objectDetails(JSON.parse(serialized))?.error_code;
     return typeof errorCode === "string" &&
       (errorCode === "INVALID_API_KEYS" ||
+        errorCode === "ITEM_NOT_FOUND" ||
         errorCode === "RATE_LIMIT_EXCEEDED" ||
         plaidReconnectItemErrors.has(errorCode))
       ? errorCode

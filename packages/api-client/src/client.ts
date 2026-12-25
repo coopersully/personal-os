@@ -9,6 +9,7 @@ import type {
   CredentialPermissions,
   DailyBrief,
   DecisionDeferrals,
+  DeleteAccountInput,
   DesktopActivityPage,
   Invitation,
   LoginInput,
@@ -747,6 +748,10 @@ export function createApiClient(options: ClientOptions) {
         body: JSON.stringify(input),
         method: "POST",
       });
+    },
+
+    async deleteAccount(input: DeleteAccountInput): Promise<void> {
+      await request<void>("/v1/me/delete", { body: JSON.stringify(input), method: "POST" });
     },
 
     async resendEmailVerification(): Promise<void> {

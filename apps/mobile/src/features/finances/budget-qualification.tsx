@@ -115,6 +115,22 @@ export function BudgetScope({ month }: { month: string }) {
     setPreview(null);
   }, [selection, source]);
   const candidates = read.data?.state === "unavailable" ? read.data.candidates : [];
+  // Start from the newest approved budget and every US dollar account in planning. The person still
+  // reviews the exact scope before confirming it, and anything they already chose stays.
+  const suggested = useRef(false);
+  const newest = candidates[0]?.budgetVersionId;
+  const planned = accounts.data?.accounts
+    .filter((account) => account.includeInPlanning && account.currencyCode === "USD")
+    .map((account) => account.id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fills in once, when both reads arrive.
+  useEffect(() => {
+    if (suggested.current || !newest || !planned) return;
+    suggested.current = true;
+    if (version || accountIds.length || usd) return;
+    setVersion(newest);
+    setAccountIds(planned);
+    setUsd(planned.length > 0);
+  }, [newest, planned]);
   const accountName = (id: string) =>
     accounts.data?.accounts.find((account) => account.id === id)?.name ?? "Unavailable account";
   const ready =

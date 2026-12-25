@@ -123,14 +123,14 @@ disconnected bank end to end, and duplicate accounts.
 - [ ] **The agent's spendable figure uses a different formula from the screens.** Return the same number.
 - [ ] **Joint accounts scale the balance to the person's share but not the bills.** Needs a product
       decision.
-- [ ] **A budget tied to a pay source that ended has no payday.** Fall back to the next confirmed one.
+- [x] **A budget tied to a pay source that ended has no payday.** It now uses the next confirmed one.
 - [ ] A net refund in a category with no limit does not cover an overrun.
 - [ ] Twice-monthly bills count once a month.
 - [ ] Monthly pay due on the 1st but paid early can be learned as the 30th.
 - [ ] A month-end bill paid a day or two late can settle on the 28th after February. Keep the original
       due day.
 - [ ] Budget groups leave out spending with no category without saying so.
-- [ ] The agent reads an unknown goal balance as zero.
+- [x] The agent read an unknown goal balance as zero. It is now empty until someone confirms it.
 
 ### Blocked or dead ends
 
@@ -177,7 +177,10 @@ Found while cleaning up a real account with a year of history.
       now accepted while it still waits for another side, and is saved as money in.
 - [x] **Refused repayment matches left questions nobody could close.** They close when the
       reimbursement is matched or cancelled, and upkeep closes any left from before.
-- [ ] Confirm the budget's accounts when the person approves a budget, so agents need no extra step.
+- [x] **Confirming a budget's accounts started from a blank form.** It now starts with the newest approved
+      budget and the US dollar accounts in planning. The person still reviews and confirms it.
+- [ ] Decide whether approving a budget should confirm its accounts too. A confirmed month cannot be
+      changed, and the product plan has the person confirm it separately.
 - [x] **The glance looked stale to agents after edits.** It is worked out on every read. Its time is the
       oldest bank balance, and its count covers only questions already asked. The tool now says so.
 

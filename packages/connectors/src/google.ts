@@ -1652,16 +1652,22 @@ function gmailBodies(root: z.infer<typeof gmailPartSchema>) {
 }
 
 function splitAddresses(value: string): Array<{ address: string; name: string | null }> {
-  return value
-    .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
-    .map((entry) => parseMailAddress(entry))
-    .filter((entry) => entry.address);
+  return (
+    value
+      .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+      .map((entry) => parseMailAddress(entry))
+      // `undisclosed-recipients:;` names nobody.
+      .filter((entry) => entry.address.includes("@"))
+  );
 }
 
 function parseMailAddress(value: string): { address: string; name: string | null } {
-  const match = value.trim().match(/^(?:"?([^"<]+?)"?\s*)?<([^>]+)>$/);
-  if (match) return { address: String(match[2]).trim(), name: match[1]?.trim() || null };
-  return { address: value.trim(), name: null };
+  const match = value.trim().match(/^(.*)<([^<>]+)>$/s);
+  if (!match) return { address: value.trim(), name: null };
+  const name = String(match[1]).trim();
+  // Quotes around the whole name are syntax; quotes inside it, as in John "Johnny" Doe, are the name.
+  const quoted = name.match(/^"((?:[^"\\]|\\.)*)"$/)?.[1]?.replace(/\\(.)/g, "$1");
+  return { address: String(match[2]).trim(), name: (quoted ?? name).trim() || null };
 }
 
 function normalizeChange(event: GoogleEvent, fallbackTimezone: string): RemoteEventChange {

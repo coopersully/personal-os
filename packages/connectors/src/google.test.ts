@@ -724,6 +724,45 @@ describe("Google Calendar connector", () => {
     expect(String(fetch.mock.calls[3]?.[0])).not.toContain("syncToken=");
   });
 
+  it("reads the address of a Gmail sender whose name contains quotes", async () => {
+    const fetch = queued(
+      response({ labels: [{ id: "INBOX", name: "Inbox" }] }),
+      response({ emailAddress: "user@example.com", historyId: "history-names" }),
+      response({ threads: [{ id: "names" }] }),
+      response({
+        id: "names",
+        messages: [
+          {
+            id: "message",
+            internalDate: "1783958400000",
+            labelIds: ["INBOX"],
+            payload: {
+              headers: [
+                { name: "From", value: 'John "Johnny" Doe <john@example.com>' },
+                {
+                  name: "To",
+                  value: '"Doe, \\"JD\\" Jane" <jane@example.com>, "" <plain@example.com>, bare@example.com',
+                },
+                { name: "Cc", value: "undisclosed-recipients:;" },
+              ],
+              mimeType: "text/plain",
+            },
+          },
+        ],
+      }),
+    );
+    const [thread] = (await connector(fetch).syncMail?.(fresh, null))?.value.threads ?? [];
+    expect(thread).toMatchObject({
+      from: { address: "john@example.com", name: 'John "Johnny" Doe' },
+      messages: [{ cc: [] }],
+      to: [
+        { address: "jane@example.com", name: 'Doe, "JD" Jane' },
+        { address: "plain@example.com", name: null },
+        { address: "bare@example.com", name: null },
+      ],
+    });
+  });
+
   it("leaves an unsent Gmail reply out of its conversation", async () => {
     const message = (id: string, internalDate: string, labelIds: string[], from: string) => ({
       id,

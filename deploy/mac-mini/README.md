@@ -67,8 +67,8 @@ already deployed. Install the new controller before it can deploy the merge comm
 1. Add DNS and tunnel ingress for `api.nohmi.xyz` and `mcp.nohmi.xyz`. Leave the apex alone.
 2. Confirm no operation is running, then unload the continuous controller. The current release
    keeps serving. Merge, and wait for the merge commit's push CI to pass.
-3. Copy `api.env`, `mcp.env`, `gateway.conf`, `config.json`, `compose.json` and the installed
-   controller folder to a private backup. Record the running image names.
+3. Copy `api.env`, `mcp.env`, `gateway.conf`, `config.json`, `compose.json`, `activation.json`,
+   `continuous-state.json` and the installed controller folder to a private backup. Record the running image names.
 4. Install the merge commit's `deploy/mac-mini` files as the controller, and the same
    `gateway.conf` in the runtime with mode 0444.
 5. In `api.env` set `API_BASE_URL`, `APP_BASE_URL`, `MCP_RESOURCE_URL` and `ALLOWED_ORIGINS` (both
@@ -80,18 +80,30 @@ already deployed. Install the new controller before it can deploy the merge comm
 6. In `mcp.env` set `APP_BASE_URL`, `OAUTH_AUTHORIZATION_SERVER_URL`, `MCP_PUBLIC_URL`,
    `MCP_RESOURCE_URL` and `MCP_ALLOWED_ORIGINS`, and add `LEGACY_MCP_PUBLIC_URL` and
    `LEGACY_OAUTH_AUTHORIZATION_SERVER_URL`. `environmentFiles` in `compose.mjs` has the values.
-7. Load the controller. It builds the merge commit with the new addresses, backs up, and
+7. Run the new controller's `cli.mjs check` while the old release still serves. It catches a
+   gateway or Compose mismatch, not a wrong environment value, so reread the edited URLs. A wrong
+   value stops the API only after the old release has stopped. Then load the controller. It builds the merge commit with the new addresses, backs up, and
    recreates the application and gateway.
-8. Confirm the served website bundle calls `https://api.nohmi.xyz`. Then point `nohmi.xyz` and
+8. Confirm the running website image calls `https://api.nohmi.xyz` by searching its built files
+   with `docker exec`; the public name still shows the parking page. Then point `nohmi.xyz` and
    `www` at the tunnel and remove the parking redirect. Until this step the previous website
    redirects to the parking page, so do it at once.
 
-To go back, unload the controller and stop the application. Restore the backed-up environment
-files, gateway, `config.json`, `compose.json` and controller together with the previous images,
-then use `check` and `publish`. Do not mix them: the previous images reject agent connections
-under the new values. Keep the database. If the merge commit added a migration, confirm the
-previous images accept it first. The website redirect is temporary (302), so browsers do not keep
-it after a rollback.
+To go back:
+
+1. Unload the controller and keep it unloaded until main has a newer commit that is safe to
+   deploy with the old addresses, such as a revert. Otherwise it deploys the merge commit again.
+2. Stop the application. Restore the backed-up environment files, gateway, `config.json`,
+   `compose.json`, `activation.json` and controller together. Do not mix them with the new ones:
+   the previous images reject agent connections under the new values.
+3. Keep the database. If the merge commit added a migration, confirm the previous images accept it.
+4. Archive the current `continuous-state.json` outside its active path, as
+   [recovery](continuous.md#transaction-maintenance-and-recovery) describes. Run `check`, then
+   `publish`.
+5. If step 8 was done, restore the parking redirect for `nohmi.xyz` and `www`.
+
+Website sessions and agent connections made on the new names stop working after a rollback. The
+website redirect is temporary (302), so browsers do not keep it.
 
 Browser storage does not follow a redirect. Before the move, check that no mail send is
 unconfirmed; device-only website preferences start fresh on the new address.

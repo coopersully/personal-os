@@ -103,6 +103,13 @@ final class NativeTests: XCTestCase {
     for other in ["https://custom.test|a", "https://api.nohmi.xyz.custom.test|a"] {
       XCTAssertEqual(recordIdentity(other), other)
     }
+    let due = "2026-12-24T12:00:00Z"
+    XCTAssertEqual(
+      notificationID("https://api.nohmi.xyz|a", "task", "1", due),
+      notificationID("https://nohmi-api.coopersully.me|a", "task", "1", due))
+    XCTAssertNotEqual(
+      notificationID("https://api.nohmi.xyz|a", "task", "1", due),
+      notificationID("https://api.nohmi.xyz|b", "task", "1", due))
   }
   func testCanonicalServerIsolation() throws {
     XCTAssertEqual(try canonicalOrigin("https://API.EXAMPLE.com:443/"), "https://api.example.com")

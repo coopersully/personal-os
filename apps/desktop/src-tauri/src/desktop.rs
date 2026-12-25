@@ -429,10 +429,10 @@ fn server_switch_cleanup(
 ) -> Vec<serde_json::Value> {
     let mut operations = vec![serde_json::json!({"op":"clear"})];
     if let Some(account) = old_account {
-        operations.push(serde_json::json!({"op":"ritual_store_delete","identity":format!("{old_origin}|{account}")}));
+        operations.push(serde_json::json!({"op":"ritual_store_delete","identity":crate::ritual::identity_key(old_origin, account)}));
     }
     operations.push(
-        serde_json::json!({"op":"ritual_store_delete","identity":format!("recovery|{old_origin}")}),
+        serde_json::json!({"op":"ritual_store_delete","identity":crate::ritual::recovery_key(old_origin)}),
     );
     operations.push(serde_json::json!({"op":"keychain_delete","serverUrl":old_origin}));
     // Switching always starts signed out, including a previously used destination.
@@ -789,6 +789,16 @@ mod tests {
         };
         assert!(forgets(HOSTED_SERVER));
         assert!(!forgets("https://new.test"));
+        // Hosted records keep their first name, so leaving the hosted service must delete that one.
+        let left = server_switch_cleanup(HOSTED_SERVER, Some("account"), "https://new.test");
+        for identity in [
+            format!("{LEGACY_HOSTED_SERVER}|account"),
+            format!("recovery|{LEGACY_HOSTED_SERVER}"),
+        ] {
+            assert!(
+                left.contains(&serde_json::json!({"op":"ritual_store_delete","identity":identity}))
+            );
+        }
     }
 
     #[test]

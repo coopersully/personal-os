@@ -499,7 +499,10 @@ private func nativeDigest(_ parts: [String]) -> String {
 
 func nativeFingerprint(_ value: String) -> String { nativePrefix + nativeDigest([value]) }
 
-func notificationID(_ parts: String...) -> String { nativePrefix + nativeDigest(parts) }
+/// Uses the record name, so snoozes, receipts and scheduled notifications keep their IDs.
+func notificationID(_ parts: String...) -> String {
+  nativePrefix + nativeDigest(parts.map(recordIdentity))
+}
 
 func canonicalNotificationID(_ identifier: String) -> String {
   let parts = identifier.split(separator: ".", omittingEmptySubsequences: false)

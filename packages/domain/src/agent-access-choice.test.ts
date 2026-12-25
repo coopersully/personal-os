@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentAccessAreas,
+  agentAccessLevels,
   agentAccessOptions,
+  changedAccessScopes,
   chosenAccessScopes,
   packAuthorizeRequest,
   unpackAuthorizeRequest,
@@ -26,6 +29,29 @@ describe("access choices", () => {
       { area: "finances", levels: ["off", "read"] },
       { area: "today", levels: ["off", "read"] },
     ]);
+  });
+  it("changes only the areas named, and never adds acting without review", () => {
+    expect(agentAccessLevels(asked)).toEqual({
+      mail: "change",
+      tasks: "change",
+      finances: "read",
+      today: "read",
+    });
+    // An area that stays on Change keeps what the connection already had there.
+    expect(changedAccessScopes(asked, { mail: "change" })).toEqual(
+      expect.arrayContaining([...asked]),
+    );
+    expect(changedAccessScopes(asked, { mail: "read", tasks: "off", today: "off" })).toEqual([
+      "mail:read",
+      "finances:read",
+    ]);
+    const everything = Object.fromEntries(
+      agentAccessAreas.map((area) => [area, "change" as const]),
+    );
+    const raised = changedAccessScopes(["mail:read"], everything);
+    expect(raised.filter((scope) => scope.endsWith(":execute"))).toEqual([]);
+    expect(raised).not.toContain("today:delegate");
+    expect(raised).toContain("finances:maintain");
   });
   it("grants nothing beyond the choice", () => {
     expect(chosenAccessScopes(asked, { mail: "read", tasks: "change", finances: "off" })).toEqual([

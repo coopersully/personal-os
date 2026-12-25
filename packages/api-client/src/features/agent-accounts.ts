@@ -1,4 +1,5 @@
 import type {
+  AgentAccessChoice,
   AgentAccount,
   AgentAccountDirectory,
   AgentOverview,
@@ -26,6 +27,12 @@ export function createAgentAccountApi(request: Request) {
         method: "PATCH",
         body: JSON.stringify(input),
       }),
+    /** Raises or lowers what a connected app may do. Areas left out stay as they are. */
+    changeAgentAccess: (id: string, access: AgentAccessChoice) =>
+      request<{ access: AgentAccessChoice }>(
+        `/v1/agent-accounts/connections/${encodeURIComponent(id)}/access`,
+        { method: "PATCH", body: JSON.stringify(access) },
+      ),
     linkAgentAccountConnection: (
       id: string,
       input: { agentAccountId: string | null; platform?: AgentPlatform },

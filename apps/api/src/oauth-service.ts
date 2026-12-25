@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   accessTokens,
   type Database,
@@ -9,13 +9,14 @@ import {
   users,
 } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   accountEntitlementFields,
   accountEntitlements,
   listedCredentialPermissions,
   requireCredentialIssuance,
 } from "./account-entitlements.js";
+import { lockConnectionGrants, retireConnection } from "./connection-access-service.js";
 import { AppError } from "./errors.js";
 import {
   type OAuthActorIdentity,
@@ -219,44 +220,24 @@ export function createOAuthService(options: {
     }
     return null;
   };
-  /** Ends one sign-in: every token renewed from it, and no other connection of the same app. */
+  /**
+   * Ends the sign-in a token belongs to, and no other connection of the same app. A token that
+   * already ended says nothing about the sign-in that may have replaced it on the same connection.
+   */
   const endConnection = async (
     transaction: Pick<Database, "select" | "update">,
-    presented: { accessTokenId: string; clientId: string; userId: string },
+    presented: { accessTokenId: string; userId: string },
   ) => {
     const [origin] = await transaction
-      .select({ connectionId: accessTokens.authorizationConnectionId })
+      .select({
+        connectionId: accessTokens.authorizationConnectionId,
+        revokedAt: accessTokens.revokedAt,
+      })
       .from(accessTokens)
       .where(eq(accessTokens.id, presented.accessTokenId))
       .limit(1);
-    if (!origin) return false;
-    const ended = await transaction
-      .update(accessTokens)
-      .set({ revokedAt: now() })
-      .where(
-        and(
-          eq(accessTokens.userId, presented.userId),
-          eq(accessTokens.clientId, presented.clientId),
-          eq(accessTokens.audience, resource),
-          eq(accessTokens.authorizationConnectionId, origin.connectionId),
-          isNull(accessTokens.revokedAt),
-        ),
-      )
-      .returning({ id: accessTokens.id });
-    if (!ended.length) return false;
-    await transaction
-      .update(oauthRefreshTokens)
-      .set({ replacedAt: now() })
-      .where(
-        and(
-          inArray(
-            oauthRefreshTokens.accessTokenId,
-            ended.map(({ id }) => id),
-          ),
-          isNull(oauthRefreshTokens.replacedAt),
-        ),
-      );
-    return true;
+    if (!origin || origin.revokedAt) return false;
+    return retireConnection(transaction, presented.userId, origin.connectionId, now());
   };
   return {
     getAuthorizationClient,
@@ -386,6 +367,8 @@ export function createOAuthService(options: {
       clientId: string;
       codeChallenge: string;
       redirectUri: string;
+      /** The app's earlier connection, which the new sign-in replaces and carries on. */
+      sameAs?: string | undefined;
       scopes: AccessScope[];
       userId: string;
     }) {
@@ -396,6 +379,7 @@ export function createOAuthService(options: {
         (await requireCredentialIssuance(transaction, input.userId))(input.scopes);
         const code = generateToken("oauth_code");
         await transaction.insert(oauthAuthorizationCodes).values({
+          authorizationConnectionId: input.sameAs ?? randomUUID(),
           clientId: input.clientId,
           codeChallenge: input.codeChallenge,
           codeHash: hashToken(code),
@@ -427,15 +411,46 @@ export function createOAuthService(options: {
             eq(oauthAuthorizationCodes.clientId, input.clientId),
             eq(oauthAuthorizationCodes.redirectUri, input.redirectUri),
             eq(oauthAuthorizationCodes.resource, resource),
-            isNull(oauthAuthorizationCodes.usedAt),
-            gt(oauthAuthorizationCodes.expiresAt, current),
           ),
         )
         .limit(1);
-      if (!code || pkceChallenge(input.codeVerifier) !== code.codeChallenge)
+      const connectionId = code?.authorizationConnectionId ?? null;
+      if (code?.usedAt && pkceChallenge(input.codeVerifier) === code.codeChallenge) {
+        // The same app asking twice at once is refused; much later, someone else holds its answer.
+        if (connectionId && current.getTime() - code.usedAt.getTime() > renewalOverlapMs) {
+          const ended = await db.transaction(async (transaction) => {
+            await lockConnectionGrants(transaction, code.userId, connectionId);
+            // A later sign-in may carry on this connection. Only the newest one's answer counts.
+            const [newest] = await transaction
+              .select({ id: oauthAuthorizationCodes.id })
+              .from(oauthAuthorizationCodes)
+              .where(
+                and(
+                  eq(oauthAuthorizationCodes.userId, code.userId),
+                  eq(oauthAuthorizationCodes.authorizationConnectionId, connectionId),
+                  isNotNull(oauthAuthorizationCodes.usedAt),
+                ),
+              )
+              .orderBy(desc(oauthAuthorizationCodes.usedAt))
+              .limit(1);
+            if (newest?.id !== code.id) return false;
+            return retireConnection(transaction, code.userId, connectionId, now());
+          });
+          if (ended) options.onConnectionEnded?.();
+        }
+        throw new AppError("unauthorized", "The authorization code has already been used.");
+      }
+      if (
+        !code ||
+        code.usedAt ||
+        code.expiresAt <= current ||
+        pkceChallenge(input.codeVerifier) !== code.codeChallenge
+      )
         throw new AppError("unauthorized", "The authorization code is invalid or expired.");
       return db.transaction(async (transaction) => {
-        await lockOAuthGrant(transaction, code.userId, code.clientId, resource);
+        await lockConnectionGrants(transaction, code.userId, connectionId, [
+          { clientId: code.clientId, resource },
+        ]);
         (await requireCredentialIssuance(transaction, code.userId))(code.scopes);
         const [used] = await transaction
           .update(oauthAuthorizationCodes)
@@ -453,8 +468,17 @@ export function createOAuthService(options: {
         // Code-row UPDATE may itself wait. Recheck at the actual issuance decision.
         if (code.expiresAt <= now())
           throw new AppError("unauthorized", "The authorization code is invalid or expired.");
-        return (await issue(code.userId, code.clientId, code.scopes, undefined, transaction))
-          .response;
+        // One agent has one sign-in, so the one it replaces ends as the new one starts.
+        if (connectionId) await retireConnection(transaction, code.userId, connectionId, now());
+        return (
+          await issue(
+            code.userId,
+            code.clientId,
+            code.scopes,
+            connectionId ?? undefined,
+            transaction,
+          )
+        ).response;
       });
     },
     async refresh(input: { clientId: string; refreshToken: string; resource: string }) {

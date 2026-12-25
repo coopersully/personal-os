@@ -16,8 +16,9 @@ Owner: Cooper. Approved December 25, 2026, from the
 
 - [x] Connecting while signed out opens sign-in, then returns to the approval.
 - [x] The approval offers Off, Read or Change per workspace and shows where it returns to.
-- [ ] Access can be changed later without reconnecting.
-- [ ] Reconnecting keeps the same agent and its schedules.
+- [ ] Access can be changed later without reconnecting. The API does it; the Agents page still needs
+      its controls.
+- [x] Reconnecting keeps the same agent and its schedules, unless the person says it is a new one.
 
 ## The Agents page
 

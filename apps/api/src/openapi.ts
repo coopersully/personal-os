@@ -1,6 +1,7 @@
 import {
   addCalendarEventFromMailResultSchema,
   addCalendarEventFromMailSchema,
+  agentAccessChoiceSchema,
   agentAccountLinkSchema,
   agentAccountRegistrationSchema,
   agentAccountSchema,
@@ -509,6 +510,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccount: z.toJSONSchema(agentAccountSchema),
         AgentAccountRegistration: z.toJSONSchema(agentAccountRegistrationSchema),
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
+        AgentAccessChoice: z.toJSONSchema(agentAccessChoiceSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
         SetAppearanceInput: z.toJSONSchema(setAppearanceInputSchema, { io: "input" }),
@@ -1231,6 +1233,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           summary: "Link a connection to an account or create a separate identity",
           requestBody: jsonRequest("AgentAccountLink"),
           responses: { 200: { description: "Linked account; connection authority unchanged" } },
+        },
+      },
+      "/v1/agent-accounts/connections/{id}/access": {
+        patch: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          parameters: [taskIdParameter],
+          summary: "Set a connected app to off, read or change per area",
+          requestBody: jsonRequest("AgentAccessChoice"),
+          responses: {
+            200: { description: "The connection's access now; it applies to its next request" },
+            404: { description: "The app is no longer connected" },
+          },
         },
       },
       "/v1/workspaces/{workspace}/search": {

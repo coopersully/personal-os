@@ -11,10 +11,12 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FormFeedback } from "../../components/feedback-places";
 import { FootButton } from "../../components/forms/foot-buttons";
+import { ToggleRow } from "../../components/forms/form-rows";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
 import { NohmiMark } from "../../components/nohmi-mark";
 import { Placeholder } from "../../components/placeholder";
+import { relativeTime } from "../../components/when";
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SetupPage, SetupRows } from "../auth/setup-page";
@@ -46,6 +48,16 @@ const levels: Record<AgentAccessLevel, string> = { off: "Off", read: "Read", cha
  */
 const brandOf = (host: string) =>
   host === "claude.ai" || host === "claude.com" ? "claude" : undefined;
+
+/** Starts where the person left this app before, or at everything it asks for the first time. */
+const startingLevel = (
+  offered: readonly AgentAccessLevel[],
+  before: AgentAccessLevel | undefined,
+): AgentAccessLevel => {
+  const order: readonly AgentAccessLevel[] = ["off", "read", "change"];
+  const most = order.indexOf(before ?? "off");
+  return offered.findLast((level) => order.indexOf(level) <= most) ?? "off";
+};
 
 /** Local apps return to a port on this computer, which means nothing to a person. */
 const placeOf = (host: string) =>
@@ -147,6 +159,7 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
   const { session } = useAuth();
   const action = useSettingsAction();
   const [changed, setChanged] = useState<AgentAccessChoice>({});
+  const [sameAgent, setSameAgent] = useState(true);
   const [leaving, setLeaving] = useState(false);
   const asked = useQuery({
     queryKey: ["oauth-approval", session.epoch(), request],
@@ -203,16 +216,28 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
       />
     );
 
-  // Everything the app asked for, until the person lowers it.
+  const earlier = sameAgent ? approval.earlier : null;
   const access: AgentAccessChoice = Object.fromEntries(
-    approval.options.map(({ area, levels }) => [area, changed[area] ?? levels.at(-1)]),
+    approval.options.map(({ area, levels }) => [
+      area,
+      changed[area] ??
+        (earlier && !approval.allOrNothing
+          ? startingLevel(levels, earlier.access[area])
+          : levels.at(-1)),
+    ]),
   );
   const nothing = Object.values(access).every((level) => level === "off");
   const busy = action.pending || leaving;
   const brand = brandOf(approval.returnsTo);
   const connect = async () => {
     const result = await action.run(
-      (api) => api.approveOAuth({ request, access, account: user.id }),
+      (api) =>
+        api.approveOAuth({
+          request,
+          access,
+          account: user.id,
+          ...(earlier ? { sameAs: earlier.connectionId } : {}),
+        }),
       `${approval.clientName} is connected`,
       `Connecting ${approval.clientName}…`,
     );
@@ -252,6 +277,10 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
           <View style={[styles.link, { borderColor: t.secondary }]} />
           <NohmiMark size={56} />
         </View>
+        <Text style={[styles.note, { color: t.secondary }]}>
+          Signed in as {user.email}. Sends you back to{" "}
+          <Text style={{ color: t.ink, fontWeight: "600" }}>{placeOf(approval.returnsTo)}</Text>.
+        </Text>
         <SetupRows>
           {approval.options.map(({ area, levels: offered }) => (
             <AccessRow
@@ -264,16 +293,27 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
             />
           ))}
         </SetupRows>
+        {approval.earlier && (
+          <SetupRows>
+            <ToggleRow
+              label="Same agent as before"
+              detail={
+                sameAgent
+                  ? `Keeps its name and schedules, and ends its old sign-in${approval.earlier.lastUsedAt ? `, last used ${relativeTime(approval.earlier.lastUsedAt)}` : ""}.`
+                  : "Connects as a new agent. The old one stays connected."
+              }
+              value={sameAgent}
+              disabled={busy}
+              onChange={setSameAgent}
+            />
+          </SetupRows>
+        )}
         <Text style={[styles.note, { color: t.secondary }]}>
           {nothing
             ? "Leave at least one on to connect."
             : asks
               ? `It asks you before ${asks}, unless you turned that off in Agents.`
               : "Turn off anything it doesn’t need."}
-        </Text>
-        <Text style={[styles.note, { color: t.secondary }]}>
-          Signed in as {user.email}. Sends you back to{" "}
-          <Text style={{ color: t.ink, fontWeight: "600" }}>{placeOf(approval.returnsTo)}</Text>.
         </Text>
       </SetupPage>
     </View>

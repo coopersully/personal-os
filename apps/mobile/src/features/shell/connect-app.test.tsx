@@ -67,6 +67,7 @@ const approval: OAuthApproval = {
     { area: "finances", levels: ["off", "read", "change"] },
   ],
   allOrNothing: false,
+  earlier: null,
 };
 const link = `?request=${packAuthorizeRequest(fields)}`;
 const open = (search = link, emailVerified = true) => {
@@ -176,6 +177,33 @@ it("explains a refused or broken link instead of asking for access", async () =>
   expect(screen.getByText(/Part of the link is missing/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Open nohmi" }));
   expect(h.navigate).toHaveBeenCalledWith("/", { replace: true });
+});
+
+it("carries on the earlier agent with the access it had, unless the person says no", async () => {
+  h.api.getOAuthApproval.mockResolvedValue({
+    ...approval,
+    earlier: { connectionId: "before", lastUsedAt: null, access: { mail: "read" } },
+  });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+  await waitFor(() =>
+    expect(h.api.approveOAuth).toHaveBeenCalledWith({
+      request: fields,
+      access: { mail: "read", finances: "off" },
+      account: "owner",
+      sameAs: "before",
+    }),
+  );
+  fireEvent(window, new Event("pageshow"));
+  fireEvent.click(screen.getByRole("switch", { name: "Same agent as before" }));
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() =>
+    expect(h.api.approveOAuth).toHaveBeenLastCalledWith({
+      request: fields,
+      access: { mail: "change", finances: "change" },
+      account: "owner",
+    }),
+  );
 });
 
 it("tells the app when the account has nothing it asked for", async () => {

@@ -278,6 +278,7 @@ export const phrases: Readonly<Record<string, Phrase>> = {
   "assistant.profile.updated": [...profile, "changed"],
   "assistant.profile.approved": [...profile, "approved"],
   "agent_connection.permissions_added": [...agent, "allowed", "more"],
+  "agent_connection.access_changed": ["what an agent can do", null, "changed"],
   "automation.created": ["automation", "automations", "added"],
   "automation.updated": ["automation", "automations", "changed"],
   "automation.paused": ["automation", "automations", "paused"],

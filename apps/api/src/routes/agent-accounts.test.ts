@@ -1,6 +1,7 @@
 import { type AgentAccount, accessScopeSchema } from "@personal-os/domain";
 import { Hono } from "hono";
 import { createAgentAccountService } from "../agent-account-service.js";
+import type { createConnectionAccessService } from "../connection-access-service.js";
 import { AppError, errorResponse } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerAgentAccountRoutes } from "./agent-accounts.js";
@@ -19,6 +20,7 @@ const account: AgentAccount = {
   createdAt: "2026-10-24T12:00:00.000Z",
   updatedAt: "2026-10-24T12:00:00.000Z",
 };
+type Access = ReturnType<typeof createConnectionAccessService>;
 type Accounts = ReturnType<typeof createAgentAccountService>;
 
 function fixture(actorType: Principal["actorType"] = "agent") {
@@ -39,6 +41,9 @@ function fixture(actorType: Principal["actorType"] = "agent") {
       identitySource: "user_confirmed",
     })),
   };
+  const access = {
+    change: vi.fn<Access["change"]>(async () => ({ access: { mail: "read" }, scopes: [] })),
+  };
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     c.set("principal", principal);
@@ -46,11 +51,30 @@ function fixture(actorType: Principal["actorType"] = "agent") {
     await next();
   });
   app.onError(errorResponse);
-  registerAgentAccountRoutes({ app, accounts });
-  return { app, accounts, principal };
+  registerAgentAccountRoutes({ app, accounts, access });
+  return { app, access, accounts, principal };
 }
 
 describe("agent account routes", () => {
+  it("lets only the person change what a connection may do", async () => {
+    const send = (app: Hono<AppEnv>, body: unknown) =>
+      app.request(`/v1/agent-accounts/connections/${connectionId}/access`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+    const agent = fixture();
+    expect((await send(agent.app, { mail: "read" })).status).toBe(403);
+    expect(agent.access.change).not.toHaveBeenCalled();
+    const person = fixture("user");
+    expect((await send(person.app, { mail: "everything" })).status).toBe(400);
+    expect((await send(person.app, { mail: "read" })).status).toBe(200);
+    expect(person.access.change).toHaveBeenCalledWith(
+      person.principal,
+      connectionId,
+      { mail: "read" },
+      "agent-accounts-route-test",
+    );
+  });
   it("lets an agent with no workspace scopes read and register only through its own principal", async () => {
     const { app, accounts, principal } = fixture();
     accounts.current.mockResolvedValueOnce(null);

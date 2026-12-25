@@ -8072,7 +8072,7 @@ Read Calendar readiness, source health, outstanding work and recovery. Requires 
 
 ## get_calendar_today
 
-Read what is next, the rest of today and what later this week affects today, as Calendar shows them: the next commitment on the person's own calendars with minutes until it starts, events in progress, today's remaining events in time order, all-day events, open Tasks due and own all-day events from tomorrow through the end of the account's week, today's free blocks with their length, and today's checks: each meal window and whether it has room, the longest stretch with no break when it overloads the day, and open Tasks due today against the rest of today's free time. The checks only point things out and change nothing. Free time includes busy periods on hidden primary or writable calendars and counts overlaps once. Other people's read-only calendars do not reduce it. Offer free blocks and interpret capacity checks only when freeTime.coverage.complete is true. Missing or incomplete coverage leaves availability unknown, even when no free blocks are listed. Requires calendar:read; deadlines from Tasks also need tasks:read.
+Read what is next, the rest of today and what later this week affects today, as Calendar shows them: the next commitment on the person's own calendars with minutes until it starts, events in progress, today's remaining events in time order, all-day events, open Tasks due and own all-day events from tomorrow through the end of the account's week, today's free blocks with their length, and today's checks: each meal window and whether it has room, the longest stretch with no break when it overloads the day, and open Tasks due today against the rest of today's free time. A meal already on the calendar counts as room for it and as a break, and an event that only marks work hours does not take up free time. The checks only point things out and change nothing. Free time includes busy periods on hidden primary or writable calendars and counts overlaps once. Other people's read-only calendars do not reduce it. Offer free blocks and interpret capacity checks only when freeTime.coverage.complete is true. Missing or incomplete coverage leaves availability unknown, even when no free blocks are listed. Requires calendar:read; deadlines from Tasks also need tasks:read.
 
 - Domain: calendar; stage: inspect; policy: read_only.
 - Grants (all): calendar:read.
@@ -11344,7 +11344,7 @@ List the records nohmi folded into one event for an explicit time window. list_e
 
 ## list_events
 
-List the unified Calendar projection for an explicit time window. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.
+List the unified Calendar projection for an explicit time window. A repeating event is listed once for each time it happens in the window, always under the same id; changing it by that id changes the whole series. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.
 
 - Domain: calendar; stage: inspect; policy: read_only.
 - Grants (all): calendar:read.

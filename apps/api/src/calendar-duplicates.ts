@@ -1,4 +1,5 @@
 import type { calendarEvents } from "@personal-os/database";
+import { isNotionCalendarCopy } from "@personal-os/domain";
 
 /*
  * One real event can reach nohmi several times: the same invitation in two accounts, a "Busy" copy
@@ -148,8 +149,6 @@ function collapseMirrors(
   return canonicalIdBySourceId;
 }
 
-/** The line Notion Calendar writes in the notes of each copy it makes on another calendar. */
-const notionCopyPattern = /event blocked with notion calendar/i;
 const genericCopyTitles = new Set(["", "busy", "blocked", "untitled event"]);
 const flightContextPattern = /✈|\b[Ff]light\b|\b[A-Z]{3}\s*(?:→|➔|➜|->|–|-|to)\s*[A-Z]{3}\b/u;
 const flightNumberPattern = /\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/gu;
@@ -161,7 +160,7 @@ const invitationServices = [
 ] as const;
 
 function isNotionCopy(record: CalendarEventRecord) {
-  return !record.blockSourceEventId && notionCopyPattern.test(record.notes ?? "");
+  return !record.blockSourceEventId && isNotionCalendarCopy(record.notes);
 }
 
 function times(record: CalendarEventRecord) {

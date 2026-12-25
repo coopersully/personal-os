@@ -21,7 +21,6 @@ export type DayEventLayout = {
   startMinute: number;
 };
 export type DayEvents = { allDay: CalendarEvent[]; timed: DayEventLayout[] };
-export type AgendaSection = { day: LocalDate; allDay: CalendarEvent[]; timed: CalendarEvent[] };
 
 // One owner timezone formats every timestamp on a screen; reuse its ICU formatters.
 let formatters:
@@ -128,6 +127,10 @@ export function eventOccursOnDay(event: CalendarEvent, day: LocalDate, timeZone:
   );
 }
 
+/** One time an event happens. A repeating event is listed once for each, always under one id. */
+export const occurrenceKey = (event: Pick<CalendarEvent, "id" | "startsAt">) =>
+  `${event.id}-${event.startsAt}`;
+
 const byStart = (left: CalendarEvent, right: CalendarEvent) =>
   new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime() ||
   left.title.localeCompare(right.title) ||
@@ -212,25 +215,6 @@ export function overlapsAnother(event: CalendarEvent, layouts: readonly DayEvent
       Date.parse(other.startsAt) < Date.parse(event.endsAt) &&
       Date.parse(other.endsAt) > Date.parse(event.startsAt),
   );
-}
-
-/** Agenda days in order, omitting days with nothing on them. */
-export function agendaSections(
-  events: CalendarEvent[],
-  from: LocalDate,
-  count: number,
-  timeZone: string,
-): AgendaSection[] {
-  return Array.from({ length: count }, (_, index) => addLocalDays(from, index))
-    .map((day) => {
-      const today = events.filter((event) => eventOccursOnDay(event, day, timeZone));
-      return {
-        day,
-        allDay: today.filter((event) => event.allDay).sort(byStart),
-        timed: today.filter((event) => !event.allDay).sort(byStart),
-      };
-    })
-    .filter((section) => section.allDay.length + section.timed.length > 0);
 }
 
 /** Hours the day timeline draws: the working day, widened to contain every event. */

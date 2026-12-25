@@ -404,27 +404,49 @@ describe.sequential("Calendar commitment proposals", () => {
     expect(retry.blocks).toEqual(first.blocks);
   });
 
-  it("keeps old repeating roots only for expansion after date repair", async () => {
-    const [row] = await database.db
+  it("lists a repeating event at each time it happens, and once as its series", async () => {
+    const values = {
+      userId,
+      recurrence: ["RRULE:FREQ=DAILY"],
+      timezone: "UTC",
+      startsAt: new Date("2026-10-01T12:00Z"),
+      endsAt: new Date("2026-10-01T13:00Z"),
+    };
+    const [lunch, blocked, old] = await database.db
       .insert(calendarEvents)
-      .values({
-        userId,
-        calendarId: remoteCalendarId,
-        provider: "google",
-        remoteEventId: "old-series",
-        title: "Series",
-        recurrence: ["RRULE:FREQ=DAILY"],
-        timezone: "UTC",
-        startsAt: new Date("2026-10-01T12:00Z"),
-        endsAt: new Date("2026-10-01T13:00Z"),
-      })
+      .values([
+        { ...values, calendarId: localCalendarId, provider: "local", title: "Lunch" },
+        // A series nohmi can't work out is not guessed at.
+        {
+          ...values,
+          calendarId: localCalendarId,
+          provider: "local",
+          title: "Odd",
+          recurrence: ["RRULE:FREQ=DAILY", "RDATE:20261012T150000Z"],
+        },
+        // Google is synced as one record for each time already, so its series is not one of them.
+        {
+          ...values,
+          calendarId: remoteCalendarId,
+          provider: "google",
+          remoteEventId: "old-series",
+          title: "Series",
+        },
+      ])
       .returning();
-    if (!row) throw new Error("Missing calendar fixture");
-    const range = { from: "2026-10-12T00:00:00Z", to: "2026-10-13T00:00:00Z" };
-    for (const includeRepeating of [false, true]) {
-      const events = await service.listEvents(userId, range, { includeRepeating });
-      expect(events.some((event) => event.id === row.id)).toBe(includeRepeating);
-    }
+    const range = { from: "2026-10-12T00:00:00.000Z", to: "2026-10-14T00:00:00.000Z" };
+    const ids = [lunch?.id, blocked?.id, old?.id];
+    const listed = (await service.listEvents(userId, range)).filter(({ id }) => ids.includes(id));
+    expect(listed.map(({ id, startsAt, endsAt }) => [id, startsAt, endsAt])).toEqual([
+      [lunch?.id, "2026-10-12T12:00:00.000Z", "2026-10-12T13:00:00.000Z"],
+      [lunch?.id, "2026-10-13T12:00:00.000Z", "2026-10-13T13:00:00.000Z"],
+    ]);
+    const series = await service.listEvents(userId, range, { asSeries: true });
+    expect(series.filter(({ id }) => ids.includes(id)).map(({ startsAt }) => startsAt)).toEqual([
+      "2026-10-01T12:00:00.000Z",
+      "2026-10-01T12:00:00.000Z",
+      "2026-10-01T12:00:00.000Z",
+    ]);
   });
 
   it("keeps caller-supplied strong evidence preview-only and exposes source state", async () => {

@@ -5,7 +5,8 @@ import type {
   CalendarOccurrence,
   CalendarToday,
 } from "@personal-os/domain";
-import { eventPlace } from "./logic";
+import { isNotionCalendarCopy } from "@personal-os/domain";
+import { eventPlace, occurrenceKey } from "./logic";
 
 /*
  * One real event can sit on several calendars. The API folds the copies it is sure about
@@ -166,16 +167,17 @@ export function applyAnswers(
   groups: readonly CalendarEventCopies[],
   answers: PairAnswers,
 ): { events: CalendarEvent[]; groups: CalendarEventCopies[] } {
-  const shown = new Map(events.map((event) => [event.id, event]));
+  // A repeating event is listed once for each time it happens, always under one id.
+  const shown = new Map(events.map((event) => [occurrenceKey(event), event]));
+  const byId = new Map(events.map((event) => [event.id, event]));
   const folded = new Map<string, CalendarEvent[]>();
-  const order = events.map((event) => event.id);
   for (const { eventId, copies } of groups) {
-    const original = shown.get(eventId);
+    const original = byId.get(eventId);
     if (!original) continue;
     for (const copy of copies) {
-      if (answers[pairKey(original, copy)] === "different" && !shown.has(copy.id)) {
-        shown.set(copy.id, copy);
-        order.push(copy.id);
+      if (answers[pairKey(original, copy)] === "different" && !byId.has(copy.id)) {
+        byId.set(copy.id, copy);
+        shown.set(occurrenceKey(copy), copy);
       } else folded.set(eventId, [...(folded.get(eventId) ?? []), copy]);
     }
   }
@@ -184,8 +186,8 @@ export function applyAnswers(
     for (const [index, one] of timed.entries())
       for (const other of timed.slice(index + 1)) {
         if (
-          !shown.has(one.id) ||
-          !shown.has(other.id) ||
+          !shown.has(occurrenceKey(one)) ||
+          !shown.has(occurrenceKey(other)) ||
           one.calendarId === other.calendarId ||
           start(one) >= end(other) ||
           start(other) >= end(one) ||
@@ -194,7 +196,7 @@ export function applyAnswers(
           continue;
         const kept = keeper(one, other);
         const dropped = kept === one ? other : one;
-        shown.delete(dropped.id);
+        shown.delete(occurrenceKey(dropped));
         folded.set(kept.id, [
           ...(folded.get(kept.id) ?? []),
           dropped,
@@ -204,7 +206,7 @@ export function applyAnswers(
       }
   }
   return {
-    events: order.flatMap((id) => shown.get(id) ?? []),
+    events: [...shown.values()],
     groups: [...folded].map(([eventId, copies]) => ({ eventId, copies })),
   };
 }
@@ -243,7 +245,7 @@ export function copySource(
     calendar?.name ?? "Another calendar",
     copy.id === original.id
       ? "your original"
-      : /event blocked with notion calendar/i.test(copy.notes ?? "")
+      : isNotionCalendarCopy(copy.notes)
         ? "copied by Notion Calendar"
         : apart
           ? `${apart} minute${apart === 1 ? "" : "s"} apart`
@@ -262,7 +264,7 @@ export function mergedRows(
   for (const { eventId, copies } of groups)
     for (const copy of copies) {
       const busy = hiddenTitles.has(normal(copy.title));
-      const notion = /event blocked with notion calendar/i.test(copy.notes ?? "");
+      const notion = isNotionCalendarCopy(copy.notes);
       const source = notion
         ? "Notion Calendar"
         : (calendars.get(copy.calendarId)?.name ?? "another calendar");

@@ -1,10 +1,5 @@
-import type {
-  CalendarEvent,
-  CalendarOccurrence,
-  CalendarToday,
-  LocalDate,
-} from "@personal-os/domain";
-import { localDateAt, parseLocalDate } from "@personal-os/domain";
+import type { CalendarEvent, CalendarOccurrence, CalendarToday } from "@personal-os/domain";
+import { localDateAt, marksWorkHours, parseLocalDate } from "@personal-os/domain";
 import {
   eventOccursOnDay,
   eventPlace,
@@ -113,8 +108,7 @@ function isYours(event: CalendarEvent, calendars: CalendarsById) {
 /**
  * Timed events that have already ended today. The today answer leaves them out, so they come from
  * the day's events. Copies of an event on the list, events that hold no time and invitations the
- * account declined are left out, as the answer does. A repeating event's record has only its first
- * date, so its time today can't be drawn.
+ * account declined are left out, as the answer does.
  */
 export function finishedEvents(
   events: readonly CalendarEvent[],
@@ -130,7 +124,6 @@ export function finishedEvents(
       Date.parse(event.endsAt) <= now.getTime() &&
       !event.allDay &&
       eventOccursOnDay(event, today, timeZone) &&
-      !event.recurrence.length &&
       event.status !== "cancelled" &&
       event.transparency !== "free" &&
       !(event.blockSourceEventId && listed.has(event.blockSourceEventId)) &&
@@ -205,63 +198,11 @@ export function daySky({
   };
 }
 
-export const missingRepeating =
-  "Repeating events that finished earlier today may be missing from the drawing.";
-
-const weekdays = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-
-/**
- * Whether a repeating event may have finished today without being drawn. Google keeps a record for
- * each occurrence; other series keep only their rule, so this rules out what can't have happened
- * and errs toward saying so.
- */
-export function mayMissRepeating(
-  events: readonly CalendarEvent[],
-  today: CalendarToday,
-  calendars: CalendarsById,
-  now: Date,
-) {
-  const ahead = new Set(
-    [...today.happeningNow, ...(today.next ? [today.next.occurrence] : []), ...today.later].map(
-      ({ event }) => event.id,
-    ),
-  );
-  return events.some((event) => {
-    if (
-      !event.recurrence.length ||
-      event.provider === "google" ||
-      event.allDay ||
-      event.status === "cancelled" ||
-      event.transparency === "free" ||
-      !calendars.has(event.calendarId) ||
-      ahead.has(event.id) ||
-      Date.parse(event.endsAt) > now.getTime()
-    )
-      return false;
-    const start = new Date(event.startsAt);
-    const startMinute = localMinuteAt(start, event.timezone);
-    const endMinute = localMinuteAt(new Date(event.endsAt), event.timezone);
-    // Later today than now, so today's occurrence, if any, is not over.
-    if (endMinute > startMinute && endMinute > localMinuteAt(now, event.timezone)) return false;
-    const rule = event.recurrence.find((line) => /^RRULE:/i.test(line))?.toUpperCase() ?? "";
-    const until = /UNTIL=(\d{8})/.exec(rule)?.[1];
-    if (until && until < today.date.replaceAll("-", "")) return false;
-    // A weekly event on other weekdays; only certain when it is kept in the planning time zone.
-    if (!rule.includes("FREQ=WEEKLY") || event.timezone !== today.timeZone) return true;
-    const weekday = (day: LocalDate) =>
-      weekdays[new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay()] as string;
-    const days = /BYDAY=([^;]+)/.exec(rule)?.[1]?.split(",") ?? [
-      weekday(localDateAt(start, event.timezone)),
-    ];
-    return endMinute <= startMinute || days.includes(weekday(parseLocalDate(today.date)));
-  });
-}
-
 /**
  * What the drawing shows, in words; the times and names are in the list below it. `earlier` says
  * whether the events that already ended today are all known.
  */
-export function daySkyLabel(sky: DaySky, earlier: "complete" | "repeating" | "unread") {
+export function daySkyLabel(sky: DaySky, earlier: "complete" | "unread") {
   const finished = sky.blocks.filter((block) => block.finished).length;
   const current = sky.blocks.filter((block) => !block.finished && block.start <= sky.now).length;
   const ahead = sky.blocks.length - finished - current;
@@ -278,7 +219,6 @@ export function daySkyLabel(sky: DaySky, earlier: "complete" | "repeating" | "un
         ? "No events that hold your time."
         : null,
     earlier === "unread" ? "Events from earlier today aren’t shown." : null,
-    earlier === "repeating" ? missingRepeating : null,
   ]
     .filter(Boolean)
     .join(" ");
@@ -322,11 +262,15 @@ export function todayHeadline(
     next &&
     [...current, ...today.later.filter(onYourDay)].find(
       (other) =>
+        !marksWorkHours(other.event.title) &&
         Date.parse(other.startsAt) < Date.parse(next.endsAt) &&
         Date.parse(other.endsAt) > Date.parse(next.startsAt),
     );
   const overlaps = clash && `Overlaps ${shorten(clash.event.title, 40)}.`;
-  const brief = current.find((item) => minutesUntil(item.endsAt, now) < 24 * hour);
+  // Lunch inside a work day is what is on now, so the one that ends first speaks.
+  const brief = current
+    .filter((item) => minutesUntil(item.endsAt, now) < 24 * hour)
+    .sort((one, other) => Date.parse(one.endsAt) - Date.parse(other.endsAt))[0];
   const lead = brief ?? (next ? undefined : current[0]);
   if (next && !lead) {
     const place = eventPlace(next.event);

@@ -34,7 +34,7 @@ type CalendarTodayServiceOptions = {
   listEvents: (
     userId: string,
     query: EventListQuery,
-    options: { includeRepeating?: boolean },
+    options: { asSeries?: boolean },
   ) => Promise<CalendarEvent[]>;
   listTasks: (
     userId: string,
@@ -156,7 +156,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
       const day = localDateRange(today, addLocalDays(today, 1), user.timeZone);
       const [calendars, events, tasks, accountEmails, occupancy] = await Promise.all([
         options.listCalendars(userId),
-        options.listEvents(userId, eventRange, { includeRepeating: true }),
+        options.listEvents(userId, eventRange, { asSeries: true }),
         canReadTasks ? openTasksDue(options, userId, range.from, range.to) : Promise.resolve(null),
         options.db
           .select({ calendarId: calendarRows.id, email: calendarAccounts.email })

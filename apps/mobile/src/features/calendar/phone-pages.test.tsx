@@ -718,7 +718,7 @@ it("shows a day as hours with free time named, and adds at the hour that is tapp
   expect(screen.getByText("1:00 · Cafe · also on Work")).toBeVisible();
   expect(screen.getByText("Free until 6:00")).toBeVisible();
   expect(await button(/^Dinner with Maya,.*overlaps another event$/)).toBeVisible();
-  expect(screen.getByRole("button", { name: /^Sam in town/ })).toHaveTextContent("All day");
+  expect(screen.getByRole("button", { name: "Sam in town, All day, Personal" })).toBeVisible();
   expect(screen.getByTestId("calendar-now-line")).toBeInTheDocument();
   // What already happened waits behind one quiet line.
   expect(screen.queryByRole("button", { name: /^Early run/ })).toBeNull();
@@ -852,7 +852,7 @@ it("lists the coming days that have something on them", async () => {
   ]);
   mount(<CalendarRoute />);
   await press("Agenda");
-  expect(await button(/^Choir/)).toHaveTextContent("6:00 PM to 7:00 PM");
+  expect(await button(/^Choir/)).toHaveTextContent("6:00 PMChoir1 hr");
   expect(await heading("Coming up")).toBeVisible();
   expect(await heading("Today")).toBeVisible();
   expect(await heading("Tomorrow")).toBeVisible();

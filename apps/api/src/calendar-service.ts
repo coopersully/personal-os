@@ -65,6 +65,7 @@ import {
   type CalendarProviderEffect,
   createCalendarProviderEffectLedger,
 } from "./calendar-provider-effects.js";
+import { eventsDuring } from "./calendar-today.js";
 import type { ConnectedEventGateway } from "./connector-service.js";
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
@@ -728,22 +729,21 @@ export function createCalendarService({
   }
 
   /**
-   * `includeRepeating` also returns every repeating series that starts before `to`, wherever
-   * its first occurrence ended, so a caller can expand its occurrences in the range.
+   * The events in the range. A repeating event is listed once for each time it happens there, with
+   * that time and under the series' own id. `asSeries` returns each repeating event once instead,
+   * as stored and whenever it began, for a caller that expands them itself.
    */
   async function readEvents(
     userId: string,
     query: EventListQuery,
-    options: { includeRepeating?: boolean } = {},
+    options: { asSeries?: boolean } = {},
   ): Promise<{ events: CalendarEvent[]; copies: CalendarEventCopies[] }> {
     const from = new Date(query.from);
     const to = new Date(query.to);
-    const endsAfterFrom = options.includeRepeating
-      ? or(
-          gt(calendarEvents.endsAt, from),
-          sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
-        )
-      : gt(calendarEvents.endsAt, from);
+    const endsAfterFrom = or(
+      gt(calendarEvents.endsAt, from),
+      sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
+    );
     // Only provider DATE mirrors need a margin before read repair. Preserve the normal
     // window for timed rows and the expansion caller's older repeating roots.
     const candidates = or(
@@ -783,9 +783,7 @@ export function createCalendarService({
       records
         .map(({ event }) => ({ ...event, ...repairCalendarAllDayRange(event) }))
         .filter(
-          (event) =>
-            event.startsAt < to &&
-            (event.endsAt > from || (options.includeRepeating && event.recurrence.length > 0)),
+          (event) => event.startsAt < to && (event.endsAt > from || event.recurrence.length > 0),
         );
     const conditions = [
       eq(calendarEvents.userId, userId),
@@ -941,16 +939,33 @@ export function createCalendarService({
         accountIdByCalendarId.get(record.calendarId) ?? null,
         sourceIds,
       );
+    const [owner] = visibleRecords.some((record) => record.recurrence.length > 0)
+      ? await db
+          .select({ timeZone: users.planningTimezone })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1)
+      : [];
+    const span = { from: from.getTime(), to: to.getTime() };
+    const events = deduplicated.records.flatMap((record) => {
+      const event = show(record, [
+        ...(sourceCalendarIdsByCanonicalId.get(record.id) ?? new Set([record.calendarId])),
+      ]);
+      return options.asSeries
+        ? [event]
+        : eventsDuring(event, record.raw?.data, span, owner?.timeZone ?? "UTC");
+    });
+    if (!options.asSeries)
+      events.sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
+    const listed = new Set(events.map((event) => event.id));
     return {
-      events: deduplicated.records.map((record) =>
-        show(record, [
-          ...(sourceCalendarIdsByCanonicalId.get(record.id) ?? new Set([record.calendarId])),
-        ]),
-      ),
-      copies: foldedCopies(visibleRecords, deduplicated).map(({ eventId, records }) => ({
-        eventId,
-        copies: records.map((record) => show(record)),
-      })),
+      events,
+      copies: foldedCopies(visibleRecords, deduplicated)
+        .filter(({ eventId }) => listed.has(eventId))
+        .map(({ eventId, records }) => ({
+          eventId,
+          copies: records.map((record) => show(record)),
+        })),
     };
   }
 
@@ -1743,7 +1758,7 @@ export function createCalendarService({
     async listEvents(
       userId: string,
       query: EventListQuery,
-      options: { includeRepeating?: boolean } = {},
+      options: { asSeries?: boolean } = {},
     ): Promise<CalendarEvent[]> {
       return (await readEvents(userId, query, options)).events;
     },

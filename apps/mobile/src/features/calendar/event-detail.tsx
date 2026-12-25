@@ -1,6 +1,6 @@
 import { readableText } from "@personal-os/domain";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { type PropsWithChildren, useEffect, useRef } from "react";
+import { type PropsWithChildren, useEffect, useMemo, useRef } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
@@ -35,6 +35,7 @@ import {
   reminderLabel,
   timeZoneName,
 } from "./logic";
+import { asOpened } from "./opened-occurrence";
 import { CalendarDot, Card, Copy, SectionTitle } from "./ui";
 
 const conferenceStates = {
@@ -81,10 +82,13 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
     };
   }, []);
   // Blocks linked to the same occurrence on another calendar come with the list read.
-  const { event } = useEventOccurrence(query.data);
+  const { event } = useEventOccurrence(useMemo(() => asOpened(query.data), [query.data]));
   // The list's copy may be stale; actions wait for the record the API confirms.
   const confirmed = !query.isPlaceholderData;
-  const actions = useEventMenu(event, {
+  // Changes apply to the saved record, whose times are the series' own.
+  const saved = event &&
+    query.data && { ...event, startsAt: query.data.startsAt, endsAt: query.data.endsAt };
+  const actions = useEventMenu(saved, {
     confirmed,
     removed: () => {
       if (shown.current) (close ?? (() => leaveTo("/calendar")))();

@@ -22,14 +22,7 @@ import {
   type useCalendarToday,
   useNow,
 } from "./data";
-import {
-  daySky,
-  daySkyLabel,
-  finishedEvents,
-  mayMissRepeating,
-  missingRepeating,
-  todayHeadline,
-} from "./day-sky";
+import { daySky, daySkyLabel, finishedEvents, todayHeadline } from "./day-sky";
 import { DaySkyPicture, daySkyHeight } from "./day-sky-picture";
 import { PageRow, Patch, Quiet, RowGroup, solidColor } from "./phone-parts";
 import { useQuestionAnswer } from "./question-answers";
@@ -37,8 +30,7 @@ import { AwayRows, PairTiles } from "./question-parts";
 import { awayQuestion, type CalendarQuestion, clashQuestion, pairQuestion } from "./questions";
 import { AddedForYou, MergedForYou, RestOfToday } from "./rest-of-today";
 import { maybeSame, withoutEvents } from "./same-event";
-import { nextOnYourDay, todayAt } from "./today";
-import { currentAnswer } from "./today-view";
+import { currentAnswer, nextOnYourDay, todayAt } from "./today";
 import type { CalendarsById } from "./ui";
 
 const soon = 60 * 60_000;
@@ -170,7 +162,6 @@ export function TodayPage({
       : dayPicture({ title: headline.title, detail: headline.detail, lead: true });
     const missing = [
       !events.events && eventsFailed ? "Events from earlier today couldn’t be loaded." : null,
-      earlier(today) === "repeating" ? missingRepeating : null,
     ].filter((words) => words !== null);
     const rest = (
       <>
@@ -256,13 +247,6 @@ export function TodayPage({
     </PictureScreen>
   );
 
-  function earlier(day: CalendarToday) {
-    return !events.events
-      ? "unread"
-      : mayMissRepeating(events.events, day, calendars, now)
-        ? "repeating"
-        : "complete";
-  }
   function dayPicture({
     title,
     detail,
@@ -289,7 +273,7 @@ export function TodayPage({
       actions: lead && headline?.lead && <AttendanceButtons event={headline.lead.event} />,
       art: <DaySkyPicture sky={sky} />,
       artHeight: daySkyHeight,
-      artLabel: daySkyLabel(sky, earlier(day)),
+      artLabel: daySkyLabel(sky, events.events ? "complete" : "unread"),
     };
   }
   function headPicture(question: CalendarQuestion, day: CalendarToday): PictureProps {

@@ -47,7 +47,7 @@ export function registerCalendarEventTools(server: McpServer, api: PersonalOsApi
         readOnlyHint: true,
       },
       description:
-        "List the unified Calendar projection for an explicit time window. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.",
+        "List the unified Calendar projection for an explicit time window. A repeating event is listed once for each time it happens in the window, always under the same id; changing it by that id changes the whole series. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.",
       inputSchema: z.object({
         calendarIds: z.array(id).optional(),
         from: isoDateTime,

@@ -29,6 +29,9 @@ const folderIcons = {
   archive: "archive",
 } as const;
 
+/** Pages a new message goes back to. */
+const returnable = ["/mail", "/mail/sorted", "/mail/review", "/mail/chat"] as const;
+
 export function MailNavigation() {
   const { owner } = useMail();
   return <MailPages key={owner} />;
@@ -74,10 +77,10 @@ function MailPages() {
     router.setParams({ mailSearch: "" });
     setChosen(ids);
   };
-  const previous = useRef<"/mail" | "/mail/review" | "/mail/chat">("/mail");
+  const previous = useRef<(typeof returnable)[number]>("/mail");
   useEffect(() => {
-    if (path === "/mail" || path === "/mail/review" || path === "/mail/chat")
-      previous.current = path;
+    const page = returnable.find((known) => known === path);
+    if (page) previous.current = page;
   }, [path]);
   const name = (account: (typeof accounts)[number]) => inboxName(accounts, account);
   const all = chosen === undefined;
@@ -181,12 +184,15 @@ function MailPages() {
             />
           ) : null,
         scope,
+        whole: () => {
+          setFolder("inbox");
+          setChosen(undefined);
+        },
       }}
     >
-      {/* Without an agent Inbox is the only page, so there is no bar to clear. */}
-      <DockInsets enabled={installed}>
+      <DockInsets>
         <WorkspaceTabs workspace="mail" />
-        {(path === "/mail" || path === "/mail/review") && (
+        {path !== "/mail/chat" && returnable.some((page) => page === path) && (
           <RoundButton
             icon="edit"
             workspace="mail"

@@ -12,6 +12,7 @@ the exception to the rules against gradients and illustration in [foundations](f
 - Every shape stands for something real. No invented points, trends or progress. When a value is
   missing, leave its shape out and say so in words.
 - The title is a sentence that states the answer. The drawing never says more than the words do.
+  A page with a summary over it has its own name as the title, and the summary says the sentence.
 - Green is okay, amber is tight, gray is "can't tell". Never red.
 - Colors are deep and saturated, never washed out. A bucket fills with its own color, so a page of
   them isn't one color, and only an amber note means it is almost gone or over.

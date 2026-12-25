@@ -21,6 +21,7 @@ import { BackLink } from "../../components/back-link";
 import { PageProblems } from "../../components/feedback-places";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
+import { type HeaderPage, useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
 import { Arrive } from "../../components/motion";
 import {
@@ -28,14 +29,16 @@ import {
   PageRefreshMark,
   usePageRefresh,
 } from "../../components/page-refresh";
+import { closeSummary, showSummary, usePageSummary } from "../../components/page-summary";
 import { pictureOverlap } from "../../components/picture";
 import { hasPictures, PictureTone, usePictureScroll } from "../../components/picture-screen";
 import { type RowAction, RowActionButton } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { BehindSummary, SummaryOverlay } from "../../components/summary-overlay";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
-import { spacing, touchTarget, useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { accountName, canRestoreMailView } from "./account-identity";
 import { adjacentThread } from "./browser-state";
@@ -56,9 +59,10 @@ import {
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
 import { InboxCounts } from "./inbox-counts";
+import { accountNotices, inboxSentence } from "./inbox-glance";
 import { InboxHero, inboxPalette } from "./inbox-hero";
-import { InboxSections, InboxSectionTitle } from "./inbox-sections";
-import { InboxStatus, StatusHistory } from "./inbox-status";
+import { InboxSections } from "./inbox-sections";
+import { InboxStatus, StatusHistory, writtenTime } from "./inbox-status";
 import { useMailKeyboard } from "./keyboard";
 import { MailListFilters } from "./list-controls";
 import { MailLoading } from "./loading";
@@ -69,6 +73,7 @@ import {
   mergeMailPages,
   scopeTarget,
   scopeTitle,
+  senderName,
   snoozeTime,
   withMailChanges,
 } from "./logic";
@@ -97,7 +102,14 @@ import { type BulkAction, useMailTriage } from "./triage";
 
 const filings = mailFilingSchema.options;
 /** A filed conversation can also go back to the inbox, which takes the star's place in the menu. */
+const noRows: MailThreadSummary[] = [];
 const holdOrder = ["keep", "star", "unread", "replyLater", "snooze", "unsnooze", "archive"];
+
+/**
+ * What the Sorted page asks the Inbox page to open: everything, for a search, or one kind of
+ * filed mail.
+ */
+const inboxViews = ["all", ...filings] as const;
 
 /**
  * A mailbox's conversations with server search, paging and the reader. A long press on a row
@@ -108,8 +120,11 @@ export function MailThreadList({
   onBack,
   browser,
   localDrafts,
+  grouped = false,
 }: {
   scope: MailScope;
+  /** The iPhone's Sorted page: the groups, with no list of its own. */
+  grouped?: boolean;
   localDrafts?: React.ReactNode;
   onBack?: () => void;
   browser?: {
@@ -137,7 +152,8 @@ export function MailThreadList({
   const inset = useWorkspaceHeaderInset();
   const bottom = useWorkspaceListPadding();
   const {
-    mailSearch: routeSearch = "",
+    mailSearch = "",
+    mailView,
     mailThread,
     mailDraft,
     notification,
@@ -145,6 +161,8 @@ export function MailThreadList({
     summary,
   } = useLocalSearchParams<{
     mailSearch?: string;
+    /** One of `inboxViews`, from the Sorted page. */
+    mailView?: string;
     mailThread?: string;
     /** A saved draft on `mailThread` to open for review (Siri's "Draft a reply to…"). */
     mailDraft?: string;
@@ -154,11 +172,13 @@ export function MailThreadList({
     summary?: string;
   }>();
   const controls = useContext(InboxControls);
-  const inboxFilter = !onBack ? controls?.accountIds : undefined;
+  // The groups speak for every inbox and no search, so they have neither.
+  const routeSearch = grouped ? "" : mailSearch;
+  const inboxFilter = !onBack && !grouped ? controls?.accountIds : undefined;
   const { timeZone, owner, api, epoch } = useMail();
   const privateSearch = usePrivateMailSearch(browser ? undefined : owner, epoch);
-  const mailSearch = privateSearch.read(routeSearch);
-  const expired = !browser && mailSearch === undefined;
+  const nativeSearch = privateSearch.read(routeSearch);
+  const expired = !browser && nativeSearch === undefined;
   const showLists = !!controls && !onBack;
   // On the phone the inbox's title, menus and filters scroll with its list.
   const phone = hasPictures && showLists;
@@ -196,12 +216,12 @@ export function MailThreadList({
   const searchContext = JSON.stringify([owner, epoch, scopeTarget(scope), pinned ?? selectedIds]);
   const { text: searchText, unavailable } = useBoundMailSearch(
     inScope,
-    browser?.query ?? mailSearch ?? "",
+    browser?.query ?? nativeSearch ?? "",
     searchContext,
   );
   const missingInbox =
     (!!pinned && (accounts.isError || !canRestoreMailView(selectedAccounts, pinned, inScope))) ||
-    (!onBack && controls?.unavailable) ||
+    (!onBack && !grouped && controls?.unavailable) ||
     accountIds?.some((id) => !accounts.data?.some((account) => account.accountId === id));
   const emptyFilter = expired || noInboxes || unavailable || !!missingInbox;
   const { threads, query, searching } = useMailThreads(
@@ -213,13 +233,14 @@ export function MailThreadList({
     ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
     filedView ? filing : undefined,
   );
-  // The drawing speaks for every inbox and no search, so a narrower view keeps the plain page.
+  // The Inbox page reads it too, for what an open conversation says about needing the person.
   const wholeInbox = phone && ruled && !inboxFilter && !pinned;
   const glance = useMailGlance(wholeInbox);
   const unseen = glance.isError && !glance.data;
-  const ruleSummary = useMailRuleSummary(ruled && (!wholeInbox || unseen));
+  // The iPhone has the Sorted page for these counts and for new senders.
+  const ruleSummary = useMailRuleSummary(ruled && !phone);
   const keepInInbox = useKeepInInbox();
-  const screening = useMailSenderScreening(ruled);
+  const screening = useMailSenderScreening(ruled && (!phone || grouped));
   const screenSender = useScreenSender();
   const [recapOpen, setRecapOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -398,18 +419,10 @@ export function MailThreadList({
     else browser.open(next);
     return true;
   });
-  const [dismissed, setDismissed] = useState<string>();
-  const latestStatus = managed.data?.latestStatus;
-  // The phone keeps its page as it was while selecting, so the summary stays in place too.
-  const statusAvailable = showLists && (phone || (!selecting && !opened));
+  const latestStatus = managed.data?.latestStatus ?? null;
+  const statusAvailable = showLists && !grouped && !selecting && (!opened || split);
   const hosts = useMailUpkeep();
   const installed = hosts.data?.schedules.some((s) => s.state === "active");
-  const [waitingOpen, setWaitingOpen] = useState(false);
-  const statusOpen =
-    statusAvailable &&
-    installed === true &&
-    !list &&
-    (waitingOpen || (inbox && !query && !!latestStatus && dismissed !== latestStatus.writtenAt));
   const listed = useRef<FlatList<MailThreadSummary>>(null);
   /** How far the list is scrolled, and how much room is above its first row. */
   const place = useRef({ offset: 0, above: 0 });
@@ -417,15 +430,46 @@ export function MailThreadList({
     place.current.offset = 0;
     listed.current?.scrollToOffset({ offset: 0, animated });
   };
+  const unconnected = scope.kind === "inbox" && accounts.data?.length === 0;
+  /** The plain Inbox opens with the drawing. A search, a list or a failed read has a title only. */
+  const pictured =
+    phone &&
+    !grouped &&
+    inbox &&
+    !query &&
+    !list &&
+    !filedView &&
+    !emptyFilter &&
+    !unconnected &&
+    !unseen &&
+    glance.data?.accounts.length !== 0;
+  // Without an agent the drawing and the counts are the summary, once a day while someone waits.
+  const overlay = usePageSummary({
+    page: "mail",
+    owner,
+    id: installed ? latestStatus?.writtenAt : phone ? new Date().toDateString() : undefined,
+    ready:
+      statusAvailable &&
+      inbox &&
+      !query &&
+      !list &&
+      !filedView &&
+      !emptyFilter &&
+      !!managed.data &&
+      !!hosts.data &&
+      (!phone || (!!glance.data && (installed || glance.data.counts.needReply > 0))),
+    atTop: () => place.current.offset <= 8,
+  });
+  // A search typed over it needs the page.
+  const statusOpen = overlay.open && statusAvailable && (phone ? pictured : installed === true);
+  /** What an agent wrote about the inbox, if one has. */
+  const written = (installed && latestStatus) || undefined;
+  const need = glance.data?.counts.needReply ? glance.data.needsReply[0] : undefined;
+  const [historyOpen, setHistoryOpen] = useState(false);
   const openStatus = () => {
-    if (!installed) {
-      router.push("/mail/managed?view=automation");
-      return;
-    }
-    if (latestStatus) setDismissed(undefined);
-    setWaitingOpen(true);
     if (list) chooseList(undefined);
-    if (phone) toTop(true);
+    toTop(false);
+    overlay.show();
   };
   const topInset = showLists && !phone ? 0 : inset;
   const selectable = rows.slice(0, MAIL_SELECTION_LIMIT).map((thread) => thread.id);
@@ -497,8 +541,7 @@ export function MailThreadList({
       ...holdOrder.flatMap((id) =>
         id === "star" && filed ? [] : (offered.find((action) => action.id === id) ?? []),
       ),
-      // A row in the groups above may not be in this list, where selecting happens.
-      ...(rows.some((row) => row.id === thread.id)
+      ...(!grouped
         ? [
             {
               id: "select",
@@ -527,18 +570,8 @@ export function MailThreadList({
       }}
     />
   );
-  const unconnected = scope.kind === "inbox" && accounts.data?.length === 0;
-  const pictured =
-    wholeInbox &&
-    !searchText.trim() &&
-    !query &&
-    !list &&
-    !filedView &&
-    !emptyFilter &&
-    !unconnected &&
-    !unseen &&
-    glance.data?.accounts.length !== 0;
   const sky = usePictureScroll();
+  const [pictureBottom, setPictureBottom] = useState(0);
   // A late read or a triaged row can resize the page above the rows while it is off screen.
   // Scroll by the difference, so the rows stay under the finger. A search holds its rows natively.
   const placeRows = (height: number) => {
@@ -550,26 +583,34 @@ export function MailThreadList({
     place.current = { offset, above };
     if (moved) listed.current?.scrollToOffset({ offset, animated: false });
   };
-  const openThread = (id: string, orClose = false) => {
+  const firstPage = new Set(threads.data?.pages[0]?.map(({ id }) => id));
+  const newest = rows.filter((row) => firstPage.has(row.id));
+  const openThread = (id: string, { orClose = false, reply = false } = {}) => {
+    const start = (thread: MailThreadSummary | null) => {
+      setOpen(thread);
+      if (thread && reply) setNativeReplying({});
+    };
     const row = rows.find((thread) => thread.id === id);
-    if (row) return setOpen(row);
+    if (row) return start(row);
     const request = ++lastOpen.current;
     void readThread(id).then((thread) => {
-      if ((thread || orClose) && request === lastOpen.current) setOpen(thread);
+      if ((thread || orClose) && request === lastOpen.current) start(thread);
     });
   };
   /** Done with one conversation, on to the next in the group it is listed in, or back to the list. */
   const leaveFor = (id: string) => {
-    // The groups describe the whole inbox, so a search or a list moves through its own rows.
-    const grouped = wholeInbox && !query && !list && !filedView ? glance.data : undefined;
-    const groups = [grouped?.needsReply, grouped?.waitingOn].map(
-      (group) => group?.map(({ threadId }) => threadId) ?? [],
-    );
-    const ids = groups.find((group) => group.includes(id)) ?? around(id);
+    const groups = [
+      ...[glance.data?.needsReply, glance.data?.waitingOn].map(
+        (group) => group?.map(({ threadId }) => threadId) ?? [],
+      ),
+      accountNotices(newest).map((notice) => notice.id),
+    ];
+    // The Sorted page has no rows of its own to move on to.
+    const ids = grouped ? (groups.find((group) => group.includes(id)) ?? []) : around(id);
     const next = ids[ids.indexOf(id) + 1];
     if (!next || !ids.includes(id)) return setOpen(null);
     if (browser) return browser.step ? browser.step(next) : browser.open(next);
-    openThread(next, true);
+    openThread(next, { orClose: true });
   };
   const refresh = usePageRefresh(undefined, () =>
     Promise.all([
@@ -588,6 +629,28 @@ export function MailThreadList({
         : []),
     ]),
   );
+  /** Everything that belongs in a list opens on the Inbox page, across every inbox. */
+  const openInbox = (view: (typeof inboxViews)[number], reference = "") => {
+    controls?.whole?.();
+    router.navigate({
+      pathname: "/mail",
+      params: { mailView: view, ...(reference ? { mailSearch: reference } : {}) },
+    });
+  };
+  // Typing in the header's search on the Sorted page carries on in the list.
+  const strayed = grouped ? mailSearch : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new search moves the person.
+  useEffect(() => {
+    if (!strayed) return;
+    router.setParams({ mailSearch: "" });
+    openInbox("all", strayed);
+  }, [strayed]);
+  const asked = ruled && !grouped ? inboxViews.find((view) => view === mailView) : undefined;
+  useEffect(() => {
+    if (!asked) return;
+    chooseList(asked === "all" ? undefined : `${FILED_VIEW}:${asked}`);
+    router.setParams({ mailView: "" });
+  }, [asked]);
   const runSearch = (next: string, ids?: string[]) =>
     browser
       ? browser.search?.(next, ids)
@@ -645,41 +708,47 @@ export function MailThreadList({
       },
     },
   ];
-  const options = showLists && (phone || (!selecting && !statusOpen)) && (
+  /** The "…" of the Inbox page: in the header on the phone, beside the filters elsewhere. */
+  const menu: RowAction[] = [
+    ...((phone ? wholeInbox && !query && !unseen : installed)
+      ? [showSummary({ show: openStatus }, phone && !glance.data)]
+      : []),
+    ...(hosts.data && !installed
+      ? [
+          {
+            id: "agent",
+            label: "Add an agent",
+            icon: "agent" as const,
+            onPress: () => router.push("/mail/managed?view=automation"),
+          },
+        ]
+      : []),
+    {
+      id: "select",
+      label: "Select messages",
+      short: "Select",
+      icon: "check",
+      onPress: () => setSelectMode(true),
+    },
+    // A search shows its filters beside the results; without one they wait in this menu.
+    ...(!query && scope.kind !== "drafts"
+      ? [
+          {
+            id: "filters",
+            label: "Search filters",
+            short: "Filter",
+            icon: "search" as const,
+            onPress: () => setFiltersOpen(true),
+          },
+        ]
+      : []),
+  ];
+  const options = showLists && !phone && !selecting && (
     <RowActions
       label="Inbox options"
       placement="header"
       actions={[
-        ...(statusAvailable
-          ? [
-              {
-                id: "summary",
-                label: installed ? "Show summary" : "Add an agent",
-                icon: "history" as const,
-
-                onPress: openStatus,
-              },
-            ]
-          : []),
-        {
-          id: "select",
-          label: "Select messages",
-          short: "Select",
-          icon: "check",
-          onPress: () => setSelectMode(true),
-        },
-        // A search shows its filters beside the results; without one they wait in this menu.
-        ...(!query && scope.kind !== "drafts"
-          ? [
-              {
-                id: "filters",
-                label: "Search filters",
-                short: "Filter",
-                icon: "search" as const,
-                onPress: () => setFiltersOpen(true),
-              },
-            ]
-          : []),
+        ...menu,
         {
           id: "settings",
           label: "Mail settings",
@@ -710,7 +779,7 @@ export function MailThreadList({
           {title}
         </Text>
       )}
-      {!phone && options}
+      {options}
       {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
       {!controls && sender && (
         <SettingsAccentProvider workspace="mail">
@@ -726,7 +795,7 @@ export function MailThreadList({
     !list &&
     !filedView &&
     !query &&
-    (phone || !selecting) &&
+    (grouped || !selecting) &&
     screening.data?.next &&
     !screenSender.busy(screening.data.next.address) && (
       <NewSenderCard
@@ -750,64 +819,53 @@ export function MailThreadList({
       }}
     />
   );
-  const status = {
-    latest: latestStatus ?? null,
-    dismiss: () => {
-      if (latestStatus) setDismissed(latestStatus.writtenAt);
-      setWaitingOpen(false);
-    },
-  };
-  const note = statusOpen && <InboxStatus {...status} />;
   const phoneTitle = filedView
     ? filing
       ? mailFilingLabel[filing]
       : "Filed"
     : (list?.title ?? scopeTitle(scope));
-  const firstPage = new Set(threads.data?.pages[0]?.map(({ id }) => id));
-  /** The phone page above the rows: the groups under a drawing, then this list's own controls. */
-  const phoneHead = phone && (
-    <View style={{ gap: spacing.md }}>
-      {pictured && (
-        <InboxSections
-          glance={glance.data}
-          newest={rows.filter((row) => firstPage.has(row.id))}
-          open={openThread}
-          hold={hold}
-          search={runSearch}
-          filed={(kind) => {
-            chooseList(`${FILED_VIEW}:${kind}`);
-            setSelected([]);
-          }}
-          summary={note}
-          question={newSender}
-        />
-      )}
-      <View>
-        <View style={{ minHeight: touchTarget, flexDirection: "row", alignItems: "center" }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            {pictured ? (
-              <InboxSectionTitle title={phoneTitle} />
-            ) : (
-              <Text
-                accessibilityRole="header"
-                numberOfLines={2}
-                maxFontSizeMultiplier={1.6}
-                style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
-              >
-                {phoneTitle}
-              </Text>
+  /** The phone page above the rows: this list's own controls, or the groups. */
+  const phoneHead =
+    phone &&
+    (grouped ? (
+      <View style={{ gap: spacing.md }}>
+        <PageTitle title="Sorted" />
+        {glance.isPending ? (
+          <MailLoading kind="inbox" label="Sorting your mail" />
+        ) : unseen || unconnected || !glance.data.accounts.length ? (
+          <SortedNotice connect={!unseen} retry={() => glance.refetch()} />
+        ) : (
+          <>
+            {glance.data.counts.handledToday > 0 && (
+              <SettingsAccentProvider workspace="mail">
+                <Action
+                  label={`${glance.data.counts.handledToday} handled today`}
+                  onPress={() => setRecapOpen(true)}
+                />
+              </SettingsAccentProvider>
             )}
-          </View>
-          {options}
-        </View>
+            {!glance.data.counts.needReply && (
+              <Text style={{ color: t.secondary, fontSize: 15 }}>{inboxSentence(glance.data)}</Text>
+            )}
+            <InboxSections
+              glance={glance.data}
+              newest={newest}
+              open={openThread}
+              hold={hold}
+              search={(next) => openInbox("all", privateSearch.save(next))}
+              filed={openInbox}
+              question={newSender}
+            />
+          </>
+        )}
+      </View>
+    ) : (
+      <View>
+        {!pictured && <PageTitle title={phoneTitle} />}
         {heading}
         {filters}
       </View>
-      {!pictured && note}
-      {!pictured && counts}
-      {!pictured && newSender}
-    </View>
-  );
+    ));
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
       {filtersOpen && (
@@ -836,120 +894,35 @@ export function MailThreadList({
         }
       >
         {phone && (
-          <PictureTone
-            palette={pictured && !selecting ? inboxPalette(glance.data) : null}
-            scroll={sky}
-          />
-        )}
-        {showLists && !covered && (!phone || selecting) && (
-          <View
-            pointerEvents={statusOpen && !phone ? "none" : "auto"}
-            accessibilityElementsHidden={statusOpen && !phone}
-            importantForAccessibility={statusOpen && !phone ? "no-hide-descendants" : "auto"}
-            style={{
-              paddingTop: inset,
-              paddingHorizontal: spacing.page,
-              // Over the phone's list, not above it, so selecting moves nothing.
-              ...(phone && {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                zIndex: 1,
-                paddingBottom: spacing.sm,
-                backgroundColor: t.canvas,
-              }),
-            }}
-          >
-            {selecting ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
-                <GlassSurface
-                  style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}
-                >
-                  {tools.map((action) => (
-                    <RowActionButton
-                      key={action.id}
-                      placement="header"
-                      action={{ ...action, disabled: triage.pending || !!action.disabled }}
-                    />
-                  ))}
-                </GlassSurface>
-              </View>
-            ) : (
-              heading
+          <>
+            <PictureTone
+              palette={pictured && !selecting ? inboxPalette(glance.data) : null}
+              scroll={sky}
+            />
+            {inbox && !grouped && !selecting && !open && (
+              <InboxHeader page={{ menu, ...(statusOpen && { close: closeSummary(overlay) }) }} />
             )}
-            {!selecting && filters}
-          </View>
+          </>
         )}
-        <FlatList
-          ref={listed}
-          {...(phone && {
-            scrollEventThrottle: 16,
-            onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-              place.current.offset = event.nativeEvent.contentOffset.y;
-              sky.onScroll(event);
-            },
-          })}
-          style={covered ? { display: "none" } : undefined}
-          data={rows}
-          {...(query ? { maintainVisibleContentPosition: { minIndexForVisible: 1 } } : {})}
-          keyExtractor={(thread) => thread.id}
-          contentInsetAdjustmentBehavior="never"
-          scrollIndicatorInsets={{ top: topInset }}
-          contentContainerStyle={{
-            paddingTop: pictured ? 0 : topInset + (phone ? 0 : spacing.sm),
-            paddingBottom: bottom,
-            flexGrow: 1,
-          }}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
-          ListHeaderComponent={
-            <ListHead
-              drawing={
-                pictured && (
-                  <View onLayout={sky.onLayout}>
-                    <InboxHero
-                      glance={glance.data}
-                      inset={inset}
-                      open={openThread}
-                      recap={() => setRecapOpen(true)}
-                    />
-                    <PageRefreshMark refreshing={refresh.refreshing} top={inset} />
-                  </View>
-                )
-              }
-              {...(phone && { onHeight: placeRows, resting: selecting })}
+        <BehindSummary covered={statusOpen} whole={!phone}>
+          {showLists && !covered && (!phone || selecting) && (
+            <View
+              style={{
+                paddingTop: inset,
+                paddingHorizontal: spacing.page,
+                // Over the phone's list, not above it, so selecting moves nothing.
+                ...(phone && {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  zIndex: 1,
+                  paddingBottom: spacing.sm,
+                  backgroundColor: t.canvas,
+                }),
+              }}
             >
-              {!pictured && (
-                <PageRefreshMark refreshing={refresh.refreshing} top={phone ? 0 : -spacing.sm} />
-              )}
-              {phoneHead}
-              {onBack && (
-                <BackLink
-                  label="Mailboxes"
-                  accessibilityLabel="Back to mailboxes"
-                  onPress={onBack}
-                />
-              )}
-              {/* In the browser the workspace header names the mailbox and holds search. */}
-              {!showLists && !browser && heading}
-              {!phone && counts}
-              {!phone && newSender}
-              {!emptyFilter && !list && localDrafts}
-              {scope.kind === "mailbox" && (
-                <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
-                  {scope.account}
-                </Text>
-              )}
-              {(phone || !selecting) && scope.kind !== "drafts" && (!!query || !showLists) && (
+              {selecting ? (
                 <View
                   style={{
                     flexDirection: "row",
@@ -957,259 +930,382 @@ export function MailThreadList({
                     justifyContent: "space-between",
                   }}
                 >
-                  {!!query && !emptyFilter && (
-                    <Text style={{ color: t.secondary, fontSize: 13, flex: 1 }}>
-                      {replyView ?? `Results for “${searchResultLabel(inScope, query)}”`}
-                    </Text>
-                  )}
-                  <SettingsAccentProvider workspace="mail">
-                    {replyView ? (
-                      <Action label="Show all" onPress={() => runSearch("")} />
-                    ) : (
-                      <Action label="Search filters" onPress={() => setFiltersOpen(true)} />
-                    )}
-                  </SettingsAccentProvider>
+                  <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
+                  <GlassSurface
+                    style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}
+                  >
+                    {tools.map((action) => (
+                      <RowActionButton
+                        key={action.id}
+                        placement="header"
+                        action={{ ...action, disabled: triage.pending || !!action.disabled }}
+                      />
+                    ))}
+                  </GlassSurface>
                 </View>
+              ) : (
+                heading
               )}
-              {!!pinned && (
-                <SettingsAccentProvider workspace="mail">
-                  {!missingInbox && (
-                    <Text style={{ color: t.secondary }}>
-                      Saved inboxes ·{" "}
-                      {inScope
-                        .map((account) => accountName(accounts.data ?? [], account))
-                        .join(", ")}
-                    </Text>
-                  )}
-                  <Action
-                    label="Leave saved view"
-                    onPress={() =>
-                      browser ? browser.search?.("") : router.setParams({ mailSearch: "" })
-                    }
+              {!selecting && filters}
+            </View>
+          )}
+          <FlatList
+            ref={listed}
+            {...(phone && {
+              scrollEventThrottle: 16,
+              onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+                place.current.offset = event.nativeEvent.contentOffset.y;
+                sky.onScroll(event);
+              },
+              // The rows are out of sight behind the summary, so they hold still.
+              scrollEnabled: !statusOpen,
+            })}
+            style={covered ? { display: "none" } : undefined}
+            data={grouped ? noRows : rows}
+            {...(query ? { maintainVisibleContentPosition: { minIndexForVisible: 1 } } : {})}
+            keyExtractor={(thread) => thread.id}
+            contentInsetAdjustmentBehavior="never"
+            scrollIndicatorInsets={{ top: topInset }}
+            contentContainerStyle={{
+              paddingTop: pictured ? 0 : topInset + (phone ? 0 : spacing.sm),
+              paddingBottom: bottom,
+              flexGrow: 1,
+            }}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
+            ListHeaderComponent={
+              <ListHead
+                drawing={
+                  pictured && (
+                    <View
+                      onLayout={(event) => {
+                        sky.onLayout(event);
+                        setPictureBottom(event.nativeEvent.layout.height);
+                      }}
+                    >
+                      <InboxHero glance={glance.data} inset={inset} open={openThread} />
+                      <PageRefreshMark refreshing={refresh.refreshing} top={inset} />
+                    </View>
+                  )
+                }
+                {...(phone && { onHeight: placeRows, resting: selecting })}
+              >
+                {!pictured && (
+                  <PageRefreshMark refreshing={refresh.refreshing} top={phone ? 0 : -spacing.sm} />
+                )}
+                {phoneHead}
+                {onBack && (
+                  <BackLink
+                    label="Mailboxes"
+                    accessibilityLabel="Back to mailboxes"
+                    onPress={onBack}
                   />
-                </SettingsAccentProvider>
-              )}
-              {partial && rows.length > 0 && !searching && (
-                <Text style={{ color: t.secondary, fontSize: 13 }}>
-                  Results cover synced mail only.
-                </Text>
-              )}
-              {selecting && !showLists && (
-                <SettingsAccentProvider workspace="mail">
+                )}
+                {/* In the browser the workspace header names the mailbox and holds search. */}
+                {!showLists && !browser && heading}
+                {!phone && counts}
+                {!phone && newSender}
+                {!emptyFilter && !list && localDrafts}
+                {scope.kind === "mailbox" && (
+                  <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
+                    {scope.account}
+                  </Text>
+                )}
+                {(phone || !selecting) && scope.kind !== "drafts" && (!!query || !showLists) && (
                   <View
                     style={{
                       flexDirection: "row",
-                      flexWrap: "wrap",
                       alignItems: "center",
-                      marginTop: spacing.sm,
-                      marginLeft: -spacing.md,
+                      justifyContent: "space-between",
                     }}
                   >
-                    <Text style={{ color: t.ink, paddingHorizontal: spacing.md }}>
-                      {picked.length} selected
-                    </Text>
-                    <Action
-                      label="Cancel"
-                      disabled={triage.pending}
-                      onPress={() => setSelected([])}
-                    />
-                    {selectable.some((id) => !selected.includes(id)) && (
-                      <Action
-                        label="Select all"
-                        disabled={triage.pending}
-                        onPress={() => setSelected(selectable)}
-                      />
+                    {!!query && !emptyFilter && (
+                      <Text style={{ color: t.secondary, fontSize: 13, flex: 1 }}>
+                        {replyView ?? `Results for “${searchResultLabel(inScope, query)}”`}
+                      </Text>
                     )}
-                    {able("read") > 0 && (
-                      <Action
-                        label="Mark as read"
-                        accessibilityLabel={`Mark ${conversations(able("read"))} as read`}
-                        disabled={triage.pending}
-                        onPress={() => perform("read")}
-                      />
-                    )}
-                    {able("unread") > 0 && (
-                      <Action
-                        label="Mark as unread"
-                        accessibilityLabel={`Mark ${conversations(able("unread"))} as unread`}
-                        disabled={triage.pending}
-                        onPress={() => perform("unread")}
-                      />
-                    )}
-                    {able("archive") === picked.length && (
-                      <Action
-                        label="Archive"
-                        accessibilityLabel={`Archive ${conversations(picked.length)}`}
-                        disabled={triage.pending}
-                        onPress={() => perform("archive")}
-                      />
-                    )}
-                    {snoozed ? (
-                      <Action
-                        label="End snooze"
-                        accessibilityLabel={`End the snooze on ${conversations(picked.length)}`}
-                        disabled={triage.pending}
-                        onPress={() => perform("unsnooze")}
-                      />
-                    ) : (
-                      <Action
-                        label="Snooze"
-                        accessibilityLabel={`Snooze ${conversations(picked.length)}`}
-                        disabled={triage.pending}
-                        onPress={() => setSnoozing("selection")}
-                      />
-                    )}
+                    <SettingsAccentProvider workspace="mail">
+                      {replyView ? (
+                        <Action label="Show all" onPress={() => runSearch("")} />
+                      ) : (
+                        <Action label="Search filters" onPress={() => setFiltersOpen(true)} />
+                      )}
+                    </SettingsAccentProvider>
                   </View>
-                </SettingsAccentProvider>
-              )}
-            </ListHead>
-          }
-          renderItem={({ item }) => {
-            const rowActions = actions(item);
-            return (
-              <Arrive>
-                <SwipeConversation
-                  swipe={controls?.swipe}
-                  actions={gestures(item)}
-                  selecting={selecting}
-                >
-                  <ThreadRow
-                    thread={item}
-                    decision={decisionThreads.has(item.id)}
-                    wake={
-                      snoozed && item.snoozedUntil
-                        ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
-                        : undefined
-                    }
-                    actions={rowActions}
+                )}
+                {!!pinned && (
+                  <SettingsAccentProvider workspace="mail">
+                    {!missingInbox && (
+                      <Text style={{ color: t.secondary }}>
+                        Saved inboxes ·{" "}
+                        {inScope
+                          .map((account) => accountName(accounts.data ?? [], account))
+                          .join(", ")}
+                      </Text>
+                    )}
+                    <Action
+                      label="Leave saved view"
+                      onPress={() =>
+                        browser ? browser.search?.("") : router.setParams({ mailSearch: "" })
+                      }
+                    />
+                  </SettingsAccentProvider>
+                )}
+                {partial && rows.length > 0 && !searching && (
+                  <Text style={{ color: t.secondary, fontSize: 13 }}>
+                    Results cover synced mail only.
+                  </Text>
+                )}
+                {selecting && !showLists && (
+                  <SettingsAccentProvider workspace="mail">
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        marginTop: spacing.sm,
+                        marginLeft: -spacing.md,
+                      }}
+                    >
+                      <Text style={{ color: t.ink, paddingHorizontal: spacing.md }}>
+                        {picked.length} selected
+                      </Text>
+                      <Action
+                        label="Cancel"
+                        disabled={triage.pending}
+                        onPress={() => setSelected([])}
+                      />
+                      {selectable.some((id) => !selected.includes(id)) && (
+                        <Action
+                          label="Select all"
+                          disabled={triage.pending}
+                          onPress={() => setSelected(selectable)}
+                        />
+                      )}
+                      {able("read") > 0 && (
+                        <Action
+                          label="Mark as read"
+                          accessibilityLabel={`Mark ${conversations(able("read"))} as read`}
+                          disabled={triage.pending}
+                          onPress={() => perform("read")}
+                        />
+                      )}
+                      {able("unread") > 0 && (
+                        <Action
+                          label="Mark as unread"
+                          accessibilityLabel={`Mark ${conversations(able("unread"))} as unread`}
+                          disabled={triage.pending}
+                          onPress={() => perform("unread")}
+                        />
+                      )}
+                      {able("archive") === picked.length && (
+                        <Action
+                          label="Archive"
+                          accessibilityLabel={`Archive ${conversations(picked.length)}`}
+                          disabled={triage.pending}
+                          onPress={() => perform("archive")}
+                        />
+                      )}
+                      {snoozed ? (
+                        <Action
+                          label="End snooze"
+                          accessibilityLabel={`End the snooze on ${conversations(picked.length)}`}
+                          disabled={triage.pending}
+                          onPress={() => perform("unsnooze")}
+                        />
+                      ) : (
+                        <Action
+                          label="Snooze"
+                          accessibilityLabel={`Snooze ${conversations(picked.length)}`}
+                          disabled={triage.pending}
+                          onPress={() => setSnoozing("selection")}
+                        />
+                      )}
+                    </View>
+                  </SettingsAccentProvider>
+                )}
+              </ListHead>
+            }
+            renderItem={({ item }) => {
+              const rowActions = actions(item);
+              return (
+                <Arrive>
+                  <SwipeConversation
+                    swipe={controls?.swipe}
+                    actions={gestures(item)}
                     selecting={selecting}
-                    marked={selected.includes(item.id)}
-                    active={split && open?.id === item.id}
-                    onSelect={() => toggle(item.id)}
-                    hold={hold(item)}
-                    onOpen={() => setOpen(item)}
-                  />
-                </SwipeConversation>
-              </Arrive>
-            );
-          }}
-          // The phone keeps the platform's seams; the browser and Mac separate rows by spacing.
-          ItemSeparatorComponent={
-            Platform.OS === "web"
-              ? undefined
-              : () => (
-                  <View
-                    style={{
-                      marginLeft: threadRowInset + 38 + spacing.md,
-                      height: 0.5,
-                      backgroundColor: t.line,
-                    }}
-                  />
-                )
-          }
-          ListEmptyComponent={
-            <View
-              style={
-                threads.isPending && !emptyFilter
-                  ? { paddingHorizontal: spacing.page }
-                  : { padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }
+                  >
+                    <ThreadRow
+                      thread={item}
+                      decision={decisionThreads.has(item.id)}
+                      wake={
+                        snoozed && item.snoozedUntil
+                          ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
+                          : undefined
+                      }
+                      actions={rowActions}
+                      selecting={selecting}
+                      marked={selected.includes(item.id)}
+                      active={split && open?.id === item.id}
+                      onSelect={() => toggle(item.id)}
+                      hold={hold(item)}
+                      onOpen={() => setOpen(item)}
+                    />
+                  </SwipeConversation>
+                </Arrive>
+              );
+            }}
+            // The phone keeps the platform's seams; the browser and Mac separate rows by spacing.
+            ItemSeparatorComponent={
+              Platform.OS === "web"
+                ? undefined
+                : () => (
+                    <View
+                      style={{
+                        marginLeft: threadRowInset + 38 + spacing.md,
+                        height: 0.5,
+                        backgroundColor: t.line,
+                      }}
+                    />
+                  )
+            }
+            ListEmptyComponent={
+              grouped ? undefined : (
+                <View
+                  style={
+                    threads.isPending && !emptyFilter
+                      ? { paddingHorizontal: spacing.page }
+                      : {
+                          padding: spacing.xl,
+                          gap: spacing.md,
+                          alignItems: "center",
+                          marginTop: 60,
+                        }
+                  }
+                >
+                  {scope.kind === "drafts" &&
+                  !list &&
+                  !emptyFilter &&
+                  !threads.isError ? null : emptyFilter ? (
+                    <>
+                      <Text style={{ color: t.secondary }}>
+                        {expired
+                          ? "Search expired. Enter your search again."
+                          : missingInbox && accounts.isPending
+                            ? "Checking inboxes…"
+                            : missingInbox
+                              ? "A selected inbox is unavailable. Reconnect it or choose another inbox."
+                              : noInboxes
+                                ? "Select an inbox to see its conversations."
+                                : accounts.isPending
+                                  ? "Checking search account…"
+                                  : "The search account is unavailable. Choose another account in Search filters."}
+                      </Text>
+                      {expired && link("Clear search", () => router.setParams({ mailSearch: "" }))}
+                    </>
+                  ) : searching ? null : threads.isPending ? (
+                    <MailLoading kind="inbox" label={`Loading ${title}`} />
+                  ) : threads.isError ? (
+                    <>
+                      <Icon name="disconnected" size={36} color={t.secondary} />
+                      <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                        Mail isn’t available
+                      </Text>
+                      {link("Try again", () => void retryMailRead(() => threads.refetch()))}
+                    </>
+                  ) : (
+                    <>
+                      <Icon name={query ? "search" : "inbox"} size={36} color={t.secondary} />
+                      <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                        {query
+                          ? partial
+                            ? "No matches in synced mail"
+                            : "No matching messages"
+                          : list
+                            ? `No conversations in ${list.title}`
+                            : unconnected
+                              ? "Your inbox starts here"
+                              : scope.kind === "inbox"
+                                ? "Nothing needs you"
+                                : snoozed
+                                  ? "Nothing is snoozed"
+                                  : `No messages in ${title}`}
+                      </Text>
+                      <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
+                        {query
+                          ? partial
+                            ? "Some mail may still be missing. Refresh after sync finishes."
+                            : "Try another search."
+                          : list
+                            ? "Choose another list or inbox."
+                            : unconnected
+                              ? "Connect a mailbox in Settings to see your messages."
+                              : scope.kind === "inbox"
+                                ? "New messages will appear here."
+                                : snoozed
+                                  ? "Conversations you snooze wait here until they return."
+                                  : "Messages in this mailbox will appear here."}
+                      </Text>
+                    </>
+                  )}
+                </View>
+              )
+            }
+            onEndReached={() => {
+              if (
+                !grouped &&
+                !emptyFilter &&
+                threads.hasNextPage &&
+                !threads.isFetching &&
+                !threads.isFetchNextPageError
+              )
+                void threads.fetchNextPage();
+            }}
+            onEndReachedThreshold={0.5}
+            ListFooterComponent={
+              emptyFilter || grouped ? undefined : threads.isFetchingNextPage ? (
+                <ActivityIndicator accessibilityLabel="Loading more messages" />
+              ) : threads.isFetchNextPageError ? (
+                // Paging is automatic; the command appears only to retry a page that failed.
+                link("Load more messages", () => void retryMailRead(() => threads.fetchNextPage()))
+              ) : undefined
+            }
+          />
+        </BehindSummary>
+        {statusOpen &&
+          (phone ? (
+            <SummaryOverlay
+              workspace="mail"
+              top={pictureBottom - pictureOverlap}
+              title={glance.data ? inboxSentence(glance.data) : "Checking your mail"}
+              line={written?.message}
+              written={
+                written && {
+                  time: writtenTime(written.writtenAt),
+                  open: { label: "View summary history", onPress: () => setHistoryOpen(true) },
+                }
               }
-            >
-              {scope.kind === "drafts" &&
-              !list &&
-              !emptyFilter &&
-              !threads.isError ? null : emptyFilter ? (
-                <>
-                  <Text style={{ color: t.secondary }}>
-                    {expired
-                      ? "Search expired. Enter your search again."
-                      : missingInbox && accounts.isPending
-                        ? "Checking inboxes…"
-                        : missingInbox
-                          ? "A selected inbox is unavailable. Reconnect it or choose another inbox."
-                          : noInboxes
-                            ? "Select an inbox to see its conversations."
-                            : accounts.isPending
-                              ? "Checking search account…"
-                              : "The search account is unavailable. Choose another account in Search filters."}
-                  </Text>
-                  {expired && link("Clear search", () => router.setParams({ mailSearch: "" }))}
-                </>
-              ) : searching ? null : threads.isPending ? (
-                <MailLoading kind="inbox" label={`Loading ${title}`} />
-              ) : threads.isError ? (
-                <>
-                  <Icon name="disconnected" size={36} color={t.secondary} />
-                  <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
-                    Mail isn’t available
-                  </Text>
-                  {link("Try again", () => void retryMailRead(() => threads.refetch()))}
-                </>
-              ) : (
-                <>
-                  <Icon name={query ? "search" : "inbox"} size={36} color={t.secondary} />
-                  <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
-                    {query
-                      ? partial
-                        ? "No matches in synced mail"
-                        : "No matching messages"
-                      : list
-                        ? `No conversations in ${list.title}`
-                        : unconnected
-                          ? "Your inbox starts here"
-                          : scope.kind === "inbox"
-                            ? pictured
-                              ? "Your inbox is empty"
-                              : "Nothing needs you"
-                            : snoozed
-                              ? "Nothing is snoozed"
-                              : `No messages in ${title}`}
-                  </Text>
-                  <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
-                    {query
-                      ? partial
-                        ? "Some mail may still be missing. Refresh after sync finishes."
-                        : "Try another search."
-                      : list
-                        ? "Choose another list or inbox."
-                        : unconnected
-                          ? "Connect a mailbox in Settings to see your messages."
-                          : scope.kind === "inbox"
-                            ? "New messages will appear here."
-                            : snoozed
-                              ? "Conversations you snooze wait here until they return."
-                              : "Messages in this mailbox will appear here."}
-                  </Text>
-                </>
-              )}
-            </View>
-          }
-          onEndReached={() => {
-            if (
-              !emptyFilter &&
-              threads.hasNextPage &&
-              !threads.isFetching &&
-              !threads.isFetchNextPageError
-            )
-              void threads.fetchNextPage();
-          }}
-          onEndReachedThreshold={0.5}
-          ListFooterComponent={
-            emptyFilter ? undefined : threads.isFetchingNextPage ? (
-              <ActivityIndicator accessibilityLabel="Loading more messages" />
-            ) : threads.isFetchNextPageError ? (
-              // Paging is automatic; the command appears only to retry a page that failed.
-              link("Load more messages", () => void retryMailRead(() => threads.fetchNextPage()))
-            ) : undefined
-          }
-        />
+              action={
+                need && {
+                  label: `Reply to ${senderName(need.from).split(/\s/)[0]}`,
+                  onPress: () => openThread(need.threadId, { reply: true }),
+                }
+              }
+              dismiss={overlay.dismiss}
+            />
+          ) : (
+            <InboxStatus latest={latestStatus} inset={inset} dismiss={overlay.dismiss} />
+          ))}
         {/* The browser composes from a floating action over its list, as the iPhone docks it. */}
         {sender && !writing && (!open || split) && browser?.composeAction}
       </View>
+      {historyOpen && written && (
+        <StatusHistory latest={written} close={() => setHistoryOpen(false)} />
+      )}
       {showLists && installed && summary && latestStatus ? (
         <StatusHistory latest={latestStatus} close={() => router.setParams({ summary: "" })} />
       ) : null}
-      {statusOpen && !phone && <InboxStatus {...status} inset={inset} />}
       {split && !open && !composing && (
         <View
           accessibilityLabel="Message reader"
@@ -1268,6 +1364,51 @@ export function MailThreadList({
         />
       )}
     </View>
+  );
+}
+
+/** What the phone's Inbox adds to the header above it. */
+function InboxHeader({ page }: { page: HeaderPage }) {
+  useWorkspaceHeader(page);
+  return null;
+}
+
+function PageTitle({ title }: { title: string }) {
+  const t = useTheme();
+  return (
+    <Text
+      accessibilityRole="header"
+      numberOfLines={2}
+      maxFontSizeMultiplier={1.6}
+      style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+    >
+      {title}
+    </Text>
+  );
+}
+
+/** Why the Sorted page has no groups: nothing is connected, or the read failed. */
+function SortedNotice({
+  connect,
+  retry,
+}: {
+  connect: boolean;
+  retry: () => Promise<{ isError: boolean }>;
+}) {
+  const t = useTheme();
+  return (
+    <SettingsAccentProvider workspace="mail">
+      <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
+        <Text style={{ color: t.secondary, fontSize: 15 }}>
+          {connect ? "Connect a mailbox to see your mail sorted." : "Couldn’t sort your mail."}
+        </Text>
+        {connect ? (
+          <Action label="Connect a mailbox" onPress={() => router.push("/settings/connections")} />
+        ) : (
+          <Action label="Try again" onPress={() => void retryMailRead(retry)} />
+        )}
+      </View>
+    </SettingsAccentProvider>
   );
 }
 

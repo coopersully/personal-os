@@ -695,5 +695,15 @@ describe.sequential("durable SMS handoff notices", () => {
     await f.addRun("blocked", "rate_limited", [first, second]);
     await passes();
     expect(await sent()).toBe(2);
+    // Two texts told about separately add nothing when their retries fall together.
+    f.advance(3_600_000);
+    const third = await receive("And the dentist");
+    await f.addRun("blocked", "rate_limited", [third]);
+    await passes();
+    expect(await sent()).toBe(3);
+    f.advance(3_600_000);
+    await f.addRun("blocked", "rate_limited", [first, second, third]);
+    await passes();
+    expect(await sent()).toBe(3);
   });
 });

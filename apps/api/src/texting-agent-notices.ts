@@ -118,10 +118,13 @@ export function createTextingAgentNotices(options: {
           )
             return null;
           if (run.reason === "rate_limited" && run.inputMessageIds.length) {
-            // The dispatcher retries a limited text every hour, each time as a new run. The first
-            // notice already covers those messages, so a retry never texts the person again.
-            const [told] = await tx
-              .select({ messageId: textingAgentRuns.failureNoticeMessageId })
+            // The dispatcher retries a limited text every hour, each time as a new run. Texts told
+            // about separately can be retried together, so each one is looked up by itself.
+            const told = await tx
+              .select({
+                inputMessageIds: textingAgentRuns.inputMessageIds,
+                messageId: textingAgentRuns.failureNoticeMessageId,
+              })
               .from(textingAgentRuns)
               .where(
                 and(
@@ -129,14 +132,19 @@ export function createTextingAgentNotices(options: {
                   eq(textingAgentRuns.connectionId, run.connectionId),
                   eq(textingAgentRuns.reason, "rate_limited"),
                   isNotNull(textingAgentRuns.failureNoticeMessageId),
-                  sql`${textingAgentRuns.inputMessageIds} @> ${JSON.stringify(run.inputMessageIds)}::jsonb`,
+                  or(
+                    ...run.inputMessageIds.map(
+                      (id) =>
+                        sql`${textingAgentRuns.inputMessageIds} @> ${JSON.stringify([id])}::jsonb`,
+                    ),
+                  ),
                 ),
-              )
-              .limit(1);
-            if (told) {
+              );
+            const covered = new Set(told.flatMap((earlier) => earlier.inputMessageIds));
+            if (told[0] && run.inputMessageIds.every((id) => covered.has(id))) {
               await tx
                 .update(textingAgentRuns)
-                .set({ failureNoticeMessageId: told.messageId })
+                .set({ failureNoticeMessageId: told[0].messageId })
                 .where(
                   and(eq(textingAgentRuns.id, run.id), eq(textingAgentRuns.userId, run.userId)),
                 );

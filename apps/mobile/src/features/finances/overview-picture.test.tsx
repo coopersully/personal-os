@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { FinanceGlance, FinancePayday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HeaderPage } from "../../components/header-page";
@@ -243,6 +243,17 @@ it("opens on the verdict and the hill, and keeps every section below", async () 
   for (const row of h.page?.menu ?? []) row.onPress();
   expect(h.router.navigate).toHaveBeenCalledTimes(3);
   expect(screen.queryByText(/Stack for/)).toBeNull();
+});
+
+it("shows the next bills together with the payday row above them, so they are never pushed down", async () => {
+  let answer = (_: FinancePayday) => {};
+  h.api.getFinancePayday?.mockReturnValue(new Promise<FinancePayday>((done) => (answer = done)));
+  open();
+  await screen.findByRole("heading", { name: "You’re okay" });
+  await screen.findByRole("image", { name: /Bills on the way/ });
+  expect(screen.queryByText("$84")).toBeNull();
+  await act(async () => answer(payday));
+  expect(await screen.findByText("$84")).toBeTruthy();
 });
 
 it("turns amber with the server's reason when bills leave too little", async () => {

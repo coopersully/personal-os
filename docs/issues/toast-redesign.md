@@ -12,6 +12,8 @@ rules are in [action feedback](../design/feedback.md).
 - [x] A result that is already visible shows nothing, and a screen reader still hears it.
 - [x] A form's problem shows under its field or just above Save.
 - [x] A problem that lasts shows as an alert on the page, with its fix.
+- [x] A failure never shows the network’s or the code’s own words (`plainReason`): first setup, Today setup,
+  rituals, goals, Mail recap, notifications and invites.
 - [x] The five questions are in the design docs, `AGENTS.md`, the frontend skill and the code standards.
 
 ## Evidence

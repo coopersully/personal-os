@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { plainReason } from "../../lib/plain-reason";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ProfileTime } from "../settings/profile-time";
@@ -86,9 +87,7 @@ export function TodaySetupPanel({
         } catch (error) {
           actionToast(
             `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
-          ).error(
-            error instanceof Error && error.message ? error.message : "Try again in a moment.",
-          );
+          ).error(plainReason(error));
           onStep(ritual === "morning" ? "morning" : "evening");
           return;
         }
@@ -118,9 +117,7 @@ export function TodaySetupPanel({
         const result = await Share.share({ message: bootstrap });
         if (result.action !== Share.dismissedAction) onStep("briefing");
       } catch (error) {
-        actionToast("Couldn’t share the message").error(
-          error instanceof Error && error.message ? error.message : "Try again in a moment.",
-        );
+        actionToast("Couldn’t share the message").error(plainReason(error));
       } finally {
         setBusy(false);
       }

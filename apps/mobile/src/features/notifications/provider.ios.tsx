@@ -12,6 +12,7 @@ import {
 import { AppState, Linking } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
+import { ownReason } from "../../lib/plain-reason";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
@@ -251,8 +252,9 @@ export function NotificationProvider({ children }: PropsWithChildren) {
           : "Device alerts disabled.",
       ).success({ id: toastId });
     } catch (error) {
-      actionToast(error instanceof Error ? error.message : "Couldn’t update device alerts.").error({
+      actionToast("Couldn’t update device alerts").error({
         id: toastId,
+        description: ownReason(error),
       });
     } finally {
       setPending(false);

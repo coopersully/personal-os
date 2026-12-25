@@ -64,6 +64,8 @@ was, so nothing else would explain why.
   wrong”. Add a description only when it changes what the person does next.
 - Say only what is confirmed. “Sync started” is not “Synced”. An accepted request is not a delivered
   notification. A failed refresh after a successful write must not say that the write failed.
+- When the reason helps, take it from `plainReason(error)` in `apps/mobile/src/lib/plain-reason.ts`. It
+  repeats only what the API said to the person, never “Failed to fetch” or a server fault.
 - Never show raw exception text, blame the person, or claim “Nothing changed” without evidence.
 - Offer **Retry** only when repeating is safe, and **Undo** only when it truly reverses the change.
   After an uncertain write, say to check first; never repeat it automatically.

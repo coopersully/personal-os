@@ -3241,7 +3241,13 @@ it("takes one recap Undo at a time and reports a conflict with Sonner", async ()
   fireEvent.click(undo);
   await waitFor(() => expect(undo).toHaveProperty("disabled", true));
   expect(h.undoRecap).toHaveBeenCalledTimes(1);
-  fail(new Error("That draft was already sent, so it can’t be undone."));
+  fail(
+    new ApiClientError({
+      status: 409,
+      code: "draft_already_sent",
+      message: "That draft was already sent, so it can’t be undone.",
+    }),
+  );
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t delete the draft", {
       description: "That draft was already sent, so it can’t be undone.",
@@ -3304,7 +3310,7 @@ it("lists unnamed and undone recap items plainly and explains an Undo that faile
   fireEvent.click(screen.getByRole("button", { name: /^Undo snoozed/ }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith(expect.any(String), {
-      description: "Nothing changed. Try again.",
+      description: "Try again in a moment.",
     }),
   );
   expect(h.undoRecap).toHaveBeenCalledWith("snoozed", "gone");

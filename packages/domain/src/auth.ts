@@ -160,6 +160,19 @@ export const requestPasswordResetInputSchema = z.object({
 });
 export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetInputSchema>;
 
+/** What a person types to delete their account. Capitals and stray spaces are not a mistake. */
+export const DELETE_ACCOUNT_CONFIRMATION = "delete my account";
+export const deleteAccountInputSchema = z.object({
+  confirmation: z
+    .string()
+    .max(100)
+    .refine((value) => value.trim().toLowerCase() === DELETE_ACCOUNT_CONFIRMATION, {
+      message: `Type “${DELETE_ACCOUNT_CONFIRMATION}” to confirm.`,
+    }),
+  password: loginInputSchema.shape.password,
+});
+export type DeleteAccountInput = z.infer<typeof deleteAccountInputSchema>;
+
 export const resetPasswordInputSchema = z.object({
   password: passwordSchema,
   token: z.string().min(1).max(256),

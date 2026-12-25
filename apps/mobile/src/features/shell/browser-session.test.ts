@@ -11,7 +11,10 @@ const json = (status: number, body?: unknown) =>
     headers: { "content-type": "application/json" },
   });
 
-function harness(routes: Record<string, () => Response | Promise<Response>>) {
+function harness(
+  routes: Record<string, () => Response | Promise<Response>>,
+  kind: "browser-cookie" | "desktop-bridge" = "browser-cookie",
+) {
   const states: SessionState[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = new URL(
@@ -21,7 +24,7 @@ function harness(routes: Record<string, () => Response | Promise<Response>>) {
     if (!route) throw new Error(`Unexpected request ${url.pathname}`);
     return route();
   });
-  const session = createBrowserSession({ origin, fetch, onChange: (s) => states.push(s) });
+  const session = createBrowserSession({ origin, fetch, kind, onChange: (s) => states.push(s) });
   return { session, states, fetch };
 }
 
@@ -110,6 +113,29 @@ describe("createBrowserSession", () => {
     logout = () => json(500, { error: { code: "internal", message: "Down" } });
     await expect(session.logout()).rejects.toThrow();
     await session.recover("person@example.test");
+  });
+
+  it("forgets a deleted account, even when the Mac app cannot sign out", async () => {
+    const browser = harness({ "/v1/me": () => json(200, { user: account }) });
+    await browser.session.restore();
+    await browser.session.accountDeleted();
+    expect(browser.states.at(-1)?.status).toBe("signedOut");
+    expect(browser.fetch).toHaveBeenCalledOnce();
+
+    let me = () => json(200, { user: account });
+    const mac = harness(
+      {
+        "/v1/me": () => me(),
+        "/v1/auth/logout": () => Promise.reject(new Error("Ritual changes are waiting to sync.")),
+      },
+      "desktop-bridge",
+    );
+    await mac.session.restore();
+    me = () => json(401, { error: { code: "unauthorized", message: "No" } });
+    await mac.session.accountDeleted();
+    expect(mac.states.at(-1)?.status).toBe("signedOut");
+    // The refused read is what makes the native host drop its own copy of the session.
+    expect(String(mac.fetch.mock.calls.at(-1)?.[0])).toBe(`${origin}/v1/me`);
   });
 
   it("checks an invitation without signing in and registers as the new account", async () => {

@@ -1567,6 +1567,31 @@ export type EncryptedCredentials = {
   version: 1;
 };
 
+/**
+ * Provider access still to be withdrawn after its account was deleted. It holds no owner, so nothing
+ * here leads back to a person, and each row is deleted once the provider confirms or gives up on it.
+ */
+export const credentialRevocations = pgTable(
+  "credential_revocations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").$type<"google" | "plaid" | "x">().notNull(),
+    encryptedCredentials: jsonb("encrypted_credentials").$type<EncryptedCredentials>().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("credential_revocations_due_idx").on(table.nextAttemptAt),
+    check(
+      "credential_revocations_provider_check",
+      sql`${table.provider} in ('google', 'plaid', 'x')`,
+    ),
+    check("credential_revocations_attempts_check", sql`${table.attempts} >= 0`),
+  ],
+);
+
 export const calendarAccounts = pgTable(
   "calendar_accounts",
   {
@@ -2375,6 +2400,8 @@ export const mailObligations = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("mail_obligations_thread_idx").on(table.threadId),
+    index("mail_obligations_source_message_idx").on(table.sourceMessageId),
     index("mail_obligations_user_state_idx").on(
       table.userId,
       table.state,
@@ -3867,6 +3894,7 @@ export const financeTransactionAllocations = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("finance_transaction_allocations_transaction_idx").on(table.transactionId),
     check("finance_transaction_allocations_amount_check", sql`${table.amount} > 0`),
     check("finance_transaction_allocations_order_check", sql`${table.allocationOrder} >= 0`),
     check(
@@ -4042,6 +4070,8 @@ export const financeEventTransactions = pgTable(
     retirementReason: text("retirement_reason"),
   },
   (table) => [
+    index("finance_event_transactions_transaction_lookup_idx").on(table.transactionId),
+    index("finance_event_transactions_event_idx").on(table.economicEventId),
     uniqueIndex("finance_event_transactions_event_transaction_idx")
       .on(table.economicEventId, table.transactionId)
       .where(sql`${table.retiredAt} is null`),
@@ -4217,6 +4247,7 @@ export const financeReviewCases = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("finance_review_cases_transaction_idx").on(table.transactionId),
     uniqueIndex("finance_review_cases_action_owner_unique").on(table.userId, table.id),
     uniqueIndex("finance_review_cases_contextual_parent_unique").on(
       table.userId,
@@ -5541,6 +5572,8 @@ export const financeOccurrenceMatchEvents = pgTable(
     reversesMatchId: uuid("reverses_match_id"),
   },
   (table) => [
+    index("fin_occ_match_income_idx").on(table.incomeTransactionId),
+    index("fin_occ_match_allocation_idx").on(table.allocationId),
     check(
       "finance_occurrence_match_events_approval_actor_check",
       sql`${table.approvalActor} IS NULL OR (jsonb_typeof(${table.approvalActor}) = 'object' AND ${table.approvalActor}->>'type' = 'agent' AND length(${table.approvalActor}->>'id') > 0) IS TRUE`,
@@ -5664,6 +5697,7 @@ export const financeBalanceInclusions = pgTable(
     reflection: text("reflection").notNull(),
   },
   (table) => [
+    index("fin_balance_inclusion_transaction_lookup_idx").on(table.transactionId),
     check(
       "fin_balance_inclusion_relationship_revision_check",
       sql`${table.reimbursementRelationshipRevision} IS NULL OR ${table.reimbursementRelationshipRevision} > 0`,

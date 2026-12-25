@@ -546,12 +546,11 @@ measured; WebKit and Firefox HTTP cache reuse by the worker is unverified.
 (`scripts/build-web-release.mjs`) builds an Expo web export with `.env` loading off. Only
 `e2e` defaults the three public settings `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_API_URL`
 and `EXPO_PUBLIC_APP_URL` to the export test host. The API base can be empty for same-origin
-requests. The native shell is the default. `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=0` builds the
-older web-compat host for comparison; production rejects it and requires a full commit SHA from
+requests. Every build opens in the Expo shell. Production requires a full commit SHA from
 `--revision`, `PERSONAL_OS_RELEASE_SHA` or the checkout's `HEAD`. Other builds can use `local`.
 
 The version 2 `/release.json` records the revision, target, channel (`web`), renderer
-(`expo-export`), shell (`expo-native` by default or `web-compat`), public configuration and
+(`expo-export`), shell (always `expo-native`), public configuration and
 two SHA-256 digests. The configuration digest covers sorted entries. The artifact digest
 covers sorted relative paths and their file hashes, including binary assets. It excludes
 `release.json` and `static-output.json` to avoid circular hashes. The public generator then
@@ -579,12 +578,11 @@ production nginx image and checks every file, every contract route and the worke
 status, type, cache rule, redirect, bytes, the security headers and the absence of
 `Clear-Site-Data`. `pnpm test:web-release` covers both checks.
 
-The Dockerfile `web` image serves the stamped export by default (`WEB_OUTPUT=export`); the
+The Dockerfile `web` image serves the stamped export; the
 `web-export` stage can be replaced with an existing output through
 `--build-context web-export=<dir>`. `deploy/mac-mini/build.mjs` builds the production export on
 the Mac Mini itself and passes it that way: Metro peaked at 5.0 GB in a measured production
-export, more than the Mini's Docker VM has. Production switches to this output when that
-controller revision is installed on the Mini; merging it does not.
+export, more than the Mini's Docker VM has. Production has served this output since December 25.
 
 CI builds one export per run in **Web release candidate**, checks nginx delivery and compares
 the image's stamp with the uploaded candidate. Shard 1 of each browser project downloads that
@@ -604,9 +602,9 @@ builds. Rollback across identified candidates remains open. The standard matrix 
 a green history and adding the job to `jobIds` in `.github/scripts/ci-scope.mjs` and
 the ship-it `FULL_SOURCE_JOBS`. Signed packaging stays in `release.yml`.
 
-**Windows disposition: deferred.** `release-windows.yml` (manual dispatch, signed NSIS) keeps
-building from the Vite output until it can consume the same export as the macOS job; until then no Windows artifact is built from the Expo export
-and the CI desktop matrix still compiles the Windows shell against Vite.
+**Windows.** `release-windows.yml` (manual dispatch, signed NSIS) and the CI desktop matrix build
+the same Expo desktop export as macOS. The platform is still deferred: CI compiles it, and nobody
+has opened an installed Windows build with this renderer.
 
 `pnpm test:pwa-upgrade` runs the Chromium rehearsal on fixture builds in the first desktop
 shard. It holds an Expo tab open during rollback to Vite, simulates a queued write whose
@@ -620,8 +618,8 @@ Expo-owned routes used to render inside the web shell from `apps/web/src/app.tsx
 every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The
 browser now opens every document in the Expo-native shell in `apps/mobile/src/features/shell`,
 which draws sign-in, registration and setup itself and receives connector returns to `/setup`.
-Building with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=0` restores the compatibility web host
-(`navigation/compat-web-host.tsx`) until it is removed. The measurements for this wave
+The compatibility web host that could replace it at build time is gone; the shell still loads
+`apps/web` pages it has no screen for. The measurements for this wave
 (`e2e/perf/results/noh-140-shell-{before,after}.json`) were taken with the shell on.
 
 - **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
@@ -751,7 +749,7 @@ digest. CI stores the JSON files separately in `macos-provenance-<arch>` outside
 inputs. A receipt alone cannot verify what a person sees when launching the signed app.
 `affectsDesktop` in `apps/desktop/scripts/automatic-release.mjs` includes `apps/mobile/`.
 
-Windows stays on Vite (`src-tauri/tauri.vite.conf.json`). The macOS CI desktop job checks the Expo
+Windows builds the same renderer. The macOS CI desktop job checks the Expo
 desktop export and the unsigned Intel job packages it. `pnpm --filter @personal-os/desktop
 build:expo-demo` uses that renderer under the demo identity with the worktree's local API.
 

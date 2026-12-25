@@ -9,12 +9,15 @@ import type {
   AgentAccessWorkItemKind,
   AgentAccessWorkItemSummary,
   AgentMutationPolicy,
+  AgentRunOutcome,
   AppearanceKind,
   AssistantDomain,
   AttentionItemImportance,
   AttentionItemKind,
   AttentionItemStatus,
   AutomationHostSchedule,
+  AutomationHostSurface,
+  AutomationHostTrigger,
   CalendarFinding,
   CalendarFindingEvidence,
   CalendarFindingKind,
@@ -47,6 +50,7 @@ import type {
   FinanceProvider,
   GoogleConnectionService,
   HomeLocation,
+  HostedAgentKey,
   LegacyMailRuleAction,
   MailAddress,
   MailAttachment,
@@ -7493,6 +7497,56 @@ export const automationHostSchedules = pgTable(
     index("automation_host_schedules_connection_idx").on(
       table.userId,
       table.authorizationConnectionId,
+    ),
+  ],
+);
+
+/** The person turned an agent on, or changed how often it runs, and its app has yet to follow. */
+export const agentSetups = pgTable(
+  "agent_setups",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agent: text("agent").$type<HostedAgentKey>().notNull(),
+    hostSurface: text("host_surface").$type<AutomationHostSurface>().notNull(),
+    trigger: jsonb("trigger").$type<AutomationHostTrigger>().notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.agent] })],
+);
+
+/** One invocation of an agent, from the moment it loaded its instructions to its own report. */
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agent: text("agent").$type<HostedAgentKey>().notNull(),
+    scheduleId: uuid("schedule_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    /** Where this run reads from. Only a run that finished moves the next one forward. */
+    since: timestamp("since", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    outcome: text("outcome").$type<AgentRunOutcome>(),
+    summary: text("summary"),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_runs_schedule_owner_fk",
+      columns: [table.userId, table.scheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }).onDelete("cascade"),
+    index("agent_runs_owner_agent_idx").on(table.userId, table.agent, table.startedAt),
+    check(
+      "agent_runs_finished_check",
+      sql`(${table.finishedAt} IS NULL) = (${table.outcome} IS NULL) AND (${table.finishedAt} IS NULL) = (${table.summary} IS NULL)`,
+    ),
+    check(
+      "agent_runs_outcome_check",
+      sql`${table.outcome} IS NULL OR ${table.outcome} IN ('changed', 'nothing', 'failed')`,
     ),
   ],
 );

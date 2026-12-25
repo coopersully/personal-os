@@ -46,29 +46,26 @@ const recurringAutomationHostTriggerSchema = z
       .strict(),
   })
   .strict();
-const scheduledTrigger = (minimum: number, maximum: number) =>
-  z
-    .object({
-      type: z.literal("scheduled"),
-      localTimes: z
-        .array(z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/))
-        .min(minimum)
-        .max(maximum)
-        .refine((times) => new Set(times).size === times.length, "Use distinct local times.")
-        .transform((times) => [...times].sort()),
-      timeZone: automationHostTimeZoneSchema,
-    })
-    .strict();
-const storedScheduledTrigger = scheduledTrigger(1, 24);
-export const scheduledAutomationHostTriggerSchema = scheduledTrigger(1, 8);
-const hourlyTrigger = scheduledTrigger(24, 24).refine(
-  ({ localTimes }) =>
-    localTimes.length === 24 &&
-    localTimes.every(
-      (time, index) => time === String(index).padStart(2, "0") + localTimes[0]?.slice(2),
-    ),
-  "Provide one time every hour at the same minute.",
-);
+/** Daily local times. `weekdays` (0 is Sunday) keeps a run to some days of the week. */
+export const scheduledAutomationHostTriggerSchema = z
+  .object({
+    type: z.literal("scheduled"),
+    localTimes: z
+      .array(z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/))
+      .min(1)
+      .max(24)
+      .refine((times) => new Set(times).size === times.length, "Use distinct local times.")
+      .transform((times) => [...times].sort()),
+    weekdays: z
+      .array(z.int().min(0).max(6))
+      .min(1)
+      .max(7)
+      .refine((days) => new Set(days).size === days.length, "Use distinct days.")
+      .transform((days) => [...days].sort())
+      .optional(),
+    timeZone: automationHostTimeZoneSchema,
+  })
+  .strict();
 const eventAutomationHostTriggerSchema = z
   .object({
     type: z.literal("event"),
@@ -101,18 +98,8 @@ export const registerManagedMailHostSchema = z.discriminatedUnion("hostSurface",
     .strict(),
 ]);
 export type RegisterManagedMailHostInput = z.input<typeof registerManagedMailHostSchema>;
-/** Coordinator registration is hourly. Mail and Finance retain their original cadence limits. */
-const [codexHost, claudeHost] = registerManagedMailHostSchema.options;
-export const registerWorkspaceAgentHostSchema = z.discriminatedUnion("hostSurface", [
-  codexHost.extend({
-    trigger: recurringAutomationHostTriggerSchema.extend({
-      recurrence: recurringAutomationHostTriggerSchema.shape.recurrence.extend({
-        everyMinutes: z.int().min(60).max(60),
-      }),
-    }),
-  }),
-  claudeHost.extend({ trigger: hourlyTrigger }),
-]);
+/** Every workspace agent and the coordinator register with the same cadences. */
+export const registerWorkspaceAgentHostSchema = registerManagedMailHostSchema;
 export type RegisterWorkspaceAgentHostInput = z.input<typeof registerWorkspaceAgentHostSchema>;
 export const loadManagedMailHostSchema = z
   .object({
@@ -229,7 +216,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: hostAutomationIdSchema,
-        trigger: storedScheduledTrigger,
+        trigger: scheduledAutomationHostTriggerSchema,
         state: z.literal("active"),
         nextExpectedAt: isoDateTimeSchema,
       })
@@ -239,7 +226,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: hostAutomationIdSchema,
-        trigger: storedScheduledTrigger,
+        trigger: scheduledAutomationHostTriggerSchema,
         state: z.literal("paused"),
         nextExpectedAt: z.null(),
       })
@@ -249,7 +236,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: hostAutomationIdSchema,
-        trigger: storedScheduledTrigger,
+        trigger: scheduledAutomationHostTriggerSchema,
         state: z.literal("revoked"),
         nextExpectedAt: z.null(),
       })
@@ -300,7 +287,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: z.null(),
-        trigger: z.union([eventAutomationHostTriggerSchema, storedScheduledTrigger]),
+        trigger: z.union([eventAutomationHostTriggerSchema, scheduledAutomationHostTriggerSchema]),
         state: z.literal("setup_pending"),
         nextExpectedAt: z.null(),
       })
@@ -310,7 +297,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: z.null(),
-        trigger: z.union([eventAutomationHostTriggerSchema, storedScheduledTrigger]),
+        trigger: z.union([eventAutomationHostTriggerSchema, scheduledAutomationHostTriggerSchema]),
         state: z.literal("cancelled"),
         nextExpectedAt: z.null(),
       })
@@ -335,27 +322,7 @@ export const automationHostScheduleSchema = z
       .strict(),
   ])
   .superRefine((input, context) => {
-    const owner = automationHostOwner(input);
-    if (
-      input.trigger.type === "scheduled" &&
-      !(owner === "coordinator" ? hourlyTrigger : scheduledAutomationHostTriggerSchema).safeParse(
-        input.trigger,
-      ).success
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "Invalid schedule for this host.",
-        path: ["trigger"],
-      });
-    }
-    if (
-      owner === "coordinator" &&
-      input.trigger.type === "recurring" &&
-      input.trigger.recurrence.everyMinutes !== 60
-    ) {
-      context.addIssue({ code: "custom", message: "Use a 60-minute interval.", path: ["trigger"] });
-    }
-    if (owner === null) {
+    if (automationHostOwner(input) === null) {
       context.addIssue({
         code: "custom",
         message: "Use the designated scopes and trigger for this automation host.",
@@ -581,15 +548,15 @@ export const automationHostPromptPageInputSchema = z
   })
   .strict();
 
-/** Observational daily slots only. Gaps skip that wall time; overlaps use its first occurrence.
- * Scan at most four UTC days, including the preceding day to exclude a repeated wall minute.
+/** Observational slots only. Gaps skip that wall time; overlaps use its first occurrence.
+ * Scan just past a week, including the preceding day to exclude a repeated wall minute.
  * This never enqueues work or advances stored health on a read.
  */
 export function nextScheduledAutomationHostSlot(
   trigger: z.infer<typeof scheduledAutomationHostTriggerSchema>,
   after: Date,
 ): string {
-  const parsed = storedScheduledTrigger.parse(trigger);
+  const parsed = scheduledAutomationHostTriggerSchema.parse(trigger);
   if (!Number.isFinite(after.getTime())) throw new Error("Invalid schedule observation time.");
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: parsed.timeZone,
@@ -602,18 +569,23 @@ export function nextScheduledAutomationHostSlot(
   });
   const seen = new Set<string>();
   const start = Math.floor(after.getTime() / 60_000) * 60_000 - 26 * 60 * 60_000;
-  for (let instant = start; instant <= after.getTime() + 72 * 60 * 60_000; instant += 60_000) {
+  // One missed weekly slot, such as a skipped wall time, still leaves the next week's.
+  const horizon = (parsed.weekdays ? 15 : 3) * 24 * 60 * 60_000;
+  for (let instant = start; instant <= after.getTime() + horizon; instant += 60_000) {
     const parts = Object.fromEntries(
       formatter.formatToParts(instant).map((part) => [part.type, part.value]),
     );
     const time = `${parts.hour}:${parts.minute}`;
     if (!parsed.localTimes.includes(time)) continue;
-    const slot = `${parts.year}-${parts.month}-${parts.day}/${time}`;
+    const date = `${parts.year}-${parts.month}-${parts.day}`;
+    if (parsed.weekdays && !parsed.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()))
+      continue;
+    const slot = `${date}/${time}`;
     if (seen.has(slot)) continue;
     seen.add(slot);
     if (instant > after.getTime()) return new Date(instant).toISOString();
   }
-  throw new Error("No daily host slot within the bounded observation horizon.");
+  throw new Error("No host slot within the bounded observation horizon.");
 }
 
 export const financeAnswerBindingInputSchema = z.strictObject({

@@ -124,6 +124,7 @@ export const settingsScreenPaths: ReadonlySet<string> = new Set([
   "/settings/workspace-tour",
   "/settings/guidance",
   "/settings/agents/setup",
+  "/settings/agents/turn-on",
   "/settings/agents/reviews",
   "/settings/agents/policy",
   "/settings/security/device",

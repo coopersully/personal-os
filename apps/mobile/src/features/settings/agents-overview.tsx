@@ -11,26 +11,21 @@ import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { awayZone, useRereadInZone } from "../calendar/shown-zone";
-import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
+import { PageRow, RowButton, RowGroup, SectionTitle } from "../tasks/page-parts";
 import {
   agentLine,
   agentNames,
-  isLate,
   nightDetail,
-  nightStart,
   nightTitle,
   runTime,
-  surfaceNames,
   upkeepAgents,
 } from "./agent-activity";
+import { agentPitch, isHosted, TurnOnChip } from "./agent-turn-on";
 import { AgentsNight, nightHeight, nightLabel, nightPalette, nightRows } from "./agents-night";
-import { useSettingsResource } from "./data";
-import { LoadState, PageButton } from "./phone-page";
+import { useAgentOverview } from "./overview-data";
+import { LoadState } from "./phone-page";
+import { turnOnPath } from "./turn-on-path";
 
-export const useAgentOverview = () =>
-  useSettingsResource("agent-overview", (api) =>
-    api.getAgentOverview(nightStart(new Date()).toISOString()),
-  );
 export const upkeepPath = (agent: WorkspaceAgentKey) =>
   `/settings/agents/upkeep?agent=${agent}` as Href;
 
@@ -115,12 +110,16 @@ function Overview() {
   });
   const row = (agent: AgentOverviewAgent) => {
     const { agent: key, state: status, lastRunAt } = agent;
+    const hosted = isHosted(key) ? key : null;
+    const offered = status === "off" && !agent.pending;
     const line =
-      data && status === "on" && key === "coordinator" && !isLate(agent, now)
-        ? `Ranks Today · on ${agent.surface ? surfaceNames[agent.surface] : "your agent"}`
-        : data
-          ? agentLine(data, agent, now)
-          : "";
+      offered && hosted
+        ? agentPitch[hosted]
+        : offered
+          ? "Sorts charges, watches the budget"
+          : data
+            ? agentLine(data, agent, now)
+            : "";
     return (
       <PageRow
         key={key}
@@ -132,13 +131,21 @@ function Overview() {
         }
         title={agentNames[key]}
         detail={line}
-        value={status === "off" ? "Turn on" : lastRunAt ? runTime(lastRunAt, now) : undefined}
-        action
+        {...(offered && hosted
+          ? { trailing: <TurnOnChip agent={hosted} /> }
+          : {
+              value: offered ? "Turn on" : lastRunAt ? runTime(lastRunAt, now) : undefined,
+              action: true,
+            })}
         onPress={() => router.push(upkeepPath(key))}
       />
     );
   };
-  const anyOn = data?.agents.some(({ state: status }) => status !== "off");
+  // Finances turns on from its own page, where its rules about money are set too.
+  const offHosted = [...(coordinator && access.full ? [coordinator] : []), ...upkeep].flatMap(
+    ({ agent, state: status, pending }) =>
+      status === "off" && !pending && isHosted(agent) ? [agent] : [],
+  );
   return (
     <PictureScreen
       tabBar={false}
@@ -162,19 +169,25 @@ function Overview() {
     >
       {data ? (
         <>
-          {!anyOn && (
-            <View style={{ alignItems: "flex-end" }}>
-              <PageButton
-                primary
-                label="Connect an agent"
-                onPress={open("/settings/agents/setup")}
-              />
-            </View>
-          )}
           {coordinator && access.full && <RowGroup>{row(coordinator)}</RowGroup>}
           {upkeep.length > 0 && (
             <>
-              <SectionTitle title="Upkeep" />
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <SectionTitle title="Upkeep" />
+                {offHosted.length > 1 && (
+                  <RowButton
+                    label="Turn on all"
+                    accessibilityLabel={`Turn on all ${offHosted.length}`}
+                    onPress={() => router.push(turnOnPath(offHosted))}
+                  />
+                )}
+              </View>
               <RowGroup>{upkeep.map(row)}</RowGroup>
             </>
           )}

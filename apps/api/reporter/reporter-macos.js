@@ -298,10 +298,12 @@ const reallyAt = (host, rule, path) =>
 function allowedPlace(host, rule, never = []) {
   if (!allowedRule(rule, never)) return false;
   if (plainFolder(reallyAt(host, rule, rule.folder)) !== plainFolder(rule.folder)) return false;
-  return allowedRule(
-    rule,
-    never.map((path) => reallyAt(host, rule, path) || path),
+  // Either account may be the one that can open it. One that neither can open could lead anywhere,
+  // so it stops the cleanup instead of being taken at its name.
+  const places = never.map((path) =>
+    [reallyAt(host, {}, path), reallyAt(host, rule, path)].filter(Boolean),
   );
+  return places.every(({ length }) => length > 0) && allowedRule(rule, places.flat());
 }
 
 /** What one rule would clear right now, newest first. */

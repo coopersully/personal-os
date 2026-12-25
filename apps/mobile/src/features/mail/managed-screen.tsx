@@ -9,7 +9,7 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
-import { Pressable, Share, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import {
@@ -33,6 +33,7 @@ import { relativeTime } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon } from "../appearance/record-icon";
+import { turnOnPath } from "../settings/turn-on-path";
 import {
   confirmMailRead,
   managedMailKey,
@@ -653,7 +654,6 @@ function HostSetup() {
   const { api } = useMail();
   const q = useMailUpkeep(true);
   const theme = useTheme();
-  const [expanded, setExpanded] = useState(false);
   return (
     <Section title="Your agent">
       {q.data ? (
@@ -693,35 +693,16 @@ function HostSetup() {
           <SectionNote>
             {q.data.schedules.some((s) => s.state === "active")
               ? "Your Mail agent is connected. It reviews the inbox on its schedule."
-              : "Start a dedicated Mail chat with your agent and give it these instructions. Once it registers, Decisions and Inbox summary appear here."}
+              : "Turn it on and it works in your own Claude or Codex. After its first run, Decisions and Inbox summary appear here."}
           </SectionNote>
           <Action
-            label="Share Mail setup instructions"
-            onPress={() =>
-              void Share.share({ message: q.data.bootstrap }).catch(() =>
-                actionToast("Couldn’t share instructions.").error(),
-              )
+            label={
+              q.data.schedules.some((s) => s.state === "active")
+                ? "Change how often it runs"
+                : "Turn on the Mail agent"
             }
+            onPress={() => router.push(turnOnPath(["mail"]))}
           />
-          <Action
-            label={expanded ? "Hide instructions" : "View instructions"}
-            onPress={() => setExpanded(!expanded)}
-          />
-          {expanded && (
-            <SectionItem>
-              <Text
-                selectable
-                style={{
-                  color: theme.ink,
-                  fontSize: 15,
-                  lineHeight: 22,
-                  paddingVertical: spacing.md,
-                }}
-              >
-                {q.data.bootstrap}
-              </Text>
-            </SectionItem>
-          )}
         </>
       ) : q.isPending ? (
         <Placeholder label="Loading agent setup" />

@@ -1,12 +1,12 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type {
   AgentOverviewAgent,
-  AutomationHostSchedule,
   FinanceAgentStepOverlay,
   FinanceAgentSteps,
   WorkspaceAgentKey,
 } from "@personal-os/domain";
 import {
+  agentTaskNames,
   FINANCE_AGENT_ADDED_STEPS_MAX,
   FINANCE_AGENT_STEP_TEXT_MAX,
   FINANCE_AGENT_STEP_TITLE_MAX,
@@ -23,8 +23,7 @@ import {
   useLocalSearchParams,
 } from "expo-router";
 import { type ReactNode, useCallback, useState } from "react";
-import { Share, Text, View } from "react-native";
-import { actionToast } from "../../components/action-toast";
+import { Text, View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Field } from "../../components/forms/form-rows";
 import { RowTile, rowTone } from "../../components/forms/row-look";
@@ -38,9 +37,12 @@ import { errorMessage } from "../tasks/data";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
 import { agentLine, agentNames, runTime, surfaceNames } from "./agent-activity";
-import { useAgentOverview } from "./agents-overview";
-import { type SettingsApi, useSettingsAction, useSettingsResource } from "./data";
+import { cadenceLine } from "./agent-cadence";
+import { AgentsWaiting, isHosted } from "./agent-turn-on";
+import { useSettingsAction, useSettingsResource } from "./data";
+import { useAgentOverview } from "./overview-data";
 import { LoadState, PageButton, PageNote, PhonePage } from "./phone-page";
+import { turnOnPath } from "./turn-on-path";
 
 /** Where each agent's own page is, with its open questions. The coordinator asks through Today. */
 const agentPages: Partial<Record<WorkspaceAgentKey, string>> = {
@@ -49,35 +51,6 @@ const agentPages: Partial<Record<WorkspaceAgentKey, string>> = {
   tasks: "/tasks/agent",
   calendar: "/calendar/agent",
 };
-type Setup = { bootstrap: string; schedules: AutomationHostSchedule[] };
-/** Finances registers through its own page, so it is not here. */
-const agentHosts: Partial<
-  Record<
-    WorkspaceAgentKey,
-    {
-      setup: (api: SettingsApi) => Promise<Setup>;
-      cancel: (api: SettingsApi, id: string, version: number) => Promise<unknown>;
-    }
-  >
-> = {
-  mail: {
-    setup: (api) => api.getManagedMailHostSetup(),
-    cancel: (api, id, version) => api.cancelManagedMailHost(id, version),
-  },
-  tasks: {
-    setup: (api) => api.getTasksAgentSetup(),
-    cancel: (api, id, version) => api.cancelTasksAgent(id, version),
-  },
-  calendar: {
-    setup: (api) => api.getCalendarAgentSetup(),
-    cancel: (api, id, version) => api.cancelCalendarAgent(id, version),
-  },
-  coordinator: {
-    setup: (api) => api.getCoordinatorHostSetup(),
-    cancel: (api, id, version) => api.cancelCoordinatorHost(id, version),
-  },
-};
-
 const stepIcons: Record<string, IconName> = {
   chat: "comment",
   connection: "refresh",
@@ -101,34 +74,13 @@ const orderedIcons: Partial<Record<WorkspaceAgentKey, readonly IconName[]>> = {
   coordinator: ["hand", "search", "today", "tasks", "calendar", "comment", "send"],
 };
 
-const clock = (time: string) => {
-  const [hour = 0, minute = 0] = time.split(":").map(Number);
-  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    ...(minute ? { minute: "2-digit" } : {}),
-  });
-};
-/** "Every hour", "Every day at 9 AM", or how often its app says it runs. */
-export function cadenceLine(trigger: AgentOverviewAgent["trigger"]) {
-  if (!trigger) return "On its own schedule";
-  if (trigger.type === "event") return "When something happens";
-  if (trigger.type === "scheduled")
-    return trigger.localTimes.length >= 24
-      ? "Every hour"
-      : `Every day at ${new Intl.ListFormat("en-US").format(trigger.localTimes.map(clock))}`;
-  const minutes = trigger.recurrence.everyMinutes;
-  if (minutes === 60) return "Every hour";
-  if (minutes === 1440) return "Every day";
-  return minutes % 60 ? `Every ${minutes} minutes` : `Every ${minutes / 60} hours`;
-}
-
 function ranLine(value: string, now: Date) {
   const time = runTime(value, now);
   return time.includes(":") ? `Ran at ${time}` : `Ran on ${time}`;
 }
 
 export function AgentUpkeepScreen() {
-  const { agent } = useLocalSearchParams<{ agent?: string }>();
+  const { agent, from } = useLocalSearchParams<{ agent?: string; from?: string }>();
   const { state, session } = useAuth();
   const access = useWorkspaceAccess();
   const key = workspaceAgentKeys.find((value) => value === agent);
@@ -136,43 +88,45 @@ export function AgentUpkeepScreen() {
   const allowed = key && (key === "coordinator" ? access.full : access.includes(key));
   if (!allowed) return <Redirect href="/settings/agents" />;
   return state.user ? (
-    <Upkeep key={`${state.user.id}:${session.epoch()}:${key}`} agent={key} />
+    <Upkeep
+      key={`${state.user.id}:${session.epoch()}:${key}`}
+      agent={key}
+      reading={from === "setup"}
+    />
   ) : null;
 }
 
-function Upkeep({ agent: key }: { agent: WorkspaceAgentKey }) {
+function Upkeep({
+  agent: key,
+  reading,
+}: {
+  agent: WorkspaceAgentKey;
+  /** Opened from its turn-on page to read the steps, so the button is back there. */
+  reading: boolean;
+}) {
   const t = useTheme();
   const access = useWorkspaceAccess();
   const action = useSettingsAction();
   const overview = useAgentOverview();
-  const host = agentHosts[key];
-  const setup = useSettingsResource(
-    `agent-host-${key}`,
-    (api) => (host ? host.setup(api) : Promise.resolve(null)),
-    !!host,
-  );
+  const [waited, setWaited] = useState(false);
   const agent = overview.data?.agents.find((item) => item.agent === key);
-  const live = setup.data?.schedules.find(({ state }) => state === "active" || state === "paused");
+  // The page that waits for an agent also shows it coming on, so it stays once it has begun.
+  if (agent?.pending && !waited && !reading) setWaited(true);
+  const hosted = isHosted(key) ? key : null;
   const page = agentPages[key];
   const name = key === "coordinator" ? "Coordinator" : `${agentNames[key]} upkeep`;
+  const app = agent?.surface ? surfaceNames[agent.surface] : "your agent’s app";
 
-  const share = () => {
-    const message = setup.data?.bootstrap;
-    if (!message) return page && router.push(page as Href);
-    void Share.share({ message }).catch(() =>
-      actionToast("Couldn’t share the message").error("Try again in a moment."),
-    );
-  };
   const disconnect = () =>
-    live &&
+    hosted &&
     confirm(
       `Turn off ${name}?`,
-      "nohmi stops accepting its runs. Also remove the scheduled run in your agent’s app.",
+      `It stops working in nohmi right away. The scheduled task named “${agentTaskNames[hosted]}” stays in ${app} until you delete it there, and does nothing.`,
       () =>
         void action.run(
           async (api) => {
-            await host?.cancel(api, live.id, live.version);
-            await Promise.all([overview.refetch(), setup.refetch()]);
+            await api.turnOffAgent(hosted);
+            await overview.refetch();
           },
           `${name} is off`,
           "Turning off…",
@@ -190,8 +144,15 @@ function Upkeep({ agent: key }: { agent: WorkspaceAgentKey }) {
           },
         ]
       : []),
-    ...(host && setup.data
-      ? [{ id: "share", label: "Share setup message", icon: "send" as const, onPress: share }]
+    ...(hosted && agent && agent.state !== "off"
+      ? [
+          {
+            id: "cadence",
+            label: "Change how often",
+            icon: "clock" as const,
+            onPress: () => router.push(turnOnPath([hosted])),
+          },
+        ]
       : []),
     ...(access.full
       ? [
@@ -203,7 +164,7 @@ function Upkeep({ agent: key }: { agent: WorkspaceAgentKey }) {
           },
         ]
       : []),
-    ...(live
+    ...(hosted && agent && agent.state !== "off"
       ? [
           {
             id: "off",
@@ -226,17 +187,53 @@ function Upkeep({ agent: key }: { agent: WorkspaceAgentKey }) {
         <LoadState query={overview} label="Loading steps" />
       </PhonePage>
     );
+  if (hosted && waited)
+    return <AgentsWaiting agents={[hosted]} overview={overview.data} refetch={overview.refetch} />;
   const now = new Date(overview.data.asOf);
   const off = agent.state === "off";
-  const turnOn = off ? <PageButton primary label="Turn on" onPress={share} /> : undefined;
+  const turnOn =
+    off && !reading ? (
+      <PageButton
+        primary
+        label="Turn on"
+        onPress={() =>
+          router.push(hosted ? turnOnPath([hosted]) : ("/finance-automations" as Href))
+        }
+      />
+    ) : undefined;
   if (key === "finances") return <FinanceUpkeep agent={agent} header={header} turnOn={turnOn} />;
   const steps = <Steps agent={agent} />;
+  const ran = agent.lastRun?.startedAt ?? agent.lastRunAt;
+  const lastRun = ran && (
+    <>
+      <SectionTitle title="Last run" />
+      <RowGroup>
+        <PageRow
+          leading={
+            agent.lastRun?.outcome === "failed" ? (
+              <RowTile icon="attention" color={rowTone.orange} />
+            ) : (
+              <RowTile icon="save" color={rowTone.done} />
+            )
+          }
+          title={ranLine(ran, now)}
+          detail={agent.lastRun?.summary ?? agentLine(overview.data, agent, now)}
+          {...(access.full && {
+            value: "See it",
+            action: true,
+            onPress: () => router.push("/settings/activity"),
+          })}
+        />
+      </RowGroup>
+    </>
+  );
   if (key !== "coordinator")
     return (
       <PhonePage refreshScope={["settings"]} footer={turnOn}>
         {header}
         <PageTitle title={off ? "Not turned on yet" : cadenceLine(agent.trigger)} />
         {steps}
+        {lastRun}
         <PageNote text="nohmi keeps these steps up to date. Your agent follows the latest ones each time." />
       </PhonePage>
     );
@@ -271,21 +268,7 @@ function Upkeep({ agent: key }: { agent: WorkspaceAgentKey }) {
         </View>
       </View>
       {steps}
-      {agent.lastRunAt && (
-        <>
-          <SectionTitle title="Last run" />
-          <RowGroup>
-            <PageRow
-              leading={<RowTile icon="save" color={rowTone.done} />}
-              title={ranLine(agent.lastRunAt, now)}
-              detail={agentLine(overview.data, agent, now)}
-              value="See it"
-              action
-              onPress={() => router.push("/settings/activity")}
-            />
-          </RowGroup>
-        </>
-      )}
+      {lastRun}
     </PhonePage>
   );
 }

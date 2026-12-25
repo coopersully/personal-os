@@ -3583,8 +3583,8 @@ it("detects the agent itself, checks its calls on real mail and asks one questio
   // Nothing to press while the agent registers: the step waits and moves on by itself.
   expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
   expect(screen.getByRole("button", { name: "Waiting for your agent" })).toBeDisabled();
-  fireEvent.click(await screen.findByRole("button", { name: "View instructions" }));
-  expect(screen.getByText("Install the Mail agent")).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: "Turn on the Mail agent" }));
+  expect(h.push).toHaveBeenLastCalledWith("/settings/agents/turn-on?agents=mail");
   h.hosts.mockResolvedValue(activeHost);
   await client.invalidateQueries({ queryKey: ["mail", "owner", "managed-hosts"] });
   expect(await screen.findByText("I would have flagged this. Right?")).toBeVisible();

@@ -12,7 +12,13 @@ export const nightPalette: PicturePalette = {
   ink: "#ffffff",
   dark: true,
 };
-const glow = { mail: "#ff7fab", tasks: "#b48aff", calendar: "#7db4ff", finances: "#71d5a0" };
+export const glow = {
+  mail: "#ff7fab",
+  tasks: "#b48aff",
+  calendar: "#7db4ff",
+  finances: "#71d5a0",
+  coordinator: "#ffffff",
+};
 /** A run that failed is an open ring, so it reads without its color. */
 const failed = "#ffd98a";
 const rowHeight = 40;

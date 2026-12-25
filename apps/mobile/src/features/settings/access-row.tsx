@@ -42,7 +42,7 @@ export function useAreaColor() {
         : area === "texting"
           ? rowTone.gray
           : area === "storage"
-            ? rowTone.blue
+            ? rowTone.storage
             : t[area];
 }
 

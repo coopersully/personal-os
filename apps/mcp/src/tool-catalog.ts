@@ -1163,6 +1163,15 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
   }),
 
+  get_cloud_storage: directed(read("storage", ["storage:read"])),
+  search_cloud_files: directed(read("storage", ["storage:read"])),
+  open_cloud_file: directed(read("storage", ["storage:read"], "inspect", { openWorld: true })),
+  organize_cloud_files: directed(
+    write("storage", ["storage:read", "storage:write"], { destructive: true, openWorld: true }),
+  ),
+  undo_cloud_change: directed(
+    write("storage", ["storage:read", "storage:write"], { openWorld: true, stage: "recover" }),
+  ),
   list_x_bookmarks: read("bookmarks", ["bookmarks:read"]),
   sync_x_bookmarks: write("bookmarks", ["bookmarks:read"], { openWorld: true }),
 

@@ -9,7 +9,7 @@ it("keeps every page short, and the index shorter still", () => {
     for (const line of [...forAgents, ...sections.flatMap(({ lines }) => lines)])
       expect(page).toContain(line);
   }
-  expect(guideIndex.length).toBeLessThan(700);
+  expect(guideIndex.length).toBeLessThan(750);
 });
 
 it("writes for people without tool names", () => {

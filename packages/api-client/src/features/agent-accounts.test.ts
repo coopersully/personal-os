@@ -67,6 +67,11 @@ describe("agent account API client", () => {
       method: "PATCH",
       body: JSON.stringify(update),
     });
+    await api.changeAgentAccess(id, { mail: "read" });
+    expect(fetch.mock.lastCall?.[0]).toBe(
+      "https://example.test/v1/agent-accounts/connections/account%2Fwith%20%3F%23%25/access",
+    );
+    expect(fetch.mock.lastCall?.[1]).toMatchObject({ method: "PATCH", body: '{"mail":"read"}' });
     for (const agentAccountId of ["target-account", null]) {
       const input = { agentAccountId, platform: "other" as const };
       await api.linkAgentAccountConnection(id, input);

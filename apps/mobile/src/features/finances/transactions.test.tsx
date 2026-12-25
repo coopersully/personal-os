@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { lastAnnouncement } from "../../components/feedback-store";
 import { FinanceAccountScreen, FinanceTransactionScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen, Transactions } from "./spending";
@@ -279,11 +280,13 @@ const choose = (name: string | RegExp) =>
     within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", { name }),
   );
 const save = () => screen.getByRole("button", { name: "Add transaction" });
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 /** Opens the header's action menu, which holds the actions when there are several. */
 const openActions = async (label = "Transaction actions") =>
@@ -412,7 +415,7 @@ it("adds a manual transaction once its required fields are valid", async () => {
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(h.loading).toHaveBeenCalledOnce();
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("defaults the date to today in the planning timezone and asks which manual account", async () => {
@@ -495,7 +498,7 @@ it("checks the account before retrying an unconfirmed add and never writes twice
   expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("writes again after an unconfirmed add that left no record, and stops if it cannot check", async () => {
@@ -557,7 +560,7 @@ it.each([
   expect(h.back).not.toHaveBeenCalled();
   // The submitted draft cannot be sent a second time.
   expect(save()).toHaveProperty("disabled", true);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks before discarding an edited new transaction", async () => {
@@ -642,7 +645,7 @@ it("creates a category from the editor and selects it for the transaction", asyn
   await waitFor(() =>
     expect(h.success).toHaveBeenLastCalledWith("Transaction updated", { id: "feedback" }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("selects an existing category instead of creating it again", async () => {
@@ -678,7 +681,7 @@ it("keeps the typed category name when adding it fails, and says whether a retry
   );
   expect(screen.getByLabelText("New category name")).toHaveProperty("value", "Pet care");
   expect(screen.getByRole("button", { name: /Category.*Chosen by nohmi/ })).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Editing guards
@@ -702,7 +705,7 @@ it("reports a stale revision when saving an edit and keeps the draft", async () 
   );
   expect(h.back).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: /Category.*Travel/ })).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Correcting a manual transaction's date
@@ -728,7 +731,7 @@ it("corrects a manual transaction by revision even when manual creation is hidde
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
       "Transaction updated",
-      expect.objectContaining({ id: "feedback", duration: 10_000 }),
+      expect.objectContaining({ id: "feedback" }),
     ),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledExactlyOnceWith(transaction.id, {
@@ -738,7 +741,7 @@ it("corrects a manual transaction by revision even when manual creation is hidde
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Saving transaction…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("undoes a date correction once, against the revision the save produced", async () => {
@@ -755,10 +758,9 @@ it("undoes a date correction once, against the revision the save produced", asyn
   action.onClick();
   // A bare conflict does not establish which guard refused the write.
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Undo", {
+    expect(h.error).toHaveBeenCalledWith("This change couldn’t be undone. Nothing was changed.", {
       id: "feedback",
       action: undefined,
-      description: "This change couldn’t be undone. Nothing was changed.",
     }),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(2);
@@ -766,7 +768,7 @@ it("undoes a date correction once, against the revision the save produced", asyn
     date: "2026-11-10",
     expectedTransactionUpdatedAt: saved.updatedAt,
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
   expect(screen.queryByText("This change couldn’t be undone. Nothing was changed.")).toBeNull();
 });
 
@@ -785,7 +787,7 @@ it("restores the date and note together after closing the editor", async () => {
   type("Notes", saved.notes);
   press("Save changes");
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
-  expectNoInlineResult();
+  expectResultSaidOnce();
   const action = h.success.mock.calls[0]?.[1].action;
   view.unmount();
   await act(async () => action.onClick());
@@ -795,10 +797,7 @@ it("restores the date and note together after closing the editor", async () => {
     date: transaction.date,
     expectedTransactionUpdatedAt: saved.updatedAt,
   });
-  expect(h.success).toHaveBeenLastCalledWith(
-    "Undo",
-    expect.objectContaining({ id: "feedback", description: "Change undone." }),
-  );
+  expect(lastAnnouncement().text).toBe("Change undone");
 });
 
 it("keeps the date of a synced transaction read-only", async () => {
@@ -920,7 +919,7 @@ it("says why a date change was rejected, and when it could not be confirmed", as
   expect(h.back).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.getByLabelText(dateLabel)).toHaveProperty("value", "2026-11-02");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Removing a manual transaction
@@ -979,7 +978,7 @@ it("removes a manual transaction only after confirmation", async () => {
   // Lists are re-read; the removed record is not fetched again, which would only fail.
   await waitFor(() => expect(h.api.listFinanceAccounts).toHaveBeenCalledTimes(2));
   expect(h.api.getFinanceTransaction).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the removal key across an unconfirmed result and renews it after a rejection", async () => {
@@ -1021,7 +1020,7 @@ it("keeps the removal key across an unconfirmed result and renews it after a rej
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires a rendered revision before offering removal", async () => {
@@ -1048,7 +1047,7 @@ it("leaves a changed transaction open and refreshes it after a stale removal", a
   );
   await waitFor(() => expect(h.api.getFinanceTransaction).toHaveBeenCalledTimes(2));
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("leaves a transaction that was already removed elsewhere", async () => {
@@ -1333,7 +1332,7 @@ it("categorizes the selected transactions against their displayed revisions", as
     "disabled",
     false,
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does nothing when the confirmation is cancelled", async () => {
@@ -1431,7 +1430,7 @@ it("requires a successful reload after an unconfirmed categorization before sele
       expectedTransactionUpdatedAt: "2026-11-12T08:00:00.000Z",
     }),
   ]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a definitive rejection as nothing changed", async () => {
@@ -1489,7 +1488,7 @@ it("says access ended, records changed, or why when the whole categorization is 
     ),
   );
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not offer selection while transactions are loading, failed or empty", async () => {
@@ -1703,7 +1702,7 @@ it("keeps an edit made after an unconfirmed add that was recorded, and offers to
     expect.objectContaining({ amount: 9.45, merchant: "Corner bakery" }),
   );
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("selects a category that already reads the same instead of creating its twin", async () => {
@@ -2067,7 +2066,7 @@ it("retains only a date correction when the newer transaction acquired a split",
     expectedEditRevision: changed.editRevision,
     expectedTransactionUpdatedAt: changed.updatedAt,
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps a category correction and adopts a cleared note after reviewing the newer version", async () => {
@@ -2102,7 +2101,7 @@ it("keeps a category correction and adopts a cleared note after reviewing the ne
     expectedEditRevision: changed.editRevision,
     expectedTransactionUpdatedAt: changed.updatedAt,
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each(["lookup", "lookup failure", "refresh", "edit refusal", "edit refresh"] as const)(
@@ -2201,7 +2200,7 @@ it("recovers the original transaction after browser restart without storing its 
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(localStorage.length).toBe(0);
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("blocks creation when the browser cannot persist the original request key", async () => {
@@ -2218,7 +2217,7 @@ it("blocks creation when the browser cannot persist the original request key", a
     );
     expect(h.api.createFinanceTransaction).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
-    expectNoInlineResult();
+    expectResultSaidOnce();
   } finally {
     write.mockRestore();
   }
@@ -2234,7 +2233,7 @@ it("opens the exact recovered transaction without writing its changed draft", as
   expect(screen.getByLabelText("Notes")).toHaveValue("Keep my edit");
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps a browser draft while another tab owns its creation lock", async () => {
@@ -2266,7 +2265,7 @@ it("keeps a browser draft while another tab owns its creation lock", async () =>
       expect.any(Function),
     );
     expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
-    expectNoInlineResult();
+    expectResultSaidOnce();
   } finally {
     Reflect.deleteProperty(navigator, "locks");
   }
@@ -2294,7 +2293,7 @@ it("does not send an edited transaction when its browser receipt changes during 
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(screen.getByLabelText("Amount")).toHaveValue("13.55");
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires a transaction ID even when the response says applied", async () => {
@@ -2311,7 +2310,7 @@ it("requires a transaction ID even when the response says applied", async () => 
   expect(h.success).not.toHaveBeenCalled();
   expect(localStorage.length).toBe(1);
   expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("hides new transactions on both Spending views and on a direct link when automation is connected", async () => {
@@ -2423,7 +2422,7 @@ it("links the chosen purchase after confirming, and keeps the key when the outco
   expect(sent[2].idempotencyKey).not.toBe(sent[0].idempotencyKey);
   expect(h.success).toHaveBeenCalledWith("Marked as a refund", expect.anything());
   expect(h.back).toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reaches later purchases, says when a list failed, and refreshes after closing mid-save", async () => {

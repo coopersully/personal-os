@@ -159,10 +159,9 @@ function useReadRetry(
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new failure shows the toast again.
   useEffect(() => {
     if (!isError) return;
-    actionToast(title).error({
+    actionToast(title).problem({
       id,
       description: "Check your connection, then retry.",
-      duration: Number.POSITIVE_INFINITY,
       action: { label: "Retry", onClick: () => void refetch.current() },
     });
     return () => void dismissToast(id);
@@ -750,7 +749,7 @@ function VerifyEmailStep({ email }: { email: string }) {
     const id = actionToast("Sending another email…").loading();
     try {
       await session.api().resendEmailVerification();
-      actionToast("Email sent").success({ id, description: `Open the link sent to ${email}.` });
+      actionToast("Email sent").unseen({ id, description: `Open the link sent to ${email}.` });
     } catch {
       actionToast("Couldn’t send the email").error({
         id,

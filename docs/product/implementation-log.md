@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Messages show where you are looking
+
+- Most results no longer show a toast. A pressed button says “Saving…”, a form's problem shows in the
+  form, and a problem that lasts shows on its page with the fix.
+- The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
+
 ## 2026-12-24 — A tap never leaves an iPhone page half faded
 
 - Tapping while a page's content was fading in could leave parts of it faint or invisible. Now a tap shows

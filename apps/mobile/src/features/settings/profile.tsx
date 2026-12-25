@@ -6,6 +6,7 @@ import { AppState, Linking, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
@@ -142,10 +143,9 @@ function Profile({ initial }: { initial: User }) {
               label="Send verification email"
               disabled={action.pending || draft.email !== baseline.email}
               onPress={() =>
-                void action.run(
-                  (api) => api.resendEmailVerification(),
-                  "Verification email requested",
-                )
+                void action.run((api) => api.resendEmailVerification(), {
+                  unseen: "Verification email requested",
+                })
               }
             />
           )}
@@ -242,7 +242,11 @@ function Profile({ initial }: { initial: User }) {
           }
           const parsed = updateUserInputSchema.safeParse(patch);
           if (!parsed.success) {
-            actionToast(parsed.error.issues[0]?.message ?? "Check your profile fields.").error();
+            showInvalid(
+              parsed.error,
+              { displayName: "First name", email: "Email" },
+              "Check your profile fields.",
+            );
             return;
           }
           void userSettings.save(parsed.data, "Profile updated").then((result) => {

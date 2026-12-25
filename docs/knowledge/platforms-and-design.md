@@ -63,7 +63,10 @@ The Today hero states what the day holds instead of a slogan.
 
 ## Frontend rules from AGENTS.md
 
-- All action feedback uses Sonner; never inline result copy.
+- Feedback follows the [five questions](../design/feedback.md#five-questions) (December 24, 2026):
+  nothing when the page already shows it, the button while it works, the form for form problems, an
+  alert for lasting problems, and a toast only for Undo or something out of sight. This replaced the
+  rule that all feedback used Sonner.
 - reicon is the only icon pack, through `@/components/icons`. Brand marks use `BrandMark`.
 
 ## Brand and public site

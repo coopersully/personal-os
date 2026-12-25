@@ -103,8 +103,8 @@ floating bottom-right plain-check Save, with safe-area and keyboard clearance. C
 until an explicit edit; then Cancel prompts before discarding. Untouched Save is disabled; dirty
 Save also respects validity, pending, conflicts and permissions. Lifecycle actions stay top-right.
 
-Use Sonner for discrete pending/success/failure feedback, preserving one toast through the action.
-Do not inject action-result banners into content. Successful background autosaves remain quiet.
+Results follow the [five questions](feedback.md#five-questions), which win over any older sentence on this page
+that describes one toast running from loading to a result. Successful background autosaves remain quiet.
 Never treat an uncertain write as failure that can be blindly retried. Preserve drafts/revisions.
 
 ## Task organization and view controls
@@ -266,12 +266,8 @@ Use the same 20-point page inset across lists and directories. Avoid additive ma
 a large empty band between the title and filters.
 
 Use AppToaster everywhere, with one active default-channel host: the root normally, or the host
-inside the native task/container editor sheet. Show one notice at a time: a newer
-outcome replaces the last. A short title and its action share one line; a description takes the line
-below. Ordinary notices last five seconds (Undo keeps its longer window).
-Use an opaque contrasting surface, legible text, subtle border/shadow, and an explicit close
-control; never translucent glass for feedback. Keep Undo buttons at least 44 points tall. Update
-one toast ID for loading/result; name outcomes such as “List pinned” rather than a generic Saved
+inside the native task/container editor sheet. Its place, look and times are in
+[feedback](feedback.md#how-a-toast-looks-and-behaves). Never use translucent glass for feedback. Name outcomes such as “List pinned” rather than a generic Saved
 when the action has a more informative name. Do not duplicate the same toast in root and sheet.
 
 ### Finance workspace destinations
@@ -311,8 +307,7 @@ schedule must never imply a projected bank balance. Conversation sends require s
 retain the draft and delivery key after uncertain results, and acknowledge only confirmed delivery.
 Review actions use displayed revisions and disclose whether a decision was actually applied.
 
-Sonner status icons must be visually distinct from the single dismiss X. Action labels are centered
-in consistently rounded controls with at least 44-point height.
+Toast marks and buttons are drawn by `AppToaster`; a feature never styles its own.
 
 Overview KPI cards show their label and amount, with a separate 44-point information trigger.
 Calculation assumptions, included accounts, coverage and source freshness belong in a scrollable
@@ -844,7 +839,7 @@ ask, are:
    in planning and net worth, and records individual ownership when it was unknown; Shared with
    someone? opens the account to set a share. Notes for nohmi take tap-to-add suggestions or free
    text. Going on saves through `PATCH /v1/finances/accounts/:id` (`role`, `parentAccountId`,
-   `purposeCategoryId`, `notes`) in one Sonner toast with a ten-second Undo that restores every
+   `purposeCategoryId`, `notes`) in a toast with a six-second Undo that restores every
    field it touched. A confirmed role sets the account's kind and overrides the provider subtype
    in the draft.
 4. Missed accounts, only when a mailbox is connected: on opening,
@@ -867,7 +862,7 @@ ask, are:
    message or its subject. A find a linked account covers (same institution and last four, or no
    digits to compare) is left out. Each card offers Link it (Plaid; a linked bank answers its own
    find), Not mine and Closed; an answer is saved through
-   `POST /v1/finances/setup/mail-accounts/:id/answer` with one Sonner toast and a ten-second Undo
+   `POST /v1/finances/setup/mail-accounts/:id/answer` with a toast with a six-second Undo
    that takes the answer back. An answered find is never asked again; an unanswered one is asked
    on the next visit. A mailbox that fails is named in one Sonner error ("Couldn’t look in Gmail.
    Reconnect it in Settings.") while the others carry on; when every mailbox failed, or the look
@@ -878,7 +873,7 @@ ask, are:
    Your home is Rent, Own or Live with family. Pay, bills and balances come from accounts, so it
    doesn't ask them. Each answer can be skipped. Continue writes the location and household to the
    financial profile (`PATCH /v1/finances/profile`) and the home to the payroll profile
-   (`PUT /v1/finances/profile`), in one Sonner toast with a ten-second Undo that restores both.
+   (`PUT /v1/finances/profile`), in a toast with a six-second Undo that restores both.
 6. Goals, only when there are none: "What are you saving for?" with Emergency fund, Pay off debt,
    Retirement, A home, A big trip, A car, A wedding and Add your own. Each pick needs an amount and
    takes an optional date; Save goals creates each through `POST /v1/finances/goals`, and Undo
@@ -919,7 +914,7 @@ ask, are:
    made (`source: user`, active). Earlier charges from the same merchant (merchant identity, or the
    name without store and reference numbers) count as that bill in the budget split. A merchant that
    is already a bill is refused; one the person removed is brought back instead of added twice. One
-   Sonner toast runs from "Adding …" to "Added … as a bill" with a ten-second Undo, which cancels the
+   Sonner toast runs from "Adding …" to "Added … as a bill" with a six-second Undo, which cancels the
    bill again (`PATCH /v1/finances/recurring/:id`). Moving on saves the bills again with the new one.
 11. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
@@ -1129,7 +1124,7 @@ blocks on other calendars) counts as unconfirmed, not as a refusal. The re-read 
 never delays that write's result and raises no notice of its own.
 
 Delete asks for confirmation, then moves the event to the API's recoverable deleted state. Its
-confirmed toast offers Undo for ten seconds, which restores the event with the revision the delete
+confirmed toast offers Undo for six seconds, which restores the event with the revision the delete
 returned and reports its own result, inside the session that deleted it. An unconfirmed delete
 offers no Undo. A restore the API plainly refuses changed nothing, so its error toast offers Try again
 once (not after a conflict or a missing record); an unconfirmed restore is never repeated. Undo is offered only when restoring returns the same event: always for nohmi's
@@ -1323,7 +1318,7 @@ These actions change the person's mailbox at the provider, so the list shows the
 
 Every write carries the conversation's displayed `updatedAt`, so a conversation that changed elsewhere is rejected rather than overwritten. A definitive rejection (a 4xx other than 408 that does not carry `partialEffect`) puts the conversation back as it was and says it was not changed, that it changed, or that it is no longer available. Anything else (a timeout, a lost connection, a server fault, or a provider change the API could not record) is unconfirmed: the conversation goes back to its last confirmed state, the toast says the change could not be confirmed and may have reached the mailbox, and Mail is re-read rather than assuming either outcome. Nothing is retried automatically. That re-read returns nohmi's record, which catches up with the provider at the account's next sync, so Mail is read once more five seconds later. An outcome is reported against the session that sent the change: one that settles after the list has closed still reports, and one that settles after sign-out reports nothing and its Undo does nothing.
 
-A confirmed Archive of a Gmail conversation offers Undo for ten seconds. An iCloud archive moves the message to another mailbox and the API cannot yet move it back (it would report success without changing the mailbox), so an iCloud archive offers no Undo. Undo is used once, restores the mailboxes the conversation had against the revision the archive returned, and reports its own outcome in its own toast. A confirmed Undo puts the conversation back in the loaded inbox at its place by date without waiting for the read that follows; a search is left to that read. Read and unread are their own inverse and offer no Undo. No action-result copy is rendered in the list or the conversation.
+A confirmed Archive of a Gmail conversation offers Undo for six seconds. An iCloud archive moves the message to another mailbox and the API cannot yet move it back (it would report success without changing the mailbox), so an iCloud archive offers no Undo. Undo is used once, restores the mailboxes the conversation had against the revision the archive returned, and reports its own outcome in its own toast. A confirmed Undo puts the conversation back in the loaded inbox at its place by date without waiting for the read that follows; a search is left to that read. Read and unread are their own inverse and offer no Undo. No action-result copy is rendered in the list or the conversation.
 
 ### Mail snooze and selection
 

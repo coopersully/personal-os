@@ -217,7 +217,7 @@ export function useTaskFocus({
     if (minutes >= 1 && minutes !== task.estimateMinutes && task.lifecycle === "open")
       offerEstimate(minutes, task);
     else
-      actionToast("Focus ended").success(
+      actionToast("Focus ended").unseen(
         minutes >= 1
           ? `You worked ${minutes} min. The task is still open.`
           : "The task is still open.",

@@ -15,6 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
+import { PageProblems } from "../../components/feedback-places";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive, Pop } from "../../components/motion";
 import { Placeholder } from "../../components/placeholder";
@@ -637,6 +638,7 @@ export default function TodayHome() {
             gap: 22,
           }}
         >
+          <PageProblems />
           {!glance && !data.loadFailed && <Placeholder label="Loading today" shape="card" />}
           {data.loadFailed && !glance && (
             <TodayAlert

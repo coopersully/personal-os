@@ -295,7 +295,6 @@ export function NewBill({
         }`,
       ).success({
         id,
-        duration: 10_000,
         action: { label: "Undo", onClick: () => void undo() },
       });
       leave();

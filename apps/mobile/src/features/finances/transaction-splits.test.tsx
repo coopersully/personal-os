@@ -258,11 +258,13 @@ function categorize(part: number, name: string) {
   fireEvent.click(screen.getAllByRole("button", { name: /^Category/ })[part - 1] as HTMLElement);
   choose(name);
 }
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 async function openSplits(record: object = transaction) {
   h.params = { id: transaction.id, field: "splits" };
@@ -363,7 +365,7 @@ it("saves a new split against the revision it was opened from and returns", asyn
     rationale: "User-entered transaction breakdown.",
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires a category and a valid amount on every part", async () => {
@@ -507,7 +509,7 @@ it("reports a rejected save once, keeps the draft and stays on the form", async 
   expect(h.back).not.toHaveBeenCalled();
   expect(amount(1)).toBe("30");
   await waitFor(() => expect(save()).toHaveProperty("disabled", false));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a conflict as nothing saved and points to the latest version", async () => {
@@ -521,7 +523,7 @@ it("reports a conflict as nothing saved and points to the latest version", async
   );
   expect(h.back).not.toHaveBeenCalled();
   expect(amount(2)).toBe("30");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not call an unconfirmed save saved, and re-reads the transaction", async () => {
@@ -541,7 +543,7 @@ it("does not call an unconfirmed save saved, and re-reads the transaction", asyn
   await waitFor(() => expect(h.api.getFinanceTransaction.mock.calls.length).toBeGreaterThan(reads));
   // The draft is kept, and is not replaced by the refreshed record.
   expect(amount(1)).toBe("30");
-  expectNoInlineResult();
+  expectResultSaidOnce();
   // Leaving now never claims the splits were not saved.
   press("Cancel");
   expect(h.alert).toHaveBeenCalledWith(
@@ -764,7 +766,7 @@ it("says an earlier save may have applied when a retry after an unconfirmed save
   expect(message).toContain("your earlier save may be why");
   expect(message).not.toContain("Nothing was saved");
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not list a single part as a split on transaction details", async () => {
@@ -845,7 +847,7 @@ it("compares a changed breakdown and keeps the draft until Save uses the reviewe
   expect(screen.queryByText(/will stay in place/)).toBeNull();
   expect(save()).toHaveProperty("disabled", true);
   expect(h.error).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Keep my edits on this version");
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
   expect(amount(1)).toBe("30");
@@ -867,7 +869,7 @@ it("compares a changed breakdown and keeps the draft until Save uses the reviewe
     }),
   );
   expect(h.success).toHaveBeenCalledWith("Splits saved", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the draft and waits for a successful read if the conflict refresh fails", async () => {
@@ -891,7 +893,7 @@ it("keeps the draft and waits for a successful read if the conflict refresh fail
   press("Keep my edits on this version");
   expect(save()).toHaveProperty("disabled", false);
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("locks a conflicted split if the transaction is now pending and a category disappeared", async () => {
@@ -913,7 +915,7 @@ it("locks a conflicted split if the transaction is now pending and a category di
   expect(screen.getByRole("button", { name: "Keep my edits on this version" })).toBeDisabled();
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
   expect(h.error).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([true, false])(

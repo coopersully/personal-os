@@ -343,7 +343,7 @@ Package 19 (workspace item reviews and managed Mail pages):
 `review` must be one opaque token (`isToken`). On Calendar and Mail the shared destination reads `review` first, so a repeated or malformed one recovers to `/calendar` or `/mail` with a notice; on Tasks, which does not model `review`, it stays on the web. A `return` is created only when the link carried other query keys; otherwise the review closes to the decisions. The
 focused item, by its projection prefix: `attention:<id>` (Calendar, Mail, Tasks) shows its title,
 summary and preview with **Mark resolved** and **Dismiss** against its loaded version, each one
-Sonner toast with a ten-second Undo that reopens it; `mail-question:<id>` shows the question's
+Sonner toast with a six-second Undo that reopens it; `mail-question:<id>` shows the question's
 reason with its choices or a typed answer and **Open conversation**; `mail-rule:<id>` is the rule
 card the Mail deck focuses first; `mail-run:<id>` shows the turn with every open Mail question;
 `reconnect:<workspace>:<account>` and any other item offer the owner's action through dispatch
@@ -391,7 +391,7 @@ Done (NOH-149 grid follow-up):
   `week-grid.web.tsx` and `month-grid.web.tsx`, DOM-rendered on the mobile data hooks. A writable,
   non-repeating timed event moves by drag (15-minute snap, any shown day) or Alt+arrow keys
   (15 minutes, one day) through `useEventWrites().move`: conditioned on the dragged revision, one
-  Sonner toast, ten-second Undo that moves it back on the new revision. An empty hour slot opens
+  Sonner toast, six-second Undo that moves it back on the new revision. An empty hour slot opens
   `/calendar-event-edit?day&time`. Page keys: Left/Right page, `t` today, `d`/`a`/`w`/`m` views.
 - Steps 4 to 6: `calendar.web.tsx` resolves the layout (written `view`, else the account
   preference, else viewport) without rewriting the address; the guard accepts every valid

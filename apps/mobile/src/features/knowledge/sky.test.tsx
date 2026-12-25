@@ -396,7 +396,10 @@ it("an_undo_that_comes_too_late_says_so", async () => {
     await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
     h.api.updateKnowledge.mockRejectedValueOnce(failure(status));
     await act(async () => h.toast.success.mock.calls.at(-1)?.[1].action.onClick());
-    expect(h.toast.error).toHaveBeenLastCalledWith("Undo", expect.anything());
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/undo/),
+      expect.anything(),
+    );
     cleanup();
     h.toast.success.mockClear();
     render(<MemoryScreen />);

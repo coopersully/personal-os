@@ -332,7 +332,6 @@ it("keeps one selected task pending until the toolbar completion settles", async
       "Task completed",
       expect.objectContaining({
         id: "task-toast",
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
@@ -350,7 +349,6 @@ it("completes one task through the shared contract and reverses only its confirm
       "Task completed",
       expect.objectContaining({
         id: "task-toast",
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
@@ -1418,7 +1416,7 @@ function RefreshDirectoryFixture() {
     </button>
   );
 }
-it("keeps cached lists and projects usable when a refresh fails, reports it through Sonner and offers a retry", async () => {
+it("keeps cached lists and projects usable when a refresh fails, says so on the page and offers a retry", async () => {
   h.lists.push(list("home", "Home"));
   render(
     <MobileDataProvider>
@@ -1433,9 +1431,9 @@ it("keeps cached lists and projects usable when a refresh fails, reports it thro
   h.listTaskLists.mockRejectedValue(new Error("offline"));
   fireEvent.click(screen.getByRole("button", { name: "Background directory refresh" }));
   fireEvent.click(await screen.findByRole("button", { name: "Retry loading lists and projects" }));
-  // The failure is one Sonner error, never copy in the sheet, and the choices already read stay.
+  // The failure is said once, on the page, and the choices already read stay.
   expect(h.error).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText(/offline|could not|couldn/i)).toBeNull();
+  expect(screen.queryAllByText(/offline|could not|couldn/i)).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Project, Any project" })).toBeEnabled();
   // A retry that fails again is said again, once.
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));

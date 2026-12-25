@@ -13,6 +13,7 @@ import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { publicDocumentUrl } from "../../lib/public-documents";
 import { wordLabel } from "../../presentation-words";
@@ -258,7 +259,7 @@ function Texting() {
                 onPress={() => {
                   const parsed = checkTextingVerificationInputSchema.safeParse({ code });
                   if (!parsed.success) {
-                    actionToast("Enter the verification code.").error();
+                    actionToast("Enter the verification code.").field("Verification code");
                     return;
                   }
                   void action
@@ -341,9 +342,11 @@ function Texting() {
                     consentVersion: textingConsentVersion,
                   });
                   if (!parsed.success) {
-                    actionToast(
-                      parsed.error.issues[0]?.message ?? "Check your phone and consent.",
-                    ).error();
+                    showInvalid(
+                      parsed.error,
+                      { phoneNumber: "Mobile number" },
+                      "Check your phone and consent.",
+                    );
                     return;
                   }
                   void action

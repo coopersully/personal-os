@@ -112,7 +112,7 @@ test("Today → task → complete → return records one completion seen by a se
         .click();
     }
   }
-  // One Sonner toast reports the confirmed outcome.
+  // One toast reports the confirmed outcome.
   await expect(
     page.getByText(renderer === "vite" ? "Task completed." : "Task completed", { exact: true }),
   ).toBeVisible();

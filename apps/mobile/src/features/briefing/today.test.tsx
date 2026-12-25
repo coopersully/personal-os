@@ -6,7 +6,6 @@ import {
   type RitualOccurrence,
   type RitualState,
   resolveTodayDashboard,
-  ritualSkipUndoMs,
   type TodayGlance,
   type TodayGlanceItem,
 } from "@personal-os/domain";
@@ -791,7 +790,7 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
   fireEvent.click(card);
-  // Skip sits under Later: no confirmation, one Sonner result with a ten-second Undo.
+  // Skip sits under Later: no confirmation, one toast with Undo.
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Later" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Skip today" }));
   await waitFor(() =>
@@ -803,7 +802,6 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
       id: "toast-1",
-      duration: ritualSkipUndoMs,
       action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
@@ -922,7 +920,7 @@ it("reapplies finishing early once at the reread revision after a conflict", asy
   expect(revisions).toEqual([2, 4]);
 });
 
-it("raises one Sonner error when the ritual cannot be read", async () => {
+it("says once on the page when the ritual cannot be read", async () => {
   h.api.getCurrentRitual.mockRejectedValue(new Error("offline"));
   mount();
   await waitFor(() =>
@@ -932,7 +930,7 @@ it("raises one Sonner error when the ritual cannot be read", async () => {
     ),
   );
   expect(h.toast.error).toHaveBeenCalledOnce();
-  expect(screen.queryByText(/check-in/)).toBeNull();
+  expect(screen.getAllByText("Couldn’t check your check-in")).toHaveLength(1);
 });
 
 it("shows no ritual card when nothing is due", async () => {
@@ -993,7 +991,6 @@ it.each([
     await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated", undo }));
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", {
       id: "toast-1",
-      duration: 10_000,
       action: { label: "Undo", onClick: expect.any(Function) },
     });
     expect(screen.queryByText(/Schedule updated|Undo/)).toBeNull();

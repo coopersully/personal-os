@@ -369,10 +369,13 @@ function mount(node: ReactNode = <FinanceSetupFlow />) {
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 
 beforeEach(() => {
@@ -659,7 +662,7 @@ it("saves a reviewed bill list before starting the budget", async () => {
     ],
   });
   expect(h.success).toHaveBeenCalledWith("Saved what you confirmed", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows an unconfirmed recurring source before giving a payday estimate even with variable deposits", async () => {
@@ -820,7 +823,7 @@ it.each(["native", "browser"])(
     );
     expect(retryStore.size).toBe(0);
     expect(localStorage.length).toBe(0);
-    expectNoInlineResult();
+    expectResultSaidOnce();
   },
 );
 
@@ -1083,7 +1086,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   expect(h.replace).toHaveBeenCalledWith("/finance-automations");
   press("Go to Finances");
   expect(h.replace).toHaveBeenCalledWith("/finances");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says it can't tell instead of inventing a verdict or a plan", async () => {
@@ -1230,7 +1233,7 @@ it("shows every account with its kind, then checks each one before the draft", a
   );
   expect(h.success).toHaveBeenCalledWith(
     "Saved Everyday checking",
-    expect.objectContaining({ id: "feedback", duration: 10_000 }),
+    expect.objectContaining({ id: "feedback" }),
   );
 
   // The vault is one "What is it?" answer, with its parent filled in.
@@ -1272,7 +1275,7 @@ it("shows every account with its kind, then checks each one before the draft", a
     ),
   );
   await screen.findByText("Draft");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 /** A completed account save, at a version later than the one the screen showed. */
@@ -1332,7 +1335,7 @@ it("keeps the person on an account whose save failed", async () => {
     ),
   );
   screen.getByText("Account 1 of 1");
-  expectNoInlineResult();
+  expectResultSaidOnce();
   // A retry of the same unconfirmed save reuses its key, so it can't apply twice.
   press("Done");
   await waitFor(() => expect(h.api.updateFinanceAccount).toHaveBeenCalledTimes(2));
@@ -1370,7 +1373,7 @@ it("reloads after a conflict and reports an unconfirmed save without moving on",
   await screen.findByText("How your budget works");
   const [retry] = h.api.confirmFinanceSetupDraft.mock.calls.at(-1) ?? [];
   expect(retry.idempotencyKey).toBe(first.idempotencyKey);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not show completion when the server still has a blocker", async () => {
@@ -1586,7 +1589,7 @@ it("continues a budget made with Claude without making another", async () => {
     idempotencyKey: expect.any(String),
   });
   expect(h.success).toHaveBeenCalledWith("Your budget is approved", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("ignores an agent's proposal for another month", async () => {
@@ -1696,10 +1699,7 @@ it("asks about you, goals and what to keep in mind, saving each with an Undo", a
   expect(h.api.updateFinanceProfile).toHaveBeenCalledWith(
     expect.objectContaining({ housingStatus: "renting", expectedUpdatedAt: null }),
   );
-  expect(h.success).toHaveBeenCalledWith(
-    "Saved about you",
-    expect.objectContaining({ duration: 10_000 }),
-  );
+  expect(h.success).toHaveBeenCalledWith("Saved about you", expect.objectContaining({}));
   undoOf(h.success, 0)();
   await waitFor(() =>
     expect(h.api.updateFinancialProfile).toHaveBeenLastCalledWith({
@@ -1760,7 +1760,7 @@ it("asks about you, goals and what to keep in mind, saving each with an Undo", a
       },
     },
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("skips each ask without saving anything", async () => {
@@ -1817,7 +1817,7 @@ it("keeps a family's size, refuses a size under two, and says which part of abou
   const [first, retry] = h.api.updateFinancialProfile.mock.calls.map(([input]) => input);
   expect(retry).toEqual(first);
   expect(retry.changes).toEqual({ jurisdiction: "Raleigh, NC", householdSize: 3 });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("adds goals typed in, checks their dates, and removes both on Undo", async () => {
@@ -1857,7 +1857,7 @@ it("adds goals typed in, checks their dates, and removes both on Undo", async ()
       expect.objectContaining({ operation: "remove", goalId: id(84) }),
     ),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the person on goals when one couldn't be added, and adds only the rest on retry", async () => {
@@ -1889,7 +1889,7 @@ it("keeps the person on goals when one couldn't be added, and adds only the rest
   const calls = h.api.manageFinanceGoal.mock.calls.map(([input]) => input);
   expect(calls.map((input) => input.name)).toEqual(["A big trip", "A car", "A car"]);
   expect(calls[2].idempotencyKey).toBe(calls[1].idempotencyKey);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows the history read so far while the bank is still syncing", async () => {
@@ -2002,8 +2002,8 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
     { duration: number; action: { label: string; onClick: () => void } },
   ];
   expect(title).toBe("Added Peak Gym as a bill");
-  expect(options).toMatchObject({ duration: 10_000, action: { label: "Undo" } });
-  expectNoInlineResult();
+  expect(options).toMatchObject({ action: { label: "Undo" } });
+  expectResultSaidOnce();
 
   h.api.getFinanceSetupDraft.mockRejectedValueOnce(rejection(503)).mockResolvedValue(draft);
   options.action.onClick();
@@ -2030,7 +2030,7 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
   press("Correct");
   await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalled());
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("rechecks changed bill revisions across all pages after adding and undoing another bill", async () => {
@@ -2100,7 +2100,7 @@ it("rechecks changed bill revisions across all pages after adding and undoing an
   expect(input.bills[0]).toEqual({ id: id(2), revision: 2, keep: true });
   expect(input.bills[1]).toEqual({ id: id(3), revision: 4, keep: false });
   expect(input.bills[50]).toEqual({ id: id(148), revision: 5, keep: true });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the charge picked when a bill can't be added", async () => {
@@ -2128,7 +2128,7 @@ it("keeps the charge picked when a bill can't be added", async () => {
       { id: "feedback" },
     ),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Back");
   await screen.findByText("Which charge is a bill?");
   h.api.listFinanceTransactions.mockRejectedValue(new TypeError("Network request failed"));
@@ -2206,7 +2206,7 @@ it("says when Undo of an added bill wasn't confirmed, and when a search finds no
       id: "feedback",
     }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 const mailFind = (n: number, overrides: Partial<FinanceMailAccountFind> = {}) => ({
@@ -2269,7 +2269,7 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
     { duration: number; action: { label: string; onClick: () => void } },
   ];
   expect(message).toBe("Noted: Ally savings is closed");
-  expect(options).toMatchObject({ id: "feedback", duration: 10_000, action: { label: "Undo" } });
+  expect(options).toMatchObject({ id: "feedback", action: { label: "Undo" } });
 
   h.api.answerFinanceMailAccount.mockResolvedValueOnce({ find: { ...savings, revision: 3 } });
   h.api.getFinanceMailAccounts.mockResolvedValueOnce({
@@ -2291,7 +2291,7 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
   press("Done");
   await screen.findByText("Draft");
   expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers a retry or a skip when Mail can't be searched, and skips the page without Mail", async () => {
@@ -2310,7 +2310,7 @@ it("offers a retry or a skip when Mail can't be searched, and skips the page wit
   await screen.findByText("No more accounts found in the mail we checked.");
   press("Continue");
   await screen.findByText("Draft");
-  expectNoInlineResult();
+  expectResultSaidOnce();
   cleanup();
 
   h.api.getFinanceMailAccounts.mockResolvedValueOnce({
@@ -2360,7 +2360,7 @@ it("keeps a find whose answer wasn't confirmed and re-reads after a conflict", a
     ),
   );
   await waitFor(() => expect(h.api.getFinanceMailAccounts.mock.calls.length).toBe(reads + 1));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 const mailbox = (
@@ -2469,7 +2469,7 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
     await act(async () => {});
     expect(held.polls).toHaveLength(0);
     expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
-    expectNoInlineResult();
+    expectResultSaidOnce();
   } finally {
     held.restore();
   }
@@ -2510,7 +2510,7 @@ it("tells a lone mailbox's failure once, not again when the whole look then fail
     await held.poll();
     await screen.findByText("Look in Mail for accounts you haven’t linked?");
     expect(h.error).toHaveBeenCalledTimes(1);
-    expectNoInlineResult();
+    expectResultSaidOnce();
   } finally {
     held.restore();
   }
@@ -2561,7 +2561,7 @@ it("lets setup continue while the look runs and retains all unavailable mailbox 
     press("Skip");
     await screen.findByText("Draft");
     expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
-    expectNoInlineResult();
+    expectResultSaidOnce();
   } finally {
     held.restore();
   }
@@ -2602,7 +2602,7 @@ it.each(["reconnect", "unavailable"] as const)(
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check Mail again" })).toBeNull();
-    expectNoInlineResult();
+    expectResultSaidOnce();
     const backs = h.back.mock.calls.length;
     press("Finish later");
     expect(h.back).toHaveBeenCalledTimes(backs + 1);
@@ -2645,7 +2645,7 @@ it("answers and undoes retained verified finds after a failed Mail scan without 
   expect(screen.queryByText("Chase ••9911")).toBeNull();
   screen.getByText("Ally ••9911");
   const options = h.success.mock.calls.at(-1)?.[1];
-  expect(options).toMatchObject({ duration: 10000, action: { label: "Undo" } });
+  expect(options).toMatchObject({ action: { label: "Undo" } });
   h.api.answerFinanceMailAccount.mockResolvedValueOnce({
     find: { ...card, revision: 3, answer: null },
   });
@@ -2666,7 +2666,7 @@ it("answers and undoes retained verified finds after a failed Mail scan without 
   expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
   expect(h.error).toHaveBeenCalledTimes(1);
   screen.getByText("Gmail (me@gmail.com) · Reconnect in Settings");
-  expectNoInlineResult();
+  expectResultSaidOnce();
   const backs = h.back.mock.calls.length;
   press("Finish later");
   expect(h.back).toHaveBeenCalledTimes(backs + 1);
@@ -2701,7 +2701,7 @@ it("ignores a stale Mail scan response after setup leaves the page", async () =>
   );
   expect(h.error).not.toHaveBeenCalled();
   expect(screen.queryByText(/Reconnect in Settings/)).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 const withSetAside: FinanceSetupDraft = {
@@ -2781,7 +2781,7 @@ it("says when the rollover settings didn't load, with Sonner only", async () => 
     ),
   );
   expect(screen.queryByText("Starts fresh each month")).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("sets yearly bills aside monthly and changes lines only by what the person asked to keep in mind", () => {
@@ -2900,7 +2900,7 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
       }),
     ),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("words a short, syncing draft with two pays, irregular pay and every kind of move", async () => {
@@ -3029,7 +3029,7 @@ it("toggles what to keep in mind and stays put when saving it fails", async () =
   press("Save");
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(screen.getByText("What should nohmi keep in mind?")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reads a saved budget's lines by group, kind and buffer", () => {
@@ -3197,7 +3197,7 @@ it("gives the server's reason when the confirmed answers are refused", async () 
     expect(h.error).toHaveBeenCalledWith("Not saved. Pay changed.", { id: "feedback" }),
   );
   expect(screen.getByText("nohmi won’t count 1 transfer as spending. Correct?")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("only dismisses its toast when a confirm lands after setup was left", async () => {
@@ -3262,7 +3262,7 @@ it("gives the server's reason for a refused finish and stays on the review", asy
   expect(screen.getByText("Review your setup")).toBeTruthy();
   // A refusal wrote nothing, so finishing stays open without a reload.
   expect(button("Finish setup")).toBeEnabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("only dismisses its toast when finishing lands after setup was left", async () => {
@@ -3619,7 +3619,7 @@ it("gives the server's reason when about you is refused", async () => {
   const keys = h.api.updateFinancialProfile.mock.calls.map(([input]) => input.idempotencyKey);
   expect(new Set(keys).size).toBe(3);
   expect(screen.getByText("A few things about you")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says why an Undo of about you didn't happen, and runs it only once", async () => {
@@ -4443,7 +4443,7 @@ it("keeps gross salary separate from net pay and retains an unsaved correction t
   expect(screen.getByLabelText("Annual gross salary before tax")).toHaveValue("146012.34");
   press("Cancel");
   expect(button("Continue")).toBeEnabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires the selected deposit account, a future day and both anchors for manually entered semimonthly pay", async () => {
@@ -4660,7 +4660,7 @@ it("retries a profile read and saves only each reviewed answer against the lates
       { questionId: "planning:obligations", disposition: "none" },
     ],
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires a fresh answer before editing again after a rejected change", async () => {
@@ -4671,7 +4671,7 @@ it("requires a fresh answer before editing again after a rejected change", async
   await screen.findByText("Reload saved answer");
   expect(button("Save and continue")).toBeDisabled();
   expect(h.error).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
   h.api.getFinancialProfile.mockResolvedValue(
     result({ ...knownProfile, version: 5, liquidReserves: 380 }),
   );
@@ -4726,7 +4726,7 @@ it("accepts an explicit empty goals answer after removed goals are filtered", as
   expect(h.api.saveFinanceOnboardingAnswers.mock.calls[0][0].answers).toEqual([
     { questionId: "profile:goals", disposition: "none" },
   ]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("pins the review after an unknown completion, retries reload and never infers completion", async () => {
@@ -4759,7 +4759,7 @@ it("pins the review after an unknown completion, retries reload and never infers
   const [first, retry] = h.api.completeFinanceOnboarding.mock.calls;
   expect(retry).toEqual(first);
   expect(screen.queryByText(/Setup is complete/)).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reloads a changed review on conflict before another completion attempt", async () => {
@@ -4776,7 +4776,7 @@ it("reloads a changed review on conflict before another completion attempt", asy
   press("Finish setup");
   await screen.findByText(/Setup is complete/);
   expect(h.api.completeFinanceOnboarding.mock.calls[1][0].expectedRevision).toBe(22);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reloads completed setup read-only and links to automation registration for an unfinished review", async () => {
@@ -4790,7 +4790,7 @@ it("reloads completed setup read-only and links to automation registration for a
   expect(button("Finish setup")).toBeDisabled();
   expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
   expect(h.success).toHaveBeenCalledWith("Setup review reloaded", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("retries preferences and saves only selected accounts in Spending after reloading a stale edit", async () => {
@@ -4842,7 +4842,7 @@ it("retries preferences and saves only selected accounts in Spending after reloa
   press("Back");
   expect(await screen.findByText("Review your setup")).toBeTruthy();
   expect(h.success).toHaveBeenCalledWith("Preferences saved", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("blocks an unmatched twice-monthly payday until both anchors match the corrected date", async () => {
@@ -4887,7 +4887,7 @@ it("blocks an unmatched twice-monthly payday until both anchors match the correc
   ]);
   expect(h.api.recoverFinanceSetupBudget).not.toHaveBeenCalled();
   expect(h.success).toHaveBeenCalledWith("Saved what you confirmed", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("removes a payroll link without bringing the old deposit back into the forecast", async () => {
@@ -4931,7 +4931,7 @@ it("removes a payroll link without bringing the old deposit back into the foreca
       pay: [{ id: id(1), revision: 1, keep: true }],
     }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("returns from pay-only review without writing when no deposit was changed", async () => {
@@ -4977,7 +4977,7 @@ it("retains the salary draft and requires comparison after a concurrent edit", a
   expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
     id: "feedback",
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Replace saved salary");
   await waitFor(() =>
     expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
@@ -5008,7 +5008,7 @@ it("keeps a first salary unsaved while approval is pending, then accepts the app
   );
   expect(gross).toHaveValue("147400");
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Save salary");
   await screen.findByText("$145,000 a year");
   expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
@@ -5019,7 +5019,7 @@ it("keeps a first salary unsaved while approval is pending, then accepts the app
     }),
   );
   expect(h.success).toHaveBeenCalledWith("Gross salary saved", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("pages uncertain deposits without treating unreviewed rows as pay", async () => {
@@ -5200,7 +5200,7 @@ it("keeps a selected card purpose visible during search and restores its notes o
       expectedUpdatedAt: savedUpdatedAt,
     }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("discards a rejected account key and waits for a completed result before moving on", async () => {
@@ -5235,7 +5235,7 @@ it("discards a rejected account key and waits for a completed result before movi
     new Set(h.api.updateFinanceAccount.mock.calls.map(([, payload]) => payload.idempotencyKey))
       .size,
   ).toBe(3);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps an excluded account outside planning without inferring ownership or rewriting its role", async () => {

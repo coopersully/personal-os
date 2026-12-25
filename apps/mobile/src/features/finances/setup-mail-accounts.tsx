@@ -225,7 +225,6 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       let used = false;
       actionToast(`Noted: ${name} ${answerCopy[value]}`).success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {

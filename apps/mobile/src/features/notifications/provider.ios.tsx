@@ -290,7 +290,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
             .then(() =>
               actionToast(
                 "Test scheduled for 5 seconds. Background nohmi to check the banner.",
-              ).success({
+              ).unseen({
                 id,
               }),
             )

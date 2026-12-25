@@ -160,10 +160,10 @@ const calendarChecks = () =>
   h.api.listEvents.mock.calls.filter(
     ([query]) => (query as { calendarIds?: string[] }).calendarIds,
   );
-/** No toast text may also be rendered on the page. */
-function expectNoInlineResult() {
+/** What is reported is written at most once: in the form or in the page’s alert. */
+function expectResultSaidOnce() {
   for (const call of [...h.error.mock.calls, ...h.success.mock.calls, ...h.loading.mock.calls])
-    expect(screen.queryByText(call[0] as string)).toBeNull();
+    expect(screen.queryAllByText(call[0] as string).length).toBeLessThan(2);
 }
 async function openNewEvent(day = "2026-11-13") {
   h.params = { day };
@@ -315,7 +315,7 @@ it("creates a timed event on the default calendar once the API confirms it", asy
   expect(refresh).toHaveBeenCalledWith(
     expect.objectContaining({ queryKey: ["calendar", "owner-a", 1] }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("creates an all-day event on a chosen calendar as whole calendar days", async () => {
@@ -387,7 +387,7 @@ it("reports an end before the start through Sonner without sending anything", as
   expect(h.loading).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
   expect(field("Event title").value).toBe("Dentist appointment");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the draft open for correction when the API refuses a create", async () => {
@@ -406,7 +406,7 @@ it("keeps the draft open for correction when the API refuses a create", async ()
   expect(field("Event title")).toBeEnabled();
   expect(button("Create event")).toBeEnabled();
   expect(screen.queryByText("Recovery")).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("never shows an unconfirmed create as saved, and re-reads the calendar before any retry", async () => {
@@ -430,7 +430,7 @@ it("never shows an unconfirmed create as saved, and re-reads the calendar before
   // The draft is frozen: what may already be on the calendar cannot be changed and sent again.
   expect(field("Event title")).toBeDisabled();
   expect(button("Create event")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   press("Check calendar and create again");
   expect(globalThis.confirm).toHaveBeenCalledWith(
@@ -491,7 +491,7 @@ it("sends no second create when the calendar already has the event or cannot be 
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
   expect(h.api.createEvent).toHaveBeenCalledOnce();
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", { id: "toast-1" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers no second create on a hidden calendar, whose events cannot be read back", async () => {
@@ -559,7 +559,7 @@ it("offers no second create when the provider already has the event", async () =
   expect(screen.queryByRole("button", { name: "Check calendar and create again" })).toBeNull();
   expect(button("Create event")).toBeDisabled();
   expect(field("Event title")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Close and review calendar");
   expect(h.back).toHaveBeenCalledOnce();
   expect(h.api.createEvent).toHaveBeenCalledOnce();
@@ -634,7 +634,7 @@ it("edits an event, sending only the change and the revision it was read at", as
   expect(client.getQueryData(["calendar", "owner-a", 1, "event", "Standup"])).toMatchObject({
     location: "Room 9",
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks before a Mac window command leaves an edited event", async () => {
@@ -691,7 +691,7 @@ it("stops on a conflict and reloads the current event only when the person asks"
   // The draft stays as typed until the person chooses to discard it.
   expect(field("Location").value).toBe("Room 9");
   expect(field("Event title").value).toBe("Standup");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   press("Reload event (discard changes)");
   await waitFor(() => expect(field("Event title").value).toBe("Standup (moved)"));
@@ -722,7 +722,7 @@ it("locks an unconfirmed edit until the event is reloaded, never resending the d
   // A provider write whose local commit failed would pass the same revision check again.
   expect(field("Event title").value).toBe("Standup (late)");
   expect(button("Save changes")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   // The reread fails first: the draft stays locked and Reload stays offered.
   h.api.getEvent.mockRejectedValueOnce(offline());
@@ -898,12 +898,11 @@ it("deletes after confirmation and restores the event from the toast's Undo", as
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Deleting event…");
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Event deleted", {
     id: "toast-1",
-    duration: 10_000,
     action: { label: "Undo", onClick: expect.any(Function) },
   });
   // The closing page does not re-read a record that is gone.
   expect(h.api.getEvent).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   const undo = undoAction();
   h.loading.mockReturnValueOnce("toast-2");
@@ -1016,7 +1015,7 @@ it("says the provider has an edit that nohmi has not recorded, and keeps the dra
   // The typed draft stays, but a second save would only conflict with the landed change.
   expect(field("Location").value).toBe("Room 9");
   expect(button("Save changes")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Close and review calendar");
   expect(h.back).toHaveBeenCalledOnce();
 });
@@ -1048,7 +1047,7 @@ it("stays on the event and offers no Undo when a delete or restore is not confir
   expect(h.back).not.toHaveBeenCalled();
   // The record is re-read so the page shows what the calendar actually holds.
   await waitFor(() => expect(h.api.getEvent).toHaveBeenCalledTimes(2));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   h.api.restoreEvent.mockRejectedValue(refused(403, "This calendar is read-only."));
   press("Event actions");
@@ -1154,7 +1153,7 @@ it("keeps a skipped-hour draft recoverable and reports validation through Sonner
   expect(h.error).toHaveBeenCalledWith(
     "The start time does not exist in America/New_York. Choose another time.",
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
   expect(field("Start time").value).toBe("02:30");
   type("Start time", "09:00");
   press("Create event");
@@ -1171,7 +1170,7 @@ it("asks which repeated hour to use and saves the chosen second occurrence", asy
   expect(h.error).toHaveBeenCalledWith(
     "Choose which start time to use: this hour repeats in America/New_York.",
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
   expect(screen.getByText("Times are in America/New_York.")).toBeVisible();
   press("Repeated start time, Choose an occurrence");
   expect(screen.getByRole("radio", { name: "First · 01:30 GMT-4" })).toBeVisible();
@@ -1340,7 +1339,7 @@ it("edits local event options and clears reminders without timing or guest chang
     expectedUpdatedAt: standup.updatedAt,
     expectedBlockUpdatedAtById: {},
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 it("offers no options a connected calendar can't keep, and leaves its own untouched", async () => {
   await openStandup();

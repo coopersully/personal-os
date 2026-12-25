@@ -139,7 +139,6 @@ export function AddBillStep({
         `${result.restored ? "Brought back" : "Added"} ${result.bill.name} as a bill`,
       ).success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {

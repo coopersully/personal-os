@@ -10,7 +10,6 @@ import {
   ritualPhase,
   ritualProgress,
   ritualShouldPresent,
-  ritualSkipUndoMs,
   ritualStepAnswered,
   ritualStepType,
   ritualThenLine,
@@ -103,7 +102,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   refetch.current = query.refetch;
   useEffect(() => {
     if (failed)
-      actionToast("Couldn’t check your check-in").error({
+      actionToast("Couldn’t check your check-in").problem({
         id: feedbackId,
         description: "Today will try again shortly.",
         action: { label: "Retry", onClick: () => void refetch.current() },
@@ -236,7 +235,6 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       if (outcome === "applied" && kind === "skip") {
         actionToast(`${name} skipped`).success({
           id,
-          duration: ritualSkipUndoMs,
           action: { label: "Undo", onClick: () => void undoSkip() },
         });
         setOpen(false);

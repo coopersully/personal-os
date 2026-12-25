@@ -3,11 +3,11 @@ import { defaultNotificationPreferences, notificationPreferencesSchema } from "@
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { wordLabel } from "../../presentation-words";
@@ -137,7 +137,11 @@ function NotificationPolicy({
   const savePolicy = () => {
     const parsed = notificationPreferencesSchema.safeParse(draft);
     if (!parsed.success) {
-      actionToast(parsed.error.issues[0]?.message ?? "Check notification preferences.").error();
+      showInvalid(
+        parsed.error,
+        { reminderDays: "Repeat after days" },
+        "Check notification preferences.",
+      );
       return;
     }
     void action

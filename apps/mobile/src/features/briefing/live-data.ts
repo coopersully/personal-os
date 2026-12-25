@@ -156,7 +156,7 @@ export function useTodayData() {
     if (failed && actionFailure.current === glance.errorUpdateCount) return;
     if (failed && !shown.current) {
       shown.current = true;
-      actionToast("Today couldn’t refresh.").error({
+      actionToast("Today couldn’t refresh.").problem({
         id: feedbackId,
         description: "Showing what was last checked.",
         action: { label: "Retry", onClick: () => void latest.current.refetch() },
@@ -241,7 +241,7 @@ export function useTodayData() {
         description: stillSyncingLine(source, result.data?.timeZone ?? "UTC"),
       });
     else if (reconnect || source.coverage === "not_connected" || source.coverage === "no_access")
-      actionToast(`${name} needs to be reconnected`).error({
+      actionToast(`${name} needs to be reconnected`).problem({
         id,
         description: "Open Settings to reconnect it.",
         action: { label: "Settings", onClick: () => router.push(setupRoute[workspace]) },
@@ -286,7 +286,7 @@ export function useTodayData() {
     }
   }
 
-  /** Writes a reminder's completion with a ten-second Undo to the confirmed opposite state. */
+  /** Writes a reminder's completion with an Undo to the confirmed opposite state. */
   const setReminder = (recordId: string, completed: boolean) =>
     taskAction.run<Reminder>(
       completed ? "Completing reminder…" : "Reopening reminder…",
@@ -347,7 +347,6 @@ export function useTodayData() {
       let used = false;
       actionToast("Task reopened").success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {

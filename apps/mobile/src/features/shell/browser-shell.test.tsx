@@ -538,7 +538,6 @@ it("offers account recovery while the account is unreachable and retries with So
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reconnect to your account.", {
       id: "account-reconnect",
-      duration: Number.POSITIVE_INFINITY,
     }),
   );
   h.toast.dismiss.mockClear();

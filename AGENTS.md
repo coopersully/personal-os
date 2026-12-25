@@ -129,22 +129,28 @@ pnpm verify
 
 This includes repository mirror checks, lint, type checking, coverage enforcement (95% statements/functions/lines and 94% branches), production builds, and desktop/mobile E2E acceptance tests.
 
-## Frontend Feedback: Sonner Required
+## Frontend Feedback: Five Questions
 
-- All settings errors and discrete action feedback MUST use Sonner. This includes notification
-  tests, connection tests, permission requests, refreshes, native actions, and autosave failures.
-- Never add an inline paragraph, status row, Alert, banner, or card for an action's pending,
-  success, or failure message. `role="status"` and asynchronous native completion do not exempt it.
-- For an asynchronous action, update one Sonner toast from loading to the confirmed outcome.
-  OS acceptance is not proof that a notification banner appeared; say exactly what is confirmed.
-- Cooper's explicit native pull-to-refresh exception: the pulsing nohmi mark (`PageRefreshMark`)
-  and one Sonner error on failure, with no loading or success toast. Every iPhone page that shows
-  data has it; a form holding a draft and a chat do not. Keep explicit refresh commands
-  and other discrete actions on the normal Sonner lifecycle.
-- Successful background autosaves stay silent. Actual permission/configuration state and field
-  correction/retry controls may remain beside settings; they do not replace Sonner error feedback.
-- Regression tests must assert Sonner delivery AND the absence of inline action-result copy.
-  Follow `docs/design/feedback.md`; this rule takes precedence over generic inline-alert guidance.
+Before showing any toast, form error, alert or saving state, read `docs/design/feedback.md` and ask
+these in order. The first yes decides:
+
+1. Can they already see that it worked? Show nothing. If it can be undone, go to 5.
+2. Is it still working? The pressed button says “Saving…”.
+3. Is something in the form wrong, or did its save fail? Under the field, or just above Save.
+4. Will it stay broken until they do something? An alert on the page, with the fix.
+5. Can they undo it, or did it happen out of sight? A toast.
+
+Anything else shows nothing. This applies to settings too; it replaces the old rule that every
+settings error must use Sonner.
+
+- In Expo, report through `actionToast` only. Its method (`loading`, `success`, `unseen`, `undoable`,
+  `error`, `field`, `problem`) picks the place. Never import `sonner-native` or set a duration.
+- New buttons call `usePressFeedback`, custom form footers use `FormFeedback`, custom inputs use
+  `FieldProblem`, and pages with their own scroll view place `PageProblems`.
+- Say only what is confirmed. OS acceptance is not proof that a notification appeared.
+- Pull to refresh shows the pulsing nohmi mark (`PageRefreshMark`) and one toast on failure. Every
+  iPhone page that shows data has it; a form holding a draft and a chat do not.
+- Tests assert where the message shows, and that no toast appears when none should.
 
 ## Frontend Icons
 

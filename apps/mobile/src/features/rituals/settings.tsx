@@ -109,7 +109,7 @@ function RitualHome() {
         try {
           const result = await Share.share({ title: "nohmi ritual data", url: file.uri });
           dismissToast(id);
-          if (result.action === Share.sharedAction) actionToast("Export shared").success();
+          if (result.action === Share.sharedAction) actionToast("Export shared").unseen();
         } finally {
           file.delete();
         }

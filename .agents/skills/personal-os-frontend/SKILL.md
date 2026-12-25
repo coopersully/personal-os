@@ -57,7 +57,7 @@ in navigation, sidebars, or bento layouts. Retry safe reads only, never uncertai
 authoritative connector health, not renderer-invented staleness. Connection reminders can only be
 reviewed or temporarily snoozed, with owner-scoped session expiry and recurrence after 15 minutes.
 Test persistence, expiry, identity isolation, automatic recovery, focus, and mobile drawer behavior.
-Action feedback uses Sonner everywhere, including non-settings records and toolbars. Use
+Use
 `RecoveryRequest` for domain-owned conflict/batch recovery; preserve drafts and reviewed retry
 controls without inserting banners. Include companion lookup/configuration retries in the recovery
 surface so they are usable while the page is blocked. Secondary reads use `QueryFeedback` so the read gate owns
@@ -146,21 +146,24 @@ the primary experience.
 
 ## Apply feedback consistently
 
-**Settings feedback invariant:** all settings errors and discrete action feedback MUST use
-Sonner. Never add inline pending/success/failure paragraphs, status rows, Alerts, banners, or
-cards for notification tests, connection tests, refreshes, permission requests, or native actions.
-Use one loading toast and update it on actual completion, with diagnostic next steps in its
-description. Do not replay cached success on page mount. Keep autosave success silent. Field
-corrections and actual permission/configuration state may remain inline but cannot replace the
-Sonner error. Test both the toast and the absence of inline action-result text. This overrides
-any generic inline-error guidance below; the canonical rule is `docs/design/feedback.md`.
+Ask the five questions in `docs/design/feedback.md` in order; the first yes decides:
 
+1. Can they already see that it worked? Show nothing (if it can be undone, go to 5).
+2. Is it still working? The pressed button says “Saving…”.
+3. Is something in the form wrong, or did its save fail? Under the field, or just above Save.
+4. Will it stay broken until they do something? An alert on the page, with the fix.
+5. Can they undo it, or did it happen out of sight? A toast.
 
-Follow `docs/design/feedback.md`. Use `useFeedbackMutation` with an explicit
+Anything else shows nothing, in settings too. In Expo, call `actionToast`: `loading`, `success`,
+`unseen`, `undoable`, `error`, `field` or `problem` picks the place. Never import `sonner-native`,
+position a toast or set a duration. Build new buttons with `usePressFeedback`, form footers with
+`FormFeedback`, inputs with `FieldProblem`, and custom scroll pages with `PageProblems`. Test where
+the message shows, and that no toast appears when none should.
+
+In the older `apps/web` client only: use `useFeedbackMutation` with an explicit
 user-facing action and safe-retry classification. Render `MutationFeedback` for
 persistent failures; edit forms use `FeedbackForm`, named inputs, and field-name
-mapping instead of a second error banner. Prefer Sonner for transient action
-results. Preserve drafts, one-time secrets, and cached data after failed refresh;
+mapping instead of a second error banner.  Preserve drafts, one-time secrets, and cached data after failed refresh;
 keep query recovery and stale status beside the affected work. Validate on
 submit/meaningful blur, never on the first keystroke. Confirm irreversible actions
 with `useConfirmAction`; keep feedback and focus reachable after menus close.

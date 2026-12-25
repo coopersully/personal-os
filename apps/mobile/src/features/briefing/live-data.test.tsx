@@ -244,8 +244,8 @@ function mount() {
 }
 const lastAction = (mock: ReturnType<typeof vi.fn>) =>
   (mock.mock.lastCall?.[1] as ToastOptions | undefined)?.action;
-const withUndo = (duration: number) =>
-  expect.objectContaining({ duration, action: expect.objectContaining({ label: "Undo" }) });
+const withUndo = () =>
+  expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -267,9 +267,7 @@ it("checks a daily-checklist task through the Tasks completion contract with a t
   await screen.findByText("Loaded");
   const reads = h.api.getTodayGlance.mock.calls.length;
   fireEvent.click(screen.getByText("Check task"));
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Task completed", withUndo(10_000)),
-  );
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Task completed", withUndo()));
   expect(h.api.getTask).toHaveBeenCalledWith(taskId);
   expect(h.api.completeTask).toHaveBeenCalledWith(taskId, { expectedRevision: 3 });
   await waitFor(() => expect(h.api.getTodayGlance.mock.calls.length).toBeGreaterThan(reads));
@@ -288,9 +286,7 @@ it("reopens a checked task and completes a reminder in place, each with Undo", a
   mount();
   await screen.findByText("Loaded");
   fireEvent.click(screen.getByText("Uncheck task"));
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Task reopened", withUndo(10_000)),
-  );
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Task reopened", withUndo()));
   expect(h.api.reopenTask).toHaveBeenCalledWith(taskId, { expectedRevision: 3 });
   // Undo completes the reopened revision through the shared Tasks completion contract, which
   // owns its own toast (with its own Undo) rather than a generic "Action undone".
@@ -299,13 +295,13 @@ it("reopens a checked task and completes a reminder in place, each with Undo", a
     expect(h.api.completeTask).toHaveBeenCalledWith(taskId, { expectedRevision: 4 }),
   );
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenLastCalledWith("Task completed", withUndo(10_000)),
+    expect(h.toast.success).toHaveBeenLastCalledWith("Task completed", withUndo()),
   );
   expect(h.toast.success).not.toHaveBeenCalledWith("Action undone", expect.anything());
 
   fireEvent.click(screen.getByText("Check reminder"));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Reminder completed", withUndo(10_000)),
+    expect(h.toast.success).toHaveBeenCalledWith("Reminder completed", withUndo()),
   );
   expect(h.api.completeReminder).toHaveBeenCalledWith(reminderId, true, "v1");
   act(() => lastAction(h.toast.success)?.onClick());
@@ -654,7 +650,7 @@ it("unchecks a done reminder by reopening it with an Undo that completes it agai
   await screen.findByText("Loaded");
   await act(() => hook.toggleChecklist(checklistItem("reminder", true)));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Reminder reopened", withUndo(10_000)),
+    expect(h.toast.success).toHaveBeenCalledWith("Reminder reopened", withUndo()),
   );
   expect(h.api.completeReminder).toHaveBeenCalledWith(reminderId, false, "v1");
   act(() => lastAction(h.toast.success)?.onClick());
@@ -912,9 +908,7 @@ it("completes a reopened task once however often its Undo is pressed", async () 
   mount();
   await screen.findByText("Loaded");
   fireEvent.click(screen.getByText("Uncheck task"));
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Task reopened", withUndo(10_000)),
-  );
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Task reopened", withUndo()));
   const undo = lastAction(h.toast.success);
   act(() => {
     undo?.onClick();

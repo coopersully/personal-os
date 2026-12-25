@@ -200,7 +200,7 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
   leaves an hour after it arrives. The Filed chip, beside All and the person's lists, shows only what was filed.
 - **Waiting on.** A conversation the person wrote last in is listed there for fourteen days and never
   returns to the inbox by itself. Swiping its row, or **Not expecting a reply** in the conversation,
-  takes it off until someone writes again. One Sonner toast with a ten-second Undo.
+  takes it off until someone writes again. A toast with a six-second Undo.
 - **Needs a reply.** Unread, starred or ongoing conversations from people, never from a machine
   address, received in the last thirty days. A star keeps an older one counted. A single mass email,
   whose text offers a way to unsubscribe, never counts.
@@ -222,7 +222,7 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
   handled today”, leaving out zero parts. Each part is its own button. With nothing outstanding it reads “Nothing needs you right now”.
   It is hidden in a list, the Filed view and search results.
 - **Move to inbox.** In the Filed view each conversation offers Move to inbox. The result is one
-  Sonner toast with a ten-second Undo; the rules never file that conversation again.
+  Sonner toast with a six-second Undo; the rules never file that conversation again.
 
 Rules change only nohmi's view. The provider's labels and folders, search, other mailboxes and
 clients that do not ask for rules see the provider inbox unchanged.
@@ -236,7 +236,7 @@ clients that do not ask for rules see the provider inbox unchanged.
 - **Card.** Two lines, “Pat is new. Let them in?” and the subject (with “2 more waiting” when others
   are), then No and Yes. Swipe right lets them in; swipe left screens
   them out.
-- **Feedback.** One Sonner toast with a ten-second Undo that clears the answer and brings the card
+- **Feedback.** A toast with a six-second Undo that clears the answer and brings the card
   back. Screening out says the mail stays out of the inbox; nothing is deleted.
 - **Settings.** Settings → Mail → New senders lists every answer with the opposite action (Let in
   or Screen out), each with Undo.
@@ -266,7 +266,7 @@ clients that do not ask for rules see the provider inbox unchanged.
   usually needs you; five ignored conversations or two “no” answers with no engagement make one who
   usually doesn't. These habits change the status line's “need a reply” count with no question.
 - **Learned from your mail.** Mail settings list each habit as “Remove: Mail from … usually needs
-  you.” Removing is one Sonner toast with a ten-second Undo.
+  you.” Removing is a toast with a six-second Undo.
 - **Asked first.** When three senders at one company share the “doesn't need you” habit, Mail
   settings ask once: “Mail from anyone at shop.example usually doesn't need you.” with **Yes, use
   this rule** and **No**. Only a yes applies it, and either answer has Undo. Shared mail domains

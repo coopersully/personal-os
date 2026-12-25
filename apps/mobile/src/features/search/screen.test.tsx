@@ -196,6 +196,23 @@ it("keeps a private sentence off the page, though its title repeats it", () => {
   expect(h.router.push).toHaveBeenLastCalledWith({ pathname: "/memory", params: { id: "k3" } });
 });
 
+it("says when a memory it finds has been replaced", () => {
+  h.params = { q: "roommate" };
+  h.memories = {
+    items: [
+      memory("k1", "Roommate", "Alex"),
+      { ...memory("k2", "Roommate", "Sam"), status: "superseded" },
+      { ...memory("k3", "Rent", "Secret", "sensitive"), status: "superseded" },
+    ],
+  };
+  render(<Search />);
+  expect(names().slice(1, 4)).toEqual([
+    "Roommate: Alex, Memory",
+    "Roommate: Sam, Memory · Replaced",
+    "Rent, Private memory · Replaced",
+  ]);
+});
+
 it("finds settings pages, after records that match as well", () => {
   h.params = { q: "notifications" };
   h.search.groups = [group("tasks", [result("t1", "Task", "Notifications")])];

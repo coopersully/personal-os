@@ -28,7 +28,7 @@ import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useShownTimeZone } from "../calendar/shown-zone";
-import { isSentence, memoryStatement } from "../knowledge/presentation";
+import { isSentence, memoryStatement, memoryStatus } from "../knowledge/presentation";
 import { managerDraft } from "../manager/conversation-draft";
 import {
   opensSettings,
@@ -104,7 +104,9 @@ export function SearchScreen() {
         : isPrivate
           ? knowledgeSummary(record.content).title
           : memoryStatement(record),
-      detail: isPrivate && !unnamed ? "Private memory" : "Memory",
+      detail: [isPrivate && !unnamed ? "Private memory" : "Memory", memoryStatus(record)]
+        .filter(Boolean)
+        .join(" · "),
       onPress: () => router.push({ pathname: "/memory", params: { id: record.id } }),
     };
   });

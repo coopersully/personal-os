@@ -21,7 +21,7 @@ const workspaces = [
 ] as const;
 
 const steps = [
-  { title: "Tap Share", detail: "If you don’t see it, tap the three dots first." },
+  { title: "Tap Share", detail: "If you don’t see it, tap the menu button beside the address first." },
   { title: "Tap Add to Home Screen", detail: "It may be under View More." },
   { title: "Tap Add", detail: "Then come back here for the next one." },
 ];

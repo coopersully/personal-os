@@ -1533,6 +1533,71 @@ describe("iCloud connector", () => {
   });
 });
 
+describe("iCloud Calendar sign-in", () => {
+  // These run the real CalDAV client, so a tsdav upgrade that changes its errors fails here.
+  const listWith = (davFetch: typeof globalThis.fetch) =>
+    createICloudConnector({ davFetch }).listCalendars(credentials);
+
+  it("asks to reconnect when Apple refuses the app password", async () => {
+    await expect(
+      listWith(async () => new Response("", { status: 401, statusText: "Unauthorized" })),
+    ).rejects.toMatchObject({
+      category: "authorization",
+      code: "icloud_calendar_authorization_failed",
+      disposition: "reconnect",
+      status: 401,
+    });
+  });
+
+  it("still asks to reconnect when a refusal is followed by a missing page", async () => {
+    const seen: string[] = [];
+    await expect(
+      listWith(async (input) => {
+        const { pathname } = new URL(String(input));
+        seen.push(pathname);
+        if (pathname === "/.well-known/caldav")
+          return new Response(null, { status: 301, headers: { Location: "/dav/" } });
+        return new Response("", { status: pathname === "/dav/" ? 401 : 404 });
+      }),
+    ).rejects.toMatchObject({ disposition: "reconnect", status: 401 });
+    expect(seen.at(-1)).not.toBe("/dav/");
+  });
+
+  it("reports a forbidden calendar as denied, not as a network failure", async () => {
+    await expect(
+      listWith(async () => new Response("", { status: 403, statusText: "Forbidden" })),
+    ).rejects.toMatchObject({
+      code: "icloud_calendar_permission_denied",
+      disposition: "operator",
+      status: 403,
+    });
+  });
+
+  it("keeps retrying when Apple is unavailable or the network fails", async () => {
+    await expect(
+      listWith(async () => new Response("", { status: 503, statusText: "Unavailable" })),
+    ).rejects.toMatchObject({
+      code: "icloud_calendar_transport_failure",
+      disposition: "retry",
+      status: 503,
+    });
+
+    let calls = 0;
+    await expect(
+      listWith(async () => {
+        calls += 1;
+        // An earlier refusal must not turn a later network failure into a reconnect.
+        if (calls === 1) return new Response("", { status: 401 });
+        throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+      }),
+    ).rejects.toMatchObject({
+      disposition: "retry",
+      status: null,
+      transportCode: "ECONNRESET",
+    });
+  });
+});
+
 describe("iCloud attachment retrieval", () => {
   const file = {
     id: "INBOX:10:7:0",

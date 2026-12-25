@@ -1,5 +1,7 @@
 import {
+  type CloudQuestion,
   type ComputerQuestion,
+  cloudProviderNames,
   isLocalToday,
   shortClock,
   type TodayGlance,
@@ -30,6 +32,8 @@ import { useAuth } from "../auth/context";
 import { RestOfToday } from "../calendar/rest-of-today";
 import { type DecisionSide, DecisionStack } from "../decisions/decision-stack";
 import { scheduleAnswers } from "../decisions/schedule-answers";
+import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
+import { cloudCard } from "../settings/cloud-storage";
 import { useAnswerComputer, useComputers } from "../settings/computers-data";
 import { computerCard } from "../settings/devices";
 import { PageRow, Patch, pageSide, RowGroup } from "../tasks/page-parts";
@@ -85,13 +89,17 @@ function Decisions({
   glance,
   data,
   computer,
+  cloud,
 }: {
   glance: TodayGlance;
   data: Data;
   /** The one question about the person's own computers, after what their workspaces ask. */
   computer: ComputerQuestion | null;
+  /** What nohmi or an agent asks about their cloud storage, last. */
+  cloud: readonly CloudQuestion[];
 }) {
   const answerComputer = useAnswerComputer();
+  const answerCloud = useAnswerCloud();
   const asked = todayDecisions(glance).map((item) => ({
     key: JSON.stringify([
       data.owner,
@@ -121,6 +129,10 @@ function Decisions({
           },
         ]
       : []),
+    ...cloud.map((question) => ({
+      ...cloudCard(question),
+      decide: (side: DecisionSide) => answerCloud(question, side),
+    })),
   ];
   const keys = decisions.map((card) => card.key).join("\n");
   // A gesture may finish after a refresh has removed or reopened this choice.
@@ -401,6 +413,8 @@ export default function TodayHome() {
   const data = useTodayData();
   const glance = data.glance;
   const computer = useComputers().data?.question ?? null;
+  const cloud = useCloudStorage().data?.questions ?? [];
+  const [stored] = cloud;
   const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
   // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
@@ -432,10 +446,16 @@ export default function TodayHome() {
     ? {
         ...todayHeadline(glance, new Date()),
         // The day's sentence counts workspaces only, so it would call this an all-clear.
-        ...(computer &&
-          glance.verdict.count === 0 && {
-            title: `One question, about ${theComputer(computer.computerName)}.`,
-          }),
+        ...(glance.verdict.count === 0 &&
+          (computer && stored
+            ? { title: "A few questions, about your computer and storage." }
+            : computer
+              ? { title: `One question, about ${theComputer(computer.computerName)}.` }
+              : stored && {
+                  title: `${cloud.length === 1 ? "One question" : `${cloud.length} questions`}, about ${
+                    cloud.length === 1 ? cloudProviderNames[stored.provider] : "your storage"
+                  }.`,
+                })),
       }
     : {
         // The page is itself from the first frame; only what it says about the day is missing.
@@ -619,7 +639,7 @@ export default function TodayHome() {
                   }
                 />
               )}
-              <Decisions glance={glance} data={data} computer={computer} />
+              <Decisions glance={glance} data={data} computer={computer} cloud={cloud} />
               <NeedsYou
                 key={`needs-${data.owner}`}
                 glance={glance}

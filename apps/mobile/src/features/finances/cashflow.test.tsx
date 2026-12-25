@@ -432,6 +432,7 @@ beforeEach(() => {
   h.keyboard = {};
   h.api.listFinanceRecurringItems.mockResolvedValue(items());
   h.api.listFinanceRecurringSchedules.mockResolvedValue([rentSchedule]);
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   h.api.listFinanceAccounts.mockResolvedValue({ accounts: [account] });
   h.api.listFinanceRecurringObligations.mockResolvedValue([rent]);
   h.api.listFinanceRecurringOccurrences.mockResolvedValue({
@@ -983,6 +984,42 @@ it("shows a bill's confirmed schedule and cost statement", async () => {
     pathname: "/finance-cashflow",
     params: { view: "cost", id: "ob-1" },
   });
+});
+
+it("asks whether a different charge is the bill's new price", async () => {
+  const charge = {
+    id: "tx-1",
+    merchant: "Rent",
+    amount: 1950,
+    currencyCode: "USD",
+    date: "2026-11-02",
+  };
+  const bill = { ...rent, nextExpectedDate: "2026-11-01", lastObservedDate: "2026-10-01" };
+  h.api.listFinanceRecurringItems.mockResolvedValue(items([], [bill]));
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [charge], nextCursor: null });
+  const view = open("item", { kind: "obligation", id: "ob-1" });
+  fireEvent.click(await screen.findByText("Is $1,950.00 the new price?"));
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: "acct-1", from: "2026-10-29", to: "2026-11-08" }),
+  );
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-cashflow",
+    params: { view: "cost", id: "ob-1", amount: "1950.00" },
+  });
+  view.unmount();
+  const cost = open("cost", { id: "ob-1", amount: "1950.00" });
+  expect(await screen.findByLabelText("How much")).toHaveProperty("value", "$1,950.00");
+  expect(screen.getByRole("button", { name: "Save new cost" })).toBeTruthy();
+  cost.unmount();
+  // The usual price, or two possible charges, asks nothing.
+  for (const list of [[{ ...charge, amount: 1800 }], [charge, { ...charge, id: "tx-2" }]]) {
+    h.api.listFinanceTransactions.mockClear().mockResolvedValue({ items: list, nextCursor: null });
+    const quiet = open("item", { kind: "obligation", id: "ob-1" });
+    await waitFor(() => expect(h.api.listFinanceTransactions).toHaveBeenCalled());
+    await screen.findByText("Expected amount");
+    expect(screen.queryByText(/the new price/)).toBeNull();
+    quiet.unmount();
+  }
 });
 
 it("says when a schedule no longer applies, and keeps cost off savings and closed items", async () => {

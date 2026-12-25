@@ -56,7 +56,7 @@ export const questionHelp: Record<string, string> = {
   "profile:income_stability":
     "Stable means about the same every payday. Variable means it changes, like tips or freelance work. Seasonal means some months pay much more than others.",
   "profile:debts":
-    "A debt is money you owe over time, like a student loan, a car loan or a card balance you don’t pay in full. The minimum is the least you must pay each month. nohmi keeps that money aside.",
+    "A debt is money you owe over time, like a student loan, a car loan or a card balance you don’t pay in full. The minimum is the least you must pay each month. nohmi keeps that money aside. Leave out cards you pay in full, because their purchases already count as spending.",
   "planning:obligations":
     "A bill is something you’re charged for on a schedule, like rent, your phone, insurance or a subscription. Add any that never show up in your connected accounts.",
   "profile:goals":
@@ -296,11 +296,21 @@ function ProfileQuestion({
       )}
       {question.allowsNone &&
         !(debts ? baseline?.debts.length : baseline?.planning?.obligations?.length) && (
-          <Action
-            label={debts ? "I have no debts" : "I have no bills"}
-            disabled={action.pending || recovery}
-            onPress={() => skip("none")}
-          />
+          <>
+            <Action
+              label={debts ? "I have no debts" : "I have no bills"}
+              disabled={action.pending || recovery}
+              onPress={() => skip("none")}
+            />
+            {/* The purchases on these cards are already spending, so there is nothing to set aside. */}
+            {debts && !edited && (
+              <Action
+                label="I pay my cards in full and owe nothing else"
+                disabled={action.pending || recovery}
+                onPress={() => skip("none")}
+              />
+            )}
+          </>
         )}
       <Action
         label="Not sure yet"

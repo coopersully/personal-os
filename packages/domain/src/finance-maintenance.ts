@@ -329,6 +329,7 @@ const candidateIncomeStreamInputSchema = updateFinanceIncomeStreamInputSchema.ex
   id: idSchema,
   // Unattended upkeep never rewrites the schedule a person confirmed.
   schedule: z.never().optional(),
+  paycheck: z.never().optional(),
 });
 const candidateRecurringObligationInputSchema = updateFinanceRecurringObligationInputSchema.extend({
   id: idSchema,

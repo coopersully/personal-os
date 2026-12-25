@@ -5,6 +5,7 @@ import {
   financeActiveTransactions,
   financeBudgetAllocations,
   financeGoals,
+  financeIncomeStreams,
   financePaydayChoices,
 } from "@personal-os/database";
 import {
@@ -23,6 +24,7 @@ import { AppError } from "../errors.js";
 import { transactionWithRetry } from "../transaction-retry.js";
 import type { Principal } from "../types.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
+import { readChangedPaycheck } from "./changed-pay.js";
 import { isPayrollDeposit } from "./merchant-identity.js";
 import { postedPaycheck, readPaydayHolds } from "./payday-holds.js";
 import { readPaydayBasis } from "./payday-read.js";
@@ -231,8 +233,29 @@ export function createFinancePaydayService({
       : [];
     const suggested = suggestedPaycheck(basis.left.pay, basis.today);
     const deposits = suggested ? await readSuggestedDeposits(tx, userId, basis, suggested) : [];
+    const streams = await tx
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.userId, userId))
+      .orderBy(financeIncomeStreams.nextExpectedDate, financeIncomeStreams.id);
+    let changed: FinancePayday["changedPaycheck"];
+    for (const row of streams) {
+      const deposit = await readChangedPaycheck(tx, userId, row, streams, basis.today);
+      if (!deposit) continue;
+      changed = {
+        incomeStreamId: row.id,
+        revision: row.revision,
+        name: row.displayName,
+        transactionId: deposit.transactionId,
+        expectedCents: row.expectedAmount,
+        amountCents: deposit.amountCents,
+        receivedDate: deposit.receivedDate,
+      };
+      break;
+    }
     const view = {
       asOf: basis.today,
+      ...(changed ? { changedPaycheck: changed } : {}),
       ...(suggested?.nextDate && suggested.amountCents > 0
         ? {
             suggestedPaycheck: {

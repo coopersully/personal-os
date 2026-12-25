@@ -5,6 +5,7 @@ import {
   type CustomAutomationIcon,
   type CustomAutomationWorkspace,
   customAutomationWorkspaces,
+  wordList,
 } from "@personal-os/domain";
 import type { Href } from "expo-router";
 import type { IconName } from "../../components/icons";
@@ -15,8 +16,6 @@ import { useSettingsResource } from "./data";
 /** The person's own automations, with what each one did last. */
 export const useAutomations = (enabled = true) =>
   useSettingsResource("automations", (api) => api.listCustomAutomations(), enabled);
-
-const listed = (names: string[]) => new Intl.ListFormat("en-US").format(names);
 
 export const automationPath = (id: string) => `/settings/agents/automation?id=${id}` as Href;
 
@@ -36,7 +35,7 @@ export const automationGlyphs: Record<CustomAutomationIcon, IconName> = {
 };
 
 export const needsLine = ({ surface, needs }: CustomAutomation) =>
-  `${surfaceNames[surface]} needs permission for ${listed(needs.map((key) => agentNames[key]))}`;
+  `${surfaceNames[surface]} needs permission for ${wordList(needs.map((key) => agentNames[key]))}`;
 
 /** One line under its name: what needs the person first, then what it did. */
 export function automationLine(automation: CustomAutomation, now: Date) {
@@ -70,8 +69,8 @@ export function accessLine(access: AutomationAccess) {
     customAutomationWorkspaces.filter((key) => access[key] === level).map((key) => agentNames[key]);
   const [reads, changes] = [of("read"), of("write")];
   const line = [
-    ...(reads.length ? [`reads ${listed(reads)}`] : []),
-    ...(changes.length ? [`changes ${listed(changes)}`] : []),
+    ...(reads.length ? [`reads ${wordList(reads)}`] : []),
+    ...(changes.length ? [`changes ${wordList(changes)}`] : []),
   ].join(", ");
   return line ? `${line[0]?.toUpperCase()}${line.slice(1)}` : "Nothing in nohmi";
 }

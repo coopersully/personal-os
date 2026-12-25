@@ -4,6 +4,7 @@ import {
   type AgentAccessLevel,
   agentAccessAreas,
   type ConnectedApp,
+  wordList,
 } from "@personal-os/domain";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -100,7 +101,7 @@ function App({ app, refetch }: { app: ConnectedApp; refetch: () => Promise<unkno
     confirm(
       isKey ? `End the key “${app.name}”?` : `Disconnect ${app.name}?`,
       app.agents.length
-        ? `It stops reaching nohmi right away. Its upkeep stops too: ${new Intl.ListFormat("en-US").format(app.agents.map((key) => agentNames[key]))}. You can connect it again.`
+        ? `It stops reaching nohmi right away. Its upkeep stops too: ${wordList(app.agents.map((key) => agentNames[key]))}. You can connect it again.`
         : isKey
           ? "Whatever uses it stops reaching nohmi right away. It can’t be turned back on."
           : "It stops reaching nohmi right away. You can connect it again.",

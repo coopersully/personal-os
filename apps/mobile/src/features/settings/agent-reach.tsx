@@ -1,4 +1,4 @@
-import type { AgentAccessLevel, ConnectedApp } from "@personal-os/domain";
+import { type AgentAccessLevel, type ConnectedApp, wordList } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -206,7 +206,7 @@ function Idle({
   const t = useTheme();
   const reach = wiredAreas.filter((area) => levelOf(app, area) !== "off");
   const reads = reach.length
-    ? `It can see ${new Intl.ListFormat("en-US").format(reach.map((area) => accessAreas[area].label))}`
+    ? `It can see ${wordList(reach.map((area) => accessAreas[area].label))}`
     : "It is connected";
   const unused = app.lastUsedAt
     ? `hasn’t been used since ${shortDate(app.lastUsedAt)}`

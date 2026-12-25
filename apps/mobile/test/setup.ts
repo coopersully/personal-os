@@ -1,4 +1,13 @@
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
+
+// The iPhone app's engine, Hermes, has only these parts of `Intl`. Node has all of it, so without
+// this a page that closes the app on a phone passes its tests. Browser-only pages keep the rest.
+const file = expect.getState().testPath ?? "";
+if (/[\\/]apps[\\/]mobile[\\/]/.test(file) && !file.includes(".web.")) {
+  const onPhone = ["Collator", "DateTimeFormat", "NumberFormat", "getCanonicalLocales"];
+  for (const name of Object.getOwnPropertyNames(Intl))
+    if (!onPhone.includes(name)) Reflect.deleteProperty(Intl, name);
+}
 
 // Expo screens report through `actionToast`, which decides whether a toast, the button, the form or
 // the page shows it. A feature's tests check what it reports, so a file that mocks `sonner-native`

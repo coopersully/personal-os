@@ -1,4 +1,4 @@
-import type { AgentCadence, AgentOverviewAgent } from "@personal-os/domain";
+import { type AgentCadence, type AgentOverviewAgent, wordList } from "@personal-os/domain";
 
 type Trigger = AgentOverviewAgent["trigger"];
 const clock = (time: string) => {
@@ -8,28 +8,28 @@ const clock = (time: string) => {
     ...(minute ? { minute: "2-digit" } : {}),
   });
 };
-const list = (values: readonly string[]) => new Intl.ListFormat("en-US").format(values);
 /** "day", "weekday", "Friday" or "Monday and Thursday", after "Every". */
 function dayWords(weekdays: readonly number[] | undefined) {
   if (!weekdays || new Set(weekdays).size === 7) return "day";
   const days = [...new Set(weekdays)].sort((a, b) => a - b);
   if (days.join() === "1,2,3,4,5") return "weekday";
   // January 2, 2000 was a Sunday.
-  return list(
+  return wordList(
     days.map((day) => new Date(2000, 0, 2 + day).toLocaleDateString("en-US", { weekday: "long" })),
   );
 }
 
-const ordinals = new Intl.PluralRules("en-US", { type: "ordinal" });
-const endings: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "st", two: "nd", few: "rd" };
-export const ordinal = (day: number) => `${day}${endings[ordinals.select(day)] ?? "th"}`;
+const endings: Partial<Record<number, string>> = { 1: "st", 2: "nd", 3: "rd" };
+/** "1st", "22nd", and "11th" to "13th". */
+export const ordinal = (day: number) =>
+  `${day}${(Math.floor((day % 100) / 10) !== 1 && endings[day % 10]) || "th"}`;
 
 /** "Every hour", "Every Friday at 5 PM", or how often its app says it runs. */
 export function cadenceLine(trigger: Trigger) {
   if (!trigger) return "On its own schedule";
   if (trigger.type === "event") return "When something happens";
   if (trigger.type === "scheduled") {
-    const times = list(trigger.localTimes.map(clock));
+    const times = wordList(trigger.localTimes.map(clock));
     if (trigger.monthDay) return `Every month on the ${ordinal(trigger.monthDay)} at ${times}`;
     const days = dayWords(trigger.weekdays);
     if (trigger.localTimes.length >= 24)

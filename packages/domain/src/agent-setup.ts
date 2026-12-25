@@ -6,6 +6,7 @@ import {
   automationHostTriggerSchema,
 } from "./automation-host-continuation.js";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { wordList } from "./word-list.js";
 
 /**
  * Turning one of nohmi's agents on. The person asks in nohmi, their agent's app creates the
@@ -73,7 +74,7 @@ export const agentTaskNames: Record<HostedAgentKey, string> = {
 /** What the person sends to their agent. Everything technical comes from nohmi itself. */
 export function agentSetupRequest(agents: readonly HostedAgentKey[]) {
   const names = agents.map((agent) => agentTaskNames[agent].replace("nohmi ", ""));
-  const list = new Intl.ListFormat("en-US").format(names);
+  const list = wordList(names);
   const several = names.length > 1;
   return `Turn on my nohmi ${list} ${several ? "agents" : "agent"}. Using my nohmi connector, call get_agent_setup and follow its steps${several ? " for each one" : ""}. It creates ${several ? "a scheduled task for each" : "one scheduled task"}, then does a first run here so I can see it work.`;
 }

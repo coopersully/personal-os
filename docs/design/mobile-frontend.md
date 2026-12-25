@@ -204,6 +204,10 @@ drawn like a completed one.
 
 ## Accessibility and verification
 
+The iPhone's JavaScript engine has only `Collator`, `DateTimeFormat` and `NumberFormat` of `Intl`. App tests
+run with only those and lint rejects the rest; use `wordList` and `isKnownCurrency` from the domain package.
+An error while a file loads closes the app, past every error screen, so keep work out of module scope.
+
 Preserve Dynamic Type, meaningful accessible labels, checked/selected/disabled states, keyboard
 avoidance, safe areas and sufficient contrast. Color and haptics supplement text/shape, never carry
 meaning alone. Verify creation/editing, populated/empty/long content, modal cancellation, rapid

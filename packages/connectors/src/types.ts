@@ -24,12 +24,19 @@ const conferenceHosts = [
   "zoom.us",
 ];
 
+/** Anyone can write an invitation, so this must stay linear; `/[.,;:!?]+$/` is not. */
+function withoutTrailingPunctuation(value: string): string {
+  let end = value.length;
+  while (end > 0 && ".,;:!?".includes(value.charAt(end - 1))) end -= 1;
+  return value.slice(0, end);
+}
+
 export function extractConferenceUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   const candidates = value.match(/https?:\/\/[^\s<>()]+/giu) ?? [];
   for (const candidate of candidates) {
     try {
-      const url = new URL(candidate.replace(/[.,;:!?]+$/u, ""));
+      const url = new URL(withoutTrailingPunctuation(candidate));
       if (
         conferenceHosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))
       ) {

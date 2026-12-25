@@ -166,7 +166,13 @@ export function MemorySky({
               : "Tell it one thing worth remembering"
             : undefined,
           artHeight,
-          art: (height) => <MemorySkyArt clusters={clusters} squeeze={height / artHeight} />,
+          art: (height) => (
+            <MemorySkyArt
+              key={value ? "sky" : "empty"}
+              clusters={clusters}
+              squeeze={height / artHeight}
+            />
+          ),
           spots: (height) => clusters.map((entry) => spot(entry, height / artHeight, openCluster)),
         }}
       >

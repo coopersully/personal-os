@@ -16,6 +16,8 @@ import { router, Stack } from "expo-router";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
+import { Arrive, Pop } from "../../components/motion";
+import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { captureGap, captureSize } from "../../components/workspace-clearance";
@@ -78,9 +80,12 @@ function CheckButton({
       style={{ width: phone ? 36 : 34, height: 44, alignItems: "center", justifyContent: "center" }}
     >
       {phone ? (
-        <TodayMark icon={checked ? "check" : "tasks"} color={t.tasks} />
+        <Pop on={checked}>
+          <TodayMark icon={checked ? "check" : "tasks"} color={t.tasks} />
+        </Pop>
       ) : (
-        <View
+        <Pop
+          on={checked}
           style={{
             width: 22,
             height: 22,
@@ -93,7 +98,7 @@ function CheckButton({
           }}
         >
           {checked && <Icon name="save" color={t.white} size={12} />}
-        </View>
+        </Pop>
       )}
     </Pressable>
   );
@@ -588,28 +593,31 @@ export default function TodayHome() {
                 {today.filter(Boolean).join(" · ")}
               </Text>
             )}
-            <Text
-              accessibilityRole="header"
-              maxFontSizeMultiplier={1.6}
-              style={{
-                color: sky.ink,
-                fontSize: 34,
-                fontWeight: "700",
-                letterSpacing: -0.9,
-                lineHeight: 37,
-                marginTop: 4,
-              }}
-            >
-              {headline.title}
-            </Text>
-            {!!headline.detail && (
+            {/* The day's answer arrives with the rows below it. */}
+            <Arrive key={glance ? "answer" : "waiting"}>
               <Text
+                accessibilityRole="header"
                 maxFontSizeMultiplier={1.6}
-                style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+                style={{
+                  color: sky.ink,
+                  fontSize: 34,
+                  fontWeight: "700",
+                  letterSpacing: -0.9,
+                  lineHeight: 37,
+                  marginTop: 4,
+                }}
               >
-                {headline.detail}
+                {headline.title}
               </Text>
-            )}
+              {!!headline.detail && (
+                <Text
+                  maxFontSizeMultiplier={1.6}
+                  style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+                >
+                  {headline.detail}
+                </Text>
+              )}
+            </Arrive>
           </View>
           {/* The due ritual closes the header. It does not depend on the glance, so it still shows
               when the glance could not load, and it renders nothing when no ritual is due. */}
@@ -629,6 +637,7 @@ export default function TodayHome() {
             gap: 22,
           }}
         >
+          {!glance && !data.loadFailed && <Placeholder label="Loading today" shape="card" />}
           {data.loadFailed && !glance && (
             <TodayAlert
               title="nohmi couldn’t check your workspaces"

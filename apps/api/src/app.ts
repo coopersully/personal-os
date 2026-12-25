@@ -157,7 +157,7 @@ import { createNativePushService } from "./native-push-service.js";
 import { createApnsTransport } from "./native-push-transport.js";
 import { createNotificationService } from "./notification-service.js";
 import { createOAuthService } from "./oauth-service.js";
-import { type OAuthTokenError, oauthTokenError } from "./oauth-token-error.js";
+import { type OAuthTokenError, oauthTokenError, readOAuthTokenForm } from "./oauth-token-error.js";
 import { createOpenApiDocument } from "./openapi.js";
 import { createPinterestService } from "./pinterest-service.js";
 import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
@@ -1523,31 +1523,32 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.post("/oauth/token", async (context) => {
     context.header("Cache-Control", "no-store");
-    const input = await context.req.parseBody();
-    const grantType = String(input.grant_type ?? "");
-    if (grantType !== "authorization_code" && grantType !== "refresh_token")
-      return context.json(
-        {
-          error: "unsupported_grant_type",
-          error_description: "Unsupported OAuth grant type.",
-        } satisfies OAuthTokenError,
-        400,
-      );
     try {
-      const grant = oauthForResource(input.resource);
+      const field = await readOAuthTokenForm(context.req);
+      const grantType = field("grant_type");
+      if (grantType !== "authorization_code" && grantType !== "refresh_token")
+        return context.json(
+          {
+            error: "unsupported_grant_type",
+            error_description: "Unsupported OAuth grant type.",
+          } satisfies OAuthTokenError,
+          400,
+        );
+      const target = field("resource");
+      const grant = oauthForResource(target);
       return context.json(
         grantType === "authorization_code"
           ? await grant.exchangeCode({
-              clientId: String(input.client_id),
-              code: String(input.code),
-              codeVerifier: String(input.code_verifier),
-              redirectUri: String(input.redirect_uri),
-              resource: String(input.resource),
+              clientId: field("client_id"),
+              code: field("code"),
+              codeVerifier: field("code_verifier"),
+              redirectUri: field("redirect_uri"),
+              resource: target,
             })
           : await grant.refresh({
-              clientId: String(input.client_id),
-              refreshToken: String(input.refresh_token),
-              resource: String(input.resource),
+              clientId: field("client_id"),
+              refreshToken: field("refresh_token"),
+              resource: target,
             }),
       );
     } catch (error) {

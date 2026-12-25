@@ -163,7 +163,8 @@ export function createOAuthService(options: {
   /**
    * Follow rotations from a retired refresh token to the newest one and retire that. Runs behind the
    * grant lock. Fails once any renewal along the way was used or revoked, because then the client
-   * did receive it and the presented token is a replay.
+   * did receive it and the presented token is a replay. Each token row stays share-locked until the
+   * new pair commits, so a use or revocation either is seen here or waits for it.
    */
   const retireUndeliveredRenewal = async (
     transaction: Pick<Database, "select" | "update">,
@@ -174,6 +175,7 @@ export function createOAuthService(options: {
       .select({ revokedAt: accessTokens.revokedAt })
       .from(accessTokens)
       .where(eq(accessTokens.id, presented.accessTokenId))
+      .for("share")
       .limit(1);
     if (!origin || origin.revokedAt) throw used();
     let accessTokenId = presented.accessTokenId;
@@ -197,6 +199,7 @@ export function createOAuthService(options: {
             eq(oauthAccessTokenRotations.audience, resource),
           ),
         )
+        .for("share", { of: accessTokens })
         .limit(1);
       if (!renewal || renewal.lastUsedAt || renewal.revokedAt) throw used();
       accessTokenId = renewal.accessTokenId;

@@ -18,3 +18,21 @@ export function oauthTokenError(error: unknown): OAuthTokenError | undefined {
     return { error: "invalid_request", error_description: error.message };
   return undefined;
 }
+
+/** Reads required form fields; a body that is not a form, or a missing field, is a bad request. */
+export async function readOAuthTokenForm(request: {
+  parseBody(): Promise<Record<string, unknown>>;
+}) {
+  let form: Record<string, unknown>;
+  try {
+    form = await request.parseBody();
+  } catch {
+    throw new AppError("invalid_request", "The token request must be a form.");
+  }
+  return (name: string): string => {
+    const value = form[name];
+    if (typeof value !== "string" || !value)
+      throw new AppError("invalid_request", `The ${name} field is required.`);
+    return value;
+  };
+}

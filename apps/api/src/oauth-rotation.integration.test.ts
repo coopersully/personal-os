@@ -218,6 +218,36 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
     ).resolves.toHaveProperty("access_token");
     expect(second.refresh_token).not.toBe(first.refresh_token);
   });
+  it.each(["use", "revoke"] as const)(
+    "waits for a concurrent %s of an undelivered renewal and then refuses the replay",
+    async (kind) => {
+      const f = await fixture();
+      const lost = await f.rotate();
+      await f.rotate();
+      const writer = await database.pool.connect();
+      const other = await isolated();
+      try {
+        await writer.query("BEGIN");
+        await writer.query(
+          `UPDATE access_tokens SET ${kind === "use" ? "last_used_at" : "revoked_at"}=now() WHERE token_hash=$1`,
+          [hashToken(lost.access_token)],
+        );
+        const replay = createOAuthService({
+          db: other.client.db,
+          now: () => current,
+          resource,
+        }).refresh({ clientId: f.clientId, refreshToken: f.response.refresh_token, resource });
+        const rejected = expect(replay).rejects.toMatchObject({ code: "unauthorized" });
+        await waitForBlocked(other.pid);
+        await writer.query("COMMIT");
+        await rejected;
+      } finally {
+        await writer.query("ROLLBACK");
+        writer.release();
+        await other.client.close();
+      }
+    },
+  );
   it("never renews past a revoked token or more than eight lost renewals", async () => {
     const revokedRenewal = await fixture();
     await revoke((await revokedRenewal.rotate()).access_token);

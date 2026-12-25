@@ -1,5 +1,5 @@
 import { AppError } from "./errors.js";
-import { oauthTokenError } from "./oauth-token-error.js";
+import { oauthTokenError, readOAuthTokenForm } from "./oauth-token-error.js";
 
 describe("OAuth token endpoint refusals", () => {
   it("names an ended grant and a malformed request the way MCP clients expect", () => {
@@ -18,5 +18,17 @@ describe("OAuth token endpoint refusals", () => {
     expect(oauthTokenError(new AppError("internal_error", "Fault."))).toBeUndefined();
     expect(oauthTokenError(new AppError("rate_limited", "Busy."))).toBeUndefined();
     expect(oauthTokenError(new Error("Database is down."))).toBeUndefined();
+  });
+
+  it("reads required fields and refuses a missing one or a body that is not a form", async () => {
+    const field = await readOAuthTokenForm({
+      parseBody: async () => ({ code: "one", empty: "", repeated: ["a", "b"] }),
+    });
+    expect(field("code")).toBe("one");
+    for (const name of ["empty", "repeated", "absent"])
+      expect(() => field(name)).toThrow(`The ${name} field is required.`);
+    await expect(
+      readOAuthTokenForm({ parseBody: () => Promise.reject(new TypeError("Malformed")) }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
   });
 });

@@ -269,3 +269,39 @@ describe("iCloud all-day events", () => {
     ]);
   });
 });
+
+describe("iCloud event time zones", () => {
+  it("reads an event whose zone only Outlook knows in its calendar's zone", async () => {
+    const zone = "Eastern Standard Time";
+    const { connector } = icloud(
+      ics(
+        "BEGIN:VTIMEZONE",
+        `TZID:${zone}`,
+        "BEGIN:STANDARD",
+        "DTSTART:16010101T020000",
+        "TZOFFSETFROM:-0400",
+        "TZOFFSETTO:-0500",
+        "RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11",
+        "END:STANDARD",
+        "BEGIN:DAYLIGHT",
+        "DTSTART:16010101T020000",
+        "TZOFFSETFROM:-0500",
+        "TZOFFSETTO:-0400",
+        "RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3",
+        "END:DAYLIGHT",
+        "END:VTIMEZONE",
+        ...vevent(
+          `DTSTART;TZID=${zone}:20260715T090000`,
+          `DTEND;TZID=${zone}:20260715T100000`,
+          "SUMMARY:Review",
+        ),
+      ),
+    );
+
+    const { changes } = await connector.syncCalendar(credentials, calendarId, null);
+
+    expect(changes).toMatchObject([
+      { event: { startsAt: new Date("2026-07-15T13:00:00.000Z"), timezone: "America/New_York" } },
+    ]);
+  });
+});

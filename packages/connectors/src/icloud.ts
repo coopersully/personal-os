@@ -1465,14 +1465,13 @@ function normalizeCalendarObject(
       status: 502,
     });
   }
-  const eventTimezone = eventZone.tzid;
   // Many invitations name an IANA zone without defining it, which reads as a time with no zone.
   const namedZone = (name: "dtstart" | "dtend") => {
     const tzid = component.getFirstProperty(name)?.getParameter("tzid");
     return typeof tzid === "string" ? validTimezone(tzid) : undefined;
   };
-  const timezone =
-    eventTimezone === "floating" ? (namedZone("dtstart") ?? fallbackTimezone) : eventTimezone;
+  // Outlook defines zones under its own names, which only the document can read.
+  const timezone = validTimezone(eventZone.tzid) ?? namedZone("dtstart") ?? fallbackTimezone;
   const allDayRange = event.startDate.isDate ? allDayDates(event) : null;
   // A time with no zone is the person's own clock, not the server's.
   const instant = (time: ICAL.Time, name: "dtstart" | "dtend") =>

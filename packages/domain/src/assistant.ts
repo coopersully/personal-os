@@ -275,10 +275,16 @@ export const assistantSetupStatusSchema = z.object({
 });
 export type AssistantSetupStatus = z.infer<typeof assistantSetupStatusSchema>;
 
+/** Workspaces a server can close to agents because they hold data from Google. */
+export const withheldWorkspaceSchema = z.enum(["mail", "calendar"]);
+export type WithheldWorkspace = z.infer<typeof withheldWorkspaceSchema>;
+
 export const personalOsAgentContextSchema = z.object({
   agentAccount: agentAccountSchema.nullable().optional(),
   access: z.object({
     grantedScopes: z.array(accessScopeSchema),
+    /** Workspaces this server closes to every agent; granting access again does not open them. */
+    withheldWorkspaces: z.array(withheldWorkspaceSchema).optional(),
   }),
   generatedAt: isoDateTimeSchema,
   identity: z.object({

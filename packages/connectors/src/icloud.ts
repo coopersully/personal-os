@@ -1461,17 +1461,23 @@ function normalizeCalendarObject(
     });
   }
   const eventTimezone = eventZone.tzid;
-  const timezone = eventTimezone === "floating" ? fallbackTimezone : eventTimezone;
+  // Many invitations name an IANA zone without defining it, which reads as a time with no zone.
+  const namedZone = (name: "dtstart" | "dtend") => {
+    const tzid = component.getFirstProperty(name)?.getParameter("tzid");
+    return typeof tzid === "string" ? validTimezone(tzid) : undefined;
+  };
+  const timezone =
+    eventTimezone === "floating" ? (namedZone("dtstart") ?? fallbackTimezone) : eventTimezone;
   const allDayRange = event.startDate.isDate
     ? normalizeProviderAllDayRange(event.startDate.toString(), event.endDate.toString())
     : null;
   // A time with no zone is the person's own clock, not the server's.
-  const instant = (time: ICAL.Time) =>
+  const instant = (time: ICAL.Time, name: "dtstart" | "dtend") =>
     time.zone?.tzid === "floating"
       ? localDateTimeToUtc(
           { year: time.year, month: time.month, day: time.day },
           time.hour * 60 + time.minute,
-          fallbackTimezone,
+          namedZone(name) ?? timezone,
         )
       : time.toJSDate();
   const status = String(component.getFirstPropertyValue("status") ?? "confirmed").toLowerCase();
@@ -1512,14 +1518,14 @@ function normalizeCalendarObject(
     allDay: event.startDate.isDate,
     attendees,
     conferenceUrl: extractConferenceUrl(event.description) ?? extractConferenceUrl(event.location),
-    endsAt: allDayRange?.endsAt ?? instant(event.endDate),
+    endsAt: allDayRange?.endsAt ?? instant(event.endDate, "dtend"),
     etag: object.etag ?? null,
     location: event.location || null,
     notes: event.description || null,
     raw: { data: object.data, url: object.url },
     recurrence,
     remoteEventId: object.url,
-    startsAt: allDayRange?.startsAt ?? instant(event.startDate),
+    startsAt: allDayRange?.startsAt ?? instant(event.startDate, "dtstart"),
     status: status === "cancelled" || status === "tentative" ? status : "confirmed",
     timezone,
     title: event.summary || "Untitled event",

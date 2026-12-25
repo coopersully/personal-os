@@ -398,6 +398,7 @@ function AttentionAnswer({
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["today", owner] }),
       client.invalidateQueries({ queryKey: [workspace, owner] }),
     ]);
   async function answer(status: "resolved" | "dismissed") {
@@ -499,6 +500,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
       onDone();
       await Promise.all([
         client.invalidateQueries({ queryKey: ["decisions", owner] }),
+        client.invalidateQueries({ queryKey: ["today", owner] }),
         client.invalidateQueries({ queryKey: ["mail", owner] }),
       ]);
     } catch (error) {

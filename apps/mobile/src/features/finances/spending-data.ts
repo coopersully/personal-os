@@ -1,4 +1,8 @@
-import { type FinanceSpendingQuery, getDefaultWorkspacePreferences } from "@personal-os/domain";
+import {
+  type FinanceSpendingDashboard,
+  type FinanceSpendingQuery,
+  getDefaultWorkspacePreferences,
+} from "@personal-os/domain";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useFinance, useFinanceRead } from "./data";
@@ -55,9 +59,9 @@ export function useSpendingPreferences() {
 /**
  * The server answers an open list only for the Spending it was opened from. Once it refuses that
  * one, asking again can never work, so Spending is read again and gives the list a new one. True
- * while that answer is on its way.
+ * while that answer is on its way. `revision` is the Spending the refused list was opened from.
  */
-export function useSpendingAgain(refused: Error | null) {
+export function useSpendingAgain(refused: Error | null, revision: string | undefined) {
   const { owner } = useFinance();
   const client = useQueryClient();
   const reading = useIsFetching({ queryKey: ["finances", owner, "spending"] }) > 0;
@@ -66,9 +70,18 @@ export function useSpendingAgain(refused: Error | null) {
   useEffect(() => {
     // A save reads Spending together with the list, so that answer is waited for, not asked twice.
     if (!waiting || reading) return;
+    const queryKey = ["finances", owner, "spending"];
+    // That answer can land just before this runs. The page is then about to reopen the list from it.
+    const shown = client.getQueryCache().findAll({ queryKey, type: "active" });
+    const replaced = shown.every(
+      ({ state }) =>
+        state.status === "success" &&
+        (state.data as FinanceSpendingDashboard).referenceRevision !== revision,
+    );
+    if (shown.length && replaced) return;
     setAsked(refused);
-    void client.invalidateQueries({ queryKey: ["finances", owner, "spending"] });
-  }, [waiting, reading, refused, client, owner]);
+    void client.invalidateQueries({ queryKey });
+  }, [waiting, reading, refused, revision, client, owner]);
   return waiting || (!!refused && reading);
 }
 

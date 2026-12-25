@@ -90,3 +90,10 @@ from a direct link stays open after saving.
 - [ ] Mail header while an email is open.
 - [ ] "After login" label on sign-in.
 - [ ] Map `accessibilityState` to ARIA on web elsewhere: React Native Web ignores it.
+
+## Main stopped on a Spending test
+
+- [x] Shard 7 failed on main at d69cdbf7: "reads Spending once after a save" counted two reads. When an
+  open list was refused within a few milliseconds of the new total landing, the app read Spending again
+  for nothing. It now sees that the total already moved on. A test makes both land together; it failed
+  every time before the fix.

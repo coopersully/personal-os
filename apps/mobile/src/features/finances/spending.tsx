@@ -290,7 +290,7 @@ export function Transactions({
     reference && query.error instanceof ApiClientError && query.error.status === 409
       ? query.error
       : null;
-  const readingAgain = useSpendingAgain(refused);
+  const readingAgain = useSpendingAgain(refused, reference?.referenceRevision);
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const firstPage = query.data?.pages[0];
   const contribution = firstPage && "netCents" in firstPage ? (firstPage.netCents as number) : null;

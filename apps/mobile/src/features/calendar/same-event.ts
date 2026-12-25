@@ -176,15 +176,10 @@ export function applyAnswers(
     const original = byId.get(eventId);
     if (!original) continue;
     for (const copy of copies) {
-      if (answers[pairKey(original, copy)] === "different" && !byId.has(copy.id)) {
+      // A series can be a copy on one day and stand alone on the others.
+      if (answers[pairKey(original, copy)] === "different" && !shown.has(occurrenceKey(copy))) {
         byId.set(copy.id, copy);
-        // A copy of a series comes once, at its first date; it happens whenever the original does.
-        for (const { startsAt, endsAt } of copy.recurrence.length
-          ? events.filter(({ id }) => id === eventId)
-          : [copy]) {
-          const occurrence = { ...copy, startsAt, endsAt };
-          shown.set(occurrenceKey(occurrence), occurrence);
-        }
+        shown.set(occurrenceKey(copy), copy);
       } else folded.set(eventId, [...(folded.get(eventId) ?? []), copy]);
     }
   }
@@ -214,7 +209,11 @@ export function applyAnswers(
   }
   return {
     events: [...shown.values()],
-    groups: [...folded].map(([eventId, copies]) => ({ eventId, copies })),
+    // A copy of a series comes once for each time it happens, and is one record all the same.
+    groups: [...folded].map(([eventId, copies]) => ({
+      eventId,
+      copies: [...new Map(copies.map((copy) => [copy.id, copy])).values()],
+    })),
   };
 }
 

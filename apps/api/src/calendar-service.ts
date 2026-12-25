@@ -58,7 +58,11 @@ import {
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { repairableAllDayProviders, repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
-import { deduplicateEvents, foldedCopies } from "./calendar-duplicates.js";
+import {
+  deduplicateBeforeExpansion,
+  deduplicateEvents,
+  foldedCopies,
+} from "./calendar-duplicates.js";
 import { invalidateCalendarProfileSources } from "./calendar-profile.js";
 import { buildCalendarCommitmentProposal } from "./calendar-proposal.js";
 import {
@@ -849,7 +853,8 @@ export function createCalendarService({
         left.id.localeCompare(right.id)
       );
     });
-    const identity = deduplicateEvents(identityEvents, accountIdByCalendarId);
+    const deduplicate = options.asSeries ? deduplicateEvents : deduplicateBeforeExpansion;
+    const identity = deduplicate(identityEvents, accountIdByCalendarId);
     const identityCalendarIdsByCanonicalId = new Map<string, Set<string>>();
     for (const record of identityEvents) {
       const canonicalId = identity.canonicalIdBySourceId.get(record.id) ?? record.id;
@@ -888,7 +893,7 @@ export function createCalendarService({
         visibleCalendarIds.has(calendarId),
       );
     });
-    const deduplicated = deduplicateEvents(visibleRecords, accountIdByCalendarId);
+    const deduplicated = deduplicate(visibleRecords, accountIdByCalendarId);
     const sourceCalendarIdsByCanonicalId = new Map<string, Set<string>>();
     const visibleCanonicalIdBySourceId = new Map<string, string>();
     for (const canonical of deduplicated.records) {
@@ -947,26 +952,80 @@ export function createCalendarService({
           .limit(1)
       : [];
     const span = { from: from.getTime(), to: to.getTime() };
-    const events = deduplicated.records.flatMap((record) => {
-      const event = show(record, [
+    const shown = deduplicated.records.map((record) => ({
+      record,
+      event: show(record, [
         ...(sourceCalendarIdsByCanonicalId.get(record.id) ?? new Set([record.calendarId])),
-      ]);
-      return options.asSeries
+      ]),
+    }));
+    const during = (event: CalendarEvent, record: CalendarEventRecord) =>
+      options.asSeries
         ? [event]
         : eventsDuring(event, record.raw?.data, span, owner?.timeZone ?? "UTC");
-    });
-    if (!options.asSeries)
-      events.sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
-    const listed = new Set(events.map((event) => event.id));
-    return {
-      events,
-      copies: foldedCopies(visibleRecords, deduplicated)
-        .filter(({ eventId }) => listed.has(eventId))
-        .map(({ eventId, records }) => ({
-          eventId,
-          copies: records.map((record) => show(record)),
-        })),
+    const copies = new Map(
+      foldedCopies(visibleRecords, deduplicated).map(({ eventId, records }) => [
+        eventId,
+        records.flatMap((record) => during(show(record), record)),
+      ]),
+    );
+    const listing = (events: CalendarEvent[]) => {
+      const listed = new Set(events.map((event) => event.id));
+      return {
+        events,
+        copies: [...copies]
+          .filter(([eventId, folded]) => listed.has(eventId) && folded.length > 0)
+          .map(([eventId, folded]) => ({ eventId, copies: folded })),
+      };
     };
+    if (options.asSeries) return listing(shown.map(({ event }) => event));
+
+    // One occurrence of a series can be the same event as something that happens once, such as the
+    // copy Notion Calendar made of it, so occurrences are compared at the times they happen.
+    const occurrences = shown
+      .flatMap(({ record, event }) =>
+        during(event, record).map((found) => ({
+          event: found,
+          record: {
+            ...record,
+            id: `${found.id}-${found.startsAt}`,
+            title: found.title,
+            startsAt: new Date(found.startsAt),
+            endsAt: new Date(found.endsAt),
+          },
+        })),
+      )
+      .sort(
+        (left, right) =>
+          left.record.startsAt.getTime() - right.record.startsAt.getTime() ||
+          calendarIds.indexOf(left.record.calendarId) -
+            calendarIds.indexOf(right.record.calendarId) ||
+          left.record.id.localeCompare(right.record.id),
+      );
+    const occurrenceRecords = occurrences.map(({ record }) => record);
+    const met = deduplicateEvents(occurrenceRecords, accountIdByCalendarId);
+    const eventByKey = new Map(occurrences.map(({ record, event }) => [record.id, event]));
+    const listedIds = new Set(met.records.map(({ id }) => eventByKey.get(id)?.id));
+    for (const { eventId: key, records } of foldedCopies(occurrenceRecords, met)) {
+      const kept = eventByKey.get(key) as CalendarEvent;
+      const folded = records.map(({ id }) => eventByKey.get(id) as CalendarEvent);
+      const all = [kept, ...folded];
+      eventByKey.set(key, {
+        ...kept,
+        blocks: all.flatMap((event) => event.blocks),
+        sourceCalendarIds: [
+          ...new Set(all.flatMap((event) => event.sourceCalendarIds ?? [event.calendarId])),
+        ],
+      });
+      copies.set(kept.id, [
+        ...(copies.get(kept.id) ?? []),
+        // What was folded into an event that is no longer listed moves along with it.
+        ...folded.flatMap((event) => [
+          event,
+          ...(listedIds.has(event.id) ? [] : (copies.get(event.id) ?? [])),
+        ]),
+      ]);
+    }
+    return listing(met.records.map(({ id }) => eventByKey.get(id) as CalendarEvent));
   }
 
   const service = {

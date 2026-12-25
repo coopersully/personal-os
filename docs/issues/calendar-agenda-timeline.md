@@ -29,3 +29,5 @@ calendar. The rules are in [Calendar](../design/pages/calendar.md#agenda-timelin
 ## Left as it was
 
 - The week plan, habits and proposals still treat a Work event as busy, so nothing is scheduled over work.
+- The event list folds copies at each time a series happens. Next still folds a series only by its first date, as
+  before, so it can show a Notion Calendar copy of a later occurrence and ask whether the two are the same.

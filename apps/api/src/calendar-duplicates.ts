@@ -298,6 +298,29 @@ export function deduplicateEvents(
   };
 }
 
+/**
+ * The same, for records that are about to be listed once for each time they happen. A stored series
+ * says only when it began, so it never meets an event that happens once here: folding either into
+ * the other would take the series' later dates with it. Their occurrences are compared afterwards.
+ */
+export function deduplicateBeforeExpansion(
+  records: CalendarEventRecord[],
+  accountIdByCalendarId: ReadonlyMap<string, string>,
+): EventIdentity {
+  // Google is stored as one record for each occurrence.
+  const isSeries = (record: CalendarEventRecord) =>
+    record.recurrence.length > 0 && record.provider !== "google";
+  const canonicalIdBySourceId = new Map(
+    [records.filter(isSeries), records.filter((record) => !isSeries(record))].flatMap((alike) => [
+      ...deduplicateEvents(alike, accountIdByCalendarId).canonicalIdBySourceId,
+    ]),
+  );
+  return {
+    canonicalIdBySourceId,
+    records: records.filter((record) => canonicalIdBySourceId.get(record.id) === record.id),
+  };
+}
+
 /** Every shown record that speaks for others, with the records folded into it. */
 export function foldedCopies(records: CalendarEventRecord[], identity: EventIdentity) {
   return identity.records.flatMap((shown) => {

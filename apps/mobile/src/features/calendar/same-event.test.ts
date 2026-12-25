@@ -127,10 +127,17 @@ describe("applyAnswers", () => {
     const copy = event("c", "Choir", "19:00", "21:00", { ...weekly, calendarId: "work" });
     const result = applyAnswers(
       [on(original, "24"), on(original, "25")],
-      [{ eventId: "a", copies: [on(copy, "01")] }],
+      [{ eventId: "a", copies: [on(copy, "24"), on(copy, "25")] }],
       { [pairKey(original, copy)]: "different" },
     );
     expect(result.events.slice(2)).toEqual([on(copy, "24"), on(copy, "25")]);
+    expect(
+      applyAnswers(
+        [on(original, "24"), on(original, "25")],
+        [{ eventId: "a", copies: [on(copy, "24"), on(copy, "25")] }],
+        {},
+      ).groups,
+    ).toEqual([{ eventId: "a", copies: [on(copy, "25")] }]);
   });
 
   it("joins only events that still meet", () => {

@@ -449,6 +449,78 @@ describe.sequential("Calendar commitment proposals", () => {
     ]);
   });
 
+  it("folds a copy into the occurrence it copies, and loses no other occurrence", async () => {
+    const notes = "Event blocked with Notion Calendar https://example.com";
+    const day = (date: string, clock: string) => new Date(`2026-09-${date}T${clock}Z`);
+    const values = { userId, timezone: "UTC" };
+    const rows = await database.db
+      .insert(calendarEvents)
+      .values([
+        {
+          ...values,
+          calendarId: localCalendarId,
+          provider: "local",
+          title: "Standup",
+          recurrence: ["RRULE:FREQ=DAILY;COUNT=3"],
+          startsAt: day("01", "09:00"),
+          endsAt: day("01", "09:30"),
+        },
+        // The copy of one later standup.
+        {
+          ...values,
+          calendarId: remoteCalendarId,
+          provider: "google",
+          remoteEventId: "standup-copy",
+          title: "Busy",
+          notes,
+          startsAt: day("02", "09:00"),
+          endsAt: day("02", "09:30"),
+        },
+        {
+          ...values,
+          calendarId: remoteCalendarId,
+          provider: "google",
+          remoteEventId: "dentist-original",
+          title: "Dentist",
+          startsAt: day("01", "15:00"),
+          endsAt: day("01", "16:00"),
+        },
+        // A repeating copy that begins with an event that happens once.
+        {
+          ...values,
+          calendarId: localCalendarId,
+          provider: "local",
+          title: "Busy",
+          notes,
+          recurrence: ["RRULE:FREQ=DAILY;COUNT=2"],
+          startsAt: day("01", "15:00"),
+          endsAt: day("01", "16:00"),
+        },
+      ])
+      .returning();
+    const [standup, standupCopy, dentist, repeatingCopy] = rows.map(({ id }) => id);
+    const range = { from: "2026-09-01T00:00:00.000Z", to: "2026-09-05T00:00:00.000Z" };
+    const listed = await service.listEvents(userId, range);
+    expect(listed.map(({ id, startsAt }) => [id, startsAt.slice(8, 16)])).toEqual([
+      [standup, "01T09:00"],
+      [dentist, "01T15:00"],
+      [standup, "02T09:00"],
+      [repeatingCopy, "02T15:00"],
+      [standup, "03T09:00"],
+    ]);
+    expect(listed.map(({ sourceCalendarIds }) => sourceCalendarIds?.length)).toEqual([
+      1, 2, 2, 1, 1,
+    ]);
+    const copies = await service.listEventCopies(userId, range);
+    expect(copies.map((group) => [group.eventId, group.copies.map(({ id }) => id)])).toEqual(
+      expect.arrayContaining([
+        [standup, [standupCopy]],
+        [dentist, [repeatingCopy]],
+      ]),
+    );
+    expect(copies).toHaveLength(2);
+  });
+
   it("keeps caller-supplied strong evidence preview-only and exposes source state", async () => {
     const proposal = await service.previewCommitment(userId, {
       candidate: candidate(),

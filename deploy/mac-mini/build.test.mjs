@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,6 +37,9 @@ test("builder archives the explicit commit and routes every Docker call to the d
   writeFileSync(
     join(source, "scripts/build-web-release.mjs"),
     `import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+// The real script does nothing when it is started through a linked path.
+if (process.argv[1] !== fileURLToPath(import.meta.url)) process.exit();
 const args = process.argv.slice(2);
 const output = args[args.indexOf("--output") + 1];
 mkdirSync(output);
@@ -69,7 +73,10 @@ writeFileSync(${JSON.stringify(exportPath)}, JSON.stringify({ args, env: process
   const socket = "unix:///Users/nohmi-production/.colima/nohmi-production/docker.sock";
   const callsPath = join(directory, "calls.jsonl");
   const installs = join(directory, "installs.txt");
-  writeFileSync(join(bin, "corepack"), `#!/bin/sh\necho "$@" >> '${installs}'\n`);
+  writeFileSync(
+    join(bin, "corepack"),
+    `#!/bin/sh\necho "$(basename "$PWD"): $@" >> '${installs}'\n`,
+  );
   chmodSync(join(bin, "corepack"), 0o700);
   const executable = join(bin, "docker");
   writeFileSync(
@@ -100,6 +107,10 @@ fs.statfsSync = () => ({ bavail: Number(process.env.TEST_FREE_GIB), bsize: 1024 
 syncBuiltinESMExports();
 `,
   );
+  // macOS's own temporary folder is reached through a link.
+  const linked = join(directory, "linked");
+  mkdirSync(join(directory, "temporary"));
+  symlinkSync(join(directory, "temporary"), linked);
   const build = (freeGib) =>
     run(
       process.execPath,
@@ -121,6 +132,7 @@ syncBuiltinESMExports();
           DOCKER_CONTEXT: "desktop-linux",
           DOCKER_HOST: "unix:///shared.sock",
           TEST_FREE_GIB: String(freeGib),
+          TMPDIR: linked,
         },
       },
     );
@@ -143,7 +155,7 @@ syncBuiltinESMExports();
     assert.equal(call.includes("--build-context"), web);
     assert.ok(!call.some((arg) => arg.startsWith("WEB_OUTPUT")));
   }
-  assert.match(readFileSync(installs, "utf8"), /install --frozen-lockfile/);
+  assert.match(readFileSync(installs, "utf8"), /^source: pnpm install --frozen-lockfile$/m);
   const built = JSON.parse(readFileSync(exportPath, "utf8"));
   assert.equal(built.args[built.args.indexOf("--target") + 1], "production");
   assert.equal(built.args[built.args.indexOf("--revision") + 1], revision);

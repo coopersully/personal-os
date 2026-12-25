@@ -11,7 +11,7 @@ export const archHeight = 214;
  */
 export function TodayArch({ done, total }: { done: number | null; total: number }) {
   const { stones } = archStones(done ?? 0, total);
-  const progress = useDrawing();
+  const progress = useDrawing("to-do");
   const set = (index: number) => {
     const from = (0.6 * index) / stones.length;
     return popStep(progress, from, from + 0.4);

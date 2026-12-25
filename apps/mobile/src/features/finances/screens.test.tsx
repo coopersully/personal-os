@@ -41,6 +41,7 @@ import { FinanceTransactionEditor } from "./transaction-editor";
 import { FinanceScreen } from "./ui";
 
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
+vi.mock("../../components/alert", () => ({ Alert: { alert: h.alert } }));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
@@ -3906,7 +3907,10 @@ it.each(["needs_reauth", "active"])(
     mount(<FinanceAccountScreen />);
     await screen.findByText("Bank account · ••4321");
     expect(screen.getByText(relativeTime(synced))).toBeTruthy();
-    if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
+    if (status === "needs_reauth") {
+      expect(screen.getByText("Reconnect needed")).toBeTruthy();
+      expect(screen.getByText("Reconnect on your iPhone")).toBeTruthy();
+    }
   },
 );
 

@@ -18,7 +18,7 @@ function risen({ y, height }: { y: number; height: number }, base: number, up: n
 /** Seven towers, one for each day. White is booked, and gold on top is what the plan would add. */
 export function WeekTowers({ days, height }: { days: readonly WeekDay[]; height: number }) {
   const base = height - 50;
-  const progress = useDrawing();
+  const progress = useDrawing(days.some((day) => day.booked || day.added) ? "week" : "empty week");
   return (
     <>
       {weekTowers(days, { left: 20, step: 51, base, room: base - 14, gap: 4, perHour: 17 }).map(

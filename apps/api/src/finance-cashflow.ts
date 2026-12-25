@@ -42,6 +42,77 @@ export function cadenceFromDates(dates: readonly string[]) {
   } as const;
 }
 
+const dayMs = 86_400_000;
+const dayNumber = (date: string) => Date.parse(`${date}T12:00:00Z`) / dayMs;
+
+/** One deposit off a fourteen-day rhythm is a holiday, not evidence of another schedule. */
+function mostlyFortnightly(dates: readonly string[]) {
+  const counts = new Map<number, number>();
+  for (const date of dates) {
+    const phase = Math.floor(dayNumber(date)) % 14;
+    counts.set(phase, (counts.get(phase) ?? 0) + 1);
+  }
+  return Math.max(...counts.values()) >= dates.length - 1;
+}
+
+type PaydayFit = { exact: number; holidays: number };
+const explainsBetter = (next: PaydayFit, best: PaydayFit | null) =>
+  !best ||
+  next.holidays < best.holidays ||
+  (next.holidays === best.holidays && next.exact > best.exact);
+
+/**
+ * Follows two calendar paydays through every deposit in order. Payroll moves a weekend payday to
+ * the nearest weekday, and a bank holiday can move one weekday payday, so the deposit may differ
+ * from the payday it belongs to. Returns the payday of the last deposit.
+ */
+function followSemimonthly(dates: readonly string[], anchors: readonly [number, number]) {
+  const first = dates[0] as string;
+  let best: (PaydayFit & { last: string }) | null = null;
+  for (let shift = -2; shift <= 3; shift++) {
+    let payday: string | null = new Date((dayNumber(first) + shift) * dayMs)
+      .toISOString()
+      .slice(0, 10);
+    if (!nextPayCalendarDate(payday, "semimonthly", anchors)) continue;
+    let exact = 0;
+    let holidays = 0;
+    let last = payday;
+    for (const date of dates) {
+      if (!payday) break;
+      const early = dayNumber(payday) - dayNumber(date);
+      const weekday = new Date(dayNumber(payday) * dayMs).getUTCDay();
+      // Saturday pays on Friday or Monday, and so does Sunday.
+      const nearest = weekday === 6 ? [1, -2] : weekday === 0 ? [2, -1] : [0];
+      if (early === 0) exact++;
+      else if (early > 3 || early < -2) holidays = 2;
+      else if (!nearest.includes(early)) holidays++;
+      last = payday;
+      payday = nextPayCalendarDate(payday, "semimonthly", anchors);
+    }
+    if (holidays <= 1 && exact >= 2 && explainsBetter({ exact, holidays }, best))
+      best = { last, exact, holidays };
+  }
+  return best;
+}
+
+/** Finds the pair of paydays that explains the most deposits exactly. */
+function semimonthlyPaydays(dates: readonly string[]) {
+  const seen = [...new Set(dates.map((date) => Number(date.slice(8))))].sort((a, b) => a - b);
+  let best: (PaydayFit & { days: [number, number]; last: string }) | null = null;
+  // Month end shows up as the 28th, 30th or 31st. When it explains every deposit it is the payday.
+  for (const first of seen.filter((day) => day <= 27)) {
+    const monthEnd = followSemimonthly(dates, [first, 31]);
+    if (monthEnd && !monthEnd.holidays && dates.some((date) => Number(date.slice(8)) >= 28))
+      return { days: [first, 31] as [number, number], last: monthEnd.last };
+  }
+  for (const first of seen.filter((day) => day <= 27))
+    for (const second of seen.filter((day) => day > first)) {
+      const match = followSemimonthly(dates, [first, second]);
+      if (match && explainsBetter(match, best)) best = { days: [first, second], ...match };
+    }
+  return best;
+}
+
 /** Two stable calendar days in successive months differ from fourteen-day intervals.
  * Ambiguous near-fortnightly samples stay available for review at low confidence. */
 export function payCadenceFromDates(dates: readonly string[]) {
@@ -55,16 +126,16 @@ export function payCadenceFromDates(dates: readonly string[]) {
     (date, i) =>
       i === 0 || Date.parse(date) - Date.parse(sorted[i - 1] as string) === 14 * 86400000,
   );
-  if (sorted.length >= 4 && !fortnightly) {
-    const anchors = [Math.min(...dayNumbers), Math.max(...dayNumbers)];
-    if (
-      anchors[0] !== anchors[1] &&
-      sorted.every(
-        (date, i) =>
-          i === 0 || date === nextPayCalendarDate(sorted[i - 1] as string, "semimonthly", anchors),
-      )
-    )
-      return { ...cadence, cadence: "semimonthly" as const, regular: true, days: anchors };
+  if (sorted.length >= 4 && !mostlyFortnightly(sorted)) {
+    const paydays = semimonthlyPaydays(sorted);
+    if (paydays)
+      return {
+        ...cadence,
+        cadence: "semimonthly" as const,
+        regular: true,
+        days: paydays.days,
+        next: nextPayCalendarDate(paydays.last, "semimonthly", paydays.days),
+      };
   }
   return { ...cadence, regular: fortnightly, days: null };
 }

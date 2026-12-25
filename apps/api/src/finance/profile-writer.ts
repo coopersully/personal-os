@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   auditEvents,
   type Database,
@@ -74,6 +75,8 @@ export async function appendFinanceProfile(
   input: {
     changes: UpdateFinancialProfileInput["changes"];
     expectedVersion?: number;
+    /** Keep the current version when no answer changed, so a waiting budget stays valid. */
+    keepUnchanged?: boolean;
   },
   context: FinanceMutationContext,
   now: Date,
@@ -152,6 +155,14 @@ export async function appendFinanceProfile(
     });
   }
   const next = { ...previous, ...changes };
+  if (
+    before &&
+    input.keepUnchanged &&
+    (Object.keys(changes) as Array<keyof typeof changes>).every((key) =>
+      isDeepStrictEqual(profileValue(before)[key], changes[key]),
+    )
+  )
+    return profileValue(before);
   const accountIds = new Set(
     (next.debts ?? []).flatMap((debt) => (debt.accountId ? [debt.accountId] : [])),
   );

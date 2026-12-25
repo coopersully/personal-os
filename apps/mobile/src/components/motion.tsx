@@ -32,8 +32,8 @@ export function finishMotion() {
 
 /**
  * Starts an animation that a tap can finish. `finish` puts the final state in place, and runs once
- * whether the animation ended or was cut short. A native-driven value must not stay on screen after
- * `finish`; see `Rise`. Returns a way to stop it without finishing.
+ * whether the animation ended or was cut short. A native-driven value needs more than that; see
+ * `Rise`. Returns a way to stop it without finishing.
  */
 export function playMotion(animation: Animated.CompositeAnimation, finish: () => void) {
   let over = false;
@@ -101,8 +101,9 @@ function Rise({
   ...props
 }: Omit<ViewProps, "style"> & { style?: ViewProps["style"]; delay: () => number | null }) {
   const [value] = useState(() => new Animated.Value(0));
-  // Once it is in place the block lets go of the value: iOS reports where a stopped animation was a
-  // moment after the stop, and that late report would move a skipped block back to there.
+  // A skipped block needs both halves of its end. Once a native animation has moved a view, iOS
+  // ignores the opacity and position React gives it, so the value itself has to go to 1. And iOS
+  // reports where the animation was stopped a moment later, so the block then lets go of the value.
   const [placed, setPlaced] = useState(false);
   const start = useRef(delay);
   useLayoutEffect(() => {
@@ -116,7 +117,10 @@ function Rise({
         easing: settle,
         useNativeDriver: nativeDriver,
       }),
-      () => setPlaced(true),
+      () => {
+        value.setValue(1);
+        setPlaced(true);
+      },
     );
   }, [value]);
   const translateY = value.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
@@ -218,7 +222,10 @@ export function Pop({ on, children, style, ...props }: ViewProps & { on: boolean
   );
 }
 
-/** The filled part of a progress bar. It fills once, then moves only when its amount changes. */
+/**
+ * The filled part of a progress bar. It fills when it takes the place of a `Placeholder`, then moves
+ * only when its amount changes.
+ */
 export function MeterFill({
   percent,
   style,
@@ -230,9 +237,12 @@ export function MeterFill({
 }) {
   // A share of nothing is no share, not a width that isn't a number.
   const share = Math.min(100, Math.max(0, percent || 0));
-  const [level] = useState(() => (still ? null : new Animated.Value(0)));
+  const [first] = useState(() => (waiting > 0 ? 0 : share));
+  const [level] = useState(() => (still ? null : new Animated.Value(first)));
+  const at = useRef(first);
   useEffect(() => {
-    if (!level) return;
+    if (!level || at.current === share) return;
+    at.current = share;
     if (still) return level.setValue(share);
     return playMotion(
       Animated.timing(level, {

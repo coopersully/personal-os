@@ -2,6 +2,14 @@ import type { financeIncomeStreams } from "@personal-os/database";
 import { type ConfirmFinanceSetupDraftInput, splitPayComponents } from "@personal-os/domain";
 import { AppError } from "../errors.js";
 
+/** Two calendar paydays correct pay that was read as every two weeks. */
+export function correctedPayCadence(
+  row: Pick<typeof financeIncomeStreams.$inferSelect, "cadence">,
+  decision: ConfirmFinanceSetupDraftInput["pay"][number] | undefined,
+) {
+  return decision?.semimonthlyDays && row.cadence === "biweekly" ? "semimonthly" : row.cadence;
+}
+
 /** Each processor or pay leg has at most one predecessor. Recompute descendants
  * on correction so no job inherits a stale identity from an earlier answer. */
 export function resolvePayrollLinks(
@@ -17,7 +25,7 @@ export function resolvePayrollLinks(
   const rows = streams.map((row) => ({
     id: row.id,
     accountId: row.accountId,
-    cadence: row.cadence,
+    cadence: correctedPayCadence(row, decisions.get(row.id)),
     date: decisions.get(row.id)?.nextDate ?? row.nextExpectedDate,
     active: decisions.get(row.id)?.keep ?? row.status === "active",
     transition:

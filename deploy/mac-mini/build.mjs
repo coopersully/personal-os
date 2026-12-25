@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statfsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { run } from "./commands.mjs";
@@ -32,7 +32,9 @@ try {
   const { bavail, bsize } = statfsSync(tmpdir());
   if (bavail * bsize < 6 * 1024 ** 3)
     throw new Error("Building needs 6 GiB free on the host; the live release is unchanged.");
-  temporary = mkdtempSync(join(tmpdir(), "personal-os-release-build-"));
+  // macOS reaches its temporary folder through a link. A script that checks whether it is the
+  // program being run compares real paths, and would otherwise exit without doing anything.
+  temporary = realpathSync(mkdtempSync(join(tmpdir(), "personal-os-release-build-")));
   const source = join(temporary, "source");
   mkdirSync(source);
   const archive = join(temporary, "source.tar");
@@ -53,7 +55,9 @@ try {
     NODE_OPTIONS: "--max-old-space-size=4096",
   };
   console.log(`Building the web export from ${revision}.`);
-  await run("corepack", ["pnpm", "--dir", source, "install", "--frozen-lockfile"], {
+  // Corepack picks the pnpm version pinned by the folder it runs in, not by `--dir`.
+  await run("corepack", ["pnpm", "install", "--frozen-lockfile"], {
+    cwd: source,
     env: buildEnv,
     timeout: 1_800_000,
   });
@@ -70,7 +74,7 @@ try {
       "--max-workers",
       "2",
     ],
-    { env: buildEnv, timeout: 1_800_000 },
+    { cwd: source, env: buildEnv, timeout: 1_800_000 },
   );
   // Nginx runs unprivileged and must read these files despite our private host umask.
   await run("chmod", ["-R", "a+rX", web]);

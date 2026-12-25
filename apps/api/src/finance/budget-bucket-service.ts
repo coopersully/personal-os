@@ -6,20 +6,24 @@ import {
   financeBudgets,
   financeBudgetTaxonomies,
   financeCategories,
-  financeTransactions,
+  users,
 } from "@personal-os/database";
-import type {
-  CreateFinanceBudgetBucketInput,
-  FinanceBudgetBucketList,
-  FinanceBudgetBucketQuery,
-  FinanceBudgetBucketTaxonomy,
-  UpdateFinanceBudgetBucketInput,
+import {
+  type CreateFinanceBudgetBucketInput,
+  type FinanceBudgetBucketList,
+  type FinanceBudgetBucketQuery,
+  type FinanceBudgetBucketTaxonomy,
+  finalDayOfMonth,
+  type UpdateFinanceBudgetBucketInput,
 } from "@personal-os/domain";
-import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { budgetPlanningDate } from "./budget-plan-projection.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
-import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
+import { readFinancePlanningDate } from "./posting-day.js";
+import { projectFinanceSpending } from "./spending-contributions.js";
+import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
 
 type MutationContext = {
   principal: { actorId: string; actorType: "agent" | "user"; userId: string };
@@ -66,6 +70,37 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
     return resolved;
   }
 
+  /** The same net spending as category budgets: no transfers or card payments, less refunds. */
+  async function spentByCategory(userId: string, month: string, executor: FinanceExecutor) {
+    const [owner] = await executor
+      .select({ timezone: users.planningTimezone })
+      .from(users)
+      .where(eq(users.id, userId));
+    const spent = new Map<string, number>();
+    if (!owner) return spent;
+    const asOf = now();
+    const today = budgetPlanningDate(asOf, owner.timezone);
+    const end = finalDayOfMonth(month);
+    const from = `${month}-01`;
+    const through = today < end ? today : end;
+    if (from > through) return spent;
+    const scope = {
+      from,
+      through,
+      timezone: owner.timezone,
+      accountIds: null,
+      categoryIds: null,
+      basis: "personal_cost" as const,
+      includePending: false,
+      subtractRefunds: true,
+    };
+    const evidence = await loadFinanceSpendingEvidence(executor, userId, asOf.toISOString(), scope);
+    for (const row of projectFinanceSpending(evidence, scope).contributions)
+      if (row.categoryId)
+        spent.set(row.categoryId, (spent.get(row.categoryId) ?? 0) + row.netCents);
+    return spent;
+  }
+
   async function list(
     userId: string,
     query: FinanceBudgetBucketQuery = {},
@@ -93,26 +128,7 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
       .select()
       .from(financeBudgets)
       .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)));
-    const transactions = await executor
-      .select()
-      .from(financeTransactions)
-      .where(
-        and(
-          eq(financeTransactions.userId, userId),
-          gte(ownerPostingDay(userId), `${month}-01`),
-          lt(ownerPostingDay(userId), `${month}-32`),
-          eq(financeTransactions.pending, false),
-        ),
-      );
-    const spent = new Map<string, number>();
-    for (const transaction of transactions) {
-      if (transaction.direction === "expense" && transaction.categoryId) {
-        spent.set(
-          transaction.categoryId,
-          (spent.get(transaction.categoryId) ?? 0) + transaction.amount,
-        );
-      }
-    }
+    const spent = await spentByCategory(userId, month, executor);
     const budgeted = new Map<string | null, number>();
     for (const budget of budgets)
       budgeted.set(
@@ -127,7 +143,11 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
     }
     const rollups: FinanceBudgetBucketTaxonomy["rollups"] = buckets.map((bucket) => {
       const categoryIds = categoriesByBucket.get(bucket.id) ?? [];
-      const actual = categoryIds.reduce((sum, id) => sum + (spent.get(id) ?? 0), 0);
+      // More refunds than spending in a month is nothing spent, not a larger limit.
+      const actual = Math.max(
+        0,
+        categoryIds.reduce((sum, id) => sum + (spent.get(id) ?? 0), 0),
+      );
       const planned = budgeted.get(bucket.id) ?? 0;
       return {
         bucketId: bucket.id,
@@ -142,14 +162,10 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
     const unmappedBudget = budgets
       .filter((budget) => budget.bucketId === null)
       .reduce((sum, budget) => sum + budget.limit, 0);
-    const unmappedSpent = transactions
-      .filter(
-        (transaction) =>
-          transaction.direction === "expense" &&
-          transaction.categoryId !== null &&
-          !mapped.has(transaction.categoryId),
-      )
-      .reduce((sum, transaction) => sum + transaction.amount, 0);
+    const unmappedSpent = Math.max(
+      0,
+      [...spent].reduce((sum, [id, cents]) => (mapped.has(id) ? sum : sum + cents), 0),
+    );
     rollups.push({
       bucketId: null,
       budgeted: unmappedBudget / 100,

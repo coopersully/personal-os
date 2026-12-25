@@ -404,7 +404,9 @@ export function WeekPlanScreen() {
                     : days.some((day) => day.booked)
                       ? "White is booked."
                       : "Nothing is booked yet.",
-            art: (height) => <WeekTowers days={days} height={height} />,
+            art: (height) => (
+              <WeekTowers key={unread ? "reading" : "week"} days={days} height={height} />
+            ),
             artHeight: weekPictureHeight,
             artLabel: unread || !data.calendarReady ? undefined : weekWords(days),
           }}

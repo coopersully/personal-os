@@ -30,6 +30,7 @@ import { useFinancePush } from "../notifications/finance-push-provider";
 import { Field } from "../tasks/ui";
 import { accountStructure, accountsInOrder } from "./account-kind";
 import { amountCents, monthName, useCurrentSession, writeFailure } from "./budget-write";
+import { cashflowPage } from "./cashflow-data";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -64,6 +65,7 @@ import {
   SetupPayReview,
   SetupPaySummary,
   setupAmount,
+  setupPayCadence,
   validSetupDate,
 } from "./setup-pay";
 import {
@@ -671,7 +673,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         {...common}
         title="Review recurring payments"
         nextLabel="Open Cash Flow"
-        next={() => router.push("/finance-cashflow")}
+        next={() => cashflowPage("bills")}
       >
         <Lead>More than 1,000 payments need review.</Lead>
         <Hint>
@@ -1626,6 +1628,7 @@ function PayCard({
   const regular = row.cadence !== "irregular";
   const needsDate = regular && (!row.nextDate || row.nextDate <= asOf || !date || date <= asOf);
   const days = decision?.semimonthlyDays ?? row.payCalendarDays;
+  const cadence = setupPayCadence(row, decision);
   const dayField = (index: 0 | 1) => (
     <Field
       label={index ? "Second monthly payday" : "First monthly payday"}
@@ -1644,7 +1647,7 @@ function PayCard({
       <View style={{ gap: 4 }}>
         <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>{row.name}</Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {`${money(amount, currency)} ${cadenceCopy[row.cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
+          {`${money(amount, currency)} ${cadenceCopy[cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
         </Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
           {date && validSetupDate(date) && date > asOf
@@ -1698,7 +1701,13 @@ function PayCard({
               after={regular ? asOf : undefined}
               change={change}
             />
-            {row.cadence === "semimonthly" && (
+            {row.cadence === "biweekly" && !decision.semimonthlyDays && (
+              <TextButton
+                label="I’m paid twice a month"
+                onPress={() => change({ ...decision, keep: true, semimonthlyDays: [0, 0] })}
+              />
+            )}
+            {cadence === "semimonthly" && (
               <>
                 {dayField(0)}
                 {dayField(1)}

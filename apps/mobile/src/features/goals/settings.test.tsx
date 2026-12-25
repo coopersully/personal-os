@@ -163,7 +163,12 @@ it("retains failed draft, sends only edited fields, delivers Sonner and retries"
   render(<GoalEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Swim daily" } });
   fireEvent.click(screen.getByText("Save changes"));
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Connection lost", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save this goal", {
+      id: "toast",
+      description: "Check your connection and try again.",
+    }),
+  );
   expect(screen.getByLabelText("Title")).toHaveValue("Swim daily");
   expect(screen.queryByText("Connection lost")).toBeNull();
   expect(h.back).not.toHaveBeenCalled();
@@ -171,6 +176,20 @@ it("retains failed draft, sends only edited fields, delivers Sonner and retries"
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(h.update).toHaveBeenLastCalledWith("goal", { title: "Swim daily" });
   expect(h.back).toHaveBeenCalledOnce();
+});
+it.each([
+  ["Title", " ", "Enter a title."],
+  ["Progress (%)", "most of it", "Progress is a whole number from 0 to 100."],
+  ["Progress (%)", "150", "Progress is a whole number from 0 to 100."],
+])("names what to correct when %s is %s", async (field, value, description) => {
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText(field), { target: { value } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save this goal", { id: "toast", description }),
+  );
+  expect(h.update).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
 });
 it("requires permanent delete confirmation", async () => {
   render(<GoalEditorScreen />);
@@ -273,7 +292,10 @@ for (const kind of ["goal", "motive"]) {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Retain me" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
-      expect(h.error).toHaveBeenCalledWith("Create unavailable", { id: "toast" }),
+      expect(h.error).toHaveBeenCalledWith(`Couldn’t save this ${kind}`, {
+        id: "toast",
+        description: "Check your connection and try again.",
+      }),
     );
     expect(h.back).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Title")).toHaveValue("Retain me");
@@ -288,7 +310,12 @@ it("motive deletion failure retains editor for retry and confirms only server su
   render(<GoalEditorScreen />);
   fireEvent.click(screen.getByText("Delete motive"));
   await act(async () => h.buttons.find((b) => b.text === "Delete")?.onPress?.());
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Delete unavailable", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t delete this motive", {
+      id: "toast",
+      description: "Check your connection and try again.",
+    }),
+  );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Delete motive"));

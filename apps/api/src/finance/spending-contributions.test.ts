@@ -487,6 +487,24 @@ describe("recognized Spending contributions", () => {
     expect(refundFor({}, ["clothes", "gifts"])).toBe("income");
   });
 
+  it.each([
+    ["the person's own category", { categorySource: "user" as const }, {}],
+    ["any category over none", {}, { category: null, categoryId: null }],
+  ])("counts the duplicate copy that carries %s", (_case, chosen, other) => {
+    const { contributions } = projectFinanceSpending(
+      input({
+        transactions: [
+          tx("a", { category: "SHOPPING", categoryId: "shopping", categorySource: null, ...other }),
+          tx("b", { categorySource: null, ...chosen }),
+        ],
+        relationships: [link("duplicate", ["a", "b"])],
+      }),
+      scope,
+    );
+    expect(contributions).toMatchObject([
+      { transactionId: "b", categoryId: "dining", netCents: 1000 },
+    ]);
+  });
   it("excludes split parents, duplicates, transfers and unclassified credits", () => {
     const result = projectFinanceSpending(
       input({

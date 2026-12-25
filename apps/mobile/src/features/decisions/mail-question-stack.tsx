@@ -101,6 +101,7 @@ export function MailQuestionStack({
     onChanged();
     await Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["today", owner] }),
       client.invalidateQueries({ queryKey: ["mail", owner] }),
     ]);
   }

@@ -9,7 +9,7 @@ import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
   appliedTransaction,
@@ -33,6 +33,7 @@ export function TransactionCategory({
   const t = useTheme();
   const { api, owner } = useFinance();
   const client = useQueryClient();
+  const refresh = useRefreshTransactions();
   const [choosing, setChoosing] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -102,7 +103,7 @@ export function TransactionCategory({
           id: toastId,
         });
       } else actionToast("Still needs review").info({ id: toastId });
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      void refresh();
     } catch (error) {
       if (active.current !== owner) return void dismissToast(toastId);
       const failure = financeWriteFailure(error);
@@ -126,7 +127,7 @@ export function TransactionCategory({
       // Whatever the cause, what is on screen may be out of date. After an unknown outcome the
       // control stays locked until the transaction is read again, so a second tap cannot send a
       // duplicate decision for a review that may already be resolved.
-      const reread = client.invalidateQueries({ queryKey: ["finances", owner] });
+      const reread = refresh();
       if (failure === "unknown") await reread.catch(() => undefined);
     } finally {
       busy.current = false;

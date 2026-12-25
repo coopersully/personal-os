@@ -56,6 +56,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("./data", () => ({
+  useAccountsChanged: () => () => {},
   useSettingsResource: (key: string) => ({
     data: h.resources[key],
     isPending: false,

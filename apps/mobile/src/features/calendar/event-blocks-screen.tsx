@@ -1,5 +1,5 @@
 import type { EventBlockMode } from "@personal-os/domain";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { editorDismissOptions } from "../../components/editor-header";
@@ -7,7 +7,9 @@ import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, FormBody, Section, ToggleRow } from "../../components/forms/form-rows";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
+import { allDayThere } from "./away";
 import {
   isNotFound,
   useCalendarEvent,
@@ -32,7 +34,7 @@ const modes = (["busy", "details"] as const).map((value) => ({
 export function CalendarEventBlocksScreen() {
   const t = useTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { timeZone = "UTC" } = useCalendarScope();
+  const { timeZone = "UTC", away } = useCalendarScope();
   const query = useCalendarEvent(typeof id === "string" ? id : undefined);
   const calendars = useCalendars();
   const saved = useSavedBlockMode();
@@ -44,7 +46,7 @@ export function CalendarEventBlocksScreen() {
       <Stack.Screen
         options={{
           title: "Block time",
-          ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+          ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/calendar") }),
         }}
       />
       <FormBody>{children}</FormBody>
@@ -135,7 +137,7 @@ export function CalendarEventBlocksScreen() {
         })}
       </Section>
       <SectionFootnote>
-        {`“${event.title}” · ${eventWhenLabel(event, timeZone)}. A block follows this event when its time changes.`}
+        {`“${event.title}” · ${eventWhenLabel(allDayThere(event, away), timeZone)}. A block follows this event when its time changes.`}
       </SectionFootnote>
     </>,
   );

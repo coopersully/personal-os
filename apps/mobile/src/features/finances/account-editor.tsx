@@ -53,7 +53,8 @@ export function TextRow({
   return (
     <View>
       <View style={formRow}>
-        <SettingLabel style={{ flex: 0, flexShrink: 0 }}>{label}</SettingLabel>
+        {/* A browser reads `flex: 0` alone as no width, which stacks the label a letter a line. */}
+        <SettingLabel style={{ flex: 0, flexShrink: 0, flexBasis: "auto" }}>{label}</SettingLabel>
         <TextInput
           accessibilityLabel={label}
           accessibilityHint={correction}

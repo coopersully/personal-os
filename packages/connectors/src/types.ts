@@ -24,12 +24,19 @@ const conferenceHosts = [
   "zoom.us",
 ];
 
+/** Anyone can write an invitation, so this must stay linear; `/[.,;:!?]+$/` is not. */
+function withoutTrailingPunctuation(value: string): string {
+  let end = value.length;
+  while (end > 0 && ".,;:!?".includes(value.charAt(end - 1))) end -= 1;
+  return value.slice(0, end);
+}
+
 export function extractConferenceUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   const candidates = value.match(/https?:\/\/[^\s<>()]+/giu) ?? [];
   for (const candidate of candidates) {
     try {
-      const url = new URL(candidate.replace(/[.,;:!?]+$/u, ""));
+      const url = new URL(withoutTrailingPunctuation(candidate));
       if (
         conferenceHosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))
       ) {
@@ -291,6 +298,11 @@ export type MailSyncResult = CredentialResult<{
   continuation?: { notBefore: string; deferred?: boolean; caughtUp?: true };
   deletedThreadIds: string[];
   mailboxes: RemoteMailbox[];
+  /**
+   * Folders that lost messages, with every UID each one still holds. A stored conversation of the
+   * same folder and revision that is not listed is no longer there.
+   */
+  remainingMessages?: { mailboxId: string; providerRevision: string; uids: number[] }[];
   nextSyncToken: string | null;
   reset: boolean;
   threads: NormalizedRemoteMailThread[];
@@ -321,6 +333,8 @@ export type RemoteMailThreadState = {
 
 export type UpdateRemoteMailThreadInput = {
   addMailboxIds?: string[];
+  /** Finds an IMAP message again after a move gave it a new UID in another folder. */
+  messageId?: string;
   removeMailboxIds?: string[];
 };
 

@@ -45,9 +45,10 @@ export function useHabitLog() {
       undefined,
       () => ({ message: `${habit.name} logged` }),
       async (saved) => {
+        // The day may also hold an entry another device added since this page was read.
         const entry = saved.week.days
           .find((item) => item.date === day.date)
-          ?.entries.find((item) => !known.has(item.id));
+          ?.entries.find((item) => !known.has(item.id) && item.value === value);
         if (entry) await trash(entry);
       },
     );

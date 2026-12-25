@@ -1,11 +1,12 @@
 import type { TaskTemplate } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskApi, useTaskResources } from "./data";
@@ -31,7 +32,7 @@ export function TaskTemplatesScreen() {
         options={{
           title: "Templates",
           ...editorOppositeActionsOptions("Template actions", [], t),
-          ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+          ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/tasks") }),
         }}
       />
       <DetailsBody refreshScope={["tasks"]}>
@@ -80,7 +81,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
     void action.run(
       "Creating…",
       () => api.copyTaskTemplate(template.id, { id: copyId, listId, name: typed, date }),
-      () => router.back(),
+      () => leaveTo("/tasks"),
       undefined,
       (copy) => ({ message: `${copy.name} created` }),
       (copy) => api.undoTaskTemplateCopy(copy.id),

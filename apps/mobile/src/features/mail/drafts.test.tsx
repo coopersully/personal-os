@@ -1217,7 +1217,7 @@ it("sends nothing when the device cannot store the mark first", async () => {
   press("Send message");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.",
+      "Couldn’t prepare this device to send safely, so nothing was sent. Try again.",
       { id: "toast-1" },
     ),
   );
@@ -1338,7 +1338,7 @@ it("sends nothing when stored marks cannot be read, even if they could be writte
   press("Send message");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.",
+      "Couldn’t prepare this device to send safely, so nothing was sent. Try again.",
       { id: "toast-1" },
     ),
   );

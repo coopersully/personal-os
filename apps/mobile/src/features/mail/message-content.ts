@@ -95,8 +95,9 @@ function plainParagraphs(source: string): MailParagraph[] {
   return result;
 }
 
+/** What a link in an email may open: a website, or a message to an address. */
 function safeLink(value: string | undefined) {
-  if (!value || !/^https?:\/\//i.test(value)) return undefined;
+  if (!value || !/^(?:https?:\/\/|mailto:)/i.test(value)) return undefined;
   try {
     return new URL(value).href;
   } catch {

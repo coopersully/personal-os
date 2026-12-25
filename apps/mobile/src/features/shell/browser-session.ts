@@ -135,8 +135,11 @@ export function createBrowserSession(options: {
       exclusive(async () => {
         accept(await client().register(input), true);
       }),
-    /** Whether an invitation code can still be redeemed; reads, never redeems. */
-    validateInvitation: (inviteCode: string) => client().validateInvitation({ inviteCode }),
+    /** Whether an invitation code can still be redeemed, and who it was emailed to; never redeems. */
+    invitationDetails: (inviteCode: string) => client().invitationDetails({ inviteCode }),
+    /** Texts the code an emailed invitation needs, and returns the challenge to redeem it with. */
+    verifyInvitationPhone: (inviteCode: string, phone: string) =>
+      client().startInvitationPhoneVerification({ inviteCode, phone }),
     recover: (email: string) => client().requestPasswordReset({ email }),
     /** Confirms an email verification link and signs in as its account. */
     confirmEmail: (token: string) =>

@@ -24,6 +24,7 @@ import {
   useToday,
   useWeekStart,
 } from "./data";
+import { leastEventMinutes } from "./day-timeline";
 import { EventPressable } from "./held-event";
 import {
   agendaDayCount,
@@ -38,6 +39,7 @@ import {
   formatHour,
   itemsDueOnDay,
   localMinuteAt,
+  overlapsAnother,
   timelineHours,
   timelineTitleLines,
   weekDays,
@@ -108,7 +110,11 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
+  const refresh = useCalendarRefresh(
+    next
+      ? [todayAnswer, calendars]
+      : [events, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
+  );
   const dueItems = tasksInCalendar.shown ? (taskItems.data ?? []) : [];
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
@@ -458,7 +464,7 @@ function DayView({
 }: ViewProps & { day: LocalDate }) {
   const t = useTheme();
   const { allDay, timed } = useMemo(
-    () => dayEvents(events, day, timeZone),
+    () => dayEvents(events, day, timeZone, leastEventMinutes),
     [events, day, timeZone],
   );
   const due = useMemo(() => itemsDueOnDay(items, day, timeZone), [items, day, timeZone]);
@@ -570,7 +576,7 @@ function Timeline({
                 event.title,
                 time,
                 calendars.get(event.calendarId)?.name,
-                columns > 1 ? "overlaps another event" : null,
+                overlapsAnother(event, layouts) ? "overlaps another event" : null,
               ]
                 .filter(Boolean)
                 .join(", ")}

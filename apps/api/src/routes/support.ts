@@ -1,6 +1,7 @@
 import {
   type AccessScope,
   type AgentMutationPolicy,
+  addressSource,
   type FeatureAccessPolicyId,
   featureAccessPolicies,
   isCalendarHostScopeSet,
@@ -43,9 +44,14 @@ export function requestMetadata(context: Context, trustProxy = false): ClientMet
   };
 }
 
-export function requestIp(context: Context, trustProxy = false): string | null {
+function requestIp(context: Context, trustProxy = false): string | null {
   if (!trustProxy) return null;
   return context.req.header("x-forwarded-for")?.split(",")[0]?.trim() || null;
+}
+
+/** Who a request counts against when its limit applies before anyone has signed in. */
+export function requestSource(context: Context, trustProxy = false): string {
+  return addressSource(requestIp(context, trustProxy) ?? "direct");
 }
 
 export function requireScope(scope: AccessScope): MiddlewareHandler<AppEnv> {

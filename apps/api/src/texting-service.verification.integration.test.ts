@@ -82,6 +82,27 @@ describe.sequential("texting verification and send guards", () => {
     expect((await service().getConnection(userId)).state).not.toBe("active");
   });
 
+  it("stops one account from requesting codes for number after number", async () => {
+    const userId = await owner();
+    const texting = service();
+    const request = (person: string, digit: number) =>
+      texting.startVerification(person, {
+        consentAccepted: true,
+        consentVersion: textingConsentVersion,
+        country: "US",
+        phoneNumber: `+1212555066${digit}`,
+      });
+    for (let sent = 0; sent < 5; sent += 1) await request(userId, sent);
+    vi.mocked(twilio.startVerification).mockClear();
+    await expect(request(userId, 5)).rejects.toMatchObject({ code: "rate_limited" });
+    expect(twilio.startVerification).not.toHaveBeenCalled();
+
+    // Nobody else waits, and neither does the same person once the window ends.
+    await expect(request(await owner(), 6)).resolves.toMatchObject({ status: "pending" });
+    current = new Date(current.getTime() + 15 * 60_000);
+    await expect(request(userId, 7)).resolves.toMatchObject({ status: "pending" });
+  });
+
   it("refuses to send while texting is not active", async () => {
     const userId = await owner();
     const principal: Principal = {

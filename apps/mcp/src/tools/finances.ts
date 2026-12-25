@@ -1211,7 +1211,13 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
           { syncedAccountIds },
           `Synchronized ${syncedAccountIds.length} of ${accountIds.length} accounts.`,
         ),
-        ...(issues.length ? { diagnostics: { issues } } : {}),
+        ...(issues.length
+          ? {
+              diagnostics: { issues },
+              outcome: syncedAccountIds.length ? ("work_remaining" as const) : ("failed" as const),
+              remainingWork: { categories: ["account_sync"], count: issues.length },
+            }
+          : {}),
       });
     },
   );
@@ -1472,14 +1478,21 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     "list_finance_merchants",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
-      description: "List canonical merchants and provider aliases before renaming or merging.",
+      description:
+        "List canonical merchants and provider aliases before renaming or merging, most recently changed first. Returns at most limit and has no next page: when the headline says there may be more, raise limit (up to 200) before deciding a merchant does not exist.",
       inputSchema: { limit: z.number().int().min(1).max(200).default(50) },
       title: "List Finance merchants",
     },
     async ({ limit }) =>
-      financeApiResult(async () =>
-        envelope(await api.listFinanceMerchants(limit), "Merchants loaded."),
-      ),
+      financeApiResult(async () => {
+        const merchants = await api.listFinanceMerchants(limit);
+        return envelope(
+          merchants,
+          merchants.length < limit
+            ? "All merchants loaded."
+            : `The ${limit} most recently changed merchants loaded. There may be more.`,
+        );
+      }),
   );
   server.registerTool(
     "update_finance_merchant",
@@ -1497,7 +1510,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Merge duplicate merchant identities after evidence shows they are the same real merchant.",
+        "Merge duplicate merchant identities after evidence shows they are the same real merchant. The source merchant is deleted, its aliases and transactions move to the target, and this cannot be undone.",
       inputSchema: {
         idempotencyKey,
         rationale: z.string().trim().min(1).max(2_000),

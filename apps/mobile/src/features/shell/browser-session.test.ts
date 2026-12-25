@@ -113,14 +113,23 @@ describe("createBrowserSession", () => {
   });
 
   it("checks an invitation without signing in and registers as the new account", async () => {
-    let valid = true;
+    const waitlist = { email: "sam@example.test", displayName: "Sam Rivera" };
+    let answer: unknown = { valid: true, waitlist };
     const { session, states, fetch } = harness({
-      "/v1/auth/invitations/validate": () => json(200, { valid }),
+      "/v1/auth/invitations/validate": () => json(200, answer),
+      "/v1/auth/invitations/phone": () => json(200, { challenge: "opaque" }),
       "/v1/auth/register": () => json(201, { sessionToken: "cookie-only", user: account }),
     });
-    await expect(session.validateInvitation("ABCD1234")).resolves.toBe(true);
-    valid = false;
-    await expect(session.validateInvitation("ABCD1234")).resolves.toBe(false);
+    await expect(session.invitationDetails("ABCD1234")).resolves.toEqual({ valid: true, waitlist });
+    answer = { valid: false };
+    await expect(session.invitationDetails("ABCD1234")).resolves.toEqual({ valid: false });
+    await expect(session.verifyInvitationPhone("ABCD1234", "+12025550123")).resolves.toEqual({
+      challenge: "opaque",
+    });
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
+      inviteCode: "ABCD1234",
+      phone: "+12025550123",
+    });
     expect(states).toEqual([]);
     const epoch = session.epoch();
     await session.register({

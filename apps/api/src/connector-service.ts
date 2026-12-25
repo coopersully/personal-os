@@ -52,12 +52,14 @@ import type {
   UpdateEventInput,
 } from "@personal-os/domain";
 import {
+  localDateRange,
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
   mailProfilePreferencesSchema,
   mailRuleActionSchema,
   mailRuleActionsMatchRetentionPreferences,
   mailServerPreset,
   matchesMailRule,
+  parseLocalDate,
   resolveStoredMailRule,
 } from "@personal-os/domain";
 import {
@@ -74,6 +76,7 @@ import {
   notExists,
   notInArray,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -204,6 +207,36 @@ function providerEventInput(input: CreateEventInput | UpdateEventInput) {
     ...providerInput
   } = input;
   return providerInput;
+}
+
+/**
+ * A provider reads start, end, zone and all-day together. A caller may change only one of them, so
+ * the rest come from the event; otherwise moving an all-day event would give it a clock time.
+ * A provider's all-day dates are stored at UTC midnight, so an event that gets clock times instead
+ * takes its days from midnight in its own zone, not from the evening before.
+ */
+function completeTiming(event: EventRow, input: UpdateEventInput): UpdateEventInput {
+  if (
+    input.startsAt === undefined &&
+    input.endsAt === undefined &&
+    input.allDay === undefined &&
+    input.timezone === undefined
+  )
+    return input;
+  const allDay = input.allDay ?? event.allDay;
+  const timezone = input.timezone ?? event.timezone;
+  const day = (value: Date) => parseLocalDate(value.toISOString().slice(0, 10));
+  const stored =
+    event.allDay && !allDay
+      ? localDateRange(day(event.startsAt), day(event.endsAt), timezone)
+      : { from: event.startsAt.toISOString(), to: event.endsAt.toISOString() };
+  return {
+    ...input,
+    allDay,
+    endsAt: input.endsAt ?? stored.to,
+    startsAt: input.startsAt ?? stored.from,
+    timezone,
+  };
 }
 
 function requireCalendarCapability(account: AccountRow): void {
@@ -721,7 +754,7 @@ export function createConnectorService({
             remoteCalendarId,
             remoteEventId,
             event.remoteEtag,
-            providerEventInput(input) as UpdateEventInput,
+            providerEventInput(completeTiming(event, input)) as UpdateEventInput,
           ),
         );
         try {
@@ -748,7 +781,7 @@ export function createConnectorService({
             remoteCalendarId,
             remoteEventId,
             event.remoteEtag,
-            providerEventInput(input) as UpdateEventInput,
+            providerEventInput(completeTiming(event, input)) as UpdateEventInput,
           ),
         );
       }
@@ -1090,10 +1123,21 @@ export function createConnectorService({
       }
       const appPassword = appPasswordMail(account);
       if (appPassword?.updateMailThread) {
+        const [source] = await db
+          .select({ messageId: mailMessages.messageId })
+          .from(mailMessages)
+          .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+          .where(
+            and(
+              eq(mailThreads.accountId, account.id),
+              eq(mailThreads.remoteThreadId, remoteThreadId),
+            ),
+          )
+          .limit(1);
         await appPassword.updateMailThread(
           credentials<ICloudCredentials>(account),
           remoteThreadId,
-          input,
+          { ...input, ...(source?.messageId ? { messageId: source.messageId } : {}) },
         );
         return;
       }
@@ -1511,6 +1555,7 @@ export function createConnectorService({
       if (account.mailEnabled && !options.skipMail) {
         await runCapability("mail", async () => {
           let mail: MailSyncResult["value"];
+          const readStartedAt = now();
           if (account.provider === "google" && googleCredentials && google.syncMail) {
             const result = await google.syncMail(
               googleCredentials,
@@ -1575,6 +1620,7 @@ export function createConnectorService({
             requestId,
             googleCredentials,
             syncClaim,
+            readStartedAt,
             pendingMailState ? { ...capabilityStates, mail: pendingMailState } : undefined,
           );
           // The batch commits this state with its mail. Adopt it here only once the rule handoff is
@@ -2439,12 +2485,53 @@ export function createConnectorService({
     requestId: string,
     initialGoogleCredentials: GoogleCredentials | null,
     syncClaim: SyncClaim,
+    readStartedAt: Date,
     pendingCapabilities?: NonNullable<AccountRow["syncCapabilities"]>,
   ): Promise<{ changed: number; credentials: GoogleCredentials | null }> {
     const provider = mailProviderOf(account.provider);
+    // The person can archive, star or read a conversation while the provider is still being read.
+    // That confirmed change is newer than this copy, so it stays; the provider reports it on the
+    // next pass. A newer message still shows the provider's state at once.
+    const changedSinceRead = sql`(${mailThreads.updatedAt} > ${readStartedAt}
+      and ${mailThreads.deletedAt} is null
+      and ${mailThreads.receivedAt} >= excluded.received_at)`;
+    // Only what the change touched stays. Marking a conversation read that the provider already has
+    // as read reports nothing later, so an archive made there would otherwise be dropped for good.
+    const stateBeforeChange = sql`(select ${auditEvents.before} from ${auditEvents}
+      where ${auditEvents.userId} = ${mailThreads.userId}
+        and ${auditEvents.entityType} = 'mail_thread'
+        and ${auditEvents.entityId} = ${mailThreads.id}
+        and ${auditEvents.action} = 'mail.thread.updated'
+        and ${auditEvents.createdAt} >= ${readStartedAt}
+      order by ${auditEvents.createdAt} limit 1)`;
+    const kept = (key: string, column: SQL) =>
+      sql`(${changedSinceRead} and ${stateBeforeChange} -> ${key}::text is distinct from to_jsonb(${column}))`;
+    const mailboxState = {
+      remoteMailboxIds: sql`case when ${kept("mailboxIds", sql`${mailThreads.remoteMailboxIds}`)} then ${mailThreads.remoteMailboxIds} else excluded.remote_mailbox_ids end`,
+      starred: sql`case when ${kept("starred", sql`${mailThreads.starred}`)} then ${mailThreads.starred} else excluded.starred end`,
+      unread: sql`case when ${kept("unread", sql`${mailThreads.unread}`)} then ${mailThreads.unread} else excluded.unread end`,
+    };
+    // Reading the same conversation again keeps its revision, so an open list can still act on it
+    // and a prepared reply stays valid.
+    const conversationUnchanged = sql`(${mailThreads.deletedAt} is null
+      and (${mailThreads.bodyText}, ${mailThreads.from}, ${mailThreads.messageCount}, ${mailThreads.receivedAt},
+        ${mailThreads.snippet}, ${mailThreads.subject}, ${mailThreads.to}, ${mailThreads.remoteMailboxIds},
+        ${mailThreads.starred}, ${mailThreads.unread})
+      is not distinct from (excluded.body_text, excluded.from_address, excluded.message_count, excluded.received_at,
+        excluded.snippet, excluded.subject, excluded.to_addresses, ${mailboxState.remoteMailboxIds},
+        ${mailboxState.starred}, ${mailboxState.unread}))`;
+    // A card that asks to check a response is bound to the revision of the messages it saw.
+    const messageUnchanged = sql`((${mailMessages.attachments}, ${mailMessages.bodyHtml}, ${mailMessages.bodyText},
+        ${mailMessages.cc}, ${mailMessages.from}, ${mailMessages.messageId}, ${mailMessages.providerMailboxIds},
+        ${mailMessages.providerRevision}, ${mailMessages.receivedAt}, ${mailMessages.references},
+        ${mailMessages.replyTo}, ${mailMessages.to})
+      is not distinct from (excluded.attachments, excluded.body_html, excluded.body_text,
+        excluded.cc_addresses, excluded.from_address, excluded.message_id, excluded.provider_mailbox_ids,
+        excluded.provider_revision, excluded.received_at, excluded."references",
+        excluded.reply_to_addresses, excluded.to_addresses))`;
     const mailboxIds = value.mailboxes.map((mailbox) => mailbox.id);
-    // Threads removed because a mailbox was rebuilt are a real change even when the provider
-    // reports no thread changes, so they keep the sync's activity entry.
+    // Threads removed because a mailbox was rebuilt or lost their message are a real change even
+    // when the provider reports no thread changes, so they keep the sync's activity entry.
     let revisionDeletedThreads = 0;
     const desktopThreads: MailSyncResult["value"]["threads"] = [];
     const ruleThreads: MailSyncResult["value"]["threads"] = [];
@@ -2557,6 +2644,46 @@ export function createConnectorService({
           );
       }
 
+      for (const folder of value.remainingMessages ?? []) {
+        // An IMAP conversation is one message at one folder and UID. When the UID is gone, the
+        // message was moved or deleted, and its copy in another folder syncs on its own.
+        const prefix = `${folder.mailboxId}:${folder.providerRevision}:`;
+        const uids = new Set(folder.uids);
+        const stored = await transaction
+          .select({
+            id: mailThreads.id,
+            remoteMailboxIds: mailThreads.remoteMailboxIds,
+            remoteThreadId: mailThreads.remoteThreadId,
+          })
+          .from(mailThreads)
+          .where(
+            and(
+              eq(mailThreads.accountId, account.id),
+              isNull(mailThreads.deletedAt),
+              sql<boolean>`starts_with(${mailThreads.remoteThreadId}, ${prefix})`,
+              sql<boolean>`(${mailThreads.remoteMailboxIds} <> '[]'::jsonb or ${mailThreads.starred} or ${mailThreads.unread})`,
+            ),
+          );
+        const gone = stored.filter(
+          ({ remoteThreadId }) => !uids.has(Number(remoteThreadId.slice(prefix.length))),
+        );
+        const role = value.mailboxes.find((mailbox) => mailbox.id === folder.mailboxId)?.role;
+        const discarded = role === "trash" || role === "spam" || role === "drafts";
+        for (const thread of gone) {
+          await transaction
+            .update(mailThreads)
+            .set(
+              discarded && thread.remoteMailboxIds.includes(folder.mailboxId)
+                ? { deletedAt: now(), updatedAt: now() }
+                : // Tasks and notes can point at this copy, so it stays readable outside every
+                  // folder, as it does after an archive in nohmi.
+                  { remoteMailboxIds: [], starred: false, unread: false, updatedAt: now() },
+            )
+            .where(eq(mailThreads.id, thread.id));
+        }
+        revisionDeletedThreads += gone.length;
+      }
+
       const mailboxRoles = new Map(
         (
           await transaction
@@ -2583,6 +2710,7 @@ export function createConnectorService({
             subject: thread.subject,
             to: thread.to,
             unread: thread.unread,
+            updatedAt: now(),
             userId: account.userId,
           })
           .onConflictDoUpdate({
@@ -2592,13 +2720,11 @@ export function createConnectorService({
               from: thread.from,
               messageCount: thread.messageCount,
               receivedAt: thread.receivedAt,
-              remoteMailboxIds: thread.mailboxIds,
+              ...mailboxState,
               snippet: thread.snippet,
-              starred: thread.starred,
               subject: thread.subject,
               to: thread.to,
-              unread: thread.unread,
-              updatedAt: now(),
+              updatedAt: sql`case when ${conversationUnchanged} then ${mailThreads.updatedAt} else ${now()} end`,
             },
             target: [mailThreads.accountId, mailThreads.remoteThreadId],
           })
@@ -2646,7 +2772,7 @@ export function createConnectorService({
                 references: message.references ?? [],
                 replyTo: message.replyTo ?? [],
                 to: message.to,
-                updatedAt: now(),
+                updatedAt: sql`case when ${messageUnchanged} then ${mailMessages.updatedAt} else ${now()} end`,
               },
               target: [mailMessages.threadId, mailMessages.remoteMessageId],
             })
@@ -2662,11 +2788,34 @@ export function createConnectorService({
             mailboxRoles,
             message,
           });
+          // An IMAP message moved back into a folder, as Undo does, arrives there under a new UID.
+          // It is not new mail, so nothing announces it or suggests its event a second time.
+          const [returned] =
+            provider !== "google" &&
+            !thread.historical &&
+            storedMessage.inserted &&
+            message.messageId
+              ? await transaction
+                  .select({ id: mailMessages.id })
+                  .from(mailMessages)
+                  .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+                  .where(
+                    and(
+                      eq(mailThreads.accountId, account.id),
+                      eq(mailMessages.messageId, message.messageId),
+                      ne(mailMessages.id, storedMessage.id),
+                      sql<boolean>`${mailMessages.providerMailboxIds} = ${JSON.stringify(message.mailboxIds ?? [])}::jsonb`,
+                      sql<boolean>`(${mailThreads.deletedAt} is not null or ${mailThreads.remoteMailboxIds} = '[]'::jsonb)`,
+                    ),
+                  )
+                  .limit(1)
+              : [];
           // Historical observations still invalidate stale Calendar evidence,
           // but cannot create an intake or initiate any delivery effect.
           const delivery =
             !thread.historical &&
             !discarded &&
+            !returned &&
             (!additions || (additions.has(message.remoteMessageId) && inbound));
           if (delivery) deliveries.push(message);
           if (delivery && inbound && (storedMessage.inserted || additions)) {
@@ -2876,6 +3025,12 @@ export function createConnectorService({
     const staleBefore = new Date(current.getTime() - MAIL_RULE_WORK_CLAIM_LEASE_MS);
     const touchedAccountIds = new Set<string>();
     let maintenanceFailed = 0;
+    // The accepted delay counts from the newest message, so a conversation that got more mail
+    // since the work was queued waits for it. A reconcile only reads what already happened.
+    const acceptedDelayPassed = (receivedAt: SQL) => sql`(
+      work.status = 'reconcile'
+      OR ${receivedAt} + make_interval(days => coalesce((work.action->>'afterDays')::int, 0)) <= ${current}
+    )`;
     await db.transaction(async (transaction) => {
       const exhaustedStaleClaims = await transaction
         .update(mailRuleWorkItems)
@@ -2971,6 +3126,7 @@ export function createConnectorService({
             work.profile_version,
             min(work.due_at) AS next_due
           FROM mail_rule_work_items work
+          INNER JOIN mail_threads source ON source.id = work.thread_id
           WHERE work.thread_id IS NOT NULL
             AND (${userId ?? null}::uuid IS NULL OR work.user_id = ${userId ?? null}::uuid)
             AND ${
@@ -2983,6 +3139,7 @@ export function createConnectorService({
             }
             AND work.status IN ('pending', 'reconcile')
             AND work.due_at <= ${current}
+            AND ${acceptedDelayPassed(sql`source.received_at`)}
             AND work.next_attempt_at <= ${current}
             AND work.attempt_count < ${MAIL_RULE_WORK_MAX_ATTEMPTS}
           GROUP BY work.thread_id, work.rule_id, work.rule_version, work.profile_version
@@ -3000,6 +3157,7 @@ export function createConnectorService({
         candidate_threads AS (
           SELECT
             threads.id,
+            threads.received_at,
             due.rule_id,
             due.rule_version,
             due.profile_version
@@ -3035,6 +3193,7 @@ export function createConnectorService({
           AND work.profile_version = candidate_threads.profile_version
           AND work.status IN ('pending', 'reconcile')
           AND work.due_at <= ${current}
+          AND ${acceptedDelayPassed(sql`candidate_threads.received_at`)}
           AND work.next_attempt_at <= ${current}
           AND work.attempt_count < ${MAIL_RULE_WORK_MAX_ATTEMPTS}
       `);
@@ -4799,6 +4958,9 @@ export function createConnectorService({
               isPrimary: remote.primary,
               isWritable: remote.writable,
               name: remote.name,
+              // Its events went to Trash while the calendar was away. Only a full read returns
+              // them; the saved position reports just what changed since.
+              syncToken: sql`case when ${calendars.deletedAt} is null then ${calendars.syncToken} end`,
               timezone: remote.timezone,
               updatedAt: now(),
             },

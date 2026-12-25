@@ -16,8 +16,12 @@ import {
   notificationPreferencesSchema,
 } from "@personal-os/domain";
 import { and, asc, eq, exists, gt, inArray, isNull, or } from "drizzle-orm";
+import { AppError } from "./errors.js";
 import type { createTextingRecoveryService } from "./texting-recovery-service.js";
 import type { createTextingService } from "./texting-service.js";
+
+/** A confirmation this late says nothing useful, and a backlog of them would arrive as a flood. */
+const ACKNOWLEDGEMENT_MAX_AGE_MS = 24 * 60 * 60_000;
 
 /** Receipt-confirmed acknowledgment, atomically paired with its durable Texting message.
  * A queued or uncertain provider delivery never causes another acknowledgment. */
@@ -65,6 +69,10 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
       .where(
         and(
           isNull(financeSmsCompletions.acknowledgementMessageId),
+          gt(
+            textInboundClaims.createdAt,
+            new Date(options.now().getTime() - ACKNOWLEDGEMENT_MAX_AGE_MS),
+          ),
           or(
             exists(accepted),
             inArray(financeSmsCompletions.disposition, [
@@ -86,6 +94,7 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
       .orderBy(asc(textInboundClaims.userId), asc(textInboundClaims.id))
       .limit(25);
     if (!rows.length) cursor = null;
+    const failures: unknown[] = [];
     for (const { claim: inboundClaim, completion } of rows) {
       const row = {
         ...inboundClaim,
@@ -246,9 +255,20 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
             },
           };
         });
+      } catch (error) {
+        // A text ceiling, withdrawn consent or an unavailable provider holds back only this
+        // reply; a later pass checks it again. Everyone after it still gets a confirmation.
+        if (
+          !(
+            error instanceof AppError &&
+            ["forbidden", "rate_limited", "service_unavailable"].includes(error.code)
+          )
+        )
+          failures.push(error);
       } finally {
         cursor = { userId: row.userId, id: row.id };
       }
     }
+    if (failures.length) throw failures[0];
   };
 }

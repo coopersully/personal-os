@@ -32,6 +32,7 @@ import {
   formatDay,
   itemsDueOnDay,
   localMinuteAt,
+  overlapsAnother,
   timelineTitleLines,
 } from "./logic";
 import { EventLine, PageRow, Patch, Quiet, RowButton, RowGroup, SheetHeading } from "./phone-parts";
@@ -327,13 +328,6 @@ function Timeline({
               </View>
             ))}
           {placed.map(({ event, startMinute, column, columns, top: from, height }) => {
-            // Short events one after another sit side by side without being at the same time.
-            const overlaps = layouts.some(
-              (other) =>
-                other.event !== event &&
-                Date.parse(other.event.startsAt) < Date.parse(event.endsAt) &&
-                Date.parse(other.event.endsAt) > Date.parse(event.startsAt),
-            );
             const narrow = columns > 2;
             const textWidth = width / columns - (narrow ? 12 : 26);
             const others = copyNames(event, groups, calendars);
@@ -353,7 +347,7 @@ function Timeline({
                   eventTimeLabel(event, day, timeZone),
                   calendars.get(event.calendarId)?.name,
                   others && `also on ${others}`,
-                  overlaps ? "overlaps another event" : null,
+                  overlapsAnother(event, layouts) ? "overlaps another event" : null,
                 ]
                   .filter(Boolean)
                   .join(", ")}

@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 
-const title = z.string().trim().min(1).max(240);
+const title = z
+  .string()
+  .trim()
+  .min(1, "Enter a title.")
+  .max(240, "Use 240 characters or fewer for the title.");
+const progressRule = "Progress is a whole number from 0 to 100.";
+const progress = z.int(progressRule).min(0, progressRule).max(100, progressRule);
 const nullableDescription = z.string().trim().min(1).max(10_000).nullable();
 const nullableTargetDate = z.iso.date().nullable();
 const description = nullableDescription.default(null);
@@ -35,9 +41,10 @@ export type GoalMeasure = z.infer<typeof goalMeasureSchema>;
 /** Whole percent of the way from the starting amount to the target. */
 export function goalMeasureProgress(measure: GoalMeasure): number {
   const share = (measure.current - measure.baseline) / (measure.target - measure.baseline);
-  const percent = Math.min(100, Math.max(0, share * 100));
   // Only the target itself reads as done.
-  return percent < 100 ? Math.floor(percent) : 100;
+  if (share >= 1) return 100;
+  // 29 of 100 is 28.999999999999996 percent in floating point; the nudge keeps it at 29.
+  return Math.min(99, Math.max(0, Math.floor(share * 100 + 1e-9)));
 }
 
 export const goalLinkKindSchema = z.enum([
@@ -95,7 +102,7 @@ export const createGoalInputSchema = z.object({
   id: idSchema.optional(),
   measure: goalMeasureSchema.nullable().optional(),
   priority: goalPrioritySchema.optional(),
-  progress: z.int().min(0).max(100).default(0),
+  progress: progress.default(0),
   reviewCadence: goalReviewCadenceSchema.nullable().optional(),
   targetDate,
   title,
@@ -107,7 +114,7 @@ export const goalChangesSchema = z.object({
   horizon: goalHorizonSchema.nullable().optional(),
   measure: goalMeasureSchema.nullable().optional(),
   priority: goalPrioritySchema.optional(),
-  progress: z.int().min(0).max(100).optional(),
+  progress: progress.optional(),
   reviewCadence: goalReviewCadenceSchema.nullable().optional(),
   status: goalStatusSchema.optional(),
   targetDate: nullableTargetDate.optional(),

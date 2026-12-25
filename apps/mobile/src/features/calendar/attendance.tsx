@@ -4,6 +4,7 @@ import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { useTheme, workspaceColor } from "../../theme";
+import { isDesktopHost } from "../shell/desktop-host";
 import { useCalendarScope } from "./data";
 
 /** Match Calendar's join-link policy even when a cached/older client payload is used. */
@@ -123,7 +124,7 @@ async function handoff(
   const noun = kind === "join" ? "the call" : "directions";
   let tab: Window | null = null;
   try {
-    if (Platform.OS === "web") {
+    if (Platform.OS === "web" && !isDesktopHost()) {
       // Reserve a tab during the user gesture; a blocked popup must not be reported as success.
       tab = window.open("about:blank", "_blank");
       if (!tab) {

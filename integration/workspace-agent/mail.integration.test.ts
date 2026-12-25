@@ -45,6 +45,8 @@ describe("Mail MCP execution", () => {
     const draft = (await call("create_mail_draft", input)) as { id: string; updatedAt: string };
     await call("update_mail_draft", {
       ...input,
+      cc: [],
+      threadId: null,
       draftId: draft.id,
       expectedUpdatedAt: draft.updatedAt,
       subject: "Edited",

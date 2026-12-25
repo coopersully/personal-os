@@ -4,7 +4,6 @@ import type {
   FinanceHealth,
   FinanceHealthDimensionKey,
   FinanceProvider,
-  TransactionDirection,
 } from "@personal-os/domain";
 
 export const defaultFinanceHealthPolicy = {
@@ -27,11 +26,8 @@ export type FinanceHealthInput = {
   forecastSpending: number | null;
   investmentAllocationKnown: boolean;
   monthlyIncome: number | null;
-  postedTransactions: Array<{
-    amount: number;
-    direction: TransactionDirection;
-    pending: boolean;
-  }>;
+  /** Null when this month's spending could not be reconciled. */
+  postedSpending: number | null;
   profile?: {
     budgetOffTrackForecastRatio?: number;
     budgetWatchForecastRatio?: number;
@@ -90,9 +86,7 @@ export function assessFinanceHealth(input: FinanceHealthInput, now: Date): Finan
   if (input.monthlyIncome === null) missingInputs.push("monthly_income");
   missingInputs.push("account_roles");
 
-  const postedSpending = input.postedTransactions
-    .filter((transaction) => !transaction.pending && transaction.direction === "expense")
-    .reduce((sum, transaction) => sum + transaction.amount, 0);
+  const { postedSpending } = input;
   const forecast = input.forecastSpending;
   const watchRatio =
     input.profile?.budgetWatchForecastRatio ?? defaultFinanceHealthPolicy.budgetWatchForecastRatio;
@@ -101,7 +95,7 @@ export function assessFinanceHealth(input: FinanceHealthInput, now: Date): Finan
     defaultFinanceHealthPolicy.budgetOffTrackForecastRatio;
   const assessmentSpending = forecast ?? postedSpending;
   const ratio =
-    input.approvedBudget !== null && input.approvedBudget > 0
+    assessmentSpending !== null && input.approvedBudget !== null && input.approvedBudget > 0
       ? assessmentSpending / input.approvedBudget
       : null;
   const monthRating =

@@ -32,7 +32,7 @@ import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
 import { type CalendarAnswers, readAnswers, writeAnswers } from "./answer-store";
-import { awayTimeZone, deviceTimeZone, homeEvents } from "./away";
+import { allDayThere, awayTimeZone, deviceTimeZone, homeEvents } from "./away";
 import {
   type BlockTarget,
   blockModeLabels,
@@ -139,9 +139,19 @@ export function useAnsweredEvents(
   }, [events, copies, answers, zone]);
 }
 
-/** Today in the account timezone, re-read whenever the app returns to the foreground. */
+/** Today in the account timezone, re-read at midnight and when the app returns to the foreground. */
 export function useToday(timeZone: string | undefined): LocalDate | null {
   const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!timeZone) return;
+    const day = (at: Date) => localDateToIso(localDateAt(at, timeZone));
+    // Read every minute, not timed for midnight: a timer stands still while a Mac sleeps.
+    const timer = setInterval(
+      () => setNow((read) => (day(read) === day(new Date()) ? read : new Date())),
+      60_000,
+    );
+    return () => clearInterval(timer);
+  }, [timeZone]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") setNow(new Date());
@@ -440,7 +450,7 @@ export function useNow(intervalMs = 30_000, rest = false) {
 /** One bounded read of `days` local days; the server returns only shown calendars. */
 export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
   const { selection, sources } = useDisplaySelectionRevision();
-  const { api, epoch, owner, timeZone } = useCalendarScope();
+  const { api, away, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
   const read = useQuery({
     queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to, selection],
@@ -448,6 +458,7 @@ export function useCalendarEvents(from: LocalDate | null, days: number, enabled 
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
+    select: (events) => (away ? events.map((event) => allDayThere(event, away)) : events),
     enabled: !!owner && !!range && enabled && selection !== "unknown",
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
     placeholderData: (previous, query) =>
@@ -514,6 +525,7 @@ export function useCalendarRefresh(reads: readonly { refetch: () => Promise<unkn
       ...cache
         .getQueryCache()
         .findAll({ queryKey: ["settings", owner, epoch, "calendar-sources"] }),
+      ...cache.getQueryCache().findAll({ queryKey: ["tasks", "calendar", owner, epoch] }),
     ]);
     try {
       const results = await Promise.all(reads.map((read) => read.refetch()));

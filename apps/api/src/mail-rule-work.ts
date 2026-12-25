@@ -3,6 +3,7 @@ import { ConnectorError } from "@personal-os/connectors";
 import { type Database, mailRuleWorkItems, type mailThreads } from "@personal-os/database";
 import type { MailRuleAction, MailRuleProviderEffect } from "@personal-os/domain";
 import { mailRuleActionNeedsDurableExecution } from "@personal-os/domain";
+import { sql } from "drizzle-orm";
 
 type DatabaseTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type MailThreadRow = typeof mailThreads.$inferSelect;
@@ -111,10 +112,10 @@ export async function enqueueDurableMailRuleWork(
       };
     }),
   );
-  const inserted = await transaction
+  const enqueued = await transaction
     .insert(mailRuleWorkItems)
     .values(values)
-    .onConflictDoNothing({
+    .onConflictDoUpdate({
       target: [
         mailRuleWorkItems.accountId,
         mailRuleWorkItems.remoteThreadId,
@@ -123,9 +124,24 @@ export async function enqueueDurableMailRuleWork(
         mailRuleWorkItems.profileVersion,
         mailRuleWorkItems.actionFingerprint,
       ],
+      // The same evidence twice changes nothing. A later message in the conversation restarts the
+      // accepted delay, and a rule that already ran applies again to what has arrived since.
+      set: {
+        attemptCount: 0,
+        completedAt: null,
+        dueAt: sql`excluded.due_at`,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        nextAttemptAt: sql`excluded.next_attempt_at`,
+        providerEffect: "none",
+        sourceUpdatedAt: sql`excluded.source_updated_at`,
+        status: "pending",
+        threadId: sql`excluded.thread_id`,
+      },
+      setWhere: sql`excluded.due_at > ${mailRuleWorkItems.dueAt} and ${mailRuleWorkItems.status} in ('pending', 'succeeded')`,
     })
     .returning({ id: mailRuleWorkItems.id });
-  return inserted.length;
+  return enqueued.length;
 }
 
 export function mailRuleActionIsApplied(

@@ -179,8 +179,13 @@ describe.sequential("workspace decision routes", () => {
     });
   });
 
-  it("records UTC for a task proposal whose source task has no timezone", async () => {
+  it("offers a time in the person's planning zone when the task has no timezone", async () => {
     const seeded = await seededTaskProposal();
+    const [person] = await database.db
+      .select({ timezone: users.planningTimezone })
+      .from(users)
+      .where(eq(users.id, owner));
+    expect(person?.timezone).not.toBe("UTC");
     const task = await tasks.get(seeded.sourceId, owner);
     vi.spyOn(tasks, "get").mockResolvedValueOnce({ ...task, timezone: null });
     const input = {
@@ -195,7 +200,7 @@ describe.sequential("workspace decision routes", () => {
     expect(created.status).toBe(200);
     await expect(created.json()).resolves.toMatchObject({
       id: input.id,
-      timezone: "UTC",
+      timezone: person?.timezone,
       endsAt: null,
       status: "pending",
     });

@@ -32,6 +32,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { assertPhoneAvailable } from "./invitation-phone.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
+import { createFixedWindowRateLimiter } from "./rate-limit.js";
 import { decryptJson, encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
 import { matchInboundReply, recordClarification } from "./texting-reply-binding.js";
@@ -93,6 +94,12 @@ export function smsBudgetExceeded(
 
 export function createTextingService(options: Options) {
   const now = options.now ?? (() => new Date());
+  // The provider limits codes per phone number, so one account could still text many numbers.
+  const verificationSends = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
+  });
   // Agent SMS replies always carry a segment estimate. In-app replies have no carrier segments.
   const smsOutbound = and(
     eq(textMessages.direction, "outbound"),
@@ -165,6 +172,8 @@ export function createTextingService(options: Options) {
     }
     const twilio = requireProvider();
     const phone = normalizeTextingPhoneNumber(input);
+    if (!verificationSends.check(userId).allowed)
+      throw new AppError("rate_limited", "Too many code requests. Try again in a few minutes.");
     const expiresAt = new Date(now().getTime() + 10 * 60_000);
     const [createdChallenge] = await options.db.transaction(async (tx) => {
       await tx

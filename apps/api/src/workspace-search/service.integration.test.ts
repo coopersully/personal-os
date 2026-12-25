@@ -383,6 +383,11 @@ describe.sequential("workspace discovery and account preferences", () => {
       "Clockwork local day": "2026-12-28",
       "Clockwork provider day": "2026-12-28",
     });
+    // Every one of them is on December 28 in New York, and opens and reads as that day.
+    for (const { href, preview } of items) {
+      expect(href).toContain("date=2026-12-28&");
+      expect(preview).toMatch(/^Dec 28, 2026 /);
+    }
     await database.db.delete(calendarEvents).where(sql`${calendarEvents.title} LIKE 'Clockwork%'`);
     await database.db
       .update(users)

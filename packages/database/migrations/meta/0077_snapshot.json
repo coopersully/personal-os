@@ -1,5 +1,5 @@
 {
-  "id": "3e863d10-a5f3-4745-ad1b-217670ad51f6",
+  "id": "dbc59ff0-a52e-4dc5-9f18-770d7a47e17d",
   "prevId": "413fc1ac-e978-47b9-b680-90b023783ebd",
   "version": "7",
   "dialect": "postgresql",
@@ -20592,12 +20592,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "due_anchor_date": {
-          "name": "due_anchor_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_observed_date": {
           "name": "last_observed_date",
           "type": "text",
@@ -28951,6 +28945,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "mail_messages_received_idx": {
+          "name": "mail_messages_received_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -34330,6 +34345,21 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "oauth_refresh_tokens_access_token_idx": {
+          "name": "oauth_refresh_tokens_access_token_idx",
+          "columns": [
+            {
+              "expression": "access_token_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

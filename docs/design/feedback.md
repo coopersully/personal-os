@@ -57,6 +57,8 @@ was, so nothing else would explain why.
 - **One at a time.** A newer toast replaces the last. Swipe down to dismiss; there is no X.
 - **Nothing essential lives only in a toast.** It is gone in seconds. A lasting problem is an alert,
   and a correction belongs in the form.
+- **Look at it on both.** A browser and an iPhone lay out a toast with different engines, so a change to
+  `app-toaster.tsx` that looks right in one can be unreadable in the other.
 
 ## Words
 

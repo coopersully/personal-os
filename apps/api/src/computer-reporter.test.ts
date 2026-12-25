@@ -174,6 +174,48 @@ describe("the Mac reporter", () => {
     });
   });
 
+  it("leaves out the guarded folders of another account's home as well", () => {
+    const one = mac(
+      { measure: [{ name: "nohmi", path: "/Users/keeper/", as: "keeper" }] },
+      [],
+      [
+        [/ls -1A '\/Users\/keeper'/, "Desktop\nDocuments\nLibrary\n.Trash\n.colima\nnohmi\n"],
+        [/keeper\/nohmi'/, "36000000\ttotal"],
+      ],
+    );
+    reporter.measure(one.host, now);
+    const [listed, sized] = one.commands.filter((command) => command.includes("/Users/keeper"));
+    expect(listed).toBe("sudo -n -H -u 'keeper' ls -1A '/Users/keeper'");
+    expect(sized).toContain("'/Users/keeper/.colima' '/Users/keeper/nohmi'");
+    expect(sized).not.toMatch(/Desktop|Documents|Library|Trash/);
+  });
+
+  it("counts a named folder inside the person's own home once", () => {
+    const one = mac(
+      {
+        measure: [
+          { name: "Game server", path: "/Users/sam/server/world" },
+          { name: "Simulators", path: "/Users/sam/Library/Developer/CoreSimulator" },
+          { name: "No folder" },
+          { name: "Everyone", path: "/Users/" },
+        ],
+      },
+      [],
+      [
+        [/^ls -1A/, "server\ncode\n"],
+        [/sam\/server\/world'/, "10000000\ttotal"],
+        [/CoreSimulator'/, "5000000\ttotal"],
+        [/sam\/code'/, "30000000\ttotal"],
+      ],
+    );
+    reporter.measure(one.host, now);
+    expect(JSON.parse(one.files.get("measured.json") ?? "").items).toEqual([
+      { name: "Game server", bytes: 10_240_000_000 },
+      { name: "Simulators", bytes: 5_120_000_000 },
+      { name: "Projects and tools", bytes: 15_360_000_000 },
+    ]);
+  });
+
   it("refuses anything its own settings don't allow", () => {
     const orders = [
       { id, kind: "restart" },

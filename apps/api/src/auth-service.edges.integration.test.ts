@@ -50,6 +50,39 @@ describe.sequential("auth service edges", { timeout: 30_000 }, () => {
     });
   });
 
+  it("stops links sent to the old address when the email changes", async () => {
+    const invitation = await auth.createInvitation(ownerId, { expiresInDays: 3 });
+    const { user } = await auth.register(
+      {
+        displayName: "Mover",
+        email: "old-address@example.com",
+        inviteCode: invitation.code,
+        password: "FixtureOnly123!",
+        planningTimezone: "UTC",
+      },
+      { ipAddress: null, userAgent: "test" },
+    );
+    const verification = await auth.createEmailVerificationToken(user.id);
+    const reset = await auth.createPasswordResetToken("old-address@example.com");
+    // Saving the same address again keeps the links that were sent to it.
+    await auth.updateUser(user.id, { email: "old-address@example.com", displayName: "Moved" });
+    expect((await auth.verifyEmail(verification)).emailVerified).toBe(true);
+
+    const sentToOld = await auth.createEmailVerificationToken(user.id);
+    await auth.updateUser(user.id, { email: "someone-else@example.com" });
+    await expect(auth.verifyEmail(sentToOld)).rejects.toMatchObject({ code: "invalid_request" });
+    expect((await auth.getUser(user.id)).emailVerified).toBe(false);
+    await expect(auth.resetPassword(reset?.token ?? "", "AnotherOnly123!")).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    // A link requested just before the change can't be stored for the new address.
+    await expect(
+      auth.createEmailVerificationToken(user.id, "old-address@example.com"),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const sentToNew = await auth.createEmailVerificationToken(user.id, "someone-else@example.com");
+    expect((await auth.verifyEmail(sentToNew)).emailVerified).toBe(true);
+  });
+
   it("creates an open invitation and only accepts live codes in invite mode", async () => {
     const invitation = await auth.createInvitation(ownerId, { expiresInDays: 3 });
     expect(invitation.email).toBeNull();

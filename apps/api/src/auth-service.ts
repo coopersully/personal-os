@@ -176,15 +176,25 @@ export function createAuthService(options: AuthServiceOptions) {
     return { expiresAt: expiresAt.toISOString(), token, user };
   }
 
+  /** Null when the account no longer has the address the link is about to be sent to. */
   async function createAccountActionToken(
     userId: string,
+    sentTo: string,
     purpose: AccountActionPurpose,
     prefix: "reset" | "verify",
     ttlMs: number,
-  ): Promise<string> {
+  ): Promise<string | null> {
     const token = generateToken(prefix);
     const currentTime = now();
-    await db.transaction(async (transaction) => {
+    return db.transaction(async (transaction) => {
+      // Holds the address still until the link is stored; changing it deletes stored links.
+      const [user] = await transaction
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1)
+        .for("share");
+      if (user?.email !== sentTo) return null;
       await transaction
         .delete(accountActionTokens)
         .where(
@@ -200,8 +210,8 @@ export function createAuthService(options: AuthServiceOptions) {
         tokenHash: hashToken(token),
         userId,
       });
+      return token;
     });
-    return token;
   }
 
   // The single-use claim and the account change must commit together.
@@ -488,6 +498,13 @@ export function createAuthService(options: AuthServiceOptions) {
             )[0],
             "The user could not be updated.",
           );
+          // A link proves only the address it was sent to, never the one that replaced it.
+          if (emailChanged)
+            await transaction
+              .delete(accountActionTokens)
+              .where(
+                and(eq(accountActionTokens.userId, userId), isNull(accountActionTokens.usedAt)),
+              );
           return serializeUserWithCapabilities(user);
         });
       } catch (error) {
@@ -537,14 +554,22 @@ export function createAuthService(options: AuthServiceOptions) {
       });
     },
 
-    async createEmailVerificationToken(userId: string): Promise<string> {
+    async createEmailVerificationToken(userId: string, sentTo?: string): Promise<string> {
       const [user] = await db
-        .select({ id: users.id })
+        .select({ email: users.email })
         .from(users)
         .where(eq(users.id, userId))
         .limit(1);
       if (!user) throw new AppError("not_found", "The user was not found.");
-      return createAccountActionToken(userId, "email_verification", "verify", 24 * 60 * 60 * 1000);
+      const token = await createAccountActionToken(
+        userId,
+        sentTo ?? user.email,
+        "email_verification",
+        "verify",
+        24 * 60 * 60 * 1000,
+      );
+      if (!token) throw new AppError("conflict", "Your email address changed. Request a new link.");
+      return token;
     },
 
     async verifyEmail(token: string): Promise<User> {
@@ -569,10 +594,14 @@ export function createAuthService(options: AuthServiceOptions) {
     ): Promise<{ email: string; token: string } | null> {
       const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
       if (!user) return null;
-      return {
-        email: user.email,
-        token: await createAccountActionToken(user.id, "password_reset", "reset", 60 * 60 * 1000),
-      };
+      const token = await createAccountActionToken(
+        user.id,
+        user.email,
+        "password_reset",
+        "reset",
+        60 * 60 * 1000,
+      );
+      return token ? { email: user.email, token } : null;
     },
 
     async resetPassword(token: string, password: string): Promise<void> {

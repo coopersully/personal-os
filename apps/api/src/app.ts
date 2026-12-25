@@ -2322,7 +2322,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
-    const token = await auth.createEmailVerificationToken(userId);
+    const token = await auth.createEmailVerificationToken(userId, emailAddress);
     const url = `${dependencies.config.appBaseUrl}/?verifyEmail=${encodeURIComponent(token)}`;
     await email.send({
       html: `<p>Confirm your email address for nohmi:</p><p><a href="${url}">Confirm email</a></p>`,

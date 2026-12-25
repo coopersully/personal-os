@@ -364,10 +364,21 @@ export function withAllDay(draft: EventDraft, allDay: boolean, timeZone: string)
   const span = draftSpan(draft, "local", timeZone);
   const length = span ? Date.parse(span.endsAt) - Date.parse(span.startsAt) : 0;
   const short = allDay && !draft.allDay && length > 0 && length < 86_400_000;
+  // Turned off again, an event that ran past midnight ends on the next day as it did before.
+  const late =
+    !allDay &&
+    draft.allDay &&
+    draft.endDate === draft.startDate &&
+    draft.endTime <= draft.startTime &&
+    isRealDate(draft.startDate);
   return {
     ...draft,
     allDay,
-    endDate: short ? draft.startDate : draft.endDate,
+    endDate: short
+      ? draft.startDate
+      : late
+        ? localDateToIso(addLocalDays(parseLocalDate(draft.startDate), 1))
+        : draft.endDate,
     automaticDurationMinutes: undefined,
     automaticDays: undefined,
   };

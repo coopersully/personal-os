@@ -656,6 +656,19 @@ it("converts London timed events to one local all-day account date and back with
   });
 });
 
+it("gives back an event that ends after midnight when All day is turned on and off", () => {
+  const evening = draft({ startTime: "23:00", endDate: "2026-11-14", endTime: "00:00" });
+  const allDay = withAllDay(evening, true, zone);
+  expect(allDay).toMatchObject({ startDate: "2026-11-13", endDate: "2026-11-13" });
+  const timed = withAllDay(allDay, false, zone);
+  expect(timed).toMatchObject({ startTime: "23:00", endDate: "2026-11-14", endTime: "00:00" });
+  expect(draftProblem(timed, zone)).toBeNull();
+  // A date still being typed has no next day to move to.
+  expect(withAllDay({ ...allDay, startDate: "2026", endDate: "2026" }, false, zone).endDate).toBe(
+    "2026",
+  );
+});
+
 it("saves only changed supported local options without touching time or private metadata", () => {
   const original = event({
     provider: "local",

@@ -72,6 +72,7 @@ const scheduler = setInterval(() => {
   });
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
   runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
+  runtimeLifecycle.startBackgroundTask("account-email", dispatchAccountEmails);
   runtimeLifecycle.startBackgroundTask("credential-revocation", dispatchCredentialRevocations);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
     await app.syncDueConnectors().catch(() => {
@@ -259,6 +260,17 @@ async function dispatchKnowledgePurge(): Promise<void> {
     process.stderr.write(knowledgePurgeFailureLine(error));
     throw new Error("Memory Trash purge pass failed.");
   });
+}
+
+async function dispatchAccountEmails(): Promise<void> {
+  const { failed, expired } = await app.sendAccountEmails().catch((error: unknown) => {
+    process.stderr.write(jobFailureLine("account email", error));
+    throw new Error("Account email pass failed.");
+  });
+  if (failed || expired)
+    process.stderr.write(
+      `[personal-os] account email: ${failed} will be retried, ${expired} given up\n`,
+    );
 }
 
 async function dispatchCredentialRevocations(): Promise<void> {

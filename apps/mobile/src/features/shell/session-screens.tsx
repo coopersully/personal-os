@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { ToggleRow } from "../../components/forms/form-rows";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { Wordmark } from "../../components/wordmark";
 import { radius, spacing, useTheme } from "../../theme";
@@ -222,8 +223,10 @@ export function ResetPasswordScreen({
   token: string;
   session: BrowserSession;
 }) {
+  const t = useTheme();
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [disconnectAgents, setDisconnectAgents] = useState(false);
   const [busy, setBusy] = useState(false);
   // Once a submission is checked, both field errors follow every correction until they clear.
   const [checked, setChecked] = useState(false);
@@ -247,7 +250,7 @@ export function ResetPasswordScreen({
     setBusy(true);
     const id = actionToast("Resetting your password…").loading();
     try {
-      await session.resetPassword(token, password);
+      await session.resetPassword(token, password, disconnectAgents);
       setPassword("");
       setConfirmation("");
       actionToast("Password reset").unseen({ id, description: "Sign in with your new password." });
@@ -289,6 +292,15 @@ export function ResetPasswordScreen({
         returnKeyType="go"
         onSubmitEditing={() => void submit()}
       />
+      <View style={{ borderRadius: radius.menu, backgroundColor: t.surface }}>
+        <ToggleRow
+          label="Disconnect my agents"
+          detail="Turn on if someone else got into your account. Agents and automations stop until you connect them again."
+          value={disconnectAgents}
+          onChange={setDisconnectAgents}
+          disabled={busy}
+        />
+      </View>
       <PrimaryButton label="Reset password" busy={busy} onPress={() => void submit()} />
     </SessionFrame>
   );

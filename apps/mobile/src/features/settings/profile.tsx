@@ -87,7 +87,9 @@ function Profile({ initial }: { initial: User }) {
     end: initial.workdayEndMinute,
     location: initial.homeLocation,
   });
+  const [password, setPassword] = useState("");
   const patch = profilePatch(baseline, draft);
+  const movesEmail = "email" in patch;
   const edited = Object.keys(patch).length > 0;
   const update = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
@@ -139,6 +141,19 @@ function Profile({ initial }: { initial: User }) {
             autoCapitalize="none"
             autoComplete="email"
           />
+          {movesEmail && (
+            <Field
+              label="Password"
+              icon="lock"
+              placeholder="Confirms the new email"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              autoComplete="current-password"
+              autoCorrect={false}
+            />
+          )}
           {!userSettings.user?.emailVerified && (
             <Action
               label="Send verification email"
@@ -241,11 +256,13 @@ function Profile({ initial }: { initial: User }) {
             actionToast("Day end must be after day start.").error();
             return;
           }
-          const parsed = updateUserInputSchema.safeParse(patch);
+          const parsed = updateUserInputSchema.safeParse(
+            movesEmail ? { ...patch, currentPassword: password } : patch,
+          );
           if (!parsed.success) {
             showInvalid(
               parsed.error,
-              { displayName: "First name", email: "Email" },
+              { displayName: "First name", email: "Email", currentPassword: "Password" },
               "Check your profile fields.",
             );
             return;
@@ -253,6 +270,7 @@ function Profile({ initial }: { initial: User }) {
           void userSettings.save(parsed.data, "Profile updated").then((result) => {
             if (result.ok) {
               setBaseline(result.value);
+              setPassword("");
             }
           });
         }}

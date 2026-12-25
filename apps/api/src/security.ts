@@ -33,6 +33,13 @@ export async function verifyPassword(password: string, encoded: string): Promise
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
+/** Compares a shared secret without its timing giving any of it away. */
+export function secretMatches(supplied: string | undefined, expected: string | undefined): boolean {
+  if (!supplied || !expected) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(supplied), digest(expected));
+}
+
 export function generateToken(prefix: string): string {
   return `${prefix}_${randomBytes(32).toString("base64url")}`;
 }

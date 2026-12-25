@@ -6,6 +6,8 @@ import {
   calendars,
   type Database,
   invitations,
+  oauthAuthorizationCodes,
+  oauthRefreshTokens,
   sessions,
   users,
   waitlistEntries,
@@ -23,8 +25,9 @@ import type {
   UpdateUserInput,
   User,
 } from "@personal-os/domain";
-import { accountEntitlementsSchema } from "@personal-os/domain";
+import { accountEntitlementsSchema, addressSource } from "@personal-os/domain";
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { queueEmailChangedNotice } from "./account-email-service.js";
 import {
   type AuthenticatedPrincipal,
   accountEntitlementFields,
@@ -246,6 +249,61 @@ export function createAuthService(options: AuthServiceOptions) {
     return used.userId;
   }
 
+  // Never 401: the apps read that as this session having ended.
+  const wrongPassword = () => new AppError("forbidden", "That password is incorrect.");
+
+  /**
+   * The password hash that approved moving the account to `input.email`, or null when the address
+   * stays the same. A borrowed session must not be enough to take the account.
+   */
+  async function confirmEmailChange(
+    userId: string,
+    input: UpdateUserInput,
+  ): Promise<string | null> {
+    const [current] = await db
+      .select({ email: users.email, passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!current || current.email === input.email) return null;
+    if (!input.currentPassword)
+      throw new AppError(
+        "forbidden",
+        "Enter your password to change your email. If nohmi doesn’t ask for it, update the app.",
+      );
+    if (!(await verifyPassword(input.currentPassword, current.passwordHash))) throw wrongPassword();
+    return current.passwordHash;
+  }
+
+  /** Personal tokens, connected agents, sign-ins they have not finished, and their renewals. */
+  async function endAgentAccess(transaction: Transaction, userId: string): Promise<void> {
+    // Issuing or renewing access holds this row for sharing, so nothing new slips in alongside.
+    await transaction
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
+    const at = now();
+    await transaction
+      .update(oauthAuthorizationCodes)
+      .set({ expiresAt: at })
+      .where(
+        and(
+          eq(oauthAuthorizationCodes.userId, userId),
+          isNull(oauthAuthorizationCodes.usedAt),
+          gt(oauthAuthorizationCodes.expiresAt, at),
+        ),
+      );
+    await transaction
+      .update(accessTokens)
+      .set({ revokedAt: at })
+      .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.revokedAt)));
+    await transaction
+      .update(oauthRefreshTokens)
+      .set({ replacedAt: at })
+      .where(and(eq(oauthRefreshTokens.userId, userId), isNull(oauthRefreshTokens.replacedAt)));
+  }
+
   function serializeInvitation(record: typeof invitations.$inferSelect): Invitation {
     return {
       createdAt: record.createdAt.toISOString(),
@@ -348,6 +406,7 @@ export function createAuthService(options: AuthServiceOptions) {
     async createAccessToken(
       userId: string,
       input: CreateAccessTokenInput,
+      sessionId?: string,
     ): Promise<CreatedAccessToken> {
       if (input.scopes.some((scope) => inactiveNewTokenScopes.has(scope))) {
         throw new AppError(
@@ -356,7 +415,7 @@ export function createAuthService(options: AuthServiceOptions) {
         );
       }
       return db.transaction(async (tx) => {
-        (await requireCredentialIssuance(tx, userId))(input.scopes);
+        (await requireCredentialIssuance(tx, userId, sessionId))(input.scopes);
         const token = generateToken("pos");
         const record = requireDatabaseRecord(
           (
@@ -465,6 +524,9 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async updateUser(userId: string, input: UpdateUserInput): Promise<User> {
+      // Checked before the transaction, so a slow hash never holds a connection.
+      const confirmedHash =
+        input.email === undefined ? null : await confirmEmailChange(userId, input);
       try {
         return await db.transaction(async (transaction) => {
           const [current] = await transaction
@@ -477,6 +539,7 @@ export function createAuthService(options: AuthServiceOptions) {
           const nextWorkdayStartMinute = input.workdayStartMinute ?? current.workdayStartMinute;
           const nextWorkdayEndMinute = input.workdayEndMinute ?? current.workdayEndMinute;
           const emailChanged = input.email !== undefined && input.email !== current.email;
+          if (emailChanged && confirmedHash !== current.passwordHash) throw wrongPassword();
           if (nextWorkdayStartMinute >= nextWorkdayEndMinute) {
             throw new AppError("invalid_request", "Workday end must be after the start.");
           }
@@ -508,12 +571,16 @@ export function createAuthService(options: AuthServiceOptions) {
             "The user could not be updated.",
           );
           // A link proves only the address it was sent to, never the one that replaced it.
-          if (emailChanged)
+          if (emailChanged) {
             await transaction
               .delete(accountActionTokens)
               .where(
                 and(eq(accountActionTokens.userId, userId), isNull(accountActionTokens.usedAt)),
               );
+            // An address nobody confirmed may be a stranger's, so it is not told.
+            if (current.emailVerifiedAt)
+              await queueEmailChangedNotice(transaction, userId, current.email, now());
+          }
           return serializeUserWithCapabilities(user);
         });
       } catch (error) {
@@ -613,17 +680,24 @@ export function createAuthService(options: AuthServiceOptions) {
       return token ? { email: user.email, token } : null;
     },
 
-    async resetPassword(token: string, password: string): Promise<void> {
-      await db.transaction(async (transaction) => {
+    /** Returns the account's email, which the person has just proved is theirs. */
+    async resetPassword(
+      token: string,
+      password: string,
+      disconnectAgents = false,
+    ): Promise<string> {
+      return db.transaction(async (transaction) => {
         const userId = await consumeAccountActionToken(transaction, token, "password_reset");
         const passwordHash = await hashPassword(password);
         const [user] = await transaction
           .update(users)
           .set({ passwordHash, updatedAt: now() })
           .where(eq(users.id, userId))
-          .returning({ id: users.id });
+          .returning({ email: users.email });
         if (!user) throw new AppError("not_found", "The user was not found.");
         await transaction.delete(sessions).where(eq(sessions.userId, userId));
+        if (disconnectAgents) await endAgentAccess(transaction, userId);
+        return user.email;
       });
     },
 
@@ -672,6 +746,18 @@ export function createAuthService(options: AuthServiceOptions) {
         lastSeenAt: record.lastSeenAt.toISOString(),
         userAgent: record.userAgent,
       }));
+    },
+
+    /** Whether this account is signed in right now from the network asking. */
+    async signedInFrom(email: string, source: string): Promise<boolean> {
+      const known = await db
+        .select({ ipAddress: sessions.ipAddress })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(
+          and(eq(users.email, email), gt(sessions.expiresAt, now()), isNotNull(sessions.ipAddress)),
+        );
+      return known.some(({ ipAddress }) => addressSource(ipAddress as string) === source);
     },
 
     async login(input: LoginInput, metadata: ClientMetadata): Promise<SessionResult> {

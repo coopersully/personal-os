@@ -59,11 +59,34 @@ tracing/APM or user activity audit system. Application activity remains in nohmi
    freshnessAgeMs >86400000.
    Set missing-data behavior explicitly to Alerting for availability. The probes originate inside
    production, so cloud-side missing-data alerts are essential when the entire host disappears.
-   Alerts/contact points are not automatically provisioned by this package.
+   Alerts/contact points are not automatically provisioned by this package. The live rules are listed
+   under [Live alert rules](#live-alert-rules).
 
 Rollback: use the same compose/env-file command with `stop`. Application syncing continues without
 Grafana. Keep the Alloy volume across restarts for log positions and remote-write buffering; deleting
 it can replay logs or lose queued telemetry. Revoke/rotate the stack token when decommissioning.
+
+## Live alert rules
+
+The rules live in Grafana (folder `nohmi production`, group `nohmi-production-1m`), not in this
+repository. Keep this table in step when one changes. State as of December 25, 2026:
+
+| Rule | Fires when | No data | Stays firing |
+| --- | --- | --- | --- |
+| Public probe failure | a probe fails for 5 minutes | OK | until fixed |
+| Monitoring data missing | probe, container or Mac samples stop for 5 minutes | Alerting | until fixed |
+| Container memory high | above 85% of its limit for 10 minutes | OK | until fixed |
+| Container OOM event | any new OOM in 5 minutes | OK | until fixed |
+| API 5xx burst | 5 or more in 5 minutes | Alerting | 15 more minutes |
+| Repeated connector failures | 3 or more in 15 minutes per capability | Alerting | 15 more minutes |
+| Connector authorization failure | any in 5 minutes | Alerting | 15 more minutes |
+| Connector freshness over 24 hours | an eligible connection has not synced for a day | Alerting | until fixed |
+
+- Only "Monitoring data missing" speaks for an outage of the whole host. The others treat missing
+  samples as OK, so one outage sends one alert instead of four.
+- An alert that stays open emails once a day. The extra 15 minutes stops a problem that comes and
+  goes from sending a new pair of emails each time.
+- Freshness leaves out a connection waiting for its owner to reconnect: nohmi asks the owner instead.
 
 ## Privacy, retention and verification
 

@@ -1533,6 +1533,47 @@ describe("iCloud connector", () => {
   });
 });
 
+describe("iCloud Calendar sign-in", () => {
+  // These run the real CalDAV client, so a tsdav upgrade that changes its errors fails here.
+  const listWith = (davFetch: typeof globalThis.fetch) =>
+    createICloudConnector({ davFetch }).listCalendars(credentials);
+
+  it("asks to reconnect when Apple refuses the app password", async () => {
+    await expect(
+      listWith(async () => new Response("", { status: 401, statusText: "Unauthorized" })),
+    ).rejects.toMatchObject({
+      category: "authorization",
+      code: "icloud_calendar_authorization_failed",
+      disposition: "reconnect",
+      status: 401,
+    });
+  });
+
+  it("keeps retrying when Apple is unavailable or the network fails", async () => {
+    await expect(
+      listWith(async () => new Response("", { status: 503, statusText: "Unavailable" })),
+    ).rejects.toMatchObject({
+      code: "icloud_calendar_transport_failure",
+      disposition: "retry",
+      status: 503,
+    });
+
+    let calls = 0;
+    await expect(
+      listWith(async () => {
+        calls += 1;
+        // An earlier refusal must not turn a later network failure into a reconnect.
+        if (calls === 1) return new Response("", { status: 401 });
+        throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+      }),
+    ).rejects.toMatchObject({
+      disposition: "retry",
+      status: null,
+      transportCode: "ECONNRESET",
+    });
+  });
+});
+
 describe("iCloud attachment retrieval", () => {
   const file = {
     id: "INBOX:10:7:0",

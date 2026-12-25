@@ -78,6 +78,8 @@ type ICloudConnectorOptions = {
     credentials: ICloudCredentials,
     operation?: ProviderOperationOptions,
   ) => Promise<DavClient>;
+  /** Network used by the default CalDAV client; tests replace the global one. */
+  davFetch?: typeof globalThis.fetch;
   createImapClient?: (credentials: ICloudCredentials) => ImapClient;
   createSmtpTransport?: (credentials: ICloudCredentials) => {
     close: () => void;
@@ -145,21 +147,48 @@ const IMAP_SCAN_SOURCE_BYTES = 1_024 * 1_024;
 /** The UIDs one look keeps per folder, newest first. */
 const IMAP_SCAN_UIDS_PER_FOLDER = 2_000;
 
+/**
+ * Signs in to iCloud Calendar. tsdav reports a refused sign-in as a plain Error without a status, so
+ * a wrong app password would look like a network failure and be retried forever. Keep the status of
+ * the last answer and attach it to the failure.
+ */
+async function signInToICloudCalendar(
+  credentials: ICloudCredentials,
+  operation: ProviderOperationOptions | undefined,
+  davFetch: typeof globalThis.fetch,
+): Promise<DavClient> {
+  let lastStatus: number | null = null;
+  try {
+    return await createDAVClient({
+      authMethod: "Basic",
+      credentials: {
+        password: credentials.appSpecificPassword,
+        username: credentials.email,
+      },
+      defaultAccountType: "caldav",
+      fetch: async (input, init) => {
+        lastStatus = null;
+        const response = await davFetch(input, init);
+        lastStatus = response.status;
+        return response;
+      },
+      ...(operation?.signal ? { fetchOptions: { signal: operation.signal } } : {}),
+      serverUrl: "https://caldav.icloud.com",
+    });
+  } catch (error) {
+    if (lastStatus === null || lastStatus < 400) throw error;
+    throw Object.assign(new Error("iCloud Calendar refused the sign-in.", { cause: error }), {
+      status: lastStatus,
+    });
+  }
+}
+
 export function createICloudConnector(options: ICloudConnectorOptions = {}): ICloudConnector {
-  /* v8 ignore start -- default factories are exercised only against Apple's live services */
   const davFactory =
     options.createDavClient ??
     ((credentials: ICloudCredentials, operation?: ProviderOperationOptions) =>
-      createDAVClient({
-        authMethod: "Basic",
-        credentials: {
-          password: credentials.appSpecificPassword,
-          username: credentials.email,
-        },
-        defaultAccountType: "caldav",
-        ...(operation?.signal ? { fetchOptions: { signal: operation.signal } } : {}),
-        serverUrl: "https://caldav.icloud.com",
-      }));
+      signInToICloudCalendar(credentials, operation, options.davFetch ?? globalThis.fetch));
+  /* v8 ignore start -- default factories are exercised only against Apple's live services */
   const imapFactory =
     options.createImapClient ??
     ((credentials: ICloudCredentials) => {

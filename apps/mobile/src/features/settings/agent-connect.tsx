@@ -1,4 +1,4 @@
-import { type AgentPlatform, workspaceAgentKeys } from "@personal-os/domain";
+import { type AgentPlatform, hostedAgentKeys, workspaceAgentKeys } from "@personal-os/domain";
 import { type Href, router, Stack } from "expo-router";
 import { useState } from "react";
 import { Share, View } from "react-native";
@@ -12,9 +12,10 @@ import { useAuth } from "../auth/context";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { upkeepAgents } from "./agent-activity";
 import { platformLabels } from "./agent-copy";
-import { useAgentOverview } from "./agents-overview";
 import { useSettingsResource } from "./data";
+import { useAgentOverview } from "./overview-data";
 import { LoadState, PageButton, PhonePage } from "./phone-page";
+import { turnOnPath } from "./turn-on-path";
 
 /** What a set of permissions lets an agent do in one workspace. */
 export function workspacePower(scopes: ReadonlySet<string>, workspace: string) {
@@ -86,7 +87,14 @@ function Connect() {
     );
   };
   const address = share(guide.data?.mcpUrl);
-  const turnOn = share(guide.data?.skill.setupPrompt);
+  const left = hostedAgentKeys.filter(
+    (key) =>
+      (key === "coordinator" ? access.full : access.includes(key)) &&
+      overview.data?.agents.some(({ agent, state: status }) => agent === key && status === "off"),
+  );
+  // Finances turns on from its own page, so it comes once the others are on.
+  const turnOn = () =>
+    router.push(left.length ? turnOnPath(left) : ("/finance-automations" as Href));
   const failed = [directory, guide, overview].find((query) => query.isError);
   const ready = directory.data && guide.data && overview.data;
   return (

@@ -54,6 +54,10 @@ workspace identity. The external host owns scheduling.
 - Dec 17: aim for agent parity. Track owner-only approvals as capability gaps.
   The [current execution policy](../engineering/workspace-agent-capabilities.md#authority)
   governs each action until a separate change is approved.
+- Dec 24: one connection to nohmi serves every agent, instead of one connection per agent with exactly
+  its permissions. Each run is held to its own agent by nohmi's instructions and host checks. **Turn on**
+  walks the person through setup, and says on only once their app has really done it.
+- Dec 24: the Agents page also shows and creates the person's own automations.
 
 ## Upkeep design details (Dec 4 doc)
 

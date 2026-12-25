@@ -1671,7 +1671,8 @@ color, size and alignment everywhere.
 [Menus and choices](menus.md) says when to use a menu and what goes in it. Read it before adding one.
 
 Every menu is `components/dropdown.tsx`, usually through `RowActions`, `EnumChoice` or the Tasks
-options menu. `DropdownMenu` opens one where a finger rests. Do not use Apple's SwiftUI Menu or
+options menu. `DropdownMenu` opens one where a finger rests. What a held row offers, and what a
+swipe does, is in [press and hold](press-and-hold.md). Do not use Apple's SwiftUI Menu or
 Picker, or a context-menu library. Date and time pickers stay Apple's, and confirmations stay dialogs.
 
 - The surface is opaque: canvas in light and surface in dark, with a 20-point radius, a hairline

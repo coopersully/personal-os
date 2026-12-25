@@ -142,7 +142,8 @@ contract for geometry, state and reset behavior. Do not scatter configuration th
 
 ### Task selection, counts and project header
 
-Long-pressing a task row starts a selection; its bar shows the number selected, Cancel, Select
+Holding a task row opens its menu, and Select there starts a selection
+([press and hold](press-and-hold.md)). Its bar shows the number selected, Cancel, Select
 all and the actions every selected item allows. Select all selects the loaded items that can
 change, up to the selection limit of 100, and replaces the current selection, so a read-only
 pick that was blocking the actions is dropped. It is not offered when nothing loaded can change

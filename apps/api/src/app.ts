@@ -12,19 +12,23 @@ import {
   type AgentConnectionGuide,
   activityVolumeQuerySchema,
   assistantDomains,
+  calendarHostScopes,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
   connectImapInputSchema,
+  coordinatorHostScopes,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
+  managedMailHostScopes,
   pinterestPinsQuerySchema,
   registerInputSchema,
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
   startGoogleAuthorizationInputSchema,
+  tasksHostScopes,
   textingAgentScopes,
   updateAccountSetupInputSchema,
   updatePinterestWallpaperSettingsInputSchema,
@@ -46,6 +50,7 @@ import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAgentOverviewService } from "./agent-overview-service.js";
+import { createAgentSetupService, workspaceAgentHost } from "./agent-setup-service.js";
 import { createAppearanceService } from "./appearance-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
@@ -157,6 +162,7 @@ import { createNativePushService } from "./native-push-service.js";
 import { createApnsTransport } from "./native-push-transport.js";
 import { createNotificationService } from "./notification-service.js";
 import { createOAuthService } from "./oauth-service.js";
+import { type OAuthTokenError, oauthTokenError, readOAuthTokenForm } from "./oauth-token-error.js";
 import { createOpenApiDocument } from "./openapi.js";
 import { createPinterestService } from "./pinterest-service.js";
 import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
@@ -169,6 +175,7 @@ import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
 
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAgentOverviewRoutes } from "./routes/agent-overview.js";
+import { registerAgentSetupRoutes } from "./routes/agent-setup.js";
 import { registerAppearanceRoutes } from "./routes/appearances.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
@@ -1521,27 +1528,40 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     return context.redirect(redirect.toString());
   });
   app.post("/oauth/token", async (context) => {
-    const input = await context.req.parseBody();
-    const grant = String(input.grant_type ?? "");
-    if (grant === "authorization_code")
+    context.header("Cache-Control", "no-store");
+    try {
+      const field = await readOAuthTokenForm(context.req);
+      const grantType = field("grant_type");
+      if (grantType !== "authorization_code" && grantType !== "refresh_token")
+        return context.json(
+          {
+            error: "unsupported_grant_type",
+            error_description: "Unsupported OAuth grant type.",
+          } satisfies OAuthTokenError,
+          400,
+        );
+      const target = field("resource");
+      const grant = oauthForResource(target);
       return context.json(
-        await oauthForResource(input.resource).exchangeCode({
-          clientId: String(input.client_id),
-          code: String(input.code),
-          codeVerifier: String(input.code_verifier),
-          redirectUri: String(input.redirect_uri),
-          resource: String(input.resource),
-        }),
+        grantType === "authorization_code"
+          ? await grant.exchangeCode({
+              clientId: field("client_id"),
+              code: field("code"),
+              codeVerifier: field("code_verifier"),
+              redirectUri: field("redirect_uri"),
+              resource: target,
+            })
+          : await grant.refresh({
+              clientId: field("client_id"),
+              refreshToken: field("refresh_token"),
+              resource: target,
+            }),
       );
-    if (grant === "refresh_token")
-      return context.json(
-        await oauthForResource(input.resource).refresh({
-          clientId: String(input.client_id),
-          refreshToken: String(input.refresh_token),
-          resource: String(input.resource),
-        }),
-      );
-    throw new AppError("invalid_request", "Unsupported OAuth grant type.");
+    } catch (error) {
+      const refusal = oauthTokenError(error);
+      if (!refusal) throw error;
+      return context.json(refusal, 400);
+    }
   });
 
   const authenticate: MiddlewareHandler<AppEnv> = async (context, next) => {
@@ -2290,6 +2310,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     accounts: agentAccounts,
   });
+  registerAgentSetupRoutes(
+    app,
+    createAgentSetupService({
+      db: dependencies.db,
+      now,
+      hosts: {
+        coordinator: workspaceAgentHost(coordinatorHosts, coordinatorHostScopes, now),
+        mail: workspaceAgentHost(managedMailHosts, managedMailHostScopes, now),
+        tasks: workspaceAgentHost(tasksAgentHosts, tasksHostScopes, now),
+        calendar: workspaceAgentHost(calendarAgentHosts, calendarHostScopes, now),
+      },
+    }),
+  );
   registerAgentOverviewRoutes(app, createAgentOverviewService(dependencies.db, now));
   registerAutomationHostRoutes({
     app,

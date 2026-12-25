@@ -438,9 +438,11 @@ function AddAgent({ onBack, onNext }: { onBack: () => void; onNext: () => void }
     if (sharing) return;
     setSharing(true);
     try {
-      const { bootstrap } = await session.api().getCoordinatorHostSetup();
+      const { mcpUrl, skill } = await session.api().getAgentConnectionGuide();
       if (!shown.current) return;
-      const result = await Share.share({ message: bootstrap });
+      const result = await Share.share({
+        message: `Help me connect nohmi here. Tell me where to add it as a custom connector with this address: ${mcpUrl}\n\nOnce I’ve signed in and it’s connected: ${skill.setupPrompt}`,
+      });
       if (result.action !== Share.dismissedAction && shown.current) onNext();
     } catch (error) {
       actionToast("Couldn’t share the message").error(plainReason(error));

@@ -88,6 +88,8 @@ const agent = (
   trigger: null,
   lastRunAt: local(8).toISOString(),
   nextRunAt: local(9).toISOString(),
+  pending: null,
+  lastRun: null,
   steps: [],
   changes: [],
   ...change,

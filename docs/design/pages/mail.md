@@ -497,7 +497,8 @@ On iPhone, the Inbox badge counts unread mail in the selected inboxes. Each conv
 open decision has a white hand on a Mail-colored badge beside its timestamp. The Inbox summary
 floats under search. Its backdrop blurs the entire paragraph and feathers below the text. Closing
 it restores the Inbox options menu in the same position. The menu opens the summary, starts
-selection, or opens Mail settings. Holding a row also selects it. The selection bar provides
+selection, or opens Mail settings. Holding a row opens its menu, which has Select
+([press and hold](../press-and-hold.md)). The selection bar provides
 select all, read, unread, archive, snooze, and cancel.
 
 Mail settings store left and right swipe actions independently. A new account starts with archive

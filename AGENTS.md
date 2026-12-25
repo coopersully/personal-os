@@ -152,6 +152,13 @@ settings error must use Sonner.
   iPhone page that shows data has it; a form holding a draft and a chat do not.
 - Tests assert where the message shows, and that no toast appears when none should.
 
+## Press and Hold, Swipes
+
+- Before adding a row, a row action or a gesture in the Expo app, answer the five questions in
+  `docs/design/press-and-hold.md`. A gesture is never the only way to do something.
+- Use `hold` on the shared rows, `HoldPressable` for a row of its own shape and `SwipeRow` for a
+  swipe. Never add a second menu, and never repeat the page's list of actions for the row.
+
 ## Menus and Choices
 
 - Before adding a menu, picker or dropdown, answer the six questions in `docs/design/menus.md`; the

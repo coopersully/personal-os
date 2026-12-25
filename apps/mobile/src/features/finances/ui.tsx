@@ -19,6 +19,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { Arrive } from "../../components/motion";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
+import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
 import { radius, spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
@@ -216,6 +217,7 @@ export function FinanceRow({
   valueTone,
   accessibilityHint,
   onPress,
+  hold,
 }: {
   title: string;
   subtitle?: string;
@@ -226,6 +228,8 @@ export function FinanceRow({
   valueTone?: "attention" | "incorrect";
   accessibilityHint?: string;
   onPress?: () => void;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[] | undefined;
 }) {
   const t = useTheme();
   return (
@@ -237,6 +241,7 @@ export function FinanceRow({
       valueTone={valueTone}
       accessibilityHint={accessibilityHint}
       onPress={onPress}
+      hold={hold}
       leading={leading ?? <Icon name={icon} color={workspaceColor(t, "finances")} />}
     />
   );

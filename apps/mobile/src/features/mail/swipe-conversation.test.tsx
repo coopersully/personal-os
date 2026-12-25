@@ -8,7 +8,7 @@ import type {
   PanResponderGestureState,
 } from "react-native";
 import { afterEach, expect, it, vi } from "vitest";
-import { SwipeConversation } from "./swipe-conversation.ios";
+import { SwipeConversation } from "./swipe-conversation";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   callbacks: {} as PanResponderCallbacks,
   scheme: "light" as "light" | "dark",
 }));
+// Only an iPhone has swipes, so the test asks for its file by name.
+vi.mock("../../components/swipe-row", () => import("../../components/swipe-row.ios"));
 vi.mock("../../navigation/use-stable-pan", () => ({
   useStablePan: (callbacks: PanResponderCallbacks) => {
     h.callbacks = callbacks;

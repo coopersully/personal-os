@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
+const guide = { mcpUrl: "https://nohmi.example.test/mcp", skill: { setupPrompt: "Set up nohmi." } };
 const h = vi.hoisted(() => ({
   setup: {} as Partial<AccountSetupState>,
   verified: true,
@@ -41,7 +42,7 @@ const h = vi.hoisted(() => ({
     listEventCopies: vi.fn(),
     getFinanceOverview: vi.fn(),
     getGoogleAuthorizationUrl: vi.fn(),
-    getCoordinatorHostSetup: vi.fn(),
+    getAgentConnectionGuide: vi.fn(),
     getMe: vi.fn(),
     resendEmailVerification: vi.fn(),
   },
@@ -109,7 +110,7 @@ beforeEach(() => {
   h.api.listEventCopies.mockResolvedValue([]);
   h.api.getFinanceOverview.mockResolvedValue({ accounts: [] });
   h.api.getGoogleAuthorizationUrl.mockResolvedValue("https://accounts.example.test/start");
-  h.api.getCoordinatorHostSetup.mockResolvedValue({ bootstrap: "Run nohmi hourly" });
+  h.api.getAgentConnectionGuide.mockResolvedValue(guide);
 });
 afterEach(cleanup);
 const open = () =>
@@ -147,7 +148,9 @@ it("saves what to look after, then connects, then adds an agent and finishes", a
   fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
   await press("Use Codex");
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/today-set-up"));
-  expect(h.share).toHaveBeenCalledWith({ message: "Run nohmi hourly" });
+  expect(h.share).toHaveBeenCalledWith({
+    message: expect.stringMatching(/https:\/\/nohmi\.example\.test\/mcp[\s\S]*Set up nohmi\./),
+  });
   await waitFor(() => expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("completed"));
   expect(h.api.updateAccountSetup.mock.calls.map(([input]) => input.action)).toEqual([
     "progress",
@@ -217,12 +220,12 @@ it("goes back from the second page on, keeping what was chosen", async () => {
 
 it("doesn't share or finish for a page the person went back from", async () => {
   h.setup = { status: "in_progress", currentStep: "ready" };
-  let answer = (_: { bootstrap: string }) => {};
-  h.api.getCoordinatorHostSetup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  let answer = (_: typeof guide) => {};
+  h.api.getAgentConnectionGuide.mockReturnValue(new Promise((resolve) => (answer = resolve)));
   open();
   await press("Use Claude");
   await press("Back");
-  await act(async () => answer({ bootstrap: "Run nohmi hourly" }));
+  await act(async () => answer(guide));
   expect(h.share).not.toHaveBeenCalled();
   expect(h.replace).not.toHaveBeenCalled();
 });
@@ -335,7 +338,7 @@ it("waits when the message wasn't shared, and reports one it couldn't make", asy
   await press("Use Claude");
   await waitFor(() => expect(h.share).toHaveBeenCalled());
   expect(h.api.updateAccountSetup).not.toHaveBeenCalled();
-  h.api.getCoordinatorHostSetup.mockRejectedValue(new TypeError("Failed to fetch"));
+  h.api.getAgentConnectionGuide.mockRejectedValue(new TypeError("Failed to fetch"));
   await waitFor(() => expect(screen.getByRole("button", { name: "Use Claude" })).toBeEnabled());
   await press("Use Claude");
   await waitFor(() =>

@@ -15,7 +15,6 @@ vi.mock("@tanstack/react-query", async () => {
 const h = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
-  share: vi.fn(async (_content: { message: string }) => ({ action: "sharedAction" })),
   setup: {
     morningBriefing: { enabled: true, minute: 405 },
     decisionAlerts: { enabled: false },
@@ -26,7 +25,6 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
-  Share: { share: h.share, dismissedAction: "dismissedAction" },
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -58,7 +56,6 @@ vi.mock("../auth/context", () => ({
     session: {
       api: () => ({
         getTodaySetup: async () => h.setup,
-        getCoordinatorHostSetup: async () => ({ bootstrap: "Run nohmi hourly", schedules: [] }),
       }),
     },
   }),

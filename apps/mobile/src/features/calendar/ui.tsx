@@ -6,9 +6,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Copy as SharedCopy } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { Arrive } from "../../components/motion";
-import { RecordRow } from "../../components/record-row";
 import { Segments as SharedSegments } from "../../components/segments";
 import { radius, spacing, useTheme } from "../../theme";
+import { EventRecordRow } from "./held-event";
 import { eventPlace, eventTimeLabel, fallbackEventColor } from "./logic";
 
 export type CalendarsById = ReadonlyMap<string, Calendar>;
@@ -85,7 +85,8 @@ export function EventRow({
 }) {
   const open = useContext(CalendarEventNavigation);
   return (
-    <RecordRow
+    <EventRecordRow
+      event={event}
       title={event.title}
       subtitle={eventSummary(event, day, timeZone, calendars)}
       leading={<CalendarDot color={eventColor(event, calendars)} />}

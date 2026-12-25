@@ -1,7 +1,5 @@
 import "./styles.css";
 
-export { expoRendererTransport } from "./features/desktop/expo-renderer-transport.js";
-
 import type { QueryClient } from "@tanstack/react-query";
 import { type ExpoWorkspace, ExpoWorkspaceContext } from "./components/expo-workspace.js";
 import type { RendererLocation } from "./renderer.js";
@@ -34,8 +32,8 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window) && "serviceWorker"
 
 /**
  * Renders the web UI inside the Expo project's web target. Not used by the Vite PWA. With
- * `router`, the web UI follows a location Expo Router owns (the Expo-native shell's fallback);
- * without it, the web UI owns the browser history itself (the compatibility host).
+ * `router`, the web UI follows the location Expo Router owns, for pages the Expo shell has no
+ * screen for; without it, the web UI owns the location (the Mac app's overlay windows).
  */
 export function ExpoWebHost({
   workspace = null,

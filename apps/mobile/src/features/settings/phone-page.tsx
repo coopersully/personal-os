@@ -15,7 +15,6 @@ export function PhonePage({
   refreshScope,
 }: PropsWithChildren<{ footer?: ReactNode; refreshScope?: readonly string[] }>) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingPage style={{ flex: 1, backgroundColor: t.canvas }}>
       <Screen edgeToEdge refreshScope={refreshScope}>
@@ -24,22 +23,28 @@ export function PhonePage({
           {children}
         </View>
       </Screen>
-      {footer && (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            justifyContent: "flex-end",
-            gap: 10,
-            paddingHorizontal: pageSide,
-            paddingTop: spacing.sm,
-            paddingBottom: Math.max(insets.bottom, spacing.lg),
-          }}
-        >
-          <FormFeedback>{footer}</FormFeedback>
-        </View>
-      )}
+      {footer && <PageFooter>{footer}</PageFooter>}
     </KeyboardAvoidingPage>
+  );
+}
+
+/** The buttons under a page, clear of the home indicator. */
+export function PageFooter({ children }: PropsWithChildren) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        justifyContent: "flex-end",
+        gap: 10,
+        paddingHorizontal: pageSide,
+        paddingTop: spacing.sm,
+        paddingBottom: Math.max(insets.bottom, spacing.lg),
+      }}
+    >
+      <FormFeedback>{children}</FormFeedback>
+    </View>
   );
 }
 

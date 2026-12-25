@@ -1,8 +1,11 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { usePressFeedback } from "../../components/feedback-places";
+import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive } from "../../components/motion";
+import type { RowAction } from "../../components/row-action-button";
+import { SwipeRow } from "../../components/swipe-row";
 import { spacing, tabular, touchTarget, useTheme, withAlpha } from "../../theme";
 
 /** The pieces the iPhone Tasks pages are built from. The browser keeps the shared form rows. */
@@ -111,7 +114,9 @@ export type PageRowProps = {
   accessibilityValue?: string | undefined;
   disabled?: boolean;
   onPress?: (() => void) | undefined;
-  onLongPress?: (() => void) | undefined;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[] | undefined;
+  swipe?: { left?: RowAction | undefined; right?: RowAction | undefined } | undefined;
 };
 
 /** One row: something round or square, a title with a line under it, and one value. */
@@ -128,9 +133,11 @@ export function PageRow({
   accessibilityValue = value,
   disabled = false,
   onPress,
-  onLongPress,
+  hold,
+  swipe,
 }: PageRowProps) {
   const t = useTheme();
+  const { props: holding, menu, held } = useHoldMenu(title, disabled ? undefined : hold);
   // At accessibility sizes the value takes a line of its own, so the title keeps whole words.
   const large = useWindowDimensions().fontScale > 1.4;
   const fact = !!value && (
@@ -143,13 +150,13 @@ export function PageRow({
   );
   const row = (
     <Pressable
+      {...holding}
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={accessibilityValue ? { text: accessibilityValue } : undefined}
       accessibilityState={{ disabled }}
       disabled={disabled || !onPress}
       onPress={onPress}
-      onLongPress={onLongPress}
       style={({ pressed }) => ({
         flex: trailing || check ? 1 : undefined,
         minHeight: 60,
@@ -159,7 +166,7 @@ export function PageRow({
         paddingLeft: check ? spacing.md : spacing.lg,
         paddingRight: trailing ? 0 : spacing.lg,
         paddingVertical: spacing.md,
-        opacity: pressed ? 0.6 : 1,
+        opacity: pressed || held ? 0.6 : 1,
       })}
     >
       {leading}
@@ -192,15 +199,21 @@ export function PageRow({
     </Pressable>
   );
   // A control inside another control can't be reached with VoiceOver, so they sit side by side.
-  return trailing || check ? (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      {check}
-      {row}
-      {trailing}
-    </View>
-  ) : (
-    row
+  const whole = (
+    <>
+      {trailing || check ? (
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          {check}
+          {row}
+          {trailing}
+        </View>
+      ) : (
+        row
+      )}
+      {menu}
+    </>
   );
+  return swipe ? <SwipeRow {...swipe}>{whole}</SwipeRow> : whole;
 }
 
 /** One word at the end of a row that acts at once. */

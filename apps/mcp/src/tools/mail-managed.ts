@@ -180,15 +180,19 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "Prepare a managed Mail decision",
       description:
-        "Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. A revision keeps the saved urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear a date. A new decision starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.",
+        "Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. A revision of an open or snoozed decision keeps the saved urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear a date. A new decision, or one that follows a resolved or dismissed one, starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.",
       inputSchema: managedMailDecisionInput,
     },
     async ({ threadId, ...input }) =>
       apiResult(async () => {
-        // The API replaces the whole decision, so a revision carries over what it leaves out.
+        // The API replaces the whole decision, so a revision carries over what it leaves out. One
+        // that was answered or dismissed is over: a new message there starts without its dates.
         const saved = input.expectedVersion > 0 ? await api.getManagedMailDecision(threadId) : null;
         const kept =
-          saved?.obligationKey === (input.obligationKey ?? input.category) ? saved : null;
+          (saved?.state === "open" || saved?.state === "snoozed") &&
+          saved.obligationKey === (input.obligationKey ?? input.category)
+            ? saved
+            : null;
         return api.putManagedMailDecision(threadId, {
           ...input,
           consequential: input.consequential ?? kept?.consequential ?? false,

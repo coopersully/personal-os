@@ -2484,10 +2484,21 @@ export function createConnectorService({
     const changedSinceRead = sql`(${mailThreads.updatedAt} > ${readStartedAt}
       and ${mailThreads.deletedAt} is null
       and ${mailThreads.receivedAt} >= excluded.received_at)`;
+    // Only what the change touched stays. Marking a conversation read that the provider already has
+    // as read reports nothing later, so an archive made there would otherwise be dropped for good.
+    const stateBeforeChange = sql`(select ${auditEvents.before} from ${auditEvents}
+      where ${auditEvents.userId} = ${mailThreads.userId}
+        and ${auditEvents.entityType} = 'mail_thread'
+        and ${auditEvents.entityId} = ${mailThreads.id}
+        and ${auditEvents.action} = 'mail.thread.updated'
+        and ${auditEvents.createdAt} >= ${readStartedAt}
+      order by ${auditEvents.createdAt} limit 1)`;
+    const kept = (key: string, column: SQL) =>
+      sql`(${changedSinceRead} and ${stateBeforeChange} -> ${key}::text is distinct from to_jsonb(${column}))`;
     const mailboxState = {
-      remoteMailboxIds: sql`case when ${changedSinceRead} then ${mailThreads.remoteMailboxIds} else excluded.remote_mailbox_ids end`,
-      starred: sql`case when ${changedSinceRead} then ${mailThreads.starred} else excluded.starred end`,
-      unread: sql`case when ${changedSinceRead} then ${mailThreads.unread} else excluded.unread end`,
+      remoteMailboxIds: sql`case when ${kept("mailboxIds", sql`${mailThreads.remoteMailboxIds}`)} then ${mailThreads.remoteMailboxIds} else excluded.remote_mailbox_ids end`,
+      starred: sql`case when ${kept("starred", sql`${mailThreads.starred}`)} then ${mailThreads.starred} else excluded.starred end`,
+      unread: sql`case when ${kept("unread", sql`${mailThreads.unread}`)} then ${mailThreads.unread} else excluded.unread end`,
     };
     // Reading the same conversation again keeps its revision, so an open list can still act on it
     // and a prepared reply stays valid.

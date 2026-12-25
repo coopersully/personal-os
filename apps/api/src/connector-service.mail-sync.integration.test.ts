@@ -339,6 +339,33 @@ describe.sequential("connector service Mail synchronization", () => {
       });
     });
 
+    it("takes an archive made in Gmail when the person only opened the message", async () => {
+      const owned = await fixture();
+      await sync(owned, [remoteThread("handled", start, { arrivals: [] })]);
+      const before = await storedThread(owned.account.id);
+      // Gmail already has it read and archived, so marking it read there reports nothing later.
+      const handled = remoteThread("handled", start, {
+        arrivals: [],
+        mailboxIds: ["Label_1"],
+        starred: true,
+        unread: false,
+      });
+      await syncDuring(owned, handled, () =>
+        mail.updateThread(
+          owned.user.id,
+          before.id,
+          { unread: false },
+          person(owned.user.id),
+          "open-during-sync",
+        ),
+      );
+      expect(await storedThread(owned.account.id)).toMatchObject({
+        remoteMailboxIds: ["Label_1"],
+        starred: true,
+        unread: false,
+      });
+    });
+
     it("still shows a new message in a conversation archived meanwhile", async () => {
       const owned = await fixture();
       await sync(owned, [remoteThread("busy", start)]);

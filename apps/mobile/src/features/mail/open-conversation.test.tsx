@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   schedules: [] as { state: string }[],
   /** Conversations the person has answered, so they wait on someone else. */
   answered: new Set<string>(),
+  drafts: [] as unknown[],
   navigate: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
@@ -173,7 +174,7 @@ const api = {
   getMailSenderScreening: async () => ({ next: null, pending: 0 }),
   getMailRecap: h.recap,
   getMailLearning: async () => ({ habits: [], rules: [], suggestions: [] }),
-  listMailDrafts: async () => [],
+  listMailDrafts: async () => h.drafts,
   createMailDraft: async (input: CreateMailDraftInput) => ({
     ...input,
     id: id(7),
@@ -193,6 +194,7 @@ beforeEach(() => {
   h.others = [];
   h.schedules = [];
   h.answered.clear();
+  h.drafts = [];
   h.toast.loading.mockReturnValue("toast-1");
   h.threads = new Map([1, 2, 3, 4].map((n) => [id(n), summary(n)]));
   h.update.mockImplementation(async (thread: string, input: Record<string, unknown>) => {
@@ -356,4 +358,54 @@ it("keeps the counts line in step with an archive and a sent reply", async () =>
   );
   expect(await screen.findByText("1 waiting on others")).toBeVisible();
   expect(screen.getByText("2 need a reply")).toBeVisible();
+});
+
+it("asks before another draft or view replaces what was typed in the Drafts list", async () => {
+  h.drafts = [5, 6].map((n) => ({
+    accountId: account,
+    body: `Body ${n}`,
+    cc: [],
+    createdAt: "2026-11-09T14:00:00.000Z",
+    id: id(n),
+    subject: `Draft ${n}`,
+    threadId: null,
+    to: [{ address: "ada@example.test", name: null }],
+    updatedAt: "2026-11-09T14:00:00.000Z",
+  }));
+  h.href = "/mail?view=drafts";
+  const confirm = vi.spyOn(globalThis, "confirm").mockReturnValue(false);
+  const type = (value: string) => fireEvent.change(field("Message"), { target: { value } });
+  const leave = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Drafts, / }));
+    await act(async () => fireEvent.click(screen.getByText("Unread")));
+  };
+  try {
+    render(wrap(<BrowserMailWorkspace />));
+    fireEvent.click(await screen.findByRole("button", { name: /Draft 5/ }));
+    type("Half a thought");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Draft 6/ })));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(field("Message").value).toBe("Half a thought");
+    await leave();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(h.href).toBe("/mail?view=drafts");
+    expect(field("Message").value).toBe("Half a thought");
+
+    confirm.mockReturnValue(true);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Draft 6/ })));
+    expect(field("Message").value).toBe("Body 6");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    // A new message beside the list is asked the same way.
+    confirm.mockClear().mockReturnValue(false);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "New message" })));
+    type("Hello");
+    const writing = h.href;
+    await leave();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(h.href).toBe(writing);
+    expect(field("Message").value).toBe("Hello");
+  } finally {
+    confirm.mockRestore();
+  }
 });

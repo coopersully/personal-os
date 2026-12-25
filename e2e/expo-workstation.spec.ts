@@ -11,11 +11,12 @@ async function login(page: Page, key: "demo-full" | "qa-loaded") {
   await page.getByLabel("Password", { exact: true }).fill(demo.password);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/today$/);
-  // Today opens on the briefing's one-line verdict, read from the shared glance.
+  // Today opens on a sentence about the day. The greeting shown while it loads has no full stop.
   await expect(
-    page.locator(".expo-workspace-content").getByRole("heading", {
-      name: /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|Nothing left for today|Set up a workspace|can't see your workspaces/,
-    }),
+    page
+      .locator(".expo-workspace-content")
+      .getByRole("heading", { name: /[.!?]$|Set up a workspace|can't see your workspaces/ })
+      .first(),
   ).toBeVisible({ timeout: 30_000 });
 }
 

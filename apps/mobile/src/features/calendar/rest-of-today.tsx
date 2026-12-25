@@ -8,6 +8,7 @@ import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { actionToast } from "../../components/action-toast";
+import { Arrive } from "../../components/motion";
 import { useTheme } from "../../theme";
 import { useCalendarScope } from "./data";
 import { eventWhenLabel } from "./logic";
@@ -35,11 +36,14 @@ export function RestOfToday({
   lead,
   now,
   calendars,
+  eventsOnly = false,
 }: {
   today: CalendarToday;
   now: Date;
   lead: CalendarOccurrence | null;
   calendars: CalendarsById;
+  /** For Today at a Glance: the events left today, and nothing at all without one. */
+  eventsOnly?: boolean;
 }) {
   const open = useContext(CalendarEventNavigation);
   const { timeZone } = today;
@@ -78,6 +82,16 @@ export function RestOfToday({
   const rest = items.filter(onDay);
   // Late in the evening the next commitment can be just past midnight, so not part of today.
   const after = items.filter((item) => !onDay(item));
+  if (eventsOnly)
+    return rest.length ? (
+      <Arrive style={{ gap: 10 }}>
+        <SheetHeading
+          title="Rest of today"
+          fact={free ? `${durationLabel(today.freeTime.totalMinutes)} free` : undefined}
+        />
+        <RowGroup>{foldRoutines(rest).map(row)}</RowGroup>
+      </Arrive>
+    ) : null;
   return (
     <>
       {(rest.length > 0 || notes.length > 0 || free || caveats.length > 0) && (

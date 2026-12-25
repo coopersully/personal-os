@@ -13,7 +13,7 @@ export function compareVersions(a, b) {
 export function affectsDesktop(path) {
   if (/\.(md|test\.[cm]?[jt]sx?)$/.test(path)) return false;
   return (
-    /^(apps\/(desktop|web)\/|packages\/|patches\/)/.test(path) ||
+    /^(apps\/(desktop|mobile|web)\/|packages\/|patches\/)/.test(path) ||
     /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json)$/.test(path) ||
     path === ".github/workflows/release.yml"
   );

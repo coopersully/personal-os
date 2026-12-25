@@ -79,9 +79,6 @@ jobs:
           release_tag="$RELEASE_TAG"
           node apps/desktop/scripts/release-metadata.mjs "$release_tag"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @personal-os/web build
-        env:
-          VITE_API_BASE_URL: ${{ vars.PERSONAL_OS_API_BASE_URL }}
       - name: Require signing and production API configuration
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -113,9 +110,6 @@ jobs:
           PERSONAL_OS_WIDGET_PROFILE_BASE64: ${{ secrets.PERSONAL_OS_WIDGET_PROFILE_BASE64 }}
           PERSONAL_OS_UPDATER_PUBLIC_KEY: ${{ vars.NOHMI_UPDATER_PUBLIC_KEY }}
           PERSONAL_OS_KEYCHAIN_ACCESS_GROUP: ${{ vars.PERSONAL_OS_KEYCHAIN_ACCESS_GROUP }}
-          # Signed releases keep the Vite renderer until the desktop cutover is approved
-          # (docs/engineering/expo-web-migration.md, "Mac app renderer").
-          PERSONAL_OS_TAURI_CONFIG: src-tauri/tauri.vite.conf.json
         run: bash macos/scripts/release.sh
       - uses: actions/upload-artifact@v7
         with:

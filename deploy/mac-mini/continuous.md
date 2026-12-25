@@ -42,8 +42,8 @@ The deployed commit must be an ancestor of eligible main for normal updates. If
 the initially deployed migration branch is not merged, the controller waits; it
 never downgrades to an older main. The source directory must be owned by
 `nohmi-production`, mode 0700, and canonical (no symlink). Use the existing
-`sudo -n -H -u nohmi-production` operator access. Confirm `node`, `docker` (with
-Compose), `git`, `tar` and `age` are on the fixed LaunchAgent PATH and that disk
+`sudo -n -H -u nohmi-production` operator access. Confirm `node`, `corepack`, `docker` (with
+Buildx and Compose), `git`, `tar` and `age` are on the fixed LaunchAgent PATH and that disk
 space can hold builds and a local encrypted backup alongside the live services.
 
 The exact controller interfaces are:

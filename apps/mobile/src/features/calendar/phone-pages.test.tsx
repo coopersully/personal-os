@@ -7,6 +7,7 @@ import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import CalendarEventBlocksRoute from "../../app/calendar-event-blocks";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { useHeaderPage } from "../../components/header-page";
 import { CalendarCreateScreen } from "../settings/calendar-create";
@@ -988,6 +989,30 @@ it("adds an event from one short page, naming a clash while it can still be chan
       }),
     ),
   );
+});
+
+it("closes, and leaves once the event is added, when the form is the first page", async () => {
+  h.history = false;
+  h.params = { day: "2026-12-12", time: "18:00" };
+  mount(<CalendarEventEditRoute />);
+  const title = await screen.findByRole("textbox", { name: "Event title" });
+  await press("Close");
+  expect(h.replace).toHaveBeenLastCalledWith("/calendar");
+  fireEvent.change(title, { target: { value: "Drinks" } });
+  await press("Add event");
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenLastCalledWith({
+      pathname: "/calendar",
+      params: { date: "2026-12-12" },
+    }),
+  );
+  cleanup();
+  h.params = {};
+  h.replace.mockClear();
+  mount(<CalendarEventBlocksRoute />);
+  await press("Close");
+  expect(h.replace).toHaveBeenCalledWith("/calendar");
+  expect(h.back).not.toHaveBeenCalled();
 });
 
 it.each([

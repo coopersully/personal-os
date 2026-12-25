@@ -55,7 +55,7 @@ vi.mock("../../components/workspace-chrome", () => ({
 vi.mock("react-native-svg", () => ({ default: "svg" }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({
-  router: { push: h.push, back: h.back, navigate: vi.fn() },
+  router: { push: h.push, back: h.back, canGoBack: () => true, navigate: vi.fn() },
   useLocalSearchParams: () => h.params,
   usePreventRemove: (active: boolean) => {
     h.guard.active = active;

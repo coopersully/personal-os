@@ -23,6 +23,7 @@ import { hasPictures } from "../../components/picture-chrome";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { expoBrowserHref, nativeDestination } from "../../navigation/destinations";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useLeaveGuard } from "../shell/leave-guard";
 import { confirm } from "../tasks/ui";
@@ -136,7 +137,7 @@ function Unavailable({
         <Stack.Screen
           options={{
             title: editing ? "Edit event" : "New event",
-            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+            ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/calendar") }),
           }}
         />
       )}
@@ -293,7 +294,7 @@ function EventForm({
   };
   const dismiss = () => {
     if (writes.pending) return;
-    if (!sheet) router.back();
+    if (!sheet) leaveTo("/calendar");
     else if (edited) confirm("Discard changes?", "Unsaved edits will be lost.", leave);
     else leave();
   };
@@ -349,7 +350,7 @@ function EventForm({
       : await writes.create(sent.current);
     if (result.ok) {
       sheet?.saved();
-      return leave();
+      return exit({ family: "calendar", date: draft.startDate });
     }
     if (result.reason === "landed") return setBlocked("landed");
     // The calendar could not be read, so the choice stays as it was.
@@ -585,7 +586,7 @@ function EventForm({
           )}
           {blocked === "uncertain" && (
             <Section title="Recovery">
-              <Action label="Review calendar before creating again" onPress={leave} />
+              <Action label="Review calendar before creating again" onPress={review} />
               {/* Events are read from shown calendars only, so a hidden calendar cannot be
                   checked and offers no second create. */}
               {!!calendar?.isSelected && (

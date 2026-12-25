@@ -1,5 +1,5 @@
 import type { EventBlockMode } from "@personal-os/domain";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { editorDismissOptions } from "../../components/editor-header";
@@ -7,6 +7,7 @@ import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, FormBody, Section, ToggleRow } from "../../components/forms/form-rows";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import {
   isNotFound,
@@ -44,7 +45,7 @@ export function CalendarEventBlocksScreen() {
       <Stack.Screen
         options={{
           title: "Block time",
-          ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+          ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/calendar") }),
         }}
       />
       <FormBody>{children}</FormBody>

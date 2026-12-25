@@ -42,7 +42,7 @@ import { mailChatDraft } from "../manager/conversation-draft";
 import { listedAttachments, MessageAttachments } from "./attachments";
 import { MailEventLine, MailSummary, useSummaryFirst } from "./brief";
 import { MailComposer } from "./composer";
-import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
+import { type ComposerGuard, guardConversationComposer, leaveConversation } from "./composer-guard";
 import {
   confirmMailRead,
   retryMailRead,
@@ -206,12 +206,15 @@ function StandaloneReader(props: ReaderProps) {
   return <ConversationReader {...props} onViewed={triage.markViewed} />;
 }
 const eventKey = (event: MailBriefEvent) => `${event.startsAt}\n${event.title}`;
+/** Which message a composer holds, so asking for the same one again keeps what was typed. */
+const composeKey = ({ draft, form, title }: ComposeStart) => draft?.id ?? `${title}\n${form.to}`;
 function ConversationReader({
   thread,
   sourceMessageId,
   actions,
   compose = false,
   replying,
+  inline,
   sheet,
   needsYou,
   leave,
@@ -293,6 +296,10 @@ function ConversationReader({
   const replyOpened = useRef(false);
   const handledRequest = useRef<unknown>(undefined);
   const addressReply = useRef(false);
+  const endReply = useRef(() => {});
+  endReply.current = () => replying?.set(false);
+  const writing = useRef(composing);
+  writing.current = composing;
   const replyRequested = !!replying?.open;
   // A saved draft to review opens as itself rather than as a new reply.
   const replyDraft = replying?.draft;
@@ -335,8 +342,20 @@ function ConversationReader({
       // A new reply needs the conversation and the person's own address.
       if (!loaded?.length || !own) return;
       replyOpened.current = true;
-      addressReply.current = true;
-      setComposing(replyStart(thread, loaded, own));
+      const reply = replyStart(thread, loaded, own);
+      const open = () => {
+        addressReply.current = true;
+        setComposing(reply);
+      };
+      // A reply already open here stays with its text. Another kind of message is asked first,
+      // and keeping it withdraws the request, so Reply can ask again.
+      if (
+        composerGuard.current &&
+        writing.current &&
+        composeKey(writing.current) !== composeKey(reply)
+      )
+        composerGuard.current(open, () => endReply.current());
+      else open();
       return;
     }
     // A saved draft is complete in itself, but opens only once unsettled sends are restored.
@@ -368,6 +387,17 @@ function ConversationReader({
     setComposing(null);
     if (replying?.open) replying.set(false);
   };
+  /** Opens a message beside this conversation; one already being written is asked first. */
+  const write = (start: ComposeStart) => {
+    const open = () => {
+      addressReply.current = false;
+      setComposing(start);
+      if (replying?.open) replying.set(false);
+    };
+    if (composerGuard.current && composing && composeKey(composing) !== composeKey(start))
+      composerGuard.current(open);
+    else open();
+  };
   // A reply needs the person's own address to tell their messages from the other party's, so
   // it waits for that; a forward needs only the loaded conversation.
   const groupReply =
@@ -384,7 +414,7 @@ function ConversationReader({
           id: "reply-all",
           label: "Reply all",
           icon: "people",
-          onPress: () => setComposing(groupReply),
+          onPress: () => write(groupReply),
         },
       ]
     : [];
@@ -415,18 +445,20 @@ function ConversationReader({
     id: "discuss",
     label: "Ask agent",
     icon: "comment",
-    onPress: () => {
-      if (
-        !mailChatDraft
-          .forOwner(owner)
-          .attach({ id: thread.id, subject: decodeHTMLStrict(thread.subject) || "No subject" })
-      ) {
-        actionToast("Finish sending your Mail chat message first.").info();
-        return;
-      }
-      close();
-      router.navigate("/mail/chat");
-    },
+    onPress: () =>
+      leaveConversation(() => {
+        if (
+          !mailChatDraft
+            .forOwner(owner)
+            .attach({ id: thread.id, subject: decodeHTMLStrict(thread.subject) || "No subject" })
+        ) {
+          actionToast("Finish sending your Mail chat message first.").info();
+          return;
+        }
+        // In the browser the reader is part of the page this leaves, so only a sheet closes.
+        if (!inline) close();
+        router.navigate("/mail/chat");
+      }),
   };
   const discuss = agent ? [discussion] : [];
   const offered: readonly RowAction[] = [
@@ -447,7 +479,7 @@ function ConversationReader({
             id: "forward",
             label: "Forward",
             icon: "send" as const,
-            onPress: () => setComposing(forwardStart(thread, loaded)),
+            onPress: () => write(forwardStart(thread, loaded)),
           },
         ]
       : []),
@@ -635,7 +667,7 @@ function ConversationReader({
                 This conversation isn’t available
               </Text>
               <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
-                Message text is never stored on this iPhone, so reading it needs a connection.
+                Message text is never stored on this device, so reading it needs a connection.
               </Text>
               <SettingsAccentProvider workspace="mail">
                 {/* The row sizes the line to its label, so the label starts on the copy's edge. */}
@@ -746,7 +778,7 @@ function ConversationReader({
                       compose
                         ? (url) => {
                             try {
-                              setComposing(mailtoStart(thread.accountId, url));
+                              write(mailtoStart(thread.accountId, url));
                             } catch {
                               actionToast("Couldn’t open this email address.").error();
                             }
@@ -815,8 +847,8 @@ function ConversationReader({
       </View>
       {composing && (
         <MailComposer
-          // A saved draft replacing another composer starts a fresh one with its own state.
-          key={composing.draft?.id ?? "compose"}
+          // Another draft or kind of message starts a fresh composer with its own fields.
+          key={composeKey(composing)}
           start={composing}
           close={closeComposer}
           onGuard={(guard) => {

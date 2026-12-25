@@ -24,7 +24,7 @@ import {
   staleMailThread,
 } from "./browser-state";
 import { MailComposer } from "./composer";
-import { leaveConversation } from "./composer-guard";
+import { type ComposerGuard, guardConversationComposer, leaveConversation } from "./composer-guard";
 import { useMail, useMailAccounts, useMailConversationLayout } from "./data";
 import { newStart } from "./draft-logic";
 import { MailFilterMenu } from "./filter-menu";
@@ -86,6 +86,12 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const accountIds = pinned ?? destination.accounts;
   // Whether the open conversation was pushed over its list in this view, so closing it goes back.
   const pushed = useRef(false);
+  // A new message beside the drafts list is asked before the list is left, as any other is.
+  const releaseWriting = useRef<(() => void) | null>(null);
+  const guardWriting = (guard: ComposerGuard | null) => {
+    releaseWriting.current?.();
+    releaseWriting.current = guard && guardConversationComposer(guard);
+  };
   const go = (change: MailLocationChange, options?: { replace?: boolean }) => {
     const move = () => {
       pushed.current = false;
@@ -413,7 +419,11 @@ function Workspace({ destination }: { destination: MailDestination }) {
             </View>
             {sender && destination.compose !== "new" && composeAction}
             {sender && destination.compose === "new" && (
-              <MailComposer start={newStart(sender)} close={() => go({ compose: null })} />
+              <MailComposer
+                start={newStart(sender)}
+                close={() => go({ compose: null })}
+                onGuard={guardWriting}
+              />
             )}
           </>
         ) : (

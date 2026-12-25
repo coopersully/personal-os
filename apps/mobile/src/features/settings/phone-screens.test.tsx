@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { type PropsWithChildren, type ReactElement, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RowTiles } from "../../components/forms/row-look";
+import { WorkspaceIconsScreen } from "../appearance/workspace-icons";
 import { failedRuns, PhoneActivityScreen } from "./activity-phone";
 import { cadenceLine } from "./agent-cadence";
 import { AgentUpkeepScreen, rebaseSteps } from "./agent-upkeep";
@@ -166,6 +167,7 @@ vi.mock("../../components/forms/use-dirty-dismiss", () => ({
 vi.mock("../../components/forms/details-body", () => ({
   DetailsBody: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
+vi.mock("../appearance/app-icon-picker", () => ({ AppIconPicker: () => <p>App icons</p> }));
 vi.mock("../briefing/morning-settings", () => ({
   MorningBriefingSettings: () => <p>When your morning starts</p>,
 }));
@@ -460,12 +462,33 @@ describe("The pages behind Settings", () => {
 
   it("points to the iPhone for light and dark, with one toast when that fails", async () => {
     show(<PhoneLookScreen />);
+    expect(screen.getByText("App icons")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Widgets & Siri" }));
     expect(h.router.push).toHaveBeenCalledWith("/settings/widgets");
     h.openSettings.mockRejectedValueOnce(new Error("no"));
     fireEvent.click(screen.getByRole("button", { name: "iPhone settings for nohmi" }));
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
     expect(screen.queryByText("Couldn’t open iPhone settings")).toBeNull();
+  });
+
+  it("sets up a workspace icon from its own page, with one toast when that fails", async () => {
+    show(<PhoneLookScreen />);
+    fireEvent.click(await row("Workspace icons"));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/workspace-icons");
+    cleanup();
+    show(<WorkspaceIconsScreen />);
+    expect(h.title).toBe("Workspace icons");
+    for (const name of ["Today", "Mail", "Tasks", "Calendar", "Finances"]) {
+      fireEvent.click(await row(name));
+      expect(h.openURL).toHaveBeenLastCalledWith(
+        `https://nohmi.xyz/open/${name.toLowerCase()}/?add`,
+      );
+    }
+    for (const step of ["Tap Share", "Tap Add to Home Screen", "Tap Add"])
+      expect(screen.getByText(step)).toBeVisible();
+    h.openURL.mockRejectedValueOnce(new Error("no"));
+    fireEvent.click(await row("Mail"));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
   });
 });
 

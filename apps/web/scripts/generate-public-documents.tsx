@@ -19,6 +19,12 @@ import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { DocsHub, ResearchArticlePage } from "../src/features/public-site/docs-hub.js";
 import { PublicDocument } from "../src/features/public-site/document.js";
 import { guideChapters, legacyGuideChapters } from "../src/features/public-site/guide-pages.js";
+import {
+  homeScreenAsset,
+  homeScreenPage,
+  homeScreenPaths,
+  homeScreenWorkspaces,
+} from "../src/features/public-site/home-screen.js";
 import { LandingPage } from "../src/features/public-site/landing-page.js";
 import { publicDocuments } from "../src/features/public-site/layout.js";
 import {
@@ -231,13 +237,18 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
       `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>The nohmi guide · nohmi</title><meta name="robots" content="noindex"><link rel="canonical" href="${origin}/docs/guide/"><meta http-equiv="refresh" content="0; url=${target}"></head><body><p><a href="${target}">This guide moved. Continue to the nohmi guide.</a></p></body></html>\n`,
     );
   }
+  for (const workspace of homeScreenWorkspaces)
+    pages.set(`open/${workspace.id}`, homeScreenPage(workspace));
   return pages;
 }
 
-/** Every indexable public page, for /sitemap.xml. Legacy redirects stay out. */
+/** Every indexable public page, for /sitemap.xml. Legacy redirects and icon pages stay out. */
 export function sitemap(pages: Iterable<string>): string {
-  const legacy = new Set(legacyGuideChapters.map((chapter) => `docs/${chapter}`));
-  const paths = ["", ...[...pages].filter((path) => !legacy.has(path)).map((path) => `${path}/`)];
+  const unlisted = new Set([
+    ...legacyGuideChapters.map((chapter) => `docs/${chapter}`),
+    ...homeScreenPaths,
+  ]);
+  const paths = ["", ...[...pages].filter((path) => !unlisted.has(path)).map((path) => `${path}/`)];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths
     .map((path) => `  <url><loc>${origin}/${path}</loc></url>`)
     .join("\n")}\n</urlset>\n`;
@@ -341,6 +352,10 @@ async function requiredStaticFiles(): Promise<string[]> {
     "/brand/og.jpg",
     `/${landingSlug}/index.html`,
     ...activeCardPreviewFiles,
+    ...homeScreenWorkspaces.flatMap(({ id }) => [
+      homeScreenAsset(`${id}.png`),
+      homeScreenAsset(`${id}.webmanifest`),
+    ]),
     ...manifest.icons.map((icon) => icon.src),
   ];
 }

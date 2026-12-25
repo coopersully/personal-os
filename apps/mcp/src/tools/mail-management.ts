@@ -56,7 +56,7 @@ export function registerMailManagementTools(server: McpServer, api: PersonalOsAp
     {
       title: "Create mail draft",
       description:
-        "Save an editable draft in an owned sending account. This does not send mail. Requires mail:write.",
+        "Save an editable draft in an owned sending account. Choose a clientRequestId and send the same one on a retry, so the draft is never saved twice. This does not send mail. Requires mail:write.",
       inputSchema: createMailDraftInputSchema,
     },
     async (input) => apiResult(() => api.createMailDraft(input)),

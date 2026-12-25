@@ -5306,7 +5306,7 @@ Create or refresh one open important, upcoming, or follow-up attention item for 
 
 ## create_mail_draft
 
-Save an editable draft in an owned sending account. This does not send mail. Requires mail:write.
+Save an editable draft in an owned sending account. Choose a clientRequestId and send the same one on a retry, so the draft is never saved twice. This does not send mail. Requires mail:write.
 
 - Domain: mail; stage: commit; policy: approved_rule.
 - Grants (all): mail:write.
@@ -10482,6 +10482,18 @@ List audited actions by people, agents, and connectors, newest first. Returns ev
       "type": "string",
       "minLength": 1,
       "maxLength": 512
+    },
+    "actor": {
+      "description": "user lists what the person did themselves; agent lists what agents and connectors did for them. Leave out for both.",
+      "type": "string",
+      "enum": [
+        "agent",
+        "user"
+      ]
+    },
+    "changes": {
+      "description": "true lists only what changed, without routine syncs and check-ins. Keep the same actor and changes while paging.",
+      "type": "boolean"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"

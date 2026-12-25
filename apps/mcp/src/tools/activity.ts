@@ -170,11 +170,23 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
       inputSchema: z.object({
         limit: z.number().int().min(1).max(100).default(50),
         cursor: z.string().min(1).max(512).optional(),
+        actor: z
+          .enum(["agent", "user"])
+          .optional()
+          .describe(
+            "user lists what the person did themselves; agent lists what agents and connectors did for them. Leave out for both.",
+          ),
+        changes: z
+          .boolean()
+          .optional()
+          .describe(
+            "true lists only what changed, without routine syncs and check-ins. Keep the same actor and changes while paging.",
+          ),
       }),
       title: "List activity",
     },
-    async (input) =>
-      apiResult(() => api.listActivityPage({ cursor: input.cursor, limit: input.limit })),
+    async ({ changes, ...input }) =>
+      apiResult(() => api.listActivityPage({ ...input, ...(changes ? { changes } : {}) })),
   );
 
   server.registerTool(

@@ -1400,6 +1400,7 @@ describe.sequential("Finances glance", () => {
         dueDate: "2026-12-08",
         coveredBeforePayday: true,
       },
+      billsToPayday: [{ dueDate: "2026-12-08", amountCents: 120_000 }],
       openQuestions: 0,
       goal: {
         name: "Emergency fund",

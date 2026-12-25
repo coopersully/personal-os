@@ -11,6 +11,8 @@ import { RoutePreload } from "../features/shell/route-preload";
 import { dispatch, type ExpoDispatch } from "../navigation/dispatch";
 import { loadWebHost } from "../navigation/web-host-loader";
 
+export { ErrorScreen as ErrorBoundary } from "../features/shell/error-screen";
+
 // The compatibility host renders the whole web shell; it loads only when the shell is off.
 const CompatWebHost = lazy(async () => {
   const [compat, host] = await Promise.all([

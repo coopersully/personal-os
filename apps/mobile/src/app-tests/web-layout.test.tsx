@@ -3,7 +3,7 @@
 import { taskEditorRoute } from "@personal-os/client-features/tasks";
 import type { User } from "@personal-os/domain";
 import type { ExpoWebHost } from "@personal-os/web/expo-host";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Unmatched } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import { afterEach, expect, it, vi } from "vitest";
 type ExpoWorkspace = NonNullable<Parameters<typeof ExpoWebHost>[0]["workspace"]>;
 
 import type { QueryClient } from "@tanstack/react-query";
-import WebRootLayout from "../app/_layout.web";
+import WebRootLayout, { ErrorBoundary } from "../app/_layout.web";
 import NativeNotFound from "../app/+not-found";
 import WebNotFound from "../app/+not-found.web";
 import { queryClientSession } from "../features/auth/query-session";
@@ -20,6 +20,7 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("react-native", () => import("../../test/native"));
 const h = vi.hoisted(() => ({
   name: "tasks",
   path: "/tasks",
@@ -144,6 +145,22 @@ it("keeps the shared web shell inside the Expo navigator", async () => {
   expect(within(screen.getByTestId("expo-navigator")).getByText("shared web ui")).toHaveTextContent(
     "shared web ui",
   );
+});
+
+it("offers a reload and Today when a page fails, never a blank window", () => {
+  const location = { reload: vi.fn(), assign: vi.fn() };
+  vi.stubGlobal("location", location);
+  try {
+    render(<ErrorBoundary retry={async () => {}} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("This page couldn’t open");
+    // Drawing again would ask for the same missing file, so the way on is a new document.
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(location.reload).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Open Today" }));
+    expect(location.assign).toHaveBeenCalledExactlyOnceWith("/today");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("leaves unmatched web paths to the shared web UI", () => {

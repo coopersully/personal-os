@@ -61,3 +61,48 @@ describe("Google Calendar guests", () => {
     });
   });
 });
+
+describe("Google Calendar all-day changes", () => {
+  it("clears the date when an all-day event gets a time, and the time when it loses one", async () => {
+    const { body, connector } = google(timed, timed);
+
+    await connector.updateEvent(credentials, "primary", "event-1", null, {
+      allDay: false,
+      endsAt: "2026-07-13T14:00:00.000Z",
+      startsAt: "2026-07-13T13:00:00.000Z",
+      timezone: "America/New_York",
+    });
+    expect(body(0)).toEqual({
+      end: { date: null, dateTime: "2026-07-13T14:00:00.000Z", timeZone: "America/New_York" },
+      start: { date: null, dateTime: "2026-07-13T13:00:00.000Z", timeZone: "America/New_York" },
+    });
+
+    await connector.updateEvent(credentials, "primary", "event-1", null, {
+      allDay: true,
+      endsAt: "2026-07-14T04:00:00.000Z",
+      startsAt: "2026-07-13T04:00:00.000Z",
+      timezone: "America/New_York",
+    });
+    expect(body(1)).toEqual({
+      end: { date: "2026-07-14", dateTime: null },
+      start: { date: "2026-07-13", dateTime: null },
+    });
+  });
+
+  it("creates an event without clearing fields it never had", async () => {
+    const { body, connector } = google(timed);
+    await connector.createEvent(credentials, "primary", {
+      allDay: false,
+      calendarId: "11111111-1111-4111-8111-111111111111",
+      endsAt: "2026-07-13T14:00:00.000Z",
+      startsAt: "2026-07-13T13:00:00.000Z",
+      timezone: "UTC",
+      title: "Sync",
+    });
+    expect(body()).toEqual({
+      end: { dateTime: "2026-07-13T14:00:00.000Z", timeZone: "UTC" },
+      start: { dateTime: "2026-07-13T13:00:00.000Z", timeZone: "UTC" },
+      summary: "Sync",
+    });
+  });
+});

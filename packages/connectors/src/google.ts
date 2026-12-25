@@ -1417,7 +1417,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       );
       url.searchParams.set("conferenceDataVersion", "1");
       const result = await authenticatedRequest(credentials, url.toString(), {
-        body: JSON.stringify(toGoogleEvent(input)),
+        body: JSON.stringify(toGoogleEvent(input, { patch: true })),
         ...(etag ? { headers: { "if-match": etag } } : {}),
         method: "PATCH",
       });
@@ -1722,8 +1722,15 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
   };
 }
 
-function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<string, unknown> {
+function toGoogleEvent(
+  input: CreateEventInput | UpdateEventInput,
+  options: { patch?: boolean } = {},
+): Record<string, unknown> {
   const value: Record<string, unknown> = {};
+  // PATCH merges start and end with what is stored, and Google refuses an event holding both a
+  // date and a time, so switching all-day on or off clears the other form.
+  const timed = options.patch ? { date: null } : {};
+  const dated = options.patch ? { dateTime: null } : {};
   const conferenceUrl = "conferenceUrl" in input ? input.conferenceUrl : undefined;
   const conferenceProvider = "conferenceProvider" in input ? input.conferenceProvider : undefined;
   if (input.title !== undefined) value.summary = input.title;
@@ -1742,13 +1749,13 @@ function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<strin
   const allDay = input.allDay ?? false;
   if (input.startsAt !== undefined) {
     value.start = allDay
-      ? { date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.startsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.startsAt, timeZone: input.timezone };
   }
   if (input.endsAt !== undefined) {
     value.end = allDay
-      ? { date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.endsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.endsAt, timeZone: input.timezone };
   }
   return value;
 }

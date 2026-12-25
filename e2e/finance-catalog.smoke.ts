@@ -240,7 +240,7 @@ for (const account of qaFixtureAccounts) {
     }
 
     expect(snapshot.completedAt).not.toBeNull();
-    const content = page.locator(".expo-workspace-content");
+    const content = page.getByRole("main");
     const cash = transition ? "$30,875.34" : overview.get(key);
     await expect(content.getByRole("button", { name: `Cash, ${cash}`, exact: true })).toBeVisible();
     if (key === "qa-finance-reconnect") expect(glance.reasonCode).toBe("reconnect_needed");

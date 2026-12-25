@@ -11,7 +11,7 @@ import {
   weekPlanAutomaticSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
-import { result } from "../tool-result.js";
+import { apiResult, result } from "../tool-result.js";
 
 /** Auditing and daily-context MCP adapters. Execution behavior remains in the API. */
 export function registerActivityTools(server: McpServer, api: PersonalOsApiClient): void {
@@ -23,7 +23,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
         "Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. Read the source revision first and reuse the same proposal ID on retry.",
       inputSchema: scheduleProposalSchema,
     },
-    async (input) => result(await api.createScheduleProposal(input)),
+    async (input) => apiResult(() => api.createScheduleProposal(input)),
   );
   const thread = z.object({ workspace: specialistWorkspaceSchema });
   server.registerTool(
@@ -34,7 +34,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
         "Read recent manager requests and specialist replies in an authorized workspace.",
       inputSchema: thread,
     },
-    async ({ workspace }) => result(await api.listSpecialistRequests(workspace)),
+    async ({ workspace }) => apiResult(() => api.listSpecialistRequests(workspace)),
   );
   server.registerTool(
     "ask_workspace_specialist",
@@ -44,7 +44,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
         "Queue an attributed request for the selected workspace. Reuse the same request ID on retry. The specialist keeps its existing permissions.",
       inputSchema: thread.extend(specialistPromptSchema.shape),
     },
-    async ({ workspace, id, prompt }) => result(await api.askSpecialist(workspace, id, prompt)),
+    async ({ workspace, id, prompt }) => apiResult(() => api.askSpecialist(workspace, id, prompt)),
   );
   server.registerTool(
     "claim_specialist_request",
@@ -53,7 +53,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
       description: "Claim a queued specialist request for five minutes before processing it.",
       inputSchema: thread.extend({ id: z.uuid() }),
     },
-    async ({ workspace, id }) => result(await api.claimSpecialistRequest(workspace, id)),
+    async ({ workspace, id }) => apiResult(() => api.claimSpecialistRequest(workspace, id)),
   );
   server.registerTool(
     "answer_specialist_request",
@@ -64,7 +64,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
       inputSchema: thread.extend({ id: z.uuid(), ...specialistResultSchema.shape }),
     },
     async ({ workspace, id, lease, answer }) =>
-      result(await api.answerSpecialistRequest(workspace, id, lease, answer)),
+      apiResult(() => api.answerSpecialistRequest(workspace, id, lease, answer)),
   );
   server.registerTool(
     "get_weekly_check_in",
@@ -174,7 +174,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
       title: "List activity",
     },
     async (input) =>
-      result(await api.listActivityPage({ cursor: input.cursor, limit: input.limit })),
+      apiResult(() => api.listActivityPage({ cursor: input.cursor, limit: input.limit })),
   );
 
   server.registerTool(

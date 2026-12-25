@@ -14,6 +14,16 @@ import {
 import { z } from "zod";
 import { apiResult } from "../tool-result.js";
 
+const decisionFields = upsertManagedMailDecisionSchema.shape;
+/** The decision input without defaults, so a revision can tell a value left out from a reset one. */
+const managedMailDecisionInput = upsertManagedMailDecisionSchema.extend({
+  consequential: decisionFields.consequential.unwrap().optional(),
+  deadlineAt: decisionFields.deadlineAt.unwrap().optional(),
+  expectedReplyAt: decisionFields.expectedReplyAt.unwrap().optional(),
+  threadId: idSchema,
+  urgency: decisionFields.urgency.unwrap().optional(),
+});
+
 export function registerManagedMailTools(server: McpServer, api: PersonalOsApiClient) {
   server.registerTool(
     "get_saved_mail_views",
@@ -170,9 +180,26 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "Prepare a managed Mail decision",
       description:
-        "Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. Ordered reply segments support editable details, dates and times. Does not send mail.",
-      inputSchema: upsertManagedMailDecisionSchema.safeExtend({ threadId: idSchema }),
+        "Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. A revision keeps the saved urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear a date. A new decision starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.",
+      inputSchema: managedMailDecisionInput,
     },
-    async ({ threadId, ...input }) => apiResult(() => api.putManagedMailDecision(threadId, input)),
+    async ({ threadId, ...input }) =>
+      apiResult(async () => {
+        // The API replaces the whole decision, so a revision carries over what it leaves out.
+        const saved = input.expectedVersion > 0 ? await api.getManagedMailDecision(threadId) : null;
+        const kept =
+          saved?.obligationKey === (input.obligationKey ?? input.category) ? saved : null;
+        return api.putManagedMailDecision(threadId, {
+          ...input,
+          consequential: input.consequential ?? kept?.consequential ?? false,
+          deadlineAt:
+            input.deadlineAt === undefined ? (kept?.deadlineAt ?? null) : input.deadlineAt,
+          expectedReplyAt:
+            input.expectedReplyAt === undefined
+              ? (kept?.expectedReplyAt ?? null)
+              : input.expectedReplyAt,
+          urgency: input.urgency ?? kept?.urgency ?? "digest",
+        });
+      }),
   );
 }

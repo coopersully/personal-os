@@ -66,8 +66,14 @@ export function registerMailManagementTools(server: McpServer, api: PersonalOsAp
     {
       title: "Update mail draft",
       description:
-        "Replace draft content using its observed updatedAt as expectedUpdatedAt. This does not send mail. Requires mail:write.",
-      inputSchema: updateMailDraftInputSchema.safeExtend({ draftId: idSchema }),
+        "Replace a whole draft using its observed updatedAt as expectedUpdatedAt. Send every field, copying the ones that stay the same from list_mail_drafts: an empty to or cc removes those recipients, and a null threadId turns a reply into a new conversation. This does not send mail. Requires mail:write.",
+      // The API clears what an update leaves out, so nothing here may be left out by accident.
+      inputSchema: updateMailDraftInputSchema.safeExtend({
+        cc: updateMailDraftInputSchema.shape.cc.unwrap(),
+        draftId: idSchema,
+        threadId: updateMailDraftInputSchema.shape.threadId.unwrap(),
+        to: updateMailDraftInputSchema.shape.to.unwrap(),
+      }),
     },
     async ({ draftId, ...input }) => apiResult(() => api.updateMailDraft(draftId, input)),
   );

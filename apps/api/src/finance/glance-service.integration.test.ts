@@ -1990,6 +1990,20 @@ describe.sequential("Finances glance", () => {
       leftToSpend: null,
       nextBill: { name: "Rent", coveredBeforePayday: null },
     });
+    // An agent reads what the screens show, not an amount they hold back.
+    const agent = createFinanceService({ db: database.db, now });
+    await expect(agent.getLeftToSpend(other.person.id)).resolves.toEqual({
+      amountCents: null,
+      untilDate: null,
+      unavailableReason: "reconnect_needed",
+    });
+    const fine = await ready();
+    const shown = (await service().getFinanceGlance(fine.person.id)).leftToSpend;
+    expect(shown?.amountCents).toBe(130_000);
+    await expect(agent.getLeftToSpend(fine.person.id)).resolves.toEqual({
+      ...shown,
+      unavailableReason: null,
+    });
   });
 
   it("asks to set up Finances only before onboarding and any connected bank", async () => {
@@ -2004,6 +2018,9 @@ describe.sequential("Finances glance", () => {
       goal: null,
       lastVerdictChange: { from: null, to: "not_set_up" },
     });
+    await expect(
+      createFinanceService({ db: database.db, now }).getLeftToSpend(person.id),
+    ).resolves.toMatchObject({ amountCents: null, unavailableReason: "not_set_up" });
     await database.db.insert(financeOnboardingStates).values({
       userId: person.id,
       revision: 1,

@@ -6,7 +6,8 @@ import { createFinanceApi, type FinanceRequest } from "./finances.js";
 describe("Finance position client", () => {
   it("maps bounded scopes without adding tenant identity", async () => {
     const position = { revision: "position-1" };
-    const request = vi.fn(async () => ({ position })) as unknown as FinanceRequest;
+    const leftToSpend = { amountCents: 42_000, untilDate: "2026-09-30", unavailableReason: null };
+    const request = vi.fn(async () => ({ position, leftToSpend })) as unknown as FinanceRequest;
     const api = createFinanceApi(request);
 
     await expect(
@@ -18,7 +19,7 @@ describe("Finance position client", () => {
         from: "2026-09-01",
         through: "2026-09-30",
       }),
-    ).resolves.toEqual(position);
+    ).resolves.toEqual({ ...position, leftToSpend });
     await api.getFinancePosition({ accountIds: [], from: "2026-09-01", through: "2026-09-30" });
 
     expect(vi.mocked(request).mock.calls).toEqual([

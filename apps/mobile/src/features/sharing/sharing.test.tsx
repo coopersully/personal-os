@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { Friend, ProjectInvite, SharedProject, Task } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -379,7 +380,11 @@ it("opens an invite link as a decision and lands in the joined project", async (
   expect(h.back).toHaveBeenCalled();
   cleanup();
   h.api.previewProjectInvite = vi.fn(async () => {
-    throw new Error("This invite has expired. Ask for a new link.");
+    throw new ApiClientError({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "This invite has expired. Ask for a new link.",
+    });
   });
   await wrap(<ProjectInviteScreen />);
   expect(await screen.findByText("This invite has expired. Ask for a new link.")).toBeVisible();
@@ -387,6 +392,19 @@ it("opens an invite link as a decision and lands in the joined project", async (
   h.params = {};
   await wrap(<ProjectInviteScreen />);
   expect(screen.getByText("This invite link isn’t valid. Ask for a new one.")).toBeVisible();
+});
+
+it("reads an invite link again after a lost connection, without calling the link bad", async () => {
+  h.params = { token: "tok_en-1" };
+  h.api.previewProjectInvite = vi.fn(async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  await wrap(<ProjectInviteScreen />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByText("Failed to fetch")).toBeNull();
+  h.api.previewProjectInvite.mockImplementation(async () => invite);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: /^Yes/ })).toBeVisible();
 });
 
 it("routes a web invite link to the invite screen", () => {

@@ -77,7 +77,7 @@ export function homeScreenPage({ id, label }: (typeof homeScreenWorkspaces)[numb
 <main class="steps">
 <h1>Add ${label} to your Home Screen</h1>
 <ol>
-<li>Tap Share in Safari. If you don’t see it, tap the three dots first.</li>
+<li>Tap Share in Safari. If you don’t see it, tap the menu button beside the address first.</li>
 <li>Tap Add to Home Screen. It may be under View More.</li>
 <li>Tap Add.</li>
 </ol>

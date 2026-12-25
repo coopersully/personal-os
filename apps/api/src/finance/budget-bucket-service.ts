@@ -76,7 +76,8 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
       .select({ timezone: users.planningTimezone })
       .from(users)
       .where(eq(users.id, userId));
-    const spent = new Map<string, number>();
+    /** Null is spending with no category yet. */
+    const spent = new Map<string | null, number>();
     if (!owner) return spent;
     const asOf = now();
     const today = budgetPlanningDate(asOf, owner.timezone);
@@ -96,8 +97,7 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
     };
     const evidence = await loadFinanceSpendingEvidence(executor, userId, asOf.toISOString(), scope);
     for (const row of projectFinanceSpending(evidence, scope).contributions)
-      if (row.categoryId)
-        spent.set(row.categoryId, (spent.get(row.categoryId) ?? 0) + row.netCents);
+      spent.set(row.categoryId, (spent.get(row.categoryId) ?? 0) + row.netCents);
     return spent;
   }
 
@@ -162,7 +162,10 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
     const unmappedBudget = budgeted.get(null) ?? 0;
     const unmappedSpent = Math.max(
       0,
-      [...spent].reduce((sum, [id, cents]) => (bucketOf.has(id) ? sum : sum + cents), 0),
+      [...spent].reduce(
+        (sum, [id, cents]) => (id === null || bucketOf.has(id) ? sum : sum + cents),
+        0,
+      ),
     );
     rollups.push({
       bucketId: null,
@@ -186,6 +189,7 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
         isActive: taxonomy.isActive,
         name: taxonomy.name,
         rollups,
+        uncategorizedSpent: Math.max(0, spent.get(null) ?? 0) / 100,
         updatedAt: taxonomy.updatedAt.toISOString(),
         version: taxonomy.version,
       },

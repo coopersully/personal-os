@@ -29,6 +29,12 @@ async function written(page: Page, path: RegExp, method: string, act: () => Prom
   return response;
 }
 
+/** A failed save shows once, in the form, with no toast as well (docs/design/feedback.md). */
+async function saysInForm(page: Page, message: RegExp) {
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(message);
+  await expect(page.getByText(message)).toHaveCount(1);
+}
+
 /** A saved editor closes itself; loading another page before that would interrupt it. */
 const closed = (field: Locator) => expect(field).toHaveCount(0);
 
@@ -107,7 +113,7 @@ test("a task is added, found by search, completed and gone after a reload", asyn
   await expect(page.getByRole("button", { name: `Open task: ${name}` })).toHaveCount(0);
 });
 
-test("a failed task write says so in one toast and keeps the draft", async ({ page }) => {
+test("a failed task write says so once in the form and keeps the draft", async ({ page }) => {
   await signInAs(page, "demo-full");
   await page.goto("/tasks");
   await page.getByRole("main").getByRole("button", { name: "Add task", exact: true }).click();
@@ -122,13 +128,7 @@ test("a failed task write says so in one toast and keeps the draft", async ({ pa
       : route.continue(),
   );
   await page.getByRole("main").getByRole("button", { name: "Add task", exact: true }).click();
-  await expect(
-    page
-      .locator('[aria-live="polite"]')
-      .getByText(/couldn.t|not (added|saved)|try again/i)
-      .first(),
-  ).toBeVisible();
-  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  await saysInForm(page, /^Couldn’t confirm the result\./);
   await expect(field).toHaveValue("Kept after a failure");
 });
 
@@ -193,7 +193,7 @@ test("a profile change saves, survives a reload and can be put back", async ({ p
   await expect(save).toBeDisabled();
 });
 
-test("an unconfirmed settings save says so in a toast, keeps the edit and recovers", async ({
+test("an unconfirmed settings save says so above Save, keeps the edit and recovers", async ({
   page,
 }) => {
   await signInAs(page, "demo-full");
@@ -217,8 +217,7 @@ test("an unconfirmed settings save says so in a toast, keeps the edit and recove
   await tags.click();
   await save.click();
   const main = page.getByRole("main");
-  await expect(page.getByText(/^Couldn’t confirm the result\./)).toBeVisible();
-  await expect(main.getByText(/Couldn’t confirm the result/)).toHaveCount(0);
+  await saysInForm(page, /^Couldn’t confirm the result\./);
   await expect(page.getByText("private diagnostic")).toHaveCount(0);
   await expect(tags).toBeChecked({ checked: !before });
   // The write may have landed, so the page reads the saved settings before it saves again.

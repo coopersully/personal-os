@@ -1,7 +1,9 @@
 # nohmi — Implementation Log
 
-## 2026-12-25 — Back and calendar keys work in the browser, and tests run on the shipped interface
+## 2026-12-25 — Browser fixes, and browser tests run on the shipped interface
 
+- **Detailed view** in Finances opens the detailed page instead of Today.
+- Messages show inside the window on the account recovery screen.
 - A phone browser's Back returns to the workspace you switched from instead of leaving nohmi.
 - The calendar's keyboard shortcuts keep working after you page to another week or month.
 - Browser acceptance now runs on the Expo web release candidate, and a change to the Expo app selects it.

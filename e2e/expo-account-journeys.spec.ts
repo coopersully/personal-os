@@ -3,6 +3,7 @@ import { createApiClient } from "@personal-os/api-client";
 import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { apiPort } from "./renderer.js";
+import { submitSignIn } from "./session.js";
 
 // Registration, account setup and sign-in in the interface production serves: the Expo web
 // export with its native shell. The Vite versions of these journeys live in product.spec.ts.
@@ -46,9 +47,7 @@ async function register(page: Page, email: string) {
 }
 
 async function signIn(page: Page, account: { email: string; password: string }) {
-  await page.getByLabel("Email", { exact: true }).fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await submitSignIn(page, account);
 }
 
 const savedSetup = (page: Page) =>

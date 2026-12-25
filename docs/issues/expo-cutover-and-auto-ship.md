@@ -69,8 +69,14 @@ No browser test covers these on the new screens any more; the Expo app's unit te
 - Weather failure on Today.
 - The desktop title bar and sidebar shortcuts.
 
-Moving to the new screens found three bugs, all fixed: **Detailed view** in Finances opened Today, a phone
-browser's Back left nohmi after switching workspaces, and the calendar's keyboard shortcuts stopped after paging once.
+Moving to the new screens found four bugs, all fixed:
+
+- **Detailed view** in Finances opened Today.
+- A phone browser's Back left nohmi after switching workspaces.
+- The calendar's keyboard shortcuts stopped after paging once.
+- Messages were drawn above the window on the account recovery screen, whose only feedback they are.
+
+Still open: text typed into sign-in before its script has loaded can be lost.
 
 ## Accepted follow-ups
 

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { submitSignIn } from "./session.js";
 
 const { published }: { published: string[] } = JSON.parse(
   readFileSync(new URL("../apps/web/content/public/research.json", import.meta.url), "utf8"),
@@ -277,9 +278,7 @@ test("login restores a protected destination and does not replace the product ro
 }) => {
   await page.goto("/settings?page=security");
   await expect(page).toHaveURL(/\/login\?next=/);
-  await page.getByLabel("Email", { exact: true }).fill("demo+full@nohmi.test");
-  await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await submitSignIn(page, { email: "demo+full@nohmi.test", password: "#%YxqD2Kz%8S#3" });
   await expect(page).toHaveURL(/\/settings\?page=security$/);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.addInitScript(() => {

@@ -1,11 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
+import { submitSignIn } from "./session.js";
 import { todayHeading } from "./today.js";
 
 async function login(page: Page) {
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("demo+full@nohmi.test");
-  await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await submitSignIn(page, { email: "demo+full@nohmi.test", password: "#%YxqD2Kz%8S#3" });
   await expect(todayHeading(page)).toBeVisible({ timeout: 30_000 });
 }
 

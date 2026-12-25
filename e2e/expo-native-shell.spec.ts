@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { submitSignIn } from "./session.js";
 
 // Captures the signed-in shell at desktop and phone widths for the Expo-native shell (NOH-140).
 // PERSONAL_OS_E2E_SHELL_SHOTS names the directory; without it the spec is skipped.
@@ -19,9 +20,7 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/today");
   await expect(page).toHaveURL(/\/login\?next=%2Ftoday$/, { timeout: 60_000 });
-  await page.getByLabel("Email", { exact: true }).fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await submitSignIn(page, account);
   await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: width > 600 ? 800 : 844 });

@@ -8,6 +8,7 @@ import {
   journeyTaskTitle,
   readJourneyTask,
 } from "./installed-task-journey.js";
+import { submitSignIn } from "./session.js";
 import { todayHeading } from "./today.js";
 
 // NOH-147: the browser half of the installed task journey. The iPhone half is the Maestro flow in
@@ -28,9 +29,7 @@ async function login(page: Page, account: { email: string; password: string }) {
   );
   await page.goto("/login", { waitUntil: "domcontentloaded", timeout: 90_000 });
   await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 75_000 });
-  await page.getByLabel("Email", { exact: true }).fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await submitSignIn(page, account);
   await expect(page).toHaveURL(/\/today$/);
 }
 

@@ -10,6 +10,7 @@ import {
   verifyFinanceChatThroughOriginalAgent,
 } from "./finance-setup-fixtures.js";
 import { financeLegacyBrowserAccounts } from "./finance-setup-legacy.js";
+import { submitSignIn } from "./session.js";
 
 // Runs under both repository projects. The server prepares historical canonical
 // records before the actual published migration; browser tests never insert grants.
@@ -26,9 +27,7 @@ test.describe("durable Finance manual setup", () => {
     if (!persona) throw new Error(`Missing legacy fixture for ${info.project.name}`);
     async function login(account: { email: string; password: string }) {
       await page.goto("/login");
-      await page.getByLabel("Email", { exact: true }).fill(account.email);
-      await page.getByLabel("Password", { exact: true }).fill(account.password);
-      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await submitSignIn(page, account);
       await expect(page).not.toHaveURL(/\/login(?:[/?#]|$)/);
       return browserFinanceHuman(page, runtimeURL);
     }

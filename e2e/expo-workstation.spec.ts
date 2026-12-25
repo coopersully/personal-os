@@ -1,29 +1,15 @@
-import { expect, type Page, test } from "@playwright/test";
-import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
-import { todayHeading } from "./today.js";
-
-async function login(page: Page, key: "demo-full") {
-  const demo = qaFixtureAccounts.find((account) => account.key === key);
-  if (!demo) throw new Error(`The ${key} QA fixture is required.`);
-  await page.goto("/login", { waitUntil: "domcontentloaded", timeout: 90_000 });
-  // A clean Metro cache compiles its initial bundle on this first browser request.
-  await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 75_000 });
-  await page.getByLabel("Email", { exact: true }).fill(demo.email);
-  await page.getByLabel("Password", { exact: true }).fill(demo.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/today$/);
-  await expect(todayHeading(page)).toBeVisible({ timeout: 30_000 });
-}
+import { expect, test } from "@playwright/test";
+import { signInAs } from "./session.js";
 
 test("Expo Finances opens the detailed view and comes back to the same page", async ({ page }) => {
   test.setTimeout(120_000);
-  await login(page, "demo-full");
+  await signInAs(page, "demo-full");
   const workspace = page.getByRole("main");
   await page.goto("/finances/accounts");
   await expect(workspace.getByText("Emergency savings", { exact: true }).first()).toBeVisible();
   await workspace.getByRole("link", { name: "Detailed view" }).click();
   await expect(page).toHaveURL(/\/finances\/accounts\?layout=expanded$/);
-  await expect(page.getByRole("searchbox", { name: "Search accounts" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Search accounts" })).toBeVisible();
   await page.goBack();
   await expect(workspace.getByRole("link", { name: "Detailed view" })).toBeVisible();
   // The chat page is the chat, so the side chat must not open beside it.
@@ -42,7 +28,7 @@ test("Expo workstation keeps a chat draft and a deferred decision across indepen
   page.setDefaultTimeout(15_000);
   // Messages lists decisions once an agent is connected, which only this persona has.
   const persona = "demo-full";
-  await login(page, persona);
+  await signInAs(page, persona);
   const workspace = page.getByRole("main");
   const second = await browser.newContext({
     baseURL: new URL(page.url()).origin,
@@ -51,7 +37,7 @@ test("Expo workstation keeps a chat draft and a deferred decision across indepen
   });
   try {
     const peer = await second.newPage();
-    await login(peer, persona);
+    await signInAs(peer, persona);
     if (!isMobile) {
       const draft = "Review my schedule after lunch";
       await page
@@ -95,7 +81,7 @@ test("Expo Mail reads a deep-linked conversation and saves a reply for review", 
   page,
 }) => {
   test.setTimeout(180_000);
-  await login(page, "demo-full");
+  await signInAs(page, "demo-full");
   const summaries = await page.request.get("/v1/mail/thread-summaries?mailboxRole=inbox&limit=1");
   expect(summaries.ok()).toBe(true);
   const thread = (await summaries.json()).threads[0];
@@ -130,7 +116,7 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "The week grid is the desktop layout.");
   test.setTimeout(180_000);
-  await login(page, "demo-full");
+  await signInAs(page, "demo-full");
   await page.goto("/calendar?view=week&follow=0", { waitUntil: "domcontentloaded" });
   const grid = page.locator("[data-calendar-grid]");
   const toolbar = grid.getByRole("toolbar", { name: "Calendar week navigation" });

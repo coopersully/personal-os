@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { immutableCacheControl } from "./export-host.js";
 import { renderer } from "./renderer.js";
+import { submitSignIn } from "./session.js";
 import { todayHeading } from "./today.js";
 
 const fixture = qaFixtureAccounts.find((candidate) => candidate.key === "demo-full");
@@ -21,9 +22,7 @@ async function expectToday(page: Page) {
 
 async function signIn(page: Page) {
   await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 60_000 });
-  await page.getByLabel("Email", { exact: true }).fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await submitSignIn(page, account);
 }
 
 test("opens signup on the candidate without submitting an invitation", async ({ page }) => {

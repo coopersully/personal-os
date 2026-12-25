@@ -2460,3 +2460,37 @@ it("reaches later purchases, says when a list failed, and refreshes after closin
   expect(h.success).not.toHaveBeenCalled();
   refreshed.mockRestore();
 });
+
+it("points out a deposit that returns exactly one earlier purchase", async () => {
+  h.params = { id: credit.id };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  const found = (items: unknown[], nextCursor: string | null = null) =>
+    h.api.listFinanceTransactions.mockResolvedValue({ items, nextCursor });
+  found([{ ...transaction, amount: 5 }]);
+  mount(<FinanceTransactionScreen />);
+  fireEvent.click((await screen.findByText("Is this a refund?")).closest("button") as HTMLElement);
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-transaction-edit",
+    params: { id: credit.id, field: "refund" },
+  });
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ minAmount: 5, maxAmount: 5, from: "2026-08-14", to: "2026-11-12" }),
+  );
+  // Two equal purchases, or none, leave the question to the menu.
+  for (const items of [[transaction, other], []]) {
+    cleanup();
+    h.api.listFinanceTransactions.mockClear();
+    found(items);
+    mount(<FinanceTransactionScreen />);
+    await waitFor(() => expect(h.api.listFinanceTransactions).toHaveBeenCalled());
+    await screen.findByText("Message nohmi");
+    expect(screen.queryByText("Is this a refund?")).toBeNull();
+  }
+  // A purchase never asks.
+  cleanup();
+  h.api.listFinanceTransactions.mockClear();
+  h.api.getFinanceTransaction.mockResolvedValue({ data: transaction });
+  mount(<FinanceTransactionScreen />);
+  await screen.findByText("Message nohmi");
+  expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
+});

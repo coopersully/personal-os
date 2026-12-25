@@ -130,9 +130,10 @@ it("gives Claude's mark only to Claude's own address", async () => {
   cleanup();
   h.api.getOAuthApproval.mockResolvedValue({ ...approval, returnsTo: "claude.example.com" });
   open();
-  // The name is the app's own claim, so it stays a plain letter and the real address is shown.
-  expect(await screen.findByTestId("mark")).not.toHaveTextContent(/^claude$/);
-  expect(screen.getByText("claude.example.com")).toBeInTheDocument();
+  // The name is the app's own claim, so it gets a plain letter and the real address is shown.
+  expect(await screen.findByText("claude.example.com")).toBeInTheDocument();
+  expect(screen.queryByTestId("mark")).toBeNull();
+  expect(screen.getByText("C")).toBeInTheDocument();
 });
 
 it("offers no choice when an app needs everything it asked for", async () => {

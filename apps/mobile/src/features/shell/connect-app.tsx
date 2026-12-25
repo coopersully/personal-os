@@ -43,8 +43,8 @@ const levels: Record<AgentAccessLevel, string> = { off: "Off", read: "Read", cha
  * The mark follows the address the answer goes to. Any app can call itself Claude when it asks, so
  * its name alone never earns a brand's artwork.
  */
-const brandOf = (host: string, name: string) =>
-  host === "claude.ai" || host === "claude.com" ? "claude" : name;
+const brandOf = (host: string) =>
+  host === "claude.ai" || host === "claude.com" ? "claude" : undefined;
 
 /** Local apps return to a port on this computer, which means nothing to a person. */
 const placeOf = (host: string) =>
@@ -208,6 +208,7 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
   );
   const nothing = Object.values(access).every((level) => level === "off");
   const busy = action.pending || leaving;
+  const brand = brandOf(approval.returnsTo);
   const connect = async () => {
     const result = await action.run(
       (api) => api.approveOAuth({ request, access, account: user.id }),
@@ -239,11 +240,13 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
       >
         <View accessible={false} aria-hidden style={styles.marks}>
           <View style={[styles.app, { backgroundColor: t.surface }]}>
-            <ProviderMark
-              brand={brandOf(approval.returnsTo, approval.clientName)}
-              size={32}
-              decorative
-            />
+            {brand ? (
+              <ProviderMark brand={brand} size={32} decorative />
+            ) : (
+              <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                {approval.clientName.trim().slice(0, 1).toUpperCase() || "?"}
+              </Text>
+            )}
           </View>
           <View style={[styles.link, { borderColor: t.secondary }]} />
           <NohmiMark size={56} />

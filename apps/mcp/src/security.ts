@@ -38,8 +38,11 @@ export function isAllowedOrigin(origin: string | undefined, allowedOrigins: Set<
   return origin === undefined || allowedOrigins.has(origin);
 }
 
-export function requestIp(request: Pick<Request, "header">, trustProxy: boolean): string {
-  if (!trustProxy) return "direct";
+export function requestIp(
+  request: Pick<Request, "header"> & { socket: { remoteAddress?: string | undefined } },
+  trustProxy: boolean,
+): string {
+  if (!trustProxy) return request.socket.remoteAddress ?? "direct";
   return request.header("x-forwarded-for")?.split(",")[0]?.trim() || "direct";
 }
 

@@ -60,9 +60,11 @@ describe("MCP HTTP security", () => {
   it("uses a forwarded client address only when proxy trust is enabled", () => {
     const request = {
       header: vi.fn().mockReturnValue("203.0.113.4, 10.0.0.2"),
+      socket: { remoteAddress: "198.51.100.7" },
     };
 
-    expect(requestIp(request, false)).toBe("direct");
+    expect(requestIp(request, false)).toBe("198.51.100.7");
+    expect(requestIp({ ...request, socket: {} }, false)).toBe("direct");
     expect(requestIp(request, true)).toBe("203.0.113.4");
     request.header.mockReturnValue(undefined);
     expect(requestIp(request, true)).toBe("direct");

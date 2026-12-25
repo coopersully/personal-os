@@ -473,6 +473,7 @@ export function createOAuthService(options: {
         )
         .limit(1);
       if (!record) throw new AppError("unauthorized", "The refresh token is invalid or expired.");
+      const presentedAt = now().getTime();
       let ended = false;
       const renewed = await db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, record.userId, record.clientId, resource);
@@ -494,7 +495,7 @@ export function createOAuthService(options: {
           ? record.accessTokenId
           : await retireUndeliveredRenewal(transaction, record);
         if (!accessTokenId) {
-          if (record.replacedAt && now().getTime() - record.replacedAt.getTime() > renewalOverlapMs)
+          if (record.replacedAt && presentedAt - record.replacedAt.getTime() > renewalOverlapMs)
             ended = await endConnection(transaction, record);
           return null;
         }

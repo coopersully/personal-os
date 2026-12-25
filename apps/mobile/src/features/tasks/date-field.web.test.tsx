@@ -53,6 +53,17 @@ it("reports nothing until the year is typed, so no screen reads half a date", ()
   expect(field).toHaveValue("");
 });
 
+it("empties a date left without its time, since nothing was saved for it", () => {
+  render(<DateField label="Due by" value={null} onChange={vi.fn()} />);
+  const typed = screen.getByLabelText("Due by");
+  fireEvent.blur(typed);
+  expect(screen.getByLabelText("Due by")).toBe(typed);
+  // The browser shows "12/31/2026, --:--" here and reports an empty value.
+  Object.defineProperty(typed, "validity", { value: { badInput: true } });
+  fireEvent.blur(typed);
+  expect(screen.getByLabelText("Due by")).not.toBe(typed);
+});
+
 it("waits for the planning time zone", () => {
   h.user = null;
   render(<DateField label="Due by" value={null} onChange={vi.fn()} />);

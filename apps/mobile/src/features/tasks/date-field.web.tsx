@@ -16,6 +16,7 @@ export function DateField({ label, value, onChange, dateOnly = false }: DateFiel
   const timezone = useAuth().state.user?.planningTimezone;
   // A year arrives one digit at a time, so 2026 is the year 0002 first.
   const [typing, setTyping] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
   if (!timezone) return null;
   const clock = value && !dateOnly ? localClockAt(new Date(value), timezone) : null;
   const time = (minute: number) =>
@@ -37,6 +38,7 @@ export function DateField({ label, value, onChange, dateOnly = false }: DateFiel
     <View style={formRow}>
       <SettingLabel>{label}</SettingLabel>
       <input
+        key={attempt}
         aria-label={label}
         type={dateOnly ? "date" : "datetime-local"}
         max={dateOnly ? "9999-12-31" : "9999-12-31T23:59"}
@@ -47,7 +49,11 @@ export function DateField({ label, value, onChange, dateOnly = false }: DateFiel
           setTyping(whole ? undefined : text);
           if (whole) onChange(text ? read(text) : null);
         }}
-        onBlur={() => setTyping(undefined)}
+        onBlur={(event) => {
+          setTyping(undefined);
+          // A date left without its time counts as empty, though the browser keeps showing it.
+          if (event.currentTarget.validity.badInput) setAttempt((count) => count + 1);
+        }}
         style={{
           background: "transparent",
           border: 0,

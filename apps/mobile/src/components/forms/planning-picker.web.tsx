@@ -16,11 +16,13 @@ export function PlanningPicker({
   const t = useTheme();
   // What is being typed. Typing 2027 passes through the years 2, 20 and 202, which are real dates.
   const [draft, setDraft] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   return (
     // On a narrow phone the picker goes under its label instead of squeezing it.
     <View style={[formRow, { flexWrap: "wrap" }]}>
       <SettingLabel style={{ flex: 0, flexGrow: 1, flexBasis: "auto" }}>{label}</SettingLabel>
       <input
+        key={attempt}
         aria-label={label}
         type={mode}
         value={draft ?? value}
@@ -31,7 +33,11 @@ export function PlanningPicker({
           if (!next || mode === "time" || Number(next.slice(0, next.indexOf("-"))) >= 1000)
             onChange(next);
         }}
-        onBlur={() => setDraft(null)}
+        onBlur={(event) => {
+          setDraft(null);
+          // A half-typed value counts as empty, though the browser keeps showing it.
+          if (event.currentTarget.validity.badInput) setAttempt((count) => count + 1);
+        }}
         style={{
           // Safari draws nothing in an empty field, so it keeps room to tap.
           minWidth: 140,

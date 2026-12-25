@@ -56,6 +56,16 @@ it("picks a day with the browser's calendar", () => {
   expect(change).toHaveBeenLastCalledWith("");
 });
 
+it("empties a day left half typed, since it counts as empty", () => {
+  render(<Picker mode="date" start="" onChange={vi.fn()} />);
+  const typed = field();
+  fireEvent.blur(typed);
+  expect(field()).toBe(typed);
+  Object.defineProperty(typed, "validity", { value: { badInput: true } });
+  fireEvent.blur(typed);
+  expect(field()).not.toBe(typed);
+});
+
 it("picks a time, and nothing while the form is locked", () => {
   const change = vi.fn();
   const view = render(<Picker mode="time" start="" onChange={change} />);

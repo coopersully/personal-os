@@ -127,6 +127,20 @@ function nextMonthlyPayday(deposit: string, day: number) {
   return nextPayCalendarDate(own, "monthly", [day]);
 }
 
+/** The payday after the last deposit, in step with the others. A holiday can move one deposit. */
+function nextSteadyPayday(dates: readonly string[], step: 7 | 14) {
+  const numbers = dates.map((date) => Math.floor(dayNumber(date)));
+  const usual = numbers.find(
+    (own) => numbers.filter((other) => (other - own) % step === 0).length >= numbers.length - 1,
+  );
+  const last = numbers.at(-1);
+  if (usual === undefined || last === undefined) return null;
+  const payday = usual + Math.round((last - usual) / step) * step;
+  return Math.abs(payday - last) > 3
+    ? null
+    : new Date((payday + step) * dayMs).toISOString().slice(0, 10);
+}
+
 /** Two stable calendar days in successive months differ from fourteen-day intervals.
  * Ambiguous near-fortnightly samples stay available for review at low confidence. */
 export function payCadenceFromDates(dates: readonly string[]) {
@@ -138,6 +152,8 @@ export function payCadenceFromDates(dates: readonly string[]) {
     const day = Math.max(...dayNumbers);
     return { ...cadence, days: [day], next: nextMonthlyPayday(sorted.at(-1) as string, day) };
   }
+  if (cadence.cadence === "weekly")
+    return { ...cadence, days: null, next: nextSteadyPayday(sorted, 7) };
   if (cadence.cadence !== "biweekly") return { ...cadence, days: null };
   const fortnightly = sorted.every(
     (date, i) =>
@@ -154,7 +170,7 @@ export function payCadenceFromDates(dates: readonly string[]) {
         next: nextPayCalendarDate(paydays.last, "semimonthly", paydays.days),
       };
   }
-  return { ...cadence, regular: fortnightly, days: null };
+  return { ...cadence, regular: fortnightly, days: null, next: nextSteadyPayday(sorted, 14) };
 }
 
 type ForecastEvent = {

@@ -21,7 +21,7 @@ export function PublicDocument({
   const guide = slug === "docs/guide";
   const chapters = guide ? guideChapters(content) : [];
   const manifesto = slug === "manifesto";
-  const editorial = guide || manifesto || ["about", "support"].includes(slug);
+  const editorial = guide || manifesto || ["about", "support", "home-screen"].includes(slug);
   if (editorial) {
     return (
       <PublicSiteLayout>
@@ -45,7 +45,9 @@ export function PublicDocument({
             ) : (
               <nav aria-label="document navigation" className="public-editorial-nav">
                 {publicDocuments
-                  .filter(({ slug: path }) => ["about", "docs", "support"].includes(path))
+                  .filter(({ slug: path }) =>
+                    ["about", "docs", "support", "home-screen"].includes(path),
+                  )
                   .map(({ slug: path, label }) => (
                     <a
                       key={path}

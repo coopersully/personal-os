@@ -59,6 +59,20 @@ App ID needs the Associated Domains capability. Automatic signing is expected to
 archive fails on the provisioning profile, enable the capability for `app.personal-os.mobile` in
 the Apple developer portal and archive again.
 
+## App icons
+
+Settings, Look changes the app's icon through the local module `modules/app-icon`.
+`plugins/with-app-icons.cjs` adds one icon set for each entry of `app-icons/catalog.json` to the
+generated Xcode project. The artwork is `app-icons/artwork.mjs`; `pnpm app-icons` draws the 1024px
+icons and the pictures in the picker from it. iOS shows its own message when the icon changes. An
+older build without the module hides the picker, so a new icon needs a new native build.
+
+"Workspace icons" under the picker (`features/appearance/workspace-icons.tsx`) is the setup guide.
+A row opens `/open/<workspace>/?add` on the public site in the browser, and the person adds it to
+the Home Screen: a page with that workspace's icon that opens
+`personal-os://<workspace>`. The pages are `apps/web/src/features/public-site/home-screen.ts`, and
+`pnpm app-icons` draws their icons too.
+
 ## Widgets and Siri
 
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated

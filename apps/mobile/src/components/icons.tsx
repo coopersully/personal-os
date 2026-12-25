@@ -35,6 +35,7 @@ export const icons = {
   people: require("../../assets/navigation/Users.png"),
   cancel: require("../../assets/navigation/X.png"),
   trash: require("../../assets/navigation/Trash.png"),
+  cloud: require("../../assets/navigation/Cloud.png"),
   save: require("../../assets/navigation/Check.png"),
   add: require("../../assets/navigation/Plus.png"),
   views: require("../../assets/navigation/ListTodo.png"),

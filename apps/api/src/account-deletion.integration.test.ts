@@ -323,6 +323,7 @@ describe.sequential("deleting an account", () => {
       encryptionKey,
       google: {},
       now: () => clock,
+      dropbox: { revokeAccess: async () => undefined },
       plaid: undefined,
       x: {},
     });
@@ -393,6 +394,7 @@ describe.sequential("deleting an account", () => {
         encryptionKey,
         google: {},
         now: () => clock,
+        dropbox: { revokeAccess: async () => undefined },
         plaid: undefined,
         x: {},
       }).deleteAccount(id, { confirmation, password });

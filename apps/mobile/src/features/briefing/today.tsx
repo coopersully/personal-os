@@ -1,5 +1,7 @@
 import {
+  type CloudQuestion,
   type ComputerQuestion,
+  cloudProviderNames,
   isLocalToday,
   shortClock,
   type TodayGlance,
@@ -30,6 +32,8 @@ import { useAuth } from "../auth/context";
 import { RestOfToday } from "../calendar/rest-of-today";
 import { type DecisionSide, DecisionStack } from "../decisions/decision-stack";
 import { scheduleAnswers } from "../decisions/schedule-answers";
+import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
+import { cloudCard } from "../settings/cloud-storage";
 import { useAnswerComputer, useComputers } from "../settings/computers-data";
 import { computerCard } from "../settings/devices";
 import { PageRow, Patch, pageSide, RowGroup } from "../tasks/page-parts";
@@ -85,13 +89,17 @@ function Decisions({
   glance,
   data,
   computer,
+  cloud,
 }: {
   glance: TodayGlance;
   data: Data;
   /** The one question about the person's own computers, after what their workspaces ask. */
   computer: ComputerQuestion | null;
+  /** What nohmi or an agent asks about their cloud storage, last. */
+  cloud: readonly CloudQuestion[];
 }) {
   const answerComputer = useAnswerComputer();
+  const answerCloud = useAnswerCloud();
   const asked = todayDecisions(glance).map((item) => ({
     key: JSON.stringify([
       data.owner,
@@ -121,6 +129,10 @@ function Decisions({
           },
         ]
       : []),
+    ...cloud.map((question) => ({
+      ...cloudCard(question),
+      decide: (side: DecisionSide) => answerCloud(question, side),
+    })),
   ];
   const keys = decisions.map((card) => card.key).join("\n");
   // A gesture may finish after a refresh has removed or reopened this choice.
@@ -375,6 +387,19 @@ function AddWorkspaces({ glance }: { glance: TodayGlance }) {
 /** The page width from which Today has room for two columns of cards. */
 const wideTodayWidth = 640;
 
+/** What is asked outside the workspaces, for a day that would otherwise read as an all-clear. */
+function otherQuestions(computer: ComputerQuestion | null, cloud: readonly CloudQuestion[]) {
+  const [first] = cloud;
+  if (computer)
+    return first
+      ? "A few questions, about your computer and storage."
+      : `One question, about ${theComputer(computer.computerName)}.`;
+  if (!first) return null;
+  return cloud.length === 1
+    ? `One question, about ${cloudProviderNames[first.provider]}.`
+    : `${cloud.length} questions, about your storage.`;
+}
+
 /**
  * Today on iPhone, read from the shared glance: the day in a sentence, then the day itself or the due
  * ritual at the foot of the sky, then alerts, decisions, needs, what is left and what was handled. A
@@ -402,6 +427,8 @@ export default function TodayHome() {
   const glance = data.glance;
   const computers = useComputers();
   const computer = computers.data?.question ?? null;
+  const storage = useCloudStorage();
+  const cloud = storage.data?.questions ?? [];
   const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
   // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
@@ -435,12 +462,12 @@ export default function TodayHome() {
     );
   const headline = glance
     ? todayHeadline(
-        // Computers that couldn't be read may be asking something, so there is no all-clear.
-        computers.isError && glance.verdict.kind === "clear"
+        // Computers or storage that couldn't be read may be asking something, so there is no all-clear.
+        (computers.isError || storage.isError) && glance.verdict.kind === "clear"
           ? { ...glance, verdict: { ...glance.verdict, kind: "stale" } }
           : glance,
         new Date(),
-        computer && `One question, about ${theComputer(computer.computerName)}.`,
+        otherQuestions(computer, cloud),
       )
     : {
         // The page is itself from the first frame; only what it says about the day is missing.
@@ -624,7 +651,7 @@ export default function TodayHome() {
                   }
                 />
               )}
-              <Decisions glance={glance} data={data} computer={computer} />
+              <Decisions glance={glance} data={data} computer={computer} cloud={cloud} />
               <NeedsYou
                 key={`needs-${data.owner}`}
                 glance={glance}

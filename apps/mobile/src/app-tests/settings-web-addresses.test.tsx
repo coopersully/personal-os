@@ -11,6 +11,7 @@ import CalendarPreferences from "../app/settings/calendar/preferences.web";
 import YourDay from "../app/settings/calendar/your-day.web";
 import Look from "../app/settings/look.web";
 import TextingSetup from "../app/settings/texting-setup.web";
+import WorkspaceIcons from "../app/settings/workspace-icons.web";
 import { expoSettingsTarget, settingsScreenPaths } from "../features/settings/web-route";
 
 vi.mock("react", async () => {
@@ -25,6 +26,7 @@ afterEach(cleanup);
 it.each([
   ["account", Account, "/settings?page=profile"],
   ["look", Look, "/settings?page=profile"],
+  ["workspace-icons", WorkspaceIcons, "/settings?page=profile"],
   ["briefing", Briefing, "/settings?page=rituals"],
   ["activity-log", ActivityLog, "/settings?page=activity"],
   ["texting-setup", TextingSetup, "/settings?page=texting"],

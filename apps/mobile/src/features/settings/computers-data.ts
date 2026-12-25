@@ -42,18 +42,23 @@ export function useComputers({ often = false }: { often?: boolean } = {}) {
   });
 }
 
+export const useComputersAlert = (query: ReturnType<typeof useComputers>) =>
+  useOldNumbersAlert(query, query.data?.asOf);
+
 /**
  * Says on the page that a refresh failed while older numbers are still up. The likeliest reason is
  * that nohmi's own computer is off, and then nothing here is known to be true any more.
  */
-export function useComputersAlert(query: ReturnType<typeof useComputers>) {
-  const { isError, data, refetch } = query;
-  const stale = isError && !!data;
-  const since = data && dayAndTime(data.asOf);
+export function useOldNumbersAlert(
+  { isError, refetch }: Pick<ReturnType<typeof useQuery>, "isError" | "refetch">,
+  asOf: string | undefined,
+) {
+  const stale = isError && !!asOf;
+  const since = asOf && dayAndTime(asOf);
   const again = useRef(refetch);
   again.current = refetch;
   // The list stays under the computer opened from it, so each page has an alert of its own.
-  const alertId = `computers-read-${useId()}`;
+  const alertId = `numbers-read-${useId()}`;
   const inFocus = usePageFocused();
   const onScreen = useShown() && inFocus;
   useEffect(() => {

@@ -18,6 +18,7 @@ export const featureIds = [
   "pinterest",
   "reminders",
   "settings",
+  "storage",
   "tasks",
   "texting",
 ] as const;
@@ -147,6 +148,11 @@ export const featureAccessPolicies = {
     readScope: "reminders:read",
     mutationPolicy: "approved_rule",
     writeScope: "reminders:write",
+  },
+  storage: {
+    readScope: "storage:read",
+    mutationPolicy: "approved_rule",
+    writeScope: "storage:write",
   },
   tasks: {
     readScope: "tasks:read",

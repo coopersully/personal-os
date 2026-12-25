@@ -73,6 +73,7 @@
     "archive": "node scripts/ios-build.mjs archive",
     "build": "node scripts/export-app.mjs --platform ios --platform web",
     "icon": "node scripts/generate-icon.mjs",
+    "app-icons": "node scripts/generate-app-icons.mjs",
     "native:generate": "expo prebuild --platform ios",
     "upload": "node scripts/ios-build.mjs upload",
     "icons": "tsx scripts/generate-navigation-icons.mjs",

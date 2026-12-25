@@ -15,6 +15,7 @@ export * from "./calendar-agent.js";
 export * from "./calendar-day.js";
 export * from "./calendar-stewardship.js";
 export * from "./calendar-today.js";
+export * from "./cloud-storage.js";
 export * from "./common.js";
 export * from "./computers.js";
 export * from "./connection.js";

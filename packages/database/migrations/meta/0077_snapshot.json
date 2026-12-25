@@ -1,5 +1,5 @@
 {
-  "id": "7b957355-9cbd-4f06-b63e-065617406a71",
+  "id": "dbc59ff0-a52e-4dc5-9f18-770d7a47e17d",
   "prevId": "413fc1ac-e978-47b9-b680-90b023783ebd",
   "version": "7",
   "dialect": "postgresql",
@@ -28945,6 +28945,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "mail_messages_received_idx": {
+          "name": "mail_messages_received_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -33341,446 +33362,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.note_links": {
-      "name": "note_links",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "page_id": {
-          "name": "page_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_kind": {
-          "name": "target_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "note_links_user_target_idx": {
-          "name": "note_links_user_target_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "note_links_page_fk": {
-          "name": "note_links_page_fk",
-          "tableFrom": "note_links",
-          "tableTo": "note_pages",
-          "columnsFrom": [
-            "user_id",
-            "page_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "note_links_page_id_target_kind_target_id_pk": {
-          "name": "note_links_page_id_target_kind_target_id_pk",
-          "columns": [
-            "page_id",
-            "target_kind",
-            "target_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "note_links_target_kind_check": {
-          "name": "note_links_target_kind_check",
-          "value": "\"note_links\".\"target_kind\" in ('page', 'task', 'project', 'goal', 'event', 'mail', 'account')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.note_pages": {
-      "name": "note_pages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'page'"
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "icon": {
-          "name": "icon",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "color": {
-          "name": "color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "private": {
-          "name": "private",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "hidden": {
-          "name": "hidden",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "pinned_at": {
-          "name": "pinned_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "blocks": {
-          "name": "blocks",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "fields": {
-          "name": "fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "view": {
-          "name": "view",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "properties": {
-          "name": "properties",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "search_text": {
-          "name": "search_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "edited_by": {
-          "name": "edited_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'user'"
-        },
-        "trashed_at": {
-          "name": "trashed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "note_pages_user_updated_idx": {
-          "name": "note_pages_user_updated_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "updated_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "note_pages_user_parent_idx": {
-          "name": "note_pages_user_parent_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "parent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "note_pages_user_id_users_id_fk": {
-          "name": "note_pages_user_id_users_id_fk",
-          "tableFrom": "note_pages",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "note_pages_parent_fk": {
-          "name": "note_pages_parent_fk",
-          "tableFrom": "note_pages",
-          "tableTo": "note_pages",
-          "columnsFrom": [
-            "user_id",
-            "parent_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "note_pages_user_id_unique": {
-          "name": "note_pages_user_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "user_id",
-            "id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "note_pages_kind_check": {
-          "name": "note_pages_kind_check",
-          "value": "\"note_pages\".\"kind\" in ('page', 'collection')"
-        },
-        "note_pages_edited_by_check": {
-          "name": "note_pages_edited_by_check",
-          "value": "\"note_pages\".\"edited_by\" in ('user', 'agent')"
-        },
-        "note_pages_hidden_check": {
-          "name": "note_pages_hidden_check",
-          "value": "\"note_pages\".\"private\" or not \"note_pages\".\"hidden\""
-        },
-        "note_pages_revision_check": {
-          "name": "note_pages_revision_check",
-          "value": "\"note_pages\".\"revision\" > 0"
-        },
-        "note_pages_not_own_parent_check": {
-          "name": "note_pages_not_own_parent_check",
-          "value": "\"note_pages\".\"parent_id\" <> \"note_pages\".\"id\""
-        },
-        "note_pages_json_check": {
-          "name": "note_pages_json_check",
-          "value": "jsonb_typeof(\"note_pages\".\"blocks\") = 'array' and jsonb_typeof(\"note_pages\".\"fields\") = 'array' and jsonb_typeof(\"note_pages\".\"properties\") = 'object'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.note_versions": {
-      "name": "note_versions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "page_id": {
-          "name": "page_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "blocks": {
-          "name": "blocks",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "edited_by": {
-          "name": "edited_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "note_versions_page_fk": {
-          "name": "note_versions_page_fk",
-          "tableFrom": "note_versions",
-          "tableTo": "note_pages",
-          "columnsFrom": [
-            "user_id",
-            "page_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "note_versions_page_revision_unique": {
-          "name": "note_versions_page_revision_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "page_id",
-            "revision"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "note_versions_edited_by_check": {
-          "name": "note_versions_edited_by_check",
-          "value": "\"note_versions\".\"edited_by\" in ('user', 'agent')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.notification_attempt_items": {
       "name": "notification_attempt_items",
       "schema": "",
@@ -34764,6 +34345,21 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "oauth_refresh_tokens_access_token_idx": {
+          "name": "oauth_refresh_tokens_access_token_idx",
+          "columns": [
+            {
+              "expression": "access_token_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

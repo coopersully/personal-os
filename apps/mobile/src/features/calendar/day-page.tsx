@@ -4,12 +4,14 @@ import type {
   LocalDate,
   TaskWorkspaceItem,
 } from "@personal-os/domain";
-import { addLocalDays, localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
+import { localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Placeholder } from "../../components/placeholder";
 import { useTheme, withAlpha } from "../../theme";
+import { allDayItems } from "./agenda-day";
+import { AllDayStrip } from "./agenda-timeline";
 import { useNow } from "./data";
 import {
   freeGaps,
@@ -21,8 +23,6 @@ import {
 } from "./day-timeline";
 import { EventPressable } from "./held-event";
 import {
-  agendaDayCount,
-  agendaSections,
   type DayEventLayout,
   dayEvents,
   eventOccursOnDay,
@@ -32,15 +32,15 @@ import {
   formatDay,
   itemsDueOnDay,
   localMinuteAt,
+  occurrenceKey,
   overlapsAnother,
   timelineTitleLines,
 } from "./logic";
-import { EventLine, PageRow, Patch, Quiet, RowButton, RowGroup, SheetHeading } from "./phone-parts";
+import { PageRow, Patch, Quiet, RowButton, RowGroup } from "./phone-parts";
 import { DayTaskItems } from "./task-items";
-import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
+import { CalendarEventNavigation, type CalendarsById, eventColor, nowColor } from "./ui";
 
 const gutter = 44;
-const nowColor = "#d4005a";
 
 const maximumDots = 3;
 
@@ -195,18 +195,7 @@ export function DayPage({
   return (
     <>
       <DueRow key={localDateToIso(day)} due={due} today={minuteNow !== null} />
-      {allDay.length > 0 && (
-        <RowGroup>
-          {allDay.map((event) => (
-            <EventLine
-              key={event.id}
-              event={event}
-              calendars={calendars}
-              detail={["All day", eventPlace(event)].filter(Boolean).join(" · ")}
-            />
-          ))}
-        </RowGroup>
-      )}
+      <AllDayStrip items={allDayItems(allDay, day, timeZone)} calendars={calendars} />
       <Timeline
         key={`hours-${localDateToIso(day)}`}
         layouts={timed}
@@ -338,7 +327,7 @@ function Timeline({
             ];
             return (
               <EventPressable
-                key={event.id}
+                key={occurrenceKey(event)}
                 event={event}
                 testID="calendar-timeline-event"
                 accessibilityRole="button"
@@ -440,72 +429,4 @@ function copyNames(
       ),
     ),
   ].join(" and ");
-}
-
-/** Two weeks of days that have something on them. */
-export function AgendaPage({
-  events,
-  items,
-  from,
-  today,
-  timeZone,
-  calendars,
-  loading,
-}: PageProps & { from: LocalDate; today: LocalDate }) {
-  const sections = useMemo(() => {
-    const eventDays = agendaSections(events, from, agendaDayCount, timeZone);
-    // A day with only tasks or reminders due still gets a section.
-    return Array.from({ length: agendaDayCount }, (_, index) => addLocalDays(from, index))
-      .map((day) => {
-        const found = eventDays.find((section) => sameLocalDate(section.day, day));
-        return {
-          day,
-          rows: [...(found?.allDay ?? []), ...(found?.timed ?? [])],
-          due: itemsDueOnDay(items, day, timeZone),
-        };
-      })
-      .filter((section) => section.rows.length + section.due.length);
-  }, [events, items, from, timeZone]);
-  if (!sections.length)
-    return loading ? (
-      <Placeholder label="Loading calendar" shape="card" />
-    ) : (
-      <Quiet words={`Nothing scheduled in these ${agendaDayCount} days.`} />
-    );
-  return (
-    <>
-      {sections.map(({ day, rows, due }) => (
-        <View key={localDateToIso(day)} style={{ gap: 10 }}>
-          <SheetHeading
-            title={
-              sameLocalDate(day, today)
-                ? "Today"
-                : sameLocalDate(day, addLocalDays(today, 1))
-                  ? "Tomorrow"
-                  : (formatDay(day).split(",")[0] as string)
-            }
-            fact={formatDay(day, "short").replace(/^\w+, /, "")}
-          />
-          {rows.length > 0 && (
-            <RowGroup>
-              {rows.map((event) => (
-                <EventLine
-                  key={event.id}
-                  event={event}
-                  calendars={calendars}
-                  detail={[
-                    eventTimeLabel(event, day, timeZone).replace(" – ", " to "),
-                    eventPlace(event),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-              ))}
-            </RowGroup>
-          )}
-          {due.length > 0 && <DayTaskItems items={due} title={null} />}
-        </View>
-      ))}
-    </>
-  );
 }

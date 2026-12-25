@@ -70,7 +70,7 @@ describe.sequential("schema baseline migration", () => {
         // finance_payday_choices (0251), and record_appearances (0271), and
         // mail_thread_clears (0272), and mail_thread_summaries (0273), and
         // the seven tables behind Devices (0288), the five behind Cloud storage (0290) and the three
-        // behind Notes (0293).
+        // behind Notes (0295).
       ).toEqual([{ count: 269 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);

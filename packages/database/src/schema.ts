@@ -919,7 +919,11 @@ export const oauthRefreshTokens = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex("oauth_refresh_tokens_hash_idx").on(table.tokenHash)],
+  (table) => [
+    uniqueIndex("oauth_refresh_tokens_hash_idx").on(table.tokenHash),
+    // Every agent request asks whether its access token can still be renewed.
+    index("oauth_refresh_tokens_access_token_idx").on(table.accessTokenId),
+  ],
 );
 
 export type StoredDailyBrief = {
@@ -2154,7 +2158,10 @@ export const mailMessages = pgTable(
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
     ...timestamps,
   },
-  (table) => [uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId)],
+  (table) => [
+    uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId),
+    index("mail_messages_received_idx").on(table.receivedAt, table.threadId),
+  ],
 );
 
 /**
@@ -5505,6 +5512,9 @@ export const financeRecurringObligations = pgTable(
     expectedAmount: integer("expected_amount_cents").notNull(),
     amountTolerance: integer("amount_tolerance_cents").notNull(),
     nextExpectedDate: text("next_expected_date"),
+    // An earlier due date on the bill's own day, so a shorter month doesn't move it for good.
+    // It counts only while the next date still falls on that day.
+    dueAnchorDate: text("due_anchor_date"),
     lastObservedDate: text("last_observed_date"),
     confidence: integer("confidence_basis_points").notNull(),
     source: text("source").$type<"inferred" | "user">().notNull(),

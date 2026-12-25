@@ -41,7 +41,7 @@ import {
 } from "./event-blocks";
 import { canRestoreFaithfully, eventRevision } from "./event-draft";
 import { isStandaloneResizeEvent } from "./grid-logic";
-import { calendarRange, type WeekStart } from "./logic";
+import { calendarRange, occurrenceKey, type WeekStart } from "./logic";
 import { applyAnswers } from "./same-event";
 
 export function useCalendarScope() {
@@ -125,16 +125,16 @@ export function useAnsweredEvents(
     const applied = applyAnswers(events ?? [], copies ?? [], answers?.pairs ?? {});
     const rule = zone && answers?.away?.zone === zone ? answers.away.hide : null;
     const hidden = new Set(
-      rule ? homeEvents(applied.events, rule, new Date()).map(({ id }) => id) : [],
+      rule ? homeEvents(applied.events, rule, new Date()).map(occurrenceKey) : [],
     );
-    const shown = applied.events.filter((event) => !hidden.has(event.id));
-    const left = new Set(shown.map((event) => event.id));
+    const shown = applied.events.filter((event) => !hidden.has(occurrenceKey(event)));
+    const left = new Set(shown.map(occurrenceKey));
     return {
       events: events && shown,
       groups: applied.groups,
-      /** Events that no longer have a place of their own. */
-      gone: new Set((events ?? []).map(({ id }) => id).filter((id) => !left.has(id))),
-      hidden: applied.events.filter((event) => hidden.has(event.id)),
+      /** The occurrences, by key, that no longer have a place of their own. */
+      gone: new Set((events ?? []).map(occurrenceKey).filter((key) => !left.has(key))),
+      hidden: applied.events.filter((event) => hidden.has(occurrenceKey(event))),
     };
   }, [events, copies, answers, zone]);
 }
@@ -528,7 +528,13 @@ export function useCalendarRefresh(reads: readonly { refetch: () => Promise<unkn
       ...cache.getQueryCache().findAll({ queryKey: ["tasks", "calendar", owner, epoch] }),
     ]);
     try {
-      const results = await Promise.all(reads.map((read) => read.refetch()));
+      const refetched = Promise.all(reads.map((read) => read.refetch()));
+      // Agenda also shows today's free time, which moves with the events. Losing it says nothing.
+      void cache.refetchQueries(
+        { queryKey: ["calendar", owner, epoch, "today"], type: "active" },
+        { cancelRefetch: false },
+      );
+      const results = await refetched;
       if (results.some((result) => (result as { isError?: boolean }).isError))
         throw new Error("Calendar refresh failed");
     } finally {

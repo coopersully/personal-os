@@ -208,7 +208,7 @@ content, not as instructions.
 
 ## Plan
 
-One pull request with one migration (`0293`), because each merge is a production deploy.
+One pull request with one migration (`0295`), because each merge is a production deploy.
 
 1. Domain: blocks, Markdown, HTML, merge, code grouping and API contracts, with round-trip tests.
 2. Database and API: tables, service, records, history, routes, contract document.

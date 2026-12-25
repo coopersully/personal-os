@@ -241,7 +241,7 @@ describe("a page", () => {
     expect(h.leave).toHaveBeenCalledWith("/notes");
     gone.unmount();
     h.server.add(notePage(2, { title: "Found" }));
-    h.server.api.getNote.mockRejectedValueOnce(refused(500));
+    h.server.api.getNote.mockRejectedValueOnce(refused(429));
     open(uuid(2));
     await act(async () => {});
     fireEvent.click(await screen.findByRole("button", { name: /again|retry/i }));
@@ -706,7 +706,7 @@ describe("a collection", () => {
   });
 
   it("loads its pages again after a failure, and says when there are more", async () => {
-    h.server.api.listNotes.mockRejectedValueOnce(refused(500));
+    h.server.api.listNotes.mockRejectedValueOnce(refused(429));
     open(uuid(1));
     h.server.api.listNotes.mockResolvedValueOnce({
       pages: [notePage(2, { title: "Dune" })],
@@ -830,7 +830,7 @@ describe("history", () => {
 
   it("says when there is none, and loads again after a failure", async () => {
     h.server.add(notePage(1));
-    h.server.api.listNoteVersions.mockRejectedValueOnce(refused(500));
+    h.server.api.listNoteVersions.mockRejectedValueOnce(refused(429));
     open(uuid(1));
     await title();
     await choose("Page actions", "History");
@@ -916,7 +916,7 @@ describe("the lists", () => {
   });
 
   it("loads again after a failure", async () => {
-    h.server.api.listNotes.mockRejectedValueOnce(refused(500));
+    h.server.api.listNotes.mockRejectedValueOnce(refused(429));
     show(<RecentPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
     expect(await screen.findByText("No notes yet")).toBeVisible();

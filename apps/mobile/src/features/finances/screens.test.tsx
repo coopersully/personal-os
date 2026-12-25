@@ -3907,7 +3907,10 @@ it.each(["needs_reauth", "active"])(
     mount(<FinanceAccountScreen />);
     await screen.findByText("Bank account · ••4321");
     expect(screen.getByText(relativeTime(synced))).toBeTruthy();
-    if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
+    if (status === "needs_reauth") {
+      expect(screen.getByText("Reconnect needed")).toBeTruthy();
+      expect(screen.getByText("Reconnect on your iPhone")).toBeTruthy();
+    }
   },
 );
 

@@ -124,10 +124,11 @@ disconnected bank end to end, and duplicate accounts.
 - [x] **A month could never close while an investment account was in planning.**
 - [x] **Buttons that ask first did nothing on the Mac and in the browser.** Bulk categorize, Cancel on a
       changed form, Remove transaction and Stop tracking.
-- [ ] Add a lint rule against calling the system alert directly.
+- [x] Add a lint rule against calling the system alert directly in Finances.
 - [x] **The Next bill widget and setup's Open Cash Flow led to an unavailable page.**
-- [ ] **The Mac says a bank needs reconnecting and gives no way to do it.** Open the affected account and
-      say to reconnect on the iPhone.
+- [x] **The Mac said a bank needs reconnecting and gave no next step.** The account page now says to
+      reconnect on the iPhone.
+- [ ] Review connections opens the affected account.
 - [ ] **nohmi asks to confirm a transfer with no way to confirm one.**
 - [ ] **A Finances notification on iPhone sends the person to a browser.** Open the matching screen.
 - [ ] **Some questions ask for JSON.**
@@ -144,7 +145,8 @@ disconnected bank end to end, and duplicate accounts.
 
 ### Polish
 
-- [ ] An empty search says so and offers a way out.
+- [x] An empty search says so.
+- [ ] Offer Clear search and Search all dates.
 - [ ] Show the year on dates outside this year.
 - [ ] Export on the Mac, or say it is in the iPhone app.
 - [ ] Shorten sentence-long notice titles.

@@ -283,7 +283,11 @@ export function FinanceLedger({
             <ActivityIndicator accessibilityLabel="Updating transactions" color={t.secondary} />
           )}
           {rows.length === 0 ? (
-            <Copy secondary>No transactions in this view.</Copy>
+            <Copy secondary>
+              {ledger.search.trim()
+                ? `Nothing matches “${ledger.search.trim()}”.`
+                : "No transactions in this view."}
+            </Copy>
           ) : wide ? (
             <>
               <LedgerHeader view={ledger.view} onSort={sortBy} />

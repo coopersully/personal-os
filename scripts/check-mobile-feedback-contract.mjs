@@ -34,6 +34,19 @@ for (const path of await sourceFiles(sourceRoot)) {
     const line = source.slice(0, match.index).split("\n").length;
     violations.push(`${relative(repositoryRoot, path)}:${line} imports sonner-native directly`);
   }
+  // React Native Web's Alert does nothing, so a direct call is a dead button on the Mac.
+  if (
+    relative(repositoryRoot, path).startsWith("apps/mobile/src/features/finances/") &&
+    !path.endsWith("goal-confirm.ts")
+  )
+    for (const match of source.matchAll(
+      /import\s*\{[^}]*\bAlert\b[^}]*\}\s*from\s*"react-native"/g,
+    )) {
+      const line = source.slice(0, match.index).split("\n").length;
+      violations.push(
+        `${relative(repositoryRoot, path)}:${line} imports Alert from react-native; use components/alert`,
+      );
+    }
 }
 
 if (violations.length > 0) {

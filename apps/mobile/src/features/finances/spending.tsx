@@ -551,7 +551,11 @@ export function Transactions({
               </>
             )}
             {rows.length === 0 ? (
-              <Copy secondary>No transactions in this view.</Copy>
+              <Copy secondary>
+                {term
+                  ? `Nothing matches “${term}” in these dates.`
+                  : "No transactions in this view."}
+              </Copy>
             ) : (
               rows.map((item) => {
                 const chosen = !!selection && selection.includes(item.id);

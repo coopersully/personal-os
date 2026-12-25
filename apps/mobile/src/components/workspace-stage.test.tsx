@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
+import { Children, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useShown, useShownInterval } from "../navigation/shown";
 import { useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
@@ -13,6 +13,7 @@ type Options = {
   sceneStyleInterpolator: (at: object) => { sceneStyle: { opacity: number[] } };
 };
 type TabsProps = {
+  children?: ReactNode;
   tabBar: (props: object) => ReactNode;
   screenLayout: (props: { route: { name: string }; children: ReactElement }) => ReactNode;
   screenOptions: (props: { route: { name: string } }) => Options;
@@ -48,16 +49,20 @@ vi.mock("../navigation/access", () => ({
       children,
   useWorkspaceAccess: () => ({ opens: (path: string) => h.opens(path) }),
 }));
-vi.mock("expo-router/js-tabs", () => ({
-  Tabs: (props: TabsProps) => {
+vi.mock("expo-router/js-tabs", () => {
+  const Tabs = (props: TabsProps) => {
     h.tabs = props;
+    // Like the real tabs, these draw only the pages declared as their children.
+    const names = declared(props);
     return (
       <>
-        {["index", "tasks", "mail"].map((name) => (
-          <section key={name} data-testid={name}>
-            {props.screenLayout({ route: { name }, children: <Page name={name} /> })}
-          </section>
-        ))}
+        {["index", "tasks", "mail"]
+          .filter((name) => names.includes(name))
+          .map((name) => (
+            <section key={name} data-testid={name}>
+              {props.screenLayout({ route: { name }, children: <Page name={name} /> })}
+            </section>
+          ))}
         {props.tabBar({
           state: { routes: [{ key: "tasks-1", name: "tasks" }] },
           descriptors: { "tasks-1": { route: { key: "tasks-1" } } },
@@ -65,8 +70,9 @@ vi.mock("expo-router/js-tabs", () => ({
         })}
       </>
     );
-  },
-}));
+  };
+  return { Tabs: Object.assign(Tabs, { Screen: () => null }) };
+});
 
 const reads: string[] = [];
 function Page({ name }: { name: string }) {
@@ -94,6 +100,8 @@ const stage = (client: QueryClient) => (
     </WorkspaceMotion>
   </QueryClientProvider>
 );
+const declared = ({ children }: TabsProps) =>
+  Children.toArray(children).map((screen) => (screen as ReactElement<{ name: string }>).props.name);
 const tabs = () => h.tabs as TabsProps;
 const pass = (time: number) => act(() => vi.advanceTimersByTimeAsync(time));
 
@@ -125,6 +133,11 @@ it("keeps every workspace in place and says which one is shown", async () => {
   h.path = "/settings";
   view.rerender(stage(client));
   expect(screen.getByTestId("tasks").textContent).toBe("shown 1000");
+});
+
+it("declares every workspace, because the tabs leave out any page that isn't", () => {
+  render(stage(new QueryClient()));
+  expect(declared(tabs())).toEqual(["index", "tasks", "mail", "finances", "calendar"]);
 });
 
 it("fades the new page in over the old one, which stays solid", () => {

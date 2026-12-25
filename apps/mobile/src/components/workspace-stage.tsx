@@ -7,7 +7,7 @@ import { useHeldPath } from "../navigation/held-path";
 import { setOnScreen } from "../navigation/on-screen";
 import { ShownPage } from "../navigation/shown";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
-import { ownerOf } from "../navigation/workspace-order";
+import { ownerOf, workspaceOrder } from "../navigation/workspace-order";
 import { motion, useTheme } from "../theme";
 import { motionIsStill } from "./motion";
 import { useFreshWorkspace, usePreloadedWorkspaces } from "./workspace-preload";
@@ -62,7 +62,12 @@ export function WorkspaceStage() {
         sceneStyle: { backgroundColor: theme.canvas },
         ...fade(route.name === active),
       })}
-    />
+    >
+      {/* The tabs draw only the pages declared here. With none, every workspace is blank. */}
+      {workspaceOrder.map((name) => (
+        <Tabs.Screen key={name} name={name} />
+      ))}
+    </Tabs>
   );
 }
 

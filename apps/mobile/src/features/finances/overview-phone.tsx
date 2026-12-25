@@ -152,7 +152,12 @@ function Next({ today, tight }: { today: string; tight: boolean }) {
       }
     >
       {/* The payday row goes above these, so they wait for it instead of being pushed down. */}
-      <ReadState query={{ ...upcoming, isPending: upcoming.isPending || payday.isPending }}>
+      <ReadState
+        query={{
+          ...upcoming,
+          isPending: upcoming.isPending || (payday.isPending && !upcoming.isError),
+        }}
+      >
         <SheetRows>
           {rows.map((item) => {
             const income = item.source.kind === "income";

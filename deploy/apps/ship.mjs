@@ -22,6 +22,7 @@ import {
   canInstallPhone,
   canReplaceMac,
   hasPower,
+  lostAppleConnection,
   lostConnection,
   maximumAttempts,
   nextStep,
@@ -89,6 +90,21 @@ function build(command, args, { cwd, env = {}, timeout = 60 * minute }) {
         reject(new Error(`${command} ${args.slice(0, 3).join(" ")} ended with ${code ?? signal}`));
     });
   });
+}
+
+/** Signing asks Apple's servers, so a short network drop should not throw away a compiled app. */
+async function buildOnline(command, args, options) {
+  for (let tries = 1; ; tries += 1) {
+    const start = existsSync(files.log) ? statSync(files.log).size : 0;
+    try {
+      return await build(command, args, options);
+    } catch (error) {
+      const output = readFileSync(files.log).subarray(start).toString("utf8");
+      if (tries >= 3 || !lostAppleConnection(output)) throw error;
+      say(`Lost the connection to Apple while signing (${tries}). Trying again in a minute.`);
+      await new Promise((done) => setTimeout(done, minute));
+    }
+  }
 }
 
 function notify(message) {
@@ -178,7 +194,7 @@ async function buildPhone(config, revision) {
   );
   const output = join(mobile, "build/device");
   rmSync(output, { recursive: true, force: true });
-  await build(
+  await buildOnline(
     "/usr/bin/xcodebuild",
     [
       "-exportArchive",

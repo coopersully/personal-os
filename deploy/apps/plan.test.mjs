@@ -6,6 +6,7 @@ import {
   canInstallPhone,
   canReplaceMac,
   hasPower,
+  lostAppleConnection,
   lostConnection,
   nextStep,
   recordFailure,
@@ -85,4 +86,10 @@ test("a dropped phone connection keeps the build and backs off; a bad build stil
   }
   assert.deepEqual(delays, [5, 10, 20, 40, 60, 60]);
   assert.equal(nextStep({ waiting }, a), "install");
+});
+
+test("signing is retried only when the network dropped", () => {
+  assert.ok(lostAppleConnection("error: exportArchive The network connection was lost."));
+  assert.ok(lostAppleConnection("NSURLErrorDomain Code=-1005 listTeams.action"));
+  assert.ok(!lostAppleConnection('error: exportArchive No profiles for "app" were found'));
 });

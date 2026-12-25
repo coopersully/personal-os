@@ -62,3 +62,10 @@ export function recordLostConnection(waiting, now) {
   const lost = (waiting.lost ?? 0) + 1;
   return { ...waiting, lost, retryAt: now + Math.min(5 * 2 ** (lost - 1), 60) * minute };
 }
+
+/** Reads one export's output: true when the network failed, not the signing setup. */
+export function lostAppleConnection(output) {
+  return /NSURLErrorDomain|network connection was lost|Internet connection appears to be offline/i.test(
+    output,
+  );
+}

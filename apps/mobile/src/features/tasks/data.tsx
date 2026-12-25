@@ -42,6 +42,17 @@ import {
 
 const readProblem = (hash: string) => `read:${hash}`;
 
+/**
+ * A dropped connection, a read that ran out of time or a server that stumbled is worth asking once
+ * more before the page says it could not load. Anything the server decided is final, and so is an
+ * error of the app's own, such as a session that changed.
+ */
+export function shouldRetryRead(failures: number, error: unknown) {
+  if (failures > 0) return false;
+  if (error instanceof ApiClientError) return error.status >= 500;
+  return error instanceof Error && (error.name === "AbortError" || error instanceof TypeError);
+}
+
 const Search = createContext({ search: "", setSearch: (_value: string) => {} });
 export function createMobileQueryClient() {
   const client: QueryClient = new QueryClient({
@@ -67,7 +78,12 @@ export function createMobileQueryClient() {
       },
     }),
     defaultOptions: {
-      queries: { retry: false, staleTime: 30_000, gcTime: 300_000 },
+      queries: {
+        retry: shouldRetryRead,
+        retryDelay: 1_000,
+        staleTime: 30_000,
+        gcTime: 300_000,
+      },
       mutations: { retry: false },
     },
   });

@@ -1,4 +1,5 @@
 import {
+  answerChangedPaycheck,
   answerPaycheckQuestion,
   answerPaydayDecision,
   type DecisionUndoOutcome,
@@ -162,5 +163,49 @@ export async function decidePaycheckCard(
     outcome,
     title:
       side === "yes" ? `${suggested.name} is your pay` : `${suggested.name} won’t count as pay`,
+  };
+}
+
+type ChangedPaycheck = NonNullable<FinancePayday["changedPaycheck"]>;
+export type ChangedPaycheckCard = StackDecision & { changed: ChangedPaycheck };
+
+/** A confirmed employer paid another amount. Either answer moves the payday on. */
+export function changedPaycheckCards(
+  owner: string | undefined,
+  data: FinancePayday | undefined,
+): ChangedPaycheckCard[] {
+  const changed = data?.changedPaycheck;
+  if (!changed) return [];
+  const paid = wholeDollars(changed.amountCents);
+  return [
+    {
+      key: JSON.stringify([owner, "changed-pay", changed.transactionId, changed.revision]),
+      workspace: "finances",
+      question: `Is ${paid} your new pay?`,
+      detail: `${changed.name} paid ${paid} on ${formatLocalDate(changed.receivedDate)}. It’s usually ${wholeDollars(changed.expectedCents)}.`,
+      yesLabel: "Yes, from now on",
+      noLabel: "Just this once",
+      onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
+      changed,
+    },
+  ];
+}
+
+export async function decideChangedPaycheckCard(
+  { changed }: Pick<ChangedPaycheckCard, "changed">,
+  side: DecisionSide,
+  { api, current, refresh }: { api: Api; current: () => boolean; refresh: () => Promise<unknown> },
+): Promise<DecisionResult> {
+  const outcome = await answerChangedPaycheck(api, changed, side === "yes");
+  if (!current()) return { outcome: "abandoned" };
+  await refresh();
+  if (!current()) return { outcome: "abandoned" };
+  if (outcome !== "applied") return { outcome };
+  return {
+    outcome,
+    title:
+      side === "yes"
+        ? `Your pay is now ${wholeDollars(changed.amountCents)}`
+        : `Your usual pay stays ${wholeDollars(changed.expectedCents)}`,
   };
 }

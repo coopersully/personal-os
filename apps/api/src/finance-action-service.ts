@@ -2406,7 +2406,9 @@ export function createFinanceActionService({
               entityType: "finance_income_stream",
               summary: input.schedule
                 ? `Set ${item.displayName} to arrive ${payScheduleWords(input.schedule)}.`
-                : `Set ${item.displayName} to ${input.status}.`,
+                : input.paycheck
+                  ? `Record a changed paycheck from ${item.displayName}.`
+                  : `Set ${item.displayName} to ${input.status}.`,
             },
           ],
           [localSource(item.id, item.updatedAt.toISOString())],

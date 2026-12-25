@@ -173,6 +173,7 @@ import {
   categoryBudget as budget,
   categoryBudgetStatus,
 } from "./finance/category-budget-status.js";
+import { readChangedPaycheck } from "./finance/changed-pay.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
 import { advanceConfirmedBills } from "./finance/confirmed-bill-refresh.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
@@ -6055,8 +6056,16 @@ export function createFinanceService({
           "conflict",
           "The recurring source changed. Refresh and review it again.",
         );
-      const { schedule } = input;
+      const { schedule, paycheck } = input;
       const today = await planningDate(userId, executor);
+      if (paycheck && (schedule || input.status !== "active" || !before.setupPayReviewedAt))
+        throw new AppError("invalid_request", "Answer about a paycheck from pay that is active.");
+      if (paycheck && context.principal.actorType !== "user")
+        throw new AppError("forbidden", "Only the person can say what this deposit was.");
+      const changed =
+        paycheck && (await readChangedPaycheck(executor, userId, before, streams, today));
+      if (paycheck && changed?.transactionId !== paycheck.transactionId)
+        throw new AppError("conflict", "This deposit changed. Refresh and review it again.");
       if (schedule) {
         if (input.status !== "active")
           throw new AppError("invalid_request", "Correct the schedule of pay that is active.");
@@ -6068,13 +6077,21 @@ export function createFinanceService({
         if (schedule.nextDate <= today)
           throw new AppError("invalid_request", "Choose an upcoming payday.");
       }
-      const corrected = schedule && {
-        cadence: schedule.cadence,
-        nextExpectedDate: schedule.nextDate,
-        payCalendarDays:
-          schedule.semimonthlyDays ??
-          (schedule.cadence === "monthly" ? [Number(schedule.nextDate.slice(8))] : null),
-      };
+      const corrected = changed
+        ? {
+            nextExpectedDate: changed.nextDate,
+            lastObservedDate: changed.receivedDate,
+            ...(paycheck?.newUsual
+              ? { expectedAmount: changed.amountCents, amountTolerance: changed.tolerance }
+              : {}),
+          }
+        : schedule && {
+            cadence: schedule.cadence,
+            nextExpectedDate: schedule.nextDate,
+            payCalendarDays:
+              schedule.semimonthlyDays ??
+              (schedule.cadence === "monthly" ? [Number(schedule.nextDate.slice(8))] : null),
+          };
       if (input.status === "active" && streams.some((row) => row.payrollTransition)) {
         resolvePayrollLinks(
           streams.map((row) => (row.id === id ? { ...row, ...corrected } : row)),
@@ -6088,7 +6105,7 @@ export function createFinanceService({
           source: context.principal.actorType === "user" ? "user" : before.source,
           status: input.status,
           ...corrected,
-          scheduleCarry: carrySchedule(before, { status: input.status, ...corrected }),
+          scheduleCarry: carrySchedule(before, { status: input.status, ...corrected }, !!changed),
           ...(context.principal.actorType === "user" && input.status === "active"
             ? {
                 confidence: 10_000,
@@ -6133,6 +6150,12 @@ export function createFinanceService({
                   cadence: before.cadence,
                   nextExpectedDate: before.nextExpectedDate,
                   payCalendarDays: before.payCalendarDays,
+                  ...(changed
+                    ? {
+                        expectedAmount: before.expectedAmount,
+                        lastObservedDate: before.lastObservedDate,
+                      }
+                    : {}),
                 }
               : {}),
           },

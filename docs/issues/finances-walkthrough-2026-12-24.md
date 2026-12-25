@@ -111,7 +111,10 @@ disconnected bank end to end, and duplicate accounts.
 - [x] **Agents could not correct a pay schedule.** `update_finance_income_stream` now takes how often pay
       arrives, both paydays and the next date, with the same checks and history as setup. The person
       still confirms the pay itself.
-- [ ] **Pay that arrives more than three days off, or changes by more than 8%, still sticks.** Ask once.
+- [x] **Pay that changed by more than 8% stuck on its old date.** nohmi asks once whether it is the new
+      pay or just this once. Monthly pay also matches a deposit up to a week off.
+- [ ] Weekly, two-week and twice-monthly pay that arrives more than three days off still waits. A gap
+      that size usually means the schedule is wrong, so ask for the paydays.
 - [x] **Detected bills drift off their day.** The next date used an average gap, not the calendar.
 - [x] **"Over pace" compared all spending with only some limits.** Rent with no limit made every other
       limit look overspent.

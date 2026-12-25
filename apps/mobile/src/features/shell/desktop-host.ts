@@ -126,6 +126,30 @@ export function followDesktopSession(handlers: {
   };
 }
 
+/**
+ * Calls back when the Mac app changed a record outside the main window (completed from Quick
+ * access, a reminder card or a notification), as the Vite renderer listened for. Without the
+ * listener, pages still refresh the usual way. Returns the cleanup.
+ */
+export function followDesktopChanges(changed: () => void): () => void {
+  if (!isDesktopHost()) return () => undefined;
+  let disposed = false;
+  let stop: (() => void) | undefined;
+  listen("desktop-material-changed", () => {
+    if (!disposed) changed();
+  }).then(
+    (unlisten) => {
+      if (disposed) unlisten();
+      else stop = unlisten;
+    },
+    () => undefined,
+  );
+  return () => {
+    disposed = true;
+    stop?.();
+  };
+}
+
 /** A native quick action the host queued: open a route, start an editor, or report a failure. */
 export type DesktopAction =
   | { action: "open"; path: string }

@@ -12,6 +12,7 @@ import { type PropsWithChildren, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BrowserMailWorkspace } from "./browser-workspace.web";
 import { InboxControls } from "./inbox-controls";
+import { RecapSheet } from "./recap-sheet";
 import { MailThreadList } from "./thread-list";
 
 vi.mock("react", async () => {
@@ -432,4 +433,17 @@ it("moves on from a conversation that reading took off Unread to the ones beside
   await gone(1);
   await choose("Archive");
   expect(await screen.findByText("Text of Subject 4")).toBeVisible();
+});
+
+it("says when what was handled today could not be read, and reads it again", async () => {
+  h.recap.mockRejectedValueOnce(new Error("offline"));
+  render(wrap(<RecapSheet close={vi.fn()} open={vi.fn()} />));
+  expect(await screen.findByText("Today’s list isn’t available")).toBeVisible();
+  h.recap.mockResolvedValue({
+    counts: { filed: 1, archived: 0, snoozed: 0, drafted: 0 },
+    items: [],
+  });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+  expect(await screen.findByText("1 handled today")).toBeVisible();
+  expect(screen.queryByText("Today’s list isn’t available")).toBeNull();
 });

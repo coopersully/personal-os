@@ -9944,6 +9944,68 @@ describe.sequential("Personal OS API", () => {
         })
       ).status,
     ).toBe(401);
+    // After the service moves, this connection keeps its original resource until it reconnects.
+    const moved = createApp({
+      config: {
+        ...appConfig,
+        apiBaseUrl: "https://api.moved.example",
+        legacyApiBaseUrl: "https://api.example.com",
+        legacyMcpResourceUrl: "https://api.example.com/mcp",
+        mcpResourceUrl: "https://mcp.moved.example/mcp",
+      },
+      db: database.db,
+      now: () => new Date("2026-07-13T12:00:00.000Z"),
+      runtimeLifecycle,
+    });
+    const discovery = async (origin: string) =>
+      (await moved.request(`${origin}/.well-known/oauth-authorization-server`)).json();
+    expect(await discovery("https://api.example.com")).toMatchObject({
+      issuer: "https://api.example.com",
+      token_endpoint: "https://api.moved.example/oauth/token",
+    });
+    expect((await discovery("https://api.moved.example")).issuer).toBe("https://api.moved.example");
+    const refresh = (refreshToken: string, target: string) =>
+      moved.request("/oauth/token", {
+        body: new URLSearchParams({
+          client_id: client.client_id,
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          resource: target,
+        }),
+        headers: formHeaders,
+        method: "POST",
+      });
+    const current = (await refreshed.json()) as { refresh_token: string };
+    expect((await refresh(current.refresh_token, "https://mcp.moved.example/mcp")).status).toBe(
+      401,
+    );
+    const carried = await refresh(current.refresh_token, generalResource);
+    expect(carried.status).toBe(200);
+    const carriedTokens = (await carried.json()) as { access_token: string };
+    const movedContext = (target: string) =>
+      moved.request("/v1/assistant/context", {
+        headers: {
+          authorization: `Bearer ${carriedTokens.access_token}`,
+          "x-personal-os-mcp-resource": target,
+          "x-personal-os-mcp-key": "test-mcp-internal",
+        },
+      });
+    expect((await movedContext(generalResource)).status).toBe(200);
+    expect((await movedContext("https://mcp.moved.example/mcp")).status).toBe(401);
+    // The person still sees that connection and can end it.
+    const connected = await (
+      await moved.request("/v1/oauth/clients", { headers: consentHeaders })
+    ).json();
+    expect(connected.clients.map((item: { id: string }) => item.id)).toEqual([client.client_id]);
+    expect(
+      (
+        await moved.request(`/v1/oauth/clients/${client.client_id}`, {
+          method: "DELETE",
+          headers: consentHeaders,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await movedContext(generalResource)).status).toBe(401);
   });
 
   it("routes duplicate previews and explicit resolution through owner and execution boundaries", async () => {

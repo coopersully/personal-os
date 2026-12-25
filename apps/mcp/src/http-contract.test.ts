@@ -37,6 +37,7 @@ describe("public MCP protected-resource metadata", () => {
   let child: ChildProcess;
   let origin: string;
   let diagnostics = "";
+  const contextResources: unknown[] = [];
 
   beforeAll(async () => {
     // Discovery asks the API for live grants on each request.
@@ -74,6 +75,7 @@ describe("public MCP protected-resource metadata", () => {
         response.writeHead(401).end();
         return;
       }
+      contextResources.push(request.headers["x-personal-os-mcp-resource"]);
       response.writeHead(200, { "content-type": "application/json" });
       response.end(
         JSON.stringify({
@@ -115,6 +117,8 @@ await import("./apps/mcp/src/http.ts");`,
           APP_BASE_URL: "https://app.example.test",
           MCP_PUBLIC_URL: "http://127.0.0.1:8789",
           OAUTH_AUTHORIZATION_SERVER_URL: "https://api.example.test",
+          LEGACY_MCP_PUBLIC_URL: "https://localhost",
+          LEGACY_OAUTH_AUTHORIZATION_SERVER_URL: "https://old-api.example.test",
           PERSONAL_OS_API_URL: `http://127.0.0.1:${apiAddress.port}`,
         },
         stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -160,6 +164,30 @@ await import("./apps/mcp/src/http.ts");`,
       resource: "http://127.0.0.1:8789/mcp/texting",
       scopes_supported: ["texting:read", "texting:write", "texting:execute"],
     });
+  });
+
+  it("keeps the previous address working for clients that connected through it", async () => {
+    const previous = origin.replace("127.0.0.1", "localhost");
+    const path = "/.well-known/oauth-protected-resource/mcp";
+    expect(await (await fetch(previous + path)).json()).toMatchObject({
+      resource: "https://localhost/mcp",
+      authorization_servers: ["https://old-api.example.test"],
+    });
+    expect(await (await fetch(`${previous}${path}/texting`)).json()).toMatchObject({
+      resource: "https://localhost/mcp/texting",
+    });
+    const denied = await fetch(`${previous}/mcp`, { method: "POST" });
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get("www-authenticate")).toBe(
+      `Bearer resource_metadata="https://localhost${path}"`,
+    );
+    contextResources.length = 0;
+    await fetch(`${previous}/mcp`, {
+      method: "POST",
+      headers: { authorization: "Bearer knowledge-test", "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(contextResources).toContain("https://localhost/mcp");
   });
 
   it("advertises knowledge scopes on both discovery routes without granting access", async () => {

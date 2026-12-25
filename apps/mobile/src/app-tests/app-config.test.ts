@@ -11,6 +11,11 @@ it("claims record links only on an HTTPS web origin baked into the build", () =>
   vi.stubEnv("EXPO_PUBLIC_APP_URL", "https://nohmi.example");
   expect(config().ios?.associatedDomains).toEqual(["applinks:nohmi.example"]);
   expect(config().ios?.bundleIdentifier).toBe("app.personal-os.mobile");
+  vi.stubEnv("EXPO_PUBLIC_APP_URL", "https://nohmi.xyz");
+  expect(config().ios?.associatedDomains).toEqual([
+    "applinks:nohmi.xyz",
+    "applinks:nohmi.coopersully.me",
+  ]);
   vi.stubEnv("EXPO_PUBLIC_APP_URL", "http://localhost:8081");
   expect(config().ios?.associatedDomains).toBeUndefined();
   vi.stubEnv("EXPO_PUBLIC_APP_URL", undefined);

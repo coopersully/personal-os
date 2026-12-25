@@ -20,7 +20,7 @@ export function createDesktopReleaseService(
         requestId: randomUUID(),
       });
     });
-  const enabled = apiBaseUrl.replace(/\/$/, "") === "https://nohmi-api.coopersully.me";
+  const enabled = apiBaseUrl.replace(/\/$/, "") === "https://api.nohmi.xyz";
   return (): Promise<DesktopReleaseStatus> =>
     enabled ? reader() : Promise.resolve({ status: "disabled", release: null });
 }

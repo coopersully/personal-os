@@ -5,4 +5,4 @@ Disallow: /login
 Disallow: /signup
 Disallow: /previews/
 
-Sitemap: https://nohmi.coopersully.me/sitemap.xml
+Sitemap: https://nohmi.xyz/sitemap.xml

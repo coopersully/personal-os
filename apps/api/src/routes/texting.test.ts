@@ -37,7 +37,7 @@ describe("texting routes", () => {
     registerTextingRoutes({
       app,
       texting,
-      apiBaseUrl: "https://api.example.test",
+      webhookOrigins: ["https://api.example.test"],
       validateWebhook,
     });
 
@@ -245,7 +245,7 @@ describe("Twilio public URL signatures behind the gateway", () => {
       registerTextingRoutes({
         app,
         texting,
-        apiBaseUrl: origin,
+        webhookOrigins: [origin, "https://previous.example.test"],
         validateWebhook: connector.validateWebhook,
       });
       const path = `/v1/webhooks/twilio/${route}?token=a%2fb&space=a+b&repeat=1&repeat=2`;
@@ -271,6 +271,9 @@ describe("Twilio public URL signatures behind the gateway", () => {
       expect((await request(`${origin}${path}`)).status).toBe(204);
       const handler = route === "inbound" ? inbound : updateStatus;
       expect(handler).toHaveBeenCalledExactlyOnceWith(parameters);
+      // The provider may still sign the address it was given before a domain move.
+      expect((await request(`https://previous.example.test${path}`)).status).toBe(204);
+      handler.mockClear();
       for (const forgedUrl of [
         `http://api.example.test${path}`,
         `https://attacker.example.test${path}`,
@@ -282,7 +285,7 @@ describe("Twilio public URL signatures behind the gateway", () => {
       expect((await request(`${origin}${path}`, { ...parameters, Body: "START" })).status).toBe(
         403,
       );
-      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).not.toHaveBeenCalled();
     },
   );
 });

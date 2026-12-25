@@ -38,7 +38,7 @@ it("scopes desktop caches by the server the native host selected, not the bundle
     .mockResolvedValueOnce({ settings: { serverUrl: "http://127.0.0.1:49999/" } })
     .mockResolvedValueOnce({ status: 200, body: JSON.stringify({ user: { id: "demo" } }) });
   const transport = expoRendererTransport();
-  expect(transport.origin).toBe("https://nohmi-api.coopersully.me");
+  expect(transport.origin).toBe("https://api.nohmi.xyz");
   await createApiClient({ baseUrl: transport.origin, fetch: transport.fetch }).getMe();
   expect(transport.origin).toBe("http://127.0.0.1:49999");
 });

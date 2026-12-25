@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — The website recovers when a script fails to download
+
+- If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi
+  didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
+- Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
 ## 2026-12-24 — Rituals in any order, with steps that do the work
 
 - An opened ritual shows every step as a tile on a dawn or night landscape. Any step can be done next, and
@@ -8,8 +14,8 @@
   line to To-do or memory. Each change is one toast with Undo.
 - Today's ritual card is a small landscape. The ritual editor asks one question per step: how do you want to
   do it? Optional is gone from it, because every step can be left out.
-- The API accepts a tick for a step that is only read, and lets a person finish
-  a ritual early once any one step is done. It still finishes by itself when every step is.
+- The API accepts a tick for a step that is only read, and lets a person finish a ritual early once any
+  one step is done. It still finishes by itself when every step is.
 - Migration 0282 gives steps that still carry a default's name their new behavior and keeps their days.
   Migration 0283 records that as a new revision. Deploy the API before the iPhone build.
   See the [checklist](../issues/rituals-any-order.md). Not yet released.

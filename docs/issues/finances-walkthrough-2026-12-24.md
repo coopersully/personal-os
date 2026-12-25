@@ -106,12 +106,14 @@ disconnected bank end to end, and duplicate accounts.
 - [ ] **A confirmed bill still sticks when its price really changes or it is paid more than three days
       off.** Ask "Is this the new price?" and widen the window for monthly bills.
 - [x] **Confirmed pay stuck on its old date when take-home changed slightly.**
+- [ ] **Agents cannot correct a pay schedule.** Add a tool for how often pay arrives, both paydays and the
+      next date, with the same checks and history as setup.
 - [ ] **Pay that arrives more than three days off, or changes by more than 8%, still sticks.** Ask once.
 - [x] **Detected bills drift off their day.** The next date used an average gap, not the calendar.
 - [x] **"Over pace" compared all spending with only some limits.** Rent with no limit made every other
       limit look overspent.
-- [ ] **"Left to spend" disappears on payday and the day after a late bill.** Keep the forecast, reserve
-      the late bill, and say it is waiting for the paycheck.
+- [x] **"Left to spend" disappeared on payday and the day after a late bill.** It now reserves the late
+      bill and says it is waiting for the paycheck.
 - [ ] **The agent's spendable figure uses a different formula from the screens.** Return the same number.
 - [ ] **Joint accounts scale the balance to the person's share but not the bills.** Needs a product
       decision.

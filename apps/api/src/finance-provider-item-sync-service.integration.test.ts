@@ -114,7 +114,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await database?.pool.end();
+    await database?.close();
     await container?.stop();
   });
 

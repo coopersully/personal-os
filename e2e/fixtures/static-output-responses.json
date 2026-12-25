@@ -5,7 +5,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.coopersully.me/ | "
+    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.xyz/ | "
   },
   "/.well-known/apple-app-site-association": {
     "status": 200,
@@ -35,7 +35,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "a personal harness · nohmi | a personal harness. | https://nohmi.coopersully.me/about/ | "
+    "meaning": "a personal harness · nohmi | a personal harness. | https://nohmi.xyz/about/ | "
   },
   "/apple-touch-icon.png": {
     "status": 200,
@@ -65,7 +65,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "Your data and agent access · nohmi | Your data and agent access | https://nohmi.coopersully.me/data-use/ | "
+    "meaning": "Your data and agent access · nohmi | Your data and agent access | https://nohmi.xyz/data-use/ | "
   },
   "/docs": {
     "status": 301,
@@ -80,7 +80,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi docs · nohmi | The nohmi docs. | https://nohmi.coopersully.me/docs/ | "
+    "meaning": "The nohmi docs · nohmi | The nohmi docs. | https://nohmi.xyz/docs/ | "
   },
   "/docs/agents": {
     "status": 301,
@@ -95,7 +95,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.xyz/docs/guide/ | refresh"
   },
   "/docs/calendar": {
     "status": 301,
@@ -110,7 +110,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.xyz/docs/guide/ | refresh"
   },
   "/docs/finances": {
     "status": 301,
@@ -125,7 +125,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.xyz/docs/guide/ | refresh"
   },
   "/docs/guide": {
     "status": 301,
@@ -140,7 +140,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi | The nohmi guide. | https://nohmi.coopersully.me/docs/guide/ | "
+    "meaning": "The nohmi guide · nohmi | The nohmi guide. | https://nohmi.xyz/docs/guide/ | "
   },
   "/docs/mail": {
     "status": 301,
@@ -155,7 +155,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.xyz/docs/guide/ | refresh"
   },
   "/docs/tasks": {
     "status": 301,
@@ -170,7 +170,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.xyz/docs/guide/ | refresh"
   },
   "/docs/today": {
     "status": 301,
@@ -185,7 +185,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.xyz/docs/guide/ | refresh"
   },
   "/favicon-32.png": {
     "status": 200,
@@ -221,7 +221,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "manifesto · nohmi | manifesto | https://nohmi.coopersully.me/manifesto/ | "
+    "meaning": "manifesto · nohmi | manifesto | https://nohmi.xyz/manifesto/ | "
   },
   "/missing-asset.0000.png": {
     "status": 404,
@@ -252,7 +252,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "Privacy policy · nohmi | Privacy policy | https://nohmi.coopersully.me/privacy/ | "
+    "meaning": "Privacy policy · nohmi | Privacy policy | https://nohmi.xyz/privacy/ | "
   },
   "/robots.txt": {
     "status": 200,
@@ -267,7 +267,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.coopersully.me/ | "
+    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.xyz/ | "
   },
   "/sitemap.xml": {
     "status": 200,
@@ -346,7 +346,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "nohmi SMS terms and enrollment · nohmi | nohmi SMS terms and enrollment | https://nohmi.coopersully.me/sms/ | "
+    "meaning": "nohmi SMS terms and enrollment · nohmi | nohmi SMS terms and enrollment | https://nohmi.xyz/sms/ | "
   },
   "/support": {
     "status": 301,
@@ -361,7 +361,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "Support and contact · nohmi | Support and contact | https://nohmi.coopersully.me/support/ | "
+    "meaning": "Support and contact · nohmi | Support and contact | https://nohmi.xyz/support/ | "
   },
   "/terms": {
     "status": 301,
@@ -376,7 +376,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "Terms of use · nohmi | Terms of use | https://nohmi.coopersully.me/terms/ | "
+    "meaning": "Terms of use · nohmi | Terms of use | https://nohmi.xyz/terms/ | "
   },
   "/today": {
     "status": 200,
@@ -384,6 +384,6 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.coopersully.me/ | "
+    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.xyz/ | "
   }
 }

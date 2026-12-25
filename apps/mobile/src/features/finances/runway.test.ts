@@ -195,6 +195,19 @@ it("leads with the server's verdict and shares what is left over the days", () =
     expect(overviewWords({ ...okay, leftToSpend }, context).detail).not.toContain("a day");
 });
 
+it("says it is waiting for the paycheck once payday comes", () => {
+  const leftToSpend = { amountCents: 9_000, untilDate: range.today };
+  expect(overviewWords({ ...okay, leftToSpend }, context).detail).toBe(
+    "to spend until your paycheck arrives.",
+  );
+  expect(
+    overviewWords(
+      { ...okay, state: "heads_up", leftToSpend: { ...leftToSpend, amountCents: -9_000 } },
+      context,
+    ).title,
+  ).toBe("It’s tight until your paycheck arrives");
+});
+
 it("uses the server's reason when money is tight, and says which bills aren’t drawn", () => {
   const tight = {
     ...okay,

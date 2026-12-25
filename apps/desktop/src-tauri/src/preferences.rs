@@ -1,5 +1,5 @@
 //! Device preferences are namespaced by authenticated server/account, never shared by sign-ins.
-use crate::desktop::DesktopSettings;
+use crate::desktop::{record_server, DesktopSettings};
 use serde_json::{json, Value};
 use std::{
     hash::{Hash, Hasher},
@@ -11,17 +11,19 @@ fn path(root: &Path, server: &str, account: &str) -> PathBuf {
     root.with_file_name(format!("preferences-{:016x}.json", hash.finish()))
 }
 pub fn save(root: &Path, settings: &DesktopSettings, account: &str) -> Result<(), String> {
-    let destination = path(root, &settings.server_url, account);
+    let server = record_server(&settings.server_url);
+    let destination = path(root, server, account);
     let temporary = destination.with_extension("tmp");
-    let value = json!({"serverUrl":settings.server_url,"accountId":account,"settings":settings});
+    let value = json!({"serverUrl":server,"accountId":account,"settings":settings});
     std::fs::write(&temporary, value.to_string()).map_err(|e| e.to_string())?;
     std::fs::rename(temporary, destination).map_err(|e| e.to_string())
 }
 pub fn load(root: &Path, current: &DesktopSettings, account: &str) -> DesktopSettings {
-    let stored = std::fs::read(path(root, &current.server_url, account))
+    let server = record_server(&current.server_url);
+    let stored = std::fs::read(path(root, server, account))
         .ok()
         .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
-        .filter(|s| s["serverUrl"] == current.server_url && s["accountId"] == account)
+        .filter(|s| s["serverUrl"] == server && s["accountId"] == account)
         .and_then(|s| serde_json::from_value::<DesktopSettings>(s["settings"].clone()).ok())
         .filter(|s| {
             let mut candidate = s.clone();
@@ -35,6 +37,31 @@ pub fn load(root: &Path, current: &DesktopSettings, account: &str) -> DesktopSet
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preferences_saved_before_the_hosted_service_moved_still_load() {
+        let directory =
+            std::env::temp_dir().join(format!("personal-os-moved-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let root = directory.join("desktop.json");
+        let mut saved = DesktopSettings::default();
+        saved.server_url = crate::desktop::LEGACY_HOSTED_SERVER.into();
+        saved.notifications.enabled = true;
+        std::fs::write(
+            path(&root, crate::desktop::LEGACY_HOSTED_SERVER, "first"),
+            json!({"serverUrl":saved.server_url,"accountId":"first","settings":saved}).to_string(),
+        )
+        .unwrap();
+        let current = DesktopSettings::default();
+        assert_eq!(current.server_url, crate::desktop::HOSTED_SERVER);
+        let mut loaded = load(&root, &current, "first");
+        assert!(loaded.notifications.enabled);
+        assert_eq!(loaded.server_url, crate::desktop::HOSTED_SERVER);
+        loaded.pet_enabled = true;
+        save(&root, &loaded, "first").unwrap();
+        assert!(load(&root, &current, "first").pet_enabled);
+        assert!(!load(&root, &current, "second").notifications.enabled);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
     #[test]
     fn preferences_do_not_cross_accounts_or_origins() {
         let directory =

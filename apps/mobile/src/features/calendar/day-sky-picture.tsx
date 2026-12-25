@@ -21,7 +21,7 @@ const sunHeight = (minute: number) => arc((minute - sun.rise) / (sun.set - sun.r
 export function DaySkyPicture({ sky }: { sky: DaySky }) {
   const id = useId().replace(/:/g, "");
   const x = (minute: number) => ((minute - sky.from) / (sky.to - sky.from)) * pictureWidth;
-  const progress = useDrawing();
+  const progress = useDrawing("day sky");
   const day = sky.now >= sun.rise && sky.now < sun.set;
   // The sun travels from the morning to now; the moon comes up where it stands.
   const travel = step(progress, 0, 0.9);

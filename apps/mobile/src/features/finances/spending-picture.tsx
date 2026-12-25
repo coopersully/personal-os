@@ -36,7 +36,7 @@ export function SpendingWater({
   tight?: boolean;
   dark?: boolean;
 }) {
-  const progress = useDrawing();
+  const progress = useDrawing("spending water");
   const level = spendingLevel(height, spent, limit, usual);
   if (!level) return null;
   const { fill, ink } = colors(dark, tight);
@@ -110,8 +110,8 @@ export function SpendingClimb({
   dark?: boolean;
 }) {
   const id = useId().replace(/:/g, "");
-  const progress = useDrawing();
   const points = spendingClimb(bins, height);
+  const progress = useDrawing(points.length ? "spending climb" : "empty spending climb");
   const last = points.at(-1);
   if (!last) return null;
   const { fill, ink } = colors(dark, false);

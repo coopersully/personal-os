@@ -406,6 +406,24 @@ it("lets an event about to start keep the headline over a question", async () =>
   expect(screen.getByText("Same dinner?")).toBeVisible();
 });
 
+it("doesn’t cover a question that could change the event about to start", async () => {
+  const soon = event("soon", "Dinner with Maya", "15:20", "16:00", { location: "Olmsted" });
+  const twin = event("twin", "Dinner reservation", "15:30", "16:10", {
+    calendarId: "work",
+    location: "Olmsted",
+  });
+  h.api.listEvents = vi.fn().mockResolvedValue([soon, twin]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(
+    answer([twin], {
+      next: { occurrence: occurrence(soon), startsInMinutes: 20, joinUrl: null },
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("Same dinner?")).toBeVisible();
+  expect(screen.getByText(/^Dinner with Maya in 20 minutes/)).toBeVisible();
+  expect(screen.queryByTestId("page-summary")).toBeNull();
+});
+
 const deck = { id: "deck", title: "Finish deck", dueAt: today("23:30"), estimateMinutes: 120 };
 const withDeck = () =>
   answer([dinner], {
@@ -587,7 +605,8 @@ it("counts home events in the headline until the person hides them", async () =>
   h.api.listEvents = vi.fn().mockResolvedValue([dinner, plan]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, plan]));
   mount(<CalendarRoute />);
-  expect(await heading("Dinner with Maya in 30 minutes")).toBeVisible();
+  // Hiding it would change the answer, so the words stay on the sky until then.
+  expect(await screen.findByText(/^Dinner with Maya in 30 minutes/)).toBeVisible();
   expect(screen.getByLabelText(/^Your day as a sky. Events: 2 still to come/)).toBeInTheDocument();
   await press(/^Hide 1:/);
   expect(await heading(/^Plan tomorrow in/)).toBeVisible();
@@ -872,6 +891,21 @@ it("lists the coming days that have something on them", async () => {
   expect(await screen.findByText(/^Nothing scheduled in these/)).toBeVisible();
 });
 
+it("never lays the summary over a warning that a calendar is out of date", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner]));
+  mount(<CalendarRoute />);
+  expect(await screen.findByTestId("page-summary")).toBeVisible();
+  cleanup();
+  h.api.listCalendars = vi
+    .fn()
+    .mockResolvedValue([calendar("personal", "Personal", { lastSyncedAt: null })]);
+  mount(<CalendarRoute />);
+  expect(await button(/^Personal may be out of date/)).toBeVisible();
+  expect(await screen.findByText(/^Dinner with Maya in/)).toBeVisible();
+  expect(screen.queryByTestId("page-summary")).toBeNull();
+});
+
 it("says what to do without calendars, a time zone, a connection or a fresh copy", async () => {
   h.api.listEvents = vi.fn().mockRejectedValue(new Error("offline"));
   const stale = calendar("work", "Work", { lastSyncedAt: null });
@@ -879,8 +913,6 @@ it("says what to do without calendars, a time zone, a connection or a fresh copy
   mount(<CalendarRoute />);
   await press("Day");
   expect(await button(/^Work may be out of date/)).toBeVisible();
-  // A warning is never under the summary.
-  expect(screen.queryByTestId("page-summary")).toBeNull();
   h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
   await press(/^Try again/);
   expect(await button(/^Dinner with Maya/)).toBeVisible();

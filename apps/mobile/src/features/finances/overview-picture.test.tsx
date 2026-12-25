@@ -569,6 +569,25 @@ it("shows a hold on Overview, and says when pay lands in savings", async () => {
   expect(screen.getByText("$2,100")).toBeTruthy();
 });
 
+it("doesn’t cover the question about a new pay amount", async () => {
+  h.api.getFinancePayday?.mockResolvedValue({
+    ...payday,
+    changedPaycheck: {
+      incomeStreamId: "00000000-0000-4000-8000-000000000041",
+      revision: 4,
+      name: "Harbor payroll",
+      transactionId: "00000000-0000-4000-8000-000000000051",
+      expectedCents: 300_000,
+      amountCents: 360_000,
+      receivedDate: "2026-12-11",
+    },
+  });
+  open();
+  await screen.findByText("Is $3,600 your new pay?");
+  expect(await screen.findByText(/^\$900 until payday/)).toBeTruthy();
+  expect(h.page?.close).toBeUndefined();
+});
+
 it("opens the conversation to ask about a paycheck", async () => {
   h.api.getFinancePayday?.mockResolvedValue({ ...payday, suggestedPaycheck });
   open();

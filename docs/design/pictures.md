@@ -23,7 +23,8 @@ the exception to the rules against gradients and illustration in [foundations](f
   hidden when the title and detail already say everything.
 - The drawing draws itself once, when it first appears, and then holds still. It never loops, a tap
   finishes it, and its end state is exactly the still drawing. See [motion](loading-and-motion.md#motion-in-the-expo-app).
-- While it loads, a page keeps its own sky with bars where the words go (`waiting: true`). Finances
+- While it loads, a page keeps its own sky, with bars where an answer goes (`waiting: true`). A title that
+  is the page's own name is known already, so it shows at once. Finances
   waits in gray-green, because its green is an answer. Empty and failed states keep the ordinary page
   or a plain gray sky. None of them shows a sample drawing.
 - The sentence and the drawing pop into place each time the page opens. `Picture` does this.

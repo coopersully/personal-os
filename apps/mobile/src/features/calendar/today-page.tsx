@@ -124,7 +124,7 @@ export function TodayPage({
   const summary = usePictureSummary({
     workspace: "calendar",
     words:
-      today && lead && !asks && !notices
+      today && lead && !asks && !notices && !questions.some((item) => canChange(item, lead.id))
         ? {
             // Once a day: the next event taking over is not a reason to cover the page again.
             id: today.date,
@@ -331,6 +331,19 @@ export function TodayPage({
       artHeight: summaryArtHeight,
     };
   }
+}
+
+/** Whether an answer could move, merge or hide this event, so its time isn't settled yet. */
+function canChange(question: CalendarQuestion, eventId: string) {
+  const events =
+    question.kind === "away"
+      ? question.events
+      : question.kind === "pair"
+        ? question.pair.events
+        : question.clash.kind === "move"
+          ? [question.clash.event]
+          : [];
+  return events.some((event) => event.id === eventId);
 }
 
 /** A question takes the headline unless something is on now or starts within the hour. */

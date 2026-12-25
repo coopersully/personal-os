@@ -501,7 +501,12 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               url: calendar.url,
               ...fetchOptions(operation),
             });
-            if (responses.some((response) => response.status === 409 || response.status === 410)) {
+            if (
+              responses.some(
+                (response) =>
+                  response.status === 409 || response.status === 410 || syncTokenRefused(response),
+              )
+            ) {
               return activeSyncToken
                 ? syncCollection(null)
                 : fullCalendarSync(client, calendar, operation);
@@ -1328,6 +1333,15 @@ async function fullCalendarSync(
       `${normalizedObjects.length}:${normalizedObjects.map((object) => object.etag ?? "").join(",")}`,
     reset: true,
   };
+}
+
+/** RFC 6578 servers may answer an out-of-date token with 403 and this precondition, not 409. */
+function syncTokenRefused(response: DAVResponse): boolean {
+  return (
+    response.status === 403 &&
+    typeof response.raw === "string" &&
+    response.raw.includes("valid-sync-token")
+  );
 }
 
 function collectionSyncToken(responses: DAVResponse[]): string | null {

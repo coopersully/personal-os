@@ -94,7 +94,9 @@ vi.mock("../auth/context", () => ({
 vi.mock("../auth/origin", () => ({ mobileAppOrigin: "https://nohmi.example" }));
 vi.mock("../tasks/data", () => ({
   useTaskApi: () => h.api,
-  useTaskResources: () => ({ projects: { data: ownProjects, isPending: false } }),
+  useTaskResources: () => ({
+    projects: { data: ownProjects, isPending: false, isError: false, refetch: vi.fn() },
+  }),
   useTaskAction: () => ({
     pending: false,
     run: async <T,>(
@@ -486,6 +488,19 @@ it("shares an unshared project the person owns, and handles a missing one", asyn
   ownProjects = [];
   await wrap(<ProjectShareScreen />);
   expect(await screen.findByText("This project isn’t shared with you anymore.")).toBeVisible();
+});
+
+it("offers to read a project again when it could not be read, and never calls it gone", async () => {
+  h.api.listSharedProjects = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  h.params = { id: projectId };
+  await wrap(<ProjectShareScreen />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByText("This project isn’t shared with you anymore.")).toBeNull();
+  h.api.listSharedProjects.mockImplementation(async () => [sharedProject("member")]);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: "Leave project" })).toBeVisible();
 });
 
 it("lets a member see the people and leave", async () => {

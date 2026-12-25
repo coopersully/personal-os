@@ -60,7 +60,8 @@ export async function cloudCosts(
       const named = matches.filter((charge) =>
         /icloud/i.test(`${charge.merchant} ${charge.displayName}`),
       );
-      const price = icloudCents[icloudPlans.findIndex((plan) => plan === totalBytes)] ?? 0;
+      const price =
+        icloudCents[(icloudPlans as readonly (number | null)[]).indexOf(totalBytes)] ?? 0;
       matches = named.length
         ? named
         : totalIsGuess

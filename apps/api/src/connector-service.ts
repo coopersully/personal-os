@@ -4255,7 +4255,7 @@ export function createConnectorService({
       const requestedServices = (consumed.attempt.requestedServices ?? [
         "calendar",
         "mail",
-      ]) as GoogleConnectionService[];
+      ]) as NonNullable<ReturnType<typeof googleGrantedServices>>;
       const grantedServices = googleGrantedServices(googleCredentials);
       const target = consumed.attempt.targetAccountId
         ? await getAccount(consumed.attempt.userId, consumed.attempt.targetAccountId)

@@ -1,4 +1,5 @@
 import type {
+  DropboxConnector,
   GoogleConnector,
   ICloudConnector,
   PlaidConnector,
@@ -46,6 +47,7 @@ export type AppDependencies = {
   runtimeLifecycle?: RuntimeLifecycle;
   twilio?: TwilioConnector;
   verifyGooglePubSubToken?: (token: string) => Promise<{ subject: string | null }>;
+  dropbox?: DropboxConnector;
   x?: XConnector;
 };
 
@@ -137,7 +139,7 @@ export type RequestLog = TransportDiagnostics & {
   nextSyncAt?: string | null;
   notificationDisposition?: "accepted" | "duplicate" | "rejected" | undefined;
   path: string;
-  provider?: Extract<CalendarProvider, "google" | "icloud"> | "imap" | "plaid" | "x";
+  provider?: Extract<CalendarProvider, "google" | "icloud"> | "dropbox" | "imap" | "plaid" | "x";
   renewalLagMs?: number | undefined;
   requestId: string;
   status: number;

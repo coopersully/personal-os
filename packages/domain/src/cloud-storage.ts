@@ -39,7 +39,7 @@ export const cloudOutlookSchema = z.object({
 });
 export type CloudOutlook = z.infer<typeof cloudOutlookSchema>;
 
-export const cloudQuestionKindSchema = z.enum(["empty_trash", "stop_paying"]);
+export const cloudQuestionKindSchema = z.enum(["empty_trash", "stop_paying", "clean_up"]);
 export type CloudQuestionKind = z.infer<typeof cloudQuestionKindSchema>;
 
 export const cloudCostSchema = z.object({
@@ -93,14 +93,156 @@ export const cloudQuestionSchema = z.object({
   reason: z.string().min(1),
   yesLabel: z.string().min(1),
   noLabel: z.string().min(1),
-  /** The provider's own page, where the person finishes it. */
-  url: z.url(),
+  /** The provider's own page, where the person finishes it. Null when yes is enough. */
+  url: z.url().nullable(),
+  /** The files an agent wants to put in the trash, for `clean_up`. */
+  batchId: idSchema.nullable(),
 });
 export type CloudQuestion = z.infer<typeof cloudQuestionSchema>;
+
+export const cloudFileSchema = z.object({
+  id: z.string().min(1),
+  accountId: idSchema,
+  provider: cloudProviderSchema,
+  name: z.string(),
+  /** Where it is, as people read it: "Taxes/2026". Empty at the top level. */
+  folder: z.string(),
+  size: bytesSchema,
+  modifiedAt: isoDateTimeSchema,
+  openedAt: isoDateTimeSchema.nullable(),
+  /** The file in the provider's own app or site. */
+  url: z.url(),
+});
+export type CloudFile = z.infer<typeof cloudFileSchema>;
+
+/**
+ * - `best`: names that match, newest first.
+ * - `largest`: the biggest files first.
+ * - `oldest`: untouched for longest first.
+ */
+export const searchCloudFilesInputSchema = z.object({
+  q: z.string().trim().max(200).default(""),
+  accountId: idSchema.optional(),
+  sort: z.enum(["best", "largest", "oldest"]).default("best"),
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type SearchCloudFilesInput = z.input<typeof searchCloudFilesInputSchema>;
+export const cloudFilesSchema = z.object({
+  files: z.array(cloudFileSchema),
+  more: z.boolean(),
+  /** Accounts whose names are not all read yet, so something can be missing. */
+  reading: z.array(idSchema),
+});
+export type CloudFiles = z.infer<typeof cloudFilesSchema>;
+
+export const openedCloudFileSchema = z.object({
+  file: cloudFileSchema,
+  /** The contents, for plain text up to 200 KB. */
+  text: z.string().nullable(),
+  /** The contents of any file, for four hours. */
+  downloadUrl: z.url(),
+});
+export type OpenedCloudFile = z.infer<typeof openedCloudFileSchema>;
+
+const cloudPathSchema = z
+  .string()
+  .max(1_000)
+  .regex(/^(\/[^/\0]+)+$/, "Write the whole path, starting with a slash.")
+  .refine(
+    (path) =>
+      !path.split("/").some((part) => part === "." || part === ".." || part !== part.trim()),
+    "That path can’t be used.",
+  );
+export const changeCloudFilesInputSchema = z.strictObject({
+  accountId: idSchema,
+  /** Shown to the person beside what changed. */
+  reason: z.string().trim().min(1).max(200),
+  files: z
+    .array(
+      z.union([
+        /** Where the file goes, name included. Renaming is a move within the same folder. */
+        z.strictObject({ id: z.string().min(1).max(200), moveTo: cloudPathSchema }),
+        z.strictObject({ id: z.string().min(1).max(200), trash: z.literal(true) }),
+      ]),
+    )
+    .min(1)
+    .max(200)
+    .refine(
+      (files) => new Set(files.map(({ id }) => id)).size === files.length,
+      "Name each file once.",
+    ),
+});
+export type ChangeCloudFilesInput = z.infer<typeof changeCloudFilesInputSchema>;
+
+/** How long Dropbox can bring back a deleted file on every plan. */
+export const CLOUD_UNDO_DAYS = 30;
+/**
+ * `asked` waits for the person's yes. `waiting` and `undoing` are on their way to the provider.
+ * `failed` says why in `problem`, and nothing happened to the file.
+ */
+export const cloudChangeStatusSchema = z.enum([
+  "asked",
+  "waiting",
+  "done",
+  "failed",
+  "declined",
+  "undoing",
+  "undone",
+]);
+export type CloudChangeStatus = z.infer<typeof cloudChangeStatusSchema>;
+export const cloudChangeSchema = z.object({
+  /** One request. Its files are answered and undone together. */
+  id: idSchema,
+  accountId: idSchema,
+  provider: cloudProviderSchema,
+  /** The app that asked, or null when the person did. */
+  askedBy: z.string().nullable(),
+  reason: z.string(),
+  /** The furthest behind of its files. */
+  status: cloudChangeStatusSchema,
+  canUndo: z.boolean(),
+  bytes: bytesSchema,
+  createdAt: isoDateTimeSchema,
+  files: z.array(
+    z.object({
+      name: z.string(),
+      size: bytesSchema,
+      from: z.string(),
+      /** Null when it goes to the trash. */
+      to: z.string().nullable(),
+      status: cloudChangeStatusSchema,
+      problem: z.string().nullable(),
+    }),
+  ),
+});
+export type CloudChange = z.infer<typeof cloudChangeSchema>;
+
+/** What one request did, for the list of what happened lately. */
+export function cloudChangeTitle({ files, provider, status }: CloudChange): string {
+  const place = cloudProviderNames[provider];
+  const [first] = files;
+  const what = files.length === 1 && first ? first.name : `${files.length} files`;
+  const trashed = files.every(({ to }) => to === null);
+  const renamed = files.every(
+    ({ from, to }) =>
+      to && from.slice(0, from.lastIndexOf("/")) === to.slice(0, to.lastIndexOf("/")),
+  );
+  const verb = trashed ? "trash" : renamed ? "rename" : "move";
+  const past = { trash: "Put", rename: "Renamed", move: "Moved" }[verb];
+  const doing = { trash: "Putting", rename: "Renaming", move: "Moving" }[verb];
+  const end = trashed ? ` in ${place}’s trash` : ` in ${place}`;
+  if (status === "undone") return `Undone: ${past.toLowerCase()} ${what}${end}`;
+  if (status === "undoing") return `Undoing: ${past.toLowerCase()} ${what}${end}`;
+  if (status === "failed") return `Couldn’t ${verb === "trash" ? "put" : verb} ${what}${end}`;
+  return `${status === "done" ? past : doing} ${what}${end}`;
+}
 
 export const cloudStorageSchema = z.object({
   accounts: z.array(cloudAccountSchema),
   questions: z.array(cloudQuestionSchema),
+  /** Files changed through nohmi in the last 30 days, newest first. */
+  changes: z.array(cloudChangeSchema),
   /** What can be added now. A provider nohmi has no app for on this server is left out. */
   available: z.array(cloudProviderSchema),
   /** Google addresses already connected for Mail or Calendar and not added here. */
@@ -131,7 +273,8 @@ export type CloudConnectProblem = z.infer<typeof cloudConnectProblemSchema>;
 export const cloudStoragePath = "/settings/cloud-storage";
 
 export const answerCloudQuestionInputSchema = z.strictObject({
-  kind: cloudQuestionKindSchema,
+  /** `clean_up` is answered on its change instead. */
+  kind: z.enum(["empty_trash", "stop_paying"]),
   yes: z.boolean(),
 });
 export type AnswerCloudQuestionInput = z.infer<typeof answerCloudQuestionInputSchema>;

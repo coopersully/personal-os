@@ -29,6 +29,7 @@ import {
   computerQuestion,
   computerRoom,
   createTaskInputSchema,
+  type ICloudReading,
   isComputerOn,
   localDateAt,
   localDateToIso,
@@ -99,11 +100,14 @@ const actionAudit = (row: ActionRow) => ({
 export function createComputerService({
   apiBaseUrl,
   db,
+  icloud,
   now,
   tasks,
 }: {
   apiBaseUrl: string;
   db: Database;
+  /** Where a Mac's iCloud reading goes. */
+  icloud?: (userId: string, computer: string, reading: ICloudReading) => Promise<unknown>;
   now: () => Date;
   tasks: Pick<ReturnType<typeof createTaskService>, "create">;
 }) {
@@ -594,7 +598,8 @@ export function createComputerService({
     /** What a computer says about itself, and what it is asked to do in return. */
     async report(token: string, input: ComputerReport): Promise<ComputerReportReply> {
       const at = now();
-      return db.transaction(async (tx) => {
+      let from: { name: string; userId: string } | undefined;
+      const reply = await db.transaction(async (tx) => {
         const tokenHash = hashToken(token);
         const [known] = await tx
           .select({ userId: computers.userId })
@@ -608,6 +613,7 @@ export function createComputerService({
           .where(eq(computers.tokenHash, tokenHash))
           .limit(1);
         if (!row) throw new AppError("unauthorized", "This computer is no longer in nohmi.");
+        from = row;
         const { reading } = input;
 
         for (const result of input.results) {
@@ -742,6 +748,10 @@ export function createComputerService({
         }
         return { orders };
       });
+      // Its own step, so a problem with storage never costs a computer its orders.
+      if (input.icloud && from)
+        await icloud?.(from.userId, from.name, input.icloud).catch(() => undefined);
+      return reply;
     },
 
     async update(context: Context, id: string, input: UpdateComputerInput) {

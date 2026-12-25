@@ -1,0 +1,846 @@
+import { resolve } from "node:path";
+import {
+  ConnectorError,
+  type DropboxConnector,
+  type DropboxFile,
+  type DropboxPage,
+  type GoogleConnector,
+  type GoogleDriveFile,
+} from "@personal-os/connectors";
+import {
+  accessTokens,
+  calendarAccounts,
+  cloudStorageAccounts,
+  cloudStorageFiles,
+  cloudStorageReadings,
+  createDatabaseClient,
+  credentialRevocations,
+  type DatabaseClient,
+  financeRecurringObligations,
+  migrateDatabase,
+} from "@personal-os/database";
+import {
+  type AccessScope,
+  type CloudChange,
+  type CloudFiles,
+  type CloudStorage,
+  cloudStorageSchema,
+} from "@personal-os/domain";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
+import { createApp, type PersonalOsApp } from "./app.js";
+import { createCloudStorageFilesService } from "./cloud-storage-files-service.js";
+import { createCloudStorageService } from "./cloud-storage-service.js";
+import { loadConfig } from "./config.js";
+import { encryptJson, generateToken, hashToken } from "./security.js";
+
+const encryptionKey = Buffer.alloc(32, 1).toString("base64");
+const GB = 1024 ** 3;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const start = new Date("2026-12-10T15:00:00Z");
+
+const credentials = (scope: string) => ({
+  accessToken: "access",
+  expiresAt: "2027-12-10T16:00:00Z",
+  refreshToken: "refresh",
+  scope,
+  tokenType: "Bearer",
+});
+const failure = (disposition: "operator" | "reconnect" | "retry", message = "No.") =>
+  new ConnectorError({
+    category:
+      disposition === "reconnect"
+        ? "authorization"
+        : disposition === "retry"
+          ? "temporary"
+          : "not_found",
+    code: "test",
+    disposition,
+    message,
+    status: 409,
+  });
+const dropboxScopes = {
+  totals: "account_info.read",
+  files: "account_info.read files.metadata.read",
+  change: "account_info.read files.metadata.read files.content.read files.content.write",
+};
+const file = (id: string, path: string, size = GB, modifiedAt = "2026-11-01T10:00:00Z") =>
+  ({
+    id,
+    path,
+    name: path.slice(path.lastIndexOf("/") + 1),
+    size,
+    modifiedAt,
+    contentHash: null,
+    revision: `rev-${id}`,
+  }) satisfies DropboxFile;
+
+describe.sequential("cloud storage", { timeout: 30_000 }, () => {
+  let container: StartedPostgreSqlContainer;
+  let database: DatabaseClient;
+  let app: PersonalOsApp;
+  let clock = start;
+  let people = 0;
+  const usualSpace = {
+    totalBytes: 100 * GB,
+    usedBytes: 80 * GB,
+    driveBytes: 30 * GB,
+    trashBytes: 6 * GB,
+  };
+  let googleSpace = usualSpace;
+  let dropboxSpace = { totalBytes: 2048 * GB, usedBytes: 100 * GB };
+
+  const dropbox = {
+    authorizationUrl: vi.fn(
+      (state: string, _challenge: string, reach: string) =>
+        `https://dropbox.test/authorize?state=${state}&reach=${reach}`,
+    ),
+    exchangeCode: vi.fn(async (code: string) =>
+      credentials(dropboxScopes[code as keyof typeof dropboxScopes] ?? ""),
+    ),
+    getProfile: vi.fn(async (held) => ({
+      credentials: held,
+      value: { email: "sam@example.test", id: "dbid:sam" },
+    })),
+    getSpace: vi.fn(async (held) => ({ credentials: held, value: dropboxSpace })),
+    listFiles: vi.fn(async (held, _cursor: string | null) => ({
+      credentials: held,
+      value: { files: [], removed: [], cursor: "end", more: false } as DropboxPage | null,
+    })),
+    openFile: vi.fn(async (held) => ({
+      credentials: held,
+      value: { url: "https://uc.dropboxusercontent.com/file" },
+    })),
+    readText: vi.fn(async () => "hello" as string | null),
+    moveFile: vi.fn(async (held, _from: string, to: string) => ({
+      credentials: held,
+      value: file("id:a", to),
+    })),
+    trashFile: vi.fn(async (held) => ({ credentials: held, value: null })),
+    restoreFile: vi.fn(async (held, path: string) => ({
+      credentials: held,
+      value: file("id:b", path),
+    })),
+    revokeAccess: vi.fn(async () => undefined),
+  } satisfies DropboxConnector;
+  const google = {
+    authorizationUrl: vi.fn(
+      (state: string, _challenge: string, hint?: string, services?: readonly string[]) =>
+        `https://google.test/authorize?state=${state}&hint=${hint ?? ""}&services=${services}`,
+    ),
+    exchangeCode: vi.fn(async (code: string) =>
+      credentials(
+        code === "files"
+          ? "https://www.googleapis.com/auth/drive.metadata.readonly"
+          : code === "totals"
+            ? "https://www.googleapis.com/auth/drive.file"
+            : "email",
+      ),
+    ),
+    getProfile: vi.fn(async (held) => ({
+      credentials: held,
+      value: { email: "sam@gmail.test", id: "google-sam", name: "Sam", pictureUrl: null },
+    })),
+    getStorage: vi.fn(async (held) => ({ credentials: held, value: googleSpace })),
+    listDriveFiles: vi.fn(async (held, _page: string | null) => ({
+      credentials: held,
+      value: { files: [] as GoogleDriveFile[], nextPageToken: null as string | null },
+    })),
+    revokeAccess: vi.fn(async () => undefined),
+  };
+
+  async function person() {
+    people += 1;
+    const response = await app.request("/v1/auth/register", {
+      body: JSON.stringify({
+        displayName: "Sam Rivera",
+        email: `sam-${people}@example.test`,
+        password: "FixtureOnly123!",
+        planningTimezone: "UTC",
+      }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    const { sessionToken, user } = await response.json();
+    return { id: user.id as string, ...client(`Session ${sessionToken}`) };
+  }
+  function client(authorization: string) {
+    const send = (path: string, method = "GET", body?: unknown) =>
+      app.request(`/v1/cloud-storage${path}`, {
+        method,
+        headers: { authorization, "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    return {
+      send,
+      all: async () => cloudStorageSchema.parse(await (await send("")).json()) as CloudStorage,
+      files: async (query = "") => (await (await send(`/files${query}`)).json()) as CloudFiles,
+      change: async (path: string, body?: unknown) => {
+        const response = await send(path, "POST", body);
+        return {
+          status: response.status,
+          ...((await response.json()) as { change: CloudChange; error?: { message: string } }),
+        };
+      },
+    };
+  }
+  type Person = Awaited<ReturnType<typeof person>>;
+  async function agent(owner: Person, scopes: AccessScope[]) {
+    const token = generateToken("pos");
+    await database.db.insert(accessTokens).values({
+      authorizationConnectionId: crypto.randomUUID(),
+      name: "Claude",
+      scopes,
+      tokenHash: hashToken(token),
+      userId: owner.id,
+    });
+    return client(`Bearer ${token}`);
+  }
+  /** Signs in at the provider, and answers with what nohmi opened afterwards. */
+  async function connect(
+    owner: Person,
+    provider: "dropbox" | "google",
+    reach: string,
+    answer: Record<string, string> = { code: reach },
+  ) {
+    const response = await owner.send("/connect", "POST", { provider, reach });
+    expect(response.status).toBe(200);
+    const state = new URL((await response.json()).url).searchParams.get("state") as string;
+    return callback(provider, { state, ...answer });
+  }
+  async function callback(provider: "dropbox" | "google", query: Record<string, string>) {
+    const path =
+      provider === "google"
+        ? "/v1/connectors/google/callback"
+        : "/v1/cloud-storage/callback/dropbox";
+    const response = await app.request(`${path}?${new URLSearchParams(query)}`);
+    expect(response.status).toBe(303);
+    const location = new URL(response.headers.get("location") as string);
+    expect(location.pathname).toBe("/settings/cloud-storage");
+    return location.searchParams;
+  }
+  /** Lets background passes finish, then runs one here. */
+  async function pass(times = 1) {
+    for (let index = 0; index < times; index += 1) await app.runCloudStorage();
+    await new Promise((done) => setTimeout(done, 30));
+  }
+  const later = (ms: number) => {
+    clock = new Date(clock.getTime() + ms);
+  };
+  /** Pretends the account was read every day before today, using this much. */
+  const past = (accountId: string, days: number, used: (day: number) => number) =>
+    database.db
+      .insert(cloudStorageReadings)
+      .values(
+        Array.from({ length: days }, (_, index) => ({
+          accountId,
+          day: new Date(clock.getTime() - (days - index) * DAY).toISOString().slice(0, 10),
+          usedBytes: used(index),
+        })),
+      )
+      .onConflictDoNothing();
+  const only = async (owner: Person) => {
+    const { accounts } = await owner.all();
+    expect(accounts).toHaveLength(1);
+    return accounts[0] as CloudStorage["accounts"][number];
+  };
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+    database = createDatabaseClient(container.getConnectionUri());
+    await migrateDatabase(database.db, resolve("packages/database/migrations"));
+    app = createApp({
+      config: loadConfig({
+        NODE_ENV: "test",
+        APP_BASE_URL: "http://localhost:8081",
+        API_BASE_URL: "http://localhost:8787",
+        DATABASE_URL: container.getConnectionUri(),
+        APP_ENCRYPTION_KEY: encryptionKey,
+        GOOGLE_CLIENT_ID: "google",
+        GOOGLE_REDIRECT_URI: "http://localhost:8787/v1/connectors/google/callback",
+        X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
+        REGISTRATION_MODE: "open",
+        AUTH_RATE_LIMIT_MAX_REQUESTS: "1000",
+      }),
+      db: database.db,
+      dropbox,
+      email: { send: async () => {} },
+      google: google as unknown as GoogleConnector,
+      now: () => clock,
+    });
+  }, 120_000);
+  beforeEach(async () => {
+    clock = start;
+    googleSpace = usualSpace;
+    dropboxSpace = { totalBytes: 2048 * GB, usedBytes: 100 * GB };
+    vi.clearAllMocks();
+    // One pass reads everyone's accounts, so each test starts with none.
+    await database.db.delete(cloudStorageAccounts);
+  });
+  afterAll(async () => {
+    await database?.close();
+    await container?.stop();
+  });
+
+  it("connects Google for totals through the shared callback and reads it", async () => {
+    const owner = await person();
+    expect(await owner.all()).toMatchObject({
+      accounts: [],
+      available: ["icloud", "google", "dropbox"],
+    });
+    const opened = await connect(owner, "google", "totals");
+    expect(google.authorizationUrl.mock.calls[0]?.[3]).toEqual(["storage"]);
+    await pass();
+    const account = await only(owner);
+    expect(opened.get("connected")).toBe(account.id);
+    expect(account).toMatchObject({
+      provider: "google",
+      label: "sam@gmail.test",
+      status: "ready",
+      grantedAccess: "off",
+      totalBytes: 100 * GB,
+      usedBytes: 80 * GB,
+      freeBytes: 20 * GB,
+      parts: [
+        { kind: "drive", bytes: 24 * GB },
+        { kind: "other", bytes: 50 * GB },
+        { kind: "trash", bytes: 6 * GB },
+      ],
+      history: [{ day: "2026-12-10", usedBytes: 80 * GB }],
+    });
+    // Names were never asked for.
+    expect(google.listDriveFiles).not.toHaveBeenCalled();
+    const refused = await owner.send(`/accounts/${account.id}`, "PATCH", { agentAccess: "read" });
+    expect(refused.status).toBe(409);
+    expect(
+      (await owner.send("/connect", "POST", { provider: "google", reach: "read" })).status,
+    ).toBe(400);
+  });
+
+  it("says why a sign-in did not finish, and keeps nothing from it", async () => {
+    const owner = await person();
+    const problem = async (...input: Parameters<typeof connect>) =>
+      (await connect(...input)).get("problem");
+    expect(await problem(owner, "google", "totals", { error: "access_denied" })).toBe("cancelled");
+    expect(await problem(owner, "google", "totals", { error: "server_error" })).toBe("failed");
+    expect(await problem(owner, "google", "totals", { code: "email" })).toBe("permission");
+    expect(await problem(owner, "google", "files", { code: "totals" })).toBe("permission");
+    expect(await problem(owner, "dropbox", "change", { code: "files" })).toBe("permission");
+    expect(await problem(owner, "dropbox", "files", {})).toBe("failed");
+    expect(
+      await problem(owner, "google", "totals", { code: "totals", iss: "https://evil.test" }),
+    ).toBe("failed");
+    dropbox.exchangeCode.mockRejectedValueOnce(failure("retry"));
+    expect(await problem(owner, "dropbox", "files")).toBe("failed");
+    expect((await callback("dropbox", { state: "never-started", code: "x" })).get("problem")).toBe(
+      "failed",
+    );
+    expect((await callback("dropbox", {})).get("problem")).toBe("failed");
+
+    const response = await owner.send("/connect", "POST", { provider: "dropbox", reach: "files" });
+    const state = new URL((await response.json()).url).searchParams.get("state") as string;
+    later(HOUR);
+    expect((await callback("dropbox", { state, code: "files" })).get("problem")).toBe("expired");
+    expect((await owner.all()).accounts).toEqual([]);
+  });
+
+  it("answers a repeated callback the same way and shows one account for two sign-ins", async () => {
+    const owner = await person();
+    const response = await owner.send("/connect", "POST", { provider: "dropbox" });
+    const state = new URL((await response.json()).url).searchParams.get("state") as string;
+    const first = await callback("dropbox", { state, code: "totals" });
+    const again = await callback("dropbox", { state, code: "totals" });
+    expect(again.get("connected")).toBe(first.get("connected"));
+    expect(dropbox.exchangeCode).toHaveBeenCalledTimes(1);
+    await connect(owner, "dropbox", "change");
+    expect(await only(owner)).toMatchObject({
+      id: first.get("connected"),
+      detail: "files",
+      agentAccess: "change",
+      grantedAccess: "change",
+    });
+    // Signing in with less forgets the names and what agents could do.
+    await database.db.insert(cloudStorageFiles).values({
+      accountId: first.get("connected") as string,
+      modifiedAt: clock,
+      name: "a.txt",
+      remoteId: "id:a",
+      seenAt: clock,
+      size: 1,
+    });
+    await connect(owner, "dropbox", "totals");
+    expect(await only(owner)).toMatchObject({ detail: "totals", grantedAccess: "off" });
+    expect(await owner.files()).toMatchObject({ files: [], reading: [] });
+  });
+
+  it("offers Google addresses that are already connected for Mail", async () => {
+    const owner = await person();
+    await database.db.insert(calendarAccounts).values({
+      userId: owner.id,
+      provider: "google",
+      providerAccountId: "google-sam",
+      email: "sam@gmail.test",
+      label: "Sam",
+    });
+    expect((await owner.all()).googleAddresses).toEqual(["sam@gmail.test"]);
+    await connect(owner, "google", "totals");
+    expect((await owner.all()).googleAddresses).toEqual([]);
+  });
+
+  it("retries quietly, then says an account can't be reached, then recovers", async () => {
+    const owner = await person();
+    await connect(owner, "dropbox", "totals");
+    await pass();
+    expect(await only(owner)).toMatchObject({ status: "ready" });
+    dropbox.getSpace.mockRejectedValue(failure("retry"));
+    for (const expected of ["ready", "ready", "unreachable"]) {
+      later(7 * HOUR);
+      await pass();
+      expect(await only(owner)).toMatchObject({ status: expected, usedBytes: 100 * GB });
+    }
+    // Not due yet, so nothing is asked of the provider.
+    const calls = dropbox.getSpace.mock.calls.length;
+    await pass();
+    expect(dropbox.getSpace).toHaveBeenCalledTimes(calls);
+    dropbox.getSpace.mockRejectedValue(failure("reconnect"));
+    later(7 * HOUR);
+    await pass();
+    expect(await only(owner)).toMatchObject({ status: "reconnect" });
+    dropboxSpace = { ...dropboxSpace, usedBytes: 101 * GB };
+    dropbox.getSpace.mockImplementation(async (held) => ({
+      credentials: held,
+      value: dropboxSpace,
+    }));
+    expect((await owner.send("/refresh", "POST")).status).toBe(202);
+    await pass();
+    expect(await only(owner)).toMatchObject({ status: "ready", usedBytes: 101 * GB });
+  });
+
+  it("asks about Google's trash before it fills, and remembers each answer", async () => {
+    const owner = await person();
+    await connect(owner, "google", "totals");
+    await pass();
+    const { id } = await only(owner);
+    await past(id, 20, (day) => (60 + day) * GB);
+    googleSpace = {
+      totalBytes: 85 * GB,
+      usedBytes: 80 * GB,
+      driveBytes: 30 * GB,
+      trashBytes: 6 * GB,
+    };
+    later(7 * HOUR);
+    await pass();
+    expect(await only(owner)).toMatchObject({
+      outlook: { state: "filling", fillsOn: "2026-12-15" },
+    });
+    const [question] = (await owner.all()).questions;
+    expect(question).toMatchObject({
+      kind: "empty_trash",
+      title: "Empty 6 GB of trash?",
+      url: expect.stringContaining("drive.google.com/drive/trash"),
+    });
+    const answer = (yes: boolean) =>
+      owner.send(`/accounts/${id}/answers`, "POST", { kind: "empty_trash", yes });
+    expect((await answer(false)).status).toBe(200);
+    expect((await owner.all()).questions).toEqual([]);
+    expect((await answer(false)).status).toBe(409);
+    expect((await owner.send(`/accounts/${id}/answers/empty_trash`, "DELETE")).status).toBe(200);
+    expect((await owner.all()).questions).toHaveLength(1);
+    expect((await answer(true)).status).toBe(200);
+    later(4 * DAY);
+    // Still there days after a yes, so it is asked again.
+    expect((await owner.all()).questions).toHaveLength(1);
+  });
+
+  it("asks about paying for an unused Dropbox once, and again when the price changes", async () => {
+    const owner = await person();
+    await connect(owner, "dropbox", "totals");
+    googleSpace = { totalBytes: 2048 * GB, usedBytes: 80 * GB, driveBytes: 1, trashBytes: 0 };
+    await connect(owner, "google", "totals");
+    await pass();
+    const { accounts } = await owner.all();
+    const paid = accounts.find(({ provider }) => provider === "dropbox")?.id as string;
+    await database.db.insert(financeRecurringObligations).values({
+      amountTolerance: 0,
+      cadence: "monthly",
+      confidence: 9000,
+      displayName: "Dropbox",
+      expectedAmount: 1199,
+      kind: "subscription",
+      lastObservedDate: "2026-12-03",
+      merchant: "DROPBOX*PLUS",
+      nextExpectedDate: "2027-01-03",
+      source: "inferred",
+      sourceCurrencyCode: "USD",
+      status: "active",
+      userId: owner.id,
+    });
+    expect((await owner.all()).questions).toEqual([]);
+    await past(paid, 199, () => 100 * GB);
+    const [question] = (await owner.all()).questions;
+    expect(question).toMatchObject({ kind: "stop_paying", accountId: paid });
+    expect(question?.reason).toContain("$11.99 a month for 100 GB");
+    expect(question?.reason).toContain("Copy your files there");
+    await owner.send(`/accounts/${paid}/answers`, "POST", { kind: "stop_paying", yes: false });
+    later(10 * DAY);
+    expect((await owner.all()).questions).toEqual([]);
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ expectedAmount: 1399 })
+      .where(eq(financeRecurringObligations.userId, owner.id));
+    expect((await owner.all()).questions).toHaveLength(1);
+    // A price is a Finance fact: an agent without Finances doesn't get it.
+    await database.db.update(cloudStorageAccounts).set({ agentAccess: "read" });
+    const without = await agent(owner, ["storage:read"]);
+    expect((await without.all()).accounts.every(({ cost }) => cost === null)).toBe(true);
+    const withFinances = await agent(owner, ["storage:read", "finances:read"]);
+    expect((await withFinances.all()).accounts.some(({ cost }) => cost)).toBe(true);
+    expect((await withFinances.all()).questions).toEqual([]);
+  });
+
+  it("takes iCloud from a Mac, guesses the plan and moves the past when it is corrected", async () => {
+    const owner = await person();
+    const files = createCloudStorageFilesService({
+      db: database.db,
+      dropbox,
+      encryptionKey,
+      google: google as unknown as GoogleConnector,
+      now: () => clock,
+    });
+    const service = createCloudStorageService({
+      db: database.db,
+      dropbox,
+      dropboxConfigured: true,
+      dropboxRedirectUri: "http://localhost/dropbox",
+      encryptionKey,
+      files,
+      google: google as unknown as GoogleConnector,
+      googleConfigured: true,
+      googleRedirectUri: "http://localhost/google",
+      now: () => clock,
+    });
+    const read = (remaining: number, drive: number | null = 10 * GB) =>
+      service.recordICloud(owner.id, "MacBook", {
+        remainingBytes: remaining,
+        driveBytes: drive,
+        driveFiles: drive === null ? null : 12,
+      });
+    expect(await read(20 * GB)).toBe(false);
+    expect((await owner.send("/icloud", "POST")).status).toBe(200);
+    expect((await owner.send("/icloud", "POST")).status).toBe(200);
+    expect(await only(owner)).toMatchObject({ provider: "icloud", status: "waiting" });
+    expect((await owner.all()).available).not.toContain("icloud");
+    expect(await read(20 * GB)).toBe(true);
+    const { id, ...guessed } = await only(owner);
+    expect(guessed).toMatchObject({
+      status: "ready",
+      readBy: "MacBook",
+      totalBytes: 50 * GB,
+      totalIsGuess: true,
+      usedBytes: 30 * GB,
+      parts: [
+        { kind: "drive", bytes: 10 * GB },
+        { kind: "other", bytes: 20 * GB },
+      ],
+    });
+    const plan = (totalBytes: number) => owner.send(`/accounts/${id}`, "PATCH", { totalBytes });
+    expect((await plan(5 * GB)).status).toBe(400);
+    expect((await plan(200 * GB)).status).toBe(200);
+    expect(await only(owner)).toMatchObject({
+      totalIsGuess: false,
+      usedBytes: 180 * GB,
+      history: [{ usedBytes: 180 * GB }],
+      parts: [{ bytes: 10 * GB }, { bytes: 170 * GB }],
+    });
+    // Later readings keep the plan the person chose, until there is more room than it holds.
+    await read(19 * GB, null);
+    expect(await only(owner)).toMatchObject({ usedBytes: 181 * GB, parts: [{ kind: "other" }] });
+    await read(1000 * GB);
+    expect(await only(owner)).toMatchObject({ totalBytes: 2048 * GB, totalIsGuess: true });
+    await connect(owner, "google", "totals");
+    const googleId = (await owner.all()).accounts.at(-1)?.id;
+    expect(
+      (await owner.send(`/accounts/${googleId}`, "PATCH", { totalBytes: 5 * GB })).status,
+    ).toBe(400);
+  });
+
+  it("reads names in pages, follows changes and forgets what is gone", async () => {
+    const owner = await person();
+    const page = (value: Partial<DropboxPage> | null) =>
+      dropbox.listFiles.mockImplementationOnce(async (held) => ({
+        credentials: held,
+        value: value && { files: [], removed: [], cursor: "next", more: false, ...value },
+      }));
+    page({
+      files: [file("id:a", "/Taxes/2026/w2.pdf", 5), file("id:b", "/Video/trip_1.mov", 9 * GB)],
+      cursor: "one",
+      more: true,
+    });
+    page({ files: [file("id:c", "/Video/Old/100%.mov", 2 * GB, "2020-01-01T00:00:00Z")] });
+    await connect(owner, "dropbox", "files");
+    await pass();
+    expect(dropbox.listFiles.mock.calls.map(([, cursor]) => cursor)).toEqual([null, "one"]);
+    const names = async (query: string) => (await owner.files(query)).files.map(({ name }) => name);
+    expect(await names("?sort=largest")).toEqual(["trip_1.mov", "100%.mov", "w2.pdf"]);
+    expect(await names("?sort=oldest&limit=1")).toEqual(["100%.mov"]);
+    expect(await names("?q=TAXES+w2")).toEqual(["w2.pdf"]);
+    expect(await names("?q=0%25")).toEqual(["100%.mov"]);
+    expect(await names("?q=p_1")).toEqual(["trip_1.mov"]);
+    expect(await names("?q=nothing")).toEqual([]);
+    expect(await owner.files("?limit=2")).toMatchObject({ more: true, reading: [] });
+    expect((await owner.files("?q=w2")).files[0]).toMatchObject({
+      folder: "Taxes/2026",
+      url: "https://www.dropbox.com/home/Taxes/2026?preview=w2.pdf",
+    });
+    expect(await only(owner)).toMatchObject({ lastChangedOn: "2026-11-01" });
+
+    page({ removed: ["/video"], files: [file("id:b", "/Trips/trip_1.mov", 9 * GB)] });
+    later(7 * HOUR);
+    await pass();
+    expect(dropbox.listFiles.mock.calls.at(-1)?.[1]).toBe("next");
+    expect(await names("?sort=largest")).toEqual(["trip_1.mov", "w2.pdf"]);
+
+    // Dropbox lost its place, so everything is read again and the rest swept away.
+    page(null);
+    page({ files: [file("id:a", "/w2.pdf", 5)] });
+    later(7 * HOUR);
+    await pass();
+    expect(await names("")).toEqual(["w2.pdf"]);
+    const other = await person();
+    expect(await other.files()).toEqual({ files: [], more: false, reading: [] });
+  });
+
+  it("reads Google's names for the person only, and lists them again a day later", async () => {
+    const owner = await person();
+    const item = (id: string, name: string, more: Partial<GoogleDriveFile> = {}) => ({
+      id,
+      name,
+      isFolder: false,
+      parentId: null,
+      size: GB,
+      modifiedAt: "2026-11-01T10:00:00Z",
+      openedAt: null,
+      ...more,
+    });
+    google.listDriveFiles
+      .mockResolvedValueOnce({
+        credentials: credentials(""),
+        value: {
+          files: [
+            item("f", "Trips", { isFolder: true, size: 0 }),
+            item("1", "rome.mov", { parentId: "f", openedAt: "2026-12-01T10:00:00Z" }),
+          ],
+          nextPageToken: "two",
+        },
+      })
+      .mockResolvedValueOnce({
+        credentials: credentials(""),
+        value: { files: [item("2", "notes.txt")], nextPageToken: null },
+      });
+    await connect(owner, "google", "files");
+    await pass();
+    expect((await owner.files("?q=trips")).files).toMatchObject([
+      { name: "rome.mov", folder: "Trips", url: expect.stringContaining("id=1") },
+    ]);
+    later(7 * HOUR);
+    await pass();
+    expect(google.listDriveFiles).toHaveBeenCalledTimes(2);
+    google.listDriveFiles.mockResolvedValueOnce({
+      credentials: credentials(""),
+      value: { files: [item("2", "notes.txt")], nextPageToken: null },
+    });
+    later(DAY);
+    await pass();
+    expect((await owner.files()).files.map(({ name }) => name)).toEqual(["notes.txt"]);
+    const reader = await agent(owner, ["storage:read", "storage:write"]);
+    expect(await reader.all()).toMatchObject({ accounts: [], available: [], googleAddresses: [] });
+    expect(await reader.files()).toMatchObject({ files: [] });
+  });
+
+  async function dropboxWithFiles(owner: Person) {
+    dropbox.listFiles.mockImplementationOnce(async (held) => ({
+      credentials: held,
+      value: {
+        files: [file("id:a", "/scan.pdf", 1000), file("id:b", "/old.zip", 3 * GB)],
+        removed: [],
+        cursor: "end",
+        more: false,
+      },
+    }));
+    await connect(owner, "dropbox", "change");
+    await pass();
+    return only(owner);
+  }
+
+  it("lets an agent move files at once and undo it", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    const claude = await agent(owner, ["storage:read", "storage:write"]);
+    const moved = await claude.change("/changes", {
+      accountId: id,
+      reason: "It belongs with your taxes.",
+      files: [{ id: "id:a", moveTo: "/Taxes/scan 2026.pdf" }],
+    });
+    expect(moved).toMatchObject({ status: 202, change: { askedBy: "Claude" } });
+    await pass();
+    expect(dropbox.moveFile).toHaveBeenCalledWith(
+      expect.anything(),
+      "/scan.pdf",
+      "/Taxes/scan 2026.pdf",
+    );
+    const [done] = (await owner.all()).changes;
+    expect(done).toMatchObject({ status: "done", canUndo: true, askedBy: "Claude" });
+    expect((await owner.files("?q=taxes")).files).toMatchObject([{ name: "scan 2026.pdf" }]);
+    const undone = await claude.change(`/changes/${moved.change.id}/undo`);
+    expect(undone.status).toBe(202);
+    await pass();
+    expect(dropbox.moveFile).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "/Taxes/scan 2026.pdf",
+      "/scan.pdf",
+    );
+    expect((await owner.all()).changes[0]).toMatchObject({ status: "undone", canUndo: false });
+    expect((await claude.change(`/changes/${moved.change.id}/undo`)).status).toBe(409);
+  });
+
+  it("waits for the person before an agent's cleanup, and restores it on undo", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    const claude = await agent(owner, ["storage:read", "storage:write"]);
+    const request = {
+      accountId: id,
+      reason: "Nobody opened it since 2019.",
+      files: [{ id: "id:b", trash: true }],
+    };
+    const asked = await claude.change("/changes", request);
+    expect(asked.change.status).toBe("asked");
+    await pass();
+    expect(dropbox.trashFile).not.toHaveBeenCalled();
+    expect((await claude.change("/changes", request)).status).toBe(409);
+    expect((await owner.all()).questions).toMatchObject([
+      { kind: "clean_up", title: "Put old.zip in the trash?", batchId: asked.change.id },
+    ]);
+    const answer = (who: { send: Person["send"] }, yes: boolean, batch = asked.change.id) =>
+      who.send(`/changes/${batch}/answer`, "POST", { yes });
+    expect((await answer(claude, true)).status).toBe(403);
+    expect((await answer(owner, true)).status).toBe(200);
+    await pass();
+    expect(dropbox.trashFile).toHaveBeenCalledWith(expect.anything(), "/old.zip", "rev-id:b");
+    expect((await owner.files()).files.map(({ name }) => name)).toEqual(["scan.pdf"]);
+    expect((await answer(owner, true)).status).toBe(409);
+    expect((await owner.change(`/changes/${asked.change.id}/undo`)).status).toBe(202);
+    await pass();
+    expect(dropbox.restoreFile).toHaveBeenCalledWith(expect.anything(), "/old.zip", "rev-id:b");
+    expect((await owner.files()).files).toHaveLength(2);
+
+    const again = await claude.change("/changes", request);
+    expect((await answer(owner, false, again.change.id)).status).toBe(200);
+    expect((await owner.all()).questions).toEqual([]);
+    expect(dropbox.trashFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a change waiting while Dropbox is down, and says why one failed", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    const move = (to: string) =>
+      owner.change("/changes", {
+        accountId: id,
+        reason: "Tidy",
+        files: [{ id: "id:a", moveTo: to }],
+      });
+    dropbox.moveFile.mockRejectedValueOnce(failure("retry"));
+    await move("/a.pdf");
+    await pass(2);
+    expect((await owner.all()).changes[0]).toMatchObject({ status: "waiting" });
+    expect(dropbox.moveFile).toHaveBeenCalledTimes(1);
+    later(6 * 60_000);
+    await pass();
+    expect((await owner.all()).changes[0]).toMatchObject({ status: "done" });
+    later(1000);
+    dropbox.moveFile.mockRejectedValueOnce(failure("operator", "That file is gone."));
+    await move("/b.pdf");
+    await pass();
+    expect((await owner.all()).changes[0]).toMatchObject({
+      status: "failed",
+      canUndo: false,
+      files: [{ problem: "That file is gone." }],
+    });
+    later(1000);
+    dropbox.moveFile.mockRejectedValue(failure("retry"));
+    await move("/c.pdf");
+    await pass();
+    later(2 * DAY);
+    await pass();
+    expect((await owner.all()).changes[0]).toMatchObject({
+      status: "failed",
+      files: [{ problem: "Dropbox couldn’t be reached." }],
+    });
+    dropbox.moveFile.mockImplementation(async (held, _from, to) => ({
+      credentials: held,
+      value: file("id:a", to),
+    }));
+  });
+
+  it("holds every agent to what the person turned on for that account", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    const move = {
+      accountId: id,
+      reason: "Tidy",
+      files: [{ id: "id:a", moveTo: "/x.pdf" }],
+    };
+    const writer = await agent(owner, ["storage:read", "storage:write"]);
+    const reader = await agent(owner, ["storage:read"]);
+    const outsider = await agent(owner, ["mail:read"]);
+    expect((await outsider.send("")).status).toBe(403);
+    expect((await reader.send("/changes", "POST", move)).status).toBe(403);
+    expect((await reader.send(`/accounts/${id}`, "DELETE")).status).toBe(403);
+    const opened = await reader.send(`/accounts/${id}/file?file=id:a`);
+    expect(await opened.json()).toMatchObject({ text: "hello", file: { name: "scan.pdf" } });
+    // Too large to hand over as text.
+    const large = await reader.send(`/accounts/${id}/file?file=id:b`);
+    expect(await large.json()).toMatchObject({ text: null });
+
+    await owner.send(`/accounts/${id}`, "PATCH", { agentAccess: "read" });
+    expect((await writer.send("/changes", "POST", move)).status).toBe(403);
+    await owner.send(`/accounts/${id}`, "PATCH", { agentAccess: "off" });
+    expect((await writer.all()).accounts).toEqual([]);
+    expect((await writer.send(`/accounts/${id}/file?file=id:a`)).status).toBe(404);
+
+    const path = (moveTo: string) =>
+      owner.send("/changes", "POST", { ...move, files: [{ id: "id:a", moveTo }] });
+    for (const bad of ["x.pdf", "/../x", "/a//b", "/a/", "/ x"])
+      expect((await path(bad)).status).toBe(400);
+    const missing = await owner.change("/changes", { ...move, files: [{ id: "no", trash: true }] });
+    expect(missing.status).toBe(404);
+    const stranger = await person();
+    expect((await stranger.send(`/accounts/${id}`, "DELETE")).status).toBe(404);
+    expect((await stranger.send("/changes", "POST", move)).status).toBe(404);
+  });
+
+  it("forgets everything on disconnect and ends access at the provider", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    expect((await owner.send(`/accounts/${id}`, "DELETE")).status).toBe(200);
+    expect(await database.db.select().from(cloudStorageFiles)).toEqual([]);
+    expect(await database.db.select().from(cloudStorageReadings)).toEqual([]);
+    await app.revokeDeletedCredentials();
+    expect(dropbox.revokeAccess).toHaveBeenCalledTimes(1);
+
+    // Google ends every permission at once, so Mail on the same account keeps it alive.
+    await connect(owner, "google", "totals");
+    await database.db.insert(calendarAccounts).values({
+      userId: owner.id,
+      provider: "google",
+      providerAccountId: "google-sam",
+      email: "sam@gmail.test",
+      encryptedCredentials: encryptJson(credentials(""), encryptionKey),
+      label: "Sam",
+    });
+    await owner.send(`/accounts/${(await only(owner)).id}`, "DELETE");
+    await app.revokeDeletedCredentials();
+    expect(google.revokeAccess).not.toHaveBeenCalled();
+    expect(await database.db.select().from(credentialRevocations)).toEqual([]);
+  });
+});

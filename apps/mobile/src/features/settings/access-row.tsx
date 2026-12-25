@@ -13,6 +13,11 @@ export const accessAreas: Record<
   tasks: { label: "Tasks", detail: "Goals and reminders too", icon: "tasks" },
   calendar: { label: "Calendar", icon: "calendar" },
   finances: { label: "Finances", icon: "finances" },
+  storage: {
+    label: "Cloud storage",
+    detail: "Only in the accounts you turn on",
+    icon: "cloud",
+  },
   memory: {
     label: "Memory",
     detail: "About you, and saved X posts",
@@ -36,7 +41,9 @@ export function useAreaColor() {
         ? rowTone.orange
         : area === "texting"
           ? rowTone.gray
-          : t[area];
+          : area === "storage"
+            ? rowTone.blue
+            : t[area];
 }
 
 /** One part of nohmi with Off, Read and Change side by side. */

@@ -17,12 +17,7 @@ const reachScopes: Record<DropboxReach, readonly string[]> = {
   totals: ["account_info.read"],
   files: ["account_info.read", "files.metadata.read"],
   read: ["account_info.read", "files.metadata.read", "files.content.read"],
-  change: [
-    "account_info.read",
-    "files.metadata.read",
-    "files.content.read",
-    "files.content.write",
-  ],
+  change: ["account_info.read", "files.metadata.read", "files.content.read", "files.content.write"],
 };
 
 /** The furthest step a grant covers in full. */
@@ -75,6 +70,8 @@ export type DropboxConnector = {
     credentials: DropboxCredentials,
     path: string,
   ) => Promise<CredentialResult<{ url: string }>>;
+  /** What such a link leads to, as text. Null when it isn't plain text. */
+  readText: (url: string) => Promise<string | null>;
   /** Moves or renames. A taken name gets a number, and the answer says where the file ended up. */
   moveFile: (
     credentials: DropboxCredentials,
@@ -321,16 +318,24 @@ export function createDropboxConnector(options: {
         throw refused(result.refusal);
       }
       const page = listSchema.parse(result.value);
+      // Dropbox sends changes in order, so a file added and then deleted is gone.
+      const removed: string[] = [];
+      let files: DropboxFile[] = [];
+      for (const entry of page.entries) {
+        if (entry[".tag"] === "deleted" && entry.path_display) {
+          const path = entry.path_display.toLowerCase();
+          removed.push(entry.path_display);
+          files = files.filter(({ path: at }) => !`${at.toLowerCase()}/`.startsWith(`${path}/`));
+        }
+        // Online-only documents such as Paper report no size and cannot be moved as files.
+        else if (entry[".tag"] === "file" && fileSchema.safeParse(entry).success)
+          files.push(file(entry));
+      }
       return {
         credentials: result.credentials,
         value: {
-          // Online-only documents such as Paper report no size and cannot be moved as files.
-          files: page.entries
-            .filter((entry) => entry[".tag"] === "file" && fileSchema.safeParse(entry).success)
-            .map(file),
-          removed: page.entries.flatMap((entry) =>
-            entry[".tag"] === "deleted" && entry.path_display ? [entry.path_display] : [],
-          ),
+          files,
+          removed,
           cursor: page.cursor,
           more: page.has_more,
         },
@@ -342,6 +347,19 @@ export function createDropboxConnector(options: {
         credentials: result.credentials,
         value: { url: z.object({ link: z.url() }).parse(result.value).link },
       };
+    },
+    async readText(url) {
+      const { hostname, protocol } = new URL(url);
+      if (protocol !== "https:" || !hostname.endsWith(".dropboxusercontent.com"))
+        throw refused("unexpected_link");
+      const response = await providerFetch(request, url, { redirect: "error" });
+      if (!response.ok) throw await connectorHttpError(response, "dropbox");
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await response.arrayBuffer());
+        return text.includes("\0") ? null : text;
+      } catch {
+        return null;
+      }
     },
     async moveFile(credentials, from, to) {
       const result = await answered(credentials, "files/move_v2", {

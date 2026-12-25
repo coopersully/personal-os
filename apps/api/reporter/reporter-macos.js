@@ -93,6 +93,14 @@ function wakeOf(ifconfig) {
   return found.slice(0, 6);
 }
 
+/** How much room iCloud has left. Apple gives neither the plan nor what the photos and backups use. */
+function icloudOf(quota) {
+  const remaining = Number(/(\d+) bytes of quota remaining/.exec(quota)?.[1] ?? Number.NaN);
+  return Number.isNaN(remaining)
+    ? null
+    : { remainingBytes: remaining, driveBytes: null, driveFiles: null };
+}
+
 /** "size mtime path" lines from stat. */
 function filesOf(lines) {
   return lines.split("\n").flatMap((line) => {
@@ -425,6 +433,11 @@ function tick(host, now) {
   }
   const able = abilities(host, settings);
   let checked;
+  let icloud = null;
+  if (!state.icloudAt || now - state.icloudAt > HOUR) {
+    icloud = icloudOf(host.tried("/usr/bin/brctl quota 2>/dev/null"));
+    state.icloudAt = now;
+  }
   if (able.includes("clear") && (!state.cleanupAt || now - state.cleanupAt > HOUR)) {
     checked = findCleanup(host, settings, now);
     state.cleanupAt = now;
@@ -439,6 +452,7 @@ function tick(host, now) {
       reading: vitals,
       can: able,
       wake: wakeOf(host.tried("ifconfig")),
+      ...(icloud && { icloud }),
       ...(measured && { storage: storageOf(measured, vitals.disk) }),
       ...(checked !== undefined && { cleanup: checked }),
       results: state.results,

@@ -42,6 +42,8 @@ services:
       MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-http://localhost:8789/mcp}
       MCP_INTERNAL_SECRET: ${MCP_INTERNAL_SECRET:?Set MCP_INTERNAL_SECRET to a random shared secret}
       OAUTH_AUTHORIZATION_SERVER_URL: ${API_BASE_URL:-http://localhost:8788}
+      DROPBOX_CLIENT_ID: ${DROPBOX_CLIENT_ID:-}
+      DROPBOX_CLIENT_SECRET: ${DROPBOX_CLIENT_SECRET:-}
       X_CLIENT_ID: ${X_CLIENT_ID:-}
       X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
       X_REDIRECT_URI: ${X_REDIRECT_URI:-http://localhost:8788/v1/x-bookmarks/callback}

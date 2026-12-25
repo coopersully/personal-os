@@ -31,6 +31,7 @@ import type {
   CalendarReviewState,
   CalendarSourceFreshness,
   CloudAgentAccess,
+  CloudChangeStatus,
   CloudDetail,
   CloudPart,
   CloudProvider,
@@ -1832,16 +1833,16 @@ export const cloudStorageChanges = pgTable(
     /** Null for the trash. The provider can change a taken name, so this is where it ended up. */
     toPath: text("to_path"),
     revision: text("revision").notNull(),
-    status: text("status")
-      .$type<"waiting" | "done" | "failed" | "undoing" | "undone">()
-      .notNull()
-      .default("waiting"),
+    status: text("status").$type<CloudChangeStatus>().notNull(),
     problem: text("problem"),
-    /** The agent's own reason, shown with the change. */
     reason: text("reason").notNull(),
+    /** The app that asked, as it was called then. Null when the person did. */
+    askedBy: text("asked_by"),
     actorId: text("actor_id").notNull(),
     actorType: text("actor_type").$type<ActorType>().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When it was last sent to the provider, so two passes never send it at once. */
+    triedAt: timestamp("tried_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
   (table) => [
@@ -1856,7 +1857,7 @@ export const cloudStorageChanges = pgTable(
     ),
     check(
       "cloud_storage_changes_status_check",
-      sql`${table.status} in ('waiting', 'done', 'failed', 'undoing', 'undone')`,
+      sql`${table.status} in ('asked', 'waiting', 'done', 'failed', 'declined', 'undoing', 'undone')`,
     ),
   ],
 );

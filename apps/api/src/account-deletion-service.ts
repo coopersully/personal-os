@@ -1,4 +1,6 @@
 import type {
+  DropboxConnector,
+  DropboxCredentials,
   GoogleConnector,
   GoogleCredentials,
   PlaidConnector,
@@ -7,6 +9,7 @@ import type {
 } from "@personal-os/connectors";
 import {
   calendarAccounts,
+  cloudStorageAccounts,
   credentialRevocations,
   type Database,
   type EncryptedCredentials,
@@ -31,6 +34,7 @@ import { transactionWithRetry } from "./transaction-retry.js";
 type Revocation =
   | { provider: "google"; credentials: GoogleCredentials & { providerAccountId?: string | null } }
   | { provider: "plaid"; credentials: { accessToken: string } }
+  | { provider: "dropbox"; credentials: DropboxCredentials }
   | { provider: "x"; credentials: XCredentials };
 
 const MINUTE = 60_000;
@@ -43,6 +47,7 @@ const LONGEST_WAIT_MS = 6 * 60 * MINUTE;
 
 export function createAccountDeletionService(options: {
   db: Database;
+  dropbox: Pick<DropboxConnector, "revokeAccess">;
   encryptionKey: string;
   google: Pick<GoogleConnector, "revokeAccess">;
   now: () => Date;
@@ -69,7 +74,19 @@ export function createAccountDeletionService(options: {
         ),
       )
       .limit(1);
-    return !!holder;
+    if (holder) return true;
+    const [storage] = await executor
+      .select({ id: cloudStorageAccounts.id })
+      .from(cloudStorageAccounts)
+      .where(
+        and(
+          eq(cloudStorageAccounts.provider, "google"),
+          eq(cloudStorageAccounts.providerAccountId, providerAccountId),
+          exceptUserId ? ne(cloudStorageAccounts.userId, exceptUserId) : undefined,
+        ),
+      )
+      .limit(1);
+    return !!storage;
   }
 
   function readable<T>(stored: EncryptedCredentials): T | null {
@@ -87,7 +104,7 @@ export function createAccountDeletionService(options: {
     userId: string,
   ): Promise<Revocation[]> {
     const found = new Map<string, Revocation>();
-    const accounts = await tx
+    const mailAccounts = await tx
       .select({
         credentials: calendarAccounts.encryptedCredentials,
         providerAccountId: calendarAccounts.providerAccountId,
@@ -96,7 +113,34 @@ export function createAccountDeletionService(options: {
       .where(and(eq(calendarAccounts.userId, userId), eq(calendarAccounts.provider, "google")))
       .orderBy(asc(calendarAccounts.providerAccountId), asc(calendarAccounts.id))
       .for("update");
-    for (const account of accounts) {
+    const storageAccounts = await tx
+      .select({
+        credentials: cloudStorageAccounts.encryptedCredentials,
+        provider: cloudStorageAccounts.provider,
+        providerAccountId: cloudStorageAccounts.providerAccountId,
+      })
+      .from(cloudStorageAccounts)
+      .where(
+        and(
+          eq(cloudStorageAccounts.userId, userId),
+          isNotNull(cloudStorageAccounts.encryptedCredentials),
+        ),
+      )
+      .orderBy(asc(cloudStorageAccounts.providerAccountId), asc(cloudStorageAccounts.id))
+      .for("update");
+    for (const { credentials: stored, provider } of storageAccounts) {
+      const credentials =
+        provider === "dropbox" && stored ? readable<DropboxCredentials>(stored) : null;
+      if (credentials)
+        found.set(`dropbox:${credentials.refreshToken}`, { provider: "dropbox", credentials });
+    }
+    for (const account of [
+      ...mailAccounts,
+      ...storageAccounts.filter(({ provider }) => provider === "google"),
+    ].sort((left, right) =>
+      // One order for everyone, so two people who share accounts never wait on each other.
+      (left.providerAccountId ?? "").localeCompare(right.providerAccountId ?? ""),
+    )) {
       const credentials = account.credentials && readable<GoogleCredentials>(account.credentials);
       if (!credentials) continue;
       const { providerAccountId } = account;
@@ -168,6 +212,8 @@ export function createAccountDeletionService(options: {
       if (providerAccountId && (await googleStillUsed(db, providerAccountId))) return;
       return options.google.revokeAccess(credentials);
     }
+    if (revocation.provider === "dropbox")
+      return options.dropbox.revokeAccess(revocation.credentials);
     if (revocation.provider === "x") {
       if (!options.x.revokeAccess) throw new Error("X revocation is unavailable.");
       return options.x.revokeAccess(revocation.credentials);

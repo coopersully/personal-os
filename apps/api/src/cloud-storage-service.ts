@@ -45,6 +45,7 @@ import { and, asc, eq, gte, inArray, isNotNull, lte, max, ne, sql } from "drizzl
 import { KEEP_REVOKING_MS } from "./account-deletion-service.js";
 import { auditValues } from "./audit.js";
 import { cloudCosts } from "./cloud-storage-costs.js";
+import type { createCloudStorageFilesService } from "./cloud-storage-files-service.js";
 import { cloudQuestions } from "./cloud-storage-questions.js";
 import { createConnectorAuthorizationService } from "./connector-authorization-service.js";
 import { requireDatabaseRecord } from "./database.js";
@@ -82,6 +83,7 @@ export function createCloudStorageService(options: {
   dropboxConfigured: boolean;
   dropboxRedirectUri: string;
   encryptionKey: string;
+  files: Pick<ReturnType<typeof createCloudStorageFilesService>, "changes" | "syncNames">;
   google: Pick<GoogleConnector, "authorizationUrl" | "exchangeCode" | "getProfile" | "getStorage">;
   googleConfigured: boolean;
   googleRedirectUri: string;
@@ -190,6 +192,16 @@ export function createCloudStorageService(options: {
         // Disconnected or signed in again meanwhile: the newer state wins.
         if (saved) await saveNumbers(tx, row, numbers);
       });
+      const [current] = await db
+        .select()
+        .from(cloudStorageAccounts)
+        .where(eq(cloudStorageAccounts.id, row.id));
+      // A long list of names carries on in the next pass.
+      if (current && !(await options.files.syncNames(current)))
+        await db
+          .update(cloudStorageAccounts)
+          .set({ nextReadAt: now() })
+          .where(eq(cloudStorageAccounts.id, row.id));
       return true;
     } catch (error) {
       const failures = row.failures + 1;
@@ -265,7 +277,7 @@ export function createCloudStorageService(options: {
         .orderBy(asc(cloudStorageAccounts.createdAt), asc(cloudStorageAccounts.id))
     ).filter((row) => person || row.agentAccess !== "off");
     const ids = rows.map(({ id }) => id);
-    const [readings, changed, answers, googleAccounts, costs] = await Promise.all([
+    const [readings, changed, answers, googleAccounts, costs, changes] = await Promise.all([
       db
         .select()
         .from(cloudStorageReadings)
@@ -300,6 +312,7 @@ export function createCloudStorageService(options: {
         .orderBy(asc(calendarAccounts.createdAt)),
       // A price is a Finance fact, so it follows Finance's own access.
       principal.scopes.has("finances:read") ? cloudCosts(db, userId, rows, today) : new Map(),
+      options.files.changes(principal),
     ]);
     const historyOf = (id: string) =>
       readings
@@ -320,10 +333,12 @@ export function createCloudStorageService(options: {
     );
     return {
       accounts,
+      changes,
       questions: person
         ? cloudQuestions({
             accounts,
             answers: answers.filter(({ until }) => !until || until > now()),
+            changes,
             historyOf,
             today,
           })

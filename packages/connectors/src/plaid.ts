@@ -3,7 +3,7 @@ import {
   financeInstitutionBrandingSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
-import { ConnectorError, connectorHttpError } from "./failures.js";
+import { ConnectorError, connectorHttpError, plaidReconnectItemErrors } from "./failures.js";
 import { providerFetch } from "./http.js";
 
 export type PlaidLinkTokenInput = {
@@ -658,26 +658,12 @@ async function readHistory(
 }
 
 const windowPageSize = 25;
-/** Item errors a person must fix through Link; anything else is the bank being temporarily down. */
-const reconnectItemErrors = new Set([
-  "ITEM_LOGIN_REQUIRED",
-  "INVALID_CREDENTIALS",
-  "INVALID_MFA",
-  "INVALID_UPDATED_USERNAME",
-  "ITEM_LOCKED",
-  "ITEM_NOT_SUPPORTED",
-  "INSUFFICIENT_CREDENTIALS",
-  "USER_SETUP_REQUIRED",
-  "ACCESS_NOT_GRANTED",
-  "NO_ACCOUNTS",
-  "USER_PERMISSION_REVOKED",
-]);
 function itemErrorReason(error: unknown): PlaidTransactionWindowReason {
   const code =
     typeof error === "object" && error !== null && "error_code" in error
       ? (error as { error_code: unknown }).error_code
       : null;
-  return typeof code === "string" && reconnectItemErrors.has(code)
+  return typeof code === "string" && plaidReconnectItemErrors.has(code)
     ? "reconnect_required"
     : "provider_error";
 }

@@ -197,4 +197,32 @@ describe("Plaid hosted link edges", () => {
       message: "Plaid changed transactions while nohmi was reading them.",
     });
   });
+
+  it.each(["ITEM_LOCKED", "NO_ACCOUNTS", "USER_SETUP_REQUIRED", "INVALID_CREDENTIALS"])(
+    "asks the person to reconnect when the bank refuses with %s",
+    async (errorCode) => {
+      const plaid = createPlaidConnector({
+        clientId: "c",
+        environment: "sandbox",
+        fetch: async () =>
+          Response.json(
+            {
+              error_type: "ITEM_ERROR",
+              error_code: errorCode,
+              error_message: "raw provider message",
+            },
+            { status: 400 },
+          ),
+        secret: "s",
+      });
+      await expect(
+        plaid.syncTransactions({ accessToken: "token", cursor: "cursor" }),
+      ).rejects.toMatchObject({
+        category: "authorization",
+        code: "plaid_authorization_failed",
+        disposition: "reconnect",
+        message: "Plaid authorization is no longer valid.",
+      });
+    },
+  );
 });

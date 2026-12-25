@@ -42,7 +42,8 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
-import { endComputerAccess } from "./computer-access.js";
+import { endComputerAccess, withdrawComputerActions } from "./computer-access.js";
+import { lockConnectionGrants } from "./connection-access-service.js";
 import { AppError } from "./errors.js";
 import { generateToken, hashToken } from "./security.js";
 import type { createTaskService } from "./task-service.js";
@@ -57,6 +58,8 @@ const minute = 60_000;
 const day = 24 * 60 * minute;
 const most = 12;
 const mostPairings = 10;
+/** As many as one report may carry results for, so a computer can always answer for all of them. */
+const mostOrders = 10;
 const open = ["asked", "waiting", "running"] as const;
 
 /** How long each step may take before nohmi says it didn't happen. */
@@ -517,7 +520,7 @@ export function createComputerService({
     async startPairing({ principal, requestId }: Context): Promise<ComputerPairing> {
       const code = generateToken("add");
       const expiresAt = new Date(now().getTime() + computerPairingMs);
-      await db.transaction(async (tx) => {
+      const pairingId = await db.transaction(async (tx) => {
         await tx
           .delete(computerPairings)
           .where(
@@ -557,9 +560,11 @@ export function createComputerService({
             requestId,
           }),
         );
+        return pairing.id;
       });
       const base = `${apiBaseUrl.replace(/\/$/, "")}/v1/computer-reports`;
       return {
+        id: pairingId,
         expiresAt: expiresAt.toISOString(),
         commands: {
           macos: `curl -fsSL ${base}/setup/macos | bash -s -- ${code}`,
@@ -612,8 +617,10 @@ export function createComputerService({
               })
               .returning();
         if (!row) throw new AppError("internal_error", "This computer could not be added.");
-        // The page that showed the line waits for this, also when the computer isn't new.
+        // The page that showed the line waits for the event with its own id, also when the computer
+        // isn't new.
         await tx.insert(computerEvents).values({
+          id: pairing.id,
           computerId: row.id,
           kind: "added",
           detail: again ? "Set up again" : null,
@@ -651,7 +658,13 @@ export function createComputerService({
           .where(eq(computers.tokenHash, tokenHash))
           .limit(1);
         if (!row) throw new AppError("unauthorized", "This computer is no longer in nohmi.");
-        const { reading } = input;
+        // "Couldn't tell" says nothing new, so what was waiting on this same version still is.
+        const reading = {
+          ...input.reading,
+          updates:
+            input.reading.updates ??
+            (row.reading?.osVersion === input.reading.osVersion ? row.reading.updates : null),
+        };
 
         for (const result of input.results) {
           const [action] = await tx
@@ -793,8 +806,22 @@ export function createComputerService({
         const claimed = await tx
           .update(computerActions)
           .set({ status: "running", startedAt: at })
-          .where(and(eq(computerActions.runnerId, row.id), eq(computerActions.status, "waiting")))
+          .where(
+            inArray(
+              computerActions.id,
+              tx
+                .select({ id: computerActions.id })
+                .from(computerActions)
+                .where(
+                  and(eq(computerActions.runnerId, row.id), eq(computerActions.status, "waiting")),
+                )
+                .orderBy(asc(computerActions.askedAt))
+                .limit(mostOrders),
+            ),
+          )
           .returning();
+        // The reporter stops at a restart, so anything else goes first.
+        claimed.sort((a, b) => Number(a.kind === "restart") - Number(b.kind === "restart"));
         const orders: ComputerOrder[] = [];
         for (const action of claimed) {
           const [target] =
@@ -849,12 +876,14 @@ export function createComputerService({
     },
 
     /** Ends its token too, so its reporter is refused from then on. */
-    async remove(context: Context, id: string) {
+    async remove(context: Context, id: string, { onlyQuiet = false } = {}) {
       const { principal, requestId } = context;
       person(principal);
       await db.transaction(async (tx) => {
         await lock(tx, principal.userId);
         const before = await owned(tx, principal.userId, id);
+        if (onlyQuiet && isComputerOn(before.lastSeenAt, now()))
+          throw new AppError("conflict", `${aboutComputer(before.name)} is back on.`);
         await tx.delete(computers).where(eq(computers.id, id));
         await tx.insert(auditEvents).values(
           auditValues({
@@ -876,6 +905,8 @@ export function createComputerService({
       person(principal);
       const { userId } = principal;
       await db.transaction(async (tx) => {
+        // Signing the app out takes this first too, so a level can't outlive its connection.
+        await lockConnectionGrants(tx, userId, connectionId);
         await lock(tx, userId);
         await owned(tx, userId, id);
         const one = and(
@@ -908,6 +939,7 @@ export function createComputerService({
               target: [computerAccess.computerId, computerAccess.connectionId],
               set: { level },
             });
+          if (level === "look") await withdrawComputerActions(tx, [connectionId], now(), id);
         }
         await tx.insert(auditEvents).values(
           auditValues({
@@ -926,9 +958,12 @@ export function createComputerService({
 
     /** The person starts it now. An app may wake a computer; for anything else it asks first. */
     async run(context: Context, id: string, input: RunComputerActionInput) {
+      const { userId, actorType, actorId, authorizationConnectionId } = context.principal;
       const action = await db.transaction(async (tx) => {
-        await lock(tx, context.principal.userId);
-        await settle(tx, context.principal.userId);
+        if (actorType === "agent")
+          await lockConnectionGrants(tx, userId, authorizationConnectionId ?? actorId);
+        await lock(tx, userId);
+        await settle(tx, userId);
         return begin(tx, context, id, input);
       });
       return shownAction(action);
@@ -1021,7 +1056,7 @@ export function createComputerService({
           await begin(tx, context, computerId, { kind: "clear", ...(digest && { digest }) });
         });
       } else if (kind === "quiet" && yes) {
-        await this.remove(context, computerId);
+        await this.remove(context, computerId, { onlyQuiet: true });
       } else if (yes) {
         const title = {
           room: `Make room on ${theComputer(computerName)}`,

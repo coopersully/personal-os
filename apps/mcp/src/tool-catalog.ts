@@ -736,7 +736,7 @@ export const personalOsToolCatalog = {
   }),
   list_computers: directed(read("assistant", [])),
   add_computer: directed(write("assistant", [], { openWorld: false })),
-  run_computer_action: directed(write("assistant", [], { idempotent: true, openWorld: false })),
+  run_computer_action: directed(write("assistant", [], { openWorld: false })),
   list_automations: read("assistant", []),
   create_automation: write("assistant", [], { openWorld: false }),
   update_automation: write("assistant", [], { openWorld: false }),

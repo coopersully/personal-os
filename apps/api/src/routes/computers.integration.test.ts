@@ -4,6 +4,7 @@ import {
   accessTokens,
   auditEvents,
   computerDays,
+  computers,
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
@@ -56,7 +57,7 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
       now: () => clock,
       movePreviewSecret: "computers-integration-test-secret",
     });
-    const computers = createComputerService({
+    const service = createComputerService({
       apiBaseUrl: "https://api.example.test/",
       db: database.db,
       now: () => clock,
@@ -65,13 +66,13 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
     registerComputerReportRoutes({
       app,
       apiBaseUrl: "https://api.example.test",
-      computers,
+      computers: service,
       scriptFolder: new URL("../../reporter/", import.meta.url),
     });
     if (principal)
       registerComputerRoutes({
         app,
-        computers,
+        computers: service,
         mutationContext: () => ({ principal, requestId: randomUUID() }),
       });
     const call = (method: string, path: string, body?: unknown, headers = {}) =>
@@ -187,7 +188,6 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
     label: "old backups",
     keeps: "The newest three stay.",
     bytes: 23 * gb,
-    count: 2,
     files: [{ name: "one.tar", bytes: 23 * gb, changedAt: "2026-01-01T00:00:00.000Z" }],
   };
 
@@ -339,6 +339,65 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
     await mini.report(report({ can: ["wake"] }));
     later(4 * minute);
     expect(await status()).toMatchObject({ status: "failed", reason: "Tried for 3 minutes." });
+  });
+
+  it("hands over what a report can answer for, with a restart last", async () => {
+    const owner = await person("many");
+    const mini = await add(owner, "Mac Mini", "mini");
+    const names = Array.from({ length: 11 }, (_, n) => `PC ${n}`);
+    const others = [];
+    for (const name of names) {
+      const one = await add(owner, name, "desktop");
+      await one.report(report());
+      others.push(await one.id());
+    }
+    later(6 * minute);
+    const can: ComputerReport["can"] = ["wake", "restart"];
+    await mini.report(report({ can }));
+    await owner.run(await mini.id(), { kind: "restart" });
+    for (const id of others) await owner.run(id, { kind: "wake" });
+    const first = await mini.report(report({ can }));
+    expect(first.orders).toHaveLength(10);
+    expect(first.orders.at(-1)?.kind).toBe("restart");
+    const results = first.orders.map(({ id }) => ({ id, ok: false, reason: "No." }));
+    expect((await mini.report(report({ can, results }))).orders).toHaveLength(2);
+  });
+
+  it("keeps what an update was waiting since when a report can't tell", async () => {
+    const owner = await person("updates");
+    const mac = await add(owner, "MacBook", "laptop");
+    const seen = (updates: string[] | null) => mac.report(report({ reading: { updates } }));
+    const since = async () =>
+      (await database.db.select().from(computers).where(eq(computers.userId, owner.userId)))[0]
+        ?.updateSince;
+    await seen(["macOS 26.7"]);
+    const first = await since();
+    expect(first).toBeInstanceOf(Date);
+    later(day);
+    await seen(null);
+    await seen(["macOS 26.7"]);
+    expect(await since()).toEqual(first);
+    await seen([]);
+    expect(await since()).toBeNull();
+  });
+
+  it("takes back a wake-up an app started once the app may no longer run things", async () => {
+    const owner = await person("withdrawn");
+    const mini = await add(owner, "Mac Mini", "mini");
+    const mac = await add(owner, "MacBook", "laptop");
+    await mac.report(report());
+    later(6 * minute);
+    await mini.report(report({ can: ["wake"] }));
+    const macId = await mac.id();
+    const app = await agent(owner.userId, "Claude");
+    const allow = (level: string) =>
+      owner.call("PUT", `computers/${macId}/access`, { connectionId: app.connectionId, level });
+    for (const level of ["look", "off"]) {
+      await allow("run");
+      expect((await app.run(macId, { kind: "wake" })).action.status).toBe("waiting");
+      await allow(level);
+      expect((await mini.report(report({ can: ["wake"] }))).orders).toEqual([]);
+    }
   });
 
   it("restarts, and clears exactly the list the person saw", async () => {

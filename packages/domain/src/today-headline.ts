@@ -153,9 +153,13 @@ export function todayHeadline(
       detail,
     };
   if (verdict.count > 0) return { title: "A few things are waiting in your workspaces.", detail };
-  if (also) return { title: also, detail };
   // Something has not been checked, so this is not an all-clear.
-  if (verdict.kind === "stale") return { title: "Nothing needs you so far.", detail };
+  if (verdict.kind === "stale")
+    return {
+      title: also ? `${also} Not everything is checked yet.` : "Nothing needs you so far.",
+      detail,
+    };
+  if (also) return { title: also, detail };
   if (evening) return { title: "Nothing left for today.", detail };
   // Without a calendar to read there is nothing to say about it.
   return {

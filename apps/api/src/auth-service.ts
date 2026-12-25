@@ -300,10 +300,16 @@ export function createAuthService(options: AuthServiceOptions) {
           gt(oauthAuthorizationCodes.expiresAt, at),
         ),
       );
-    await transaction
+    const ended = await transaction
       .update(accessTokens)
       .set({ revokedAt: at })
-      .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.revokedAt)));
+      .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.revokedAt)))
+      .returning({ connectionId: accessTokens.authorizationConnectionId });
+    await endComputerAccess(
+      transaction,
+      [...new Set(ended.map(({ connectionId }) => connectionId))],
+      at,
+    );
     await transaction
       .update(oauthRefreshTokens)
       .set({ replacedAt: at })
@@ -994,7 +1000,19 @@ export function createAuthService(options: AuthServiceOptions) {
           )
           .returning({ connectionId: accessTokens.authorizationConnectionId });
         if (!record) throw new AppError("not_found", "The access token was not found.");
-        await endComputerAccess(tx, [record.connectionId], now());
+        // A renewed app goes on with its newer token, and so does what it may do.
+        const [renewed] = await tx
+          .select({ id: accessTokens.id })
+          .from(accessTokens)
+          .where(
+            and(
+              eq(accessTokens.userId, userId),
+              eq(accessTokens.authorizationConnectionId, record.connectionId),
+              isNull(accessTokens.revokedAt),
+            ),
+          )
+          .limit(1);
+        if (!renewed) await endComputerAccess(tx, [record.connectionId], now());
       });
     },
 

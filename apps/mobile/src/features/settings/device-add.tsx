@@ -1,4 +1,4 @@
-import { type Computer, type ComputerPlatform, computerPairingMs } from "@personal-os/domain";
+import type { Computer, ComputerPlatform } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type Href, router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -51,12 +51,11 @@ function Add() {
     return () => clearTimeout(timer);
   }, [data, refetch]);
   const list = useComputers({ often: true });
-  // Also true for a computer that was here before and is set up again. Both times are the server's.
-  const [made, setMade] = useState<number | null>(null);
-  if (data && made === null) setMade(Date.parse(data.expiresAt) - computerPairingMs);
-  const joined =
-    made !== null &&
-    list.data?.lately.find(({ kind, at }) => kind === "added" && Date.parse(at) >= made);
+  // Every line this page has shown. The computer that uses one is recorded under the line's own id,
+  // also when it was here before and is set up again.
+  const [lines, setLines] = useState<readonly string[]>([]);
+  if (data && !lines.includes(data.id)) setLines([...lines, data.id]);
+  const joined = list.data?.lately.find(({ id }) => lines.includes(id));
   const arrived = joined && list.data?.computers.find(({ id }) => id === joined.computerId);
   if (arrived) return <Arrived computer={arrived} />;
   return (

@@ -400,7 +400,8 @@ export default function TodayHome() {
   const client = useQueryClient();
   const data = useTodayData();
   const glance = data.glance;
-  const computer = useComputers().data?.question ?? null;
+  const computers = useComputers();
+  const computer = computers.data?.question ?? null;
   const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
   // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
@@ -412,7 +413,11 @@ export default function TodayHome() {
   const refresh = async () => {
     void setupRead.refetch();
     // A failed pull ends here with its one error; what was handled then reports on its own.
-    await Promise.all([data.pull(), schedule.refetch()]);
+    await Promise.all([
+      data.pull(),
+      schedule.refetch(),
+      computers.isEnabled && computers.refetch({ throwOnError: true }),
+    ]);
     await Promise.all(
       handledKeys(data.owner).map((queryKey) => client.invalidateQueries({ queryKey })),
     );
@@ -430,7 +435,10 @@ export default function TodayHome() {
     );
   const headline = glance
     ? todayHeadline(
-        glance,
+        // Computers that couldn't be read may be asking something, so there is no all-clear.
+        computers.isError && glance.verdict.kind === "clear"
+          ? { ...glance, verdict: { ...glance.verdict, kind: "stale" } }
+          : glance,
         new Date(),
         computer && `One question, about ${theComputer(computer.computerName)}.`,
       )

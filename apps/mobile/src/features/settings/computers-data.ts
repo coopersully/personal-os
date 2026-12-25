@@ -8,7 +8,7 @@ import { useWorkspaceAccess } from "../../navigation/access";
 import { useShown, useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import type { DecisionSide } from "../decisions/decision-stack";
-import { answerWords } from "./computers-look";
+import { answerWords, localDay } from "./computers-look";
 import { useSettingsAction } from "./data";
 
 export const isOpen = ({ status }: Pick<ComputerAction, "status">) =>
@@ -16,6 +16,9 @@ export const isOpen = ({ status }: Pick<ComputerAction, "status">) =>
 /** The action of one kind that is still going. */
 export const openAction = (computer: Computer, kind: ComputerAction["kind"]) =>
   computer.actions.find((action) => action.kind === kind && isOpen(action));
+
+/** Today in the person's time zone, for numbers the server counts by day. */
+export const useComputerDay = () => localDay(new Date(), useAuth().state.user?.planningTimezone);
 
 /** Every computer and the one question about them. Reads often only while something is going on. */
 export function useComputers({ often = false }: { often?: boolean } = {}) {
@@ -75,6 +78,34 @@ export function useComputerChange() {
   return {
     ...action,
     show,
+    /**
+     * Shows one app's saved level. Two apps can save at once and answer in either order, so the
+     * rest of the page stays as it is until it is read again.
+     */
+    showAccess: (overview: ComputerOverview, computerId: string, connectionId: string) => {
+      const saved = overview.computers
+        .find(({ id }) => id === computerId)
+        ?.access.filter((entry) => entry.connectionId === connectionId);
+      client.setQueryData<ComputerOverview>(queryKey, (current) =>
+        current && saved
+          ? {
+              ...current,
+              computers: current.computers.map((computer) =>
+                computer.id === computerId
+                  ? {
+                      ...computer,
+                      access: [
+                        ...computer.access.filter((entry) => entry.connectionId !== connectionId),
+                        ...saved,
+                      ],
+                    }
+                  : computer,
+              ),
+            }
+          : overview,
+      );
+      void client.invalidateQueries({ queryKey });
+    },
     reread: () => client.invalidateQueries({ queryKey }),
   };
 }

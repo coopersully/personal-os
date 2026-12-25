@@ -1,5 +1,29 @@
 import { computerAccess, computerActions, type Database } from "@personal-os/database";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
+
+/** Withdraws what a connection asked for or started that no computer has picked up yet. */
+export async function withdrawComputerActions(
+  tx: Pick<Database, "update">,
+  connectionIds: readonly string[],
+  at: Date,
+  computerId?: string,
+) {
+  if (!connectionIds.length) return;
+  await tx
+    .update(computerActions)
+    .set({ status: "declined", reason: "This app no longer has access.", finishedAt: at })
+    .where(
+      and(
+        inArray(computerActions.connectionId, [...connectionIds]),
+        computerId ? eq(computerActions.computerId, computerId) : undefined,
+        or(
+          eq(computerActions.status, "asked"),
+          // An app starts a wake-up by itself. Anything else that waits, the person said yes to.
+          and(eq(computerActions.status, "waiting"), eq(computerActions.kind, "wake")),
+        ),
+      ),
+    );
+}
 
 /**
  * Ends what a connection could do on the person's computers, and withdraws what it asked for.
@@ -20,14 +44,5 @@ export async function endComputerAccess(
         computerId ? eq(computerAccess.computerId, computerId) : undefined,
       ),
     );
-  await tx
-    .update(computerActions)
-    .set({ status: "declined", reason: "This app no longer has access.", finishedAt: at })
-    .where(
-      and(
-        inArray(computerActions.connectionId, [...connectionIds]),
-        computerId ? eq(computerActions.computerId, computerId) : undefined,
-        eq(computerActions.status, "asked"),
-      ),
-    );
+  await withdrawComputerActions(tx, connectionIds, at, computerId);
 }

@@ -20,14 +20,13 @@ import { DecisionStack } from "../decisions/decision-stack";
 import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { SkyButton } from "./agents-overview";
 import { ComputerLineUp } from "./computers-art";
-import { useAnswerComputer, useComputers, useComputersAlert } from "./computers-data";
 import {
-  computerLine,
-  computerPalettes,
-  computerPlaces,
-  computerRoomLine,
-  localDay,
-} from "./computers-look";
+  useAnswerComputer,
+  useComputerDay,
+  useComputers,
+  useComputersAlert,
+} from "./computers-data";
+import { computerLine, computerPalettes, computerPlaces, computerRoomLine } from "./computers-look";
 import { DeviceFacts, DeviceWake } from "./device-facts";
 import { LoadState, PageBar, PageButton, PageNote } from "./phone-page";
 
@@ -56,7 +55,7 @@ function useDevicesHome() {
   const query = useComputers();
   useComputersAlert(query);
   const data = query.data;
-  const today = localDay(new Date());
+  const today = useComputerDay();
   const said = data?.computers.length
     ? computersSentence(data.computers, today, data.question)
     : null;

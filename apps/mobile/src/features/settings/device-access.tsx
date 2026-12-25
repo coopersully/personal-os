@@ -118,7 +118,11 @@ function AppLevel({
     if (level === shown) return;
     setChoice(level);
     await change.run(async (api) =>
-      change.show(await api.setComputerAccess(computer.id, { connectionId: app.id, level })),
+      change.showAccess(
+        await api.setComputerAccess(computer.id, { connectionId: app.id, level }),
+        computer.id,
+        app.id,
+      ),
     );
     setChoice(null);
   };

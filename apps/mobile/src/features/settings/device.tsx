@@ -21,12 +21,17 @@ import { useAuth } from "../auth/context";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
 import { ComputerShape, StorageHillArt } from "./computers-art";
-import { openAction, useComputerChange, useComputers, useComputersAlert } from "./computers-data";
+import {
+  openAction,
+  useComputerChange,
+  useComputerDay,
+  useComputers,
+  useComputersAlert,
+} from "./computers-data";
 import {
   computerPalettes,
   computerRoomLine,
   computerTone,
-  localDay,
   longDay,
   storageHill,
 } from "./computers-look";
@@ -83,13 +88,13 @@ const phoneHill = { width: 390, height: 208 };
 
 function Device({ computer, overview }: { computer: Computer; overview: ComputerOverview }) {
   const change = useComputerChange();
+  const today = useComputerDay();
   const [renaming, setRenaming] = useState(false);
   // A window has its own width, so the drawing is made for it instead of stretched.
   const [deskWidth, setDeskWidth] = useState(0);
   const hillSize = hasPictures ? phoneHill : { width: deskWidth || 640, height: 240 };
   if (renaming) return <Rename computer={computer} onDone={() => setRenaming(false)} />;
   const { on, room, name, lastSeenAt } = computer;
-  const today = localDay(new Date());
   const tone = computerTone(computer);
   // It may have been turned on by hand since, and then an old try says nothing about now.
   const failedWake = computer.actions.find(
@@ -189,7 +194,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
         </>
       ) : (
         lastSeenAt && (
-          <FactRows facts={[storageFact(computer), ...safetyFacts(computer).slice(1)]} />
+          <FactRows facts={[storageFact(computer, today), ...safetyFacts(computer).slice(1)]} />
         )
       )}
       {on && (

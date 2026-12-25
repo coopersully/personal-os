@@ -227,6 +227,7 @@ function data(value?: TodayGlance) {
     deciding: false,
   };
 }
+const noComputers = { computers: [], question: null, lately: [], asOf: "2026-12-07T07:00:00Z" };
 const occurrence = {
   id: "occurrence",
   ritualId: "ritual",
@@ -306,6 +307,7 @@ beforeEach(() => {
     })),
     saveRitualResponse: vi.fn(async () => ritual(occurrence)),
     getMailRecap: vi.fn(async () => ({ counts: { ...noMail } })),
+    listComputers: vi.fn(async () => noComputers),
     listTasksAgentItems: vi.fn(async () => ({ items: [] })),
     listCalendarAgentEvents: vi.fn(async () => ({ events: [] })),
     undoTasksAgentItem: vi.fn(async () => ({})),
@@ -1467,4 +1469,11 @@ it("says how long until something starts in the fewest words", () => {
   expect(untilStart("2026-12-07T10:00:00Z", now)).toBe("1 hr");
   expect(untilStart("2026-12-07T11:15:00Z", now)).toBe("2 hr 15 min");
   expect(untilStart("2026-12-07T08:59:00Z", now)).toBe("0 min");
+});
+
+it("gives no all-clear while the person's computers can't be read", async () => {
+  h.api.listComputers.mockRejectedValue(new Error("offline"));
+  h.data = data(glance());
+  mount();
+  expect(await screen.findByText("Nothing needs you so far.")).toBeVisible();
 });

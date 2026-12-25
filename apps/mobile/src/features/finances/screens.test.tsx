@@ -83,6 +83,7 @@ const h = vi.hoisted(() => ({
   owner: "owner-a",
   timezone: "America/New_York" as string | undefined,
   params: { id: "transaction-1" } as Record<string, string>,
+  replace: vi.fn(),
   push: vi.fn(),
   openURL: vi.fn().mockResolvedValue(undefined),
   navigate: vi.fn(),
@@ -130,6 +131,7 @@ const h = vi.hoisted(() => ({
     getFinanceConversationReceipt: vi.fn().mockResolvedValue(null),
     listFinanceGoals: vi.fn(),
     listFinanceRecurringOccurrences: vi.fn(),
+    listFinanceRecurringItems: vi.fn(),
     listFinanceRecurringObligations: vi.fn().mockResolvedValue([]),
     getFinanceReviewQueue: vi.fn(),
     listFinanceQuestions: vi.fn(),
@@ -926,10 +928,11 @@ it("keeps expected bill and income signs and reports unconfirmed source schedule
     ],
     unavailableSources: [{ reason: "unknown_amount" }],
   });
+  h.api.listFinanceRecurringItems.mockResolvedValue({ data: { income: [], obligations: [] } });
   mount(<FinancePlanScreen />);
   await screen.findByText(/−\$500.00/);
   expect(screen.getByText("Unavailable")).toBeTruthy();
-  expect(screen.getByText(/1 sources need schedule confirmation/)).toBeTruthy();
+  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
 });
 it("shows goals and suppresses untrustworthy wealth aggregates", async () => {
   h.params = { view: "Wealth" };
@@ -2401,6 +2404,11 @@ it("holds a stale proposal and shows the canonical approval blocker when the ver
   h.params = { kind: "budget_plan", id: "plan-1", versionId: "version-8" };
   mount(<FinanceConversationReference />);
   await screen.findByText("Refresh your financial profile before approving.");
+  fireEvent.click(screen.getByRole("button", { name: "Change this budget" }));
+  expect(h.replace).toHaveBeenCalledWith({
+    pathname: "/finance-budget-plan",
+    params: { view: "edit", planId: "plan-1", versionId: "version-8" },
+  });
   expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
 });
 it("keeps goal and reserve amounts readable in a proposal and leaves Chat changes available", async () => {

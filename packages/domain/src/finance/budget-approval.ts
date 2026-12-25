@@ -71,6 +71,8 @@ export function getFinanceBudgetApprovalReadiness(input: {
   budget: FinanceBudgetVersion | null;
   currentProfileVersionId: string | null;
   latestBudgetVersionId: string | null;
+  /** A later profile version that changed nothing a budget is built from. */
+  budgetFactsUnchanged?: boolean;
 }): FinanceBudgetApprovalReadiness {
   const { budget, currentProfileVersionId, latestBudgetVersionId } = input;
   const base = {
@@ -110,7 +112,7 @@ export function getFinanceBudgetApprovalReadiness(input: {
       "revise_proposal",
       "Review resources and allocations. The proposal must be complete and balance to the cent.",
     );
-  if ((budget.profileVersionId ?? null) !== currentProfileVersionId)
+  if ((budget.profileVersionId ?? null) !== currentProfileVersionId && !input.budgetFactsUnchanged)
     return blocked(
       "profile_changed",
       "revise_proposal",

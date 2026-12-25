@@ -716,7 +716,7 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     params: { view: "occurrence", key: "occ-9", ...upcoming },
   });
   expect(screen.getAllByRole("button", { name: /^Rent/ })).toHaveLength(1);
-  expect(screen.getByText(/1 sources need schedule confirmation/)).toBeTruthy();
+  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
   for (const [name, view] of [
     ["Income", "income"],
     ["Bills & subscriptions", "bills"],
@@ -838,6 +838,70 @@ it("leaves adding a bill without a change, and asks for a linked account when th
   h.timezone = undefined;
   open("add-bill");
   expect(await screen.findByText("Set your timezone")).toBeTruthy();
+});
+
+it("shows confirmed pay and bills on their next date before they have a schedule", async () => {
+  const gap = (kind: string, id: string, reason = "unconfirmed_schedule") => ({
+    source: { kind, id },
+    reason,
+  });
+  const bill = (id: string, change: object) => ({ ...rent, id, displayName: id, ...change });
+  h.api.listFinanceRecurringItems.mockResolvedValue(
+    items(
+      [
+        { ...payroll, id: "pay", status: "active", nextExpectedDate: shiftDate(today, 5) },
+        { ...payroll, id: "interest", displayName: "Interest", cadence: "irregular" },
+      ],
+      [
+        rent,
+        bill("Later", { nextExpectedDate: shiftDate(today, 60) }),
+        bill("Late", { nextExpectedDate: shiftDate(today, -4) }),
+        bill("Unsure", { status: "needs_review" }),
+      ],
+    ),
+  );
+  h.api.listFinanceRecurringOccurrences.mockResolvedValue({
+    occurrences: [],
+    matchEvents: [],
+    unavailableSources: [
+      gap("obligation", "ob-1"),
+      gap("income", "pay"),
+      gap("income", "interest"),
+      gap("income", "tips", "irregular_cadence"),
+      gap("obligation", "Later"),
+      gap("obligation", "Late"),
+      gap("obligation", "Unsure"),
+    ],
+  });
+  mount(<FinanceCashflow />);
+  const bills = await screen.findByRole("button", { name: /^Rent/ });
+  await waitFor(() => expect(bills.textContent).toContain("−$1,800.00"));
+  const pay = button(/^Acme payroll/);
+  expect(pay.compareDocumentPosition(bills) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  for (const name of [/^Later/, /^Late/, /^Unsure/, /^Interest/])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  expect(screen.getByText(/2 items need a confirmed next date/)).toBeTruthy();
+  fireEvent.click(bills);
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-cashflow",
+    params: { view: "item", kind: "obligation", id: "ob-1" },
+  });
+});
+
+it("says when confirmed items could not be read and keeps scheduled ones", async () => {
+  h.api.listFinanceRecurringItems.mockRejectedValue(new Error("offline"));
+  h.api.listFinanceRecurringOccurrences.mockResolvedValue({
+    occurrences: [{ ...rentDue, localDate: shiftDate(today, 4) }],
+    matchEvents: [],
+    unavailableSources: [{ source: { kind: "income", id: "inc-1" }, reason: "source_changed" }],
+  });
+  mount(<FinanceCashflow />);
+  const retry = await screen.findByRole("button", { name: /try again|retry/i });
+  expect(button(/^Rent/)).toBeTruthy();
+  expect(screen.queryByText(/confirmed next date/)).toBeNull();
+  h.api.listFinanceRecurringItems.mockResolvedValue(items());
+  fireEvent.click(retry);
+  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
 });
 
 it("lists the last 30 days of expected items and opens one for matching", async () => {

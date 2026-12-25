@@ -135,6 +135,27 @@ export function projectFinanceSpending(
   const active = activeAllocationsByTransaction(allocations);
   const exclusions = excludedReimbursementCentsByAllocation(reimbursements);
   const contributions: FinanceSpendingContribution[] = [];
+  const transactionById = new Map(transactions.map((item) => [item.id, item]));
+  /** A refund comes off what was bought, not the bank's guess about the deposit. A category the
+   * person gave the deposit wins, and a purchase split across categories has no single answer. */
+  const spendingCategory = (transaction: (typeof transactions)[number], refund: boolean) => {
+    if (
+      !refund ||
+      transaction.categorySource === undefined ||
+      transaction.categorySource === "user"
+    )
+      return transaction.categoryId;
+    const purchase = transactionById.get(
+      evidence.refundedPurchaseByCredit.get(transaction.id) ?? "",
+    );
+    if (!purchase) return transaction.categoryId;
+    const parts = active.get(purchase.id);
+    if (!parts?.length) return purchase.categoryId ?? transaction.categoryId;
+    const categories = new Set(
+      parts.map((part) => allocations.find((item) => item.id === part.id)?.categoryId ?? null),
+    );
+    return (categories.size === 1 ? [...categories][0] : null) ?? transaction.categoryId;
+  };
   const claimsByAllocation = new Map<string, typeof reimbursements>();
   for (const claim of reimbursements) {
     const claims = claimsByAllocation.get(claim.allocationId) ?? [];
@@ -193,7 +214,7 @@ export function projectFinanceSpending(
       : [
           {
             id: null,
-            categoryId: transaction.categoryId,
+            categoryId: spendingCategory(transaction, refund),
             amount: transaction.amount,
             exclusion: 0,
           },

@@ -95,8 +95,9 @@ disconnected bank end to end, and duplicate accounts.
 
 - [x] **Only the agent could mark a refund.** A deposit now offers "This is a refund" and links it to
       the purchase the person picks.
-- [ ] Refunds still count as income until someone links them. Suggest exact matches from the same shop.
-- [ ] A linked refund comes off the deposit's own category. Use the purchase's category instead.
+- [x] The deposit's page points out an exact match from the same shop.
+- [ ] Bring those matches to the person instead of waiting for them to open the deposit.
+- [x] A linked refund came off the deposit's own category. It now comes off the purchase's.
 - [ ] Let a person undo a refund link.
 - [ ] Decide whether a bill should step back when the charge that advanced it is later linked as a
       transfer or removed. Today the date stays advanced until the person edits it.

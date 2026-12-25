@@ -269,6 +269,8 @@ export type FinanceResolvedSpendingEvidence = {
   excludedTransactionIds: ReadonlySet<string>;
   transferTransactionIds: ReadonlySet<string>;
   refundTransactionIds: ReadonlySet<string>;
+  /** Refund credit to the purchase it pays back, when exactly one is linked. */
+  refundedPurchaseByCredit: ReadonlyMap<string, string>;
   /** Internal hold IDs. Provider identifiers are unique only within an account. */
   replacedPendingIds: ReadonlySet<string>;
   matchedByCredit: ReadonlyMap<string, number>;
@@ -374,6 +376,7 @@ function recognize(input: RecognitionInput): {
   const transferDirectionUnknown = new Set<string>();
   const transferEvidenceIncomplete = new Set<string>();
   const refundTransactionIds = new Set<string>();
+  const refundedPurchaseByCredit = new Map<string, string>();
   const reimbursementRelationships: RecognitionRelationship[] = [];
   const recognizedTransferSets = new Set<string>();
   let investmentContributionsCents = 0;
@@ -437,7 +440,16 @@ function recognize(input: RecognitionInput): {
       recognizeTransfer(relationship.eventId, relationship.transactionIds);
     }
     if (relationship.relationship === "refund" || relationship.relationship === "reversal") {
-      for (const id of relationship.transactionIds) refundTransactionIds.add(id);
+      const purchases = relationship.transactionIds.filter((id) => {
+        const row = transactionById.get(id);
+        return row && direction(row) === "expense";
+      });
+      for (const id of relationship.transactionIds) {
+        refundTransactionIds.add(id);
+        const [purchase] = purchases;
+        if (purchase && purchases.length === 1 && id !== purchase)
+          refundedPurchaseByCredit.set(id, purchase);
+      }
     }
     if (relationship.relationship === "reimbursement") {
       reimbursementRelationships.push(relationship);
@@ -604,6 +616,7 @@ function recognize(input: RecognitionInput): {
     excludedTransactionIds,
     transferTransactionIds,
     refundTransactionIds,
+    refundedPurchaseByCredit,
     replacedPendingIds,
     matchedByCredit,
     relationshipReimbursementByCredit,

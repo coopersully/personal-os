@@ -259,7 +259,7 @@ afterEach(cleanup);
 
 // ── Pure rules ───────────────────────────────────────────────────────────────
 
-it("shows progress only for a statement that matches this version of the goal", () => {
+it("shows progress only for a statement that still applies to the goal", () => {
   const goal = reserve as never;
   expect(confirmedProgress(goal, "owner-a", "2026-11-15")).toEqual({
     amount: 2500,
@@ -273,7 +273,10 @@ it("shows progress only for a statement that matches this version of the goal", 
   not({ planningEvidence: null });
   not({ planningEvidence: undefined });
   not({ status: "removed" });
-  not({ version: 4 });
+  not({ version: 2 });
+  expect(confirmedProgress({ ...reserve, version: 4 } as never, "owner-a", "2026-11-15")).toEqual(
+    confirmedProgress(goal, "owner-a", "2026-11-15"),
+  );
   not({ currentAmount: 2600 });
   not({ planningEvidence: { ...evidence, goalId: "goal-9" } });
   not({ planningEvidence: { ...evidence, ownerUserId: "owner-b" } });
@@ -343,8 +346,8 @@ it("lists goals with confirmed progress only and leaves removed goals out", asyn
   expect(h.push).toHaveBeenLastCalledWith("/finance-goal-edit");
 });
 
-it("does not show a recorded amount as progress when the statement is for another version", async () => {
-  h.api.listFinanceGoals.mockResolvedValue(goals([{ ...reserve, version: 4 }]));
+it("does not show a recorded amount as progress when the goal shown is older than the statement", async () => {
+  h.api.listFinanceGoals.mockResolvedValue(goals([{ ...reserve, version: 2 }]));
   mount(<FinanceGoals />);
   const row = await screen.findByRole("button", { name: /Emergency reserve/ });
   expect(row.textContent).toContain("progress not confirmed");
@@ -645,8 +648,7 @@ it("keeps the actions disabled until the changed goal is on screen", async () =>
   );
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal paused", { id: "feedback" }));
   expect(screen.getByRole("button", { name: "Resume goal" })).toHaveProperty("disabled", false);
-  // The statement was for version 3; the target keeps its currency all the same.
-  expect(screen.getByText("Progress not confirmed")).toBeTruthy();
+  expect(screen.getByText("Confirmed progress")).toBeTruthy();
   expect(screen.getByText("$10,000.00")).toBeTruthy();
 });
 
@@ -673,7 +675,7 @@ it("says nothing about a change once the goal page has been left", async () => {
 });
 
 it("keeps the target in the currency of the goal's last statement", () => {
-  const euro = { ...reserve, version: 4, planningEvidence: { ...evidence, currencyCode: "EUR" } };
+  const euro = { ...reserve, version: 2, planningEvidence: { ...evidence, currencyCode: "EUR" } };
   expect(confirmedProgress(euro as never, "owner-a", "2026-11-15")).toBeNull();
   expect(goalSummary(euro as never, null)).toContain(`Target ${formatMoney(10_000, "EUR")}`);
 });
@@ -905,7 +907,7 @@ it("saves only the changed fields of a goal against the version that was opened"
   expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "Goal" });
   expect(screen.queryByText("What are you saving for?")).toBeNull();
   expect(screen.getByLabelText("Target")).toHaveProperty("value", "10000");
-  expect(screen.getByText(/progress will need confirming again/)).toBeTruthy();
+  expect(screen.getByText(/confirmed progress stays as it is/)).toBeTruthy();
   type("Target", "12000");
   type("Deadline (ISO date/time)", "");
   fireEvent.click(save());

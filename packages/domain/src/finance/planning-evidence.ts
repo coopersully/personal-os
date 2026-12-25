@@ -211,8 +211,10 @@ export function financeRecordedEvidenceApplicability(input: {
   if (source.kind === "goal" && evidence.kind === "goal") {
     if (source.id !== evidence.goalId) return unknown("source_mismatch");
     if (source.status === "removed") return unknown("ineligible_source");
+    // Only confirming progress changes what is saved, so a new name, date, target or priority keeps
+    // the statement. A statement for a later version means this copy of the goal is old.
     if (
-      source.version !== evidence.goalVersion ||
+      source.version < evidence.goalVersion ||
       (source.progressAmountCents !== null &&
         source.progressAmountCents !== evidence.progressAmountCents)
     )

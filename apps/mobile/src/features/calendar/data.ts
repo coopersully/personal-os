@@ -31,7 +31,7 @@ import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
 import { type CalendarAnswers, readAnswers, writeAnswers } from "./answer-store";
-import { awayTimeZone, deviceTimeZone, homeEvents } from "./away";
+import { allDayThere, awayTimeZone, deviceTimeZone, homeEvents } from "./away";
 import {
   type BlockTarget,
   blockModeLabels,
@@ -437,7 +437,7 @@ export function useNow(intervalMs = 30_000, rest = false) {
 /** One bounded read of `days` local days; the server returns only shown calendars. */
 export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
   const { selection, sources } = useDisplaySelectionRevision();
-  const { api, epoch, owner, timeZone } = useCalendarScope();
+  const { api, away, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
   const read = useQuery({
     queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to, selection],
@@ -445,6 +445,7 @@ export function useCalendarEvents(from: LocalDate | null, days: number, enabled 
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
+    select: (events) => (away ? events.map((event) => allDayThere(event, away)) : events),
     enabled: !!owner && !!range && enabled && selection !== "unknown",
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
     placeholderData: (previous, query) =>

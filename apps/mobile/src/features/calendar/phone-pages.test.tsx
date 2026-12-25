@@ -530,6 +530,46 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
 });
 
+it("keeps a nohmi all-day event on its own dates while the phone keeps another time", async () => {
+  h.deviceZone = "America/Los_Angeles";
+  const trip = event("trip", "Conference", "15:00", "15:00", {
+    provider: "local",
+    calendarId: "local",
+    allDay: true,
+    // Thursday, between New York midnights.
+    startsAt: "2026-12-10T05:00:00.000Z",
+    endsAt: "2026-12-11T05:00:00.000Z",
+  });
+  h.api.listCalendars = vi.fn().mockResolvedValue([personal, local]);
+  h.api.listEvents = vi.fn().mockResolvedValue([trip]);
+  mount(<CalendarRoute />);
+  await press("Agenda");
+  expect(await screen.findAllByRole("button", { name: /^Conference/ })).toHaveLength(1);
+  cleanup();
+
+  await openEvent(trip);
+  expect(screen.getByText(/^Thursday, December 10 · All day/)).toBeVisible();
+  cleanup();
+
+  h.params = { id: "trip" };
+  mount(<CalendarEventEditRoute />);
+  expect(await screen.findByLabelText("Starts")).toHaveValue("2026-12-10");
+  const ends = screen.getByLabelText("Ends");
+  expect(ends).toHaveValue("2026-12-10");
+  fireEvent.change(ends, { target: { value: "2026-12-11" } });
+  await press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateEvent).toHaveBeenCalledWith(
+      "trip",
+      expect.objectContaining({
+        startsAt: "2026-12-10T05:00:00.000Z",
+        endsAt: "2026-12-12T05:00:00.000Z",
+        timezone: zone,
+      }),
+    ),
+  );
+});
+
 it("counts home events in the headline until the person hides them", async () => {
   h.deviceZone = "America/Chicago";
   vi.setSystemTime(new Date(today("22:30")));

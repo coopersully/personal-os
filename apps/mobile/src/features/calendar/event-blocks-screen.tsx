@@ -9,6 +9,7 @@ import { SectionFootnote, SectionNote } from "../../components/forms/section-con
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
+import { allDayThere } from "./away";
 import {
   isNotFound,
   useCalendarEvent,
@@ -33,7 +34,7 @@ const modes = (["busy", "details"] as const).map((value) => ({
 export function CalendarEventBlocksScreen() {
   const t = useTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { timeZone = "UTC" } = useCalendarScope();
+  const { timeZone = "UTC", away } = useCalendarScope();
   const query = useCalendarEvent(typeof id === "string" ? id : undefined);
   const calendars = useCalendars();
   const saved = useSavedBlockMode();
@@ -136,7 +137,7 @@ export function CalendarEventBlocksScreen() {
         })}
       </Section>
       <SectionFootnote>
-        {`“${event.title}” · ${eventWhenLabel(event, timeZone)}. A block follows this event when its time changes.`}
+        {`“${event.title}” · ${eventWhenLabel(allDayThere(event, away), timeZone)}. A block follows this event when its time changes.`}
       </SectionFootnote>
     </>,
   );

@@ -210,6 +210,7 @@ function NewEvent({
 
 function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) {
   const query = useCalendarEvent(id);
+  const { away } = useCalendarScope();
   // A reload after a conflict starts a new form from the record the API now returns.
   const [session, setSession] = useState(0);
   if (isNotFound(query.error))
@@ -233,7 +234,7 @@ function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) 
       event={event}
       calendars={calendar ? [calendar] : []}
       timeZone={timeZone}
-      initial={() => draftFromEvent(event, timeZone)}
+      initial={() => draftFromEvent(event, away?.home ?? timeZone)}
       reload={() =>
         void query.refetch().then((read) => {
           if (read.isSuccess) setSession((current) => current + 1);
@@ -263,7 +264,10 @@ function EventForm({
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
-  const timeZone = draft.allDay ? accountTimeZone : (draft.timeZone ?? accountTimeZone);
+  const { away } = useCalendarScope();
+  // The server reads all-day dates at home, wherever the phone is.
+  const homeTimeZone = away?.home ?? accountTimeZone;
+  const timeZone = draft.allDay ? homeTimeZone : (draft.timeZone ?? accountTimeZone);
   const [edited, setEdited] = useState(false);
   // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
   useLeaveGuard(edited, (proceed) =>
@@ -312,7 +316,8 @@ function EventForm({
         : native.href,
     );
   };
-  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, accountTimeZone));
+  const returnTo = (saved: CalendarEvent) =>
+    exit(calendarOccurrenceReturn(saved, saved.allDay ? homeTimeZone : accountTimeZone));
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {

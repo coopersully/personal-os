@@ -7,6 +7,10 @@ merge. See the [migration record](../expo-web-migration.md) and
 
 ## Switch to Expo
 
+[PR #754](https://github.com/coopersully/personal-os/pull/754) carries the code. Merging it does not
+change production: the Mac Mini runs an installed copy of the controller, so the last three items
+happen after the merge.
+
 - [x] Make the Expo-native shell the default and refuse the compat shell in production.
 - [x] Cover registration, setup, the Google return and every workspace in the shell, on desktop and
   phone sizes, and run it in CI against the release candidate.

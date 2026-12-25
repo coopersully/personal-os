@@ -210,7 +210,8 @@ grant, keep it to Calendar. It loads its pack with `load_workspace_instructions`
   revisions or the time against attachments.
 - **Clashes.** `surface_calendar_conflict` asks about one clash between events, tasks, reminders
   and Mail messages once (keyed by the set of items) as a Calendar channel post linking them. The
-  pack raises clashes in pairs, so grouping the same items differently cannot ask twice. With
+  pack raises clashes in pairs, so grouping the same items differently cannot ask twice. It leaves
+  out reminders and the person's own repeating prompts, such as a check-in or a daily log. With
   `move`, for an event the person owns on a nohmi calendar with no attendees, it is also a Calendar
   schedule proposal in the decision stack; a yes moves it and reaches no one else. Without a move
   the person answers in the channel.

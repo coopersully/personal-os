@@ -43,7 +43,7 @@ describe("Calendar agent pack", () => {
 
   it("defers weekly publication to the coordinator without inventing slots", () => {
     const week = calendarAgentSteps.find((step) => step.id === "week")?.text;
-    expect(calendarAgentHostConfig.instructionVersion).toBe(5);
+    expect(calendarAgentHostConfig.instructionVersion).toBe(6);
     expect(week).toContain("coordinator alone");
     expect(week).toContain("weekOf set to the next Monday");
     expect(week).toContain("week was skipped");
@@ -73,6 +73,17 @@ describe("Calendar agent pack", () => {
     const conflicts = calendarAgentSteps.find((step) => step.id === "conflicts")?.text;
     expect(conflicts).toContain("exactly the two items that clash");
     expect(conflicts).toContain("raise each clashing pair separately");
+  });
+
+  it("leaves out the person's own routines but keeps real repeating commitments", () => {
+    const conflicts = calendarAgentSteps.find((step) => step.id === "conflicts")?.text;
+    expect(conflicts).toContain("a check-in, a daily log or planning the day");
+    expect(conflicts).toContain("never raise a clash that includes one");
+    expect(conflicts).toContain(
+      "with other people, a place, a call or a booking is a real commitment",
+    );
+    expect(conflicts).toContain("when you can’t tell, treat it as one");
+    expect(conflicts).not.toContain("list_reminders");
   });
 
   it("binds every load to the registered schedule", () => {

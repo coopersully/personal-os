@@ -19,6 +19,7 @@ import {
   mailThreadClears,
   mailThreads,
   managedMailDecisions,
+  users,
 } from "@personal-os/database";
 import type {
   ActivateMailRuleInput,
@@ -65,10 +66,14 @@ import type {
 import {
   ACCOUNT_NOTICE_SUBJECT_PATTERN,
   AUTOMATED_LOCAL_PART_PATTERN,
+  addLocalDays,
   BUILD_NOTICE_SUBJECT_PATTERN,
   BULK_BODY_PATTERN,
   FILED_PROVIDER_CATEGORIES,
   idSchema,
+  localDateAt,
+  localDateRange,
+  localDateToIso,
   MAIL_FILED_GROUP_DAYS,
   MAIL_GLANCE_ROW_LIMIT,
   MAIL_GLANCE_VERSION,
@@ -86,6 +91,7 @@ import {
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
   matchesMailRule,
+  parseLocalDate,
   parseMailSearch,
   RECEIPT_SUBJECT_PATTERN,
   resolveStoredMailRule,
@@ -102,7 +108,7 @@ import {
   ilike,
   inArray,
   isNull,
-  lte,
+  lt,
   or,
   type SQL,
   sql,
@@ -1812,6 +1818,17 @@ export function createMailService({
       // between digits belongs to the number and must not split off a match.
       const exact = `(?<![[:alnum:]_])(?<![0-9][.,])(${input.currencyCode}[[:space:]]*${amount}|${amount}[[:space:]]*${input.currencyCode})(?![[:alnum:]_]|[.,][0-9])`;
 
+      // Both dates are calendar days for the person, so an evening receipt keeps its own day.
+      const [owner] = await db
+        .select({ timeZone: users.planningTimezone })
+        .from(users)
+        .where(eq(users.id, userId));
+      if (!owner) return [];
+      const days = localDateRange(
+        parseLocalDate(input.from),
+        addLocalDays(parseLocalDate(input.to), 1),
+        owner.timeZone,
+      );
       const rows = await db
         .select({
           id: mailThreads.id,
@@ -1832,15 +1849,15 @@ export function createMailService({
           and(
             eq(mailThreads.userId, userId),
             isNull(mailThreads.deletedAt),
-            gte(mailThreads.receivedAt, new Date(`${input.from}T00:00:00.000Z`)),
-            lte(mailThreads.receivedAt, new Date(`${input.to}T23:59:59.999Z`)),
+            gte(mailThreads.receivedAt, new Date(days.from)),
+            lt(mailThreads.receivedAt, new Date(days.to)),
             and(ilike(mailThreads.bodyText, pattern), sql`${mailThreads.bodyText} ~* ${exact}`),
           ),
         )
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(20);
       return rows.map((row) => ({
-        date: row.receivedAt.toISOString().slice(0, 10),
+        date: localDateToIso(localDateAt(row.receivedAt, owner.timeZone)),
         fields: ["merchant", "amount"] as Array<"merchant" | "amount" | "date">,
         sourceId: row.id,
       }));

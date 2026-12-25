@@ -36,6 +36,7 @@ services:
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY to a base64-encoded 32-byte key}
       DATABASE_URL: postgres://personal_os:personal_os@postgres:5432/personal_os
       EMAIL_FROM: ${EMAIL_FROM:-}
+      GOOGLE_AGENT_ACCESS_WITHHELD: ${GOOGLE_AGENT_ACCESS_WITHHELD:-false}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8788/v1/connectors/google/callback}

@@ -879,6 +879,8 @@ it("says what to do without calendars, a time zone, a connection or a fresh copy
   mount(<CalendarRoute />);
   await press("Day");
   expect(await button(/^Work may be out of date/)).toBeVisible();
+  // A warning is never under the summary.
+  expect(screen.queryByTestId("page-summary")).toBeNull();
   h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
   await press(/^Try again/);
   expect(await button(/^Dinner with Maya/)).toBeVisible();

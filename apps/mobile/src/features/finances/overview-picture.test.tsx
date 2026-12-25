@@ -378,6 +378,9 @@ it("asks one question at a time, the paycheck first", async () => {
   h.api.getFinancePayday?.mockResolvedValue({ ...payday, suggestedPaycheck });
   open();
   await screen.findByText("Is this your paycheck?");
+  // The answer rests on it, so the words stay on the sky and the question isn't covered.
+  expect(await screen.findByText(/^\$900 until payday/)).toBeTruthy();
+  expect(h.page?.close).toBeUndefined();
   await waitFor(() => expect(h.api.listFinanceAccounts).toHaveBeenCalled());
   expect(screen.queryByText(/Did you close/)).toBeNull();
   cleanup();

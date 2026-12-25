@@ -43,8 +43,16 @@ export function useInviteDecisions(): OwnDecision[] {
     ...inviteFace(invite),
     key: `invite:${invite.id}`,
     decide: async (side) => {
-      if (side === "yes") await api.acceptProjectInvite({ inviteId: invite.id });
-      else await api.declineProjectInvite(invite.id);
+      try {
+        if (side === "yes") await api.acceptProjectInvite({ inviteId: invite.id });
+        else await api.declineProjectInvite(invite.id);
+      } catch (error) {
+        void refreshTaskReads(client);
+        // Only a refusal says something about the invite, such as that it expired.
+        if (error instanceof ApiClientError && error.status < 500)
+          return { outcome: "refused", title: error.message };
+        throw error;
+      }
       void refreshTaskReads(client);
       return {
         outcome: "applied",

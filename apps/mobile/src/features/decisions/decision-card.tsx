@@ -123,9 +123,11 @@ export function DecisionCard({
   const canYes = face.canYes !== false;
   const canNo = face.canNo !== false;
   const edges = waiting.slice(0, peek);
-  const more = face.more ?? (face.body ? "See more" : undefined);
+  // A body that is always in sight leaves nothing more to see.
+  const folds = !!face.body && !!face.picture && !face.needsBody;
+  const more = face.onMore || folds ? (face.more ?? "See more") : undefined;
   const openMore = more && (face.onMore ?? (() => setOpen((shown) => !shown)));
-  const opened = open && !face.onMore && !!face.body;
+  const opened = open && !face.onMore && folds;
   const moreLabel = opened ? "Hide the details" : more;
   const actions: RowAction[] = [
     ...(openMore && moreLabel
@@ -386,7 +388,7 @@ export function DecisionCard({
           </View>
         </Animated.View>
       </View>
-      {!!face.body && (opened || face.needsBody || !face.picture) && <View>{face.body}</View>}
+      {!!face.body && (opened || !folds) && <View>{face.body}</View>}
     </View>
   );
 }

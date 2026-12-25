@@ -436,8 +436,8 @@ it("shows an item without its own action as a card that can only wait", async ()
   show(<ItemReview workspace="tasks" item={`reconnect:tasks:${id}`} />);
   expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Later: Pay the plumber" })).toBeEnabled();
-  // Its fields are the only other thing the card opens.
-  expect(screen.getAllByRole("button")).toHaveLength(2);
+  // Its fields are in sight already, so there is no menu that would only offer to show them.
+  expect(screen.getAllByRole("button")).toHaveLength(1);
 });
 
 /** A client whose cache already holds a workspace's work items, read a moment ago. */

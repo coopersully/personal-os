@@ -16,7 +16,14 @@ export function DecisionsPage({
 }
 
 /** The title of a page about decisions: how many wait, and the good news when none do. */
-export function DecisionsTitle({ count }: { count: number }) {
+export function DecisionsTitle({
+  count,
+  later = 0,
+}: {
+  count: number;
+  /** Questions the person left for another time, so nothing is waiting but not all is decided. */
+  later?: number;
+}) {
   const t = useTheme();
   return (
     <View style={{ gap: 4 }}>
@@ -25,11 +32,15 @@ export function DecisionsTitle({ count }: { count: number }) {
         maxFontSizeMultiplier={1.6}
         style={{ color: t.ink, fontSize: 28, fontWeight: "700", letterSpacing: -0.6 }}
       >
-        {count === 0 ? "All decided" : `${count} ${count === 1 ? "decision" : "decisions"}`}
+        {count === 0
+          ? later
+            ? `${later} left for later`
+            : "All decided"
+          : `${count} ${count === 1 ? "decision" : "decisions"}`}
       </Text>
       {count === 0 && (
         <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22 }}>
-          I’ll ask when something new needs you.
+          {later ? "Nothing else needs you right now." : "I’ll ask when something new needs you."}
         </Text>
       )}
     </View>

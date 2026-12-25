@@ -1,12 +1,17 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { Action } from "../../components/forms/form-rows";
+import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useFinance } from "../finances/data";
 import { NewSenderStack } from "../mail/new-sender-card";
 import { useMailSenderScreening, useScreenSender } from "../mail/rules";
 import type { WaitingCard } from "./decision-card";
 import { DecisionsTitle } from "./decisions-page";
 import { type DecisionContext, type QueueState, WorkspaceDecisions } from "./finance-decisions";
+import { useFrontOwner } from "./front-owner";
 import { openConversation } from "./item-review";
 import { useMailAgent, useMailQuestions } from "./mail-asking";
-import { MailQuestionStack } from "./mail-question-stack";
+import { MailQuestionStack, openQuestions, useQuestionVisit } from "./mail-question-stack";
+import { useReadFailure } from "./read-failure";
 
 const cards = (count: number, kind: string): WaitingCard[] =>
   Array.from({ length: count }, (_, index) => ({ key: `${kind}-${index}`, workspace: "mail" }));
@@ -16,56 +21,82 @@ const cards = (count: number, kind: string): WaitingCard[] =>
  * single conversations, then new senders. Each has its own owner, so the one in front draws the
  * edges of the ones that come after it.
  */
-export function MailDecisions({ rule }: { rule?: string | undefined }) {
+export function MailDecisions({
+  rule,
+}: {
+  /** A rule a link named. It shows whether or not Mail's agent is on. */
+  rule?: string | undefined;
+}) {
+  const { owner } = useFinance();
   const agent = useMailAgent();
+  const queues = agent.active || !!rule;
   const questions = useMailQuestions(agent.active);
   const screening = useMailSenderScreening(true);
+  // The queue says for itself what it couldn't load.
+  useReadFailure(agent.query, `mail-agent-${owner}`, "Couldn’t check Mail’s agent");
+  useReadFailure(questions, `mail-questions-${owner}`, "Couldn’t load these questions");
+  useReadFailure(screening, `mail-senders-${owner}`, "Couldn’t check for new senders");
   const screen = useScreenSender();
   // Stable, so the queue reports a card once rather than on every render.
   const [queued, setQueued] = useState(0);
   const report = useCallback((card: DecisionContext | null) => setQueued(card?.count ?? 0), []);
   const [state, setState] = useState<QueueState>("loading");
-  const turn = !agent.active || state === "empty" || state === "failed";
-  // Questions left for later stay open, but not on this visit.
-  const [open, setOpen] = useState<number>();
-  const asking = agent.active ? (open ?? questions.data?.length ?? 0) : 0;
+  const visit = useQuestionVisit();
+  const asked = agent.active ? questions.data : undefined;
+  const asking = openQuestions(asked, visit).length;
+  const later = asked?.filter(({ id }) => visit.later.has(id)).length ?? 0;
   const next = screening.data?.next;
   const sender = next && !screen.busy(next.address) ? next : null;
-  const senders = next && !sender ? 0 : (screening.data?.pending ?? 0);
-  const total = queued + asking + senders;
+  // One whose answer is being saved no longer waits; the rest do.
+  const senders = Math.max(0, (screening.data?.pending ?? 0) - (next && !sender ? 1 : 0));
+  const { front, enters } = useFrontOwner(
+    [
+      ...(queues && queued ? ["queue" as const] : []),
+      ...(asking ? ["questions" as const] : []),
+      ...(sender ? ["senders" as const] : []),
+    ],
+    !agent.pending &&
+      (queued > 0 ||
+        ((!queues || state === "empty" || state === "failed") && !questions.isLoading)),
+  );
+  const total = (queues ? queued : 0) + asking + senders;
   // An all-clear needs every answer; a count needs only one question.
   const clear =
-    !agent.pending &&
+    agent.query.isSuccess &&
     screening.isSuccess &&
-    (!agent.active || (state === "empty" && questions.isSuccess));
-  const front = queued ? "queue" : asking ? "questions" : sender ? "senders" : undefined;
-  const before = useRef(front);
-  const enters = before.current !== undefined && before.current !== front;
-  if (front) before.current = front;
+    !next &&
+    (!queues || state === "empty") &&
+    (!agent.active || questions.isSuccess);
   return (
     <>
-      {(total > 0 || clear) && <DecisionsTitle count={total} />}
-      {agent.active && (
+      {(total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
+      {total === 0 && clear && later > 0 && (
+        <SettingsAccentProvider workspace="mail">
+          <Action label="Answer now" onPress={visit.reopen} />
+        </SettingsAccentProvider>
+      )}
+      {queues && (
         <WorkspaceDecisions
           workspace="mail"
           quietEmpty
+          hidden={front !== undefined && front !== "queue"}
           requestedMailRule={rule}
           onDecision={report}
           onState={setState}
           behind={[...cards(asking, "question"), ...cards(senders, "sender")]}
         />
       )}
-      {agent.active && turn && !queued && questions.data && (
+      {front === "questions" && (
         <MailQuestionStack
+          visit={visit}
           onChanged={() => undefined}
-          onEmpty={() => setOpen(0)}
-          onWaiting={setOpen}
+          onEmpty={() => undefined}
           openConversation={openConversation}
-          behind={cards(senders, "sender")}
+          behind={[...cards(queued, "queued"), ...cards(senders, "sender")]}
           enters={enters}
         />
       )}
-      {front === "senders" && sender && turn && (
+      {front === "senders" && sender && (
         <NewSenderStack
           key={sender.address}
           sender={sender}
@@ -73,6 +104,7 @@ export function MailDecisions({ rule }: { rule?: string | undefined }) {
           screen={screen}
           open={openConversation}
           enters={enters}
+          behind={[...cards(queued, "queued"), ...cards(asking, "question")]}
         />
       )}
     </>

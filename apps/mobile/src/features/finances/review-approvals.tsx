@@ -101,16 +101,22 @@ export function useFinanceApprovals({ approvalId, questionId }: Target = {}) {
   }, [searching, approvals, questions]);
   return { approvals, questions, reviews, targeted, found, settled, waiting };
 }
+/** A question whose record can't be answered here yet, whatever the person does. */
+export const unanswerable = (question: FinanceQuestion) =>
+  !question.revision || !financeAnswerFields(question, {}).length;
 type Approvals = ReturnType<typeof useFinanceApprovals>;
 
 /** The agent's questions and changes, one card at a time. They have no swipe: money waits for a tap. */
 export function FinanceApprovalStack({
   source: { approvals, questions, reviews, waiting },
   behind = [],
+  onSkipped,
 }: {
   source: Approvals;
   /** What the page asks after these, in the same stack. */
   behind?: readonly WaitingCard[];
+  /** The person passed over all of these and the page has something else to ask. */
+  onSkipped?: (() => void) | undefined;
 }) {
   // One that can't be answered yet goes to the back instead of holding up the rest.
   const [skipped, setSkipped] = useState<readonly string[]>([]);
@@ -120,13 +126,15 @@ export function FinanceApprovalStack({
   ];
   const [top, ...rest] = order;
   if (!top) return null;
+  // Once every one has had its turn, what the page asks besides these comes next.
+  const last = rest.every(({ key }) => skipped.includes(key));
   const more = approvals.hasNextPage || questions.hasNextPage;
   const total = order.length + behind.length;
   const card: CardPlace = {
     place: total > 1 || more ? `1 of ${total}${more ? "+" : ""}` : null,
     waiting: [...rest, ...behind],
     actions:
-      rest.length || more
+      rest.length || more || onSkipped
         ? [
             {
               id: "next",
@@ -134,6 +142,7 @@ export function FinanceApprovalStack({
               icon: "reorder",
               onPress: () => {
                 setSkipped((keys) => [...keys.filter((key) => key !== top.key), top.key]);
+                if (last && !more) onSkipped?.();
                 if (approvals.hasNextPage) void approvals.fetchNextPage();
                 if (questions.hasNextPage) void questions.fetchNextPage();
               },
@@ -255,7 +264,7 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
       if (live.current) setPending(false);
     }
   }
-  const blocked = !question.revision || !fields.length;
+  const blocked = unanswerable(question);
   const body =
     blocked || structured ? null : (
       <SettingsAccentProvider workspace="finances">

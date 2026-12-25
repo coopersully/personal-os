@@ -11,6 +11,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RowAction } from "../../components/row-action-button";
 import { useAuth } from "../auth/context";
 import { useMail, useMailThreadRead } from "../mail/data";
+import { sendingTo } from "../mail/held-send";
 import { senderName } from "../mail/logic";
 import { MailReader } from "../mail/reader";
 import { SenderAvatar } from "../mail/sender-avatar";
@@ -75,7 +76,9 @@ export function replyFace(
   zone: string,
 ) {
   const to = replyTo(decision);
-  const who = senderName(to);
+  // Everyone who gets it is named before it can be sent.
+  const who = sendingTo({ to });
+  const all = to.map(senderName).join(", ");
   const complete = replyComplete(reply);
   const words = replyWords(reply);
   return {
@@ -83,12 +86,12 @@ export function replyFace(
     helper: decision.title,
     picture: (
       <LetterPicture
-        leading={<SenderAvatar from={to} size={24} />}
-        to={who || "No recipient"}
+        leading={<SenderAvatar from={to[0] ?? { address: "", name: null }} size={24} />}
+        to={all || "No recipient"}
         words={words || "Nothing written yet."}
       />
     ),
-    detail: `To ${who || "no one yet"}. ${words}`,
+    detail: `To ${all || "no one yet"}. ${words}`,
     question: complete ? `Send this reply to ${who}?` : `Finish this reply to ${who}?`,
     reason: [decision.summary, replyDeadline(decision, zone)].filter(Boolean).join(" "),
     yesLabel: complete ? "Send" : "Finish",
@@ -288,14 +291,20 @@ export function MailReplyCard({
   const send = async () =>
     (await alone(async () => {
       if (!ready) return false;
-      const outcome = await sendManagedReply(access, decision, body, (next) => {
-        // A card that comes back opens on the saved words.
-        setCandidates(next.candidates);
-        setSelected(ownId);
-        setRevision(next.version);
-        setDirty(false);
-        onEdited(next);
-      });
+      const outcome = await sendManagedReply(
+        access,
+        decision,
+        body,
+        (next) => {
+          // A card that comes back opens on the saved words.
+          setCandidates(next.candidates);
+          setSelected(ownId);
+          setRevision(next.version);
+          setDirty(false);
+          onEdited(next);
+        },
+        choices.find((candidate) => candidate.id === ownId),
+      );
       if (!current()) return false;
       if (outcome === "failed") {
         if (await delivery.marked().catch(() => false)) await checkDelivery();

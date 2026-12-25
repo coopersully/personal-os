@@ -30,6 +30,13 @@ export type StackDecision = DecisionFace & {
 export type OwnDecision = StackDecision & {
   decide: (side: DecisionSide) => Promise<DecisionResult>;
 };
+/**
+ * When the last answer was given, until VoiceOver has moved on from it. The pressed button leaves with
+ * its card, and the next question is often another owner's stack, so this is shared between them.
+ */
+let answeredAt = 0;
+const justAnswered = () => Date.now() - answeredAt < 5_000;
+
 /** Answers a stack of `OwnDecision`s. */
 export const decideOwn = (decision: OwnDecision, side: DecisionSide) => decision.decide(side);
 
@@ -45,6 +52,8 @@ export type DecisionResult =
     }
   /** Some of a batch was saved. `title` says how much; the rest stays in the stack. */
   | { outcome: "partial"; title: string }
+  /** The server says why it can't be answered any more. */
+  | { outcome: "refused"; title: string }
   | { outcome: "stale" | "denied" | "unconfirmed" | "abandoned" };
 
 /**
@@ -126,14 +135,11 @@ export function DecisionStack<T extends StackDecision>({
   const [forward] = useState(() => new Animated.Value(1));
   const topKey = top?.key;
   const front = useRef<string | null | undefined>(enters ? null : topKey);
-  // The button that was pressed leaves with its card, so VoiceOver moves on to the next question.
   const heading = useRef<ComponentRef<typeof Text>>(null);
-  const pressed = useRef(false);
   useEffect(() => {
-    const moves = pressed.current;
-    pressed.current = false;
-    if (moves && heading.current)
-      AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
+    if (!topKey || !heading.current || !justAnswered()) return;
+    answeredAt = 0;
+    AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
   }, [topKey]);
   useLayoutEffect(() => {
     const before = front.current;
@@ -170,7 +176,7 @@ export function DecisionStack<T extends StackDecision>({
     });
   }
   function restore() {
-    pressed.current = false;
+    answeredAt = 0;
     if (reduceMotion) drag.setValue(0);
     else Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
   }
@@ -190,7 +196,7 @@ export function DecisionStack<T extends StackDecision>({
     )
       return restore();
     busy.current = true;
-    pressed.current = true;
+    answeredAt = Date.now();
     setPending(true);
     const id = decision.quiet ? undefined : actionToast("Saving decision…").loading();
     const toast = id === undefined ? {} : { id };
@@ -201,6 +207,8 @@ export function DecisionStack<T extends StackDecision>({
       result = { outcome: "unconfirmed" };
     }
     busy.current = false;
+    // A slow save still counts as just now, unless the next question already took over.
+    if (answeredAt) answeredAt = Date.now();
     if (mounted.current) setPending(false);
     if (result.outcome === "abandoned" || !reporting()) {
       if (id !== undefined) dismissToast(id);
@@ -239,6 +247,7 @@ export function DecisionStack<T extends StackDecision>({
         ...toast,
         description: "Couldn’t confirm the rest. Check what still waits.",
       });
+    else if (result.outcome === "refused") actionToast(result.title).info(toast);
     else if (result.outcome === "stale")
       actionToast("The decision changed. Check the latest proposal.").info(toast);
     else actionToast("Couldn’t confirm this decision. You can retry.").error(toast);

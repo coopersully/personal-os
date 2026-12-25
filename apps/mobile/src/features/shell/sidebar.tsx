@@ -289,7 +289,13 @@ function MailSidebar() {
       </SidebarGroup>
       <SidebarGroup title="Agent">
         {decisions ? (
-          <SidebarRow owner="mail" label="Decisions" icon="hand" href="/mail/review" />
+          <SidebarRow
+            owner="mail"
+            label="Decisions"
+            icon="hand"
+            href="/mail/review"
+            count={count || undefined}
+          />
         ) : null}
         <SidebarRow owner="mail" label="Chat" icon="comment" href="/mail/chat" />
       </SidebarGroup>

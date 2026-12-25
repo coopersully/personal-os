@@ -472,7 +472,8 @@ and **Send**. Tapping the letter opens a sheet with all of it, the other drafts 
 the provider. A reply with a blank says **Finish** and opens that sheet instead of sending.
 
 **Send**, or a swipe right, saves the exact words shown and holds them for ten seconds with Undo; leaving
-the app sends them at once. Undo leaves the reply in Decisions. **Not now**, or a swipe left, hides it until
+the app sends them at once. Undo leaves the reply in Decisions. Sending an agent's draft keeps words the
+person had written themselves as **Your earlier draft**. **Not now**, or a swipe left, hides it until
 tomorrow. **In a week**, **Already handled** and **Dismiss** are in the menu. Today offers the same card
 for a reply whose words are all written. If the reply changes meanwhile, nothing is sent. When
 delivery is uncertain, open **Check Sent Mail and Drafts**. Look in Sent, then open
@@ -510,8 +511,8 @@ select all, read, unread, archive, snooze, and cancel.
 
 Mail settings store left and right swipe actions independently. A new account starts with archive
 on the left and read or unread on the right. Either gesture can also star, snooze, or do nothing.
-The Decisions empty state shows the latest recorded review or summary publication as the agent’s
-check-in. Opening or refreshing Mail never advances that timestamp.
+With nothing to ask, Decisions says “All decided”, or how many questions were left for later with
+**Answer now**.
 
 Mail push is opt-in on each iPhone. New inbox messages, agent replies (Mail chat or a confirmed
 decision reply), and published summaries each have their own account preference, initially off.

@@ -445,6 +445,8 @@ it("moves VoiceOver to the next question after an answer, and only then", async 
     .mockResolvedValueOnce({ outcome: "unconfirmed" })
     .mockResolvedValue({ outcome: "applied", title: "Saved" });
   const view = render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  // An answer from the test before this one may still count as just given.
+  h.focus.mockClear();
   await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
   expect(h.focus).not.toHaveBeenCalled();
   await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
@@ -486,4 +488,24 @@ it("counts questions another owner asks next, and takes no swipe on a card that 
   );
   expect(screen.getByText("1 of 3")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+});
+
+it("moves VoiceOver on when the next question belongs to another stack", async () => {
+  const decide = async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" });
+  const view = render(<DecisionStack key="one" decisions={[card(1)]} decide={decide} />);
+  h.focus.mockClear();
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  view.rerender(<DecisionStack key="two" decisions={[card(2)]} decide={decide} />);
+  expect(h.focus).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ textContent: "Use Groceries 2?" }),
+    "focus",
+  );
+});
+
+it("gives the server's own reason when a question can't be answered any more", async () => {
+  const decide = async (): Promise<DecisionResult> => ({ outcome: "refused", title: "Expired." });
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  expect(h.toast.info).toHaveBeenCalledWith("Expired.", { id: "toast-1" });
+  expect(button("Yes: Use Groceries 1?")).toBeEnabled();
 });

@@ -11,9 +11,12 @@ stack. Cooper asked for this and approved the mockups on December 25, 2026. The 
   count. The clipped inner scroll is gone. A reply opens in a sheet.
 - [x] Today: setup, the order of rituals, computers, storage and finished replies joined the stack.
   Alerts moved under it.
-- [x] Tasks, Calendar and Finances ask at the top of their main page. Finance reviews, tidy-up, payday,
+- [x] On iPhone, Tasks, Calendar and Finances ask at the top of their main page. Finance reviews, tidy-up, payday,
   a dropped account and invites use the card.
 - [x] VoiceOver moves to the next question after an answer.
+- [x] Two independent reviews. Fixed: a reply names every recipient, “All decided” waits for every read, a
+  question being read is never swapped for another owner's, and the person's own words survive sending
+  another draft.
 - [x] A finance review behind a page of settled ones is found.
 
 ## Evidence

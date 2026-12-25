@@ -21,7 +21,13 @@ Ask these in order. The first no means it isn't a decision card.
   the stack. New senders are asked about there, not in the inbox.
 - Today shows every workspace's questions in one stack. Setup and other asks join that stack; nothing
   is asked above it.
-- What couldn't be loaded is an alert under the stack.
+- On iPhone, Tasks and Calendar ask at the top of To-do and Today. In the browser and on the Mac, Tasks
+  asks under Browse. A time an agent proposes for a task or an event is asked on nohmi's Today and in
+  Reviews.
+- What couldn't be loaded is an alert under the stack, never an all-clear. “All decided” shows only once
+  everything was read and nothing was left for later.
+- When a page has several owners, the question being read stays in front until it is answered
+  (`useFrontOwner`), whatever arrives behind it.
 
 ## The card
 
@@ -34,6 +40,8 @@ Ask these in order. The first no means it isn't a decision card.
 | Buttons | Two, of equal size. The plain answer is on the left and the main one on the right, in the workspace's color. One or two words each. |
 | Behind it | Up to two edges, each in the color of the question that comes next. No extra borders and no colored left edge. |
 | Swipe | Right is the right button and left is the left one. The button's words show as the card moves. A card whose answers open something first takes no swipe. |
+
+A reply names everyone it goes to, on the card and while it waits to leave.
 
 After an answer the next card comes forward ([motion](loading-and-motion.md)), VoiceOver moves to its
 question, and Undo shows wherever the answer can be reversed.

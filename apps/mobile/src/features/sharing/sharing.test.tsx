@@ -82,6 +82,7 @@ vi.mock("sonner-native", () => ({
   toast: Object.assign((message: string) => h.toasts.push(message), {
     success: (message: string) => h.toasts.push(message),
     error: (message: string) => h.toasts.push(`error: ${message}`),
+    info: (message: string) => h.toasts.push(message),
     loading: () => "toast",
     dismiss: () => {},
   }),
@@ -347,6 +348,20 @@ it("asks about each pending invite in Tasks' one stack, and joins or declines it
   const { container } = await wrap(<Invites />);
   await waitFor(() => expect(h.api.listProjectInvites).toHaveBeenCalled());
   expect(container).toBeEmptyDOMElement();
+});
+
+it("says why an invite can't be answered any more, and reads the invites again", async () => {
+  h.api.acceptProjectInvite = vi.fn(async () => {
+    throw new ApiClientError({
+      code: "conflict",
+      message: "This invite has expired.",
+      status: 409,
+    });
+  });
+  await wrap(<Invites />);
+  fireEvent.click(await screen.findByRole("button", { name: "Join: Join Weekend trip?" }));
+  await waitFor(() => expect(h.toasts).toContain("This invite has expired."));
+  await waitFor(() => expect(h.api.listProjectInvites).toHaveBeenCalledTimes(2));
 });
 
 it("opens an invite link as a decision and lands in the joined project", async () => {

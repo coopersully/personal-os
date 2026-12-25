@@ -41,6 +41,32 @@ function twoAnswers(question: MailStewardshipQuestion) {
   return /^no\b/i.test(first.label) ? { yes: second, no: first } : { yes: first, no: second };
 }
 
+/** What the person did with these questions on this visit. */
+export function useQuestionVisit() {
+  const [later, setLater] = useState<ReadonlySet<string>>(() => new Set());
+  // Answered here but possibly still in the last read, so they are never sent twice.
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  return {
+    later,
+    answered,
+    leave: (id: string) => setLater((current) => new Set(current).add(id)),
+    settle: (revisions: readonly string[]) =>
+      setAnswered((current) => new Set([...current, ...revisions])),
+    /** Asks again what was left for later. */
+    reopen: () => setLater(new Set()),
+  };
+}
+type QuestionVisit = ReturnType<typeof useQuestionVisit>;
+
+/** The questions still to ask on this visit. */
+export const openQuestions = (
+  questions: readonly MailStewardshipQuestion[] | undefined,
+  { later, answered }: QuestionVisit,
+) =>
+  (questions ?? []).filter(
+    (question) => !later.has(question.id) && !answered.has(revision(question)),
+  );
+
 /**
  * What nohmi asks about mail, one card at a time. A conversation it can't file alone comes with the
  * place it suggests; any other question takes a choice or a typed answer. Later leaves the card for
@@ -54,7 +80,7 @@ export function MailQuestionStack({
   openConversation,
   behind,
   enters,
-  onWaiting,
+  visit: shared,
 }: {
   /** The question a link asked for; it shows on top. */
   first?: string | undefined;
@@ -64,27 +90,25 @@ export function MailQuestionStack({
   /** Questions another owner asks after these. */
   behind?: readonly WaitingCard[];
   enters?: boolean;
-  /** How many of these still wait on this visit. */
-  onWaiting?: (count: number) => void;
+  /** The page's own record of this visit, when it outlives this stack. */
+  visit?: QuestionVisit;
 }) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const query = useMailQuestions();
   useReadFailure(query, `mail-questions-${owner}`, "Couldn’t load these questions");
-  // The place picked instead of the suggestion, and the cards left for later, on this visit.
+  // The place picked instead of the suggestion.
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [choosing, setChoosing] = useState<string>();
-  const [later, setLater] = useState<ReadonlySet<string>>(() => new Set());
-  // Answered here but possibly still in the last read, so they are never sent twice.
-  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  const own = useQuestionVisit();
+  const visit = shared ?? own;
+  const { leave, settle } = visit;
   const [saving, setSaving] = useState(false);
   const [answering, setAnswering] = useState(0);
   const busy = useRef(false);
 
-  const waiting = (query.data ?? []).filter(
-    (question) => !later.has(question.id) && !answered.has(revision(question)),
-  );
+  const waiting = openQuestions(query.data, visit);
   const index = waiting.findIndex((question) => question.id === first);
   if (index > 0) waiting.unshift(...waiting.splice(index, 1));
   const place = (question: MailStewardshipQuestion) => {
@@ -100,10 +124,6 @@ export function MailQuestionStack({
       : undefined;
   };
   const ready = waiting.filter((question) => isFiling(question) && place(question));
-  const left = waiting.length;
-  useEffect(() => {
-    if (query.data) onWaiting?.(left);
-  }, [query.data, left, onWaiting]);
 
   const empty =
     query.isSuccess && query.isFetchedAfterMount && !query.isFetching && !waiting.length;
@@ -149,7 +169,7 @@ export function MailQuestionStack({
         saved += result.answered.length;
         const done = new Set(result.answered.map((question) => question.id));
         const sent = ready.filter((question) => done.has(question.id)).map(revision);
-        setAnswered((current) => new Set([...current, ...sent]));
+        settle(sent);
       }
       if (!currentSession()) return void dismissToast(id);
       if (saved === answers.length) actionToast(`${conversations(saved)} sorted`).success({ id });
@@ -213,7 +233,7 @@ export function MailQuestionStack({
             id: "later",
             label: "Later",
             icon: "clock" as const,
-            onPress: () => setLater((current) => new Set(current).add(question.id)),
+            onPress: () => leave(question.id),
           },
         ],
       }),
@@ -278,7 +298,7 @@ export function MailQuestionStack({
           decide={async ({ source }, side) => {
             const pair = twoAnswers(source);
             if (side === "no" && !pair) {
-              setLater((current) => new Set(current).add(source.id));
+              leave(source.id);
               return { outcome: "applied", title: "Left for later" };
             }
             const chosen = pair ? pair[side] : answerTo(source);
@@ -301,7 +321,7 @@ export function MailQuestionStack({
               setAnswering((count) => count - 1);
             }
             if (!currentSession()) return { outcome: "abandoned" };
-            setAnswered((current) => new Set(current).add(revision(source)));
+            settle([revision(source)]);
             void refresh();
             return { outcome: "applied", title: isFiling(source) ? chosen.label : "Answer sent" };
           }}

@@ -16,6 +16,7 @@ import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
 import { SectionTitle } from "../tasks/page-parts";
+import type { WaitingCard } from "./decision-card";
 import {
   type DecisionResult,
   type DecisionSide,
@@ -56,6 +57,11 @@ type Props = {
   workspaces: readonly InboxWorkspace[];
   /** Questions from elsewhere on the page, which come before these in the same stack. */
   lead?: readonly OwnDecision[];
+  /** Questions another owner on the page asks after these. */
+  behind?: readonly WaitingCard[];
+  enters?: boolean;
+  /** Another owner's question is the one in front. */
+  hidden?: boolean;
   /** The page's own section title, shown while something waits. */
   title?: string;
   /** What to say when nothing waits; omit it to show nothing at all. */
@@ -73,7 +79,16 @@ export function InboxStack(props: Props) {
   return <Inbox key={owner} {...props} />;
 }
 
-function Inbox({ workspaces, lead = [], title, empty, onWaiting }: Props) {
+function Inbox({
+  workspaces,
+  lead = [],
+  behind = [],
+  enters = false,
+  hidden = false,
+  title,
+  empty,
+  onWaiting,
+}: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
@@ -278,9 +293,17 @@ function Inbox({ workspaces, lead = [], title, empty, onWaiting }: Props) {
   }, [waiting, onWaiting]);
   const stack = (
     // Kept mounted when the last card leaves, so its Undo still works.
-    <View style={decisions.length || (settled && empty) ? { gap: 8 } : { display: "none" }}>
+    <View
+      style={!hidden && (decisions.length || (settled && empty)) ? { gap: 8 } : { display: "none" }}
+    >
       {!!title && decisions.length > 0 && <SectionTitle title={title} />}
-      <DecisionStack decisions={decisions} decide={decideOwn} current={current} />
+      <DecisionStack
+        decisions={decisions}
+        behind={behind}
+        enters={enters}
+        decide={decideOwn}
+        current={current}
+      />
       {settled && !!empty && <Text style={{ color: t.secondary, padding: 8 }}>{empty}</Text>}
     </View>
   );

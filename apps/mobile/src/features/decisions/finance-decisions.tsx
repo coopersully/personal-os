@@ -54,6 +54,8 @@ type Props = {
   /** Whether anything waits here, once that is known. */
   onState?: (state: QueueState) => void;
   onDecision?: (value: DecisionContext | null) => void;
+  /** Reads and reports as always, while another owner's question is the one in front. */
+  hidden?: boolean;
   /** The page says that nothing waits. */
   quietEmpty?: boolean;
   /** Questions this queue doesn't draw, which come after its own. */
@@ -86,6 +88,7 @@ function DecisionQueue({
   requestedMailReply,
   requestedMailRule,
   quietEmpty = false,
+  hidden = false,
   behind = [],
   workspace,
   onState,
@@ -242,7 +245,13 @@ function DecisionQueue({
     managed,
   });
   // A reply the person already wrote only waits to be sent, so it comes first in Mail.
-  const rows: Decision[] = mailDeck && !replyRef ? [...prepared.map(asReply), ...queued] : queued;
+  // Elsewhere only one finished right here stays, so saving its words doesn't take it away.
+  const rows: Decision[] = [
+    ...prepared
+      .filter((row) => (mailDeck && !replyRef) || row.threadId === localReply?.thread)
+      .map(asReply),
+    ...queued,
+  ];
   // A refresh can rank a new choice first. Keep the card being read until it is answered.
   const reading = useRef<string>(undefined);
   const chosen = rows.findIndex((row) => row.id === selected);
@@ -347,6 +356,7 @@ function DecisionQueue({
     if (answered || held.has(heldReply(requestedMailReply.thread))) return <AllDecided />;
     return <Text style={{ color: t.secondary }}>This reply is no longer available.</Text>;
   }
+  if (hidden) return null;
   if (empty && mailDeck && !replyRef && unavailable) return <InboxReview />;
   if (gathering) {
     return <MailLoading kind="decision" label="Loading decisions" />;

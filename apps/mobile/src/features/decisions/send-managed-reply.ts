@@ -14,6 +14,11 @@ import { holdSend } from "../mail/held-send";
 import { heldReply } from "./mail-asking";
 import { matchesManagedReply, replyDelivery } from "./managed-reply-delivery";
 
+/** The person's own words, kept when another draft is sent in their place. */
+const earlierId = "earlier_draft";
+/** The most drafts besides the one being sent that one reply holds. */
+const otherDrafts = 8;
+
 /** The candidate that holds the person's own reply. Only this one is ever sent. */
 export const ownId = "write_my_own";
 export const ownReply = (value = ""): ManagedMailCandidate => ({
@@ -22,17 +27,19 @@ export const ownReply = (value = ""): ManagedMailCandidate => ({
   segments: [{ kind: "freeform", value, label: "Your reply" }],
 });
 
-/** The first person a reply goes to, by name when the conversation gives one. */
+/** Everyone a reply goes to, by name where the conversation gives one. */
 export function replyTo({
   recipients,
   sourceSender,
 }: Pick<ManagedMailDecision, "recipients"> & {
   sourceSender?: string;
-}): MailAddress {
-  const address = recipients[0] ?? "";
+}): MailAddress[] {
   const named = sourceSender?.match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>\s*$/);
-  const same = named?.[2]?.trim().toLowerCase() === address.toLowerCase();
-  return { address, name: (same && named?.[1]?.trim()) || null };
+  const known = named?.[2]?.trim().toLowerCase();
+  return recipients.map((address) => ({
+    address,
+    name: (known === address.toLowerCase() && named?.[1]?.trim()) || null,
+  }));
 }
 
 export type ReplyAccess = {
@@ -174,42 +181,59 @@ export async function sendManagedReply(
   body: string,
   /** The words are the server's now, whatever happens to the send. */
   onSaved?: (saved: ManagedMailDecision) => void,
+  /** The person's own reply as it stands here, saved or not. */
+  written = decision.candidates.find((candidate) => candidate.id === ownId),
 ): Promise<"held" | "failed"> {
   const { api, current } = access;
   const own = decision.candidates.find((candidate) => candidate.id === ownId);
   let saved = decision;
+  // What was saved shows only once the reply is held or refused, so the card never comes back between.
+  const show = () => {
+    if (saved !== decision && publishReply(access, saved)) onSaved?.(saved);
+  };
   if (!own || managedReplyText(own).trim() !== body) {
+    const theirs = written && managedReplyText(written).trim();
+    const replaced = !!theirs && theirs !== body;
     try {
       saved = await api.updateManagedMailDecision(decision.threadId, {
         action: "edit",
         expectedVersion: decision.version,
         candidates: [
           ownReply(body),
-          ...decision.candidates.filter((candidate) => candidate.id !== ownId),
+          ...[
+            ...(replaced ? [{ ...written, id: earlierId, label: "Your earlier draft" }] : []),
+            ...decision.candidates.filter(
+              ({ id }) => id !== ownId && !(replaced && id === earlierId),
+            ),
+          ].slice(0, otherDrafts),
         ],
       });
       if (!current()) return "failed";
       if (!matchesManagedReply(decision, saved, body, decision.version + 1, "open"))
         throw new Error("Draft not confirmed");
+      // A read that began before this save would put the old words back.
+      await access.client.cancelQueries({ queryKey: managedMailKey(access.owner) });
+      if (!current()) return "failed";
     } catch {
       if (!current()) return "failed";
       actionToast("Couldn’t save this reply").error("Nothing was sent. Try again.");
       syncReplies(access);
       return "failed";
     }
-    if (publishReply(access, saved)) onSaved?.(saved);
   }
   const state = await deliveryState(access, saved, body);
   if (!current()) return "failed";
   if (state !== "ready") {
+    show();
     checkMail();
     return "failed";
   }
   holdSend(
-    { id: heldReply(decision.threadId), to: [replyTo(decision)] },
+    { id: heldReply(decision.threadId), to: replyTo(decision) },
     () => deliverReply(access, saved, body),
     current,
     "Your reply is still in Decisions.",
   );
+  show();
   return "held";
 }

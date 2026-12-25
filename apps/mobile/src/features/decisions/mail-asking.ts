@@ -37,6 +37,7 @@ export function useMailQuestions(enabled = true) {
 export function useMailAgent() {
   const hosts = useMailUpkeep();
   return {
+    query: hosts,
     pending: hosts.isPending,
     active: hosts.data?.schedules.some((schedule) => schedule.state === "active") === true,
   };

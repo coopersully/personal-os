@@ -12,6 +12,8 @@ import { useReadyReplies } from "./ready-replies";
 const h = vi.hoisted(() => ({
   epoch: 0,
   active: true,
+  agentFailed: false,
+  refetchAgent: vi.fn(async () => undefined),
   listDecisionDeferrals: vi.fn(),
   listMailRules: vi.fn(),
   getManagedMailState: vi.fn(),
@@ -83,7 +85,11 @@ vi.mock("../mail/data", () => ({
   useMailThreadRead: () => async () => undefined,
   useMailUpkeep: () => ({
     isPending: false,
-    data: { schedules: h.active ? [{ state: "active" }] : [] },
+    isSuccess: !h.agentFailed,
+    isError: h.agentFailed,
+    errorUpdatedAt: h.agentFailed ? 1 : 0,
+    refetch: h.refetchAgent,
+    data: h.agentFailed ? undefined : { schedules: h.active ? [{ state: "active" }] : [] },
   }),
 }));
 vi.mock("../mail/sender-avatar", () => ({ SenderAvatar: () => null }));
@@ -160,6 +166,7 @@ const leave = () =>
 beforeEach(() => {
   h.epoch = 0;
   h.active = true;
+  h.agentFailed = false;
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-18", deferred: [] });
   h.listMailRules.mockResolvedValue([]);
   h.listMailDrafts.mockResolvedValue([]);
@@ -275,6 +282,68 @@ it("asks again when a sender's answer did not save", async () => {
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t let them in", expect.anything()),
   );
   expect(await heading("Let Pat Rivera in?")).toBeVisible();
+});
+
+it("never says everything is decided while the rest of the senders wait for an answer to save", async () => {
+  h.active = false;
+  h.getMailSenderScreening.mockResolvedValue({ next: pat, pending: 5 });
+  let save: () => void = () => undefined;
+  h.screenMailSender.mockReturnValue(new Promise<void>((resolve) => (save = resolve)));
+  client(<MailDecisions />);
+  await press("Let in: Let Pat Rivera in?");
+  expect(await heading("4 decisions")).toBeVisible();
+  h.getMailSenderScreening.mockResolvedValue({ next: sam, pending: 4 });
+  await act(async () => save());
+  expect(await heading("Let sam@new.example in?")).toBeVisible();
+});
+
+const problem = (title: string) =>
+  waitFor(() => expect(h.toast.error).toHaveBeenCalledWith(title, expect.anything()));
+
+it("says what couldn't be read instead of saying everything is decided", async () => {
+  h.agentFailed = true;
+  client(<MailDecisions />);
+  await problem("Couldn’t check Mail’s agent");
+  expect(screen.queryByRole("heading")).toBeNull();
+});
+
+it("says so when questions or new senders couldn't be read", async () => {
+  h.listMailQuestions.mockRejectedValue(new Error("offline"));
+  h.getMailSenderScreening.mockRejectedValue(new Error("offline"));
+  client(<MailDecisions />);
+  await problem("Couldn’t load these questions");
+  await problem("Couldn’t check for new senders");
+  expect(screen.queryByRole("heading")).toBeNull();
+});
+
+it("shows a rule a link named while Mail's agent is off", async () => {
+  h.active = false;
+  client(<MailDecisions rule="rule" />);
+  await waitFor(() => expect(h.listMailRules).toHaveBeenCalled());
+  expect(h.listMailQuestions).not.toHaveBeenCalled();
+});
+
+it("keeps the question being read in front when a reply arrives behind it", async () => {
+  h.listMailQuestions.mockResolvedValue({ items: [place], nextCursor: null });
+  const cache = client(<MailDecisions />);
+  expect(await heading("Archive?")).toBeVisible();
+  h.getManagedMailState.mockResolvedValue({ decisions: [reply] });
+  await act(async () => cache.invalidateQueries({ queryKey: ["mail", "demo", "managed"] }));
+  expect(await heading("2 decisions")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Archive?" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: /^Send this reply/ })).toBeNull();
+  await press("Later: Archive?");
+  expect(await heading("Send this reply to jo@example.test?")).toBeVisible();
+});
+
+it("says what was left for later, and asks it again when asked to", async () => {
+  h.listMailQuestions.mockResolvedValue({ items: [place], nextCursor: null });
+  client(<MailDecisions />);
+  await press("Later: Archive?");
+  expect(await heading("1 left for later")).toBeVisible();
+  expect(screen.queryByText("All decided")).toBeNull();
+  await press("Answer now");
+  expect(await heading("Archive?")).toBeVisible();
 });
 
 it("counts what Mail asks for the badge, over every page of questions", async () => {

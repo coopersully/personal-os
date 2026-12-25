@@ -16,6 +16,7 @@ export function NewSenderStack({
   screen,
   open,
   enters,
+  behind: others = [],
 }: {
   sender: MailSenderScreenCandidate;
   /** Every sender who waits, this one included. */
@@ -24,13 +25,18 @@ export function NewSenderStack({
   /** Shows the first message, for someone the name says nothing about. */
   open: (threadId: string) => void;
   enters: boolean;
+  /** What Mail asks besides new senders. */
+  behind?: readonly WaitingCard[];
 }) {
   const who = sender.name?.trim() || sender.address;
   const words = sender.subject.trim() || sender.snippet.trim();
-  const behind: WaitingCard[] = Array.from({ length: Math.max(0, pending - 1) }, (_, index) => ({
-    key: `waiting-sender-${index}`,
-    workspace: "mail",
-  }));
+  const behind: WaitingCard[] = [
+    ...Array.from({ length: Math.max(0, pending - 1) }, (_, index) => ({
+      key: `waiting-sender-${index}`,
+      workspace: "mail" as const,
+    })),
+    ...others,
+  ];
   return (
     <DecisionStack
       decisions={[

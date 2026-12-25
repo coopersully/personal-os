@@ -909,3 +909,54 @@ it.each(["superseded", "closed", "revoked", "missing"] as const)(
     expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
   },
 );
+
+it("names everyone a reply goes to before it can be sent", async () => {
+  serve({ ...jo, recipients: ["jo@example.test", "sam@example.test", "lee@example.test"] });
+  mount();
+  expect(
+    await screen.findByRole("heading", {
+      name: "Send this reply to jo@example.test and 2 more?",
+    }),
+  ).toBeVisible();
+  expect(button(/^To jo@example\.test, sam@example\.test, lee@example\.test\. /)).toBeEnabled();
+  await press(/^Send: /);
+  await waitFor(() =>
+    expect(h.toast).toHaveBeenLastCalledWith(
+      "Sending to jo@example.test and 2 more",
+      expect.anything(),
+    ),
+  );
+});
+
+it("keeps the person's own words when another draft is sent and undone", async () => {
+  const mine = { ...jo, candidates: [own("My own words."), ...jo.candidates] };
+  serve(mine);
+  mount();
+  await press(/Read or edit it$/);
+  fireEvent.click(await screen.findByRole("radio", { name: "Accept" }));
+  fireEvent.click(screen.getAllByRole("button", { name: /^Send/ }).at(-1) as HTMLElement);
+  await held();
+  expect(h.updateManagedMailDecision).toHaveBeenCalledExactlyOnceWith("thread", {
+    action: "edit",
+    expectedVersion: 1,
+    candidates: [
+      own("I agree."),
+      { ...own("My own words."), id: "earlier_draft", label: "Your earlier draft" },
+      ...jo.candidates,
+    ],
+  });
+});
+
+it("never brings the card back between saving a reply and holding it", async () => {
+  serve(jo);
+  let list: (drafts: never[]) => void = () => undefined;
+  h.listMailDrafts.mockReturnValue(new Promise((resolve) => (list = resolve)));
+  const { client } = mount();
+  await press(/^Send: /);
+  await waitFor(() => expect(h.listMailDrafts).toHaveBeenCalled());
+  const shown = client.getQueryData<{ decisions: { version: number }[] }>(managedKey);
+  expect(shown?.decisions[0]?.version).toBe(1);
+  await act(async () => list([]));
+  await held();
+  expect(screen.queryByRole("heading", { name: ask })).toBeNull();
+});

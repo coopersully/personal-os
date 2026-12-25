@@ -183,6 +183,8 @@ export type PlaidConnector = {
   getInstitutionBranding?(institutionId: string): Promise<FinanceInstitutionBranding>;
   getAccounts(accessToken: string): Promise<PlaidAccountSnapshot[]>;
   getWebhookVerificationKey?(keyId: string): Promise<PlaidWebhookVerificationKey>;
+  /** Ends the Item at Plaid, which also stops billing for it. An Item already gone counts. */
+  removeItem?(accessToken: string): Promise<void>;
   /** Sets the Item's webhook destination and returns the URL Plaid now holds. */
   updateItemWebhook?(accessToken: string, webhook: string): Promise<{ webhook: string }>;
   syncTransactions(input: {
@@ -1168,6 +1170,14 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
         x: value.key.x,
         y: value.key.y,
       };
+    },
+    async removeItem(accessToken) {
+      try {
+        await plaidRequest("/item/remove", { access_token: accessToken }, 16_384);
+      } catch (error) {
+        if (error instanceof ConnectorError && error.code === "plaid_item_not_found") return;
+        throw error;
+      }
     },
     async updateItemWebhook(accessToken, webhook) {
       const value = parse(

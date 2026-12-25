@@ -44,6 +44,17 @@ Confirm the actual provider failure before replacing credentials. After deployin
 change, explicitly retry existing stopped connections once: migration does not silently restart
 accounts already marked reconnect. Reconnect accounts whose credentials are expired or revoked.
 
+## Ending access when an account is deleted
+
+Deleting an account writes each Google, Plaid and X credential, still encrypted, to
+`credential_revocations` in the same transaction that erases the person. The API's one-minute scheduler
+claims up to ten due rows with a five-minute lease, asks the provider, and deletes the row on success or
+when the provider says the access is already gone. Failures back off to six hours. After 30 days the row is
+erased and counted as given up in the API log. A repeated request is harmless at all three providers.
+Google ends the whole grant, so a Google account that another person also connected is left alone. That is
+checked when the account is deleted and again before each request. Hosts:
+`oauth2.googleapis.com`, `api.x.com` and the configured Plaid host, all already used for connecting.
+
 ## Interactive boundary
 
 The Mac Mini's nginx gateway behind Cloudflare Tunnel uses 60-second proxy read and send timeouts.

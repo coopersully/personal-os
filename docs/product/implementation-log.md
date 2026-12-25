@@ -58,6 +58,13 @@
 - The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
 - No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
 
+## 2026-12-25 — Delete your account
+
+- Settings, Security has Delete account. It asks for the words "delete my account" and the password, erases
+  everything the person has in nohmi, and signs out every device and agent.
+- nohmi then asks Plaid, Google and X to end its access, and keeps asking for 30 days if one is down.
+- Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
+
 ## 2026-12-25 — Today opens on the day, not a count
 
 - Today's title is a sentence about the day. The coordinator writes it and says what it rests on; nohmi

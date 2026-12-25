@@ -379,6 +379,8 @@ export function throwIfProviderOperationCancelled(operation?: ProviderOperationO
 export type GoogleAuthorizationService = "calendar" | "mail";
 
 export type GoogleConnector = {
+  /** Withdraws nohmi's whole grant for this Google account. Access that is already gone counts. */
+  revokeAccess?: (credentials: GoogleCredentials) => Promise<void>;
   downloadMailAttachment?: (
     credentials: GoogleCredentials,
     messageId: string,
@@ -546,6 +548,8 @@ export type ICloudConnector = {
 };
 
 export type XConnector = {
+  /** Withdraws this sign-in's tokens. Access that is already gone counts. */
+  revokeAccess?: (credentials: XCredentials) => Promise<void>;
   authorizationUrl: (state: string, codeChallenge: string) => string;
   exchangeCode: (code: string, codeVerifier: string, redirectUri?: string) => Promise<XCredentials>;
   getProfile: (credentials: XCredentials) => Promise<CredentialResult<XProfile>>;

@@ -72,6 +72,7 @@ const scheduler = setInterval(() => {
   });
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
   runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
+  runtimeLifecycle.startBackgroundTask("credential-revocation", dispatchCredentialRevocations);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
     await app.syncDueConnectors().catch(() => {
       process.stderr.write("[personal-os] scheduled connector sync failed\n");
@@ -258,6 +259,17 @@ async function dispatchKnowledgePurge(): Promise<void> {
     process.stderr.write(knowledgePurgeFailureLine(error));
     throw new Error("Memory Trash purge pass failed.");
   });
+}
+
+async function dispatchCredentialRevocations(): Promise<void> {
+  const { failed, expired } = await app.revokeDeletedCredentials().catch((error: unknown) => {
+    process.stderr.write(jobFailureLine("credential revocation", error));
+    throw new Error("Credential revocation pass failed.");
+  });
+  if (failed || expired)
+    process.stderr.write(
+      `[personal-os] credential revocation: ${failed} will be retried, ${expired} given up\n`,
+    );
 }
 
 async function dispatchFinanceSetupIntegrity(): Promise<void> {

@@ -621,6 +621,36 @@ describe("Plaid connector", () => {
     });
   });
 
+  it("removes an Item, and counts one Plaid no longer knows as removed", async () => {
+    const answers = [
+      Response.json({ request_id: "request" }),
+      Response.json({ error_code: "ITEM_NOT_FOUND" }, { status: 400 }),
+      Response.json({ error_code: "INTERNAL_SERVER_ERROR" }, { status: 500 }),
+    ];
+    const requests: { body: unknown; path: string }[] = [];
+    const plaid = createPlaidConnector({
+      clientId: "client-id",
+      environment: "sandbox",
+      fetch: async (input, init) => {
+        requests.push({
+          body: JSON.parse(String(init?.body)),
+          path: new URL(String(input)).pathname,
+        });
+        return answers.shift() ?? Response.error();
+      },
+      secret: "connector-secret",
+    });
+    await expect(plaid.removeItem?.("access-token")).resolves.toBeUndefined();
+    expect(requests[0]).toMatchObject({
+      body: { access_token: "access-token" },
+      path: "/item/remove",
+    });
+    await expect(plaid.removeItem?.("access-token")).resolves.toBeUndefined();
+    await expect(plaid.removeItem?.("access-token")).rejects.toMatchObject({
+      code: "plaid_temporary_failure",
+    });
+  });
+
   it("parses exchange, account, and incremental transaction responses", async () => {
     const plaid = createPlaidConnector({
       clientId: "client-id",

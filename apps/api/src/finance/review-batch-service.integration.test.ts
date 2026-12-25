@@ -3097,9 +3097,11 @@ describe.sequential("durable Finance review batches", () => {
               // Allow normal writer/setup work room under parallel DB suites. On a
               // loaded runner the deadline can already pass inside the writer itself,
               // so the writer runs inside the same observation as the sleeps.
+              // Few long sleeps, not many short ones: a deadline that passes between two
+              // statements closes the connection, and the next one fails without a code.
               try {
                 await f.finance.applyCategorizations(...args);
-                for (let step = 0; step < 60; step++) await tx.execute(sql`SELECT pg_sleep(0.1)`);
+                for (let step = 0; step < 6; step++) await tx.execute(sql`SELECT pg_sleep(1)`);
               } catch (error) {
                 let cause: unknown = error;
                 while (typeof cause === "object" && cause !== null) {

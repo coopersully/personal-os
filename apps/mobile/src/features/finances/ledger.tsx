@@ -284,11 +284,18 @@ export function FinanceLedger({
           )}
           {rows.length === 0 ? (
             !query.isPlaceholderData && (
-              <Copy secondary>
-                {ledger.search.trim()
-                  ? `Nothing matches “${ledger.search.trim()}”.`
-                  : "No transactions in this view."}
-              </Copy>
+              <>
+                <Copy secondary>
+                  {ledger.search.trim()
+                    ? `Nothing matches “${ledger.search.trim()}”.`
+                    : "No transactions in this view."}
+                </Copy>
+                {!!ledger.search.trim() && (
+                  <Actions inset={false}>
+                    <Action label="Clear search" onPress={() => setDraft("")} />
+                  </Actions>
+                )}
+              </>
             )
           ) : wide ? (
             <>

@@ -2179,8 +2179,7 @@ it("holds an unconfirmed review decision until the transaction is read again", a
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
       id: "feedback",
-      description:
-        "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+      description: "Couldn’t confirm the change. Refreshing the transaction before you try again.",
     }),
   );
   // While the outcome is unknown the decision is locked, so a second tap sends nothing.

@@ -406,6 +406,8 @@ it("follows a new address, keeping the earlier rows until the next ones arrive",
   expect(lastHref()).toBe("/finances/transactions?search=harbor");
   await act(async () => arrive({ items: [], nextCursor: null }));
   expect(await screen.findByText("Nothing matches “harbor”.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.queryByDisplayValue("harbor")).toBeNull();
 });
 
 it("holds the next page command while a page is loading", async () => {

@@ -142,8 +142,9 @@ disconnected bank end to end, and duplicate accounts.
 - [x] **The Mac said a bank needs reconnecting and gave no next step.** The account page now says to
       reconnect on the iPhone.
 - [ ] Review connections opens the affected account.
-- [ ] **nohmi asks to confirm a transfer with no way to confirm one.**
-- [ ] **A Finances notification on iPhone sends the person to a browser.** Open the matching screen.
+- [x] **nohmi asked to confirm a transfer with no way to confirm one.** The transaction now offers "It's a
+      transfer".
+- [x] **A Finances notification on iPhone sent the person to a browser.** It opens the matching screen.
 - [ ] **Some questions ask for JSON.**
 
 ### Upkeep and review
@@ -196,7 +197,7 @@ Found while cleaning up a real account with a year of history.
 - [ ] Offer to remember a corrected category, and allow renaming a merchant.
 - [ ] Add "Not a bill" and "Not income".
 - [ ] "Change cost" must let the cost change.
-- [ ] Renaming or reprioritizing a goal must keep its confirmed progress.
+- [x] Editing, pausing or resuming a goal keeps its confirmed progress.
 - [ ] Confirm goal progress and match payments in plain words, prefilled, with no required reasons.
 - [ ] Add Undo to goals, account edits, notes, dates, limits and paused bills.
 - [ ] Start Scenarios from the numbers nohmi has.
@@ -204,7 +205,8 @@ Found while cleaning up a real account with a year of history.
 ### Polish
 
 - [x] An empty search says so.
-- [ ] Offer Clear search and Search all dates.
+- [x] Offer Clear search.
+- [ ] Offer Search all dates.
 - [ ] Show the year on dates outside this year.
 - [ ] Export on the Mac, or say it is in the iPhone app.
 - [ ] Shorten sentence-long notice titles.

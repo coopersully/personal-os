@@ -264,6 +264,12 @@ beforeEach(() => {
   h.router.canGoBack.mockReturnValue(true);
   h.api = {
     getAgentOverview: vi.fn(async () => overview()),
+    listCustomAutomations: vi.fn(async () => ({
+      asOf: at(8),
+      automations: [],
+      setups: [],
+      steps: [],
+    })),
     getTodayGlance: vi.fn(async () => ({ needsYou: [{}, {}] })),
     getTodaySetup: vi.fn(async () => ({
       morningBriefing: { enabled: true, minute: 450 },

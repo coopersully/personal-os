@@ -21,6 +21,7 @@ import {
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
+  createCustomAutomationSchema,
   createHabitInputSchema,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
@@ -55,6 +56,8 @@ import {
   financeToolResultSchema,
   finishAgentRunSchema,
   finishAgentSetupSchema,
+  finishCustomAutomationRunSchema,
+  finishCustomAutomationSetupSchema,
   habitCheckInInputSchema,
   habitSuggestionAnswerSchema,
   hostedAgentKeys,
@@ -94,6 +97,7 @@ import {
   specialistResultSchema,
   specialistWorkspaceSchema,
   startAgentRunSchema,
+  startCustomAutomationRunSchema,
   suggestTaskFromMailSchema,
   surfaceCalendarConflictSchema,
   tasksAgentAnswerResultSchema,
@@ -111,6 +115,7 @@ import {
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
   undoHabitSuggestionInputSchema,
+  updateCustomAutomationSchema,
   updateFinanceAgentStepsInputSchema,
   updateHabitInputSchema,
   updateManagedMailDecisionSchema,
@@ -235,6 +240,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     name: "agent",
     required: true,
     schema: { type: "string", enum: [...hostedAgentKeys] },
+  };
+  const automationParameter = {
+    in: "path",
+    name: "id",
+    required: true,
+    schema: { type: "string", format: "uuid" },
   };
   const agentOperation = (description: string, input: z.ZodType) => ({
     security,
@@ -3854,6 +3865,46 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             204: { description: "Agent turned off on every connection; interactive user only" },
           },
         },
+      },
+      "/v1/agents/automations": {
+        get: {
+          security,
+          responses: {
+            200: {
+              description:
+                "The person's own automations with their steps and last run; for an agent also what is waiting to be set up in its app",
+            },
+          },
+        },
+        post: agentOperation("Save a new automation", createCustomAutomationSchema),
+      },
+      "/v1/agents/automations/{id}": {
+        parameters: [automationParameter],
+        patch: agentOperation(
+          "Change an automation; an agent can't widen what it uses",
+          updateCustomAutomationSchema,
+        ),
+        delete: {
+          security,
+          responses: { 204: { description: "Automation removed with its run history" } },
+        },
+      },
+      "/v1/agents/automations/{id}/setup": {
+        parameters: [automationParameter],
+        post: agentOperation(
+          "The calling agent's app created or moved the scheduled task",
+          finishCustomAutomationSetupSchema,
+        ),
+      },
+      "/v1/agents/automations/{id}/runs": {
+        parameters: [automationParameter],
+        post: agentOperation(
+          "One run: its current instructions and the time to read from",
+          startCustomAutomationRunSchema,
+        ),
+      },
+      "/v1/agents/automations/runs/finish": {
+        post: agentOperation("Report how a run went", finishCustomAutomationRunSchema),
       },
       "/v1/agents/overview": {
         get: {

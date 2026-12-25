@@ -46,7 +46,10 @@ const recurringAutomationHostTriggerSchema = z
       .strict(),
   })
   .strict();
-/** Daily local times. `weekdays` (0 is Sunday) keeps a run to some days of the week. */
+/**
+ * Daily local times. `weekdays` (0 is Sunday) keeps a run to some days of the week, and `monthDay`
+ * to one day of the month, up to the 28th so that no month is skipped.
+ */
 export const scheduledAutomationHostTriggerSchema = z
   .object({
     type: z.literal("scheduled"),
@@ -63,9 +66,14 @@ export const scheduledAutomationHostTriggerSchema = z
       .refine((days) => new Set(days).size === days.length, "Use distinct days.")
       .transform((days) => [...days].sort())
       .optional(),
+    monthDay: z.int().min(1).max(28).optional(),
     timeZone: automationHostTimeZoneSchema,
   })
-  .strict();
+  .strict()
+  .refine(({ weekdays, monthDay }) => !weekdays || !monthDay, {
+    path: ["monthDay"],
+    message: "Choose days of the week or a day of the month, not both.",
+  });
 const eventAutomationHostTriggerSchema = z
   .object({
     type: z.literal("event"),
@@ -549,7 +557,7 @@ export const automationHostPromptPageInputSchema = z
   .strict();
 
 /** Observational slots only. Gaps skip that wall time; overlaps use its first occurrence.
- * Scan just past a week, including the preceding day to exclude a repeated wall minute.
+ * Scan just past a week or a month, including the preceding day to exclude a repeated wall minute.
  * This never enqueues work or advances stored health on a read.
  */
 export function nextScheduledAutomationHostSlot(
@@ -570,16 +578,22 @@ export function nextScheduledAutomationHostSlot(
   const seen = new Set<string>();
   const start = Math.floor(after.getTime() / 60_000) * 60_000 - 26 * 60 * 60_000;
   // One missed weekly slot, such as a skipped wall time, still leaves the next week's.
-  const horizon = (parsed.weekdays ? 15 : 3) * 24 * 60 * 60_000;
+  const horizon = (parsed.monthDay ? 63 : parsed.weekdays ? 15 : 3) * 24 * 60 * 60_000;
   for (let instant = start; instant <= after.getTime() + horizon; instant += 60_000) {
     const parts = Object.fromEntries(
       formatter.formatToParts(instant).map((part) => [part.type, part.value]),
     );
     const time = `${parts.hour}:${parts.minute}`;
-    if (!parsed.localTimes.includes(time)) continue;
     const date = `${parts.year}-${parts.month}-${parts.day}`;
-    if (parsed.weekdays && !parsed.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()))
+    if (
+      (parsed.weekdays && !parsed.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())) ||
+      (parsed.monthDay && parsed.monthDay !== Number(parts.day))
+    ) {
+      // Nothing runs on this day, so go straight to its next hour.
+      instant += (59 - Number(parts.minute)) * 60_000;
       continue;
+    }
+    if (!parsed.localTimes.includes(time)) continue;
     const slot = `${date}/${time}`;
     if (seen.has(slot)) continue;
     seen.add(slot);

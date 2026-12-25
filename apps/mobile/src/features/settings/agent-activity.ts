@@ -94,7 +94,7 @@ export function clockTime(value: string, now: Date) {
 
 /** An hourly agent that has missed its next run by more than this is late, not just slow. */
 const lateMs = 90 * 60_000;
-export const isLate = (agent: AgentOverviewAgent, now: Date) =>
+export const isLate = (agent: { state: string; nextRunAt: string | null }, now: Date) =>
   agent.state === "on" &&
   !!agent.nextRunAt &&
   now.getTime() - new Date(agent.nextRunAt).getTime() > lateMs;

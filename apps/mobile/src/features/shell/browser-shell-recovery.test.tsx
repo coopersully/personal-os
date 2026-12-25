@@ -42,6 +42,10 @@ vi.mock("../tasks/data", async () => {
 vi.mock("../auth/sign-in", () => ({ SignIn: () => null }));
 vi.mock("../manager/conversation", () => ({ ManagerConversation: () => null }));
 vi.mock("../manager/conversation-draft", () => ({ resetManagerDraft: vi.fn() }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock("./connect-app", () => ({ ConnectAppScreen: () => null }));
 vi.mock("./account-setup", () => ({ AccountSetupScreen: () => null }));
 vi.mock("./manager-pane", () => ({
   ManagerPaneProvider: ({ children }: PropsWithChildren) => <>{children}</>,

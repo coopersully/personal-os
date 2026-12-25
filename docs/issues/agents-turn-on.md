@@ -32,7 +32,9 @@ Contract: [turning an agent on](../product/automation-hosts.md#turning-an-agent-
 
 - Walked through in a browser at iPhone size against a local API, with an MCP client doing what the agent
   does: request, waiting, on, first run. The page moved on by itself at each step.
-- All four agents set up and started on one connection on the fixtures account.
+- All four agents set up, run and reported back on one connection on the fixtures account. Mail wrote its
+  first inbox line before Mail setup was finished. Calendar asked in its channel, read the person's yes and
+  added the event. The coordinator put its order and reasons on Today.
 - `integration/workspace-agent/agent-setup.integration.test.ts` and
   `apps/mobile/src/features/settings/agent-turn-on.test.tsx`.
 

@@ -2477,6 +2477,15 @@ export function createConnectorService({
       is not distinct from (excluded.body_text, excluded.from_address, excluded.message_count, excluded.received_at,
         excluded.snippet, excluded.subject, excluded.to_addresses, ${mailboxState.remoteMailboxIds},
         ${mailboxState.starred}, ${mailboxState.unread}))`;
+    // A card that asks to check a response is bound to the revision of the messages it saw.
+    const messageUnchanged = sql`((${mailMessages.attachments}, ${mailMessages.bodyHtml}, ${mailMessages.bodyText},
+        ${mailMessages.cc}, ${mailMessages.from}, ${mailMessages.messageId}, ${mailMessages.providerMailboxIds},
+        ${mailMessages.providerRevision}, ${mailMessages.receivedAt}, ${mailMessages.references},
+        ${mailMessages.replyTo}, ${mailMessages.to})
+      is not distinct from (excluded.attachments, excluded.body_html, excluded.body_text,
+        excluded.cc_addresses, excluded.from_address, excluded.message_id, excluded.provider_mailbox_ids,
+        excluded.provider_revision, excluded.received_at, excluded."references",
+        excluded.reply_to_addresses, excluded.to_addresses))`;
     const mailboxIds = value.mailboxes.map((mailbox) => mailbox.id);
     // Threads removed because a mailbox was rebuilt or lost their message are a real change even
     // when the provider reports no thread changes, so they keep the sync's activity entry.
@@ -2720,7 +2729,7 @@ export function createConnectorService({
                 references: message.references ?? [],
                 replyTo: message.replyTo ?? [],
                 to: message.to,
-                updatedAt: now(),
+                updatedAt: sql`case when ${messageUnchanged} then ${mailMessages.updatedAt} else ${now()} end`,
               },
               target: [mailMessages.threadId, mailMessages.remoteMessageId],
             })

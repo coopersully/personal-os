@@ -11,6 +11,7 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   domainProfiles,
+  mailMessages,
   mailRules,
   mailRuleWorkItems,
   mailSenderScreens,
@@ -353,7 +354,11 @@ describe.sequential("connector service Mail synchronization", () => {
       return {
         ...thread,
         from,
-        messages: thread.messages?.map((item) => ({ ...item, from, mailboxIds: [mailboxId] })),
+        messages: (thread.messages ?? []).map((item) => ({
+          ...item,
+          from,
+          mailboxIds: [mailboxId],
+        })),
       };
     };
     clock = new Date(start.getTime() + 10 * 60_000);
@@ -460,7 +465,7 @@ describe.sequential("connector service Mail synchronization", () => {
       });
       return {
         ...thread,
-        messages: thread.messages?.map((item) => ({
+        messages: (thread.messages ?? []).map((item) => ({
           ...item,
           mailboxIds: [folder],
           messageId,
@@ -568,6 +573,34 @@ describe.sequential("connector service Mail synchronization", () => {
     expect(recap.items.map((item) => item.from?.address)).toEqual(["noreply@shop.example"]);
     expect(recap.counts.filed).toBe(1);
     expect((await mail.glance(owned.user.id)).counts.handledToday).toBe(1);
+  });
+
+  it("keeps a message's revision when a sync changes nothing in it", async () => {
+    const owned = await fixture();
+    const same = remoteThread("quiet", start, { arrivals: [] });
+    await sync(owned, [same]);
+    const revision = async () => {
+      const [message] = await database.db
+        .select({ updatedAt: mailMessages.updatedAt })
+        .from(mailMessages)
+        .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+        .where(eq(mailThreads.accountId, owned.account.id));
+      return message?.updatedAt;
+    };
+    const first = await revision();
+    // A card that asks to check a response carries this revision, and answering it must still work.
+    await sync(owned, [same]);
+    expect(await revision()).toEqual(first);
+    await sync(owned, [
+      {
+        ...same,
+        messages: (same.messages ?? []).map((message) => ({
+          ...message,
+          bodyText: "Corrected digest",
+        })),
+      },
+    ]);
+    expect(await revision()).toEqual(clock);
   });
 
   it("keeps a conversation's revision when a sync changes nothing", async () => {

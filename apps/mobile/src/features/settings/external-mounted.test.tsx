@@ -618,8 +618,12 @@ it("recovers a denied reset and declines review without adopting a remote revisi
     (screen.getByText("Use global text policy").closest("button") as HTMLButtonElement).disabled,
   ).toBe(true);
   fireEvent.click(screen.getByText("Load latest finances policy for review"));
+  // Quiet hours read as times of day, the way the page's own pickers show them.
   await waitFor(() =>
-    expect(h.confirm).toHaveBeenLastCalledWith("Review latest policy", expect.any(String)),
+    expect(h.confirm).toHaveBeenLastCalledWith(
+      "Review latest policy",
+      expect.stringMatching(/quiet hours: 10:00\sPM–8:00\sAM/),
+    ),
   );
   expect(
     (screen.getByText("Use global text policy").closest("button") as HTMLButtonElement).disabled,

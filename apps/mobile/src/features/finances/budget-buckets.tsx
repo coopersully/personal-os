@@ -95,6 +95,7 @@ export function bucketsPicture(
       title: "No buckets yet",
       detail: "Put categories together, like restaurants and coffee, and watch them as one.",
     };
+  const uncategorized = taxonomy.uncategorizedSpent ?? 0;
   const palette = picturePalette.spending;
   const name = shortMonth(`${month}-01`);
   const limited = addUp(taxonomy.rollups.filter((item) => item.budgeted > 0));
@@ -104,11 +105,11 @@ export function bucketsPicture(
       palette,
       titleSize: "small",
       title: `Spent in ${name}`,
-      figure: wholeMoney(addUp(taxonomy.rollups).spent),
+      figure: wholeMoney(addUp(taxonomy.rollups).spent + uncategorized),
       detail: "None of your buckets has a limit yet.",
     };
   const over = Math.round(limited.remaining) < 0;
-  const others = addUp(taxonomy.rollups.filter((item) => !item.budgeted)).spent;
+  const others = addUp(taxonomy.rollups.filter((item) => !item.budgeted)).spent + uncategorized;
   const label = `${wholeMoney(limited.spent)} of ${wholeMoney(limited.budgeted)}`;
   return {
     palette,
@@ -154,6 +155,7 @@ function BucketsPicturePage({ month }: { month: string }) {
   const taxonomy = query.data?.taxonomy;
   const rollups = new Map(taxonomy?.rollups.map((item) => [item.bucketId, item]));
   const rest = rollups.get(null);
+  const uncategorized = taxonomy?.uncategorizedSpent ?? 0;
   const add = () => router.push({ pathname: route, params: { view: "bucket", month } });
   return (
     <PushedPage title="Budget buckets" parent="/finances/spending">
@@ -200,6 +202,16 @@ function BucketsPicturePage({ month }: { month: string }) {
                   detail={bucketWords(rest, 0)}
                 />
               )}
+              {!!taxonomy?.buckets.length && uncategorized > 0 && (
+                <BucketBar
+                  name="No category yet"
+                  icon="categoryTags"
+                  color={moneyTone.gray}
+                  spent={uncategorized}
+                  limit={null}
+                  detail={`${wholeMoney(uncategorized)} spent, not counted in a bucket`}
+                />
+              )}
             </View>
           </ReadState>
           {/* The last row scrolls clear of the round button. */}
@@ -239,6 +251,14 @@ function BucketsPage({ month }: { month: string }) {
                       icon="categoryLayers"
                     />
                   ))}
+                  {!!taxonomy.uncategorizedSpent && (
+                    <FinanceRow
+                      title="No category yet"
+                      subtitle="Not counted in a bucket"
+                      value={`${formatMoney(taxonomy.uncategorizedSpent, "USD")} spent`}
+                      icon="categoryLayers"
+                    />
+                  )}
                 </Card>
               </Section>
               <Section title="Buckets">

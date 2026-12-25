@@ -202,7 +202,7 @@ const rollup = (bucketId: string | null, label: string, spent: number, budgeted:
   remaining: budgeted - spent,
   categoryIds: [],
 });
-const taxonomy = (buckets: unknown[], rollups: unknown[]) =>
+const taxonomy = (buckets: unknown[], rollups: unknown[], uncategorizedSpent?: number) =>
   ({
     id: "taxonomy",
     name: "Budget buckets",
@@ -213,6 +213,7 @@ const taxonomy = (buckets: unknown[], rollups: unknown[]) =>
     updatedAt: "2026-12-01T12:00:00Z",
     buckets,
     rollups,
+    uncategorizedSpent,
   }) as never;
 
 function mount(node: ReactNode) {
@@ -593,12 +594,15 @@ it("keeps spending outside the buckets in sight while there is some", async () =
     taxonomy: taxonomy(
       [bucket("food", "Food")],
       [rollup("food", "Food", 200, 600), rollup(null, "Unmapped categories", 20, 0)],
+      35,
     ),
   });
   mount(<FinanceBudgetPlanScreen />);
   expect(await screen.findByText("Not in a bucket")).toBeTruthy();
+  expect(screen.getByText("No category yet")).toBeTruthy();
+  expect(screen.getByText("$35 spent, not counted in a bucket")).toBeTruthy();
   expect(screen.getByText("$400")).toBeTruthy();
-  expect(screen.getByText("And $20 spent where there is no limit.")).toBeTruthy();
+  expect(screen.getByText("And $55 spent where there is no limit.")).toBeTruthy();
 });
 
 it("keeps Back on the buckets before there is a month to show", async () => {
@@ -621,8 +625,8 @@ it("keeps Close on a new bucket before there is a month to make it in", async ()
 });
 
 it("opens the buckets on what is left, over or spent", () => {
-  const words = (rollups: unknown[]) =>
-    bucketsPicture(taxonomy([bucket("food", "Food")], rollups), "2026-12", false);
+  const words = (rollups: unknown[], uncategorized?: number) =>
+    bucketsPicture(taxonomy([bucket("food", "Food")], rollups, uncategorized), "2026-12", false);
   expect(words([rollup("food", "Food", 652, 600)])).toMatchObject({
     title: "Over your December limits",
     figure: "$52",
@@ -638,6 +642,11 @@ it("opens the buckets on what is left, over or spent", () => {
     figure: "$80",
     art: null,
   });
+  // Spending with no category counts toward what was spent, whichever way the page opens.
+  expect(words([rollup("food", "Food", 80, 0)], 25).figure).toBe("$105");
+  expect(words([rollup("food", "Food", 200, 600)], 25).detail).toBe(
+    "And $25 spent where there is no limit.",
+  );
   expect(bucketsPicture(null, "2026-12", false).title).toBe("No buckets yet");
   expect(bucketsPicture(undefined, "2026-12", false).title).toBe("Adding up your buckets");
   expect(bucketsPicture(undefined, "2026-12", true).title).toBe("I couldn’t load your buckets");

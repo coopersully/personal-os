@@ -61,6 +61,12 @@ const explainsBetter = (next: PaydayFit, best: PaydayFit | null) =>
   next.holidays < best.holidays ||
   (next.holidays === best.holidays && next.exact > best.exact);
 
+/** How many days early a deposit can be: a Saturday or Sunday payday pays on Friday or Monday. */
+function weekendMoves(payday: string) {
+  const weekday = new Date(dayNumber(payday) * dayMs).getUTCDay();
+  return weekday === 6 ? [1, -2] : weekday === 0 ? [2, -1] : [0];
+}
+
 /**
  * Follows two calendar paydays through every deposit in order. Payroll moves a weekend payday to
  * the nearest weekday, and a bank holiday can move one weekday payday, so the deposit may differ
@@ -80,12 +86,9 @@ function followSemimonthly(dates: readonly string[], anchors: readonly [number, 
     for (const date of dates) {
       if (!payday) break;
       const early = dayNumber(payday) - dayNumber(date);
-      const weekday = new Date(dayNumber(payday) * dayMs).getUTCDay();
-      // Saturday pays on Friday or Monday, and so does Sunday.
-      const nearest = weekday === 6 ? [1, -2] : weekday === 0 ? [2, -1] : [0];
       if (early === 0) exact++;
       else if (early > 3 || early < -2) holidays = 2;
-      else if (!nearest.includes(early)) holidays++;
+      else if (!weekendMoves(payday).includes(early)) holidays++;
       last = payday;
       payday = nextPayCalendarDate(payday, "semimonthly", anchors);
     }
@@ -113,8 +116,8 @@ function semimonthlyPaydays(dates: readonly string[]) {
   return best;
 }
 
-/** The payday after the one a monthly deposit belongs to. A weekend can move the deposit itself. */
-function nextMonthlyPayday(deposit: string, day: number) {
+/** The payday on `day` nearest a monthly deposit. A weekend can move the deposit itself. */
+function monthlyPaydayOf(deposit: string, day: number) {
   const [year, month] = deposit.split("-").map(Number) as [number, number];
   const paydays = [-1, 0, 1].map((offset) => {
     const last = new Date(Date.UTC(year, month + offset, 0)).getUTCDate();
@@ -123,8 +126,29 @@ function nextMonthlyPayday(deposit: string, day: number) {
       .slice(0, 10);
   });
   const distance = (date: string) => Math.abs(dayNumber(date) - dayNumber(deposit));
-  const own = paydays.reduce((best, date) => (distance(date) < distance(best) ? date : best));
-  return nextPayCalendarDate(own, "monthly", [day]);
+  return paydays.reduce((best, date) => (distance(date) < distance(best) ? date : best));
+}
+
+/**
+ * The day of the month that explains the most deposits. Pay due on the 1st arrives on the 30th or
+ * 31st when the 1st is a weekend, so the latest day seen isn't always the payday.
+ */
+function monthlyPayday(dates: readonly string[]) {
+  const days = [...new Set(dates.map((date) => Number(date.slice(8))))].sort((a, b) => b - a);
+  let best = { day: days[0] as number, explained: -1, exact: -1 };
+  for (const day of days) {
+    let explained = 0;
+    let exact = 0;
+    for (const date of dates) {
+      const payday = monthlyPaydayOf(date, day);
+      const early = dayNumber(payday) - dayNumber(date);
+      if (early === 0) exact++;
+      if (early === 0 || weekendMoves(payday).includes(early)) explained++;
+    }
+    if (explained > best.explained || (explained === best.explained && exact > best.exact))
+      best = { day, explained, exact };
+  }
+  return best.day;
 }
 
 /** The payday after the last deposit, in step with the others. A holiday can move one deposit. */
@@ -147,10 +171,10 @@ export function payCadenceFromDates(dates: readonly string[]) {
   const sorted = [...new Set(dates)].sort();
   const cadence = cadenceFromDates(sorted);
   if (!cadence) return null;
-  const dayNumbers = sorted.map((date) => Number(date.slice(8)));
   if (cadence.cadence === "monthly") {
-    const day = Math.max(...dayNumbers);
-    return { ...cadence, days: [day], next: nextMonthlyPayday(sorted.at(-1) as string, day) };
+    const day = monthlyPayday(sorted);
+    const own = monthlyPaydayOf(sorted.at(-1) as string, day);
+    return { ...cadence, days: [day], next: nextPayCalendarDate(own, "monthly", [day]) };
   }
   if (cadence.cadence === "weekly")
     return { ...cadence, days: null, next: nextSteadyPayday(sorted, 7) };

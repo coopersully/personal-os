@@ -1392,7 +1392,15 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           method: "POST",
         },
       );
-      await parseResponse(response);
+      try {
+        await parseResponse(response);
+      } catch (error) {
+        // Gmail refused this request, so nothing was sent and the draft can be fixed or tried again.
+        // A timeout or a server error leaves that open.
+        if (response.status >= 400 && response.status < 500 && response.status !== 408)
+          throw new MailSendPreAcceptanceError("Google Mail refused the message.", error);
+        throw error;
+      }
       return currentCredentials;
     },
 

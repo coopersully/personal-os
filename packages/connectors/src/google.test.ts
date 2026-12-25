@@ -406,6 +406,29 @@ describe("Google Calendar connector", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    [400, "MailSendPreAcceptanceError"],
+    [429, "MailSendPreAcceptanceError"],
+    // Gmail may have taken the message before these.
+    [408, "ConnectorError"],
+    [503, "ConnectorError"],
+  ])("reports a %i answer to a send as %s", async (status, name) => {
+    const google = connector(queued(response({ error: { code: status } }, status)));
+    if (!google.sendMail) throw new Error("Google Mail delivery capability is missing.");
+    await expect(
+      google.sendMail(
+        { ...fresh, scope: "https://www.googleapis.com/auth/gmail.send" },
+        {
+          body: "Prepared response",
+          cc: [],
+          from: "sender@example.com",
+          subject: "Follow up",
+          to: [{ address: "person@example.com", name: null }],
+        },
+      ),
+    ).rejects.toMatchObject({ name });
+  });
+
   it("refreshes credentials and reads a paginated profile and calendar list", async () => {
     const fetch = queued(
       response({

@@ -156,7 +156,8 @@ Found while cleaning up a real account with a year of history.
       exact card payments and linked transfers now settle before questions are prepared.
 - [ ] Changes prepared from past answers, not from a rule, still wait while any question is open.
 - [ ] **Payments to people are held as transfers between the person's own accounts.** With no matching
-      account, count them as spending or income and ask once per person, not once per payment.
+      account, count them as spending or income and ask once per person, not once per payment. The bank
+      often sends only the payment app's name, so the person has to come from notes or an answer.
 - [x] **Exact card payments never matched.** A payment and its only matching receipt, up to six days
       apart, now link by themselves.
 - [x] **Matched transfers stayed in review.** Linking now clears them, and upkeep clears older ones. A
@@ -166,9 +167,12 @@ Found while cleaning up a real account with a year of history.
       twice. It now has that answer and says to leave those cards out.
 - [x] **Approving a budget during upkeep ended the run.** Upkeep now starts over by itself and sends no
       notice about it.
-- [ ] The glance keeps old counts and an old time after edits.
-- [ ] Budget status says the next payday is not established while the glance shows one. Setup should
-      settle each reason, or say how to.
+- [x] **Budget status gave seven reasons, including a missing payday the glance shows.** Only one was
+      real: the budget's accounts were not confirmed for the month, so nothing else was read. It now
+      gives that reason and how to settle it.
+- [ ] Confirm the budget's accounts when the person approves a budget, so agents need no extra step.
+- [ ] The glance is worked out on every read, but it looks stale after edits. Its time is the oldest bank
+      balance, and its count covers only questions already asked. Name both plainly.
 
 ### Correcting nohmi
 

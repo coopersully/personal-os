@@ -206,6 +206,27 @@ function providerEventInput(input: CreateEventInput | UpdateEventInput) {
   return providerInput;
 }
 
+/**
+ * A provider reads start, end, zone and all-day together. A caller may change only one of them, so
+ * the rest come from the event; otherwise moving an all-day event would give it a clock time.
+ */
+function completeTiming(event: EventRow, input: UpdateEventInput): UpdateEventInput {
+  if (
+    input.startsAt === undefined &&
+    input.endsAt === undefined &&
+    input.allDay === undefined &&
+    input.timezone === undefined
+  )
+    return input;
+  return {
+    ...input,
+    allDay: input.allDay ?? event.allDay,
+    endsAt: input.endsAt ?? event.endsAt.toISOString(),
+    startsAt: input.startsAt ?? event.startsAt.toISOString(),
+    timezone: input.timezone ?? event.timezone,
+  };
+}
+
 function requireCalendarCapability(account: AccountRow): void {
   if (!account.calendarEnabled) {
     throw new AppError(
@@ -721,7 +742,7 @@ export function createConnectorService({
             remoteCalendarId,
             remoteEventId,
             event.remoteEtag,
-            providerEventInput(input) as UpdateEventInput,
+            providerEventInput(completeTiming(event, input)) as UpdateEventInput,
           ),
         );
         try {
@@ -748,7 +769,7 @@ export function createConnectorService({
             remoteCalendarId,
             remoteEventId,
             event.remoteEtag,
-            providerEventInput(input) as UpdateEventInput,
+            providerEventInput(completeTiming(event, input)) as UpdateEventInput,
           ),
         );
       }

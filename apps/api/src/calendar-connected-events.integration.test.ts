@@ -265,4 +265,47 @@ describe.sequential("events on a connected calendar", () => {
     clock += 1_000;
     await service.deleteEvent(event.id, context());
   });
+
+  it("keeps an all-day event all-day when a caller gives only its new dates", async () => {
+    const allDay = {
+      allDay: true,
+      endsAt: new Date("2026-08-05T00:00:00.000Z"),
+      startsAt: new Date("2026-08-04T00:00:00.000Z"),
+    };
+    changes = { home: [{ event: remoteEvent("holiday", allDay), kind: "upsert" }] };
+    await sync();
+    const [event] = await shown();
+    if (!event) throw new Error("The holiday is missing.");
+    updateEvent.mockImplementation(async (value) => ({
+      credentials: value,
+      value: remoteEvent("holiday", { ...allDay, etag: "holiday-2" }),
+    }));
+
+    await service.updateEvent(
+      event.id,
+      { endsAt: "2026-08-07T00:00:00.000Z", startsAt: "2026-08-06T00:00:00.000Z" },
+      context(),
+    );
+    expect(updateEvent.mock.lastCall?.[4]).toEqual({
+      allDay: true,
+      endsAt: "2026-08-07T00:00:00.000Z",
+      startsAt: "2026-08-06T00:00:00.000Z",
+      timezone: "UTC",
+    });
+
+    clock += 1_000;
+    await service.updateEvent(event.id, { allDay: false }, context());
+    expect(updateEvent.mock.lastCall?.[4]).toEqual({
+      allDay: false,
+      endsAt: "2026-08-05T00:00:00.000Z",
+      startsAt: "2026-08-04T00:00:00.000Z",
+      timezone: "UTC",
+    });
+
+    clock += 1_000;
+    await service.updateEvent(event.id, { title: "Day off" }, context());
+    expect(updateEvent.mock.lastCall?.[4]).toEqual({ title: "Day off" });
+    changes = { home: [{ kind: "delete", remoteEventId: "holiday" }] };
+    await sync();
+  });
 });

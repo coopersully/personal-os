@@ -109,3 +109,14 @@ export function managedWaitingSql(userId: string, at: Date, plainRuleFallback?: 
       join mail_messages m on m.id=link.message_id where m.thread_id=${mailThreads.id} and l.user_id=${userId} and l.kind='waiting')
   ))`;
 }
+
+/** Every conversation `managedWaitingSql` can match: a tracked wait, or a message in the window. */
+export function waitingThreadIdsSql(userId: string, at: Date, from: Date, to: Date) {
+  return sql`select recent.thread_id from mail_messages recent
+      where recent.received_at > ${from} and recent.received_at <= ${to}
+    union
+    select anchor.thread_id from managed_mail_lists l join managed_mail_links link on link.list_id=l.id
+      join mail_messages anchor on anchor.id=link.message_id
+      where l.user_id=${userId} and l.enabled and l.kind='waiting'
+        and (l.expires_at is null or l.expires_at>${at})`;
+}

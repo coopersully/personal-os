@@ -123,7 +123,7 @@ import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { createMailBriefService } from "./mail-brief-service.js";
-import { managedWaitDetailsSql, managedWaitingSql } from "./mail-follow-up.js";
+import { managedWaitDetailsSql, managedWaitingSql, waitingThreadIdsSql } from "./mail-follow-up.js";
 import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
@@ -1047,7 +1047,7 @@ export function createMailService({
         values.map((value) => sql`${value}`),
         sql`, `,
       );
-    const needReply = [
+    const openInbox = [
       ...inbox,
       // Nobody reads a reply to a machine, kept in the inbox or not. Gmail's category alone can
       // be wrong about a person, so keeping that conversation counts it again.
@@ -1055,14 +1055,6 @@ export function createMailService({
       sql`not (${ruleMachineSql} and not ${ruleKeptSql(userId)})`,
       sql`not ${ownLast}`,
       sql`not ${clearedSql(userId)}`,
-      sql`not ${bulkSql}`,
-      or(
-        eq(mailThreads.starred, true),
-        gte(
-          mailThreads.receivedAt,
-          new Date(at.getTime() - MAIL_RULE_REPLY_WINDOW_DAYS * 86_400_000),
-        ),
-      ) as SQL,
       learned.needsYou.length
         ? sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1 or ${sender} in (${list(learned.needsYou)}))`
         : sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
@@ -1071,22 +1063,32 @@ export function createMailService({
         ? [sql`split_part(${sender}, '@', 2) not in (${list(learned.domains)})`]
         : []),
     ];
+    const needReply = [
+      eq(mailThreads.userId, userId),
+      or(
+        eq(mailThreads.starred, true),
+        gte(
+          mailThreads.receivedAt,
+          new Date(at.getTime() - MAIL_RULE_REPLY_WINDOW_DAYS * 86_400_000),
+        ),
+      ) as SQL,
+      // PostgreSQL prices a pattern like a comparison and would read every whole body first. CASE
+      // fixes the order, so only a conversation that passes everything else has its body read.
+      sql`case when ${and(...openInbox)} then not ${bulkSql} else false end`,
+    ];
+    const waitingFrom = new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000);
+    const waitingTo = new Date(at.getTime() + 1);
     const waiting = [
       eq(mailThreads.userId, userId),
       isNull(mailThreads.deletedAt),
       ...(accountIds?.length ? [inArray(mailThreads.accountId, accountIds)] : []),
+      // Starts from the few conversations that can be waiting instead of testing all of them.
+      sql`${mailThreads.id} in (${waitingThreadIdsSql(userId, at, waitingFrom, waitingTo)})`,
       ruleLiveSql(),
       notBlockedSql(userId),
       sql`not ${clearedSql(userId)}`,
       ...(includeHeld ? [] : [sql`not ${activeSnoozeSql(at)}`]),
-      managedWaitingSql(
-        userId,
-        at,
-        ruleAwaitingSql(
-          new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
-          new Date(at.getTime() + 1),
-        ),
-      ),
+      managedWaitingSql(userId, at, ruleAwaitingSql(waitingFrom, waitingTo)),
     ];
     return { filed, inbox, needReply, waiting };
   }

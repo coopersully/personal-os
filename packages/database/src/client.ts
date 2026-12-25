@@ -28,7 +28,12 @@ export function createDatabaseClient(
   config: string | PoolConfig,
   options: DatabaseClientOptions = {},
 ): DatabaseClient {
-  const pool = new Pool(typeof config === "string" ? { connectionString: config } : config);
+  const pool = new Pool({
+    // Compiling a query to machine code costs these short reads far more than it saves: PostgreSQL
+    // spent 0.5 s compiling a Mail read that then ran in 0.04 s.
+    options: "-c jit=off",
+    ...(typeof config === "string" ? { connectionString: config } : config),
+  });
   return createDatabaseClientFromPool(pool, options);
 }
 

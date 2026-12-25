@@ -84,9 +84,10 @@ purchase merchant on the checking leg) is an internal-transfer hint: it is accep
 other leg comes from the same provider connection, never as provider transfer evidence on its
 own. App (Venmo), deposit, wire, withdrawal and investment details are never hints. The agent
 `confirm_transfer` review action names no counterpart, so it still needs a unique one.
-Upkeep links one kind of pair without asking: a payment the bank labels as a card payment and the
-only receipt of that exact amount on a connected card, up to six days apart. Two payments that
-could each be the receipt's stay in review. Upkeep also applies a confirmed merchant rule to
+Upkeep links two kinds of pair without asking. One is a payment the bank labels as a card payment
+and the only receipt of that exact amount on a connected card, up to six days apart. The other is a
+credit the bank calls a return and the only payment of that amount sent from the same account in the
+ten days before; it is linked as a reversal. When more than one entry could fit, all stay in review. Upkeep also applies a confirmed merchant rule to
 transactions that were already waiting. When the bank called one of them a transfer, the rule
 applies only if no opposite entry of the same amount exists on another account within six days.
 The confirmed pair shares a persistent transfer group; an exact undo restores the previous links,

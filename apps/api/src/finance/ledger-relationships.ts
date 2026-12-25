@@ -174,9 +174,9 @@ export async function linkLedgerTransactions(
   context: FinanceMutationContext,
   input: Pick<LinkFinanceTransactionsInput, "transactionIds" | "relationship" | "rationale">,
   timestamp: Date,
-  // An exact card payment was matched under the locks this call takes again.
+  // Exact card payments and returns were matched under the locks this call takes again.
   proof:
-    | { source: "exact_card_payment"; eventId?: string }
+    | { source: "exact_card_payment" | "returned_payment"; eventId?: string }
     | { source: "retained_resolution"; eventId: string; observedAt: Date }
     | {
         source: "reviewed";
@@ -373,7 +373,7 @@ export async function linkLedgerTransactions(
   return linked;
 }
 
-/** Questions a confirmed transfer already answers: what the row is, and its category. */
+/** Questions a linked transfer or returned payment answers: what the row is, and its category. */
 export const transferAnswers = [
   "ambiguous_merchant",
   "low_confidence",
@@ -382,7 +382,7 @@ export const transferAnswers = [
 ] as const;
 
 /**
- * Takes linked transfers out of review. Linking records the pair, but each row also carries its
+ * Takes linked transfers and returned payments out of review. Linking records the pair, but each row also carries its
  * own flag and questions. A question about something else, such as a reimbursement, stays open.
  */
 export async function settleLinkedTransferReviews(
@@ -396,7 +396,9 @@ export async function settleLinkedTransferReviews(
   const linked = [
     ...new Set(
       links.flatMap((link) =>
-        link.relationship === "transfer" ? link.transactionIds.filter((id) => wanted.has(id)) : [],
+        link.relationship === "transfer" || link.relationship === "reversal"
+          ? link.transactionIds.filter((id) => wanted.has(id))
+          : [],
       ),
     ),
   ];
@@ -408,7 +410,7 @@ export async function settleLinkedTransferReviews(
       and(
         eq(financeReviewCases.userId, userId),
         inArray(financeReviewCases.transactionId, linked),
-        inArray(financeReviewCases.reason, [...transferAnswers]),
+        inArray(financeReviewCases.reason, [...transferAnswers, "refund_or_reversal"]),
         inArray(financeReviewCases.status, ["deferred", "open"]),
       ),
     );

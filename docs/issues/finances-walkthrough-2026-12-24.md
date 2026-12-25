@@ -162,7 +162,8 @@ Found while cleaning up a real account with a year of history.
       apart, now link by themselves.
 - [x] **Matched transfers stayed in review.** Linking now clears them, and upkeep clears older ones. A
       question about something else stays open.
-- [ ] Offer a returned outgoing wire as a reversal, not as a transfer.
+- [x] **Returned wires were held as transfers.** Upkeep links a credit the bank calls a return to the one
+      payment of that amount that left the same account in the ten days before, as a reversal.
 - [x] **Setup's debts question had no answer for cards paid in full.** Entering them counted card spending
       twice. It now has that answer and says to leave those cards out.
 - [x] **Approving a budget during upkeep ended the run.** Upkeep now starts over by itself and sends no

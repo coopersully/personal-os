@@ -24,6 +24,7 @@ import {
   financeReviewCases,
   financeSetupBackfillState,
   financeTransactionAllocations,
+  financeTransactionRelationships,
   financeTransactions,
   migrateDatabase,
   sessions,
@@ -422,6 +423,46 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         });
       for (const row of either) expect(await read(row.id)).toMatchObject({ needsReview: true });
       await expect(settle()).resolves.toMatchObject({ paired: 0 });
+    });
+
+    it("links a returned wire to the payment it brought back", async () => {
+      const { add, ask, ownerId, read, settle } = await ledger("Returned wires");
+      const wire = (amount: number) =>
+        add({
+          amount,
+          direction: "transfer",
+          providerCategory: "TRANSFER_OUT",
+          reconciliationStatus: "candidate",
+        });
+      const back = (amount: number) =>
+        add({
+          amount,
+          direction: "transfer",
+          merchant: "Returned Outgoing Wire",
+          providerCategory: "TRANSFER_IN",
+          providerDirection: "income",
+          reconciliationStatus: "candidate",
+          transactionDate: "2026-07-03",
+        });
+      const sent = await wire(30_000);
+      const returned = await back(30_000);
+      await ask(sent.id, "possible_transfer");
+      await ask(returned.id, "possible_transfer");
+      const unexplained = await back(40_000);
+      await expect(settle()).resolves.toMatchObject({ paired: 1 });
+      for (const row of [sent, returned])
+        expect(await read(row.id)).toMatchObject({
+          needsReview: false,
+          open: 0,
+          reconciliationStatus: "matched",
+        });
+      expect(await read(unexplained.id)).toMatchObject({ needsReview: true });
+      await expect(
+        database.db
+          .select({ relationship: financeTransactionRelationships.relationship })
+          .from(financeTransactionRelationships)
+          .where(eq(financeTransactionRelationships.userId, ownerId)),
+      ).resolves.toEqual([{ relationship: "reversal" }]);
     });
   });
 

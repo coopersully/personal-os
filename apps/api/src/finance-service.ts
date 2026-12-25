@@ -258,6 +258,7 @@ import {
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { closeSettledReimbursementQuestions } from "./finance/reimbursement-questions.js";
+import { returnedPaymentPairs } from "./finance/returned-payment.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import {
   confirmRule,
@@ -2456,8 +2457,8 @@ export function createFinanceService({
     });
   }
   /**
-   * Links each card payment to the one receipt that matches it, and takes linked transfers out of
-   * review. Both sides already stay out of spending, so no total changes.
+   * Links each card payment to the one receipt that matches it, and each payment the bank sent back
+   * to the credit that returned it. Then takes linked rows out of review.
    */
   async function settleLinkedPayments(userId: string, context: MutationContext) {
     return db.transaction(async (tx) => {
@@ -2477,18 +2478,34 @@ export function createFinanceService({
         .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.pending, false)))
         .orderBy(financeTransactions.id);
       const rowById = new Map(rows.map((row) => [row.id, row]));
-      const { pairs } = settleCardPayments(
-        rows
-          .filter((row) => accountById.get(row.accountId)?.includeInPlanning)
-          .map((row) => ({
-            ...row,
-            currencyCode: row.currencyCode ?? accountById.get(row.accountId)?.currencyCode ?? null,
-            transactionDate: financeSpendingLocalDate(row.transactionDate, timezone),
-          })),
+      const planned = rows
+        .filter((row) => accountById.get(row.accountId)?.includeInPlanning)
+        .map((row) => ({
+          ...row,
+          currencyCode: row.currencyCode ?? accountById.get(row.accountId)?.currencyCode ?? null,
+          transactionDate: financeSpendingLocalDate(row.transactionDate, timezone),
+        }));
+      const cards = settleCardPayments(
+        planned,
         new Set(accounts.filter(observesCardPurchases).map((account) => account.id)),
-      );
+      ).pairs.map((pair) => ({
+        ids: [pair.payment, pair.receipt],
+        proof: "exact_card_payment" as const,
+        rationale: "The card received this exact payment.",
+        relationship: "transfer" as const,
+      }));
+      const cardIds = new Set(cards.flatMap((pair) => pair.ids));
+      const pairs = [
+        ...cards,
+        ...returnedPaymentPairs(planned.filter((row) => !cardIds.has(row.id))).map((pair) => ({
+          ids: [pair.payment, pair.returned],
+          proof: "returned_payment" as const,
+          rationale: "The bank returned this exact payment to the same account.",
+          relationship: "reversal" as const,
+        })),
+      ];
       // Entries already linked, split, reimbursable or given another category keep that choice.
-      const ids = pairs.flatMap((pair) => [pair.payment, pair.receipt]);
+      const ids = pairs.flatMap((pair) => pair.ids);
       const reserved = await reservedLedgerTransactions(tx, userId, ids);
       const allocations = ids.length
         ? await tx
@@ -2525,7 +2542,7 @@ export function createFinanceService({
       };
       let paired = 0;
       for (const pair of pairs) {
-        const legs = [rowById.get(pair.payment), rowById.get(pair.receipt)];
+        const legs = pair.ids.map((id) => rowById.get(id));
         if (
           legs.some(
             (row) =>
@@ -2545,12 +2562,12 @@ export function createFinanceService({
           tx,
           linkContext,
           {
-            rationale: "The card received this exact payment.",
-            relationship: "transfer",
-            transactionIds: [pair.payment, pair.receipt],
+            rationale: pair.rationale,
+            relationship: pair.relationship,
+            transactionIds: pair.ids,
           },
           now(),
-          { source: "exact_card_payment" },
+          { source: pair.proof },
         );
         paired += 1;
         for (const row of legs as Array<typeof financeTransactions.$inferSelect>) {
@@ -2560,7 +2577,7 @@ export function createFinanceService({
               action: "finance.transfer_reconciled",
               after: {
                 reconciliationStatus: "matched",
-                transactionIds: [pair.payment, pair.receipt],
+                transactionIds: pair.ids,
                 ...maintenanceAuditAttribution(
                   context,
                   financeTransactionSourceValue(account, row),

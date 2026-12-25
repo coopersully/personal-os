@@ -8,6 +8,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import { saveCalendarSet } from "./calendar-set-store";
 import { BrowserCalendarGrid } from "./grid.web";
 
 vi.mock("react", async () => {
@@ -727,6 +728,46 @@ it("saves a named set of calendars and shows it again in one tap", async () => {
       expect.objectContaining({ selectedIds: ["work", "personal"] }),
     ),
   );
+});
+
+it("won’t show a set whose calendar is gone, and says when sets can’t be kept", async () => {
+  await saveCalendarSet("owner-a", { name: "Focus", selectedIds: ["work", "gone"] });
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.click(await screen.findByRole("button", { name: "Show Focus" }));
+  expect(h.error).toHaveBeenCalledWith("This set needs review.", {
+    description: "One of its calendars is no longer available.",
+  });
+  expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
+});
+
+it("leaves unreadable saved sets alone and says so", async () => {
+  localStorage.setItem("calendar-sets-v1.owner-a", "broken");
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  await waitFor(() =>
+    expect(h.error.mock.calls.map(([title]) => title)).toContain("Couldn’t load saved calendars."),
+  );
+  press("Save these as Everyday");
+  press("Save these as Everyday");
+  await waitFor(() =>
+    expect(h.error.mock.calls.map(([title]) => title)).toContain("Couldn’t save this set."),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expect(localStorage.getItem("calendar-sets-v1.owner-a")).toBe("broken");
+});
+
+it("drops the saving notice when the sheet closes first", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  press("Save these as Everyday");
+  press("Close");
+  await waitFor(() => expect(localStorage.getItem("calendar-sets-v1.owner-a")).not.toBeNull());
+  await act(async () => {});
+  expect(h.success).not.toHaveBeenCalled();
 });
 
 it("sends taps made during a save together, against what the server just confirmed", async () => {

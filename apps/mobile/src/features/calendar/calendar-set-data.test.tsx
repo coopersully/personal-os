@@ -164,3 +164,146 @@ it.each(["apply", "reload", "lost acknowledgment"])(
     read.client.clear();
   },
 );
+
+const key = ["settings", "owner-a", 1, "calendar-sources"];
+const signOut = (read: ReturnType<typeof mount>) => {
+  h.owner = "owner-b";
+  h.epoch = 2;
+  read.rerender();
+};
+
+it("does nothing while signed out", async () => {
+  h.owner = "";
+  const read = mount();
+  await act(async () => {
+    expect(await read.result.current.apply(records, ["b"])).toBe(false);
+    expect(await read.result.current.reload()).toBeNull();
+  });
+  expect(h.apply).not.toHaveBeenCalled();
+  expect(h.list).not.toHaveBeenCalled();
+  read.client.clear();
+});
+
+it("reloads once however often it is asked, and says when it couldn’t", async () => {
+  h.list.mockResolvedValueOnce(records).mockRejectedValueOnce(new Error("offline"));
+  const read = mount();
+  await act(async () => {
+    const first = read.result.current.reload();
+    expect(read.result.current.isPending()).toBe(true);
+    expect(await read.result.current.reload()).toBeNull();
+    expect(await first).toEqual(records);
+  });
+  expect(h.list).toHaveBeenCalledOnce();
+  expect(h.success).toHaveBeenCalledWith("Calendars reloaded", { id: "toast" });
+  await act(async () => {
+    expect(await read.result.current.reload()).toBeNull();
+  });
+  expect(h.error).toHaveBeenCalledWith("Couldn’t reload calendars.", { id: "toast" });
+  read.client.clear();
+});
+
+it("makes calendars retryable when neither the save nor the check after it got through", async () => {
+  h.apply.mockRejectedValue(new Error("response lost"));
+  h.list.mockRejectedValue(new Error("offline"));
+  const read = mount();
+  await act(async () => {
+    expect(await read.result.current.apply(records, ["b"])).toBe(false);
+  });
+  expect(read.client.getQueryState(key)?.status).toBe("error");
+  expect(read.client.getQueryData(key)).toEqual(records);
+  expect(h.error).toHaveBeenCalledOnce();
+  read.client.clear();
+});
+
+// Another account can sign in at any wait; the first one's answer then changes and says nothing.
+it.each([
+  ["reload", "its read", "list", true],
+  ["reload", "a failed read", "list", false],
+  ["apply", "its save", "apply", true],
+  ["apply", "a failed save", "apply", false],
+] as const)("drops a %s when the account changes during %s", async (action, _when, call, ok) => {
+  const waiting = Promise.withResolvers<Calendar[]>();
+  h[call].mockReturnValue(waiting.promise);
+  const read = mount();
+  let result!: Promise<unknown>;
+  act(() => {
+    result =
+      action === "reload"
+        ? read.result.current.reload()
+        : read.result.current.apply(records, ["b"]);
+  });
+  signOut(read);
+  await act(async () => {
+    if (ok) waiting.resolve([]);
+    else waiting.reject(new Error("offline"));
+    expect(await result).toBe(action === "reload" ? null : false);
+  });
+  expect(read.client.getQueryData(key)).toEqual(records);
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+  read.client.clear();
+});
+
+it.each([
+  ["reload", true, 1],
+  ["reload", true, 2],
+  ["apply", true, 2],
+  ["apply", false, 1],
+  ["apply", false, 2],
+  ["apply", false, 3],
+] as const)(
+  "drops a %s (saved: %s) when the account changes at cache wait %i",
+  async (action, ok, wait) => {
+    h.list.mockResolvedValue([]);
+    if (ok) h.apply.mockResolvedValue([]);
+    else h.apply.mockRejectedValue(new Error("response lost"));
+    const read = mount();
+    let waits = 0;
+    const reached = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    vi.spyOn(read.client, "cancelQueries").mockImplementation(async () => {
+      waits += 1;
+      if (waits !== wait) return;
+      reached.resolve();
+      await held.promise;
+    });
+    let result!: Promise<unknown>;
+    await act(async () => {
+      result =
+        action === "reload"
+          ? read.result.current.reload()
+          : read.result.current.apply(records, ["b"]);
+      await reached.promise;
+    });
+    signOut(read);
+    await act(async () => {
+      held.resolve();
+      expect(await result).toBe(action === "reload" ? null : false);
+    });
+    expect(waits).toBe(wait);
+    expect(read.client.getQueryData(key)).toEqual(records);
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    read.client.clear();
+  },
+);
+
+it("drops a check after a lost save when the account changes while it is read", async () => {
+  h.apply.mockRejectedValue(new Error("response lost"));
+  const waiting = Promise.withResolvers<Calendar[]>();
+  h.list.mockReturnValue(waiting.promise);
+  const read = mount();
+  let result!: Promise<boolean>;
+  await act(async () => {
+    result = read.result.current.apply(records, ["b"]);
+    await vi.waitFor(() => expect(h.list).toHaveBeenCalled());
+  });
+  signOut(read);
+  await act(async () => {
+    waiting.reject(new Error("offline"));
+    expect(await result).toBe(false);
+  });
+  expect(read.client.getQueryState(key)?.status).toBe("success");
+  expect(h.error).not.toHaveBeenCalled();
+  read.client.clear();
+});

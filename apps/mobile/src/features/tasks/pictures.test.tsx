@@ -35,6 +35,8 @@ const h = vi.hoisted(() => ({
   updateWorkspaceSettings: vi.fn(),
   updateReminder: vi.fn(),
   updateHabit: vi.fn(),
+  answerHabitSuggestion: vi.fn(),
+  undoHabitSuggestion: vi.fn(),
   completeTask: vi.fn(),
   getTask: vi.fn(),
   reopenTask: vi.fn(),
@@ -837,4 +839,189 @@ it("ends a week on Sunday and names the rituals that are on", () => {
   expect(weekEnd("2026-12-24")).toBe("2026-12-27");
   expect(weekEnd("2026-12-27")).toBe("2026-12-27");
   expect(ritualLine([{ title: "Morning ritual", enabled: false }])).toBe("None on");
+});
+
+const searching = (search: string, node: ReactNode) =>
+  render(
+    <MobileDataProvider>
+      <TaskSearchProvider value={{ search, setSearch: () => {} }}>{node}</TaskSearchProvider>
+    </MobileDataProvider>,
+  );
+it("finds a habit by name or time of day, and says when none matches", async () => {
+  h.listHabits.mockResolvedValue({
+    habits: [habit("walk", 0, { cue: "Evenings" }), habit("read", 1)],
+    suggestions: [],
+  });
+  const found = searching("evening", <HabitsScreen />);
+  expect(await screen.findByText("Habit walk")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Habits" })).toBeVisible();
+  expect(screen.queryByText("Habit read")).toBeNull();
+  found.unmount();
+  searching("swim", <HabitsScreen />);
+  expect(await screen.findByText("No matching habits.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "New habit" })).toBeNull();
+});
+
+it("reads habits again after they didn't load", async () => {
+  h.listHabits.mockRejectedValueOnce(new Error("offline"));
+  show(<HabitsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+  h.listHabits.mockResolvedValue({ habits: [habit("walk", 0)], suggestions: [] });
+  expect(await screen.findByRole("button", { name: "New habit" })).toBeVisible();
+});
+
+it("answers a habit's suggested time, and keeps the question when the answer isn't saved", async () => {
+  h.listHabits.mockResolvedValue({
+    habits: [habit("walk", 1)],
+    suggestions: [
+      {
+        habitId: "walk",
+        name: "Walk",
+        completed: 1,
+        weekStart: "2026-12-21",
+        evidence: "e",
+        startsAt: "2026-12-24T18:00:00Z",
+        timeZone: "UTC",
+      },
+    ],
+  });
+  h.answerHabitSuggestion.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
+  show(<HabitsScreen />);
+  expect(await screen.findByText("Walk Thursday at 6 PM?")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^No\b/ }));
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+  expect(await screen.findByText("Walk Thursday at 6 PM?")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^No\b/ }));
+  await waitFor(() => expect(h.success.mock.calls.at(-1)?.[0]).toBe("Skipped for this week"));
+  expect(h.answerHabitSuggestion).toHaveBeenLastCalledWith(
+    "walk",
+    expect.objectContaining({ answer: "dismissed", weekStart: "2026-12-21" }),
+  );
+});
+
+it("shows finished and cancelled projects apart, without a next step", async () => {
+  h.listTaskProjects.mockResolvedValue({
+    items: [
+      project({ id: "done", name: "Paint", lifecycle: "completed", notes: "Two coats" }),
+      project({ id: "off", name: "Shed", lifecycle: "cancelled" }),
+    ],
+    nextCursor: null,
+  });
+  progress(1, 2);
+  show(<ProjectsPage />);
+  await waitFor(() => expect(h.listTaskProjects).toHaveBeenCalled());
+  menu("Completed projects");
+  expect(await screen.findByRole("button", { name: "Open Paint" })).toHaveTextContent("Completed");
+  expect(screen.getByText("Two coats")).toBeVisible();
+  expect(screen.queryByText(/^Next:/)).toBeNull();
+  menu("Cancelled projects");
+  expect(await screen.findByRole("button", { name: "Open Shed" })).toHaveTextContent("Cancelled");
+  expect(screen.queryByRole("button", { name: "Open Paint" })).toBeNull();
+});
+
+it("names the goal a project moves when the goal has no measure, on two lines at large sizes", async () => {
+  h.fontScale = 2;
+  h.listTaskProjects.mockResolvedValue({ items: [project()], nextCursor: null });
+  h.listGoals.mockResolvedValue([
+    goal({
+      title: "Live closer",
+      links: [
+        { kind: "project", targetId: "move", title: "Move", openTasks: 1, completedTasks: 0 },
+      ],
+    }),
+  ]);
+  progress(0, 1);
+  show(<ProjectsPage />);
+  expect(await screen.findByText("Goal: Live closer")).toBeVisible();
+  expect(await screen.findByText("0 of 1")).toBeVisible();
+});
+
+it("reads projects and lists again after they didn't load", async () => {
+  h.listTaskProjects.mockRejectedValueOnce(new Error("offline"));
+  const projects = show(<ProjectsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+  await waitFor(() => expect(h.listTaskProjects).toHaveBeenCalledTimes(2));
+  projects.unmount();
+  h.listTaskLists.mockRejectedValueOnce(new Error("offline"));
+  show(<ListsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+  expect(await screen.findByRole("button", { name: "Open Inbox" })).toBeVisible();
+});
+
+it("leaves Someday out of a list search", async () => {
+  searching("inb", <ListsPage />);
+  expect(await screen.findByRole("button", { name: "Open Inbox" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open Someday" })).toBeNull();
+});
+
+it("opens a project someone shared, with its own notes, date and people", async () => {
+  h.listSharedProjects.mockResolvedValue([
+    {
+      ...project({ id: "theirs", name: "Garden", listId: "beds", targetDate: "2027-03-01" }),
+      access: "member",
+      notes: "Raised beds first",
+      members: [{ userId: "sam", displayName: "Sam Lee" }],
+    },
+  ]);
+  const closed = finished("closed");
+  h.listTaskWorkspace.mockResolvedValue(
+    page([
+      task("gone", { title: "Dig", assigneeUserId: "someone-who-left", dueAt: null }),
+      task("free", { title: "Buy soil", assigneeUserId: null }),
+      { ...closed, record: { ...closed.record, title: "Plan", completedAt: null, dueAt: null } },
+      finished("sketch"),
+    ]),
+  );
+  show(<ProjectScreen projectId="theirs" title="Shared project" onArrange={() => {}} />);
+  expect(await screen.findByRole("heading", { name: "Garden" })).toBeVisible();
+  expect(await screen.findByText("Raised beds first")).toBeVisible();
+  expect(await screen.findByText(/Finish by March 1/)).toBeVisible();
+  // Nobody's name is made up for a person who left, and an unassigned task says only its date.
+  expect(screen.getByRole("button", { name: "Open task: Dig" })).toHaveTextContent(/^Dig$/);
+  expect(screen.getByText("Due today")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-new",
+    params: { projectId: "theirs", listId: "beds" },
+  });
+});
+
+it("keeps the name a project was opened with while its tasks can't be read", async () => {
+  h.listTaskWorkspace.mockRejectedValueOnce(new Error("offline"));
+  show(<ProjectScreen projectId="move" title="Move apartments" onArrange={() => {}} />);
+  expect(await screen.findByRole("heading", { name: "Move apartments" })).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+  expect(await screen.findByRole("button", { name: "Open task: Renew passport" })).toBeVisible();
+  // Nothing says the person may add to a project they don't have.
+  expect(screen.queryByRole("button", { name: "Add task" })).toBeNull();
+});
+
+it("searches everything from Browse", async () => {
+  searching("passport", <BrowsePage />);
+  expect(await screen.findByRole("button", { name: "Open task: Renew passport" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Habits" })).toBeNull();
+});
+
+it("counts Browse across pages, and stops at a round number", async () => {
+  h.fontScale = 2;
+  const soon = (id: string, relevantAt: string | null) => ({ ...task(id), relevantAt });
+  h.listTaskWorkspace.mockImplementation(async (query) => {
+    if (query.workDay === "none") return page([], 0);
+    if (query.view === "upcoming")
+      return query.cursor
+        ? page([soon("b", "2026-12-26T12:00:00Z"), soon("c", null)])
+        : page([soon("a", "2026-12-25T12:00:00Z")], 3, "more");
+    // This month never ends here, so the count stops and says there is more.
+    if (query.view === "history") return page([finished("a")], 900, "more");
+    return query.cursor
+      ? page([task("u", { tags: ["home"] }), { ...task("r"), kind: "reminder" }])
+      : page([task("t", { tags: ["errand"] })], 3, "more");
+  });
+  show(<BrowsePage />);
+  expect(await screen.findByText("2 this week")).toBeVisible();
+  expect(await screen.findByText("5+ this month")).toBeVisible();
+  expect(await screen.findByText("All sorted")).toBeVisible();
+  // Tags in equal use are in alphabetical order.
+  const tags = await screen.findAllByRole("button", { name: /^Tasks tagged/ });
+  expect(tags.map((tag) => tag.textContent)).toEqual(["errand", "home"]);
 });

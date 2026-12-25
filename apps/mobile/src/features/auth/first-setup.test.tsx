@@ -307,6 +307,22 @@ it("connects a bank through Plaid and says what nohmi can't see", async () => {
   expect(await screen.findByText("Connected")).toBeVisible();
 });
 
+it("reads only the bank again for Finances alone, and nothing on the way out", async () => {
+  connect(["finances"]);
+  await waitFor(() => expect(h.api.getFinanceOverview).toHaveBeenCalled());
+  act(() => h.active?.("background"));
+  act(() => h.active?.("active"));
+  expect(h.api.listConnectors).not.toHaveBeenCalled();
+  expect(h.api.listEventCopies).not.toHaveBeenCalled();
+});
+
+it("counts a single folded copy as one", async () => {
+  h.api.listConnectors.mockResolvedValue([{ provider: "icloud", calendarEnabled: true }]);
+  h.api.listEventCopies.mockResolvedValue([{ copies: [1] }]);
+  connect(["calendar"]);
+  expect(await screen.findByText("1 copy folded")).toBeVisible();
+});
+
 it("has nothing to connect for Tasks alone", () => {
   connect(["tasks"]);
   expect(screen.getByText("Nothing to connect. It’s ready.")).toBeVisible();

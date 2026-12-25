@@ -103,7 +103,17 @@ export function CreatePage({
       >
         {children}
       </KeyboardScrollView>
-      <View pointerEvents="box-none" style={{ position: "absolute", right: 18, bottom }}>
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          right: 18,
+          bottom,
+          borderRadius: 26,
+          // A button that waits is faint: the form under it must not show through.
+          backgroundColor: t.canvas,
+        }}
+      >
         <CreateButton {...action} />
       </View>
       <AppToaster editor />

@@ -203,3 +203,11 @@ it("reads a flight from its title", () => {
   expect(isFlight("Flight home")).toBe(true);
   expect(isFlight("Lunch")).toBe(false);
 });
+
+it("counts one event and several, busy or not", () => {
+  const copy = (id: string, title: string) => event(id, title, "19:00", "21:00");
+  const titles = (...copies: CalendarEvent[]) =>
+    mergedRows([{ eventId: "a", copies }], new Map()).map(({ title }) => title);
+  expect(titles(copy("x", "Dinner"))).toEqual(["1 event on two calendars"]);
+  expect(titles(copy("x", "Dinner"), copy("y", "Dinner"))).toEqual(["2 events on two calendars"]);
+});

@@ -78,3 +78,11 @@ it.each([
 );
 it("claims no change from one day", () =>
   expect(netWorthChange(["2026-12-22"], [1], "USD")).toBeNull());
+
+it("leaves out a balance it can't share out, and has no change to tell from one day", () => {
+  const past = history([point("a", "2026-12-01", 50)]);
+  expect(netWorthHistory(past, [{ ...account("a", "cash", 1), share: null }])).toBeNull();
+  expect(netWorthChange([], [], "USD")).toBeNull();
+  expect(netWorthChange(["2026-12-22"], [10], "USD")).toBeNull();
+  expect(netWorthChange(["2026-12-01", "2026-12-22"], [], "USD")).toBeNull();
+});

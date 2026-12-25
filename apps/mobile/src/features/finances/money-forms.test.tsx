@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { approveBudget, withBucketAmount } from "./budget-amounts";
 import { FinanceBudgetPlanScreen } from "./budget-plan";
 import { balanceWords, budgetCompared } from "./budget-plan-phone";
 import { FinanceCashflowRoute } from "./cashflow";
@@ -267,19 +268,7 @@ beforeEach(() => {
     applyFinanceCategorizations: vi.fn(async ({ decisions }: { decisions: object[] }) =>
       decisions.map((item) => ({ ...item, status: "applied" })),
     ),
-    addFinanceSetupBill: vi.fn().mockResolvedValue({
-      restored: false,
-      bill: {
-        id: "bill",
-        revision: 1,
-        name: "Electric",
-        accountId: "checking",
-        amountCents: 8400,
-        currencyCode: "USD",
-        cadence: "monthly",
-        nextDate: "2026-12-24",
-      },
-    }),
+    addFinanceSetupBill: vi.fn().mockResolvedValue(addedBill),
     listFinanceRecurringObligations: vi.fn().mockResolvedValue([{ id: "bill", revision: 2 }]),
     listFinanceRecurringSchedules: vi.fn().mockResolvedValue([]),
     confirmFinanceRecurringSchedule: vi.fn().mockResolvedValue(completed({})),
@@ -983,4 +972,338 @@ it("keeps the way out of a new bill when no bank is linked", async () => {
   expect(screen.getByRole("heading", { name: "New bill" })).toBeTruthy();
   press("Close");
   expect(h.back).toHaveBeenCalledOnce();
+});
+
+// Failures, and saves that finish after the page is gone
+
+const addedBill = {
+  restored: false,
+  bill: {
+    id: "bill",
+    revision: 1,
+    name: "Electric",
+    accountId: "checking",
+    amountCents: 8400,
+    currencyCode: "USD",
+    cadence: "monthly",
+    nextDate: "2026-12-24",
+  },
+};
+/** A request that answers only when the test says so. */
+const held = () => {
+  let answer: (value: unknown) => void = () => undefined;
+  let refuse: (error: Error) => void = () => undefined;
+  const promise = new Promise((resolve, reject) => {
+    answer = resolve;
+    refuse = reject;
+  });
+  return { promise, answer, refuse };
+};
+const refused = (message: string, status = 422) =>
+  new ApiClientError({ code: "invalid_request", message, status });
+/** The page is gone, so nothing may be said on whatever the person is looking at now. */
+const saysNothing = async () => {
+  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("toast"));
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
+  h.dismiss.mockClear();
+};
+
+it("starts a new request after a bill was refused, with the server's reason", async () => {
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: power, nextCursor: null });
+  h.api.addFinanceSetupBill?.mockRejectedValue(refused("That charge was refunded."));
+  await openBill();
+  await addBill();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Not added. That charge was refunded.", { id: "toast" }),
+  );
+  await addBill();
+  await waitFor(() => expect(h.api.addFinanceSetupBill).toHaveBeenCalledTimes(2));
+  const keys = h.api.addFinanceSetupBill?.mock.calls.map(([input]) => input.idempotencyKey);
+  expect(keys?.[1]).not.toBe(keys?.[0]);
+  expect(h.back).not.toHaveBeenCalled();
+});
+
+it("says nothing about a bill once its page is gone", async () => {
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: power, nextCursor: null });
+  for (const finish of ["answer", "refuse"] as const) {
+    const request = held();
+    h.api.addFinanceSetupBill?.mockReturnValue(request.promise);
+    await openBill();
+    await addBill();
+    cleanup();
+    if (finish === "answer") request.answer(addedBill);
+    else request.refuse(new Error("offline"));
+    await saysNothing();
+  }
+});
+
+it("records how exact a restored bill is only when that is new", async () => {
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: power, nextCursor: null });
+  h.api.addFinanceSetupBill?.mockResolvedValue({ ...addedBill, restored: true });
+  const schedule = (id: string, amountBasis: string, supersedesId: string | null) => ({
+    id,
+    amountBasis,
+    supersedesId,
+    source: { kind: "obligation", id: "bill" },
+  });
+  h.api.listFinanceRecurringSchedules?.mockResolvedValue([
+    schedule("old", "fixed", null),
+    schedule("now", "variable", "old"),
+    { ...schedule("pay", "fixed", null), source: { kind: "income", id: "bill" } },
+  ]);
+  await openBill();
+  await addBill();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Brought back Electric", expect.anything()),
+  );
+  expect(h.api.confirmFinanceRecurringSchedule).not.toHaveBeenCalled();
+  cleanup();
+  h.success.mockClear();
+  await openBill();
+  press("Exactly");
+  await addBill();
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  // The one in use is replaced, never the one it had already replaced.
+  expect(h.api.confirmFinanceRecurringSchedule).toHaveBeenCalledWith(
+    expect.objectContaining({ amountBasis: "fixed", supersedesId: "now" }),
+  );
+});
+
+it.each([
+  ["no next date", { nextDate: null }],
+  ["no currency", { currencyCode: null }],
+  ["no steady rhythm", { cadence: "irregular" }],
+])("adds a bill with %s without claiming its amount was saved", async (_, missing) => {
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: power, nextCursor: null });
+  h.api.addFinanceSetupBill?.mockResolvedValue({
+    ...addedBill,
+    bill: { ...addedBill.bill, ...missing },
+  });
+  await openBill();
+  await addBill();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Added Electric. I couldn’t save that the amount changes.",
+      expect.anything(),
+    ),
+  );
+  expect(h.api.confirmFinanceRecurringSchedule).not.toHaveBeenCalled();
+});
+
+it("says what became of undoing a bill", async () => {
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: power, nextCursor: null });
+  await openBill();
+  await addBill();
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  const undo = h.success.mock.lastCall?.[1].action.onClick;
+  h.api.listFinanceRecurringObligations?.mockResolvedValue([]);
+  h.api.updateFinanceRecurringObligation?.mockResolvedValue({ status: "needs_input" });
+  undo();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith("Not undone. It needs your review in Finances.", {
+      id: "toast",
+    }),
+  );
+  // A bill that can't be found again is cancelled at the version that was added.
+  expect(h.api.updateFinanceRecurringObligation).toHaveBeenLastCalledWith("bill", {
+    expectedRevision: 1,
+    status: "cancelled",
+  });
+  h.api.updateFinanceRecurringObligation?.mockRejectedValue(refused("It was already paid."));
+  undo();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith("Not undone. It was already paid.", { id: "toast" }),
+  );
+  h.api.updateFinanceRecurringObligation?.mockRejectedValue(new Error("offline"));
+  undo();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith(expect.stringMatching(/^Couldn’t confirm it was/), {
+      id: "toast",
+    }),
+  );
+});
+
+it("writes one uneven charge with its cents, and says when there are none at all", async () => {
+  const one = charge("gym", "2026-11-03", 24.5, { merchant: "City Electric" });
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: [one], nextCursor: null });
+  await openBill();
+  expect(await screen.findByText("Found one charge, on Nov 3.")).toBeTruthy();
+  expect(screen.getByText("$24.50")).toBeTruthy();
+  press("About");
+  expect(screen.queryByText("$24.50")).toBeNull();
+  cleanup();
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: [], nextCursor: null });
+  h.params = { view: "add-bill" };
+  mount(<FinanceCashflowRoute />);
+  expect(await screen.findByText("No settled charges yet.")).toBeTruthy();
+});
+
+const nameBucket = async (name: string, chip: string) => {
+  openPlan("bucket");
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: name } });
+  fireEvent.click(await screen.findByRole("button", { name: chip }));
+};
+
+it("says nothing about a bucket once its page is gone", async () => {
+  const made = taxonomy([bucket("made", "Eating out", [])]).taxonomy;
+  const creating = held();
+  h.api.createFinanceBudgetBucket?.mockReturnValueOnce(creating.promise);
+  await nameBucket("Eating out", "Dining");
+  press("Add bucket");
+  cleanup();
+  creating.answer(made);
+  await saysNothing();
+  const revising = held();
+  h.api.reviseFinanceBudget?.mockReturnValue(revising.promise);
+  await nameBucket("Eating out", "Dining");
+  await screen.findByRole("adjustable", { name: "A month" });
+  press("$10 more");
+  press("Add bucket");
+  await waitFor(() => expect(h.api.reviseFinanceBudget).toHaveBeenCalled());
+  cleanup();
+  revising.refuse(new Error("offline"));
+  await saysNothing();
+});
+
+it("tries a refused bucket again as a new request, an unconfirmed one as the same", async () => {
+  await nameBucket("Eating out", "Dining");
+  const keys = () =>
+    h.api.createFinanceBudgetBucket?.mock.calls.map(([input]) => input.idempotencyKey) ?? [];
+  const attempt = async (error: Error, count: number) => {
+    h.api.createFinanceBudgetBucket?.mockRejectedValue(error);
+    press("Add bucket");
+    await waitFor(() => expect(h.error).toHaveBeenCalledTimes(count));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add bucket" })).toBeEnabled());
+  };
+  await attempt(new Error("offline"), 1);
+  await attempt(refused("No."), 2);
+  await attempt(refused("No."), 3);
+  expect(keys()[1]).toBe(keys()[0]);
+  expect(keys()[2]).not.toBe(keys()[1]);
+});
+
+it("gives a bucket nothing when every dollar has a job, and all that is left at most", async () => {
+  const budget = (cushion: number) =>
+    h.api.getFinanceBudget?.mockResolvedValue({
+      data: {
+        ...plan,
+        allocations: [
+          ...plan.allocations.slice(0, 2),
+          ...(cushion ? [{ key: "Reserve", kind: "buffer", amount: cushion }] : []),
+        ],
+      },
+    });
+  budget(0);
+  await nameBucket("Eating out", "Dining");
+  expect(await screen.findByText(/^Every dollar in your budget already has a job/)).toBeTruthy();
+  expect(screen.queryByRole("adjustable")).toBeNull();
+  cleanup();
+  budget(15);
+  await nameBucket("Eating out", "Dining");
+  await screen.findByRole("adjustable", { name: "A month" });
+  press("$10 more");
+  press("$10 more");
+  expect(screen.getByText("That’s all the money without another job.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "$10 more" })).toBeDisabled();
+  press("Add bucket");
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  // The whole cushion went into it, so there is no empty one left behind.
+  expect(lines()).toEqual([
+    ["Groceries", "spending", 600],
+    ["Coffee", "spending", 200],
+    ["Dining", "spending", 15],
+  ]);
+});
+
+it("splits a bucket's amount over its categories to the cent", () => {
+  const line = (categoryId: string, amount: number) =>
+    ({ key: categoryId, kind: "spending", categoryId, amount }) as const;
+  const budget = {
+    allocations: [line("a", 10), line("b", 20), { key: "Spare", kind: "buffer", amount: 5 }],
+  } as unknown as FinanceBudgetVersion;
+  const both = [
+    { id: "a", name: "A" },
+    { id: "b", name: "B" },
+  ];
+  expect(withBucketAmount(budget, both, 3100)?.map(({ amount }) => amount)).toEqual([
+    10.33, 20.67, 4,
+  ]);
+  expect(withBucketAmount(budget, both, 0)?.map(({ key, amount }) => [key, amount])).toEqual([
+    ["Spare", 35],
+  ]);
+  expect(withBucketAmount(budget, both, 3501)).toBeNull();
+  expect(withBucketAmount(budget, both, -1)).toBeNull();
+  expect(withBucketAmount(budget, [], 0)).toBeNull();
+});
+
+it("calls a budget used only when the server says that version is", async () => {
+  const api = (data: object | null, ready = true) => ({
+    getFinanceBudget: vi.fn().mockResolvedValue({ data, approvalReadiness: { ready } }),
+    approveFinanceBudget: vi.fn().mockResolvedValue({ data: { ...plan, status: "active" } }),
+  });
+  const use = (value: ReturnType<typeof api>) => approveBudget(value as never, plan, "key");
+  const active = api(plan);
+  expect(await use(active)).toBe(true);
+  expect(active.approveFinanceBudget).not.toHaveBeenCalled();
+  expect(await use(api({ ...plan, id: "newer" }))).toBe(false);
+  expect(await use(api(null))).toBe(false);
+  const blocked = api({ ...plan, status: "proposed" }, false);
+  expect(await use(blocked)).toBe(false);
+  expect(blocked.approveFinanceBudget).not.toHaveBeenCalled();
+  expect(await use(api({ ...plan, status: "proposed" }))).toBe(true);
+});
+
+it("explains a refused category, and adds nothing twice while one is being added", async () => {
+  const request = held();
+  h.api.createFinanceCategory?.mockReturnValue(request.promise);
+  await openCategory();
+  type("New category name", "Pottery");
+  press("Add category");
+  expect(screen.getByRole("button", { name: "Add category" })).toBeDisabled();
+  press("Add category");
+  request.refuse(refused("Too long."));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t add this category. Check the name and try again.",
+      { id: "toast" },
+    ),
+  );
+  expect(h.api.createFinanceCategory).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("New category name")).toHaveValue("Pottery");
+});
+
+it("closes the past charges again without moving any", async () => {
+  h.api.listFinanceTransactions?.mockResolvedValue({ items: [pastCharge("a")], nextCursor: null });
+  const onCreated = await openCategory();
+  type("New category name", "Pottery");
+  fireEvent.click(await screen.findByRole("button", { name: /^Move past charges/ }));
+  expect(screen.getByText("1 looks like this")).toBeTruthy();
+  press(/^Move past charges/);
+  expect(screen.queryByRole("button", { name: /^Leave out/ })).toBeNull();
+  press("Add category");
+  await waitFor(() => expect(onCreated).toHaveBeenCalled());
+  expect(h.api.applyFinanceCategorizations).not.toHaveBeenCalled();
+});
+
+it("puts what is spent most first, and the rest behind More", async () => {
+  const many = Array.from({ length: 9 }, (_, index) =>
+    category(`31000000-0000-4000-8000-00000000000${index}`, `Kind ${index}`),
+  );
+  h.api.getFinanceCategories?.mockResolvedValue([...many, category(DINING, "Dining")]);
+  openPlan("bucket");
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: /^(Kind|Dining)/ })[0]).toHaveTextContent(
+      "Dining",
+    ),
+  );
+  expect(screen.queryByRole("button", { name: "Kind 8" })).toBeNull();
+  press("More");
+  press("Kind 8");
+  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  // Taken out again, it leaves nothing to give an amount to.
+  expect(await screen.findByText("A month")).toBeTruthy();
+  press("Kind 8");
+  expect(screen.queryByText("A month")).toBeNull();
 });

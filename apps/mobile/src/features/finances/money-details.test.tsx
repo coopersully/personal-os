@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
+import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { NetWorthLayers } from "./accounts-picture";
@@ -830,4 +832,259 @@ it("leads on from a plan that was replaced, removed or could not load", async ()
   expect(await screen.findByText("I couldn’t load your plan")).toBeTruthy();
   fireEvent.click(await button("Back"));
   expect(h.router.back).toHaveBeenCalled();
+});
+
+// What an account's commands say
+
+const refusal = (message: string, status = 422) =>
+  new ApiClientError({ code: "invalid_request", message, status });
+/** A request that answers only when the test says so. */
+const held = () => {
+  let answer: (value: unknown) => void = () => undefined;
+  let refuse: (error: Error) => void = () => undefined;
+  const promise = new Promise((resolve, reject) => {
+    answer = resolve;
+    refuse = reject;
+  });
+  return { promise, answer, refuse };
+};
+const accept = (label: string) => {
+  const choices = vi.mocked(Alert.alert).mock.lastCall?.[2];
+  act(() => choices?.find((choice) => choice.text === label)?.onPress?.());
+};
+const said = (kind: "success" | "error" | "info", words: string | RegExp) =>
+  waitFor(() =>
+    expect(h.toast[kind]).toHaveBeenLastCalledWith(
+      typeof words === "string" ? words : expect.stringMatching(words),
+      expect.objectContaining({ id: "toast" }),
+    ),
+  );
+const commands = {
+  "Sync account": { method: "syncFinanceAccount", provider: "plaid", run: () => {} },
+  "Stop tracking account": {
+    method: "disconnectFinanceAccount",
+    provider: "plaid",
+    run: () => accept("Stop tracking"),
+  },
+  "Remove account": {
+    method: "deleteFinanceAccount",
+    provider: "manual",
+    run: () => accept("Remove"),
+  },
+};
+const command = async (label: keyof typeof commands, answer: ReturnType<typeof vi.fn>) => {
+  const { method, provider, run } = commands[label];
+  h.api[method] = answer;
+  openAccount([account({ provider })]);
+  fireEvent.click(await screen.findByRole("button", { name: label }));
+  run();
+};
+
+it.each([
+  ["Sync account", vi.fn().mockResolvedValue(1), "success", /1 record updated/],
+  ["Sync account", vi.fn().mockResolvedValue(0), "success", /Nothing new/],
+  ["Sync account", vi.fn().mockRejectedValue(refusal("No")), "error", /couldn’t sync/],
+  ["Sync account", vi.fn().mockRejectedValue(new Error("x")), "error", /^Couldn’t confirm the/],
+  [
+    "Stop tracking account",
+    vi.fn().mockResolvedValue({ outcome: "failed", communication: { headline: "Try later" } }),
+    "error",
+    "Try later",
+  ],
+  [
+    "Stop tracking account",
+    vi.fn().mockResolvedValue({ outcome: "submitted", communication: { headline: "Asked" } }),
+    "info",
+    "Asked",
+  ],
+  ["Stop tracking account", vi.fn().mockRejectedValue(refusal("No")), "error", /still tracked/],
+  [
+    "Stop tracking account",
+    vi.fn().mockRejectedValue(new Error("x")),
+    "error",
+    /^Couldn’t confirm/,
+  ],
+  ["Remove account", vi.fn().mockRejectedValue(refusal("No", 409)), "error", /depends on it/],
+  ["Remove account", vi.fn().mockRejectedValue(refusal("No")), "error", /Nothing was changed/],
+  ["Remove account", vi.fn().mockRejectedValue(new Error("x")), "error", /^Couldn’t confirm/],
+] as const)("%s says what really happened (%#)", async (label, answer, kind, words) => {
+  await command(label, answer);
+  await said(kind, words);
+  expect(h.router.back).not.toHaveBeenCalled();
+});
+
+it("counts an account that is already gone as removed", async () => {
+  await command("Remove account", vi.fn().mockRejectedValue(refusal("Gone", 404)));
+  await said("success", "Account removed");
+  expect(h.router.back).toHaveBeenCalledOnce();
+});
+
+it("says nothing about an account once its page is gone", async () => {
+  for (const label of Object.keys(commands) as (keyof typeof commands)[])
+    for (const finish of ["answer", "refuse"] as const) {
+      h.toast.dismiss.mockClear();
+      const request = held();
+      await command(label, vi.fn().mockReturnValue(request.promise));
+      cleanup();
+      if (finish === "answer") request.answer({ outcome: "completed" });
+      else request.refuse(new Error("offline"));
+      await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
+    }
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(h.router.back).not.toHaveBeenCalled();
+});
+
+// Messages that did not arrive
+
+const compose = async (text: string) => {
+  mount(<FinanceAssistantScreen />);
+  const field = await screen.findByLabelText("Message nohmi");
+  fireEvent.change(field, { target: { value: text } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+  press("Send message");
+  return field;
+};
+
+it.each([
+  ["other words", { text: "Something else", caseId: null, recordRefs: [] }],
+  ["a review's own thread", { text: "Can I go?", caseId: "case", recordRefs: [] }],
+  [
+    "a transaction attached",
+    { text: "Can I go?", caseId: null, recordRefs: [{ kind: "transaction", id: "a" }] },
+  ],
+])("keeps the draft when the receipt found is for %s", async (_, receipt) => {
+  h.api.sendFinanceConversationMessage = vi.fn().mockRejectedValue(new Error("lost"));
+  h.api.getFinanceConversationReceipt = vi.fn().mockResolvedValue(receipt);
+  const field = await compose("Can I go?");
+  await waitFor(() => expect(h.api.getFinanceConversationReceipt).toHaveBeenCalled());
+  await said("error", /^Couldn’t confirm delivery/);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+  expect(field).toHaveValue("Can I go?");
+  press("Send message");
+  await waitFor(() => expect(h.api.sendFinanceConversationMessage).toHaveBeenCalledTimes(2));
+  const [first, second] = h.api.sendFinanceConversationMessage.mock.calls;
+  expect(second).toEqual(first);
+});
+
+it("says nothing about a message once the conversation is gone", async () => {
+  for (const finish of ["answer", "refuse"] as const) {
+    h.toast.dismiss.mockClear();
+    const request = held();
+    h.api.sendFinanceConversationMessage = vi.fn().mockReturnValue(request.promise);
+    await compose("Can I go?");
+    await waitFor(() => expect(h.api.sendFinanceConversationMessage).toHaveBeenCalled());
+    cleanup();
+    if (finish === "answer") request.answer({ id: "sent" });
+    else request.refuse(new Error("offline"));
+    await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
+  }
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("says nothing about a plan's approval once its page is gone", async () => {
+  for (const finish of ["answer", "refuse"] as const) {
+    h.toast.dismiss.mockClear();
+    const request = held();
+    reviewPlan(proposal, { approveFinanceBudget: vi.fn().mockReturnValue(request.promise) });
+    const use = await button("Use this budget");
+    await waitFor(() => expect(use).toBeEnabled());
+    fireEvent.click(use);
+    cleanup();
+    if (finish === "answer") request.answer({ data: { ...proposal, status: "active" } });
+    else request.refuse(new Error("offline"));
+    await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
+  }
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.router.back).not.toHaveBeenCalled();
+});
+
+const lunch = { id: "lunch", merchant: "Corner market", amount: 42, currencyCode: "USD" };
+const about = (value: Record<string, unknown> = {}) => {
+  h.params = { transactionId: "lunch" };
+  h.api.getFinanceTransaction = vi.fn().mockResolvedValue({ data: { ...lunch, ...value } });
+};
+
+it("clears an attached message once its receipt proves it arrived, and only then", async () => {
+  about();
+  const receipt = (id: string, kind = "transaction") => ({
+    text: "What is this?",
+    caseId: null,
+    recordRefs: [{ kind, id }],
+  });
+  for (const other of [receipt("dinner"), receipt("lunch", "account")]) {
+    h.api.sendFinanceConversationMessage = vi.fn().mockRejectedValue(new Error("lost"));
+    h.api.getFinanceConversationReceipt = vi.fn().mockResolvedValue(other);
+    const field = await compose("What is this?");
+    await waitFor(() => expect(h.api.getFinanceConversationReceipt).toHaveBeenCalled());
+    await act(async () => {});
+    expect(field).toHaveValue("What is this?");
+    cleanup();
+  }
+  h.api.getFinanceConversationReceipt = vi.fn().mockResolvedValue(receipt("lunch"));
+  const field = await compose("What is this?");
+  await waitFor(() => expect(field).toHaveValue(""));
+  expect(h.api.sendFinanceConversationMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ recordRefs: [{ kind: "transaction", id: "lunch" }] }),
+  );
+});
+
+it("never lets go of an attachment over another unfinished draft", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const show = () => (
+    <QueryClientProvider client={client}>
+      <FinanceAssistantScreen />
+    </QueryClientProvider>
+  );
+  const view = render(show());
+  const write = async (text: string) =>
+    fireEvent.change(await screen.findByLabelText("Message nohmi"), { target: { value: text } });
+  await write("How much is left?");
+  about();
+  view.rerender(show());
+  expect(await screen.findByText(/^Corner market/)).toBeTruthy();
+  await write("What is this?");
+  press("Remove transaction attachment");
+  expect(h.toast.error).toHaveBeenLastCalledWith(
+    "Finish your other draft before removing this attachment.",
+  );
+  expect(h.router.setParams).not.toHaveBeenCalled();
+  await write("");
+  press("Remove transaction attachment");
+  expect(h.router.setParams).toHaveBeenCalled();
+});
+
+it("says when the attached transaction loads, or is not the one asked about", async () => {
+  about();
+  const reading = held();
+  h.api.getFinanceTransaction = vi.fn().mockReturnValue(reading.promise);
+  mount(<FinanceAssistantScreen />);
+  expect(await screen.findByText("Loading transaction…")).toBeTruthy();
+  reading.answer({ data: { ...lunch, id: "someone-else" } });
+  expect(await screen.findByText("Transaction unavailable")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Message nohmi"), { target: { value: "Hm" } });
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+});
+
+it("changes whose an account is only when the answer is a new one", async () => {
+  openAccount([account()]);
+  const choose = async (answer: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: /^Whose it is/ }));
+    fireEvent.click(screen.getByRole("radio", { name: answer }));
+  };
+  // Sharing asks for the part first, and going back to one owner leaves it as it was.
+  await choose("Shared");
+  expect(await screen.findByLabelText("Ownership percentage")).toBeTruthy();
+  await choose("Just yours");
+  await waitFor(() => expect(screen.queryByLabelText("Ownership percentage")).toBeNull());
+  expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
+  openAccount([account({ ownershipType: "joint", ownershipShare: 0.5 })]);
+  await choose("Just yours");
+  await waitFor(() =>
+    expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(
+      "checking",
+      expect.objectContaining({ ownershipType: "individual", ownershipShare: 1 }),
+    ),
+  );
 });

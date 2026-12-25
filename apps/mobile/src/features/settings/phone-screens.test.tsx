@@ -384,6 +384,22 @@ describe("Settings home", () => {
     expect(h.api.getTodaySetup).not.toHaveBeenCalled();
   });
 
+  it("says what is off, and shows the mail accounts while the bank can’t be read", async () => {
+    h.push = null;
+    h.api.getTodaySetup?.mockResolvedValue({
+      morningBriefing: { enabled: false, minute: 450 },
+      decisionAlerts: { enabled: false },
+      agents: { mail: false, tasks: false, calendar: false, finances: false, coordinator: false },
+    });
+    h.api.listFinanceAccounts?.mockRejectedValue(new Error("offline"));
+    show(<PhoneSettingsHome />);
+    await within(await row("Morning briefing")).findByText("Off");
+    expect(within(await row("Agents")).getByText("Off")).toBeVisible();
+    await within(await row("Accounts")).findByText("1 mail, 1 calendar");
+    // This phone hasn’t said yet what may interrupt, so the row doesn’t guess.
+    expect(await row("Interruptions")).toHaveTextContent(/^Interruptions$/);
+  });
+
   it("says what may interrupt, what is connected and when, in a few words", () => {
     const alerts = { decisions: false, finance: false, mail: false };
     expect(interruptionsLine(alerts)).toBe("Off");
@@ -474,6 +490,19 @@ describe("Agents", () => {
     expect(screen.getAllByText("Turn on")).toHaveLength(5);
   });
 
+  it("leaves out what it doesn’t know: an agent’s app, its last run, one the server doesn’t list", async () => {
+    h.api.getAgentOverview?.mockResolvedValue(
+      overview({
+        agents: [agent("coordinator", { surface: null }), agent("tasks", { lastRunAt: null })],
+        runs: [],
+      }),
+    );
+    show(<AgentsOverviewScreen />);
+    expect(within(await row("Coordinator")).getByText("Ranks Today · on your agent")).toBeVisible();
+    expect(within(await row("Tasks")).getByText("No runs yet")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Mail" })).toBeNull();
+  });
+
   it("says when the history didn’t load and reads it again", async () => {
     h.api.getAgentOverview?.mockRejectedValueOnce(new Error("offline"));
     show(<AgentsOverviewScreen />);
@@ -514,6 +543,104 @@ describe("One agent’s steps", () => {
     h.params = { agent: "chores" };
     show(<AgentUpkeepScreen />);
     expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/agents");
+  });
+
+  it("opens only the agents of the account’s own workspaces, and none signed out", async () => {
+    h.workspaces = ["finances"];
+    for (const other of ["mail", "coordinator"]) {
+      h.params = { agent: other };
+      show(<AgentUpkeepScreen />);
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/agents");
+      cleanup();
+    }
+    h.params = { agent: "finances" };
+    show(<AgentUpkeepScreen />);
+    expect(await row("Check the budget")).toBeVisible();
+    expect(h.menu.map(({ id }) => id)).toEqual(["page"]);
+    choose("Schedule");
+    expect(h.router.push).toHaveBeenCalledOnce();
+    cleanup();
+    h.signedIn = false;
+    expect(show(<AgentUpkeepScreen />).container).toBeEmptyDOMElement();
+  });
+
+  it("gives every step an icon, also one added after this version", async () => {
+    h.params = { agent: "mail" };
+    const step = (id: string) => ({ id, title: id, owner: "nohmi" as const, enabled: true });
+    h.api.getAgentOverview?.mockResolvedValue(
+      overview({
+        agents: [
+          agent("mail", { steps: [step("unknown")] }),
+          agent("tasks", { steps: [step("newest")] }),
+        ],
+      }),
+    );
+    const icon = async (title: string) => {
+      const found = (await screen.findByText(title)).closest("div")?.parentElement;
+      return found?.parentElement?.querySelector("[data-icon]")?.getAttribute("data-icon");
+    };
+    show(<AgentUpkeepScreen />);
+    expect(await icon("unknown")).toBe("comment");
+    cleanup();
+    h.params = { agent: "tasks" };
+    show(<AgentUpkeepScreen />);
+    expect(await icon("newest")).toBe("bolt");
+  });
+
+  it("says a coordinator is off, or runs in an app it can’t name", async () => {
+    h.params = { agent: "coordinator" };
+    h.api.getAgentOverview?.mockResolvedValue(allOff());
+    show(<AgentUpkeepScreen />);
+    expect(await screen.findByText("Not turned on yet")).toBeVisible();
+    expect(screen.queryByText("Last run")).toBeNull();
+    cleanup();
+    h.api.getAgentOverview?.mockResolvedValue(
+      overview({ agents: [agent("coordinator", { surface: null })] }),
+    );
+    show(<AgentUpkeepScreen />);
+    expect(await screen.findByText("On its own schedule, on your agent")).toBeVisible();
+  });
+
+  it("turns Finances on from its own page, until a step waits to be saved", async () => {
+    h.params = { agent: "finances" };
+    h.api.getAgentOverview?.mockResolvedValue(allOff());
+    show(<AgentUpkeepScreen />);
+    expect(await screen.findByText("Not turned on yet")).toBeVisible();
+    fireEvent.click(await row("Turn on"));
+    expect(h.share).not.toHaveBeenCalled();
+    expect(h.router.push).toHaveBeenCalledOnce();
+    fireEvent.click(await row("Add step"));
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+    expect(await row("Save")).toBeDisabled();
+  });
+
+  it("changes one of two own steps and leaves the other as it is", async () => {
+    h.params = { agent: "finances" };
+    const own = (id: string, enabled = true) => ({ id, title: id, text: "Do it", enabled });
+    h.api.getFinanceAgentSteps?.mockResolvedValue({
+      ...financeSteps,
+      overlay: { defaults: [], added: [own("First"), own("Second", false)] },
+      steps: [{ id: "later", kind: "default", title: "A new step", locked: false, enabled: true }],
+    });
+    show(<AgentUpkeepScreen />);
+    expect(within(await row("Second")).getByText("Your step · Off")).toBeVisible();
+    fireEvent.click(await row("First"));
+    fireEvent.change(screen.getByRole("textbox", { name: "What to do" }), {
+      target: { value: "Do it twice" },
+    });
+    // A second tap closes the step, and its change stays.
+    fireEvent.click(await row("First"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(await row("Save"));
+    await waitFor(() =>
+      expect(h.api.updateFinanceAgentSteps).toHaveBeenCalledWith({
+        expectedVersion: 3,
+        overlay: {
+          defaults: [],
+          added: [{ ...own("First"), text: "Do it twice" }, own("Second", false)],
+        },
+      }),
+    );
   });
 
   it("lists what a workspace agent does and turns it off after asking", async () => {

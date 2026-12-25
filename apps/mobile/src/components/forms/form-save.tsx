@@ -53,37 +53,52 @@ export function FormSave({
       }}
     >
       {solid ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled }}
-          disabled={disabled}
-          onPress={onPress}
-          style={({ pressed }) => ({
-            marginBottom,
-            height: glassButtonSize.floating,
-            minWidth: glassButtonSize.floating,
-            paddingHorizontal: icon ? 0 : 24,
-            borderRadius: glassButtonSize.floating / 2,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: fill,
-            opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
-            ...(icon && { boxShadow: "0px 10px 24px -10px rgba(0,0,0,0.5)" }),
-          })}
-        >
-          {icon ? (
-            <Icon name={icon} size={24} color={ink} />
-          ) : (
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.3}
-              style={{ color: ink, fontSize: 17, fontWeight: "600" }}
-            >
-              {label}
-            </Text>
-          )}
-        </Pressable>
+        <>
+          {/* A button that waits is faint: the form under it must not show through. */}
+          <View
+            testID="save-backing"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: marginBottom,
+              borderRadius: glassButtonSize.floating / 2,
+              backgroundColor: t.canvas,
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            onPress={onPress}
+            style={({ pressed }) => ({
+              marginBottom,
+              height: glassButtonSize.floating,
+              minWidth: glassButtonSize.floating,
+              paddingHorizontal: icon ? 0 : 24,
+              borderRadius: glassButtonSize.floating / 2,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: fill,
+              opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+              ...(icon && { boxShadow: "0px 10px 24px -10px rgba(0,0,0,0.5)" }),
+            })}
+          >
+            {icon ? (
+              <Icon name={icon} size={24} color={ink} />
+            ) : (
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
+                style={{ color: ink, fontSize: 17, fontWeight: "600" }}
+              >
+                {label}
+              </Text>
+            )}
+          </Pressable>
+        </>
       ) : (
         <GlassButton
           size="floating"

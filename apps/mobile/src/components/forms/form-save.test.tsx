@@ -129,6 +129,8 @@ it("retains explicit offset authority without subscribing to duplicate keyboard 
   expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "120px" });
   expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "16px" });
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  // While it waits it is faint, so it stands on the page's own color.
+  expect(screen.getByTestId("save-backing")).toHaveStyle({ bottom: "16px" });
   expect(h.subscribe).not.toHaveBeenCalled();
   frame(510);
   hide();

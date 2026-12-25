@@ -300,3 +300,33 @@ it("takes back both the answers and the remembered shop on Undo", async () => {
   expect(h.undoFinanceReviewAnswer).toHaveBeenCalledWith("a", { expectedRevision: "2" });
   expect(await screen.findByText("Always Eating out?")).toBeTruthy();
 });
+
+it("names the shops only for what is still waiting, and leaves out what was put off", async () => {
+  h.listDecisionDeferrals.mockResolvedValue({
+    date: "2026-12-17",
+    deferred: [
+      { workspace: "finances", id: "lamp", revision: "1" },
+      // Another workspace's, or an older version, hides nothing here.
+      { workspace: "mail", id: "a", revision: "1" },
+      { workspace: "finances", id: "b", revision: "0" },
+    ],
+  });
+  mount();
+  expect(await screen.findByText("Corner Coffee · 2 charges")).toBeTruthy();
+  expect(screen.queryByText(/^Lamp store/)).toBeNull();
+});
+
+it("says a yes without a remembered shop only files the charges", async () => {
+  h.previewFinanceRule.mockRejectedValue(new Error("offline"));
+  open = [row("a", "SQ *CORNER COFFEE")];
+  mount();
+  await screen.findByText("Always Eating out?");
+  press(/^Yes/);
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "1 charge filed. I’ll ask again about the next one.",
+      expect.objectContaining({ id: "toast" }),
+    ),
+  );
+  expect(h.manageFinanceRule).not.toHaveBeenCalled();
+});

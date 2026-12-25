@@ -297,6 +297,68 @@ it("opens the pickers, and closes without saving", () => {
   expect(h.api.createTask).not.toHaveBeenCalled();
 });
 
+it("keeps a project's task in the project, with a deadline as its reminder", async () => {
+  h.params = { projectId: fund, listId: home };
+  h.api.listSharedProjects.mockResolvedValue([
+    { id: fund, name: "Move", access: "member", members: [], notes: null, targetDate: null },
+  ]);
+  h.api.createTask.mockResolvedValue({ id: "new", revision: 1 });
+  show(<TaskNew />);
+  type("Task", "Send form by friday 45m");
+  // The project says where it goes, so there is no list to choose and no day until one is given.
+  expect(screen.queryByRole("button", { name: "Inbox" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Due Tomorrow", pressed: true })).toBeVisible();
+  press("More");
+  expect(h.replace).toHaveBeenCalledWith({
+    pathname: "/task-editor",
+    params: expect.objectContaining({ projectId: fund, title: "Send form", estimate: "45" }),
+  });
+  expect(h.replace.mock.calls[0]?.[0].params).not.toHaveProperty("workDay");
+  await ready("Add task");
+  press("Add task");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.createTask).toHaveBeenCalledWith(
+    expect.objectContaining({ projectId: fund, listId: home, workDay: null, estimateMinutes: 45 }),
+  );
+  expect(h.success.mock.calls.at(-1)?.[0]).toBe("Added · Due Tomorrow");
+});
+
+it("hands an empty task to the full editor before the lists have loaded", () => {
+  h.api.listTaskLists.mockReturnValue(new Promise(() => {}));
+  show(<TaskNew />);
+  press("More");
+  expect(h.replace).toHaveBeenCalledWith({
+    pathname: "/task-editor",
+    params: { kind: "task", workDay: "2026-12-24" },
+  });
+});
+
+it("gives a later day back from its chip, and closes a picker from the chip that opened it", () => {
+  show(<TaskNew />);
+  type("Task", "dentist monday");
+  press("Mon, Dec 28");
+  expect(screen.queryByRole("button", { name: "Mon, Dec 28" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Pick a date" })).toBeVisible();
+  press("Reminder");
+  expect(screen.getByLabelText(/^Remind me/)).toBeVisible();
+  press("Reminder");
+  expect(screen.queryByLabelText(/^Remind me/)).toBeNull();
+});
+
+it("lets a refused task be changed, since it was never saved", async () => {
+  h.api.createTask.mockRejectedValueOnce(
+    new ApiClientError({ status: 400, code: "bad", message: "Too long" }),
+  );
+  show(<TaskNew />);
+  type("Task", "Renew passport");
+  await ready("Add task");
+  press("Add task");
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+  await ready("Add task");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(h.back).not.toHaveBeenCalled();
+});
+
 it("sends an unsure save again exactly as it was", async () => {
   h.api.createTask.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "new" });
   show(<TaskNew />);

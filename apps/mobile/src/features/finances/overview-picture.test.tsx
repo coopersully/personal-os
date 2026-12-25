@@ -395,6 +395,37 @@ it("raises the sun when the paycheck arrives, with the bills and the rest below"
   expect(screen.queryByText("Harbor payroll")).toBeNull();
 });
 
+it("counts the bills it can't name, and says how long the rest lasts", async () => {
+  const show = async (values: Partial<FinancePayday>) => {
+    cleanup();
+    h.api.getFinancePayday?.mockResolvedValue({
+      ...payday,
+      state: "ready",
+      paycheck,
+      ...values,
+    });
+    open(<PaydayPhone />);
+    await screen.findByRole("heading", { name: "It’s payday" });
+  };
+  await show({ billsBeforePaydayCents: 90_000, billsBeforePaydayCount: 2 });
+  expect(await screen.findByText("Electric is covered")).toBeTruthy();
+  expect(screen.getByText("1 more bill is covered")).toBeTruthy();
+  h.api.listFinanceRecurringOccurrences?.mockRejectedValue(new Error("offline"));
+  await show({ billsBeforePaydayCents: 90_000, billsBeforePaydayCount: 2 });
+  expect(screen.getByText("2 bills are covered")).toBeTruthy();
+  await show({ billsBeforePaydayCents: 90_000, billsBeforePaydayCount: 1 });
+  expect(screen.getByText("1 bill is covered")).toBeTruthy();
+  await show({ nextPayday: addDays(today, 1), safeToSpendCents: 9_000 });
+  // One day isn't "a day until": the whole amount is.
+  expect(screen.getByText(/^\$90 until/)).toBeTruthy();
+  await show({ safeToSpendCents: 0 });
+  expect(screen.queryByText("Everyday money is set")).toBeNull();
+  await show({ safeToSpendCents: -5_000, heldCents: 0 });
+  expect(screen.getByText("After bills")).toBeTruthy();
+  await show({ safeToSpendCents: null });
+  expect(screen.queryByText(/^Short before/)).toBeNull();
+});
+
 it("says plainly what the payday page knows before a paycheck, or without one", async () => {
   const title = (values: Partial<FinancePayday>) =>
     paydayPicture({ ...payday, ...values }, false).title;

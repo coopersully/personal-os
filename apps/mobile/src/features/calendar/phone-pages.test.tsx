@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -1125,4 +1126,224 @@ it("saves a normal day, with the check-ins that are on beside it", async () => {
   expect(h.back).toHaveBeenCalledTimes(1);
   await press("Skip");
   expect(h.back).toHaveBeenCalledTimes(2);
+});
+
+/* What a page says when something is missing, refused or unusual. */
+
+const refusal = (status: number, code = "not_found") =>
+  new ApiClientError({ status, code, message: "refused" });
+
+it.each([
+  ["changed since", 409, "calendar_event_conflict"],
+  ["was deleted since", 404, "calendar_event_not_found"],
+])("doesn’t move an event that %s it was read", async (_name, status, code) => {
+  const review = event("review", "Review", "19:00", "20:00", {
+    attendees: [{ email: "sam@example.test" }],
+  });
+  const gym = event("gym", "Gym", "19:30", "20:30", { provider: "local" });
+  h.api.listEvents = vi.fn().mockResolvedValue([review, gym]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([review, gym]));
+  h.api.updateEvent = vi.fn().mockRejectedValue(refusal(status, code));
+  mount(<CalendarRoute />);
+  await press(/^Move it:/);
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith(
+      "The decision changed. Check the latest proposal.",
+      expect.anything(),
+    ),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["changed since", refusal(409, "calendar_event_conflict")],
+  ["can’t be reached", new TypeError("Network request failed")],
+])("says when held time that %s can’t be taken off", async (_name, failure) => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(withDeck());
+  h.api.deleteEvent = vi.fn().mockRejectedValue(failure);
+  mount(<CalendarRoute />);
+  await press(/^Hold it:/);
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  undo();
+  await waitFor(() => expect(h.api.deleteEvent).toHaveBeenCalled());
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+});
+
+it("keeps several home events when asked to, and counts what is still tentative", async () => {
+  h.deviceZone = "America/Chicago";
+  const choir = event("choir", "Choir", "23:50", "23:59", { location: "Chapel" });
+  const maybe = (id: string) =>
+    event(id, `Maybe ${id}`, "23:55", "23:59", { status: "tentative", calendarId: "gone" });
+  const events = [dinner, choir, maybe("one"), maybe("two")];
+  h.api.listEvents = vi.fn().mockResolvedValue(events);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer(events));
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("2 events are still tentative")).toBeVisible();
+  await press(/^Hide 2:/);
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Hid 2 events", expect.anything()));
+  undo();
+  await waitFor(async () => expect((await saved()).away).toBeNull());
+  await press(/^Keep/);
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Kept them", expect.anything()));
+  expect((await saved()).away).toEqual({ zone: "America/Chicago", hide: null });
+});
+
+it("asks about an event whose calendar is no longer listed", async () => {
+  const lost = { ...table, calendarId: "gone" };
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner, lost]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, lost]));
+  mount(<CalendarRoute />);
+  expect(await button("Dinner reservation, Wed 6:15 PM, Another calendar")).toBeVisible();
+});
+
+it.each([400, 404])("shows events when the server can’t list copies (%s)", async (status) => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.listEventCopies = vi.fn().mockRejectedValue(refusal(status));
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(await button(/^Dinner with Maya/)).toBeVisible();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
+it("shows events when their copies can’t be read", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.listEventCopies = vi.fn().mockRejectedValue(new Error("offline"));
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(await button(/^Dinner with Maya/)).toBeVisible();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
+it("names the other calendars an event is on, but not its own or an unknown one", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.listEventCopies = vi.fn().mockResolvedValue([
+    {
+      eventId: "dinner",
+      copies: [
+        busyCopy,
+        { ...busyCopy, id: "own", calendarId: "personal" },
+        { ...busyCopy, id: "lost", calendarId: "gone" },
+      ],
+    },
+  ]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(await screen.findByText(/also on Work$/)).toBeVisible();
+});
+
+it("hides tasks from the day and brings them back, and says when several calendars are stale", async () => {
+  h.api.listCalendars = vi
+    .fn()
+    .mockResolvedValue([personal, work].map((one) => ({ ...one, lastSyncedAt: null })));
+  h.api.updateWorkspaceSettings = vi.fn(async (_workspace, { preferences }) => ({
+    workspace: "calendar",
+    preferences: { weekStartsOn: "sunday", ...preferences },
+  }));
+  mount(<CalendarRoute />);
+  await press("Day");
+  await press(/^2 calendars may be out of date/);
+  expect(h.push).toHaveBeenLastCalledWith("/settings/calendar");
+  await press("Menu: Hide tasks and reminders");
+  await press("Menu: Show tasks and reminders");
+  expect(await button("Menu: Hide tasks and reminders")).toBeVisible();
+});
+
+it("offers to connect a calendar when there are none", async () => {
+  h.api.listCalendars = vi.fn().mockResolvedValue([]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(await button(/^No calendars yet/)).toHaveTextContent("Connect or create one");
+});
+
+it("shows what a flight, a read-only calendar and a blocked one mean on the event’s page", async () => {
+  const flight = {
+    ...dinner,
+    title: "Flight 512 LGA to ORD",
+    calendarId: "holidays",
+    blocks: [{ calendarId: "work", eventId: "block", mode: "busy" }],
+  } as unknown as CalendarEvent;
+  h.api.listEvents = vi.fn().mockResolvedValue([flight]);
+  h.api.listEventCopies = vi.fn().mockResolvedValue([{ eventId: "dinner", copies: [busyCopy] }]);
+  await openEvent(flight);
+  expect(await heading("One flight, 2 copies")).toBeVisible();
+  await press("More options");
+  expect(screen.getByText(/Read only/)).toBeVisible();
+  expect(screen.getByText(/^Work \(/)).toBeVisible();
+});
+
+it("finds an event’s copies from the page of one of them", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.listEventCopies = vi.fn().mockResolvedValue([{ eventId: "dinner", copies: [busyCopy] }]);
+  await openEvent(busyCopy);
+  expect(await heading("One event, 2 copies")).toBeVisible();
+});
+
+it("opens an event from a server that lists neither people nor reminders", async () => {
+  await openEvent({ ...dinner, attendees: undefined, reminders: undefined } as never);
+  await press("More options");
+  expect(screen.queryByText("Reminders")).toBeNull();
+});
+
+it("says when an event crosses noon", async () => {
+  await openEvent(event("lunch", "Long lunch", "16:30", "18:00"));
+  expect(screen.getByText("Today, 11:30 AM to 1:00 PM")).toBeVisible();
+});
+
+it("takes the day and time from the title, and names a day without its own name", async () => {
+  h.params = { day: "2026-12-09", time: "18:00" };
+  mount(<CalendarEventEditRoute />);
+  const title = await screen.findByRole("textbox", { name: "Event title" });
+  fireEvent.change(title, { target: { value: "Dentist Tue 2 pm" } });
+  await press(/^Use /);
+  expect(title).toHaveValue("Dentist");
+  expect(await screen.findByText("Tue, Dec 15")).toBeVisible();
+  expect(screen.getByText("2:00 to 2:30 PM")).toBeVisible();
+  // An all-day event has no hours to say.
+  await press("Change the time");
+  fireEvent.click(screen.getByRole("switch", { name: "All day" }));
+  expect(screen.queryByText("2:00 to 2:30 PM")).toBeNull();
+});
+
+it("offers one calendar without a choice, and no time until there is a real one", async () => {
+  h.params = { day: "2026-12-09", time: "18:00" };
+  h.api.listCalendars = vi.fn().mockResolvedValue([{ ...personal, color: null }]);
+  mount(<CalendarEventEditRoute />);
+  await screen.findByRole("textbox", { name: "Event title" });
+  fireEvent.click(screen.getByRole("button", { name: "Calendar, Personal" }));
+  expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
+  await press("Change the time");
+  fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "" } });
+  expect(await screen.findByText("Choose a time")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps the draft still while it is being saved", async () => {
+  h.params = { day: "2026-12-09", time: "18:00" };
+  const pending = Promise.withResolvers<CalendarEvent>();
+  h.api.createEvent = vi.fn().mockReturnValue(pending.promise);
+  mount(<CalendarEventEditRoute />);
+  fireEvent.change(await screen.findByRole("textbox", { name: "Event title" }), {
+    target: { value: "Drinks" },
+  });
+  await press("Add event");
+  await waitFor(() => expect(h.api.createEvent).toHaveBeenCalledOnce());
+  expect(screen.getByRole("button", { name: "Change the time" })).toBeDisabled();
+  pending.resolve({ ...dinner, id: "made" });
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+});
+
+it("says what is wrong with a calendar, and what an unnamed account is", async () => {
+  const source = work.source as NonNullable<Calendar["source"]>;
+  h.api.listCalendars = vi.fn().mockResolvedValue([
+    { ...personal, color: null, source: null },
+    {
+      ...work,
+      source: { ...source, health: { ...source.health, state: "reconnect", message: null } },
+    },
+  ]);
+  h.api.listEventCopies = vi.fn().mockRejectedValue(new Error("offline"));
+  mount(<CalendarsPage />);
+  expect(await heading("Other calendars")).toBeVisible();
+  expect(screen.getByText("Reconnect this account to update")).toBeVisible();
 });

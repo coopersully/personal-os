@@ -9305,7 +9305,7 @@ Read the Finance Spending dashboard for the exact account/category selection, da
 
 ## get_finance_status
 
-Preferred complete-workspace Finance status operation. Read readiness, freshness, outstanding work, active or recoverable maintenance, and open questions for the selected scope. With no arguments, inspect all outstanding work; questions and approvals remain pending rather than guessed.
+Preferred complete-workspace Finance status operation. Read readiness, freshness, outstanding work, active or recoverable maintenance, and open questions for the selected scope. With no arguments, inspect all outstanding work; questions and approvals remain pending rather than guessed. recommendedNextOperation names a step in nohmi, which is not always a tool; explain_finance_upkeep_blocker lists every blocker and the tool, if any, that clears it.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

@@ -363,7 +363,7 @@ describe.sequential("connector service Mail synchronization", () => {
     const owned = await fixture();
     const unsent = (id: string, mailboxId: string) => {
       const thread = remoteThread(id, start, { arrivals: [], mailboxIds: [mailboxId] });
-      const from = { address: owned.account.email, name: null };
+      const from = { address: owned.account.email ?? "", name: null };
       return {
         ...thread,
         from,

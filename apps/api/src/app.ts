@@ -215,7 +215,7 @@ import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
   parseBody,
-  requestIp,
+  requestSource,
   requireHuman,
   requireScope,
 } from "./routes/support.js";
@@ -235,6 +235,7 @@ import { registerWeekPlanRoutes } from "./routes/week-plan.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
+import { hashToken } from "./security.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
@@ -423,6 +424,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     maxRequests: 10,
     now: () => now().getTime(),
     windowMs: 5 * 60_000,
+  });
+  // A signed-in person types the address these go to; bound how many one account can send.
+  const confirmationEmailRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
+  });
+  // Anyone can type an address here; bound how many reset emails one inbox can be sent.
+  const recoveryEmailRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 15 * 60_000,
   });
   const auth = createAuthService({
     db: dependencies.db,
@@ -1215,7 +1228,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
 
   const waitlist = createWaitlist(dependencies, email, now);
   const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
-    const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
+    const source = requestSource(context, dependencies.config.trustProxy);
     const result = authRateLimiter.check(`${context.req.path}:${source}`);
     if (!result.allowed) {
       context.header("retry-after", String(result.retryAfterSeconds));
@@ -1311,6 +1324,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.post("/v1/auth/recovery", async (context) => {
     const input = await parseBody(context, requestPasswordResetInputSchema);
+    // Counted before looking for an account, so a refusal doesn't say whether there is one.
+    const limit = recoveryEmailRateLimiter.check(hashToken(input.email));
+    if (!limit.allowed) {
+      context.header("retry-after", String(limit.retryAfterSeconds));
+      throw new AppError("rate_limited", "Too many reset emails. Try again in a few minutes.");
+    }
     const reset = await auth.createPasswordResetToken(input.email);
     if (reset) {
       try {
@@ -1764,8 +1783,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/me", async (context) =>
     context.json({ user: await auth.getUser(context.get("principal").userId) }),
   );
+  function limitConfirmationEmail(context: Context<AppEnv>) {
+    const result = confirmationEmailRateLimiter.check(context.get("principal").userId);
+    if (result.allowed) return;
+    context.header("retry-after", String(result.retryAfterSeconds));
+    throw new AppError("rate_limited", "Too many confirmation emails. Try again in a few minutes.");
+  }
   app.patch("/v1/me", requireHuman, async (context) => {
     const input = await parseBody(context, updateUserInputSchema);
+    if (input.email !== undefined) limitConfirmationEmail(context);
     const user = await auth.updateUser(context.get("principal").userId, input);
     if (input.email !== undefined) await sendEmailVerification(user.email, user.id);
     return context.json({ user });
@@ -1779,6 +1805,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }),
   );
   app.post("/v1/auth/email-verification", async (context) => {
+    limitConfirmationEmail(context);
     const user = await auth.getUser(context.get("principal").userId);
     await sendEmailVerification(user.email, user.id);
     return context.body(null, 204);
@@ -2322,7 +2349,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
-    const token = await auth.createEmailVerificationToken(userId);
+    const token = await auth.createEmailVerificationToken(userId, emailAddress);
     const url = `${dependencies.config.appBaseUrl}/?verifyEmail=${encodeURIComponent(token)}`;
     await email.send({
       html: `<p>Confirm your email address for nohmi:</p><p><a href="${url}">Confirm email</a></p>`,

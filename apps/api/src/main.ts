@@ -6,6 +6,7 @@ import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { financeReconciliationDiagnostic } from "./finance-reconciliation-errors.js";
+import { jobFailureLine } from "./job-failure.js";
 import { knowledgePurgeFailureLine } from "./knowledge/purge-service.js";
 import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa-fixture-clock.js";
 import {
@@ -76,7 +77,7 @@ const scheduler = setInterval(() => {
   });
   runtimeLifecycle.startBackgroundTask("scheduled-mail-rule-dispatch", async () => {
     await app.dispatchDueMailRuleWork().catch((error: unknown) => {
-      process.stderr.write(`[personal-os] scheduled Mail rule dispatch failed: ${String(error)}\n`);
+      process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));
       throw error;
     });
   });
@@ -118,7 +119,7 @@ runtimeLifecycle.startBackgroundTask("icloud-mail-idle-supervisor", () =>
 );
 runtimeLifecycle.startBackgroundTask("startup-mail-rule-dispatch", async () => {
   await app.dispatchDueMailRuleWork().catch((error: unknown) => {
-    process.stderr.write(`[personal-os] scheduled Mail rule dispatch failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));
     throw error;
   });
 });
@@ -152,7 +153,7 @@ async function dispatchAccountRepairs(): Promise<void> {
   try {
     await app.runFinanceAccountRepairs();
   } catch (error) {
-    process.stderr.write(`[personal-os] finance account repair tick failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("finance account repair tick", error));
   }
 }
 
@@ -189,16 +190,14 @@ async function dispatchFinanceMaintenance(): Promise<void> {
 
 async function dispatchMailIngestOutbox(): Promise<void> {
   await app.dispatchMailIngestOutbox().catch((error: unknown) => {
-    process.stderr.write(`[personal-os] Mail ingest outbox dispatch failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("Mail ingest outbox dispatch", error));
     throw new Error("Mail ingest outbox dispatch failed.");
   });
 }
 
 async function dispatchFinanceChannelOutbox(): Promise<void> {
   const result = await app.dispatchFinanceChannelOutbox().catch((error: unknown) => {
-    process.stderr.write(
-      `[personal-os] Finance channel outbox dispatch failed: ${String(error)}\n`,
-    );
+    process.stderr.write(jobFailureLine("Finance channel outbox dispatch", error));
     throw new Error("Finance channel outbox dispatch failed.");
   });
   if (result.retried || result.conflicts || result.rescheduled)
@@ -215,7 +214,7 @@ async function dispatchFinanceBackfill(): Promise<void> {
   try {
     await app.backfillFinanceLearning();
   } catch (error) {
-    process.stderr.write(`[personal-os] finance learning backfill failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("finance learning backfill", error));
     throw error;
   }
 }
@@ -235,7 +234,7 @@ async function dispatchTextingRecovery(): Promise<void> {
   const pass = app.runTextingRecovery();
   if (pass)
     await pass.catch((error: unknown) => {
-      process.stderr.write(`[personal-os] Texting recovery failed: ${String(error)}\n`);
+      process.stderr.write(jobFailureLine("Texting recovery", error));
       throw error;
     });
 }
@@ -266,9 +265,7 @@ async function dispatchFinanceSetupIntegrity(): Promise<void> {
         `[personal-os] repaired Finance setup after scanning ${result.processed} records: ${result.profilesDemoted} unapproved profiles demoted, ${result.categoriesInserted} default categories inserted.\n`,
       );
   } catch (error) {
-    process.stderr.write(
-      `[personal-os] Finance setup integrity backfill failed: ${String(error)}\n`,
-    );
+    process.stderr.write(jobFailureLine("Finance setup integrity backfill", error));
     throw error;
   }
 }
@@ -281,9 +278,7 @@ async function dispatchFinanceLedgerIntegrity(): Promise<void> {
         `[personal-os] reconciled finance ledger for ${result.processed} users: ${result.paired} matched pairs, ${result.confirmedMovements} confirmed movement records.\n`,
       );
   } catch (error) {
-    process.stderr.write(
-      `[personal-os] finance ledger integrity backfill failed: ${String(error)}\n`,
-    );
+    process.stderr.write(jobFailureLine("finance ledger integrity backfill", error));
     throw error;
   }
 }
@@ -296,7 +291,7 @@ async function dispatchFinanceCashflowInsights(): Promise<void> {
         `[personal-os] refreshed finance cash-flow patterns for ${result.processed} users.\n`,
       );
   } catch (error) {
-    process.stderr.write(`[personal-os] finance cash-flow backfill failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("finance cash-flow backfill", error));
     throw error;
   }
 }

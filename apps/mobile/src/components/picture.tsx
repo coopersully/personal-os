@@ -123,7 +123,7 @@ function WaitingWords({ ink, label, figure }: { ink: string; label: string; figu
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={long ? `${label}. Still loading…` : label}
       accessibilityState={{ busy: true }}
     >
       <Pulse>
@@ -240,12 +240,7 @@ export function Picture({
       </KeyElement>
       {/* A button holds still while the words above it pop. */}
       {!!actions && <View style={{ paddingHorizontal: 18 }}>{actions}</View>}
-      <KeyElement
-        ready={!waiting}
-        after={motion.step * 2}
-        origin="center bottom"
-        style={{ marginTop: 12 }}
-      >
+      <KeyElement ready={!waiting} after={motion.step * 2} wide style={{ marginTop: 12 }}>
         <View
           pointerEvents="none"
           accessible={!!artLabel}

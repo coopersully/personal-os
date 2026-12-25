@@ -1,4 +1,4 @@
-import type { Calendar, CalendarToday } from "@personal-os/domain";
+import type { Calendar, CalendarOccurrence, CalendarToday } from "@personal-os/domain";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type ReactNode, useEffect, useRef } from "react";
@@ -22,14 +22,7 @@ import {
   type useCalendarToday,
   useNow,
 } from "./data";
-import {
-  daySky,
-  daySkyLabel,
-  finishedEvents,
-  mayMissRepeating,
-  missingRepeating,
-  todayHeadline,
-} from "./day-sky";
+import { daySky, daySkyLabel, finishedEvents, todayHeadline } from "./day-sky";
 import { DaySkyPicture, daySkyHeight } from "./day-sky-picture";
 import { PageRow, Patch, Quiet, RowGroup, solidColor } from "./phone-parts";
 import { useQuestionAnswer } from "./question-answers";
@@ -37,9 +30,8 @@ import { AwayRows, PairTiles } from "./question-parts";
 import { awayQuestion, type CalendarQuestion, clashQuestion, pairQuestion } from "./questions";
 import { AddedForYou, MergedForYou, RestOfToday } from "./rest-of-today";
 import { maybeSame, withoutEvents } from "./same-event";
-import { nextOnYourDay, todayAt } from "./today";
-import { currentAnswer } from "./today-view";
-import type { CalendarsById } from "./ui";
+import { currentAnswer, nextOnYourDay, occurrenceEvent, todayAt } from "./today";
+import { type CalendarsById, openEvent } from "./ui";
 
 const soon = 60 * 60_000;
 const openCalendars = () => router.push("/settings/calendar");
@@ -129,11 +121,7 @@ export function TodayPage({
               id: "calendar-lead",
               label: `Open ${headline.lead.event.title}`,
               icon: "info" as const,
-              onPress: () =>
-                router.push({
-                  pathname: "/calendar-event",
-                  params: { id: headline.lead?.event.id as string },
-                }),
+              onPress: () => openEvent(occurrenceEvent(headline.lead as CalendarOccurrence)),
             },
           ]
         : []),
@@ -170,7 +158,6 @@ export function TodayPage({
       : dayPicture({ title: headline.title, detail: headline.detail, lead: true });
     const missing = [
       !events.events && eventsFailed ? "Events from earlier today couldn’t be loaded." : null,
-      earlier(today) === "repeating" ? missingRepeating : null,
     ].filter((words) => words !== null);
     const rest = (
       <>
@@ -256,13 +243,6 @@ export function TodayPage({
     </PictureScreen>
   );
 
-  function earlier(day: CalendarToday) {
-    return !events.events
-      ? "unread"
-      : mayMissRepeating(events.events, day, calendars, now)
-        ? "repeating"
-        : "complete";
-  }
   function dayPicture({
     title,
     detail,
@@ -289,7 +269,14 @@ export function TodayPage({
       actions: lead && headline?.lead && <AttendanceButtons event={headline.lead.event} />,
       art: <DaySkyPicture sky={sky} />,
       artHeight: daySkyHeight,
-      artLabel: daySkyLabel(sky, earlier(day)),
+      artLabel: daySkyLabel(
+        sky,
+        !events.events
+          ? "unread"
+          : day.freeTime.unexpandedRepeatingEvents
+            ? "repeating"
+            : "complete",
+      ),
     };
   }
   function headPicture(question: CalendarQuestion, day: CalendarToday): PictureProps {

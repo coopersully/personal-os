@@ -1,4 +1,4 @@
-dev.preview.widgets: 7586
+dev.preview.widgets: 6506
 done
 ios.png
 lock.png

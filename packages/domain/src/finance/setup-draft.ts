@@ -437,6 +437,25 @@ export function nextPayCalendarDate(
 const semimonthlyDaysSchema = z
   .tuple([z.number().int().min(1).max(27), z.number().int().min(2).max(31)])
   .refine(([first, second]) => first < second, "Enter two different days in order.");
+/** A corrected pay schedule: how often it arrives, both paydays when twice a month, the next one. */
+export const financePayScheduleSchema = z
+  .object({
+    cadence: financeSetupPayCadenceSchema.exclude(["irregular"]),
+    nextDate: isoDateSchema.describe("The next payday, after today."),
+    semimonthlyDays: semimonthlyDaysSchema
+      .optional()
+      .describe(
+        "Only for semimonthly pay: both days of the month in order, such as [15, 31]. A day past a month's end means its last day.",
+      ),
+  })
+  .strict()
+  .refine(
+    ({ cadence, nextDate, semimonthlyDays }) =>
+      cadence === "semimonthly"
+        ? !!semimonthlyDays && !!nextPayCalendarDate(nextDate, cadence, semimonthlyDays)
+        : semimonthlyDays === undefined,
+    { message: "Enter two payday numbers including the upcoming date.", path: ["semimonthlyDays"] },
+  );
 const manualSetupPaySchema = z
   .object({
     accountId: idSchema.optional(),

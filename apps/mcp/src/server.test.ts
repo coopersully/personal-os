@@ -2951,6 +2951,20 @@ describe("Personal OS MCP server", () => {
       expectedRevision: 3,
       status: "active",
     });
+    const schedule = {
+      cadence: "semimonthly",
+      nextDate: "2026-12-31",
+      semimonthlyDays: [15, 31],
+    };
+    await client.callTool({
+      arguments: { id, expectedRevision: 3, status: "active", schedule },
+      name: "update_finance_income_stream",
+    });
+    expect(api.updateFinanceIncomeStream).toHaveBeenLastCalledWith(id, {
+      expectedRevision: 3,
+      status: "active",
+      schedule,
+    });
     await client.callTool({
       arguments: {
         effectiveDate: "2026-07-01",

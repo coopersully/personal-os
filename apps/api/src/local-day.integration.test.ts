@@ -4,12 +4,17 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   executionPolicySettings,
+  financeBudgetVersions,
   mailThreads,
   migrateDatabase,
   users,
 } from "@personal-os/database";
 import { updateFinanceProfileInputSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
+import { loadFinanceAuthorization } from "./finance/context.js";
+import { createProfileBudgetService } from "./finance/profile-budget-service.js";
+import { createSetupService } from "./finance/setup-service.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceService } from "./finance-service.js";
 import { createMailService } from "./mail-service.js";
@@ -132,5 +137,35 @@ describe.sequential("dates in the person's own time zone", () => {
       expect.anything(),
       expect.anything(),
     );
+  });
+
+  it("starts the first money plan in this month on the last evening of it", async () => {
+    const userId = await person("America/Los_Angeles");
+    await database.db.insert(executionPolicySettings).values({ reviewBypassEnabled: true, userId });
+    // 6 PM on December 31 in Los Angeles.
+    const now = () => new Date("2027-01-01T02:00:00Z");
+    const setup = createSetupService({
+      db: database.db,
+      now,
+      planning: createProfileBudgetService({ db: database.db, now }),
+    });
+    await setup.setupFinances(
+      { operation: "prepare_budget" },
+      await loadFinanceAuthorization({
+        db: database.db,
+        principal: {
+          actorId: userId,
+          actorType: "user",
+          scopes: new Set(["finances:write"]),
+          userId,
+        },
+        requestId: "first-plan",
+      }),
+    );
+    const plans = await database.db
+      .select({ effectiveFrom: financeBudgetVersions.effectiveFrom })
+      .from(financeBudgetVersions)
+      .where(eq(financeBudgetVersions.userId, userId));
+    expect(plans).toEqual([{ effectiveFrom: "2026-12" }]);
   });
 });

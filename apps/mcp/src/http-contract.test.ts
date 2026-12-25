@@ -68,6 +68,15 @@ describe("public MCP protected-resource metadata", () => {
         );
         return;
       }
+      const outage = /^Bearer outage-(\d+)$/.exec(request.headers.authorization ?? "")?.[1];
+      if (outage === "0") {
+        request.socket.destroy();
+        return;
+      }
+      if (outage) {
+        response.writeHead(Number(outage)).end();
+        return;
+      }
       if (
         request.url !== "/v1/assistant/context" ||
         request.headers.authorization !== "Bearer knowledge-test"
@@ -189,6 +198,28 @@ await import("./apps/mcp/src/http.ts");`,
     });
     expect(contextResources).toContain("https://localhost/mcp");
   });
+
+  it.each([
+    ["401", 401],
+    ["403", 403],
+    ["429", 429],
+    ["500", 503],
+    ["502", 503],
+    ["0", 503],
+  ])(
+    "answers an API reply of %s with %i, asking for a new login only when it is refused",
+    async (reply, status) => {
+      const response = await fetch(`${origin}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer outage-${reply}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(response.status).toBe(status);
+      const refused = status === 401 || status === 403;
+      expect(response.headers.has("www-authenticate")).toBe(refused);
+      expect(response.headers.get("retry-after")).toBe(refused ? null : "5");
+    },
+  );
 
   it("advertises knowledge scopes on both discovery routes without granting access", async () => {
     const aliases = [

@@ -57,6 +57,7 @@ vi.mock("react-native-svg", () => ({
   Ellipse: "ellipse",
   G: "g",
   LinearGradient: "linearGradient",
+  Mask: "mask",
   Path: "path",
   Rect: "rect",
   Stop: "stop",

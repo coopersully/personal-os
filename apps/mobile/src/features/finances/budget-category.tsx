@@ -126,7 +126,6 @@ export function FinanceBudgetCategoryScreen() {
           item,
           today: timezone ? spendingToday(timezone) : null,
           failed: query.isError,
-          dark: t.dark,
         })}
       >
         {body}

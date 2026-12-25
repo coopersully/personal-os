@@ -12,7 +12,7 @@ import {
 import { WorkspaceDock } from "../../components/workspace-dock";
 import { AccountMenuPanel, WorkspaceHeader } from "../../components/workspace-header";
 import { useWorkspaceAccess } from "../../navigation/access";
-import { workspaceOrder } from "../../navigation/workspace-motion";
+import { workspaceOrder } from "../../navigation/workspace-order";
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { leaveConversation } from "../mail/composer-guard";

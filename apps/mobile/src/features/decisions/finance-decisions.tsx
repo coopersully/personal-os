@@ -23,6 +23,7 @@ import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import { dayAndTime, relativeTime } from "../../components/when";
+import { useShownInterval } from "../../navigation/shown";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
@@ -88,7 +89,7 @@ function DecisionQueue({
   const show = (w: WorkspaceDecisionRef["workspace"]) => !workspace || workspace === w;
   const settings = {
     enabled: Boolean(owner),
-    refetchInterval: 15_000,
+    refetchInterval: useShownInterval(15_000),
     meta: { scopedReadFeedback: true },
   };
   const finance = useQuery({

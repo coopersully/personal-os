@@ -13,6 +13,7 @@ import { Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { dayAndTime } from "../../components/when";
+import { useShownInterval } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
@@ -77,9 +78,11 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
+  const often = useShownInterval(15_000);
+  const seldom = useShownInterval(60_000);
   const reads = (workspace: InboxWorkspace) => ({
     enabled: Boolean(owner) && workspaces.includes(workspace),
-    refetchInterval: 15_000,
+    refetchInterval: often,
     meta: { scopedReadFeedback: true },
     queryKey: ["decisions", owner, workspace],
   });
@@ -90,7 +93,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   // A paycheck lands at most every few days, so its questions are read less often.
   const payday = useQuery({
     ...reads("finances"),
-    refetchInterval: 60_000,
+    refetchInterval: seldom,
     queryKey: ["decisions", owner, "payday"],
     queryFn: () => api.getFinancePayday(),
   });
@@ -104,7 +107,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   });
   const deferrals = useQuery({
     enabled: Boolean(owner),
-    refetchInterval: 15_000,
+    refetchInterval: often,
     staleTime: 15_000,
     meta: { scopedReadFeedback: true },
     queryKey: ["decisions", owner, "deferred"],

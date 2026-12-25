@@ -162,7 +162,6 @@ const pages: readonly TourPage[] = [
           lines: ["Are you free for a", "picnic on Saturday?"],
         }}
         waiting={1}
-        handled={9}
       />
     ),
   },

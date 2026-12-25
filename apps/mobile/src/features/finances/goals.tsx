@@ -328,6 +328,7 @@ export function goalPicture(
   if (!goal)
     return {
       ...plain,
+      ...(state === "loading" && { palette: picturePalette.checking, waiting: true }),
       title: {
         loading: "Finding your goal",
         failed: "I couldn’t load this goal",

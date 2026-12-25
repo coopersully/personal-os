@@ -61,9 +61,11 @@ function useOverviewPicture(cash: string | null) {
     return {
       glance,
       picture: {
-        palette: picturePalette.fog,
+        palette: glance.isError ? picturePalette.fog : picturePalette.checking,
+        waiting: !glance.isError,
+        titleSize: glance.isError ? undefined : ("small" as const),
         title: glance.isError ? "Can’t check your money right now" : "Checking your money",
-        art: <FogPicture known={false} />,
+        art: glance.isError && <FogPicture known={false} />,
         artHeight: fogHeight,
       },
     };

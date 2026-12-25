@@ -1,12 +1,12 @@
 import * as Haptics from "expo-haptics";
 import { type Href, router, useIsFocused, usePathname, useSegments } from "expo-router";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Animated, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useWorkspaceAccess } from "../navigation/access";
 import { leaveTo } from "../navigation/leave-to";
 import { useStablePan } from "../navigation/use-stable-pan";
-import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
+import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
 import { Chevron } from "./chevron";
 import { useMenuWorkspaces, type Workspace, workspaceAt } from "./current-workspace";
@@ -122,7 +122,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   // A detail page's menu is about that one thing, so its own rows stand alone.
   const actions = detail && page?.menu ? page.menu : [...(page?.menu ?? []), ...usual];
   return (
-    <Animated.View style={[styles.bar, motion && regionMotion(motion.workspaceProgress, 10)]}>
+    <View style={styles.bar}>
       {detail ? (
         <DetailItems
           tone={tone}
@@ -190,7 +190,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
         </>
       )}
       {!detail && <MoreCircle tone={tone} actions={actions} />}
-    </Animated.View>
+    </View>
   );
 }
 

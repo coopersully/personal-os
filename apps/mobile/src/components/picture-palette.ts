@@ -18,8 +18,10 @@ export const picturePalette = {
   okay: { top: "#0c3626", middle: "#17603f", bottom: "#2c8a5c", ink: white, dark: true },
   tight: { top: "#4a2408", middle: "#8a4a10", bottom: "#a8621a", ink: white, dark: true },
   fog: { top: "#343c42", middle: "#4c575f", bottom: "#66737a", ink: white, dark: true },
-  mint: { top: "#dcefe0", bottom: "#c3e2cb", ink, dark: false },
-  mintDark: { top: "#13271c", bottom: "#1b3828", ink: white, dark: true },
+  /** Finances before its answer is in: its own green, too gray to say anything is okay. */
+  checking: { top: "#22332f", middle: "#33483f", bottom: "#4b6257", ink: white, dark: true },
+  /** Spending and buckets, bluer than the green that says money is okay. */
+  spending: { top: "#04382f", middle: "#07584a", bottom: "#0c7a5f", ink: white, dark: true },
   payday: { top: "#ffdf9c", middle: "#f7b95d", bottom: "#5da77d", ink, dark: false },
   ground: { top: "#07252f", bottom: "#0e4252", ink: white, dark: true },
   calendar: { top: "#08214f", middle: "#0f3f8c", bottom: "#2c67b8", ink: white, dark: true },

@@ -24,6 +24,7 @@ import { RoundButton } from "../../components/round-button";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
+import { useShownInterval } from "../../navigation/shown";
 import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
@@ -248,7 +249,7 @@ export function TaskListScreen({
     queryKey: ["tasks", "workspace", query],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => api.listTaskWorkspace({ ...query, cursor: pageParam, limit: 30 }),
-    refetchInterval: query.sort === "auto" ? 60_000 : false,
+    refetchInterval: useShownInterval(query.sort === "auto" ? 60_000 : false),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   // Outside a list or project the server leaves archived containers out of every status but

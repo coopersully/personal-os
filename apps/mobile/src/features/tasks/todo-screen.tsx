@@ -101,6 +101,7 @@ export function TodoScreen() {
       picture={{
         palette: picturePalette[picture.sky],
         title: picture.title,
+        waiting: "waiting" in picture,
         detail: picture.detail,
         artHeight: archHeight,
         art: picture.arch && <TodayArch {...picture.arch} />,

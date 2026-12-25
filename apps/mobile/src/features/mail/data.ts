@@ -12,6 +12,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { useSettingsResource } from "../settings/data";
 import {
@@ -68,7 +69,7 @@ export function useMailUpkeep(poll = false) {
     queryKey: ["mail", owner, "managed-hosts"],
     queryFn: () => api.getManagedMailHostSetup(),
     enabled: !!owner,
-    refetchInterval: poll ? 5000 : false,
+    refetchInterval: useShownInterval(poll ? 5000 : false),
     meta: { scopedReadFeedback: true },
   });
 }

@@ -26,6 +26,7 @@ import { Pressable, type StyleProp, Text, View, type ViewStyle } from "react-nat
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { GlassSurface } from "../../components/glass-surface";
 import { Modal } from "../../components/modal";
+import { useShownInterval } from "../../navigation/shown";
 import { tabular } from "../../theme";
 import { useAuth } from "../auth/context";
 import { InboxStack } from "../decisions/inbox-stack";
@@ -91,7 +92,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       receivedAt: Date.now(),
     }),
     enabled: !!owner,
-    refetchInterval: 60_000,
+    refetchInterval: useShownInterval(60_000),
     // A step checked on the Lock Screen is newer than any read, so opening nohmi always rereads.
     refetchOnWindowFocus: "always",
     meta: { scopedReadFeedback: true },

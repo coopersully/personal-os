@@ -37,7 +37,7 @@ import { NewBucket } from "./new-bucket";
 import { formatMoney } from "./presentation";
 import { PushedPage } from "./pushed-page";
 import { IconTile, iconTone, moneyTone, SheetRow, SheetRows } from "./sheet";
-import { bucketArtHeight, SpendingWater } from "./spending-picture";
+import { BucketBar, bucketArtHeight, bucketColor, SpendingWater } from "./spending-picture";
 import {
   Card,
   Copy,
@@ -82,12 +82,12 @@ export function bucketsPicture(
   taxonomy: FinanceBudgetBucketTaxonomy | null | undefined,
   month: string,
   failed: boolean,
-  dark: boolean,
 ): PictureProps {
   const plain = { palette: picturePalette.fog, art: null, artHeight: 44 };
   if (taxonomy === undefined)
     return {
       ...plain,
+      ...(!failed && { palette: picturePalette.checking, waiting: true, titleSize: "small" }),
       title: failed ? "I couldn’t load your buckets" : "Adding up your buckets",
     };
   if (!taxonomy?.buckets.length)
@@ -96,7 +96,7 @@ export function bucketsPicture(
       title: "No buckets yet",
       detail: "Put categories together, like restaurants and coffee, and watch them as one.",
     };
-  const palette = dark ? picturePalette.mintDark : picturePalette.mint;
+  const palette = picturePalette.spending;
   const name = shortMonth(`${month}-01`);
   const limited = addUp(taxonomy.rollups.filter((item) => item.budgeted > 0));
   if (!limited.budgeted)
@@ -129,7 +129,6 @@ export function bucketsPicture(
         spentLabel={label}
         usualLabel=""
         tight={limited.spent > limited.budgeted * 0.85}
-        dark={dark}
       />
     ),
     artHeight: bucketArtHeight,
@@ -148,8 +147,6 @@ function bucketWords(rollup: Rollup | undefined, categories: number) {
     .filter(Boolean)
     .join(" · ");
 }
-const share = (rollup: Rollup | undefined) =>
-  rollup?.budgeted ? rollup.spent / rollup.budgeted : undefined;
 
 /** Budget buckets on iPhone: one list, each with what it has used of its limit. */
 function BucketsPicturePage({ month }: { month: string }) {
@@ -166,23 +163,25 @@ function BucketsPicturePage({ month }: { month: string }) {
         <PictureScreen
           tabBar={false}
           refreshScope={financeReads}
-          picture={bucketsPicture(query.data && taxonomy, month, query.isError, t.dark)}
+          picture={bucketsPicture(query.data && taxonomy, month, query.isError)}
         >
           <ReadState query={query}>
-            <SheetRows>
-              {taxonomy?.buckets.map((bucket) => {
+            <View style={{ gap: 10 }}>
+              {taxonomy?.buckets.map((bucket, place) => {
                 const look = looks("budget_bucket", bucket.id);
                 const icon = look.icon
                   ? lookIcon(look, "", "categoryLayers")
                   : categoryIcon(bucket.name, undefined, "bucket");
                 const rollup = rollups.get(bucket.id);
                 return (
-                  <SheetRow
+                  <BucketBar
                     key={bucket.id}
-                    title={bucket.name}
+                    name={bucket.name}
+                    icon={icon}
+                    color={bucketColor(icon, place, look.color)}
+                    spent={rollup?.spent ?? 0}
+                    limit={rollup?.budgeted || null}
                     detail={bucketWords(rollup, bucket.categories.length)}
-                    progress={share(rollup)}
-                    leading={<IconTile icon={icon} tone={look.color ?? iconTone(icon)} />}
                     accessibilityHint="Edit this bucket"
                     onPress={() =>
                       router.push({
@@ -194,14 +193,16 @@ function BucketsPicturePage({ month }: { month: string }) {
                 );
               })}
               {rest && (rest.spent > 0 || rest.budgeted > 0) && (
-                <SheetRow
-                  title="Not in a bucket"
+                <BucketBar
+                  name="Not in a bucket"
+                  icon="categoryTags"
+                  color={moneyTone.gray}
+                  spent={rest.spent}
+                  limit={rest.budgeted || null}
                   detail={bucketWords(rest, 0)}
-                  progress={share(rest)}
-                  leading={<IconTile icon="categoryTags" tone={moneyTone.gray} />}
                 />
               )}
-            </SheetRows>
+            </View>
           </ReadState>
           {/* The last row scrolls clear of the round button. */}
           <View style={{ height: 72 }} />

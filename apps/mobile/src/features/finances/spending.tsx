@@ -1006,7 +1006,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           : (waiting ?? whole).isError
             ? "failed"
             : "loading",
-      dark: t.dark,
     });
     return (
       <PictureScreen

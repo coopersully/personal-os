@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
@@ -383,7 +384,7 @@ export function useCalendarToday(enabled = true) {
     queryFn: () => api.getCalendarToday(),
     enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
-    refetchInterval: 5 * 60_000,
+    refetchInterval: useShownInterval(5 * 60_000),
   });
   return {
     ...read,

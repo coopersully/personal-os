@@ -60,6 +60,7 @@ vi.mock("react-native-svg", () => ({
   Defs: "defs",
   G: "g",
   LinearGradient: "linearGradient",
+  Mask: "mask",
   Path: "path",
   Rect: "rect",
   Stop: "stop",
@@ -280,7 +281,7 @@ it("opens on today's sky, with the next event as the sentence and every control 
     },
   ]);
   mount(<CalendarRoute />);
-  expect(screen.getByRole("heading", { name: "Loading your day" })).toBeVisible();
+  expect(screen.getByRole("progressbar", { name: "Loading your day" })).toBeVisible();
   expect(await heading("Weekly 1:1 in 30 minutes")).toBeVisible();
   expect(screen.getByText("10:30.")).toBeVisible();
   expect(

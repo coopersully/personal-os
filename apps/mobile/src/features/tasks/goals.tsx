@@ -230,7 +230,8 @@ const plainSkies = {
 /** No goal to climb yet, so the sky holds only words. */
 const plainSky = (state: keyof typeof plainSkies): PictureProps => ({
   ...plainSkies[state],
-  palette: picturePalette.fog,
+  palette: state === "loading" ? picturePalette.summit : picturePalette.fog,
+  waiting: state === "loading",
   art: null,
   // The drawing usually follows a load, so its room is kept.
   artHeight: state === "loading" ? summitHeight : 44,

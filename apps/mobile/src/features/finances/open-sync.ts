@@ -2,6 +2,7 @@ import { createFinanceOpenSync } from "@personal-os/api-client/finance-open-sync
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
+import { useShown } from "../../navigation/shown";
 import { useFinance } from "./data";
 
 /**
@@ -11,12 +12,14 @@ import { useFinance } from "./data";
  */
 export function useFinanceOpenSync() {
   const { api, owner } = useFinance();
+  // The workspace can be loaded before it is opened, and stays when another one is.
+  const shown = useShown();
   const client = useQueryClient();
   // `session.api()` is a new client on every render; only the owner should restart this.
   const latestApi = useRef(api);
   latestApi.current = api;
   useEffect(() => {
-    if (!owner) return;
+    if (!owner || !shown) return;
     const sync = createFinanceOpenSync({
       owner,
       refresh: () => {
@@ -32,5 +35,5 @@ export function useFinanceOpenSync() {
       subscription.remove();
       sync.dispose();
     };
-  }, [client, owner]);
+  }, [client, owner, shown]);
 }

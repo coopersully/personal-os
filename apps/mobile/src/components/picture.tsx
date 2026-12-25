@@ -2,8 +2,10 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react"
 import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { motion, tabular } from "../theme";
-import { Arrived, motionIsStill, playMotion } from "./motion";
+import { useLongWait } from "./long-wait";
+import { KeyElement, motionIsStill, playMotion } from "./motion";
 import type { PicturePalette } from "./picture-palette";
+import { Pulse } from "./pulse";
 
 /** Drawings are designed on a 390-point-wide canvas and scale with the phone. */
 export const pictureWidth = 390;
@@ -27,6 +29,11 @@ export type PictureProps = {
   lead?: ReactNode;
   /** What the drawing says, as a sentence. It is the page's heading. */
   title: string;
+  /**
+   * The page is still loading: bars stand where the words will be, on the page's own sky, and
+   * `title` is only what VoiceOver says.
+   */
+  waiting?: boolean | undefined;
   /** "small" for a title that only names the big number under it. */
   titleSize?: "small" | undefined;
   /** One big number under the title, already formatted. */
@@ -96,11 +103,52 @@ function FadingSky({ palette, onDone }: { palette: PicturePalette; onDone: () =>
   );
 }
 
+/** Bars as tall as the sentence and the line under it, in the sky's own ink. */
+function WaitingWords({ ink, label, figure }: { ink: string; label: string; figure: boolean }) {
+  const long = useLongWait();
+  const bar = (width: `${number}%`, height: number, marginTop: number, opacity: number) => (
+    <View
+      key={width}
+      style={{
+        width,
+        height,
+        marginTop,
+        opacity,
+        borderRadius: height / 2,
+        backgroundColor: ink,
+      }}
+    />
+  );
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityState={{ busy: true }}
+    >
+      <Pulse>
+        {figure
+          ? [bar("38%", 14, 3, 0.16), bar("56%", 42, 10, 0.2), bar("70%", 14, 11, 0.14)]
+          : [bar("68%", 28, 4, 0.2), bar("48%", 14, 14, 0.14)]}
+      </Pulse>
+      {/* It takes the place of the space under the bars, so the page doesn't move. */}
+      <View style={{ height: 0 }}>
+        {long && (
+          <Text maxFontSizeMultiplier={1.6} style={{ color: ink, fontSize: 14, marginTop: 10 }}>
+            Still loading…
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 /** The sky, the sentence and the drawing. `PictureScreen` puts it at the top of a page. */
 export function Picture({
   palette,
   lead,
   title,
+  waiting = false,
   titleSize,
   figure,
   detail,
@@ -116,23 +164,19 @@ export function Picture({
   // Keeps the tabs under the drawing above the round button on a 667-point-high phone.
   const canvas =
     typeof art === "function" && windowHeight < 700 ? Math.round(artHeight * 0.64) : artHeight;
-  // When the drawing takes the place of the plain sky, the sky changes and the new words arrive.
-  const drawn = !!art;
-  const [shown, setShown] = useState({ drawn, palette });
+  // Once the page knows what to say, the sky it waited under clears away over the new one.
+  const known = !waiting && !!art;
+  const [shown, setShown] = useState({ known, palette });
   const [fading, setFading] = useState<PicturePalette | null>(null);
-  const [changes, setChanges] = useState(0);
   if (
-    shown.drawn !== drawn ||
+    shown.known !== known ||
     shown.palette.top !== palette.top ||
     shown.palette.bottom !== palette.bottom
   ) {
-    setShown({ drawn, palette });
-    if (drawn && !shown.drawn && !motionIsStill()) {
+    setShown({ known, palette });
+    if (known && !shown.known && shown.palette.top !== palette.top && !motionIsStill())
       setFading(shown.palette);
-      setChanges(changes + 1);
-    }
   }
-  const Words = changes ? Arrived : View;
   return (
     <View style={{ paddingTop: inset + 16 }}>
       {/* A pull shows more sky, not a strip of page above it. */}
@@ -148,20 +192,24 @@ export function Picture({
       />
       <Sky palette={palette} />
       {fading && <FadingSky palette={fading} onDone={() => setFading(null)} />}
-      <Words key={changes} style={{ paddingHorizontal: 18 }}>
-        {lead}
-        <Text
-          accessibilityRole="header"
-          maxFontSizeMultiplier={1.6}
-          style={{
-            color: palette.ink,
-            ...(titleSize === "small"
-              ? { fontSize: 16, lineHeight: 20 }
-              : { fontSize: 33, lineHeight: 36, fontWeight: "700", letterSpacing: -0.9 }),
-          }}
-        >
-          {title}
-        </Text>
+      <View style={{ paddingHorizontal: 18 }}>{lead}</View>
+      <KeyElement ready={!waiting} style={{ paddingHorizontal: 18 }}>
+        {waiting ? (
+          <WaitingWords ink={palette.ink} label={title} figure={titleSize === "small"} />
+        ) : (
+          <Text
+            accessibilityRole="header"
+            maxFontSizeMultiplier={1.6}
+            style={{
+              color: palette.ink,
+              ...(titleSize === "small"
+                ? { fontSize: 16, lineHeight: 20 }
+                : { fontSize: 33, lineHeight: 36, fontWeight: "700", letterSpacing: -0.9 }),
+            }}
+          >
+            {title}
+          </Text>
+        )}
         {!!figure && (
           <Text
             maxFontSizeMultiplier={1.4}
@@ -190,8 +238,13 @@ export function Picture({
           </Text>
         )}
         {actions}
-      </Words>
-      <View style={{ marginTop: 12 }}>
+      </KeyElement>
+      <KeyElement
+        ready={!waiting}
+        after={motion.step * 2}
+        origin="center bottom"
+        style={{ marginTop: 12 }}
+      >
         <View
           pointerEvents="none"
           accessible={!!artLabel}
@@ -227,7 +280,7 @@ export function Picture({
             })}
           />
         ))}
-      </View>
+      </KeyElement>
     </View>
   );
 }

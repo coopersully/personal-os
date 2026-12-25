@@ -1,7 +1,6 @@
 import { type PropsWithChildren, useContext } from "react";
-import { Animated, Platform, type ScrollViewProps, StyleSheet, View } from "react-native";
+import { Platform, type ScrollViewProps, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
 import { KeyboardScrollView } from "./keyboard-scroll-view";
 import { PageRefreshIndicator, PageRefreshMark, usePageRefresh } from "./page-refresh";
@@ -45,7 +44,6 @@ export function Screen({
   const content = contentMaxWidth
     ? [styles.content, { maxWidth: contentMaxWidth }]
     : styles.content;
-  const motion = useWorkspaceMotion();
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
   const clearance = useContext(WorkspaceClearance);
@@ -63,62 +61,46 @@ export function Screen({
       }}
     >
       <View style={{ flex: 1, overflow: "hidden" }}>
-        <Animated.View
-          style={[{ flex: 1 }, chrome && motion && regionMotion(motion.workspaceProgress, 20)]}
-        >
-          <Animated.View
-            style={[
-              { flex: 1 },
-              chrome &&
-                Platform.OS !== "ios" &&
-                motion &&
-                regionMotion(motion.pageProgress, 24, "x"),
+        {scroll ? (
+          <KeyboardScrollView
+            bounces={bounces}
+            {...(Platform.OS === "web" && fadingScrollbar ? { dataSet: { fadingScroll: "" } } : {})}
+            refreshControl={
+              refresh.enabled ? (
+                <PageRefreshIndicator refresh={refresh} offset={headerInset} />
+              ) : undefined
+            }
+            onScroll={onScroll}
+            scrollIndicatorInsets={{ top: headerInset }}
+            contentInsetAdjustmentBehavior={headerInset > 0 ? "never" : "automatic"}
+            contentContainerStyle={[
+              edgeToEdge ? styles.edgeContent : content,
+              {
+                paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
+                paddingBottom: Math.max(bottom, 20),
+              },
             ]}
           >
-            {scroll ? (
-              <KeyboardScrollView
-                bounces={bounces}
-                {...(Platform.OS === "web" && fadingScrollbar
-                  ? { dataSet: { fadingScroll: "" } }
-                  : {})}
-                refreshControl={
-                  refresh.enabled ? (
-                    <PageRefreshIndicator refresh={refresh} offset={headerInset} />
-                  ) : undefined
-                }
-                onScroll={onScroll}
-                scrollIndicatorInsets={{ top: headerInset }}
-                contentInsetAdjustmentBehavior={headerInset > 0 ? "never" : "automatic"}
-                contentContainerStyle={[
-                  edgeToEdge ? styles.edgeContent : content,
-                  {
-                    paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
-                    paddingBottom: Math.max(bottom, 20),
-                  },
-                ]}
-              >
-                {refresh.enabled && (
-                  <PageRefreshMark refreshing={refresh.refreshing} top={headerInset} />
-                )}
-                {children}
-              </KeyboardScrollView>
-            ) : (
-              <View
-                style={[
-                  content,
-                  {
-                    flex: 1,
-                    minHeight: 0,
-                    paddingTop: edgeToEdge ? 0 : headerInset,
-                    paddingBottom: bottom,
-                  },
-                ]}
-              >
-                {children}
-              </View>
+            {refresh.enabled && (
+              <PageRefreshMark refreshing={refresh.refreshing} top={headerInset} />
             )}
-          </Animated.View>
-        </Animated.View>
+            {children}
+          </KeyboardScrollView>
+        ) : (
+          <View
+            style={[
+              content,
+              {
+                flex: 1,
+                minHeight: 0,
+                paddingTop: edgeToEdge ? 0 : headerInset,
+                paddingBottom: bottom,
+              },
+            ]}
+          >
+            {children}
+          </View>
+        )}
       </View>
     </View>
   );

@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
   platform: { OS: "web" },
   inset: 80,
   motion: true,
-  region: vi.fn(),
   scroll: {} as Record<string, unknown>,
   fixed: undefined as number | undefined,
 }));
@@ -41,9 +40,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),
 }));
 vi.mock("../navigation/workspace-motion", () => ({
-  useWorkspaceMotion: () =>
-    h.motion ? { workspaceProgress: "vertical", pageProgress: "horizontal" } : null,
-  regionMotion: h.region,
+  useWorkspaceMotion: () => (h.motion ? {} : null),
 }));
 vi.mock("./workspace-header-inset", () => ({ useWorkspaceHeaderInset: () => h.inset }));
 beforeEach(() => {
@@ -53,7 +50,7 @@ beforeEach(() => {
   h.motion = true;
 });
 afterEach(cleanup);
-it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack", () => {
+it("keeps hero bounds fixed", () => {
   h.platform.OS = "ios";
   const onScroll = vi.fn();
   render(
@@ -62,8 +59,6 @@ it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack
     </Screen>,
   );
   expect(screen.getByText("Briefing")).toBeVisible();
-  expect(h.region).toHaveBeenCalledWith("vertical", 20);
-  expect(h.region).not.toHaveBeenCalledWith("horizontal", 24, "x");
   expect(h.scroll).toMatchObject({
     bounces: false,
     onScroll: expect.any(Function),
@@ -133,11 +128,9 @@ it("uses safe-area adjustment without shared chrome and preserves compact non-sc
   view.rerender(<Screen scroll={false}>Fixed form</Screen>);
   expect(screen.getByText("Fixed form")).toBeVisible();
   expect(screen.queryByTestId("scroll")).toBeNull();
-  expect(h.region).not.toHaveBeenCalled();
 });
-it("keeps web page motion separate from workspace motion and leaves room for sticky chrome", () => {
+it("leaves room for sticky chrome", () => {
   render(<Screen chrome>Tasks</Screen>);
-  expect(h.region).toHaveBeenCalledWith("horizontal", 24, "x");
   expect(h.scroll.contentContainerStyle).toEqual(
     expect.arrayContaining([expect.objectContaining({ paddingTop: 84 })]),
   );

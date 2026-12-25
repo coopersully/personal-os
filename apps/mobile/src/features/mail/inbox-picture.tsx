@@ -6,59 +6,34 @@ export const inboxPictureHeight = 250;
 /** The part of the canvas the letter fills, for the button laid over it. */
 export const letterBounds = { left: 64, top: 30, width: 262 };
 
-/** Left and right in turn, so a few envelopes look as settled as many. */
-const places = [
-  [14, 52, -7],
-  [346, 60, -10],
-  [10, 112, -11],
-  [348, 118, -12],
-  [20, 142, 5],
-  [316, 22, 9],
-  [38, 18, 1],
-  [350, 178, -2],
-  [16, 172, 8],
-  [112, 4, 3],
-  [252, 5, -5],
-  [182, 3, 8],
-  [336, 208, -14],
-  [26, 206, -2],
+/** Wide and faint to close and brighter. */
+const rings = [
+  [226, 0.07],
+  [178, 0.1],
+  [132, 0.14],
 ] as const;
 
 /**
- * One letter on top of the mail already handled. The letter is the conversation waiting longest,
+ * One letter on soft rings of light. The letter is the conversation waiting longest,
  * with a page behind it for a second and a third; with nobody waiting the envelope is closed.
- * Each small envelope is one email handled today, up to fourteen.
  */
 export function InboxArt({
   letter,
   color = "#7a3b9c",
   initialColor = "#ffffff",
   waiting,
-  handled,
 }: {
   letter: Letter | null;
   /** The sender's color in the list, and the ink that reads on it. */
   color?: string | undefined;
   initialColor?: string | undefined;
   waiting: number;
-  handled: number;
 }) {
   const id = useId().replace(/:/g, "");
   return (
     <>
-      {places.slice(0, handled).map(([x, y, turn]) => (
-        <G
-          key={`${x}-${y}`}
-          transform={`translate(${x} ${y}) rotate(${turn})`}
-          opacity={0.42}
-          fill="none"
-          stroke="#ffffff"
-          strokeWidth={1.8}
-          strokeLinejoin="round"
-        >
-          <Rect width={30} height={20} rx={4} />
-          <Path d="M1 3l14 10 14-10" />
-        </G>
+      {rings.map(([radius, opacity]) => (
+        <Circle key={radius} cx={195} cy={160} r={radius} fill="#ff7fae" opacity={opacity} />
       ))}
       {letter ? (
         <>

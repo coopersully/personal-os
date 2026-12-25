@@ -14,6 +14,7 @@ import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { useShownInterval } from "../../navigation/shown";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import type { DecisionResult } from "../decisions/decision-stack";
@@ -111,7 +112,7 @@ export function useTodayData() {
     queryFn: () => api.getTodayGlance(awayZone(state.user?.planningTimezone)),
     enabled: !!owner,
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    refetchInterval: useShownInterval(60_000),
     meta: { scopedReadFeedback: true },
   });
   const latest = useRef(glance);

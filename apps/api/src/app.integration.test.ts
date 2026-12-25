@@ -9888,7 +9888,7 @@ describe.sequential("Personal OS API", () => {
     const textingResource = `${generalResource}/texting`;
     expect(
       (await postForm("/oauth/token", { ...tokenFields, resource: generalResource })).status,
-    ).toBe(401);
+    ).toBe(400);
     const textingExchange = await postForm("/oauth/token", {
       ...tokenFields,
       resource: textingResource,
@@ -9939,6 +9939,8 @@ describe.sequential("Personal OS API", () => {
       method: "POST",
     });
     expect(refreshed.status).toBe(200);
+    const current = (await refreshed.json()) as { access_token: string; refresh_token: string };
+    expect((await mcpRequest(current.access_token, generalResource)).status).toBe(200);
     expect(
       (
         await app.request("/oauth/token", {
@@ -9952,7 +9954,7 @@ describe.sequential("Personal OS API", () => {
           method: "POST",
         })
       ).status,
-    ).toBe(401);
+    ).toBe(400);
     // After the service moves, this connection keeps its original resource until it reconnects.
     const moved = createApp({
       config: {
@@ -9984,9 +9986,8 @@ describe.sequential("Personal OS API", () => {
         headers: formHeaders,
         method: "POST",
       });
-    const current = (await refreshed.json()) as { refresh_token: string };
     expect((await refresh(current.refresh_token, "https://mcp.moved.example/mcp")).status).toBe(
-      401,
+      400,
     );
     const carried = await refresh(current.refresh_token, generalResource);
     expect(carried.status).toBe(200);

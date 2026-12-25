@@ -90,7 +90,9 @@ function InviteFromLink({ token }: { token: string }) {
   const invite: ProjectInvite | undefined = preview.data;
   // Only a refusal says something about the link. Anything else may work the next time.
   const { error } = preview;
-  const refusal = error instanceof ApiClientError && error.status < 500 ? error.message : undefined;
+  const refused = error instanceof ApiClientError && error.status < 500;
+  // A link that was cut short never reaches the invite, so the answer is about the request instead.
+  const refusal = refused && error.code !== "invalid_request" ? error.message : undefined;
   return (
     <DetailsBody refreshScope={["sharing"]}>
       <Stack.Screen options={{ title: "Invite" }} />
@@ -115,7 +117,7 @@ function InviteFromLink({ token }: { token: string }) {
       ) : (
         <State
           loading={preview.isPending && token.length > 0}
-          retry={error && !refusal ? () => void preview.refetch() : undefined}
+          retry={error && !refused ? () => void preview.refetch() : undefined}
           empty={refusal ?? "This invite link isn’t valid. Ask for a new one."}
         />
       )}

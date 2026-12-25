@@ -394,6 +394,21 @@ it("opens an invite link as a decision and lands in the joined project", async (
   expect(screen.getByText("This invite link isn’t valid. Ask for a new one.")).toBeVisible();
 });
 
+it("calls a cut-short invite link not valid instead of describing the request", async () => {
+  h.params = { token: "tok_en-1" };
+  h.api.previewProjectInvite = vi.fn(async () => {
+    throw new ApiClientError({
+      status: 400,
+      code: "invalid_request",
+      message: "The request did not match the expected shape.",
+    });
+  });
+  await wrap(<ProjectInviteScreen />);
+  expect(await screen.findByText("This invite link isn’t valid. Ask for a new one.")).toBeVisible();
+  expect(screen.queryByText("The request did not match the expected shape.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry loading" })).toBeNull();
+});
+
 it("reads an invite link again after a lost connection, without calling the link bad", async () => {
   h.params = { token: "tok_en-1" };
   h.api.previewProjectInvite = vi.fn(async () => {

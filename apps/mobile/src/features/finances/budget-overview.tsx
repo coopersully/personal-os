@@ -7,6 +7,7 @@ import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { Icon } from "../../components/icons";
+import { MeterFill } from "../../components/motion";
 import { hasPictures } from "../../components/picture-screen";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useCategoryIcon } from "./category-look";
@@ -135,10 +136,10 @@ function CategoryProgress({
           }}
           style={{ height: 10, borderRadius: 5, backgroundColor: t.line, overflow: "hidden" }}
         >
-          <View
+          <MeterFill
+            percent={percent}
             style={{
               height: "100%",
-              width: `${Math.min(100, percent)}%`,
               borderRadius: 5,
               backgroundColor: color,
             }}

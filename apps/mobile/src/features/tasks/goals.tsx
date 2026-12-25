@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { Icon, type IconName } from "../../components/icons";
+import { MeterFill } from "../../components/motion";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
@@ -350,9 +351,9 @@ function GoalRow({ goal, today }: { goal: Goal; today: string }) {
                 overflow: "hidden",
               }}
             >
-              <View
+              <MeterFill
+                percent={goal.progress}
                 style={{
-                  width: `${goal.progress}%`,
                   height: 6,
                   borderRadius: 3,
                   backgroundColor: color,
@@ -418,9 +419,9 @@ function GoalCard({
               overflow: "hidden",
             }}
           >
-            <View
+            <MeterFill
+              percent={goal.progress}
               style={{
-                width: `${goal.progress}%`,
                 height: 6,
                 backgroundColor: listTint(look.color, t.dark, workspaceColor(t, "tasks")),
               }}

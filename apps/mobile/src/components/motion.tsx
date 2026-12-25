@@ -219,8 +219,17 @@ export function Pop({ on, children, style, ...props }: ViewProps & { on: boolean
 }
 
 /** The filled part of a progress bar. It fills once, then moves only when its amount changes. */
-export function MeterFill({ percent, style }: { percent: number; style?: ViewProps["style"] }) {
-  const share = Math.min(100, Math.max(0, percent));
+export function MeterFill({
+  percent,
+  style,
+  testID,
+}: {
+  percent: number;
+  style?: ViewProps["style"];
+  testID?: string;
+}) {
+  // A share of nothing is no share, not a width that isn't a number.
+  const share = Math.min(100, Math.max(0, percent || 0));
   const [level] = useState(() => (still ? null : new Animated.Value(0)));
   useEffect(() => {
     if (!level) return;
@@ -238,12 +247,13 @@ export function MeterFill({ percent, style }: { percent: number; style?: ViewPro
   }, [level, share]);
   return level ? (
     <Animated.View
+      testID={testID}
       style={[
         style,
         { width: level.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] }) },
       ]}
     />
   ) : (
-    <View style={[style, { width: `${share}%` }]} />
+    <View testID={testID} style={[style, { width: `${share}%` }]} />
   );
 }

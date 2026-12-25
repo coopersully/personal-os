@@ -38,6 +38,8 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/briefing/today-spending.tsx",
     // Budget progress rings.
     "apps/mobile/src/features/finances/budget-overview.tsx",
+    // The disc on a toast and the ring that empties while Undo is still possible.
+    "apps/mobile/src/components/app-toaster.tsx",
     // Sky gradient behind the Today hero.
     "apps/mobile/src/features/briefing/today-hero.tsx",
     // The sun and the day's events at the foot of that sky.

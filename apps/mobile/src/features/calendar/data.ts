@@ -703,7 +703,6 @@ export function useEventWrites() {
         id,
         ...(undo &&
           (!canUndo || canUndo(value)) && {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {

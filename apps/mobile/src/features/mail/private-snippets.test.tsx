@@ -158,10 +158,7 @@ it.each(["web"] as const)(
     expect(screen.queryByRole("button", { name: "Preview Greeting" })).toBeNull();
     expect(h.save).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
-    expect(h.toast.success).toHaveBeenCalledWith(
-      "Snippet inserted",
-      expect.objectContaining({ duration: 10000 }),
-    );
+    expect(h.toast.success).toHaveBeenCalledWith("Snippet inserted", expect.objectContaining({}));
     expect(screen.queryByText("Snippet inserted")).toBeNull();
   },
 );

@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Messages show where you are looking
+
+- Most results no longer show a toast. A pressed button says “Saving…”, a form's problem shows in the
+  form, and a problem that lasts shows on its page with the fix.
+- The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
+
 ## 2026-12-25 — Today opens on the day, not a count
 
 - Today's title is a sentence about the day. The coordinator writes it and says what it rests on; nohmi

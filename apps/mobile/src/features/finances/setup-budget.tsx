@@ -446,7 +446,7 @@ export function BudgetRulesStep({ common, next }: { common: Common; next: () => 
   const { isError, refetch } = settings;
   useEffect(() => {
     if (!isError) return;
-    actionToast("Your rollover settings didn’t load").error({
+    actionToast("Your rollover settings didn’t load").problem({
       id: "budget-rules",
       action: { label: "Try again", onClick: () => void refetch() },
     });

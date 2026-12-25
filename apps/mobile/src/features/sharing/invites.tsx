@@ -7,6 +7,7 @@ import { Chevron } from "../../components/chevron";
 import { DetailsBody } from "../../components/forms/details-body";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
+import { plainReason } from "../../lib/plain-reason";
 import { spacing, useTheme } from "../../theme";
 import { useTaskAction, useTaskApi } from "../tasks/data";
 import { Group, State, styles } from "../tasks/ui";
@@ -112,8 +113,8 @@ function InviteFromLink({ token }: { token: string }) {
         <State
           loading={preview.isPending && token.length > 0}
           empty={
-            preview.error instanceof Error
-              ? preview.error.message
+            preview.error
+              ? plainReason(preview.error)
               : "This invite link isn’t valid. Ask for a new one."
           }
         />

@@ -47,7 +47,6 @@ it("distinguishes successful void actions from rejected mutations and retains So
   });
   expect(outcome).toEqual({ ok: true, value: undefined });
   expect(h.success).toHaveBeenCalledWith("Saved", { id: "pending" });
-  expect(h.dismiss).not.toHaveBeenCalled();
   await act(async () => {
     outcome = await result.current.run(async () => {
       throw new Error("Denied");

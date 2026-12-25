@@ -6,7 +6,6 @@ import {
   type RitualState,
   type RitualStep,
   ritualIsFullyAnswered,
-  ritualSkipUndoMs,
   type TodayGlance,
 } from "@personal-os/domain";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -770,7 +769,6 @@ async function skipForUndo() {
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
       id: "toast-1",
-      duration: ritualSkipUndoMs,
       action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );

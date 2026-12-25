@@ -1,5 +1,6 @@
 import { Image } from "react-native";
 import { Dropdown } from "../dropdown";
+import { answering } from "../feedback-store";
 import { EnumChoiceLabel, type EnumChoiceProps } from "./enum-choice-label";
 import { PairChoice } from "./pair-choice";
 
@@ -39,7 +40,7 @@ function MenuChoice(props: EnumChoiceProps) {
             selected: option.value === value,
             disabled,
             onPress: () => {
-              if (option.value !== value) onChange(option.value);
+              if (option.value !== value) answering(onChange)(option.value);
             },
           })),
         },

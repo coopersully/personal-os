@@ -365,11 +365,13 @@ function pick(row: RegExp, option: string | RegExp) {
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: option }));
 }
 const saveButton = (name = "Review budget") => screen.getByRole("button", { name });
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 
 beforeEach(() => {
@@ -491,7 +493,7 @@ it("saves a revision as a proposal against the version on screen", async () => {
     pathname: "/finance-chat-reference",
     params: { kind: "budget_plan", id: PLAN, versionId: V3 },
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not save a plan whose resources and allocations differ", async () => {
@@ -521,7 +523,7 @@ it("keeps the draft after a stale revision and reloads the latest on request", a
   expect(h.replace).not.toHaveBeenCalled();
   expect(field("Amount of line 1").value).toBe("700");
   expect(saveButton().hasAttribute("disabled")).toBe(true);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   h.api.getFinanceBudget.mockResolvedValue(
     read({
@@ -615,7 +617,7 @@ it("reports a save the server answered without completing as not saved", async (
   expect(h.success).not.toHaveBeenCalled();
   expect(h.replace).not.toHaveBeenCalled();
   expect(field("Why this plan").value).toBe("Updated reasoning.");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says when the version being revised is an unapproved proposal", async () => {
@@ -741,7 +743,7 @@ it("adds a bucket once and reports it only when applied", async () => {
   });
   expect(second.idempotencyKey).toBe(first.idempotencyKey);
   expect(h.back).toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -768,7 +770,7 @@ it.each([
   // The bucket exists either way, so the form never offers to add it again.
   expect(h.api.createFinanceBudgetBucket).toHaveBeenCalledOnce();
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 async function bucketEditor() {
@@ -847,7 +849,7 @@ it("does not call a bucket change saved while it waits for approval", async () =
     id: "feedback",
   });
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says a missing bucket is unavailable", async () => {
@@ -894,7 +896,7 @@ it("previews then confirms the exact scope chosen", async () => {
   });
   expect(await screen.findByText(/Scope confirmed/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Preview scope" })).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("drops the preview when the selection changes", async () => {
@@ -941,7 +943,7 @@ it("asks for a new preview when the scope changed before confirming", async () =
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Confirm this scope" })).toBeNull(),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("confirms again under the same key after an unknown outcome", async () => {
@@ -1267,7 +1269,7 @@ it.each([
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.error).toHaveBeenCalledWith(expect.stringContaining(message), { id: "feedback" });
   expect(screen.queryByRole("button", { name: "Confirm this scope" })).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a scope the server refused to confirm as not recorded", async () => {

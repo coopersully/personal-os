@@ -357,7 +357,7 @@ export function ReadState({
       actionToast("Finance data refreshed").success({ id: toastId });
     } catch {
       if (readHosts.has(toastId))
-        actionToast("Couldn’t refresh finance data").error({
+        actionToast("Couldn’t refresh finance data").problem({
           id: toastId,
           action: { label: "Retry", onClick: () => retryRead(toastId) },
         });
@@ -387,7 +387,7 @@ export function ReadState({
       readNotices.get(toastId) !== query.error
     ) {
       readNotices.set(toastId, query.error);
-      actionToast("Couldn’t load finance data").error({
+      actionToast("Couldn’t load finance data").problem({
         id: toastId,
         action: { label: "Retry", onClick: () => retryRead(toastId) },
       });

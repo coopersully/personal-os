@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { TASK_COMPLETION_UNDO_MS, useTaskCompletion } from "./task-completion";
+import { useTaskCompletion } from "./task-completion";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -152,7 +152,7 @@ it("reconciles a lost completion acknowledgement to one terminal toast and a per
   );
 });
 
-it("offers a ten-second Undo that reopens the acknowledged revision once", async () => {
+it("offers an Undo that reopens the acknowledged revision once", async () => {
   const { state, client } = server();
   h.api = client;
   const { result } = setup(queryClient);
@@ -160,7 +160,7 @@ it("offers a ten-second Undo that reopens the acknowledged revision once", async
     await result.current.complete(open());
   });
   const options = h.toast.success.mock.calls[0]?.[1];
-  expect(options).toMatchObject({ id: "toast-1", duration: TASK_COMPLETION_UNDO_MS });
+  expect(options).toMatchObject({ id: "toast-1" });
   expect(options?.action?.label).toBe("Undo");
 
   await act(async () => {

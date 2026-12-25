@@ -519,8 +519,12 @@ function TaskEditor({
     );
   const transition = (operation: ItemAction) => {
     if (!persisted) return;
+    // Each of these leaves the editor, and none of them saves what was typed first.
+    const unsaved = edited ? "Unsaved edits will be lost." : "";
+    const start = (act: () => void) =>
+      unsaved ? confirm("Discard changes?", unsaved, act) : act();
     if (operation === "complete" && task && !deleted && !readOnly) {
-      void completeTask(task);
+      start(() => void completeTask(task));
       return;
     }
     const item = {
@@ -552,13 +556,18 @@ function TaskEditor({
     if (operation === "trash" || operation === "cancel")
       confirm(
         operation === "trash" ? "Move to Trash?" : "Cancel task?",
-        operation === "trash"
-          ? "You can restore this item from Trash."
-          : "You can reopen it from History.",
+        [
+          operation === "trash"
+            ? "You can restore this item from Trash."
+            : "You can reopen it from History.",
+          unsaved,
+        ]
+          .filter(Boolean)
+          .join(" "),
         run,
         true,
       );
-    else run();
+    else start(run);
   };
   return (
     <View style={{ flex: 1 }}>

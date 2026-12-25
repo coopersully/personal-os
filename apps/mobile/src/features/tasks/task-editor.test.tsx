@@ -272,3 +272,37 @@ it.each([
   await waitFor(() => expect(h.api.createTask).toHaveBeenCalledOnce());
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
 });
+
+it("asks before completing a task drops what was typed", async () => {
+  render(<TaskEditorScreen />);
+  type("Description", "Half a can each");
+  vi.mocked(window.confirm).mockReturnValue(false);
+  press("Record actions");
+  press("Complete");
+  expect(window.confirm).toHaveBeenCalledWith("Discard changes?\n\nUnsaved edits will be lost.");
+  expect(h.api.completeTask).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Description")).toHaveValue("Half a can each");
+  vi.mocked(window.confirm).mockReturnValue(true);
+  press("Record actions");
+  press("Complete");
+  await waitFor(() => expect(h.api.completeTask).toHaveBeenCalledOnce());
+});
+
+it("completes an unedited task without asking", async () => {
+  render(<TaskEditorScreen />);
+  press("Record actions");
+  press("Complete");
+  await waitFor(() => expect(h.api.completeTask).toHaveBeenCalledOnce());
+  expect(window.confirm).not.toHaveBeenCalled();
+});
+
+it("says that Move to Trash also drops unsaved edits", () => {
+  render(<TaskEditorScreen />);
+  type("Title", "Water every plant");
+  vi.mocked(window.confirm).mockReturnValue(false);
+  press("Record actions");
+  press("Move to Trash");
+  expect(window.confirm).toHaveBeenCalledWith(
+    "Move to Trash?\n\nYou can restore this item from Trash. Unsaved edits will be lost.",
+  );
+});

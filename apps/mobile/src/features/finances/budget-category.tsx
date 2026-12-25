@@ -54,7 +54,6 @@ function useBudgetCategory() {
   };
 }
 export function FinanceBudgetCategoryScreen() {
-  const t = useTheme();
   const { timezone } = useFinance();
   const categoryIcon = useCategoryIcon();
   const { query, item, valid } = useBudgetCategory();
@@ -128,7 +127,6 @@ export function FinanceBudgetCategoryScreen() {
           item,
           today: timezone ? spendingToday(timezone) : null,
           failed: query.isError,
-          dark: t.dark,
         })}
       >
         {body}

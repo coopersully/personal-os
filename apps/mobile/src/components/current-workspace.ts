@@ -1,5 +1,5 @@
 import { useWorkspaceAccess } from "../navigation/access";
-import { workspaceOrder } from "../navigation/workspace-motion";
+import { workspaceOrder } from "../navigation/workspace-order";
 import { workspaces } from "../theme";
 
 const orderedWorkspaces = workspaceOrder.flatMap((id) =>

@@ -3,9 +3,8 @@
 import type { RitualStep, RitualTemplate } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ritualPalette } from "./ritual-palette";
 import { RitualScreen } from "./ritual-screen";
 
 vi.mock("react", async () => {
@@ -57,7 +56,11 @@ vi.mock("./live-data", () => ({
   glanceKey: (owner: string) => ["today", owner, "glance"],
   openGlancePath: h.open,
 }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
+vi.mock("sonner-native", () => ({ toast: {} }));
+vi.mock("../auth/origin", () => ({ mobileApiOrigin: "", mobileAppOrigin: "" }));
 vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
   useAuth: () => ({ state: { user: { id: "owner" } }, session: { api: () => h.api } }),
 }));
 
@@ -77,39 +80,34 @@ const glance = (needsYou: unknown[]) => ({
   money: null,
   timeZone: "UTC",
 });
-const on = { answer: vi.fn(), seen: vi.fn(), close: vi.fn() };
+const on = { answer: vi.fn(), close: vi.fn() };
 const none = () => {};
-function Opened({ current, template }: { current: RitualStep; template: RitualTemplate }) {
-  const [visited, setVisited] = useState(false);
-  return (
-    <RitualScreen
-      name="Morning"
-      template={template}
-      progress={{ steps: [{ step: current, done: false }], doneCount: 0, current, upcoming: [] }}
-      current={current}
-      value={undefined}
-      palette={ritualPalette(template === "evening" ? "evening" : "morning")}
-      after={null}
-      choices={null}
-      busy={false}
-      visited={visited}
-      onVisit={() => setVisited(true)}
-      onAnswer={on.answer}
-      onSeen={on.seen}
-      onReopen={none}
-      onLater={none}
-      onSkip={none}
-      onClose={on.close}
-    />
-  );
-}
+/** Opens the ritual and the step's own sheet. */
 function show({ step, template = "morning" }: { step: RitualStep; template?: RitualTemplate }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
-      <Opened current={step} template={template} />
+      <RitualScreen
+        name="Morning"
+        template={template}
+        phase={template === "evening" ? "evening" : "morning"}
+        timeZone="UTC"
+        progress={{ steps: [{ step, done: false }], doneCount: 0, current: step, upcoming: [] }}
+        answers={{}}
+        unsaved={{}}
+        over={false}
+        after={null}
+        choices={null}
+        busy={false}
+        onAnswer={on.answer}
+        onSkip={none}
+        onFinish={none}
+        onClose={on.close}
+      />
     </QueryClientProvider>,
   );
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${step.label}, `) }));
+  return view;
 }
 
 beforeEach(() => {
@@ -127,10 +125,9 @@ it("lists what needs you, opening only rows that have a record", async () => {
       { id: "b", title: "Call landlord", context: null, path: null },
     ]),
   );
-  const reading = step({ optional: true, label: "Needs you" });
+  const reading = step({ label: "Needs you" });
   show({ step: reading });
   expect(screen.getByRole("heading", { name: "Needs you" })).toBeVisible();
-  expect(screen.getByText("Optional")).toBeVisible();
   const rent = await screen.findByRole("link", { name: "Pay rent, Due today" });
   expect(rent.querySelector('[data-icon="chevron"]')).not.toBeNull();
   const call = screen.getByRole("link", { name: "Call landlord" });
@@ -141,27 +138,8 @@ it("lists what needs you, opening only rows that have a record", async () => {
   expect(on.close).toHaveBeenCalledOnce();
   expect(h.open).toHaveBeenCalledWith("/tasks?task=a");
   expect(h.api.getFinanceGlance).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  expect(on.seen).toHaveBeenCalledWith(reading);
-});
-
-it("opens the one thing to do first, then takes Done", async () => {
-  h.api.getTodayGlance.mockResolvedValue(
-    glance([{ id: "m", title: "Dana", context: "Asked for the deck", path: "/mail?thread=m" }]),
-  );
-  const decide = step({ type: "decide", label: "Clear the deck" });
-  show({ step: decide });
-  fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
-  expect(h.open).toHaveBeenCalledWith("/mail?thread=m");
-  expect(on.answer).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole("button", { name: "Done" }));
-  expect(on.answer).toHaveBeenCalledWith(decide, true);
-  cleanup();
-  h.api.getTodayGlance.mockResolvedValue(
-    glance([{ id: "t", title: "Pay rent", context: null, path: "/tasks?task=t" }]),
-  );
-  show({ step: decide });
-  expect(await screen.findByRole("button", { name: "Open" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(on.answer).toHaveBeenCalledWith(reading, true);
 });
 
 it("says when a source has nothing, and finishes a decide step once", async () => {
@@ -177,7 +155,7 @@ it("says when its source could not be read", async () => {
   h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
   show({ step: step({}) });
   expect(await screen.findByText("Couldn’t load this right now.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
 });
 
 it("answers choices on the stack and lists only the other needs, by chart", async () => {

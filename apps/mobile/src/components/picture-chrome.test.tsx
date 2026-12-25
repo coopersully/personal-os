@@ -31,7 +31,7 @@ vi.mock("expo-router", () => ({
 let scroll: ReturnType<typeof usePictureScroll>;
 function Page({ dark }: { dark: boolean | null }) {
   scroll = usePictureScroll();
-  const palette = dark === null ? null : dark ? picturePalette.okay : picturePalette.mint;
+  const palette = dark === null ? null : dark ? picturePalette.okay : picturePalette.payday;
   return <PictureTone palette={palette} scroll={scroll} />;
 }
 const report = { current: h.tone };

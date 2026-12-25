@@ -495,6 +495,20 @@
     {
       "idx": 70,
       "version": "7",
+      "when": 1798175000000,
+      "tag": "0282_ritual_default_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798175060000,
+      "tag": "0283_ritual_default_steps_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
       "when": 1798188772304,
       "tag": "0284_oauth_code_connection",
       "breakpoints": true

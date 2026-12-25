@@ -225,7 +225,7 @@ export function TodayPage({
       </>
     );
   } else if (read.isPending || (outdated && read.fetchStatus === "fetching")) {
-    picture = plain("Loading your day");
+    picture = { ...plain("Loading your day"), palette: picturePalette.calendar, waiting: true };
     body = (
       <>
         {segments}

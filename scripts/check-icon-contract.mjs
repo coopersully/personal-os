@@ -42,12 +42,10 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/components/app-toaster.tsx",
     // Sky gradient behind the Today hero.
     "apps/mobile/src/features/briefing/today-hero.tsx",
+    // The landscape a ritual happens on, its rating moons and its countdown ring.
+    "apps/mobile/src/features/briefing/ritual-scene.tsx",
     // The sun and the day's events at the foot of that sky.
     "apps/mobile/src/features/briefing/today-arc.tsx",
-    // The ritual's sun path, climbing path, sky gradient and countdown ring.
-    "apps/mobile/src/features/briefing/ritual-arc.tsx",
-    "apps/mobile/src/features/briefing/ritual-path.tsx",
-    "apps/mobile/src/features/briefing/ritual-screen.tsx",
     "apps/mobile/src/features/briefing/ritual-timer.tsx",
     // Sky gradient behind the Mail status.
     "apps/mobile/src/features/mail/status-backdrop.ios.tsx",

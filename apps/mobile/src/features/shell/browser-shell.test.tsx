@@ -92,7 +92,6 @@ vi.mock("../../components/workspace-dock", () => ({ WorkspaceDock: () => <p>page
 vi.mock("../../navigation/workspace-motion", () => ({
   WorkspaceMotion: ({ children }: PropsWithChildren) => <>{children}</>,
   useWorkspaceMotion: () => null,
-  regionMotion: () => ({}),
   workspaceOrder: ["index", "tasks", "mail", "finances", "calendar"],
 }));
 vi.mock("../tasks/data", async () => {

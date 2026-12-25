@@ -1,6 +1,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { isReadFeedbackHeld, ownReadFailure } from "../../components/read-feedback-scope";
 import { RefreshClient } from "../../components/refresh-context";
+import { isOffScreen } from "../../navigation/on-screen";
 import { refreshDueAlerts } from "../notifications/events";
 import { allPages } from "./logic";
 
@@ -11,6 +12,7 @@ export {
   type ItemAction,
   isOpen,
   itemKey,
+  planWithUndo,
   uniqueItems,
 } from "./logic";
 
@@ -54,7 +56,7 @@ export function createMobileQueryClient() {
         if (error instanceof ApiClientError && error.status === 401)
           queryClientSession(client)?.reject();
         if (isReadFeedbackHeld(query)) ownReadFailure(error);
-        else if (!query.meta?.scopedReadFeedback)
+        else if (!query.meta?.scopedReadFeedback && !isOffScreen(query.queryKey))
           actionToast(errorMessage(error)).problem({
             id: readProblem(query.queryHash),
             action: { label: "Retry", onClick: () => void query.fetch().catch(() => {}) },

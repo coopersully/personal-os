@@ -5,6 +5,7 @@ import {
   type TaskWorkspaceItem,
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
+import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { allPages, uniqueItems, useTaskApi } from "./data";
 import { finishedToday } from "./picture-logic";
@@ -26,7 +27,7 @@ export function useTodayItems() {
   const day = useLocalDay();
   const query = useQuery({
     queryKey: ["tasks", "today-items", day.date],
-    refetchInterval: 60_000,
+    refetchInterval: useShownInterval(60_000),
     queryFn: async () =>
       uniqueItems(
         await allPages<TaskWorkspaceItem>((cursor) =>

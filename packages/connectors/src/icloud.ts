@@ -39,6 +39,7 @@ import type {
   MailScanPage,
   MailSearchHeader,
   MailSearchMessage,
+  MailSyncResult,
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
   ProviderOperationOptions,
@@ -132,6 +133,11 @@ const MAX_CALDAV_SYNC_PAGES = 10;
 const MAX_CALDAV_SYNC_RESOURCES = 500;
 const MAX_CALDAV_MULTIGET_RESOURCES = 100;
 const MAX_CALDAV_SYNC_TOKEN_LENGTH = 8_192;
+/**
+ * Mailer errors that mean the server never took the message: sign-in, TLS, host name, recipient or
+ * content refused. A lost connection or a timeout is not here, because it can follow the message.
+ */
+const SMTP_REFUSALS = new Set(["EAUTH", "EDNS", "EENVELOPE", "EMESSAGE", "ETLS"]);
 /** Sender domains in one IMAP search; each extra domain nests one more OR. */
 const IMAP_SCAN_DOMAINS_PER_SEARCH = 15;
 /** A statement or alert body larger than this is skipped rather than opened. */
@@ -814,6 +820,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         });
         const selectable = listed.filter((mailbox) => !mailbox.flags.has("\\Noselect"));
         const mailboxes: RemoteMailbox[] = [];
+        const remainingMessages: NonNullable<MailSyncResult["value"]["remainingMessages"]> = [];
         const threads: NormalizedRemoteMailThread[] = [];
         for (const mailbox of selectable) {
           throwIfProviderOperationCancelled(operation);
@@ -839,7 +846,16 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               totalCount: total,
               unreadCount: mailbox.status?.unseen ?? 0,
             });
+            const prior = previousMailboxes?.get(mailbox.path);
+            const progress = prior?.epoch === mailboxRevision ? prior : undefined;
+            const remaining = (uids: number[]) =>
+              remainingMessages.push({
+                mailboxId: mailbox.path,
+                providerRevision: mailboxRevision,
+                uids,
+              });
             if (total === 0) {
+              if (!progress?.compared || progress.total > 0) remaining([]);
               // Keep the epoch even when the folder is empty. Its first delivery
               // belongs to live sync, including a burst larger than one window.
               nextMailboxes.set(mailbox.path, {
@@ -851,6 +867,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 backfillEnd: null,
                 uidNext: selectedMailbox.uidNext ?? 1,
                 total: 0,
+                compared: true,
               });
               continue;
             }
@@ -862,8 +879,6 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const fingerprint = sameEpoch
               ? mailboxFingerprint(mailbox.status, mailboxRevision, total)
               : null;
-            const prior = previousMailboxes?.get(mailbox.path);
-            const progress = prior?.epoch === mailboxRevision ? prior : undefined;
             if (
               fingerprint &&
               progress?.fingerprint === fingerprint &&
@@ -1024,6 +1039,27 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             }
             const refresh = !historical && !progress?.nextEnd;
             const high = refresh ? Math.max(...uids, progress?.high ?? 0) : (progress?.high ?? 0);
+            // A message moved or deleted elsewhere leaves no trace in the fetched page. When the
+            // folder holds fewer messages than its arrivals explain, read every UID it still has.
+            const next = uidNext ?? high + 1;
+            let compared = progress?.compared;
+            if (
+              refresh &&
+              !(
+                compared &&
+                progress &&
+                total >= progress.total + Math.max(0, next - progress.uidNext)
+              )
+            ) {
+              const uidsLeft =
+                start === 1 && end === total
+                  ? [...uids]
+                  : await client.search?.({ all: true }, { uid: true });
+              // A failed or short list proves nothing, so a later pass compares again.
+              const complete = uidsLeft && uidsLeft.length >= total;
+              if (complete) remaining(uidsLeft);
+              compared = complete ? true : undefined;
+            }
             const through = progress?.through ?? 0;
             const more = start > 1 && Math.min(...uids) > through;
             const nextEnd = progress && !historical && more ? start - 1 : null;
@@ -1045,16 +1081,23 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               // Under constant traffic give history a turn once a live burst drains.
               resumeBackfill: Boolean(backfillEnd && progress && !historical && !nextEnd),
               ...(refreshHead ? { refreshHead: true as const } : {}),
-              uidNext: refresh ? (uidNext ?? high + 1) : (progress?.uidNext ?? high + 1),
+              ...(compared ? { compared } : {}),
+              uidNext: refresh ? next : (progress?.uidNext ?? high + 1),
               total: refresh ? total : (progress?.total ?? total),
             });
           } finally {
             lock.release();
           }
         }
+        // A folder that was deleted or renamed holds none of its messages any more.
+        for (const [path, prior] of previousMailboxes ?? []) {
+          if (selectable.some((mailbox) => mailbox.path === path)) continue;
+          remainingMessages.push({ mailboxId: path, providerRevision: prior.epoch, uids: [] });
+        }
         return {
           deletedThreadIds: [],
           mailboxes,
+          ...(remainingMessages.length ? { remainingMessages } : {}),
           nextSyncToken: JSON.stringify({ mailboxes: [...nextMailboxes], version: 2 }),
           ...(pending
             ? {
@@ -1103,6 +1146,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       try {
         await transport.sendMail(message);
       } catch (error) {
+        if (error instanceof Error && SMTP_REFUSALS.has(String((error as { code?: unknown }).code)))
+          throw new MailSendPreAcceptanceError("The SMTP server refused the message.", error);
         throw mailError(error);
       } finally {
         transport.close();
@@ -1179,7 +1224,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         const archive = mailboxes.find(
           (mailbox) => imapMailboxRole(mailbox.specialUse, mailbox.path) === "archive",
         );
-        const lock = await client.getMailboxLock(mailboxPath);
+        let target = { path: mailboxPath, uid };
+        let lock = await client.getMailboxLock(mailboxPath);
         try {
           const selectedMailbox = client.mailbox;
           if (
@@ -1197,17 +1243,49 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           }
           const add = new Set(input.addMailboxIds ?? []);
           const remove = new Set(input.removeMailboxIds ?? []);
+          // A move gives the message a new UID in its new folder, and the server ignores a change to
+          // the old one. Undo after an archive must reach the message where it is now.
+          const here = input.messageId
+            ? await client.search?.({ uid: String(uid) }, { uid: true })
+            : undefined;
+          if (input.messageId && here && here.length === 0) {
+            let found: typeof target | undefined;
+            for (const path of new Set([...remove, archive?.path])) {
+              if (!path || path === mailboxPath) continue;
+              if (!mailboxes.some((mailbox) => mailbox.path === path)) continue;
+              lock.release();
+              lock = await client.getMailboxLock(path);
+              const matches = await client.search?.(
+                { header: { "message-id": input.messageId } },
+                { uid: true },
+              );
+              const current = matches ? matches.at(-1) : undefined;
+              if (current === undefined) continue;
+              found = { path, uid: current };
+              break;
+            }
+            if (!found) {
+              throw new ConnectorError({
+                category: "not_found",
+                code: `${brand.codePrefix}_message_not_found`,
+                disposition: "operator",
+                message: `This ${brandNoun}message can no longer be updated.`,
+                status: 404,
+              });
+            }
+            target = found;
+          }
           if (add.delete("STARRED"))
-            await client.messageFlagsAdd([uid], ["\\Flagged"], { uid: true });
+            await client.messageFlagsAdd([target.uid], ["\\Flagged"], { uid: true });
           if (remove.delete("STARRED"))
-            await client.messageFlagsRemove([uid], ["\\Flagged"], { uid: true });
+            await client.messageFlagsRemove([target.uid], ["\\Flagged"], { uid: true });
           if (add.delete("UNREAD"))
-            await client.messageFlagsRemove([uid], ["\\Seen"], { uid: true });
+            await client.messageFlagsRemove([target.uid], ["\\Seen"], { uid: true });
           if (remove.delete("UNREAD"))
-            await client.messageFlagsAdd([uid], ["\\Seen"], { uid: true });
-          const destination = [...add][0] ?? (remove.has(mailboxPath) ? archive?.path : undefined);
-          if (destination && destination !== mailboxPath) {
-            await client.messageMove([uid], destination, { uid: true });
+            await client.messageFlagsAdd([target.uid], ["\\Seen"], { uid: true });
+          const destination = [...add][0] ?? (remove.has(target.path) ? archive?.path : undefined);
+          if (destination && destination !== target.path) {
+            await client.messageMove([target.uid], destination, { uid: true });
           }
         } finally {
           lock.release();
@@ -1663,6 +1741,8 @@ const mailboxProgress = z.object({
   total: z.int().nonnegative(),
   resumeBackfill: z.boolean().optional(),
   refreshHead: z.literal(true).optional(),
+  /** The stored messages of this folder were compared with the ones it still holds. */
+  compared: z.literal(true).optional(),
   uidNext: z.int().nonnegative(),
 });
 type MailboxProgress = z.infer<typeof mailboxProgress>;

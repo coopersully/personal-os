@@ -291,6 +291,11 @@ export type MailSyncResult = CredentialResult<{
   continuation?: { notBefore: string; deferred?: boolean; caughtUp?: true };
   deletedThreadIds: string[];
   mailboxes: RemoteMailbox[];
+  /**
+   * Folders that lost messages, with every UID each one still holds. A stored conversation of the
+   * same folder and revision that is not listed is no longer there.
+   */
+  remainingMessages?: { mailboxId: string; providerRevision: string; uids: number[] }[];
   nextSyncToken: string | null;
   reset: boolean;
   threads: NormalizedRemoteMailThread[];
@@ -321,6 +326,8 @@ export type RemoteMailThreadState = {
 
 export type UpdateRemoteMailThreadInput = {
   addMailboxIds?: string[];
+  /** Finds an IMAP message again after a move gave it a new UID in another folder. */
+  messageId?: string;
   removeMailboxIds?: string[];
 };
 

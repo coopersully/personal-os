@@ -415,9 +415,14 @@ export function createMailStewardshipService({ db, now }: Options) {
         const effectRows = await tx
           .select({ status: mailRuleWorkItems.status, total: sql<number>`count(*)::int` })
           .from(mailRuleWorkItems)
+          .leftJoin(mailThreads, eq(mailThreads.id, mailRuleWorkItems.threadId))
           .where(
             and(
               eq(mailRuleWorkItems.userId, userId),
+              // Work scheduled for a later day, such as trash after seven days, is not unsettled.
+              sql`(${mailRuleWorkItems.status} <> 'pending' or (${mailRuleWorkItems.dueAt} <= ${asOf}
+                and coalesce(${mailThreads.receivedAt} + make_interval(days =>
+                  coalesce((${mailRuleWorkItems.action}->>'afterDays')::int, 0)) <= ${asOf}, true)))`,
               scope.type !== "all_outstanding"
                 ? threadIds.length > 0
                   ? inArray(mailRuleWorkItems.threadId, threadIds)

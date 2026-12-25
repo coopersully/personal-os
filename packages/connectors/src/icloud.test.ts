@@ -142,6 +142,34 @@ describe("iCloud connector", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    // A revoked app password, or a recipient the server will not take.
+    ["EAUTH", "MailSendPreAcceptanceError"],
+    ["EENVELOPE", "MailSendPreAcceptanceError"],
+    // The connection can drop after the server took the message.
+    ["ECONNECTION", "ConnectorError"],
+    ["ETIMEDOUT", "ConnectorError"],
+  ])("reports an SMTP send that failed with %s as %s", async (code, name) => {
+    const close = vi.fn();
+    const sendMail = vi.fn(async () => {
+      throw Object.assign(new Error("SMTP send failed"), { code });
+    });
+    const value = createICloudConnector({
+      createSmtpTransport: vi.fn(() => ({ close, sendMail })),
+    } as never);
+    if (!value.sendMail) throw new Error("iCloud Mail delivery capability is missing.");
+    await expect(
+      value.sendMail(credentials, {
+        body: "Prepared response",
+        cc: [],
+        from: credentials.email,
+        subject: "Follow up",
+        to: [{ address: "person@example.com", name: null }],
+      }),
+    ).rejects.toMatchObject({ name });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("never authenticates when a controlled SMTP peer cannot negotiate STARTTLS", async () => {
     const commands: string[] = [];
     const server = createServer((socket) => {
@@ -1195,6 +1223,63 @@ describe("iCloud connector", () => {
     expect(release).toHaveBeenCalledTimes(2);
   });
 
+  it("changes a message where it is now after a move gave it a new UID", async () => {
+    // Message 42 was archived, where it has UID 7. Message 41 never left the inbox.
+    const uids: Record<string, number[]> = { Archive: [7], INBOX: [41], Trash: [] };
+    let selected = "INBOX";
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      get mailbox() {
+        return { exists: 1, path: selected, uidValidity: 777n };
+      },
+      getMailboxLock: vi.fn(async (path: string) => {
+        selected = path;
+        return { release: vi.fn() };
+      }),
+      list: vi.fn(async () => [
+        { name: "Inbox", path: "INBOX" },
+        { name: "Archive", path: "Archive", specialUse: "\\Archive" },
+        { name: "Trash", path: "Trash", specialUse: "\\Trash" },
+      ]),
+      logout: vi.fn(async () => undefined),
+      messageFlagsAdd: vi.fn(async () => true),
+      messageFlagsRemove: vi.fn(async () => true),
+      messageMove: vi.fn(async () => true),
+      search: vi.fn(async (query: { header?: Record<string, string>; uid?: string }) =>
+        query.uid
+          ? uids[selected]?.filter((uid) => String(uid) === query.uid)
+          : query.header?.["message-id"] === "<hello@example.com>"
+            ? uids[selected]
+            : [],
+      ),
+    };
+    const { value } = connector(davClient(), imap);
+    // Undo after an archive in nohmi.
+    await value.updateMailThread?.(credentials, "INBOX:777:42", {
+      addMailboxIds: ["INBOX", "UNREAD"],
+      messageId: "<hello@example.com>",
+    });
+    expect(imap.messageFlagsRemove).toHaveBeenCalledWith([7], ["\\Seen"], { uid: true });
+    expect(imap.messageMove).toHaveBeenCalledExactlyOnceWith([7], "INBOX", { uid: true });
+
+    await value.updateMailThread?.(credentials, "INBOX:777:41", {
+      addMailboxIds: ["STARRED"],
+      messageId: "<still-here@example.com>",
+    });
+    expect(imap.messageFlagsAdd).toHaveBeenCalledExactlyOnceWith([41], ["\\Flagged"], {
+      uid: true,
+    });
+
+    // A message that is nowhere to be found is reported, not silently skipped.
+    await expect(
+      value.updateMailThread?.(credentials, "INBOX:777:42", {
+        addMailboxIds: ["STARRED"],
+        messageId: "<gone@example.com>",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(imap.messageFlagsAdd).toHaveBeenCalledOnce();
+  });
+
   it("normalizes sparse CalDAV and IMAP responses", async () => {
     const sparseCalendar = { displayName: "Sparse", url: calendarId };
     const sparseDav = davClient({
@@ -2089,6 +2174,76 @@ describe("iCloud incremental Mail sync", () => {
     expect(imapTraversal(third.nextSyncToken)).toBe("traversed");
     imap.mailbox.uidValidity = 101n;
     expect((await sync(token)).threads.every((thread) => thread.historical)).toBe(true);
+  });
+
+  it("reports what an IMAP folder still holds once messages left it elsewhere", async () => {
+    let uids = Array.from({ length: 30 }, (_, index) => index + 1);
+    const base = changingImap();
+    base.state.uidNext = 31;
+    const imap = {
+      ...base.imap,
+      get mailbox() {
+        return { exists: uids.length, path: "INBOX", uidValidity: 100n };
+      },
+      fetch: vi.fn(async function* (range: string) {
+        const [first = 1, last] = range.split(":").map(Number);
+        for (const uid of uids.slice(first - 1, last))
+          yield { source: Buffer.from("Subject: Hello\r\n\r\nBody"), uid };
+      }),
+      search: vi.fn(async () => uids as number[] | false),
+    };
+    const { value } = connector(davClient(), imap);
+    let token: string | null = null;
+    const pass = async () => {
+      const result = await value.syncMail(credentials, token);
+      token = result.nextSyncToken;
+      base.state.modseq += 1n;
+      return result;
+    };
+    const held = (list: number[]) => [{ mailboxId: "INBOX", providerRevision: "100", uids: list }];
+    // The first read compares once, and older history does not ask again.
+    expect((await pass()).remainingMessages).toEqual(held(uids));
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect(imap.search).toHaveBeenCalledExactlyOnceWith({ all: true }, { uid: true });
+
+    uids = uids.filter((uid) => uid !== 3 && uid !== 28);
+    // A server that cannot answer proves nothing, so the next pass asks again.
+    imap.search.mockResolvedValueOnce(false);
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect((await pass()).remainingMessages).toEqual(held(uids));
+    imap.search.mockClear();
+
+    // An arrival or a read message is not a removal.
+    uids = [...uids, 31];
+    base.state.uidNext = 32;
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect(imap.search).not.toHaveBeenCalled();
+
+    uids = [];
+    expect((await pass()).remainingMessages).toEqual(held([]));
+    expect((await pass()).remainingMessages).toBeUndefined();
+  });
+
+  it("reports a deleted or renamed IMAP folder as holding nothing", async () => {
+    const { imap } = changingImap();
+    const [inbox] = await imap.list();
+    if (!inbox) throw new Error("The inbox fixture is missing.");
+    const { value } = connector(davClient(), imap);
+    imap.getMailboxLock.mockImplementation((async (path: string) => {
+      imap.mailbox.path = path;
+      return { release: vi.fn() };
+    }) as never);
+    imap.list.mockResolvedValueOnce([inbox, { ...inbox, name: "Projects", path: "Projects" }]);
+    const first = await value.syncMail(credentials, null);
+    expect(first.mailboxes.map((mailbox) => mailbox.id)).toEqual(["INBOX", "Projects"]);
+    const second = await value.syncMail(credentials, first.nextSyncToken);
+    expect(second.remainingMessages).toEqual([
+      { mailboxId: "Projects", providerRevision: "100", uids: [] },
+    ]);
+    expect((await value.syncMail(credentials, second.nextSyncToken)).remainingMessages).toBe(
+      undefined,
+    );
   });
 
   it("treats the first arrival in an empty IMAP mailbox as live mail", async () => {

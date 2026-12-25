@@ -3,12 +3,17 @@ import {
   calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
+  executionPolicySettings,
   mailThreads,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { updateFinanceProfileInputSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { createFinanceActionService } from "./finance-action-service.js";
+import { createFinanceService } from "./finance-service.js";
 import { createMailService } from "./mail-service.js";
+import type { Principal } from "./types.js";
 
 /** The server clock is UTC, so an American evening is already the next date there. */
 describe.sequential("dates in the person's own time zone", () => {
@@ -86,5 +91,46 @@ describe.sequential("dates in the person's own time zone", () => {
     ).resolves.toEqual([
       { date: "2026-12-25", fields: ["merchant", "amount"], sourceId: evening?.id },
     ]);
+  });
+
+  it("starts a pay profile saved with no date today, not tomorrow", async () => {
+    const userId = await person("America/Los_Angeles");
+    // 6 PM on March 9 in Los Angeles.
+    const now = () => new Date("2027-03-10T02:00:00Z");
+    const finances = createFinanceService({ db: database.db, now });
+    const input = updateFinanceProfileInputSchema.parse({ employer: "Corner Studio" });
+    const context = (principal: Partial<Principal>) => ({
+      principal: {
+        actorId: userId,
+        actorType: "user" as const,
+        userId,
+        scopes: new Set(["finances:read", "finances:write"] as const),
+        ...principal,
+      },
+      requestId: crypto.randomUUID(),
+    });
+
+    await expect(finances.updateProfile(input, context({}))).resolves.toMatchObject({
+      effectiveDate: "2027-03-09",
+    });
+    await expect(finances.getProfile(userId)).resolves.toMatchObject({ employer: "Corner Studio" });
+
+    await database.db.insert(executionPolicySettings).values({ reviewBypassEnabled: true, userId });
+    const updateProfile = vi.fn(async () => ({ id: "profile", updatedAt: now().toISOString() }));
+    const actions = createFinanceActionService({
+      db: database.db,
+      finances: { updateProfile } as never,
+      now,
+    });
+    await actions.performDirect(
+      "profile",
+      { employer: "Corner Studio" },
+      context({ actorId: crypto.randomUUID(), actorType: "agent" }),
+    );
+    expect(updateProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ effectiveDate: "2027-03-09" }),
+      expect.anything(),
+      expect.anything(),
+    );
   });
 });

@@ -5877,19 +5877,17 @@ export function createFinanceService({
         .select()
         .from(financeProfiles)
         .where(eq(financeProfiles.userId, context.principal.userId));
-      const active = selectEffectiveRecord(
-        profiles,
-        await planningDate(context.principal.userId, executor),
-      );
+      const today = await planningDate(context.principal.userId, executor);
+      const effectiveDate = input.effectiveDate ?? today;
+      const active = selectEffectiveRecord(profiles, today);
       const before = active ? profileValue(active) : null;
-      const target = profiles.find((row) => row.effectiveDate === input.effectiveDate);
+      const target = profiles.find((row) => row.effectiveDate === effectiveDate);
       // A new future profile can be based on the current one. Once it exists,
       // only the version actually viewed for that date may replace it.
       const expected = target ? target.updatedAt.toISOString() : (before?.updatedAt ?? null);
       if (
         input.expectedUpdatedAt !== undefined &&
-        (input.expectedUpdatedAt !== expected ||
-          (active && input.effectiveDate < active.effectiveDate))
+        (input.expectedUpdatedAt !== expected || (active && effectiveDate < active.effectiveDate))
       ) {
         throw new AppError(
           "conflict",
@@ -5908,7 +5906,7 @@ export function createFinanceService({
         .insert(financeProfiles)
         .values({
           updatedAt,
-          effectiveDate: input.effectiveDate,
+          effectiveDate,
           dependents: input.dependents ?? null,
           employer: input.employer,
           employmentType: input.employmentType,
@@ -5971,7 +5969,7 @@ export function createFinanceService({
           ...context,
         }),
       );
-      if (input.effectiveDate <= (await planningDate(context.principal.userId, executor))) {
+      if (effectiveDate <= today) {
         const periods =
           input.payFrequency === "monthly"
             ? 12
@@ -6024,7 +6022,7 @@ export function createFinanceService({
             now(),
             {
               sourceId: saved.id,
-              evidence: { source: "finance_profile", effectiveDate: input.effectiveDate },
+              evidence: { source: "finance_profile", effectiveDate },
             },
           );
         }

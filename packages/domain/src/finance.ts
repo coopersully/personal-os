@@ -619,7 +619,8 @@ export type FinanceProfile = z.infer<typeof financeProfileSchema>;
 export const updateFinanceProfileInputSchema = z.object({
   expectedUpdatedAt: isoDateTimeSchema.nullable().optional(),
   dependents: z.number().int().min(0).max(20).nullable().optional(),
-  effectiveDate: z.iso.date().default(() => new Date().toISOString().slice(0, 10)),
+  /** Left out, it is today in the person's planning time zone, which only the API can tell. */
+  effectiveDate: z.iso.date().optional(),
   employer: z.string().trim().max(160).nullable().default(null),
   employmentType: z
     .enum(["contract", "full_time", "part_time", "self_employed", "unemployed"])

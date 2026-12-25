@@ -428,6 +428,24 @@ describe("held written forms", () => {
     });
   });
 
+  it.each(["/task-editor", "/task-editor?kind=task", "/task-editor?kind=reminder"])(
+    "keeps the New task page %s on the Expo host, which serves it",
+    (page) => {
+      expect(resolveNavigation(page, { keepScreens: true })).toEqual({ action: "stay" });
+      expect(resolveNavigation(page, { keepScreens: false })).toMatchObject({ href: "/tasks" });
+    },
+  );
+
+  it.each(["/task-editor?id=", "/task-editor?kind=event", "/tasks?task="])(
+    "still recovers from the broken record link %s on the Expo host",
+    (link) => {
+      expect(resolveNavigation(link, { keepScreens: true })).toMatchObject({
+        action: "redirect",
+        href: "/tasks",
+      });
+    },
+  );
+
   it("keeps a record opened inside a filtered view", () => {
     const filtered = `/tasks?view=today&sort=due&task=${id}`;
     expect(parseDestination(filtered)).toMatchObject({

@@ -176,6 +176,12 @@ export function parseDestination(
 export type NavigationResolution =
   { action: "stay" } | { action: "redirect"; href: string; notice?: string };
 
+/** The Expo editor's address with no record in it, which is the New task page. */
+function isNewTaskPage(location: string) {
+  const url = resolveUrl(location, placeholderOrigin);
+  return !!url && normalizedPath(url.pathname) === "/task-editor" && !url.searchParams.has("id");
+}
+
 /**
  * Normalizes the current location the same way on both router adapters: legacy shapes become
  * their canonical href (fragment kept), invalid input goes to its recovery with a notice, and
@@ -189,8 +195,11 @@ export function resolveNavigation(
 ): NavigationResolution {
   const parsed = parseDestination(location);
   if (parsed.status === "unmodeled") return { action: "stay" };
-  if (parsed.status === "invalid")
+  if (parsed.status === "invalid") {
+    if (options.keepScreens && parsed.reason === "missing-record" && isNewTaskPage(location))
+      return { action: "stay" };
     return { action: "redirect", href: parsed.recovery.href, notice: parsed.recovery.notice };
+  }
   if (
     parsed.shape === "canonical" ||
     parsed.shape === "presentation" ||

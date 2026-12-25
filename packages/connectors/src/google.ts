@@ -84,7 +84,8 @@ const eventSchema = z.object({
   attendees: z
     .array(
       z.object({
-        email: z.email(),
+        // Google returns the guest's address as it was typed, or none at all.
+        email: z.string().optional(),
         displayName: z.string().optional(),
         organizer: z.boolean().default(false),
         responseStatus: z
@@ -1691,13 +1692,19 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
     extractConferenceUrl(event.location);
   return {
     allDay,
-    attendees: event.attendees.map((attendee) => ({
-      email: attendee.email,
-      name: attendee.displayName ?? null,
-      isOrganizer: attendee.organizer,
-      response:
-        attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
-    })),
+    attendees: event.attendees.flatMap((attendee) => {
+      const email = z.email().safeParse(attendee.email);
+      if (!email.success) return [];
+      return [
+        {
+          email: email.data,
+          name: attendee.displayName ?? null,
+          isOrganizer: attendee.organizer,
+          response:
+            attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
+        },
+      ];
+    }),
     conferenceStatus:
       event.conferenceData?.createRequest?.status.statusCode ?? (conferenceUrl ? "success" : null),
     conferenceUrl,

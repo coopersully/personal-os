@@ -40,6 +40,15 @@ describe("Tasks agent pack", () => {
     expect(tasksAgentWorkflow).not.toMatch(/\bNohmi\b/);
   });
 
+  it("keeps at most five stale-task questions waiting", () => {
+    const stale = tasksAgentSteps.find((step) => step.id === "stale")?.text;
+    expect(tasksAgentHostConfig.instructionVersion).toBe(4);
+    expect(stale).toContain("at most five of these questions waiting");
+    expect(stale).toContain("list_tasks_agent_items");
+    expect(stale).toContain("none when five or more are pending");
+    expect(stale).toContain("never holds back a to-do from Mail");
+  });
+
   it("binds every load to the registered schedule", () => {
     const id = "00000000-0000-4000-8000-000000000001";
     expect(tasksAgentBootstrap(id, 3)).toContain(

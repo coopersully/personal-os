@@ -17,7 +17,7 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import type { MailRuleAction } from "@personal-os/domain";
+import { type MailRuleAction, mailListQuerySchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createConnectorService } from "./connector-service.js";
@@ -338,6 +338,36 @@ describe.sequential("connector service Mail synchronization", () => {
         unread: true,
       });
     });
+  });
+
+  it("waits on nobody for a message that was never sent", async () => {
+    const owned = await fixture();
+    const unsent = (id: string, mailboxId: string) => {
+      const thread = remoteThread(id, start, { arrivals: [], mailboxIds: [mailboxId] });
+      const from = { address: owned.account.email, name: null };
+      return {
+        ...thread,
+        from,
+        messages: thread.messages?.map((item) => ({ ...item, from, mailboxIds: [mailboxId] })),
+      };
+    };
+    clock = new Date(start.getTime() + 10 * 60_000);
+    syncMail.mockResolvedValueOnce({
+      credentials,
+      value: value({
+        mailboxes: [
+          { id: "Entwürfe", name: "Entwürfe", role: "drafts", totalCount: 1, unreadCount: 0 },
+          { id: "SENT", name: "Sent", role: "sent", totalCount: 1, unreadCount: 0 },
+        ],
+        threads: [unsent("draft", "DRAFT"), unsent("folder", "Entwürfe"), unsent("sent", "SENT")],
+      }),
+    });
+    await service.syncAccount(owned.user.id, owned.account.id);
+    const waiting = await mail.listThreads(
+      owned.user.id,
+      mailListQuerySchema.parse({ mailboxRole: "inbox", query: "reply:waiting", rules: "sorted" }),
+    );
+    expect(waiting.map((thread) => thread.remoteThreadId)).toEqual(["sent"]);
   });
 
   it("keeps a conversation's revision when a sync changes nothing", async () => {

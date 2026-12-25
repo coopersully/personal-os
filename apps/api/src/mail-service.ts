@@ -738,10 +738,18 @@ export function createMailService({
   }
   /** The person wrote last, between `from` and `to` ago, in this thread's own account. */
   function ruleAwaitingSql(from: Date, to: Date) {
+    // An unsent draft answers nobody and nobody owes it a reply.
     return sql`exists (
       select 1 from (
         select m.from_address->>'address' as address, m.received_at
         from mail_messages m where m.thread_id = ${mailThreads.id}
+          and not exists (
+            select 1 from jsonb_array_elements_text(m.provider_mailbox_ids) box(id)
+            where box.id = 'DRAFT' or exists (
+              select 1 from mailboxes folder where folder.account_id = ${mailThreads.accountId}
+                and folder.remote_mailbox_id = box.id and folder.role = 'drafts'
+            )
+          )
         order by m.received_at desc, m.id desc limit 1
       ) latest
       join calendar_accounts account on account.id = ${mailThreads.accountId}

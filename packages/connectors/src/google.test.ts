@@ -701,6 +701,46 @@ describe("Google Calendar connector", () => {
     expect(String(fetch.mock.calls[3]?.[0])).not.toContain("syncToken=");
   });
 
+  it("leaves an unsent Gmail reply out of its conversation", async () => {
+    const message = (id: string, internalDate: string, labelIds: string[], from: string) => ({
+      id,
+      internalDate,
+      labelIds,
+      payload: {
+        headers: [
+          { name: "From", value: from },
+          { name: "Subject", value: `Subject ${id}` },
+        ],
+        mimeType: "text/plain",
+      },
+      snippet: `Snippet ${id}`,
+    });
+    const received = message("received", "1783958400000", ["INBOX"], "ada@example.com");
+    const reply = message("reply", "1783958460000", ["DRAFT"], "user@example.com");
+    const fetch = queued(
+      response({ labels: [{ id: "INBOX", name: "Inbox" }] }),
+      response({ emailAddress: "user@example.com", historyId: "history-draft" }),
+      response({ threads: [{ id: "answering" }, { id: "draft-only" }] }),
+      response({ id: "answering", messages: [received, reply] }),
+      response({ id: "draft-only", messages: [reply] }),
+    );
+    const syncMail = connector(fetch).syncMail;
+    if (!syncMail) throw new Error("Google Mail connector is missing.");
+    const [answering, draftOnly] = (await syncMail(fresh, null)).value.threads;
+    expect(answering).toMatchObject({
+      from: { address: "ada@example.com" },
+      mailboxIds: ["INBOX", "DRAFT"],
+      messageCount: 1,
+      receivedAt: new Date(1783958400000),
+      snippet: "Snippet received",
+      subject: "Subject received",
+    });
+    expect(answering?.messages?.map((item) => item.remoteMessageId)).toEqual(["received"]);
+    // A new message that was never sent is still there to find in Drafts.
+    expect(draftOnly).toMatchObject({ mailboxIds: ["DRAFT"], snippet: "Snippet reply" });
+    expect(draftOnly?.messages?.map((item) => item.remoteMessageId)).toEqual(["reply"]);
+  });
+
   it("syncs Gmail labels and normalized read-only conversations", async () => {
     const encoded = (value: string) => Buffer.from(value).toString("base64url");
     const fetch = queued(

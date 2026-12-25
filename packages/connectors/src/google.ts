@@ -1470,10 +1470,14 @@ function mailboxRole(id: string): RemoteMailbox["role"] {
 function normalizeMailThread(
   thread: z.infer<typeof gmailThreadSchema>,
 ): NormalizedRemoteMailThread {
-  const last = thread.messages.at(-1) as z.infer<typeof gmailMessageSchema>;
+  // Gmail keeps an unsent reply inside its conversation. Nobody has received it, so it is neither a
+  // message here nor the newest one. A conversation that is only a draft stays, for Drafts.
+  const delivered = thread.messages.filter((message) => !message.labelIds.includes("DRAFT"));
+  const current = delivered.length ? delivered : thread.messages;
+  const last = current.at(-1) as z.infer<typeof gmailMessageSchema>;
   const subject = gmailHeader(last, "subject") || "(No subject)";
   const receivedAt = new Date(Number(last.internalDate ?? 0));
-  const messages = thread.messages.map((message) => ({
+  const messages = current.map((message) => ({
     attachments: projectGmailAttachments(message.payload),
     authenticationResults: gmailHeaders(message, "authentication-results"),
     ...gmailBodies(message.payload),
@@ -1495,7 +1499,7 @@ function normalizeMailThread(
     mailboxIds: [...new Set(thread.messages.flatMap((message) => message.labelIds))],
     messages,
     messagesComplete: true,
-    messageCount: thread.messages.length,
+    messageCount: current.length,
     receivedAt: Number.isNaN(receivedAt.getTime()) ? new Date(0) : receivedAt,
     remoteThreadId: thread.id,
     snippet: last.snippet,

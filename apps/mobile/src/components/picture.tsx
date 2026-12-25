@@ -11,6 +11,8 @@ import { Pulse } from "./pulse";
 export const pictureWidth = 390;
 /** How far the rounded page below covers the drawing. Keep labels above this band. */
 export const pictureOverlap = 26;
+/** How much sky a page's drawing takes under its one-line title, the same in every workspace. */
+export const summaryArtHeight = 210;
 
 /** A part of the drawing that opens something, in the drawing's own coordinates. */
 export type PictureSpot = {

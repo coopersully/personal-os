@@ -3,6 +3,8 @@ import {
   type ComputerQuestion,
   cloudProviderNames,
   isLocalToday,
+  localDateAt,
+  localDateToIso,
   shortClock,
   type TodayGlance,
   type TodayGlanceItem,
@@ -15,10 +17,12 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { PageProblems } from "../../components/feedback-places";
 import { Icon } from "../../components/icons";
 import { KeyElement } from "../../components/motion";
+import { pictureWidth, summaryArtHeight } from "../../components/picture";
+import { usePictureSummary } from "../../components/picture-summary";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { captureGap, captureSize } from "../../components/workspace-clearance";
@@ -449,6 +453,30 @@ export default function TodayHome() {
       handledKeys(data.owner).map((queryKey) => client.invalidateQueries({ queryKey })),
     );
   };
+  const { width } = useWindowDimensions();
+  const phone = Platform.OS !== "web";
+  const zone = glance?.timeZone ?? timezone ?? "UTC";
+  // Nothing is blurred here: the day under the two lines is what the page is for. The words below
+  // follow the day, so only its date says which summary was dismissed.
+  const summary = usePictureSummary({
+    workspace: "today",
+    words:
+      phone && timezone
+        ? { id: localDateToIso(localDateAt(new Date(), zone)), title: "Today" }
+        : null,
+    menu:
+      phone && atmosphere.sky.source === "time"
+        ? [
+            {
+              id: "weather",
+              label: "Use local weather",
+              icon: "location",
+              disabled: atmosphere.busy,
+              onPress: () => void atmosphere.requestLocation(),
+            },
+          ]
+        : [],
+  });
   if (!timezone)
     return (
       <Screen chrome>
@@ -476,10 +504,10 @@ export default function TodayHome() {
       };
   const checklist = glance ? distinctChecklist(glance) : [];
   const { weather, sky } = atmosphere;
-  // The sky's own quiet color is a shade light for small words on the brightest part of a day.
-  const quiet = sky.inkOnDark || Platform.OS === "web" ? sky.secondary : "#393c49";
+  const outside =
+    weather && `${Math.round(weather.temperatureF)}° and ${weather.condition.toLowerCase()}`;
   const today = [
-    Platform.OS === "web" && !wide
+    !phone && !wide
       ? null
       : new Intl.DateTimeFormat("en-US", {
           timeZone: glance?.timeZone ?? timezone,
@@ -487,7 +515,7 @@ export default function TodayHome() {
           month: "long",
           day: "numeric",
         }).format(new Date()),
-    weather && `${Math.round(weather.temperatureF)}° and ${weather.condition.toLowerCase()}`,
+    outside,
   ];
   return (
     <Screen
@@ -530,65 +558,89 @@ export default function TodayHome() {
             paddingHorizontal: 18,
             paddingTop: (wide ? 0 : headerInset) + spacing.lg,
             paddingBottom: wide ? spacing.lg : 44,
+            // As much sky as the drawings at the top of the other workspaces.
+            ...(phone && {
+              minHeight: headerInset + 64 + summaryArtHeight * Math.min(width / pictureWidth, 1.4),
+              justifyContent: "space-between" as const,
+            }),
             ...(wide ? { borderRadius: spacing.lg, overflow: "hidden" as const } : {}),
           }}
         >
           <TodayHeroBackdrop />
-          <View>
-            {sky.source === "time" ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Use current location for the Today sky"
-                accessibilityHint="Requests foreground location for local weather; saved-location weather or a time-based sky remains available."
-                disabled={atmosphere.busy}
-                onPress={() => void atmosphere.requestLocation()}
-                hitSlop={{ top: 14, bottom: 12 }}
-              >
-                <Text
-                  maxFontSizeMultiplier={1.6}
-                  style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
-                >
-                  {[...today, "Use local weather"].filter(Boolean).join(" · ")}
-                </Text>
-              </Pressable>
-            ) : (
-              <Text
-                maxFontSizeMultiplier={1.6}
-                style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
-              >
-                {today.filter(Boolean).join(" · ")}
-              </Text>
-            )}
-            {/* The day's answer pops in; the rows below it only fade. */}
-            <KeyElement
-              ready={!!glance || data.loadFailed}
-              // Room for the sentence to come, so the page below barely moves when it does.
-              style={glance || data.loadFailed ? undefined : { minHeight: 96 }}
+          {phone ? (
+            <Text
+              accessibilityRole="header"
+              accessibilityLabel={today[0] || undefined}
+              maxFontSizeMultiplier={1.6}
+              style={{
+                color: sky.ink,
+                fontSize: 33,
+                lineHeight: 36,
+                fontWeight: "700",
+                letterSpacing: -0.9,
+              }}
             >
-              <Text
-                accessibilityRole="header"
-                maxFontSizeMultiplier={1.6}
-                style={{
-                  color: sky.ink,
-                  fontSize: 28,
-                  fontWeight: "700",
-                  letterSpacing: -0.7,
-                  lineHeight: 32,
-                  marginTop: 4,
-                }}
-              >
-                {headline.title}
-              </Text>
-              {!!headline.detail && (
+              {new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(
+                new Date(),
+              )}
+            </Text>
+          ) : (
+            <View>
+              {sky.source === "time" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Use current location for the Today sky"
+                  accessibilityHint="Requests foreground location for local weather; saved-location weather or a time-based sky remains available."
+                  disabled={atmosphere.busy}
+                  onPress={() => void atmosphere.requestLocation()}
+                  hitSlop={{ top: 14, bottom: 12 }}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
+                  >
+                    {[...today, "Use local weather"].filter(Boolean).join(" · ")}
+                  </Text>
+                </Pressable>
+              ) : (
                 <Text
                   maxFontSizeMultiplier={1.6}
-                  style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+                  style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
                 >
-                  {headline.detail}
+                  {today.filter(Boolean).join(" · ")}
                 </Text>
               )}
-            </KeyElement>
-          </View>
+              {/* The day's answer pops in; the rows below it only fade. */}
+              <KeyElement
+                ready={!!glance || data.loadFailed}
+                // Room for the sentence to come, so the page below barely moves when it does.
+                style={glance || data.loadFailed ? undefined : { minHeight: 96 }}
+              >
+                <Text
+                  accessibilityRole="header"
+                  maxFontSizeMultiplier={1.6}
+                  style={{
+                    color: sky.ink,
+                    fontSize: 28,
+                    fontWeight: "700",
+                    letterSpacing: -0.7,
+                    lineHeight: 32,
+                    marginTop: 4,
+                  }}
+                >
+                  {headline.title}
+                </Text>
+                {!!headline.detail && (
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.secondary, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+                  >
+                    {headline.detail}
+                  </Text>
+                )}
+              </KeyElement>
+            </View>
+          )}
           {/* The due ritual closes the header. It does not depend on the glance, so it still shows
               when the glance could not load, and it renders nothing when no ritual is due. */}
           <TodayRitualCard
@@ -620,6 +672,32 @@ export default function TodayHome() {
           }}
         >
           <PageProblems />
+          {summary.open && (
+            // The day's answer pops in; the rows below it only fade.
+            <KeyElement
+              ready={!!glance || data.loadFailed}
+              // Room for the sentence to come, so the page below barely moves when it does.
+              style={glance || data.loadFailed ? undefined : { minHeight: 50 }}
+            >
+              <Text
+                accessibilityRole="header"
+                style={{
+                  color: t.ink,
+                  fontSize: 20,
+                  lineHeight: 25,
+                  fontWeight: "600",
+                  letterSpacing: -0.3,
+                }}
+              >
+                {headline.title}
+              </Text>
+              {(outside || headline.detail) && (
+                <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22, marginTop: 3 }}>
+                  {[outside && `${outside}.`, headline.detail].filter(Boolean).join(" ")}
+                </Text>
+              )}
+            </KeyElement>
+          )}
           {!glance && !data.loadFailed && <TodayLoading />}
           {data.loadFailed && !glance && (
             <TodayAlert

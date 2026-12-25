@@ -18,6 +18,7 @@ export function Screen({
   bounces = true,
   fadingScrollbar = false,
   tabBar = false,
+  held = false,
   onScroll,
   onRefresh,
   refreshScope,
@@ -32,6 +33,8 @@ export function Screen({
   fadingScrollbar?: boolean;
   /** The page sits under the workspace dock, which floats over the bottom of the page. */
   tabBar?: boolean;
+  /** A summary lies over the page, which waits at its top. */
+  held?: boolean;
   onScroll?: ScrollViewProps["onScroll"];
   onRefresh?: () => Promise<unknown>;
   /**
@@ -65,6 +68,7 @@ export function Screen({
         {scroll ? (
           <KeyboardScrollView
             bounces={bounces}
+            held={held}
             {...(Platform.OS === "web" && fadingScrollbar ? { dataSet: { fadingScroll: "" } } : {})}
             refreshControl={
               refresh.enabled ? (

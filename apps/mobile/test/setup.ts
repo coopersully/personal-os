@@ -31,3 +31,10 @@ vi.mock("sonner-native", () => ({
 }));
 // So does the clipboard. A file that asserts what was copied mocks its own.
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+// And the Keychain. A file that asserts what is remembered mocks its own.
+vi.mock("expo-secure-store", () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+}));

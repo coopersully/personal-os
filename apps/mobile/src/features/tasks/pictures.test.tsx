@@ -418,7 +418,7 @@ it("says when finished items cannot be counted, without a toast or an invented n
 it("keeps Retry when today cannot be read", async () => {
   h.listTaskWorkspace.mockRejectedValue(new Error("offline"));
   show(<TodoScreen />);
-  expect(await screen.findByRole("heading", { name: "Today didn’t load" })).toBeVisible();
+  expect(await screen.findByText(/^Today didn’t load\./)).toBeVisible();
   expect(screen.getByRole("button", { name: "Retry loading" })).toBeVisible();
 });
 

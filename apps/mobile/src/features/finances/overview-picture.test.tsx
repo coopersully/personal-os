@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { FinanceGlance, FinancePayday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HeaderPage } from "../../components/header-page";
@@ -220,8 +220,9 @@ function open(view = <FinanceOverviewScreen />) {
 it("opens on the verdict and the hill, and keeps every section below", async () => {
   open();
   expect(screen.getByRole("progressbar", { name: "Checking your money" })).toBeTruthy();
-  await screen.findByRole("heading", { name: "You’re okay" });
-  expect(screen.getByText("$900")).toBeTruthy();
+  await screen.findByRole("heading", { name: /^\$900 until payday/ });
+  expect(screen.getByText(/^You’re okay\. That’s \$100 a day\./)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();
   const hill = await screen.findByRole("image", { name: /Bills on the way: Electric \$84/ });
   expect(hill.textContent).toContain("Electric $84");
   expect(hill.textContent).toContain("Payday");
@@ -234,14 +235,22 @@ it("opens on the verdict and the hill, and keeps every section below", async () 
     params: { view: "Cash flow" },
   });
   // What left the page is in the "…" menu.
+  // The summary covers the page, so the menu is a close button until it is dismissed.
+  expect(h.page?.close).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "See bills" }));
+  act(() => h.page?.close?.onPress());
+  expect(screen.queryByRole("heading", { name: /until payday/ })).toBeNull();
   expect(h.page?.menu?.map(({ label }) => label)).toEqual([
+    "Show summary",
     "Bills & subscriptions",
     "Income",
     "What changed",
     "Reviews and approvals",
   ]);
-  for (const row of h.page?.menu ?? []) row.onPress();
-  expect(h.router.navigate).toHaveBeenCalledTimes(3);
+  for (const row of h.page?.menu?.slice(1) ?? []) row.onPress();
+  expect(h.router.navigate).toHaveBeenCalledTimes(4);
+  act(() => h.page?.menu?.[0]?.onPress());
+  expect(await screen.findByRole("heading", { name: /until payday/ })).toBeTruthy();
   expect(screen.queryByText(/Stack for/)).toBeNull();
 });
 
@@ -255,7 +264,7 @@ it("turns amber with the server's reason when bills leave too little", async () 
   });
   open();
   await screen.findByRole("heading", { name: /^It’s tight until/ });
-  expect(screen.getByText("$121")).toBeTruthy();
+  expect(screen.getByText(/^\$121 short before payday/)).toBeTruthy();
   await screen.findByRole("image", { name: /It goes below what must stay/ });
 });
 
@@ -271,9 +280,8 @@ it("stays in fog with the reason and the cash it can see", async () => {
     accountList([account, { ...account, id: "gone", name: "Savings", balance: null }]),
   );
   open();
-  await screen.findByRole("heading", { name: "Can’t tell yet" });
   await screen.findByText(
-    "nohmi hasn’t found a regular payday yet. You have $1,948 in cash now, without Savings.",
+    "Can’t tell yet. nohmi hasn’t found a regular payday yet. You have $1,948 in cash now, without Savings.",
   );
   expect(screen.queryByRole("image")).toBeNull();
 });
@@ -315,7 +323,7 @@ it("leaves the hill out when money arrives before payday, and keeps the words", 
   });
   open();
   await screen.findByText("Side job");
-  expect(screen.getByRole("heading", { name: "You’re okay" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^\$900 until payday/ })).toBeTruthy();
   expect(screen.queryByRole("image")).toBeNull();
   cleanup();
   // Pay without a saved schedule is checked by its next date.
@@ -333,22 +341,24 @@ it("leaves the hill out when money arrives before payday, and keeps the words", 
 it("keeps the verdict and says so when the bills can’t be read", async () => {
   h.api.listFinanceRecurringOccurrences?.mockRejectedValue(new Error("offline"));
   open();
-  await screen.findByText(/The bills on the way can’t be shown right now\./);
-  expect(screen.getByRole("heading", { name: "You’re okay" })).toBeTruthy();
+  // The page has a problem to show, so nothing covers it and the words are on the sky.
+  await screen.findByRole("alert");
+  await screen.findByText(/^\$900 until payday.*The bills on the way can’t be shown right now\.$/);
+  expect(screen.getAllByRole("heading").map((title) => title.textContent)).not.toContain("$900");
   expect(screen.queryByRole("image")).toBeNull();
 });
 
 it("never shows a verdict it couldn’t read or one whose payday has passed", async () => {
   h.api.getFinanceGlance?.mockRejectedValue(new Error("offline"));
   open();
-  await screen.findByText("Can’t check your money right now");
+  await screen.findByText("Can’t check your money right now.");
   h.api.getFinanceGlance?.mockResolvedValue({
     ...glance,
     leftToSpend: { amountCents: 90_000, untilDate: today },
   });
   fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
   await screen.findByRole("progressbar", { name: "Checking your money" });
-  expect(screen.queryByText("You’re okay")).toBeNull();
+  expect(screen.queryByText(/You’re okay/)).toBeNull();
 });
 
 it("asks one question at a time, the paycheck first", async () => {

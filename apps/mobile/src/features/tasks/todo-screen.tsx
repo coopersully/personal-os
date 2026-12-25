@@ -1,12 +1,14 @@
 import type { TaskWorkspaceItem, TrackedHabit } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useState } from "react";
-import { useWorkspaceHeader } from "../../components/header-page";
+import { summaryArtHeight } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
+import { onSky, usePictureSummary } from "../../components/picture-summary";
 import { useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, recordLook } from "../appearance/record-icon";
+import { formatClock } from "../calendar/logic";
 import { useSharedProjectNames } from "../sharing/data";
 import {
   actWithUndo,
@@ -75,7 +77,31 @@ export function TodoScreen() {
   const { complete, pending } = useCompleteItem({ view: "tasks" });
   const itemActions = useItemActions(complete, pending);
   const [sorting, setSorting] = useState(false);
-  useWorkspaceHeader({
+  const failed = query.isError && !query.data;
+  const picture = todayPicture({
+    open: query.data ? today.length : null,
+    done,
+    failed,
+    next: today[0],
+  });
+  const left = habitsLeft(habits.data?.habits ?? []);
+  const [next] = today;
+  // With nothing listed below there is nothing to cover, so the words stay on the sky.
+  const listed = today.length + left.length + older.length > 0;
+  const waiting = "waiting" in picture;
+  const searching = !!search.trim();
+  const summary = usePictureSummary({
+    workspace: "tasks",
+    words:
+      failed || waiting || searching || !listed
+        ? null
+        : {
+            id: day.date,
+            title: picture.title,
+            line: picture.detail,
+            time: formatClock(new Date(query.dataUpdatedAt).toISOString(), day.timeZone),
+            action: next && { label: "Open task", onPress: () => openItem(next) },
+          },
     menu: [
       {
         id: "arrange",
@@ -86,27 +112,21 @@ export function TodoScreen() {
       },
     ],
   });
-  if (search.trim())
+  if (searching)
     return <TaskListScreen title="To-do" scope={{ view: "today", sort: "auto", status: "open" }} />;
-  const failed = query.isError && !query.data;
-  const picture = todayPicture({
-    open: query.data ? today.length : null,
-    done,
-    failed,
-    next: today[0],
-  });
-  const left = habitsLeft(habits.data?.habits ?? []);
+  const sky = summary.words || waiting ? undefined : onSky(picture.title, picture.detail);
   const name = (rows: { id: string; name: string }[] | undefined, id: string | null | undefined) =>
     rows?.find((row) => row.id === id)?.name;
   return (
     <PictureScreen
       refreshScope={["tasks"]}
+      summary={summary}
       picture={{
         palette: picturePalette[picture.sky],
-        title: picture.title,
-        waiting: "waiting" in picture,
-        detail: picture.detail,
+        title: "To-do",
+        detail: sky,
         artHeight: archHeight,
+        tuck: sky ? undefined : archHeight - summaryArtHeight,
         art: picture.arch && <TodayArch {...picture.arch} />,
         artLabel:
           picture.arch?.done == null

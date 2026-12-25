@@ -117,3 +117,99 @@ describe("iCloud calendar list", () => {
     expect(calendars.map(({ name }) => name)).toEqual(["Home", "Family", "Unspecified"]);
   });
 });
+
+describe("iCloud repeating events", () => {
+  const newYork = [
+    "BEGIN:VTIMEZONE",
+    "TZID:America/New_York",
+    "BEGIN:DAYLIGHT",
+    "DTSTART:20070311T020000",
+    "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU",
+    "TZOFFSETFROM:-0500",
+    "TZOFFSETTO:-0400",
+    "TZNAME:EDT",
+    "END:DAYLIGHT",
+    "BEGIN:STANDARD",
+    "DTSTART:20071104T020000",
+    "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU",
+    "TZOFFSETFROM:-0400",
+    "TZOFFSETTO:-0500",
+    "TZNAME:EST",
+    "END:STANDARD",
+    "END:VTIMEZONE",
+  ];
+  const weekly = ics(
+    ...newYork,
+    ...vevent(
+      "DTSTART;TZID=America/New_York:20260107T090000",
+      "DTEND;TZID=America/New_York:20260107T093000",
+      "RRULE:FREQ=WEEKLY",
+      "EXDATE;TZID=America/New_York:20260715T090000,20260812T090000",
+      "EXDATE:20260114T140000Z",
+      "SUMMARY:Standup",
+    ),
+    ...vevent(
+      "RECURRENCE-ID;TZID=America/New_York:20260722T090000",
+      "DTSTART;TZID=America/New_York:20260722T110000",
+      "DTEND;TZID=America/New_York:20260722T113000",
+      "SUMMARY:Standup, later",
+    ),
+  );
+
+  it("keeps its local hour, its removed days and its changed days when its time moves", async () => {
+    const { connector, saved } = icloud(weekly);
+
+    const updated = await connector.updateEvent(credentials, calendarId, eventId, "etag-1", {
+      allDay: false,
+      endsAt: "2026-01-07T15:30:00.000Z",
+      startsAt: "2026-01-07T15:00:00.000Z",
+      timezone: "America/New_York",
+    });
+
+    expect(updated).toMatchObject({
+      endsAt: new Date("2026-01-07T15:30:00.000Z"),
+      startsAt: new Date("2026-01-07T15:00:00.000Z"),
+      timezone: "America/New_York",
+    });
+    const lines = saved().split("\r\n");
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "DTSTART;TZID=America/New_York:20260107T100000",
+        "DTEND;TZID=America/New_York:20260107T103000",
+        "EXDATE;TZID=America/New_York:20260715T100000,20260812T100000",
+        "EXDATE;TZID=America/New_York:20260114T100000",
+        "RECURRENCE-ID;TZID=America/New_York:20260722T100000",
+        "DTSTART;TZID=America/New_York:20260722T110000",
+      ]),
+    );
+  });
+
+  it("keeps its removed days when it becomes all-day", async () => {
+    const { connector, saved } = icloud(weekly);
+
+    await connector.updateEvent(credentials, calendarId, eventId, "etag-1", {
+      allDay: true,
+      endsAt: "2026-01-09T00:00:00.000Z",
+      startsAt: "2026-01-08T00:00:00.000Z",
+      timezone: "America/New_York",
+    });
+
+    const lines = saved().split("\r\n");
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "DTSTART;VALUE=DATE:20260108",
+        "DTEND;VALUE=DATE:20260109",
+        "EXDATE;VALUE=DATE:20260716,20260813",
+        "EXDATE;VALUE=DATE:20260115",
+        "RECURRENCE-ID;VALUE=DATE:20260723",
+      ]),
+    );
+  });
+
+  it("leaves its removed days alone when only its title changes", async () => {
+    const { connector, saved } = icloud(weekly);
+    await connector.updateEvent(credentials, calendarId, eventId, "etag-1", { title: "Daily" });
+    expect(saved()).toContain("EXDATE;TZID=America/New_York:20260715T090000,20260812T090000");
+    expect(saved()).toContain("DTSTART;TZID=America/New_York:20260107T090000");
+  });
+});

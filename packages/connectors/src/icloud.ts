@@ -1580,14 +1580,61 @@ function applyEvent(
         : (notes ?? "");
   }
   if (input.location !== undefined) event.location = input.location ?? "";
+  const zone = documentZone(event, input.timezone);
   if (input.startsAt !== undefined) {
-    event.startDate = eventTime(input.startsAt, allDay, timezone);
+    const before = event.startDate?.clone();
+    event.startDate = eventTime(input.startsAt, allDay, timezone, zone);
+    if (before) moveOccurrenceNames(event.component, before, event.startDate);
   }
   if (input.endsAt !== undefined) {
     event.endDate = allDay
       ? ICAL.Time.fromDateString(providerAllDayEndDate(input.endsAt, timezone))
-      : eventTime(input.endsAt, allDay, timezone);
+      : eventTime(input.endsAt, allDay, timezone, zone);
   }
+}
+
+/** The zone the event's own document defines. A series written in UTC would drift at each DST change. */
+function documentZone(event: ICAL.Event, requested: string | undefined) {
+  const current = event.component.getFirstProperty("dtstart")?.getParameter("tzid");
+  for (const id of [requested, current]) {
+    const zone = typeof id === "string" ? event.component.getTimeZoneByID(id) : null;
+    if (zone) return zone;
+  }
+  return undefined;
+}
+
+/**
+ * A removed day (EXDATE) and a changed occurrence (RECURRENCE-ID) are named by the time the series
+ * gave them. When the series moves, the names move too; otherwise removed days come back.
+ */
+function moveOccurrenceNames(master: ICAL.Component, before: ICAL.Time, after: ICAL.Time): void {
+  if (before.isDate === after.isDate && before.compare(after) === 0) return;
+  const day = (time: ICAL.Time) => Date.UTC(time.year, time.month - 1, time.day) / 86_400_000;
+  const moved = (time: ICAL.Time) => {
+    const named = time.isDate || !before.zone ? time : time.convertToZone(before.zone);
+    const next = after.clone();
+    next.adjust(
+      day(named) - day(before),
+      named.hour - before.hour,
+      named.minute - before.minute,
+      named.second - before.second,
+    );
+    return next;
+  };
+  const rename = (property: ICAL.Property) => {
+    const times = property.getValues().map((value) => {
+      if (!(value instanceof ICAL.Time)) throw new Error("Unreadable iCloud occurrence time.");
+      return moved(value);
+    });
+    const tzid = after.isDate ? undefined : after.zone?.tzid;
+    if (!tzid || tzid === "UTC" || tzid === "floating") property.removeParameter("tzid");
+    else property.setParameter("tzid", tzid);
+    if (times.length > 1) property.setValues(times);
+    else if (times[0]) property.setValue(times[0]);
+  };
+  for (const property of master.getAllProperties("exdate")) rename(property);
+  for (const event of master.parent?.getAllSubcomponents("vevent") ?? [])
+    for (const property of event.getAllProperties("recurrence-id")) rename(property);
 }
 
 /** An IANA zone Intl accepts, or undefined for floating, empty or unknown identifiers. */
@@ -1611,9 +1658,15 @@ export function caldavTimezoneId(value: string | undefined | null): string | und
   return validTimezone(tzid ?? value.trim());
 }
 
-function eventTime(value: string, allDay: boolean, timezone: string): ICAL.Time {
+function eventTime(
+  value: string,
+  allDay: boolean,
+  timezone: string,
+  zone?: ICAL.Timezone,
+): ICAL.Time {
   if (allDay) return ICAL.Time.fromDateString(providerAllDayDate(value, timezone));
-  return ICAL.Time.fromJSDate(new Date(value), true);
+  const time = ICAL.Time.fromJSDate(new Date(value), true);
+  return zone ? time.convertToZone(zone) : time;
 }
 
 function imapMailboxRole(specialUse: string | undefined, path: string): RemoteMailbox["role"] {

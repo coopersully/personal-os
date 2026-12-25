@@ -462,3 +462,16 @@ it("marks a conversation read when it changed after the list was loaded", async 
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   expect(h.toast.error).not.toHaveBeenCalled();
 });
+
+it("has the browser ask before a refresh or closed tab drops what was typed", async () => {
+  h.href = `/mail?thread=${id(1)}`;
+  render(wrap(<BrowserMailWorkspace />));
+  expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+  const asks = () => !fireEvent(window, new Event("beforeunload", { cancelable: true }));
+  await choose("Reply");
+  expect(asks()).toBe(false);
+  fireEvent.change(field("Message"), { target: { value: "On my way" } });
+  expect(asks()).toBe(true);
+  fireEvent.change(field("Message"), { target: { value: "" } });
+  expect(asks()).toBe(false);
+});

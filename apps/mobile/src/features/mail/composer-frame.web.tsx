@@ -12,7 +12,12 @@ export type { ComposerFrameProps } from "./composer-frame";
  * to whatever had it before, such as the Reply control, when that is still on the page. The region
  * is not modal and traps nothing: Tab leaves it like any other part of the page.
  */
-export function ComposerFrame({ title, onRequestClose, children }: ComposerFrameProps) {
+export function ComposerFrame({
+  title,
+  dismissible,
+  onRequestClose,
+  children,
+}: ComposerFrameProps) {
   const close = useRef(onRequestClose);
   close.current = onRequestClose;
   const region = useRef<HTMLDivElement>(null);
@@ -38,6 +43,14 @@ export function ComposerFrame({ title, onRequestClose, children }: ComposerFrame
       if (before && before !== document?.body && before.isConnected) before.focus();
     };
   }, []);
+  // A refresh or a closed tab passes no guard of ours, so the browser asks about unsaved text.
+  useEffect(() => {
+    if (dismissible) return;
+    const page = globalThis.window;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    page?.addEventListener("beforeunload", ask);
+    return () => page?.removeEventListener("beforeunload", ask);
+  }, [dismissible]);
   return (
     <div
       ref={region}

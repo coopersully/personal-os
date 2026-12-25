@@ -24767,12 +24767,12 @@ Set a clear merchant display name without altering historical amounts.
 
 ## update_finance_profile
 
-Update the financial planning baseline; nohmi returns its apply-or-review disposition.
+Update the financial planning baseline: pay, household, housing, reserve and risk answers. Fields you leave out keep their saved value; send null to clear one. effectiveDate is the day the change starts, today when left out. nohmi returns its apply-or-review disposition.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `updateFinanceProfile`.
+- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `getFinanceProfile`, `updateFinanceProfile`.
 
 ```json
 {
@@ -24811,13 +24811,11 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "effectiveDate": {
-      "default": "<runtime date default>",
       "type": "string",
       "format": "date",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
     },
     "employer": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -24829,7 +24827,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "employmentType": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -24847,7 +24844,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "expectedNetPay": {
-      "default": null,
       "anyOf": [
         {
           "type": "number",
@@ -24860,7 +24856,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "grossAnnualIncome": {
-      "default": null,
       "anyOf": [
         {
           "type": "number",
@@ -24943,7 +24938,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "nextPayday": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -24956,7 +24950,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "payAccountId": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -24969,7 +24962,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "payFrequency": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",
@@ -24999,7 +24991,6 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
       ]
     },
     "role": {
-      "default": null,
       "anyOf": [
         {
           "type": "string",

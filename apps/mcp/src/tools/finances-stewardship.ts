@@ -34,6 +34,20 @@ const writeAnnotations = {
   readOnlyHint: false,
 } as const;
 
+const profileFields = updateFinanceProfileInputSchema.shape;
+/** The profile input without defaults, so a field the agent left out is not read as cleared. */
+const financeProfileChangesSchema = updateFinanceProfileInputSchema.extend({
+  effectiveDate: z.iso.date().optional(),
+  employer: profileFields.employer.unwrap().optional(),
+  employmentType: profileFields.employmentType.unwrap().optional(),
+  expectedNetPay: profileFields.expectedNetPay.unwrap().optional(),
+  grossAnnualIncome: profileFields.grossAnnualIncome.unwrap().optional(),
+  nextPayday: profileFields.nextPayday.unwrap().optional(),
+  payAccountId: profileFields.payAccountId.unwrap().optional(),
+  payFrequency: profileFields.payFrequency.unwrap().optional(),
+  role: profileFields.role.unwrap().optional(),
+});
+
 /** Advanced Finance stewardship tools added on main without duplicating the canonical ledger surface. */
 export function registerFinanceStewardshipTools(server: McpServer, api: PersonalOsApiClient) {
   const expectedQuestionRevision = z.string().regex(/^[0-9a-f]{64}$/);
@@ -360,11 +374,28 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: writeAnnotations,
       description:
-        "Update the financial planning baseline; nohmi returns its apply-or-review disposition.",
-      inputSchema: updateFinanceProfileInputSchema,
+        "Update the financial planning baseline: pay, household, housing, reserve and risk answers. Fields you leave out keep their saved value; send null to clear one. effectiveDate is the day the change starts, today when left out. nohmi returns its apply-or-review disposition.",
+      inputSchema: financeProfileChangesSchema,
       title: "Update finance profile",
     },
-    async (input) => apiResult(() => api.updateFinanceProfile(input)),
+    async (input) =>
+      apiResult(async () => {
+        const saved = await api.getFinanceProfile();
+        const { effectiveDate: savedFrom = "", updatedAt, ...kept } = saved ?? {};
+        const from = input.effectiveDate;
+        // The API replaces the whole profile, so carry over the rest as the app does. A change to
+        // the current profile also names its revision, which keeps other income records untouched.
+        const current =
+          from === undefined ||
+          (from >= savedFrom && from <= new Date().toISOString().slice(0, 10));
+        return api.updateFinanceProfile(
+          updateFinanceProfileInputSchema.parse({
+            ...kept,
+            ...(saved && current ? { expectedUpdatedAt: updatedAt } : {}),
+            ...input,
+          }),
+        );
+      }),
   );
 
   server.registerTool(

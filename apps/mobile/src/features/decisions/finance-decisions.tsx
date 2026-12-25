@@ -192,6 +192,7 @@ function DecisionQueue({
     }
     await Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["today", owner] }),
       client.invalidateQueries({ queryKey: ["mail", owner] }),
       client.invalidateQueries({ queryKey: ["finances", owner] }),
       client.invalidateQueries({ queryKey: ["calendar", owner] }),

@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +15,7 @@ import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { goalDay, timeLeft } from "../tasks/goal-logic";
 import { Summit, summitHeight } from "../tasks/goal-picture";
 import { shortAmount } from "../tasks/picture-logic";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
   type ConfirmedGoalProgress,
@@ -178,7 +177,7 @@ const lifecycleCopy: Record<Lifecycle, { loading: string; done: string; verb: st
 /** A goal's actions: edit, confirm progress, pause or resume, complete and remove. */
 function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
   const { api, owner } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshFinanceGoals();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   // An unconfirmed change keeps its key, so trying the same change again cannot act twice.
@@ -200,7 +199,6 @@ function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
     const input = { operation, goalId: goal.id, expectedVersion: goal.version };
     const payload = JSON.stringify(input);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: randomUUID() };
-    const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
     try {
       const result = await api.manageFinanceGoal({ ...input, idempotencyKey: attempt.current.key });
       if (active.current !== owner) return void dismissToast(id);

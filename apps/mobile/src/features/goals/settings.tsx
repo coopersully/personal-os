@@ -176,7 +176,12 @@ export function GoalEditorScreen() {
       kind={kind}
       record={record}
       close={() => leaveTo("/settings/goals")}
-      refresh={() => client.invalidateQueries({ queryKey: key })}
+      refresh={async () => {
+        // Tasks keeps its own copy of the same goals and motives.
+        for (const list of ["goals", "motives"])
+          void client.invalidateQueries({ queryKey: ["tasks", list] });
+        await client.invalidateQueries({ queryKey: key });
+      }}
     />
   );
 }

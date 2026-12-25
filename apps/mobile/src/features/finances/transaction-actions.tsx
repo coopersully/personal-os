@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +8,7 @@ import { Alert } from "../../components/alert";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
-import { useFinance } from "./data";
+import { useFinance, useRefreshTransactions } from "./data";
 import { confirmedRejection } from "./mutations";
 import { isSplit } from "./splits";
 import { canBeRefund } from "./transaction-refund";
@@ -27,7 +26,7 @@ export function TransactionActions({
 }) {
   const t = useTheme();
   const { api, owner } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshTransactions();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const removal = useRef<{ identity: string; key: string } | null>(null);
@@ -51,8 +50,7 @@ export function TransactionActions({
       router.back();
       // Everything derived from the ledger is re-read except the removed record itself, which
       // this screen still shows until it closes and would only fail to load.
-      await client.invalidateQueries({
-        queryKey: ["finances", owner],
+      await refresh({
         predicate: (entry) =>
           !(entry.queryKey[2] === "transaction" && entry.queryKey[3] === item.id),
       });
@@ -72,7 +70,7 @@ export function TransactionActions({
       }
       if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
       else actionToast(result.communication.headline).info({ id });
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      void refresh();
     } catch (error) {
       if (active.current !== owner) return void dismissToast(id);
       if (confirmedRejection(error)) removal.current = null;
@@ -89,7 +87,7 @@ export function TransactionActions({
             : "Couldn’t confirm the removal. Check Transactions before trying again.",
       ).error({ id });
       // Rejected or unknown, the cached record may be stale.
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      void refresh();
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

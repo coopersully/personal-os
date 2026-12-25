@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
+import { useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -514,6 +515,58 @@ it("confirms pending/settled sync outcomes and named disconnect without treating
   await confirm();
   await waitFor(() => expect(h.api.deleteConnector).toHaveBeenCalledWith("google"));
   expect(h.loading).toHaveBeenCalledTimes(3);
+});
+it("rereads the calendars and mail an account feeds when it is synced, connected or disconnected", async () => {
+  const load = vi.fn(async (_root: string) => []);
+  // The Calendar and Mail pages stay mounted behind Settings, each with its own fresh reads.
+  function Behind() {
+    const read = (queryKey: unknown[]) => ({
+      queryKey,
+      queryFn: () => load(String(queryKey.at(-1))),
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    useQuery(read(["settings", "external-fixture", 1, "calendar-sources"]));
+    useQuery(read(["calendar", "external-fixture", 1, "events"]));
+    useQuery(read(["mail", "external-fixture", "summaries"]));
+    return null;
+  }
+  const reads = () =>
+    ["calendar-sources", "events", "summaries"].map(
+      (name) => load.mock.calls.filter(([root]) => root === name).length,
+    );
+  const second = { ...account(), id: "second", label: "Second Google" };
+  h.resources.connectors = [account()];
+  h.api.syncConnector.mockResolvedValue({ pending: false, changed: 3 });
+  const view = render(
+    <MobileDataProvider>
+      <Behind />
+      <ConnectionsSettingsScreen />
+    </MobileDataProvider>,
+  );
+  await screen.findByRole("button", { name: "Account Sample Google, fixture@nohmi.test" });
+  expect(reads()).toEqual([1, 1, 1]);
+  // Google finishes in the browser: returning to nohmi is what shows the new account.
+  h.resources.connectors = [account(), second];
+  act(() => {
+    for (const listener of h.listeners) listener("active");
+  });
+  await waitFor(() => expect(reads()).toEqual([2, 2, 2]));
+  h.params = { id: "google" };
+  view.rerender(
+    <MobileDataProvider>
+      <Behind />
+      <ConnectionAccountScreen />
+    </MobileDataProvider>,
+  );
+  fireEvent.click(await screen.findByText("Sync now"));
+  await waitFor(() => expect(reads()).toEqual([3, 3, 3]));
+  h.api.deleteConnector.mockImplementation(async () => {
+    h.resources.connectors = [second];
+  });
+  await waitFor(() => expect(screen.getByText("Disconnect account")).toBeVisible());
+  fireEvent.click(screen.getByText("Disconnect account"));
+  await confirm();
+  await waitFor(() => expect(reads()).toEqual([4, 4, 4]));
 });
 it("refreshes Google/X status on foreground and returns failed explicit reads through Sonner while preserving cached accounts", async () => {
   h.resources.connectors = [account()];

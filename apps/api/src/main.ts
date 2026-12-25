@@ -17,7 +17,10 @@ import {
 import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
 
 const config = loadConfig(process.env);
-const database = createDatabaseClient(config.databaseUrl);
+const database = createDatabaseClient(config.databaseUrl, {
+  onConnectionLost: () =>
+    process.stderr.write("[personal-os] database connection lost; the pool opens a new one\n"),
+});
 const runtimeLifecycle = createRuntimeLifecycle();
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 const migrationsFolder =

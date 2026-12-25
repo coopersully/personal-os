@@ -102,6 +102,12 @@ function ContainerForm({
   const [destination, setDestination] = useState("");
   const [destinationProject, setDestinationProject] = useState("");
   const [preview, setPreview] = useState<TaskProjectMovePreview | null>(null);
+  const chooseDestination = (value: string) => {
+    setDestination(value);
+    setDestinationProject("");
+    // The move that was reviewed goes to the list chosen before.
+    setPreview(null);
+  };
   const [conflict, setConflict] = useState<TaskOrganizationConflict | null>(null);
   const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -383,7 +389,7 @@ function ContainerForm({
                   options={active
                     .filter((row) => row.id !== project.listId)
                     .map((row) => ({ value: row.id, label: row.name }))}
-                  onChange={setDestination}
+                  onChange={chooseDestination}
                 />
                 <Action
                   label="Preview project move"
@@ -444,10 +450,7 @@ function ContainerForm({
               options={active
                 .filter((row) => row.id !== initial?.id)
                 .map((row) => ({ value: row.id, label: row.name }))}
-              onChange={(value) => {
-                setDestination(value);
-                setDestinationProject("");
-              }}
+              onChange={chooseDestination}
             />
             {project && (
               <SearchableChoice

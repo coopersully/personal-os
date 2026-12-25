@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ContainerEditorScreen } from "./container-editor";
 import { TaskEditorScreen } from "./task-editor";
 
 vi.mock("react", async () => {
@@ -22,6 +23,8 @@ const h = vi.hoisted(() => ({
     trashTask: vi.fn(),
     previewTaskMove: vi.fn(),
     moveTask: vi.fn(),
+    previewTaskProjectMove: vi.fn(),
+    moveTaskProject: vi.fn(),
   },
 }));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
@@ -221,6 +224,16 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+const project = {
+  ...garden,
+  id: "00000000-0000-4000-8000-000000000008",
+  name: "Repot the ferns",
+  listId: inbox.id,
+  lifecycle: "open",
+  notes: null,
+  why: null,
+  targetDate: null,
+};
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -304,5 +317,30 @@ it("says that Move to Trash also drops unsaved edits", () => {
   press("Move to Trash");
   expect(window.confirm).toHaveBeenCalledWith(
     "Move to Trash?\n\nYou can restore this item from Trash. Unsaved edits will be lost.",
+  );
+});
+
+it("reviews a project move again when another list is chosen after the preview", async () => {
+  h.params = { kind: "project", id: project.id };
+  h.record = project;
+  h.api.previewTaskProjectMove.mockImplementation(async (_id, { destinationListId }) => ({
+    destinationListId,
+    affectedTaskCount: 3,
+    previewToken: destinationListId,
+  }));
+  render(<ContainerEditorScreen />);
+  press("Move to list, None");
+  press("Garden");
+  press("Preview project move");
+  expect(await screen.findByRole("button", { name: "Confirm move" })).toBeVisible();
+  press("Move to list, Garden");
+  press("Kitchen");
+  expect(screen.queryByRole("button", { name: "Confirm move" })).not.toBeInTheDocument();
+  press("Preview project move");
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm move" }));
+  await waitFor(() => expect(h.api.moveTaskProject).toHaveBeenCalledOnce());
+  expect(h.api.moveTaskProject).toHaveBeenCalledWith(
+    project.id,
+    expect.objectContaining({ destinationListId: kitchen.id, previewToken: kitchen.id }),
   );
 });

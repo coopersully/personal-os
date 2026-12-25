@@ -33,9 +33,9 @@ test("build numbers increase through a day and across days, with three integers"
     const index = left.findIndex((value, at) => value !== right[at]);
     return index < 0 ? 0 : left[index] - right[index];
   };
-  const early = buildNumber("13", new Date("2026-12-25T00:05:00Z"));
-  const late = buildNumber("13", new Date("2026-12-25T23:59:00Z"));
-  const next = buildNumber("13", new Date("2026-12-26T00:00:00Z"));
+  const early = buildNumber("24", new Date("2026-12-25T00:05:00Z"));
+  const late = buildNumber("24", new Date("2026-12-25T23:59:00Z"));
+  const next = buildNumber("24", new Date("2026-12-26T00:00:00Z"));
   assert.match(early, /^13\.20261225\.\d+$/);
   assert.ok(compare(early, late) < 0 && compare(late, next) < 0);
 });

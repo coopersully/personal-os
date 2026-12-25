@@ -16,7 +16,7 @@ iPhone and the installed Mac app are there; the Mac Mini has none of them.
    away is retried on every pass, not counted as a failure.
 6. A revision that fails twice shows a Mac notification and waits for the next merge.
 
-Each iPhone build has its own number, such as `13.20261225.485`: the day and minute it was built, UTC.
+Each iPhone build has its own number, such as `24.20261225.485`: the day and minute it was built, UTC.
 
 ## Operate
 

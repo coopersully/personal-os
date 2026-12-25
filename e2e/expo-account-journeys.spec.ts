@@ -1,0 +1,167 @@
+import { createApiClient } from "@personal-os/api-client";
+import { expect, type Page, test } from "@playwright/test";
+import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { apiPort, renderer } from "./renderer.js";
+
+// Registration, account setup and sign-in in the interface production serves: the Expo web
+// export with its native shell. The Vite versions of these journeys live in product.spec.ts.
+test.skip(renderer === "vite", "The Expo shell draws these screens.");
+
+const password = "LocalTestOnly123!";
+
+function fixture(key: string) {
+  const account = qaFixtureAccounts.find((candidate) => candidate.key === key);
+  if (!account) throw new Error(`Missing the ${key} fixture.`);
+  return account;
+}
+
+/** A fresh code per run, issued by the owner outside the browser's session. */
+async function invitation(email: string) {
+  const owner = fixture("qa-onboarding-ready");
+  const client = createApiClient({ baseUrl: `http://127.0.0.1:${apiPort}` });
+  await client.login({ email: owner.email, password: owner.password });
+  try {
+    return (await client.createInvitation({ email, expiresInDays: 1 })).code;
+  } finally {
+    await client.logout();
+  }
+}
+
+/** Uncaught exceptions leave a blank or half-drawn page, so every journey ends by checking. */
+function pageErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+}
+
+async function register(page: Page, email: string) {
+  await page.getByLabel("Invitation code", { exact: true }).fill(await invitation(email));
+  await page.getByLabel("Name", { exact: true }).fill("Shell Person");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await expect(page).toHaveURL(/\/setup$/, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Hi, Shell." })).toBeVisible();
+}
+
+async function signIn(page: Page, account: { email: string; password: string }) {
+  await page.getByLabel("Email", { exact: true }).fill(account.email);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+const savedSetup = (page: Page) =>
+  page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/v1/setup") &&
+      response.request().method() === "PATCH" &&
+      response.ok(),
+  );
+
+test("sign-in and registration link to each other and keep browser history", async ({ page }) => {
+  const errors = pageErrors(page);
+  await page.goto("/login?next=%2Ftasks");
+  await page.getByRole("link", { name: "Have an invite? Create an account" }).click();
+  await expect(page).toHaveURL(/\/signup\?next=%2Ftasks$/);
+  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Already have an account? Sign in" }).click();
+  await expect(page).toHaveURL(/\/login\?next=%2Ftasks$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/signup\?next=%2Ftasks$/);
+  await page.reload();
+  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a new account registers, resumes setup after a reload and finishes in Today", async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  const errors = pageErrors(page);
+  await page.goto("/signup");
+  await register(page, `setup+${info.project.name}-${Date.now()}@example.com`);
+
+  let saved = savedSetup(page);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await saved;
+  await expect(page.getByRole("heading", { name: "What should nohmi help with?" })).toBeVisible();
+  // Finances alone needs no provider or verified email, so setup can finish in this browser.
+  for (const name of ["Calendar", "Mail", "Tasks", "Finances"])
+    await page
+      .getByRole("checkbox", { name, exact: true })
+      .setChecked(name === "Finances", { timeout: 5_000 });
+  saved = savedSetup(page);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await saved;
+  await expect(page.getByRole("heading", { name: "Connect the accounts you track" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Connect the accounts you track" })).toBeVisible({
+    timeout: 30_000,
+  });
+  // Nothing was connected, so setup asks before moving on.
+  let question = "";
+  page.once("dialog", (dialog) => {
+    question = dialog.message();
+    return dialog.accept();
+  });
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Your workspace is ready." })).toBeVisible();
+  expect(question).toContain("You haven’t added a financial institution. Continue without one?");
+  await page.getByRole("button", { name: "Open today", exact: true }).click();
+  await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
+  // Setup is over: the address no longer leads back into it.
+  await page.reload();
+  await expect(page).toHaveURL(/\/today$/);
+  expect(errors).toEqual([]);
+});
+
+test("a Google return lands in setup, and exiting setup opens Today", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const errors = pageErrors(page);
+  await page.goto("/signup");
+  await register(page, `google+${info.project.name}-${Date.now()}@example.com`);
+  await page.goto("/setup?connection_result=restart_required");
+  await expect(page.getByText("Restart the connection", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page).toHaveURL(/\/setup$/);
+  await page.getByRole("button", { name: "Exit setup", exact: true }).click();
+  await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test("every workspace opens for a signed-in person without an error", async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = pageErrors(page);
+  await page.goto("/login");
+  await signIn(page, fixture("demo-full"));
+  await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
+  for (const path of [
+    "/today",
+    "/calendar",
+    "/tasks",
+    "/mail",
+    "/finances",
+    "/finances/spending",
+    "/finances/plan",
+    "/finances/accounts",
+    "/finances/setup",
+    "/messages",
+    "/settings?page=profile",
+    "/settings?page=security",
+    "/settings?page=desktop",
+  ]) {
+    await test.step(path, async () => {
+      await page.goto(path);
+      await expect(page).not.toHaveURL(/\/login/);
+      await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Something went wrong")).toHaveCount(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+      ).toBe(true);
+    });
+  }
+  expect(errors).toEqual([]);
+});

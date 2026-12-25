@@ -159,7 +159,7 @@ export function configDigest(config) {
 }
 
 export function webShell(config) {
-  return config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1" ? "expo-native" : "web-compat";
+  return config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "0" ? "web-compat" : "expo-native";
 }
 
 // The two generated receipts describe each other. Hash the payload only, including binary
@@ -200,8 +200,8 @@ export function inspectStamp(stamp) {
   const config = stamp.publicConfig ?? {};
   if (stamp.shell !== webShell(config))
     problems.push("/release.json: shell disagrees with publicConfig");
-  if (stamp.target === "production" && webShell(config) !== "web-compat")
-    problems.push("/release.json: production shell cutover is not enabled");
+  if (stamp.target === "production" && webShell(config) !== "expo-native")
+    problems.push("/release.json: production must use the Expo-native shell");
   for (const key of publicConfigKeys) {
     if (
       typeof config[key] !== "string" ||
@@ -211,7 +211,7 @@ export function inspectStamp(stamp) {
   }
   for (const key of Object.keys(config)) {
     if (publicConfigKeys.includes(key)) continue;
-    if (key === "EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL" && config[key] === "1") continue;
+    if (key === "EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL" && config[key] === "0") continue;
     const reason = key.startsWith("EXPO_PUBLIC_") ? "unexpected" : "non-public";
     problems.push(`/release.json: publicConfig carries the ${reason} key ${key}`);
   }

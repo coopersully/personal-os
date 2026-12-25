@@ -413,7 +413,7 @@ jobs:
           PERSONAL_OS_E2E_RENDERER: expo-export
           PERSONAL_OS_E2E_CI_CANDIDATE: "1"
           PERSONAL_OS_E2E_EXPORT_DIR: ${{ runner.temp }}/web-release
-        run: pnpm exec playwright test e2e/release-host-journey.spec.ts e2e/public-documentation.spec.ts --project=${{ matrix.project }}
+        run: pnpm exec playwright test e2e/release-host-journey.spec.ts e2e/public-documentation.spec.ts e2e/expo-account-journeys.spec.ts --project=${{ matrix.project }}
         timeout-minutes: 15
       - id: browser_diagnostics
         name: Collect bounded browser diagnostics

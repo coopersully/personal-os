@@ -234,8 +234,14 @@ An edge-cached worker script would keep browsers on a stale worker after a relea
 Verify this on the live zone when the Expo export first ships: request each script twice
 and confirm `cf-cache-status` is not `HIT` with a stale body.
 
-`deploy/mac-mini/build.mjs` builds the `web` image with `WEB_OUTPUT=vite` until the Expo
-cutover is approved; the Dockerfile default is the stamped Expo export.
+`deploy/mac-mini/build.mjs` builds the stamped Expo export on the Mini host, not in the Docker VM:
+the export needs about 5 GB of memory and the VM, which also runs the live services, has 4 GB. It
+installs the commit's locked packages with Corepack's pnpm in its private temporary directory,
+exports with two workers, and passes the result to the `web` image as the `web-export` build
+context. The host therefore needs `corepack`, access to the npm registry and several gigabytes of
+free disk (the installed packages alone measured 1.4 GB, besides the package store). The commit's
+own build scripts run on the host as `nohmi-production`, outside Docker, with the controller's
+environment; the controller passes only commits on main with green CI to this step.
 
 ## Diagnostics and centralized monitoring
 

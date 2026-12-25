@@ -628,7 +628,8 @@ function Choice({
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityHint={description}
-      accessibilityState={{ checked }}
+      // React Native Web renders `aria-checked`, not `accessibilityState`.
+      aria-checked={checked}
       onPress={() => onToggle(!checked)}
       style={[
         styles.item,

@@ -39,11 +39,12 @@ export function publicConfig(target, environment) {
     if (value === undefined) throw new Error(`${key} is required for the ${target} target.`);
     config[key] = value;
   }
-  // Opt-in parity candidates may exercise the native shell. Keep the release default off.
-  const shell = environment.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL;
-  if (shell === "1" && target === "production")
-    throw new Error("The production shell cutover is not enabled.");
-  if (shell === "1") config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL = shell;
+  // Every release opens in the Expo-native shell. "0" builds the compatibility host to compare.
+  if (environment.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "0") {
+    if (target === "production")
+      throw new Error("A production build must use the Expo-native shell.");
+    config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL = "0";
+  }
   return config;
 }
 

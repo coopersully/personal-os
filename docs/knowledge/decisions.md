@@ -206,3 +206,11 @@ for all six epics. Keep implementation and release evidence separate.
 
 - Friends get access per person through their invitation. The first choice is Finances only, for the
   first outside tester. See the [checklist](../issues/per-person-access.md).
+
+## December 24: one interface, and no old builds
+
+- The website and the signed Mac app switch to the Expo interface, and the old Vite interface is
+  deleted once the switch is verified live. Three gaps are accepted as follow-ups.
+- Never test or review an old build. Every merge to main builds and installs the Mac and iPhone
+  apps by itself. See the
+  [checklist](../engineering/issues/2026-12-24-expo-cutover-and-auto-ship.md).

@@ -8,8 +8,8 @@ plus category/notes editing, category budget limits and conversation sending. To
 Tasks and Finance reads with a time/weather hero and optional foreground location. Other workspace experiences
 retain their existing preview boundaries. Full Finance web parity (creation, approvals, imports and automation configuration)
 remains in progress.
-On web, this Expo project now renders the full nohmi web UI from `apps/web` instead of the native
-screens; Vite still builds the production PWA and the Tauri desktop UI. See the
+On web, this Expo project is the nohmi website and the Mac app's interface: its own shell, sign-in
+and setup, with the workspace pages still coming from `apps/web`. See the
 [Expo web migration](../../docs/engineering/expo-web-migration.md) for how that works and what remains.
 
 Sessions use SecureStore; domain reads stay in memory and writes require connectivity. Encrypted

@@ -47,9 +47,9 @@ it("says a row's list, project and one value", () => {
 it("hides the last minute of a day where the clock puts a narrow space before PM", () => {
   // iPhone writes "11:59\u202fPM"; Node keeps the plain space.
   const format = vi
-    .spyOn(Intl.DateTimeFormat.prototype, "format", "get")
+    .spyOn(Intl.DateTimeFormat.prototype as { format: unknown }, "format", "get")
     .mockImplementation(function (this: Intl.DateTimeFormat) {
-      return (at) =>
+      return (at: Date) =>
         this.formatToParts(at as Date)
           .map((part) => part.value)
           .join("")

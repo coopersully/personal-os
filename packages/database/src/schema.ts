@@ -5404,6 +5404,9 @@ export const financeRecurringObligations = pgTable(
     expectedAmount: integer("expected_amount_cents").notNull(),
     amountTolerance: integer("amount_tolerance_cents").notNull(),
     nextExpectedDate: text("next_expected_date"),
+    // An earlier due date on the bill's own day, so a shorter month doesn't move it for good.
+    // It counts only while the next date still falls on that day.
+    dueAnchorDate: text("due_anchor_date"),
     lastObservedDate: text("last_observed_date"),
     confidence: integer("confidence_basis_points").notNull(),
     source: text("source").$type<"inferred" | "user">().notNull(),

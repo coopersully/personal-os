@@ -19,6 +19,7 @@ import {
   financeAccountFeedsSpending,
   financeOwnedBalanceCents,
   financePaydaySources,
+  financeSetupBillAnchor,
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
   isAwaitedPay,
@@ -164,6 +165,7 @@ export async function readFinanceLeftToSpendRows(
       row.sourceCurrencyCode ??
       (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
     anchorDate: row.anchorTransactionId ? (anchorDate ?? row.lastObservedDate) : null,
+    dueAnchorDate: financeSetupBillAnchor(row.nextExpectedDate, row.cadence, row.dueAnchorDate),
     id: row.id,
     revision: row.revision,
     displayName: row.displayName,
@@ -483,7 +485,9 @@ export async function qualifyPayday(
   const billEvents: { key: string; name: string; date: string; amountCents: number }[] = [];
   const income: { date: string; amount: number; kind: "income" }[] = [];
   const matched = new Set<string>();
-  const anchors = new Map(facts.obligations.map((row) => [row.id, row.anchorDate]));
+  const anchors = new Map(
+    facts.obligations.map((row) => [row.id, row.dueAnchorDate ?? row.anchorDate]),
+  );
   const adjustedBills = new Map<
     string,
     { amountCents: number; nextDate: string; outstanding: true } | null

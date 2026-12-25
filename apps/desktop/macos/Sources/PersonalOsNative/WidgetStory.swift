@@ -37,6 +37,8 @@ struct WidgetStory {
   var note: String? = nil
   var sky: WidgetSky
   var bigTitle = false
+  /// One where the drawing starts high.
+  var detailLines = 2
   /// Redacted on a locked iPhone unless the person allowed it there.
   var titleIsPrivate = false
   var detailIsPrivate = false
@@ -330,7 +332,7 @@ enum MailStory {
       art: { canvas, _ in
         let middle = canvas.width > 250 ? canvas.width - 85 : canvas.width / 2
         return WidgetArt.rings(middle, 130)
-          + WidgetArt.envelope(x: middle - 55, y: 82, width: 110)
+          + WidgetArt.envelope(x: middle - 52, y: 87, width: 104)
       })
   }
 
@@ -369,6 +371,9 @@ enum MailStory {
           "since \($0)"
         },
       ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+      story.detailLines = 1
+      // Two lines of title leave room for one more: how old it is matters most.
+      if story.note != nil { story.detail = nil }
     case .medium: break
     case .large:
       let others = more == 1 ? "And 1 more email." : more > 1 ? "And \(more) more emails." : nil
@@ -448,7 +453,7 @@ enum MailStory {
       titleIsPrivate: !hidden, detailIsPrivate: !hidden,
       art: { canvas, _ in
         // The flight stays beside the sheet on a wide widget.
-        let sky = ArtCanvas(width: min(canvas.width, 170), height: canvas.height)
+        let sky = ArtCanvas(width: canvas.width > 250 ? 144 : canvas.width, height: canvas.height)
         return WidgetArt.rings(sky.width - 20, 120)
           + (out.map { WidgetArt.flight(sky, days: max(0, $0)) } ?? [])
       })
@@ -509,7 +514,7 @@ struct CalendarStory {
   }
 
   func story(medium: Bool) -> WidgetStory {
-    var story = WidgetStory(title: "", note: checked, sky: stale ? .fog : .calendar)
+    var story = WidgetStory(title: "", note: checked, sky: stale ? .fog : .calendar, detailLines: medium ? 2 : 1)
     var open = false
     if let next = moment.next, let start = next.start {
       let hours = start.timeIntervalSince(now) / 3600

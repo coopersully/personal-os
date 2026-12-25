@@ -46,7 +46,7 @@ struct WidgetArtView: View {
   var body: some View {
     Group {
       // A tinted widget keeps only opacity, so dark strokes on white become cut-outs.
-      if mode == .accented { canvas.luminanceToAlpha() } else { canvas }
+      if mode == .accented { Color.white.mask { canvas.luminanceToAlpha() } } else { canvas }
     }
     .accessibilityHidden(true)
   }
@@ -164,7 +164,7 @@ struct WidgetPicture<Extra: View>: View {
             .privacySensitive(
               (story.titleIsPrivate || story.detailIsPrivate) && !redaction.contains(.privacy))
         }
-        WidgetWords(story: story, family: family, narrow: wordsWidth != nil)
+        WidgetWords(story: story, family: family, narrow: wordsWidth != nil, scale: min(1, scale))
           .foregroundStyle(plain || !story.sky.isPale ? .white : Color(art: .ink))
           .padding(.vertical, frame(14)).padding(.leading, frame(15))
           .padding(.trailing, frame(wordsWidth == nil ? 15 : 6))
@@ -200,6 +200,8 @@ struct WidgetWords: View {
   let family: WidgetFamily
   /// Beside a sheet or a card.
   var narrow = false
+  /// Below 1 on a widget smaller than the design, such as an iPhone SE's.
+  var scale = 1.0
   @Environment(\.redactionReasons) private var redaction
   @ScaledMetric(relativeTo: .headline) private var unit = 1.0
 
@@ -209,30 +211,31 @@ struct WidgetWords: View {
     switch family {
     case .systemLarge: return 23
     case .systemMedium: return 19
-    default: return story.title.count > 22 ? 17 : 19
+    default: return story.title.count > 15 ? 17 : 19
     }
   }
+  private func size(_ points: Double) -> CGFloat { points * unit * scale }
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       if let caption = story.caption {
-        Text(caption).font(.system(size: 13 * unit, weight: .semibold)).lineLimit(1)
+        Text(caption).font(.system(size: size(13), weight: .semibold)).lineLimit(1)
       }
       // A drawing that holds its own number needs no title.
       if !story.title.isEmpty {
         Text(story.title)
-        .font(.system(size: titleSize * unit, weight: .bold)).tracking(-0.3)
+        .font(.system(size: size(titleSize), weight: .bold)).tracking(-0.3)
         .lineLimit(story.bigTitle ? 1 : family == .systemSmall ? 3 : 4)
         .minimumScaleFactor(story.bigTitle ? 0.5 : 0.75)
         .privacySensitive(story.titleIsPrivate)
         .widgetAccentable()
       }
       if let detail = story.detail, !detail.isEmpty {
-        Text(detail).font(.system(size: 13 * unit, weight: .medium))
-          .lineLimit(story.note == nil ? 2 : 1).minimumScaleFactor(0.85)
+        Text(detail).font(.system(size: size(13), weight: .medium))
+          .lineLimit(story.note == nil ? story.detailLines : 1).minimumScaleFactor(0.85)
           .privacySensitive(story.detailIsPrivate)
       }
       if let note = story.note {
-        Text(note).font(.system(size: 12 * unit, weight: .medium)).opacity(0.85).lineLimit(1)
+        Text(note).font(.system(size: size(12), weight: .medium)).opacity(0.85).lineLimit(1)
           .minimumScaleFactor(0.8)
       }
     }
@@ -308,13 +311,14 @@ struct WidgetAnswer: View {
   let title: String
   /// Nil is the quiet answer.
   var color: Color? = nil
+  var ink: Color? = nil
   let frame: WidgetFrame
   var height: Double = 36
   @ScaledMetric(relativeTo: .headline) private var unit = 1.0
   var body: some View {
     Text(title).font(.system(size: (height > 30 ? 15 : 13) * unit, weight: .semibold)).lineLimit(1)
       .foregroundStyle(
-        frame.plain ? (color == nil ? .white : .black) : color == nil ? Color(art: .ink) : .white)
+        frame.plain ? (color == nil ? .white : .black) : ink ?? (color == nil ? Color(art: .ink) : .white))
       .frame(maxWidth: .infinity).frame(height: frame(height))
       .background(
         frame.plain

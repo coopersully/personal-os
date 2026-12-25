@@ -100,7 +100,7 @@ let pvPeople = [
 }
 let pvTint = Color(hex: 0x555b66)
 @MainActor func tinted(_ v: some View) -> some View {
-  v.environment(\.widgetRenderingMode, .accented).environment(\.widgetDrawsOwnSky, true).background(pvTint)
+  v.environment(\.widgetRenderingMode, .accented).environment(\.widgetDrawsOwnSky, false).background(pvTint)
 }
 @MainActor func sharedShots() -> [Shot] {
   let q = FinanceNeedsYouProvider.sample
@@ -162,7 +162,7 @@ func pvDay() -> CalendarNow {
 }
 func pvGlance(_ now: Date = pvNow, rows: Int = 3, decision: Bool = false) -> TodayGlance {
   func row(_ n: Int, _ t: String, _ c: String, _ k: String, _ a: String) -> TodayGlanceItem {
-    TodayGlanceItem(id: t, workspace: "tasks", kind: k, recordId: "11111111-1111-4111-8111-11111111111\(n)", title: t, context: c, urgency: "due_today", at: nil, path: "/today", action: a, reason: nil, decisionRevision: k == "decision" ? "1" : nil)
+    TodayGlanceItem(id: k == "decision" ? "decision:tasks:11111111-1111-4111-8111-11111111111\(n)" : t, workspace: "tasks", kind: k, recordId: "11111111-1111-4111-8111-11111111111\(n)", title: t, context: c, urgency: "due_today", at: nil, path: "/today", action: a, reason: nil, decisionRevision: k == "decision" ? "1" : nil)
   }
   var items = [row(1, "Renew passport", "Was due Monday", "task", "complete"), row(2, "Bring printed mocks", "10:30", "task", "complete"), row(3, "Call mom", "6:00 PM", "reminder", "complete")]
   if decision { items = [row(4, "Move \u{201C}Budget review\u{201D} to Friday?", "It clashes with the dentist", "decision", "answer")] + items }

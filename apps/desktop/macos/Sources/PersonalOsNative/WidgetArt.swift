@@ -462,7 +462,7 @@ enum WidgetArt {
   ) -> [ArtMark] {
     let middle = x + w / 2
     let flap = w * 0.27
-    let page = ArtPath.rect(x + w * 0.06, y - w * 0.36, w * 0.88, w * 0.62, radius: 8)
+    let page = ArtPath.rect(x + w * 0.06, y - w * 0.36, w * 0.88, w * 0.66, radius: 8)
     let turn = ArtPoint(middle, y + 20)
     var marks: [ArtMark] = [
       .fill(
@@ -690,7 +690,7 @@ enum WidgetArt {
     func x(_ hour: Double) -> Double { 16 + (min(to, max(from, hour)) - from) / (to - from) * (w - 32) }
     func y(_ hour: Double) -> Double {
       // Lower beside a sheet, where the words take more lines.
-      h - 32 - (w < 160 ? 30 : 50) * sin(.pi * min(1, max(0, (hour - 6) / 14)))
+      h - 32 - (w < 160 ? 30 : h > 200 ? 90 : 50) * sin(.pi * min(1, max(0, (hour - 6) / 14)))
     }
     var marks: [ArtMark] = []
     if night {

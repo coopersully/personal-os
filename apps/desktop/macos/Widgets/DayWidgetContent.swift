@@ -14,8 +14,7 @@ struct CalendarPicture: View {
       if family == .systemMedium, let join {
         Link(destination: join) {
           WidgetAnswer(
-            title: "Join", color: frame.plain ? .white : Color(hex: 0x0a1f45), frame: frame,
-            height: 32
+            title: "Join", color: .white, ink: Color(hex: 0x0f3f8c), frame: frame, height: 32
           )
           .frame(width: frame(68))
         }

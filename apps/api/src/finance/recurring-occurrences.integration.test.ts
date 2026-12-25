@@ -27,6 +27,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
+import { captureFinanceBatchEffect, restoreFinanceBatchEffect } from "./batch-effect-state.js";
 import { type FinanceMutationContext, loadFinanceAuthorization } from "./context.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
@@ -300,6 +301,36 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       expect(schedule.matchEvents).toHaveLength(priorMatch ? 1 : 0);
     },
   );
+  it("refuses to undo a batch category that a later bill match relies on", async () => {
+    const f = await fixture();
+    const after = await captureFinanceBatchEffect(database.db, f.user.id, [f.actual.id]);
+    await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    await expect(
+      database.db.transaction((tx) =>
+        restoreFinanceBatchEffect(
+          tx,
+          { ...after, allocations: [] },
+          after,
+          {
+            principal: {
+              actorId: f.user.id,
+              actorType: "user",
+              scopes: new Set(["finances:write"]),
+              userId: f.user.id,
+            },
+            requestId: randomUUID(),
+          },
+          now(),
+          async () => undefined,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("bill") });
+    expect(
+      await database.db.query.financeTransactionAllocations.findMany({
+        where: eq(financeTransactionAllocations.transactionId, f.actual.id),
+      }),
+    ).toMatchObject([{ id: f.allocation.id, state: "active" }]);
+  });
   it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
     const f = await fixture();
     const userId = f.user.id;

@@ -1440,6 +1440,40 @@ describe.sequential("durable Finance review batches", () => {
       ),
     ).toEqual(result);
   });
+  it("returns an uncategorized purchase to spending when its batch category is undone", async () => {
+    const f = await fixture();
+    const id = required(f.decisions[0]).transactionId;
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "USD", ownershipType: "individual", ownershipShareBps: 10000 })
+      .where(eq(financeAccounts.userId, f.userId));
+    const spending = async () =>
+      (await f.finance.listOverview(f.userId, "2026-10")).spendingThisMonth;
+    expect(await spending()).toBe(15);
+    const preview = await f.service.preview(f.input, f.context);
+    await f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.context);
+    expect(await transaction(id)).toMatchObject({ category: "Food" });
+    const correction = await f.service.previewUndo(
+      { batchId: preview.id, outcomeIndexes: [0], idempotencyKey: randomUUID() },
+      f.context,
+    );
+    expect(
+      await f.service.executeUndo(
+        correction.id,
+        { fingerprint: correction.fingerprint },
+        f.context,
+      ),
+    ).toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
+
+    expect(await transaction(id)).toMatchObject({ category: null, categoryId: null });
+    // An invalidated leftover would read as a split awaiting review and count as nothing.
+    expect(
+      await database.db.query.financeTransactionAllocations.findMany({
+        where: eq(financeTransactionAllocations.transactionId, id),
+      }),
+    ).toEqual([]);
+    expect(await spending()).toBe(15);
+  });
   it("refuses undo after a later edit instead of overwriting that edit", async () => {
     const f = await pairFixture();
     const preview = await f.service.preview(

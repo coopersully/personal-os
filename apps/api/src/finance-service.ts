@@ -9012,7 +9012,11 @@ export function createFinanceService({
             ? {
                 expectedRecurring: {
                   expectedAmountCents: recurring.expectedAmount,
-                  expectedDate: recurring.nextExpectedDate,
+                  // The charge that paid the bill already moved its next date a cycle on.
+                  expectedDate:
+                    recurring.lastObservedDate === row.transactionDate
+                      ? row.transactionDate
+                      : recurring.nextExpectedDate,
                   toleranceCents: recurring.amountTolerance,
                   windowDays:
                     recurring.cadence === "weekly" ? 2 : recurring.cadence === "biweekly" ? 3 : 5,

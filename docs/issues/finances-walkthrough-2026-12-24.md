@@ -103,8 +103,10 @@ disconnected bank end to end, and duplicate accounts.
       transfer or removed. Today the date stays advanced until the person edits it.
 - [x] **A confirmed bill stuck on its old date when the charge differed by a cent or the bank called it
       a transfer.** Once that date passes, "left to spend" goes blank.
-- [ ] **A confirmed bill still sticks when its price really changes or it is paid more than three days
-      off.** Ask "Is this the new price?" and widen the window for monthly bills.
+- [x] **A confirmed bill stuck when its price really changed or it was paid more than three days off.**
+      Monthly and longer bills now match a charge up to a week off, and the bill's page asks "Is this
+      the new price?".
+- [ ] Bring the new-price question to the person instead of waiting for them to open the bill.
 - [x] **Confirmed pay stuck on its old date when take-home changed slightly.**
 - [x] **Agents could not correct a pay schedule.** `update_finance_income_stream` now takes how often pay
       arrives, both paydays and the next date, with the same checks and history as setup. The person

@@ -25,6 +25,7 @@ import {
 } from "./cashflow-rules";
 import { useFinance } from "./data";
 import { confirmChoice } from "./goal-confirm";
+import { PriceSuggestion } from "./recurring-price";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
 
 type Change = "pause" | "resume" | "cancel";
@@ -148,6 +149,7 @@ export function FinanceRecurringItemScreen() {
               value={recurringAmount(item, accounts.data?.accounts)}
               hint={recurringSummary(item)}
             />
+            {isObligation(item) && <PriceSuggestion item={item} />}
             <Card rows>
               <FinanceRow
                 centered

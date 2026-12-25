@@ -223,8 +223,8 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
         return;
       }
       setSubmitted(true);
-      await client.invalidateQueries({ queryKey: ["finances", owner, "budget-status"] });
-      await client.invalidateQueries({ queryKey: ["finances", owner, "budget"] });
+      // The daily amount, pace and payday are worked out from the limits too.
+      await client.invalidateQueries({ queryKey: ["finances", owner] });
       if (!active.current || currentOwner.current !== owner) {
         dismissToast(id);
         return;

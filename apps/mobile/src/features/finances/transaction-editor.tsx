@@ -23,6 +23,7 @@ import { ManualCreationGate } from "./manual-creation";
 import { appliedTransaction, confirmedRejection, financeUndo } from "./mutations";
 import { activeAllocations } from "./splits";
 import { TransactionCreateForm } from "./transaction-new";
+import { TransactionRefund } from "./transaction-refund";
 import { TransactionSplitForm } from "./transaction-splits";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
@@ -351,7 +352,9 @@ export function FinanceTransactionEditor() {
       {id ? (
         <ReadState query={query}>
           {query.data?.data ? (
-            field === "splits" ? (
+            field === "refund" ? (
+              <TransactionRefund key={id} record={query.data.data} />
+            ) : field === "splits" ? (
               <TransactionSplitForm
                 key={id}
                 record={query.data.data}

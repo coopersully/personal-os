@@ -93,9 +93,11 @@ disconnected bank end to end, and duplicate accounts.
 
 ### Wrong money
 
-- [ ] **Refunds count as income unless someone links them.** Only the agent can link one. Treat a store
-      credit that is not pay, a transfer or a repayment as a refund, link exact matches, and add "This
-      is a refund".
+- [x] **Only the agent could mark a refund.** A deposit now offers "This is a refund" and links it to
+      the purchase the person picks.
+- [ ] Refunds still count as income until someone links them. Suggest exact matches from the same shop.
+- [ ] A linked refund comes off the deposit's own category. Use the purchase's category instead.
+- [ ] Let a person undo a refund link.
 - [x] **A confirmed bill stuck on its old date when the charge differed by a cent or the bank called it
       a transfer.** Once that date passes, "left to spend" goes blank.
 - [ ] **A confirmed bill still sticks when its price really changes or it is paid more than three days

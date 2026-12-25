@@ -12,6 +12,7 @@ import { useTheme } from "../../theme";
 import { useFinance } from "./data";
 import { confirmedRejection } from "./mutations";
 import { isSplit } from "./splits";
+import { canBeRefund } from "./transaction-refund";
 
 /**
  * Top-right transaction actions. Splitting is offered once a transaction has posted. Remove is offered only where the server allows it: on a
@@ -116,6 +117,18 @@ export function TransactionActions({
         router.push({
           pathname: "/finance-transaction-edit",
           params: { id: item.id, field: "splits" },
+        }),
+    });
+  if (canBeRefund(item))
+    actions.push({
+      id: "refund",
+      label: "This is a refund",
+      icon: "receipt",
+      disabled: pending,
+      onPress: () =>
+        router.push({
+          pathname: "/finance-transaction-edit",
+          params: { id: item.id, field: "refund" },
         }),
     });
   if (manualAccount && item.editRevision)

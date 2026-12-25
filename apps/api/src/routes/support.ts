@@ -10,6 +10,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import type { ClientMetadata } from "../auth-service.js";
 import { AppError } from "../errors.js";
+import { rateLimitSource } from "../rate-limit.js";
 import type { AppEnv } from "../types.js";
 
 /** Shared route helpers. Feature route modules consume these; they do not
@@ -43,9 +44,14 @@ export function requestMetadata(context: Context, trustProxy = false): ClientMet
   };
 }
 
-export function requestIp(context: Context, trustProxy = false): string | null {
+function requestIp(context: Context, trustProxy = false): string | null {
   if (!trustProxy) return null;
   return context.req.header("x-forwarded-for")?.split(",")[0]?.trim() || null;
+}
+
+/** Who a request counts against when its limit applies before anyone has signed in. */
+export function requestSource(context: Context, trustProxy = false): string {
+  return rateLimitSource(requestIp(context, trustProxy) ?? "direct");
 }
 
 export function requireScope(scope: AccessScope): MiddlewareHandler<AppEnv> {

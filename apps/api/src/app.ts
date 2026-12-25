@@ -215,7 +215,7 @@ import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
   parseBody,
-  requestIp,
+  requestSource,
   requireHuman,
   requireScope,
 } from "./routes/support.js";
@@ -1228,7 +1228,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
 
   const waitlist = createWaitlist(dependencies, email, now);
   const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
-    const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
+    const source = requestSource(context, dependencies.config.trustProxy);
     const result = authRateLimiter.check(`${context.req.path}:${source}`);
     if (!result.allowed) {
       context.header("retry-after", String(result.retryAfterSeconds));

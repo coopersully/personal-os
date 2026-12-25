@@ -1,4 +1,19 @@
-import { createFixedWindowRateLimiter } from "./rate-limit.js";
+import { createFixedWindowRateLimiter, rateLimitSource } from "./rate-limit.js";
+
+describe("rate limit source", () => {
+  it.each([
+    ["2001:db8:0:1::1", "2001:db8:0:1"],
+    ["2001:DB8::1:aaaa:bbbb:cccc:dddd", "2001:db8:0:1"],
+    ["2001:0db8:0000:0001:ffff:ffff:ffff:ffff", "2001:db8:0:1"],
+    ["2001:db8:0:2::1", "2001:db8:0:2"],
+    ["::1", "0:0:0:0"],
+    ["203.0.113.7", "203.0.113.7"],
+    ["::ffff:203.0.113.7", "::ffff:203.0.113.7"],
+    ["direct", "direct"],
+  ])("counts %s as %s", (address, source) => {
+    expect(rateLimitSource(address)).toBe(source);
+  });
+});
 
 describe("fixed-window rate limiter", () => {
   it("limits a key and resets its window", () => {

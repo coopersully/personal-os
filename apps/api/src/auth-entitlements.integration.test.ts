@@ -149,6 +149,25 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect(sent).toHaveBeenCalledTimes(5);
   });
 
+  it("counts every address in one IPv6 network as the same sign-in source", async () => {
+    const config = loadConfig({
+      ...environment(),
+      AUTH_RATE_LIMIT_MAX_REQUESTS: "2",
+      TRUST_PROXY: "true",
+    });
+    const limited = createApp({ config, db: database.db, now, log: () => {} });
+    const signIn = (address: string) =>
+      limited.request("/v1/auth/login", {
+        body: JSON.stringify({ email: "owner@example.com", password: "WrongPassword123!" }),
+        headers: { "content-type": "application/json", "x-forwarded-for": address },
+        method: "POST",
+      });
+    expect((await signIn("2001:db8:0:1::1")).status).toBe(401);
+    expect((await signIn("2001:db8:0:1::2")).status).toBe(401);
+    expect((await signIn("2001:db8:0:1:ffff::3")).status).toBe(429);
+    expect((await signIn("2001:db8:0:2::1")).status).toBe(401);
+  });
+
   it("preserves an existing session, pending invitations, push charges and Finance facts across 0241", async () => {
     await database.pool.query("CREATE DATABASE entitlement_upgrade");
     const url = new URL(container.getConnectionUri());

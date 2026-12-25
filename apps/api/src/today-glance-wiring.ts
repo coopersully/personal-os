@@ -133,6 +133,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
           kind: "task" as const,
           scheduledAt: task.scheduledAt,
           title: task.title,
+          workDay: task.workDay,
         })),
     // One page is enough: it starts with tomorrow, and Today shows a few rows of it.
     listUpcomingTasks: async (userId, zone) =>

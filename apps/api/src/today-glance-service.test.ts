@@ -291,7 +291,7 @@ describe("createTodayGlanceService", () => {
       task(5, "2026-12-07T23:00:00.000Z"),
       task(6, "2026-12-08T13:00:00.000Z"),
     ];
-    expect(todayChecklistSeam(commitments, today).map((item) => item.id)).toEqual([
+    expect(todayChecklistSeam(commitments, today, "2026-12-07").map((item) => item.id)).toEqual([
       `task:${uuid(2)}`,
       `reminder:${uuid(4)}`,
       `task:${uuid(1)}`,
@@ -307,6 +307,27 @@ describe("createTodayGlanceService", () => {
         recordId: uuid(2),
         title: "Task 2",
       },
+    ]);
+  });
+
+  it("keeps tasks planned for today without a time or deadline, after the timed ones", async () => {
+    const planned = (n: number, workDay: string, dueAt: string | null = null) => ({
+      ...task(n, dueAt),
+      workDay,
+    });
+    const result = await glance({
+      listTasks: async () => [
+        planned(1, "2026-12-05"),
+        planned(2, "2026-12-07", "2026-12-20T13:00:00.000Z"),
+        planned(3, "2026-12-08"),
+        task(4, null, "2026-12-07T17:00:00.000Z"),
+      ],
+    });
+    expect(result.needsYou).toEqual([]);
+    expect(result.checklist.map((item) => item.id)).toEqual([
+      `task:${uuid(4)}`,
+      `task:${uuid(2)}`,
+      `task:${uuid(1)}`,
     ]);
   });
 

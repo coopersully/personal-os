@@ -124,7 +124,7 @@ Coverage
 | Verdict | One line. A stale source replaces the verdict with “Last checked 6:10”. An unconnected or failed source is never counted as clear. |
 | Order without an agent | Overdue, then timed today, then due today. Mail rows follow Mail's plain rules. No per-row reasons and no decision stack until an agent is added. |
 | Order with an agent | Cross-workspace ranking with a reason per row, the single yes/no decision stack and ritual pre-fill. Hidden before an agent exists. |
-| Checklist | Up to three items from the Tasks daily checklist. Checking writes to Tasks and offers Undo. |
+| Checklist | Up to three items from the Tasks daily checklist: timed ones first, then tasks planned for today without a time or deadline, then ones planned earlier and still open. Checking writes to Tasks and offers Undo. |
 | Next event | Title, start time and leave-by time. No timeline. |
 | Ritual | A resting card at the top of Today, above needs you. Never full screen, never opens itself. Skip is one tap with Undo, no dialog. A quiet streak number, no streak warnings, no 7-day dots, no snooze (Dec 8 decisions 6, 7, 8). |
 | Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today and in its owning workspace (Dec 8 decision 11). |

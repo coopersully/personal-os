@@ -73,6 +73,8 @@ export type TodayGlanceCommitment = {
   dueAt: string | null;
   /** Reserved time; tasks only. */
   scheduledAt: string | null;
+  /** The day the person chose to work on it, with no time or deadline; tasks only. */
+  workDay?: string | null | undefined;
 };
 
 /** A connected provider account's capability health, as its owning workspace reports it. */
@@ -372,6 +374,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
               (commitment) => !excluded.has(`${commitment.kind}:${commitment.id}`),
             ),
             today,
+            localDateToIso(localDateAt(current, timeZone)),
           )
         : [];
     // Every counted row the caller cannot see here, so clients can say where the rest live.
@@ -685,12 +688,14 @@ function commitmentItems(
 
 /**
  * The Tasks daily-checklist seam: up to three open tasks or reminders due or reserved today, in
- * time order. It must switch to the Tasks daily checklist API when that lands (NOH-186); Today
+ * time order, then tasks the person planned for today without a time, then ones planned for an
+ * earlier day and still open. It must switch to the Tasks daily checklist API when that lands (NOH-186); Today
  * should then show the person's chosen checklist rather than deriving one.
  */
 export function todayChecklistSeam(
   commitments: readonly TodayGlanceCommitment[],
   today: TodayGlanceRange,
+  date: string,
 ): TodayGlanceChecklistItem[] {
   const from = Date.parse(today.from);
   const to = Date.parse(today.to);
@@ -699,9 +704,11 @@ export function todayChecklistSeam(
   return commitments
     .flatMap((commitment) => {
       const at = [commitment.scheduledAt, commitment.dueAt].find(within);
-      return at ? [{ at: Date.parse(at), commitment }] : [];
+      if (at) return [{ at: Date.parse(at), commitment, planned: "" }];
+      const planned = commitment.workDay;
+      return planned && planned <= date ? [{ at: to, commitment, planned }] : [];
     })
-    .sort((left, right) => left.at - right.at)
+    .sort((left, right) => left.at - right.at || right.planned.localeCompare(left.planned))
     .slice(0, TODAY_GLANCE_CHECKLIST_LIMIT)
     .map(({ commitment }) => ({
       done: false,

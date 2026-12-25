@@ -18,6 +18,11 @@ a glance. [Mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep). The rule
 - [x] The sun and the events left today are drawn in the sky when no ritual is due.
 - [x] The website and Mac app share the sentence, letters, tasks and loading.
 
+- [x] Tasks planned for today without a time or deadline show in the checklist, and the Tasks API's and
+      agents' Today list includes them, as the Tasks page already did.
+- [x] The bug sweep's note that the first questions load the old interface in a browser does not happen:
+      Today only asks them on iPhone (`todaySetupAvailable`), and a test holds that.
+
 ## Loading
 
 - [x] iOS shows the nohmi mark while the app starts, on the same color `LaunchMark` uses.

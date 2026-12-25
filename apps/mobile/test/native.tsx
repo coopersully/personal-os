@@ -91,9 +91,11 @@ export function Pressable({
   accessibilityHint,
   accessibilityRole,
   accessibilityState,
+  "aria-checked": ariaChecked,
   style,
   ref,
 }: Props & {
+  "aria-checked"?: boolean;
   accessibilityHint?: string;
   ref?: Ref<HTMLButtonElement>;
   onPress?: () => void;
@@ -122,7 +124,7 @@ export function Pressable({
     ...(accessibilityRole === "checkbox" ||
     accessibilityRole === "radio" ||
     accessibilityRole === "switch"
-      ? { "aria-checked": accessibilityState?.checked ?? false }
+      ? { "aria-checked": ariaChecked ?? accessibilityState?.checked ?? false }
       : {}),
   };
   return (

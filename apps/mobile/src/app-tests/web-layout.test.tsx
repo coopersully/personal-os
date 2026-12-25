@@ -118,10 +118,10 @@ vi.mock("@personal-os/web/expo-host", () => ({
 /** The kill-switched layout: the compatibility web host, loaded on demand. */
 const Compat = () => <WebRootLayout nativeShell={false} />;
 
-it("keeps the Expo-native shell off unless the export opts in", () => {
+it("opens the Expo-native shell by default", () => {
   window.history.replaceState(null, "", "/today");
   render(<WebRootLayout />);
-  expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
+  expect(screen.getByRole("region", { name: "expo shell" })).toBeInTheDocument();
 });
 async function renderCompat() {
   const view = render(<Compat />);

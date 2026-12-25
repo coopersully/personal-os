@@ -18,7 +18,7 @@ const signOutLabel = expoSettings ? "Sign out" : "Log out";
 // A downloaded release was built in another job. Its shell need not match this runner's env.
 async function usesNativeShell(page: Page): Promise<boolean> {
   if (renderer === "vite") return false;
-  const localNative = process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
+  const localNative = process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL !== "0";
   if (renderer === "expo") return localNative;
   const response = await page.request.get("/release.json");
   return exportUsesNativeShell(response.status(), await response.text(), {

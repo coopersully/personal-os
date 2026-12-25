@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -22,6 +30,19 @@ test("builder archives the explicit commit and routes every Docker call to the d
     join(source, "apps/api/src/release-revision.ts"),
     readFileSync(new URL("../../apps/api/src/release-revision.ts", import.meta.url)),
   );
+  // Stands in for the Expo export: records its environment and writes an unreadable-by-others page.
+  mkdirSync(join(source, "scripts"));
+  const exportPath = join(directory, "export.json");
+  writeFileSync(
+    join(source, "scripts/build-web-release.mjs"),
+    `import { mkdirSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const output = args[args.indexOf("--output") + 1];
+mkdirSync(output);
+writeFileSync(output + "/index.html", "export");
+writeFileSync(${JSON.stringify(exportPath)}, JSON.stringify({ args, env: process.env }));
+`,
+  );
   await run("git", ["init", source]);
   await run("git", [
     "-C",
@@ -29,6 +50,7 @@ test("builder archives the explicit commit and routes every Docker call to the d
     "add",
     "Dockerfile",
     ".gitattributes",
+    "scripts/build-web-release.mjs",
     "apps/api/src/release-revision.ts",
   ]);
   await run("git", [
@@ -46,6 +68,9 @@ test("builder archives the explicit commit and routes every Docker call to the d
   writeFileSync(join(source, ".env"), "PRIVATE_CANARY=true");
   const socket = "unix:///Users/nohmi-production/.colima/nohmi-production/docker.sock";
   const callsPath = join(directory, "calls.jsonl");
+  const installs = join(directory, "installs.txt");
+  writeFileSync(join(bin, "corepack"), `#!/bin/sh\necho "$@" >> '${installs}'\n`);
+  chmodSync(join(bin, "corepack"), 0o700);
   const executable = join(bin, "docker");
   writeFileSync(
     executable,
@@ -57,31 +82,51 @@ if (args[0] !== '--host' || args[1] !== ${JSON.stringify(socket)} || process.env
 if (args[2] === 'build' && fs.existsSync(path.join(args.at(-1), '.env'))) process.exit(5);
 if (args[2] === 'build' && !fs.readFileSync(path.join(args.at(-1), 'apps/api/src/release-revision.ts'), 'utf8').includes(${JSON.stringify(`const archivedRevision = "${revision}";`)})) process.exit(6);
 fs.appendFileSync(${JSON.stringify(callsPath)}, JSON.stringify(args)+'\\n');
+const web = args.find((arg) => arg.startsWith('web-export='))?.slice('web-export='.length);
+if (web && (fs.statSync(web).mode & 0o005) !== 0o005) process.exit(7);
+if (web && (fs.statSync(path.join(web, 'index.html')).mode & 0o004) !== 0o004) process.exit(8);
 if (args[2] === 'image') console.log('sha256:'+'d'.repeat(64));
 `,
   );
   chmodSync(executable, 0o700);
   const output = join(directory, "images.json");
-  await run(
-    process.execPath,
-    [
-      new URL("./build.mjs", import.meta.url).pathname,
-      revision,
-      output,
-      "--repository",
-      source,
-      "--docker-host",
-      socket,
-    ],
-    {
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        DOCKER_CONTEXT: "desktop-linux",
-        DOCKER_HOST: "unix:///shared.sock",
-      },
-    },
+  // The stand-ins need no real space, so the test decides what the disk check reads.
+  const disk = join(directory, "disk.mjs");
+  writeFileSync(
+    disk,
+    `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+fs.statfsSync = () => ({ bavail: Number(process.env.TEST_FREE_GIB), bsize: 1024 ** 3 });
+syncBuiltinESMExports();
+`,
   );
+  const build = (freeGib) =>
+    run(
+      process.execPath,
+      [
+        "--import",
+        disk,
+        new URL("./build.mjs", import.meta.url).pathname,
+        revision,
+        output,
+        "--repository",
+        source,
+        "--docker-host",
+        socket,
+      ],
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          DOCKER_CONTEXT: "desktop-linux",
+          DOCKER_HOST: "unix:///shared.sock",
+          TEST_FREE_GIB: String(freeGib),
+        },
+      },
+    );
+  await assert.rejects(build(5));
+  assert.ok(!existsSync(installs) && !existsSync(callsPath), "a full disk stops before any work");
+  await build(6);
   const manifest = JSON.parse(readFileSync(output, "utf8"));
   assert.equal(manifest.revision, revision);
   assert.deepEqual(Object.keys(manifest.images).sort(), ["api", "mcp", "web"]);
@@ -93,7 +138,17 @@ if (args[2] === 'image') console.log('sha256:'+'d'.repeat(64));
   for (const call of calls.filter((args) => args[2] === "build")) {
     assert.ok(call.includes(`org.opencontainers.image.revision=${revision}`));
     assert.ok(call.includes("linux/arm64"));
+    // Only the web image takes the export built on the host, readable by unprivileged nginx.
+    const web = call[call.indexOf("--target") + 1] === "web";
+    assert.equal(call.includes("--build-context"), web);
+    assert.ok(!call.some((arg) => arg.startsWith("WEB_OUTPUT")));
   }
+  assert.match(readFileSync(installs, "utf8"), /install --frozen-lockfile/);
+  const built = JSON.parse(readFileSync(exportPath, "utf8"));
+  assert.equal(built.args[built.args.indexOf("--target") + 1], "production");
+  assert.equal(built.args[built.args.indexOf("--revision") + 1], revision);
+  assert.equal(built.env.EXPO_PUBLIC_API_BASE_URL, "https://nohmi-api.coopersully.me");
+  assert.equal(built.env.EXPO_PUBLIC_APP_URL, "https://nohmi.coopersully.me");
 });
 
 test("builder refuses an implicit or shared Docker engine before running commands", async () => {

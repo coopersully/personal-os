@@ -8,6 +8,7 @@ import { affectsDesktop, compareVersions, nextVersion, setVersions } from "./aut
 test("release scope includes bundled UI, native code, shared dependencies and build inputs", () => {
   for (const file of [
     "apps/web/src/features/tasks/page.tsx",
+    "apps/mobile/src/features/shell/shell-frame.tsx",
     "apps/desktop/src-tauri/src/lib.rs",
     "packages/api-client/src/index.ts",
     "packages/domain/src/index.ts",

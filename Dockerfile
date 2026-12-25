@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# The web image serves one of two outputs. `export` (the default) is the release candidate: the
+# The web image serves one of two outputs. `export` (the default) is what production serves: the
 # Expo web export built, stamped and checked by scripts/build-web-release.mjs. `vite` is the
-# current production output until the cutover is approved; deploy/mac-mini/build.mjs pins it.
-# CI builds the image from the exact export browser acceptance tested by overriding the
+# retired interface, kept until it is removed. The Mac Mini passes an export it built itself, and
+# CI builds the image from the exact export browser acceptance tested, both by overriding the
 # `web-export` stage: `docker buildx build --target web --build-context web-export=<dir> .`
 ARG WEB_OUTPUT=export
 

@@ -2,9 +2,9 @@
 
 The [Mac follow-up checklist](../issues/pr-562-mac-liquid-glass.md) tracks this
 work in Markdown by explicit request. The target
-is the Tauri main window on macOS 26 and later. It was built against the Vite renderer; local and
-CI builds now load the Expo web export with the Expo-native shell (see "Expo renderer" below), and
-signed releases stay on Vite until the desktop cutover. The audit uses the local full
+is the Tauri main window on macOS 26 and later. It was built against the Vite renderer; every
+Mac build now loads the Expo web export with the Expo-native shell (see "Expo renderer" below).
+The audit uses the local full
 demo account in the packaged app. No personal mailbox or hosted account is needed.
 
 ## Current Mac controls
@@ -171,10 +171,10 @@ All data is synthetic. Screenshots stay local.
 ## Expo renderer (NOH-300)
 
 `tauri.conf.json` packages the Expo web export (`apps/mobile/dist-desktop`) built by
-`apps/desktop/scripts/expo-renderer.mjs` with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` and
-`PERSONAL_OS_EXPO_DESKTOP=1`. `tauri dev` starts Expo's development server on port 5173, the
-debug origin `GlassOrigin` already accepts. `src-tauri/tauri.vite.conf.json` restores the Vite
-renderer; `release.yml` (through `PERSONAL_OS_TAURI_CONFIG`) and `release-windows.yml` use it.
+`apps/desktop/scripts/expo-renderer.mjs` with `PERSONAL_OS_EXPO_DESKTOP=1`;
+the Expo-native shell is the default. `tauri dev` starts Expo's development server on port 5173, the
+debug origin `GlassOrigin` already accepts. Signed releases (`release.yml`) use the same
+renderer. `src-tauri/tauri.vite.conf.json` restores the Vite renderer for `release-windows.yml` only.
 
 The bridge contract is unchanged. The shell frame (`apps/mobile/src/features/shell/shell-frame.tsx`
 with `mac-window.ts`) posts `{ controls }` to `nohmiGlass` (rail, sidebar, chat, Find, Compose and

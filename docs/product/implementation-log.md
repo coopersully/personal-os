@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — One interface on the website and in the Mac app
+
+- The website and signed Mac releases build from the Expo interface, with its own sign-in,
+  registration and setup. Setup's checkboxes now tell a screen reader whether they are checked.
+- No migration. The website changes when the new production controller is installed on the Mac Mini.
+  See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
 ## 2026-12-24 — Today, Tasks, Memory and Agents move too
 
 - Today shows a placeholder while it loads, and its answer and rows arrive together.

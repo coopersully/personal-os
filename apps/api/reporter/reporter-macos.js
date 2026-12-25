@@ -464,10 +464,12 @@ function send(host, body) {
   const path = `${host.folder}/report.json`;
   write(host, "report.json", body);
   const answer = host.tried(
-    `curl -sS --max-time 25 -H @${quoted(`${host.folder}/token`)} -H 'content-type: application/json' --data-binary @${quoted(path)} -w '\\n%{http_code}' ${quoted(`${API}/v1/computer-reports`)}`,
+    `curl -sS --max-time 25 -H @${quoted(`${host.folder}/token`)} -H 'content-type: application/json' --data-binary @${quoted(path)} -w '\\n%{http_code}' ${quoted(`${API}/v1/computer-reports`)} 2>&1 || true`,
   );
   const cut = answer.lastIndexOf("\n");
-  return { status: Number(answer.slice(cut + 1)), text: answer.slice(0, cut) };
+  const status = Number(answer.slice(cut + 1)) || 0;
+  // Without an answer from nohmi, what curl said is the only clue.
+  return { status, text: status ? answer.slice(0, cut) : answer.trim() };
 }
 
 function tick(host, now) {

@@ -132,7 +132,11 @@ export function assertDirectedAgent(
   needed: readonly AccessScope[],
 ): void {
   if (principal.actorType === "user") return;
-  if (principal.actorType !== "agent" || isScheduledAgentScopeSet([...principal.scopes]))
+  if (
+    principal.actorType !== "agent" ||
+    principal.scheduled ||
+    isScheduledAgentScopeSet([...principal.scopes])
+  )
     throw new AppError("forbidden", "This operation requires an interactive user session.");
   const missing = needed.find((scope) => !principal.scopes.has(scope));
   if (missing) throw missingScope(principal, missing);

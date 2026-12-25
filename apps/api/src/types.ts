@@ -33,6 +33,8 @@ export type Principal = {
   userId: string;
   /** Closed to this agent by GOOGLE_AGENT_ACCESS_WITHHELD; `scopes` already leaves them out. */
   withheldWorkspaces?: readonly WithheldWorkspace[];
+  /** It holds a scheduled agent's grant that was narrowed, so its scopes no longer show that. */
+  scheduled?: true;
 };
 
 export type AppDependencies = {

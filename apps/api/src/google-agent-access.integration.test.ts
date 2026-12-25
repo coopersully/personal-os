@@ -8,7 +8,12 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import { type AccessScope, tasksHostScopes } from "@personal-os/domain";
+import {
+  type AccessScope,
+  calendarHostScopes,
+  coordinatorHostScopes,
+  tasksHostScopes,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createApp, type PersonalOsApp } from "./app.js";
@@ -169,6 +174,18 @@ describe.sequential("closing Google data to agents", { timeout: 30_000 }, () => 
     expect(await status(open, token, "/v1/tasks", add)).toBe(403);
     expect(await status(closed, token, "/v1/tasks", add)).toBe(403);
     expect(await status(closed, token, "/v1/tasks")).toBe(200);
+  });
+
+  it("keeps every scheduled agent away from what only a directed one may reach", async () => {
+    await connect({ calendar: true, mail: true, provider: "google" });
+    for (const grant of [tasksHostScopes, calendarHostScopes, coordinatorHostScopes]) {
+      const token = await agent(grant);
+      for (const app of [open, closed]) {
+        expect(await status(app, token, "/v1/computers")).toBe(403);
+        expect(await status(app, token, "/v1/computers/pairings", {})).toBe(403);
+      }
+    }
+    expect(await status(closed, await agent(broad), "/v1/computers")).toBe(200);
   });
 
   it("tells an agent that can't be turned on that reconnecting won't help", async () => {

@@ -4,10 +4,11 @@
  * settings.json on this Mac allows. nohmi can never send it a command: an order names one of four
  * actions, and what each one runs is written here or in settings.json.
  *
- * It never reads the contents of a file, the screen or the keyboard, and it stays out of the
- * folders macOS guards, so it never makes macOS ask for permission.
+ * It never reads the contents of a file, the screen or the keyboard. It stays out of the folders
+ * macOS guards, except iCloud Drive once the person turns its file names on in nohmi. macOS asks
+ * them about that itself, one time. `"icloud": false` in settings.json keeps it out for good.
  */
-const VERSION = "1";
+const VERSION = "2";
 const API = "__NOHMI_API__";
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
@@ -167,7 +168,23 @@ function machine() {
       return "";
     }
   };
-  return { sh, tried };
+  /** Puts a file in the trash like Finder. Says where it went, "" when macOS doesn't tell, or null. */
+  const trash = (path) => {
+    ObjC.import("Foundation");
+    const went = Ref();
+    const done = $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(
+      $.NSURL.fileURLWithPath(path),
+      went,
+      null,
+    );
+    if (!done) return null;
+    try {
+      return ObjC.unwrap(went[0].path) || "";
+    } catch {
+      return "";
+    }
+  };
+  return { sh, tried, trash };
 }
 
 function read(host) {
@@ -444,6 +461,185 @@ const doing = {
   },
 };
 
+/* ---------- iCloud Drive, once the person turns its file names on in nohmi. ---------- */
+
+const icloudRoot = ({ home }) => `${home}/Library/Mobile Documents/com~apple~CloudDocs`;
+
+/*
+ * Both programs below look only at names, sizes and dates, so no file is ever downloaded. A folder
+ * an app shows as one document, like a Logic project, counts as one file.
+ */
+const perlFiles = String.raw`
+use strict; use utf8; use JSON::PP; use Encode; use Errno qw(EPERM EACCES ENOENT ENOTDIR);
+my $json = JSON::PP->new->utf8->canonical;
+my $whole = qr/\.(app|band|bundle|fcpbundle|key|logicx|musiclibrary|numbers|pages|photoslibrary|playground|rtfd|xcodeproj|xcworkspace)$/i;
+sub names { my ($at) = @_;
+  opendir(my $folder, $at) or return ($!{EPERM} || $!{EACCES} || $!{ENOENT}) ? () : die "unread\n";
+  return grep { $_ ne "." && $_ ne ".." } readdir $folder }
+sub weigh { my ($at) = @_; my @is = lstat $at or return; my ($size, $changed) = (0, $is[9]);
+  if (-d _) { for (names($at)) { my ($more, $when) = weigh("$at/$_") or next; $size += $more; $changed = $when if $when > $changed } }
+  elsif (-f _) { $size = $is[7] } else { return }
+  return ($size, $changed, $is[1]) }
+`;
+
+/** Writes the list a thousand files at a time, and prints how many parts there are. */
+const perlList = String.raw`${perlFiles}
+my ($root, $out, $list) = @ARGV;
+opendir(my $top, $root) or do { print "blocked"; exit }; closedir $top;
+my @left = (""); my @files; my $parts = 0;
+sub part { my ($done) = @_;
+  open(my $file, ">", "$out/$parts.json") or die; print $file $json->encode({ list => $list, files => [splice @files, 0, 1000], done => $done ? JSON::PP::true : JSON::PP::false }); close $file or die; $parts++ }
+while (defined(my $in = pop @left)) {
+  for my $name (names("$root$in")) {
+    next if $name =~ /^\./; my $path = "$in/$name"; my @is = lstat "$root$path" or next;
+    if (-d _ && $name !~ $whole) { push @left, $path; next }
+    my ($size, $changed, $id) = weigh("$root$path") or next;
+    my $text = eval { decode("UTF-8", $path, 1 | 8) } or next;
+    next if length($text) > 1000;
+    push @files, { id => "$id", path => $text, size => $size + 0, changed => $changed > 0 ? $changed + 0 : 0 };
+    part(0) if @files > 1000 } }
+part(1); print $parts;
+`;
+
+/**
+ * Moves one file, only when it is still the one on nohmi's list and only to a free name. The system
+ * refuses to replace a file in the same step as the move, so nothing can slip in between.
+ */
+const perlMove = String.raw`${perlFiles}
+use Cwd qw(realpath);
+my ($root, $from, $to, $id, $size, $changed, $kept) = @ARGV;
+sub say_no { print $json->encode({ reason => $_[0] }); exit }
+my $home = realpath($root) or say_no("macOS doesn’t let nohmi open iCloud Drive on this Mac.");
+my $same = sub { my ($now, $when, $inode) = weigh($_[0]) or return; $inode eq $id && $now == $size && $when == $changed };
+my $inside = sub { my $at = realpath($_[0]); defined $at && ($at eq $home || index($at, "$home/") == 0) };
+my @parts = split m{/}, $to; shift @parts; my $name = pop @parts;
+my ($stem, $kind) = ($name // "") =~ /^(.+)(\.[^.]+)$/ ? ($1, $2) : ($name // "", "");
+my $numbered = sub { $_[0] == 1 ? $name : "$stem $_[0]$kind" };
+my $answer = sub { print $json->encode({ path => decode("UTF-8", join("/", "", @parts, $_[0])) }); exit };
+if (!lstat $from) {
+  say_no("macOS doesn’t let nohmi look there.") unless $!{ENOENT} || $!{ENOTDIR};
+  # Moved before, and the Mac stopped before it could say so.
+  if ($to ne "") { for (1 .. 50) { my $was = $numbered->($_); $answer->($was) if $same->(join("/", $root, @parts, $was)) } }
+  say_no("The file is no longer there.") }
+say_no("The file changed since nohmi last looked.") unless $same->($from);
+(my $in = $from) =~ s{/[^/]*$}{};
+$kept || $inside->($in) or say_no("The file isn’t in iCloud Drive.");
+if ($to eq "") { print $json->encode({ ready => 1 }); exit }
+my $at = $root;
+for my $part (@parts) { say_no("That folder can’t be used.") if $part eq "" || $part eq "." || $part eq ".." || $part =~ $whole;
+  $at .= "/$part"; -e $at || mkdir $at; -d $at && $inside->($at) or say_no("The folder couldn’t be made.") }
+say_no("That name can’t be used.") if !defined $name || $name eq "" || $name =~ /^\.\.?$/;
+my ($call, $here, $never) = $^O eq "darwin" ? (488, -2, 4) : (316, -100, 1);
+for my $number (1 .. 50) {
+  my $free = $numbered->($number); my $goal = "$at/$free";
+  $answer->($free) if syscall($call, $here, $from, $here, $goal, $never) == 0;
+  $!{EEXIST} or say_no("macOS didn’t let nohmi move it.") }
+say_no("Every name like that is taken.");
+`;
+
+/** Settings that can't be read count as a no. */
+const icloudAllowed = (host) =>
+  (read(host)("settings.json", null) ?? { icloud: false }).icloud !== false;
+
+/** Sends every name in iCloud Drive. It can take minutes, so it runs by itself. */
+function sendNames(host, list, now) {
+  const { sh, tried, folder } = host;
+  if (!/^[0-9a-f-]{36}$/.test(list ?? "")) return "no list";
+  if (!icloudAllowed(host)) return "off";
+  const out = `${folder}/names-${list}`;
+  sh(`rm -rf ${quoted(out)} && umask 077 && mkdir -p ${quoted(out)}`);
+  const post = (part) =>
+    tried(
+      `curl -sS --max-time 60 -H @${quoted(`${folder}/token`)} -H 'content-type: application/json' --data-binary @${quoted(`${out}/${part}.json`)} -o /dev/null -w '%{http_code}' ${quoted(`${API}/v1/computer-reports/icloud-names`)} || true`,
+    ).trim();
+  try {
+    const parts = sh(
+      `/usr/bin/nice -n 10 /usr/bin/perl -e ${quoted(perlList)} ${[icloudRoot(host), out, list].map(quoted).join(" ")}`,
+    ).trim();
+    if (parts === "blocked") {
+      write(host, `names-${list}/0.json`, { list, blocked: true, files: [], done: false });
+      return post(0);
+    }
+    for (let part = 0; part < Number(parts); part += 1) {
+      const status = post(part);
+      // nohmi asks again later. Half a list never counts as the whole one.
+      if (status !== "204") throw new Error(`nohmi answered ${status} to part ${part}.`);
+    }
+    return "sent";
+  } catch (error) {
+    note(host, now, `iCloud names: ${error?.message ?? error}`);
+    return "failed";
+  } finally {
+    tried(`rm -rf ${quoted(out)}`);
+  }
+}
+
+/** Where a trashed file is, when macOS didn't say or this Mac stopped before writing it down. */
+const inTrash = (host, file) =>
+  host
+    .tried(
+      `find ${[`${host.home}/.Trash`, `${icloudRoot(host)}/.Trash`].map(quoted).join(" ")} -maxdepth 1 -inum ${quoted(file)} -print 2>/dev/null; true`,
+    )
+    .split("\n")[0];
+
+/** Makes one change nohmi asked for, once. The answer is kept, in case nohmi never heard it. */
+function changeICloud(host, order, now) {
+  const { sh, tried, folder } = host;
+  const { id, kind, from, to, file, undo } = order;
+  const root = icloudRoot(host);
+  // A small file for each change says where a trashed file went, for as long as nohmi can undo.
+  const kept = (undone) => `icloud/${id}.${undone ? "undone" : "done"}.json`;
+  const save = (value) => write(host, kept(undo), { at: now, ...value });
+  const move = (source, goal, trashed = "") =>
+    JSON.parse(
+      sh(
+        `/usr/bin/perl -e ${quoted(perlMove)} ${[root, source, goal, file, order.size, order.changed, trashed].map(quoted).join(" ")}`,
+      ),
+    );
+  const plain = (path) =>
+    /^\//.test(path ?? "") && !path.split("/").some((part) => part === "." || part === "..");
+  // Hidden, in iCloud's own trash, or under a name iCloud doesn't keep on other devices.
+  const hides = (path) => path.split("/").some((part) => /^\.|\.(icloud|nosync|tmp)$/i.test(part));
+  try {
+    if (
+      !/^[0-9a-f-]{36}$/.test(id) ||
+      !["move", "restore", "trash"].includes(kind) ||
+      !icloudAllowed(host)
+    )
+      throw told("This Mac isn’t set up to do that.");
+    if (!plain(from) || (kind !== "trash" && (!plain(to) || (!undo && hides(to)))))
+      throw told("That path can’t be used.");
+    sh(`umask 077; mkdir -p ${quoted(`${folder}/icloud`)}`);
+    tried(`find ${quoted(`${folder}/icloud`)} -name '*.json' -mtime +40 -delete`);
+    const before = read(host)(kept(undo), {});
+    if (before.done) return { id, undo, ok: true, path: before.path };
+    let answer;
+    if (kind === "trash") {
+      const { reason } = move(`${root}${from}`, "");
+      const gone = /no longer there/.test(reason);
+      if (reason && !(gone && before.trashing)) throw told(reason);
+      let trashed = "";
+      if (!gone) {
+        save({ trashing: true });
+        trashed = host.trash(`${root}${from}`);
+        if (trashed === null) throw told("macOS didn’t let nohmi put it in the trash.");
+      }
+      answer = { path: null, trashed: trashed || inTrash(host, file) };
+    } else if (kind === "restore") {
+      const { trashed } = read(host)(kept(false), {});
+      if (!trashed) throw told("This Mac doesn’t know where it went in the trash.");
+      answer = move(trashed, to, "1");
+      if (/no longer there/.test(answer.reason)) answer.reason = "It is no longer in the trash.";
+    } else answer = move(`${root}${from}`, to);
+    if (answer.reason) throw told(answer.reason);
+    save({ ...answer, done: true });
+    return { id, undo, ok: true, path: answer.path };
+  } catch (error) {
+    note(host, now, `iCloud ${kind}: ${error?.message ?? error}`);
+    return { id, undo, ok: false, reason: error?.told ? error.message : "It didn’t work." };
+  }
+}
+
 function perform(host, settings, able, order, now) {
   if (!able.includes(order.kind))
     return { id: order.id, ok: false, reason: "This Mac isn’t set up to do that." };
@@ -526,6 +722,7 @@ function tick(host, now) {
   if (!state.icloudAt || now - state.icloudAt > HOUR) {
     icloud = icloudOf(host.tried("/usr/bin/brctl quota 2>/dev/null"));
     state.icloudAt = now;
+    state.icloud = icloud !== null;
   }
   const look = () => {
     try {
@@ -538,6 +735,7 @@ function tick(host, now) {
   const looking = able.includes("clear") && (!state.cleanupAt || now - state.cleanupAt > HOUR);
   if (looking) state.cleanupAt = now;
   state.results ??= [];
+  state.icloudResults ??= [];
   write(host, "state.json", state);
   // A Mac that may no longer clear anything takes back what it offered.
   let checked = able.includes("clear") ? (looking ? look() : undefined) : null;
@@ -553,6 +751,8 @@ function tick(host, now) {
       ...(measured && { storage: storageOf(measured, vitals.disk) }),
       ...(checked !== undefined && { cleanup: checked }),
       results: state.results,
+      icloudFiles: Boolean(state.icloud) && icloudAllowed(host),
+      icloudResults: state.icloudResults,
     });
     if (status === 401) {
       write(host, "state.json", { ...state, refusedAt: now });
@@ -565,10 +765,20 @@ function tick(host, now) {
       return `status ${status}`;
     }
     state.results = [];
+    state.icloudResults = [];
     delete state.refusedAt;
     write(host, "state.json", state);
-    const { orders = [] } = JSON.parse(text);
-    if (!orders.length) return "ok";
+    const { orders = [], icloud: { changes = [], list = null } = {} } = JSON.parse(text);
+    if (/^[0-9a-f-]{36}$/.test(list ?? ""))
+      host.tried(
+        // One at a time: the first may still wait for the person to answer macOS.
+        `pgrep -f 'reporter.js name[s]' >/dev/null || nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} names ${list} >/dev/null 2>&1 &`,
+      );
+    if (!orders.length && !changes.length) return "ok";
+    for (const change of changes) {
+      state.icloudResults.push(changeICloud(host, change, now));
+      write(host, "state.json", state);
+    }
     for (const order of orders) {
       // The person may have changed the settings while an earlier order ran.
       const today = json("settings.json", {});
@@ -590,6 +800,7 @@ function run(argv) {
   const host = { ...base, home, folder: `${home}/Library/Application Support/nohmi-reporter` };
   const now = Math.floor(Date.now() / 1000);
   if (argv[0] === "measure") return measure(host, now);
+  if (argv[0] === "names") return sendNames(host, argv[1], now);
   try {
     return tick(host, now);
   } catch (error) {

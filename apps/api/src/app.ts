@@ -82,6 +82,7 @@ import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
 import { createCalendarTodayService } from "./calendar-today-service.js";
+import { createICloudService } from "./cloud-icloud-service.js";
 import { createCloudStorageFilesService } from "./cloud-storage-files-service.js";
 import { createCloudStorageService } from "./cloud-storage-service.js";
 import { createComputerService } from "./computer-service.js";
@@ -465,6 +466,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now: () => now().getTime(),
     windowMs: 300_000,
   });
+  // A full list of iCloud Drive arrives a thousand names at a time, now and then.
+  const icloudNamesRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 1_000,
+    now: () => now().getTime(),
+    windowMs: 300_000,
+  });
   // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
   const mailServerRateLimiter = createFixedWindowRateLimiter({
     maxRequests: 10,
@@ -682,7 +689,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     googleRedirectUri: dependencies.config.googleRedirectUri,
     now,
   });
+  const icloud = createICloudService({ db: dependencies.db, now });
   const runCloudStorage = async () => {
+    await icloud.expire();
     await cloudFiles.runChanges();
     await cloudStorage.readDue();
   };
@@ -1417,6 +1426,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/oauth/token", rateLimitBy(tokenRateLimiter), bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/v1/computer-reports/pair", rateLimitAuth);
   app.use("/v1/computer-reports", rateLimitBy(computerReportRateLimiter));
+  app.use("/v1/computer-reports/icloud-names", rateLimitBy(icloudNamesRateLimiter));
   app.use("/v1/waitlist", rateLimitAuth);
   app.use("/v1/waitlist/confirm", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);
@@ -1738,7 +1748,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const computers = createComputerService({
     apiBaseUrl: dependencies.config.apiBaseUrl,
     db: dependencies.db,
-    icloud: cloudStorage.recordICloud,
+    icloud: {
+      ...icloud,
+      read: cloudStorage.recordICloud,
+    },
     now,
     tasks,
   });

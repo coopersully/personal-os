@@ -168,6 +168,8 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
     can: [],
     wake: [{ mac: "02:00:00:00:00:01", broadcast: "192.0.2.255" }],
     results: [],
+    icloudFiles: false,
+    icloudResults: [],
     ...change,
     reading: {
       osVersion: "macOS 26.6",

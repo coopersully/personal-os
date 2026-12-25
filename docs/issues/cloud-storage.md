@@ -24,6 +24,15 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 - [x] `get_cloud_storage`, `search_cloud_files`, `open_cloud_file`, `organize_cloud_files` and
       `undo_cloud_change` for an agent the person directs.
 
+## iCloud files through the Mac
+
+- [x] File names, sizes and dates of iCloud Drive, once the person turns them on in nohmi. The first Mac
+      that can lists them every 6 hours. macOS asks the person on that Mac, one time. No file is
+      downloaded, and `"icloud": false` in the reporter's settings keeps it out.
+- [x] Agents move, rename and trash iCloud files under the same Off, Read or Change. The Mac makes the
+      change only when the file is still the same, never replaces one, and puts it back on Undo.
+- [ ] Try it on a real Mac: the question macOS asks, a full list, a move, the trash and both undos.
+
 ## After merging
 
 - [ ] Register nohmi with Dropbox and set `DROPBOX_CLIENT_ID` and `DROPBOX_CLIENT_SECRET` in production.
@@ -35,7 +44,7 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 
 ## Not in this change
 
-- iCloud file names and moves. They need the reporter to open iCloud Drive, which may make macOS ask.
+- Opening what is inside an iCloud file. An agent can find, move and trash it.
 - Agents in Google files. That waits for an answer on Google's
   [AI agent rule](google-agent-access.md) of February 1, 2027.
 - OneDrive. It waits for nohmi's Microsoft registration.

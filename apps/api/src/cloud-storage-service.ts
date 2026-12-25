@@ -13,6 +13,7 @@ import {
   calendarAccounts,
   cloudStorageAccounts,
   cloudStorageAnswers,
+  cloudStorageChanges,
   cloudStorageFiles,
   cloudStorageReadings,
   credentialRevocations,
@@ -279,6 +280,14 @@ export function createCloudStorageService(options: {
               : "waiting",
       readAt: row.readAt?.toISOString() ?? null,
       readBy: row.readBy,
+      names:
+        row.provider !== ICLOUD || row.detail !== "files"
+          ? null
+          : row.filesBlocked
+            ? "blocked"
+            : row.filesComputerId
+              ? "ready"
+              : "waiting",
       totalBytes,
       totalIsGuess: row.totalIsGuess,
       usedBytes,
@@ -647,7 +656,8 @@ export function createCloudStorageService(options: {
           )
           .for("update");
         if (!row) return false;
-        const { remainingBytes, driveBytes } = reading;
+        const { remainingBytes } = reading;
+        const driveBytes = reading.driveBytes ?? (await listedBytes(tx, row));
         // More room than the whole plan means the plan grew since it was guessed or chosen.
         const known = row.totalBytes !== null && remainingBytes <= row.totalBytes;
         const totalBytes = known ? (row.totalBytes as number) : guessICloudPlan(remainingBytes);
@@ -687,7 +697,16 @@ export function createCloudStorageService(options: {
           input.agentAccess &&
           order.indexOf(input.agentAccess) > order.indexOf(row.grantedAccess)
         )
-          throw new AppError("conflict", "Sign in again to let agents do that.");
+          throw new AppError(
+            "conflict",
+            row.provider === ICLOUD
+              ? "Turn file names on before letting agents in."
+              : "Sign in again to let agents do that.",
+          );
+        const names = input.detail === row.detail ? undefined : input.detail;
+        if (names && row.provider !== ICLOUD)
+          throw new AppError("invalid_request", "Sign in again to change what nohmi sees.");
+        if (names === "totals") await forgetNames(tx, id);
         if (input.totalBytes !== undefined) {
           if (row.provider !== ICLOUD)
             throw new AppError("invalid_request", "This provider says how large the plan is.");
@@ -701,6 +720,7 @@ export function createCloudStorageService(options: {
           .update(cloudStorageAccounts)
           .set({
             ...(input.agentAccess ? { agentAccess: input.agentAccess } : {}),
+            ...(names === "files" ? { detail: names, grantedAccess: "change" as const } : {}),
             ...(totalBytes === null
               ? {}
               : {
@@ -720,7 +740,7 @@ export function createCloudStorageService(options: {
           context,
           "updated",
           row,
-          { agentAccess: row.agentAccess, totalBytes: row.totalBytes },
+          { agentAccess: row.agentAccess, detail: row.detail, totalBytes: row.totalBytes },
           input,
         );
       });
@@ -738,6 +758,17 @@ export function createCloudStorageService(options: {
 
     /** Asks for a new reading now. iCloud is read when its Mac next checks in. */
     async refresh(userId: string): Promise<void> {
+      // Someone who just allowed it in macOS shouldn't wait for the next try.
+      await db
+        .update(cloudStorageAccounts)
+        .set({ filesStartedAt: null })
+        .where(
+          and(
+            eq(cloudStorageAccounts.userId, userId),
+            eq(cloudStorageAccounts.provider, ICLOUD),
+            eq(cloudStorageAccounts.filesBlocked, true),
+          ),
+        );
       await db
         .update(cloudStorageAccounts)
         .set({ nextReadAt: now() })
@@ -811,6 +842,48 @@ export function createCloudStorageService(options: {
       return { attempted: due.length, failed: read.filter((done) => !done).length };
     },
   };
+
+  /** iCloud Drive's share, known once its names are. */
+  async function listedBytes(tx: Transaction, row: CloudAccountRow): Promise<number | null> {
+    if (!row.filesReadAt) return null;
+    const [sum] = await tx
+      .select({ bytes: sql<string>`coalesce(sum(${cloudStorageFiles.size}), 0)` })
+      .from(cloudStorageFiles)
+      .where(eq(cloudStorageFiles.accountId, row.id));
+    return Number(sum?.bytes ?? 0);
+  }
+
+  /** Back to how full iCloud is: the names go, and so does everything built on them. */
+  async function forgetNames(tx: Transaction, id: string): Promise<void> {
+    await tx.delete(cloudStorageFiles).where(eq(cloudStorageFiles.accountId, id));
+    await tx
+      .update(cloudStorageChanges)
+      .set({ status: "failed", problem: "You turned file names off.", finishedAt: now() })
+      .where(
+        and(
+          eq(cloudStorageChanges.accountId, id),
+          inArray(cloudStorageChanges.status, ["asked", "waiting"]),
+        ),
+      );
+    await tx
+      .update(cloudStorageChanges)
+      .set({ status: "done", problem: "You turned file names off." })
+      .where(and(eq(cloudStorageChanges.accountId, id), eq(cloudStorageChanges.status, "undoing")));
+    await tx
+      .update(cloudStorageAccounts)
+      .set({
+        agentAccess: "off",
+        detail: "totals",
+        filesBlocked: false,
+        filesComputerId: null,
+        filesCursor: null,
+        filesHeldAt: null,
+        filesReadAt: null,
+        filesStartedAt: null,
+        grantedAccess: "off",
+      })
+      .where(eq(cloudStorageAccounts.id, id));
+  }
 
   /** iCloud says only what is left, so a corrected plan size moves every past reading with it. */
   async function shiftReadings(

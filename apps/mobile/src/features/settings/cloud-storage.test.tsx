@@ -148,6 +148,7 @@ const account = (over: Partial<CloudAccount> = {}): CloudAccount => ({
   status: "ready",
   readAt: new Date(Date.now() - 120_000).toISOString(),
   readBy: null,
+  names: null,
   totalBytes: 2048 * GB,
   totalIsGuess: false,
   usedBytes: 60 * GB,
@@ -597,7 +598,15 @@ describe("one account", () => {
     show(<CloudAccountScreen />);
     expect(await screen.findByText(/Apple doesn’t say which plan you have/)).toBeTruthy();
     expect(screen.getByText("MacBook")).toBeTruthy();
-    expect(screen.queryByText("What agents can do")).toBeNull();
+    expect(screen.queryByText(/reads the file names/)).toBeNull();
+  });
+  it.each([
+    ["waiting", /reads the file names once it’s awake/],
+    ["blocked", /macOS doesn’t let nohmi see the file names/],
+  ] as const)("says what iCloud’s file names wait for: %s", async (names, text) => {
+    h.params = { id: "icloud-1" };
+    show(<CloudAccountScreen />, storage({ accounts: [{ ...icloud, detail: "files", names }] }));
+    expect(await screen.findByText(text)).toBeTruthy();
   });
   it("lets the person correct a guessed plan", async () => {
     h.params = { id: "icloud-1" };
@@ -726,6 +735,17 @@ describe("adding storage", () => {
       expect(h.api.connectCloud).toHaveBeenCalledWith({ provider: "dropbox", reach: "totals" }),
     );
   });
+  it("saves iCloud’s file names without a sign-in, and says macOS will ask", async () => {
+    h.params = { provider: "icloud", id: "icloud-1" };
+    show(<CloudReachScreen />);
+    await press("File names and sizes too", "radio");
+    expect(screen.getByText(/macOS asks you there, one time/)).toBeTruthy();
+    await press("Save");
+    await waitFor(() =>
+      expect(h.api.updateCloudAccount).toHaveBeenCalledWith("icloud-1", { detail: "files" }),
+    );
+    expect(h.api.connectCloud).not.toHaveBeenCalled();
+  });
   it("refuses a provider it doesn’t know", () => {
     h.params = { provider: "icloud" };
     show(<CloudReachScreen />);
@@ -847,13 +867,22 @@ describe("what agents can do", () => {
     );
     expect(h.api.updateCloudAccount).not.toHaveBeenCalled();
   });
-  it.each([
-    ["google-1", "Agents can’t use Google files yet"],
-    ["icloud-1", "Agents can’t use iCloud files yet"],
-  ])("offers no choice where there is none: %s", async (id, title) => {
-    h.params = { id };
+  it("offers no choice where there is none", async () => {
+    h.params = { id: "google-1" };
     show(<CloudAccessScreen />);
-    expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Agents can’t use Google files yet" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
+  });
+  it("asks about iCloud’s file names before letting agents in", async () => {
+    h.params = { id: "icloud-1" };
+    show(<CloudAccessScreen />);
+    await press("Agents: Read", "radio");
+    expect(h.router.push).toHaveBeenCalledWith(
+      "/settings/cloud-storage/reach?provider=icloud&id=icloud-1",
+    );
+    expect(h.api.connectCloud).not.toHaveBeenCalled();
+    expect(h.api.updateCloudAccount).not.toHaveBeenCalled();
   });
 });

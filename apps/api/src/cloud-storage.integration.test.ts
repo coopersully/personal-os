@@ -13,6 +13,7 @@ import {
   cloudStorageAccounts,
   cloudStorageFiles,
   cloudStorageReadings,
+  computers,
   createDatabaseClient,
   credentialRevocations,
   type DatabaseClient,
@@ -29,6 +30,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createApp, type PersonalOsApp } from "./app.js";
+import { createICloudService } from "./cloud-icloud-service.js";
 import { createCloudStorageFilesService } from "./cloud-storage-files-service.js";
 import { createCloudStorageService } from "./cloud-storage-service.js";
 import { loadConfig } from "./config.js";
@@ -1027,5 +1029,236 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     await app.revokeDeletedCredentials();
     expect(google.revokeAccess).not.toHaveBeenCalled();
     expect(await database.db.select().from(credentialRevocations)).toEqual([]);
+  });
+
+  describe("iCloud Drive through a Mac", () => {
+    const named = (id: string, path: string, size = 10, changed = 1_700_000_000) => ({
+      id,
+      path,
+      size,
+      changed,
+    });
+    async function linked(owner: Person, name = "MacBook") {
+      const token = generateToken("pos");
+      const [mac] = await database.db
+        .insert(computers)
+        .values({
+          kind: "laptop",
+          machineHash: hashToken(token),
+          name,
+          platform: "macos",
+          tokenHash: hashToken(token),
+          userId: owner.id,
+        })
+        .returning({ id: computers.id, userId: computers.userId });
+      if (!mac) throw new Error("No Mac.");
+      const service = createICloudService({ db: database.db, now: () => clock });
+      return {
+        id: mac.id,
+        work: async (results: Parameters<typeof service.work>[2] = [], able = true) => {
+          return service.work(mac, able, results);
+        },
+        names: (body: unknown) =>
+          app.request("/v1/computer-reports/icloud-names", {
+            method: "POST",
+            headers: { authorization: `Computer ${token}`, "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+      };
+    }
+    async function icloudWithFiles(owner: Person) {
+      await owner.send("/icloud", "POST");
+      const { id } = await only(owner);
+      const mac = await linked(owner);
+      expect(await mac.work()).toEqual({ list: null, changes: [] });
+      expect((await owner.send(`/accounts/${id}`, "PATCH", { agentAccess: "read" })).status).toBe(
+        409,
+      );
+      expect((await owner.send(`/accounts/${id}`, "PATCH", { detail: "files" })).status).toBe(200);
+      expect(await only(owner)).toMatchObject({
+        detail: "files",
+        names: "waiting",
+        agentAccess: "off",
+        grantedAccess: "change",
+      });
+      const { list } = await mac.work();
+      expect((await mac.work()).list).toBeNull();
+      const files = [named("1", "/scan.pdf"), named("2", "/Old/notes.txt")];
+      expect((await mac.names({ list, files, done: true })).status).toBe(204);
+      return { id, mac };
+    }
+
+    it("lists names in parts, forgets what is gone and never mixes two lists", async () => {
+      const owner = await person();
+      const { id, mac } = await icloudWithFiles(owner);
+      expect(await only(owner)).toMatchObject({ names: "ready" });
+      expect((await owner.files("?q=notes")).files).toMatchObject([
+        { id: "2", folder: "Old", name: "notes.txt", url: "https://www.icloud.com/iclouddrive/" },
+      ]);
+      expect((await owner.send(`/accounts/${id}/file?file=2`)).status).toBe(409);
+      expect((await mac.work()).list).toBeNull();
+      later(7 * HOUR);
+      const { list } = await mac.work();
+      const part = { list, files: [named("3", "/new.pdf")], done: false };
+      expect((await mac.names(part)).status).toBe(204);
+      expect((await owner.files()).files).toHaveLength(3);
+      expect((await mac.names({ ...part, list: crypto.randomUUID() })).status).toBe(409);
+      expect(
+        (await mac.names({ list, files: [named("1", "/scan 2.pdf")], done: true })).status,
+      ).toBe(204);
+      expect((await owner.files("?sort=largest")).files.map(({ name }) => name).sort()).toEqual([
+        "new.pdf",
+        "scan 2.pdf",
+      ]);
+      expect((await owner.send(`/accounts/${id}`, "PATCH", { detail: "totals" })).status).toBe(200);
+      expect((await owner.files()).files).toEqual([]);
+      expect(await only(owner)).toMatchObject({ names: null, grantedAccess: "off" });
+      expect(await mac.work()).toEqual({ list: null, changes: [] });
+    });
+
+    it("sends an agent's move to the Mac, and undoes it from where it landed", async () => {
+      const owner = await person();
+      const { id, mac } = await icloudWithFiles(owner);
+      await owner.send(`/accounts/${id}`, "PATCH", { agentAccess: "change" });
+      const claude = await agent(owner, ["storage:read", "storage:write"]);
+      const asked = await claude.change("/changes", {
+        accountId: id,
+        reason: "It belongs with your taxes.",
+        files: [{ id: "1", moveTo: "/Taxes/scan.pdf" }],
+      });
+      expect(asked.status).toBe(202);
+      await pass();
+      const { changes } = await mac.work();
+      expect(changes).toMatchObject([
+        { kind: "move", file: "1", from: "/scan.pdf", to: "/Taxes/scan.pdf", size: 10 },
+      ]);
+      // It isn't sent twice while the Mac is at it, but it is once no answer came.
+      expect((await mac.work()).changes).toEqual([]);
+      later(6 * 60_000);
+      const [order] = (await mac.work()).changes;
+      expect(order).toEqual(changes[0]);
+      const answer = { id: order?.id ?? "", ok: true, undo: false };
+      await mac.work([{ ...answer, path: "/Taxes/scan 2.pdf" }]);
+      expect((await owner.all()).changes).toMatchObject([{ status: "done", canUndo: true }]);
+      expect((await owner.files("?q=taxes")).files).toMatchObject([{ name: "scan 2.pdf" }]);
+      expect((await claude.change(`/changes/${asked.change.id}/undo`)).status).toBe(202);
+      expect((await mac.work()).changes).toMatchObject([
+        { kind: "move", from: "/Taxes/scan 2.pdf", to: "/scan.pdf" },
+      ]);
+      // The first answer again, because nohmi's reply to it got lost.
+      await mac.work([{ ...answer, path: "/Taxes/scan 2.pdf" }]);
+      expect((await owner.all()).changes).toMatchObject([{ status: "undoing" }]);
+      await mac.work([{ ...answer, undo: true, path: "/scan.pdf" }]);
+      expect((await owner.all()).changes).toMatchObject([{ status: "undone" }]);
+      expect((await owner.files("?q=scan")).files).toMatchObject([{ folder: "" }]);
+    });
+
+    it("waits for the person before the trash, and says why the Mac couldn't", async () => {
+      const owner = await person();
+      const { id, mac } = await icloudWithFiles(owner);
+      await owner.send(`/accounts/${id}`, "PATCH", { agentAccess: "change" });
+      const claude = await agent(owner, ["storage:read", "storage:write"]);
+      const ask = (file: string) =>
+        claude.change("/changes", {
+          accountId: id,
+          reason: "Nobody opened it in years.",
+          files: [{ id: file, trash: true }],
+        });
+      const yes = async (file: string) => {
+        const { change } = await ask(file);
+        expect((await mac.work()).changes).toEqual([]);
+        // The week a Mac has starts with the yes, not with the question.
+        later(8 * DAY);
+        await owner.send(`/changes/${change.id}/answer`, "POST", { yes: true });
+        await pass();
+        const [order] = (await mac.work()).changes;
+        expect(order).toMatchObject({ kind: "trash", to: null });
+        return { batch: change.id, id: order?.id ?? "" };
+      };
+      const first = await yes("2");
+      await mac.work([{ id: first.id, undo: false, ok: true, path: null }]);
+      expect((await owner.files()).files.map(({ name }) => name)).toEqual(["scan.pdf"]);
+      await owner.change(`/changes/${first.batch}/undo`);
+      expect((await mac.work()).changes).toMatchObject([
+        { kind: "restore", from: "/Old/notes.txt", to: "/Old/notes.txt" },
+      ]);
+      await mac.work([
+        { id: first.id, undo: true, ok: false, reason: "It is no longer in the trash." },
+      ]);
+      const at = async (batch: string) =>
+        (await owner.all()).changes.find((change) => change.id === batch);
+      expect(await at(first.batch)).toMatchObject({ status: "done" });
+      const second = await yes("1");
+      await mac.work([{ id: second.id, undo: false, ok: false, reason: "The file changed." }]);
+      expect(await at(second.batch)).toMatchObject({ status: "failed" });
+    });
+
+    it("drops a waiting move once agents are turned down, or no Mac came for a week", async () => {
+      const owner = await person();
+      const { id, mac } = await icloudWithFiles(owner);
+      const access = (agentAccess: string) =>
+        owner.send(`/accounts/${id}`, "PATCH", { agentAccess });
+      await access("change");
+      const claude = await agent(owner, ["storage:read", "storage:write"]);
+      const move = (moveTo = "/Taxes/scan.pdf") =>
+        claude.change("/changes", {
+          accountId: id,
+          reason: "Tidier.",
+          files: [{ id: "1", moveTo }],
+        });
+      // iCloud's own trash is not a way around the person's yes.
+      expect((await move("/.Trash/scan.pdf")).status).toBe(400);
+      await move();
+      await access("read");
+      expect((await mac.work()).changes).toEqual([]);
+      await access("change");
+      await move();
+      later(8 * DAY);
+      await pass();
+      expect((await owner.all()).changes.map(({ status }) => status)).toEqual(["failed", "failed"]);
+    });
+
+    it("lets one Mac look after it, until that one is put away or signed out", async () => {
+      const owner = await person();
+      const { mac } = await icloudWithFiles(owner);
+      const other = await linked(owner, "Mac Mini");
+      later(7 * HOUR);
+      expect(await other.work()).toEqual({ list: null, changes: [] });
+      expect((await mac.work()).list).toBeTruthy();
+      // One failed look at iCloud costs nothing.
+      await mac.work([], false);
+      expect((await owner.files()).files).toHaveLength(2);
+      expect((await other.work()).list).toBeNull();
+      later(4 * DAY);
+      const { list } = await other.work();
+      expect(list).toBeTruthy();
+      // The ids came from the other Mac's disk.
+      expect((await owner.files()).files).toEqual([]);
+      expect((await mac.names({ list, files: [], done: true })).status).toBe(409);
+      later(8 * DAY);
+      expect((await mac.work()).list).toBeTruthy();
+    });
+
+    it("says when macOS keeps iCloud Drive closed, and tries again when asked", async () => {
+      const owner = await person();
+      const { mac } = await icloudWithFiles(owner);
+      later(7 * HOUR);
+      const { list } = await mac.work();
+      const blocked = { list, blocked: true, files: [], done: false };
+      expect((await mac.names(blocked)).status).toBe(204);
+      expect(await only(owner)).toMatchObject({ names: "blocked" });
+      expect((await mac.work()).list).toBeNull();
+      expect((await owner.send("/refresh", "POST")).status).toBe(202);
+      const again = await mac.work();
+      expect(again.list).toBeTruthy();
+      expect((await mac.names({ list: again.list, files: [], done: true })).status).toBe(204);
+      expect(await only(owner)).toMatchObject({ names: "ready" });
+      const nobody = await app.request("/v1/computer-reports/icloud-names", {
+        method: "POST",
+        headers: { authorization: "Computer nope", "content-type": "application/json" },
+        body: JSON.stringify(blocked),
+      });
+      expect(nobody.status).toBe(401);
+    });
   });
 });

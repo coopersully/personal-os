@@ -72,6 +72,13 @@ switches in a row each way. Two things were left, fixed after that recording:
   part of the animation instead of a delay before it.
 - [x] At the largest text size, the switches on a ritual's setup page were far larger than its steps.
 
+## Found while Mail was being checked, December 25
+
+- [ ] A kept page could freeze when the person came back to it: it looked right, but it didn't scroll or
+  open rows. react-native-screens covers a screen with a picture of itself when it is unmounted, and
+  reordering kept pages mounts the same screen again under that picture. The library is patched to
+  take the picture away. Tick this once a patched iPhone build has been used.
+
 ## Remaining
 
 - [ ] Look at three details in the simulator: going back with Reduce Motion, the first frame of a

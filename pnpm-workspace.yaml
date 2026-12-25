@@ -86,4 +86,5 @@ packageExtensions:
       '@types/react': '*'
 
 patchedDependencies:
+  react-native-screens@4.31.0: patches/react-native-screens@4.31.0.patch
   sonner-native@0.28.0: patches/sonner-native@0.28.0.patch

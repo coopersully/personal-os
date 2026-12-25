@@ -139,7 +139,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       from: "finance_active_transactions t JOIN finance_accounts a ON a.id = t.account_id AND a.user_id = t.user_id JOIN users u ON u.id = t.user_id LEFT JOIN finance_merchants m ON m.id = t.merchant_id AND m.user_id = t.user_id",
       kind: "Transaction",
       title: merchant,
-      preview: `concat(coalesce(t.currency_code, 'USD'), ' ', to_char(t.amount_cents / 100.0, 'FM999999999990.00'), ' · ', ${postingDay}, ' · ', a.name, ' · ', coalesce(t.category, 'Uncategorized'))`,
+      preview: `concat(coalesce(t.currency_code, 'USD'), ' ', CASE WHEN t.direction = 'expense' THEN '-' END, to_char(t.amount_cents / 100.0, 'FM999999999990.00'), ' · ', ${postingDay}, ' · ', a.name, ' · ', coalesce(t.category, 'Uncategorized'))`,
       text: `concat(${merchant}, ' ', t.merchant, ' ', t.notes, ' ', t.category, ' ', ${postingDay}, ' ', (t.amount_cents / 100.0)::text, ' ', a.name)`,
       href: "'/finances/transactions?transactionId=' || t.id",
       state: "CASE WHEN t.pending THEN 'Pending' ELSE NULL END",

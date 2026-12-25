@@ -87,6 +87,24 @@ describe.sequential("workspace search results", () => {
     expect((await find("finances", "crnr bkry"))[0]?.id).toBe(byName?.id);
   });
 
+  it("marks money spent with a minus, so it doesn't read like money received", async () => {
+    const entry = (direction: "expense" | "income" | "transfer", amount: number) => ({
+      userId,
+      accountId,
+      merchant: "Riverside Studio",
+      amount,
+      transactionDate: "2026-11-02",
+      direction,
+    });
+    await database.db
+      .insert(financeTransactions)
+      .values([entry("expense", 4250), entry("income", 120000), entry("transfer", 5000)]);
+    const amounts = (await find("finances", "riverside studio")).map(
+      ({ preview }) => preview.split(" · ")[0],
+    );
+    expect(amounts.sort()).toEqual(["USD -42.50", "USD 1200.00", "USD 50.00"]);
+  });
+
   it("says a conversation is in Spam instead of calling it archived", async () => {
     const [account] = await database.db
       .insert(calendarAccounts)

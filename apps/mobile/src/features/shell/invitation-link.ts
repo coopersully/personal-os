@@ -1,3 +1,6 @@
+import type { SessionState } from "../auth/session";
+import type { ShellGate } from "./gate";
+
 type BootWindow = Window & { nohmiSignupCode?: string };
 
 /**
@@ -19,4 +22,14 @@ export function takeInvitationLink(): string | undefined {
 /** Drops a pending invitation, so one that was not used cannot fill a later sign-up. */
 export function discardInvitationLink(): void {
   delete (window as BootWindow).nohmiSignupCode;
+}
+
+/**
+ * Whether where the shell settled ends a pending invitation: a signed-in account, a recovery or
+ * verification link, or a signed-out page other than sign-up. While the session is still being
+ * checked nothing has settled, so the emailed code is kept.
+ */
+export function endsInvitation(status: SessionState["status"], gate: ShellGate): boolean {
+  if (gate.kind === "token" || status === "signedIn") return true;
+  return status === "signedOut" && !(gate.kind === "sign-in" && gate.screen === "register");
 }

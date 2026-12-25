@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from "vitest";
-import { discardInvitationLink, takeInvitationLink } from "./invitation-link";
+import { shellGate } from "./gate";
+import { discardInvitationLink, endsInvitation, takeInvitationLink } from "./invitation-link";
 
 const boot = window as Window & { nohmiSignupCode?: string };
 afterEach(() => {
@@ -29,4 +30,18 @@ it("ignores a code that is not an invitation, and one that was discarded", () =>
   boot.nohmiSignupCode = "ABCD2345";
   discardInvitationLink();
   expect(takeInvitationLink()).toBeUndefined();
+});
+
+it("keeps the code until the shell settles somewhere other than sign-up", () => {
+  const over = (status: "checking" | "unavailable" | "signedOut", pathname: string, search = "") =>
+    endsInvitation(status, shellGate({ status, user: null }, { pathname, search }));
+  // The public landing page needs no account check, so it alone does not settle anything.
+  expect(over("checking", "/")).toBe(false);
+  expect(over("checking", "/signup")).toBe(false);
+  expect(over("unavailable", "/signup")).toBe(false);
+  expect(over("signedOut", "/signup")).toBe(false);
+  expect(over("signedOut", "/login")).toBe(true);
+  expect(over("signedOut", "/")).toBe(true);
+  expect(over("signedOut", "/signup", "?resetPassword=token")).toBe(true);
+  expect(endsInvitation("signedIn", { kind: "redirect", href: "/today" })).toBe(true);
 });

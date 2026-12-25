@@ -403,4 +403,83 @@ describe("Mail stewardship assessment", () => {
     expect(result.openQuestionCount).toBe(101);
     expect(result.health.every(({ evidenceIds }) => evidenceIds.length <= 100)).toBe(true);
   });
+
+  const old = "2025-03-01T09:00:00.000Z";
+  const numbered = (index: number, overrides: Partial<MailAssessmentThreadSnapshot> = {}) =>
+    thread({
+      id: `20000000-0000-4000-8000-${index.toString().padStart(12, "0")}`,
+      starred: true,
+      ...overrides,
+    });
+  const asked = (index: number, askedByMaintenance = true) => ({
+    askedByMaintenance,
+    fingerprint: index.toString(16).padStart(64, "0"),
+    id: `30000000-0000-4000-8000-${index.toString().padStart(12, "0")}`,
+    version: 1,
+  });
+
+  it("asks about at most 25 conversations at a time, newest first", () => {
+    const starred = Array.from({ length: 40 }, (_, index) =>
+      numbered(index, {
+        receivedAt: new Date(Date.parse("2026-08-20T00:00:00.000Z") + index * 60_000).toISOString(),
+      }),
+    );
+
+    const first = assessMail(snapshot(starred), MAIL_PLAYBOOK);
+    expect(first.openQuestionCount).toBe(25);
+    expect(first.questions.map((question) => question.threadId)).toEqual(
+      starred
+        .slice(15)
+        .toReversed()
+        .map((item) => item.id),
+    );
+
+    // Open questions outside this scope hold places too.
+    const nearlyFull = assessMail(snapshot(starred, { openQuestionTotal: 23 }), MAIL_PLAYBOOK);
+    expect(nearlyFull.questions).toHaveLength(2);
+    const full = assessMail(snapshot(starred, { openQuestionTotal: 75 }), MAIL_PLAYBOOK);
+    expect(full.questions).toEqual([]);
+  });
+
+  it("never asks about old mail unless attention or a goal still points at it", () => {
+    const rule = [{ ruleId: "rule-1", ruleVersion: 1 }];
+    const result = assessMail(
+      snapshot([
+        numbered(1, { receivedAt: old }),
+        numbered(2, { approvedRuleMatches: rule, receivedAt: old }),
+        numbered(3, { attentionLinked: true, receivedAt: old }),
+        numbered(4, { goalLinked: true, receivedAt: old }),
+      ]),
+      MAIL_PLAYBOOK,
+    );
+    expect(result.questions.map((question) => question.threadId).sort()).toEqual([
+      numbered(3).id,
+      numbered(4).id,
+    ]);
+  });
+
+  it("takes back its own questions about old mail and gives their places to newer mail", () => {
+    const threads = [
+      ...Array.from({ length: 30 }, (_, index) =>
+        numbered(index, { openQuestions: [asked(index)], receivedAt: old }),
+      ),
+      numbered(50, { openQuestions: [asked(50, false)], receivedAt: old }),
+      numbered(51, { openQuestions: [asked(51)] }),
+      numbered(52),
+    ];
+    const result = assessMail(snapshot(threads, { openQuestionTotal: 32 }), MAIL_PLAYBOOK);
+
+    expect(result.questionWithdrawals).toHaveLength(30);
+    expect(result.questionWithdrawals[0]).toEqual({
+      expectedVersion: 1,
+      questionId: asked(0).id,
+      threadId: numbered(0).id,
+    });
+    expect(result.questions.map((question) => question.threadId)).toEqual([numbered(52).id]);
+    expect(result.openQuestionCount).toBe(3);
+
+    // Newer mail may not have arrived yet, so nothing closes on stale evidence.
+    const stale = assessMail(snapshot(threads, { sourceFreshness: "stale" }), MAIL_PLAYBOOK);
+    expect(stale.questionWithdrawals).toEqual([]);
+  });
 });

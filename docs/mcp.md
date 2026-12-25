@@ -1142,6 +1142,11 @@ event (`mail.sender_screened` or `mail.senders_screened`) with each address's ea
 `list_finance_questions` lists a pending question whose stored form no longer reads under
 `unreadable` with its failing field paths, never failing the page; follow `nextAfter` as `after`.
 
+Maintenance keeps at most 25 questions open for one person and asks about the newest mail first. It
+never asks about a conversation with no new message in 30 days, unless an open attention item or a goal
+points at it, and it closes its own open questions once their mail goes that quiet. Those read as
+`dismissed`. Questions opened by feedback stay until they are answered.
+
 Paged lists never skip a row written in the same millisecond as a page boundary. The Mail
 question and obligation cursors carry the exact microsecond timestamp and ID, so they need no
 lookup and survive deletion of the boundary row. Task list, project, reminder, Task and activity

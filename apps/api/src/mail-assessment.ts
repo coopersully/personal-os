@@ -7,6 +7,7 @@ import type {
   MaterialSourceReference,
 } from "@personal-os/domain";
 import type { MailPlaybook } from "./mail-playbook.js";
+import { recentConversationSince } from "./mail-question-suggestions.js";
 
 export type MailAssessmentMessageSnapshot = {
   authority: "provider_projected" | "local";
@@ -38,7 +39,15 @@ export type MailAssessmentThreadSnapshot = {
   id: string;
   messages: MailAssessmentMessageSnapshot[];
   obligations: MailAssessmentObligationSnapshot[];
-  openQuestions: Array<{ fingerprint: string; id: string; version: number }>;
+  openQuestions: Array<{
+    /** Maintenance asked where the conversation belongs, so maintenance may take the question back. */
+    askedByMaintenance?: boolean;
+    fingerprint: string;
+    id: string;
+    version: number;
+  }>;
+  /** When the newest message arrived. */
+  receivedAt?: string;
   snoozedUntil: string | null;
   source: MaterialSourceReference;
   starred: boolean;
@@ -50,6 +59,8 @@ export type MailAssessmentSnapshot = {
   /** More threads matched the scope than one pass reads; the rest wait for a later pass. */
   evidenceLimited?: boolean;
   now: string;
+  /** Every open question the person has, including those on threads outside this scope. */
+  openQuestionTotal?: number;
   outboundMessages?: Array<{ accountId: string; observedAt: string; references: string[] }>;
   profileId: string | null;
   profileVersion: number | null;
@@ -80,6 +91,8 @@ export type MailAssessment = {
   }>;
   openQuestionCount: number;
   proposedSettlement: "maintained" | "maintained_with_questions" | "blocked";
+  /** Open questions about mail that has since gone quiet. They close without an answer. */
+  questionWithdrawals: Array<{ expectedVersion: number; questionId: string; threadId: string }>;
   questions: Array<{
     accountId: string;
     evidence: MaterialSourceReference[];
@@ -189,12 +202,15 @@ export function assessMail(
 ): MailAssessment {
   const obligationTransitions: MailAssessment["obligationTransitions"] = [];
   const dispositionTransitions: MailAssessment["dispositionTransitions"] = [];
-  const questions: MailAssessment["questions"] = [];
+  const candidates: Array<{ question: MailAssessment["questions"][number]; receivedAt: string }> =
+    [];
+  const questionWithdrawals: MailAssessment["questionWithdrawals"] = [];
   const ruleWorkIntentions: MailAssessment["ruleWorkIntentions"] = [];
   const obligationCounts = zeroRecord(obligationStates);
   const dispositionCounts = zeroRecord(dispositionKinds);
   const now = new Date(snapshot.now).getTime();
-  let openQuestionCount = snapshot.threads.reduce(
+  const recentSince = recentConversationSince(new Date(now)).getTime();
+  const openInScope = snapshot.threads.reduce(
     (count, thread) => count + thread.openQuestions.length,
     0,
   );
@@ -259,6 +275,21 @@ export function assessMail(
       });
     }
 
+    // A star or a rule match on mail that went quiet is history. Open attention and goals are not.
+    const inMotion =
+      thread.attentionLinked ||
+      thread.goalLinked ||
+      new Date(thread.receivedAt ?? thread.updatedAt).getTime() >= recentSince;
+    if (snapshot.sourceFreshness === "current" && !inMotion) {
+      for (const question of thread.openQuestions) {
+        if (!question.askedByMaintenance) continue;
+        questionWithdrawals.push({
+          expectedVersion: question.version,
+          questionId: question.id,
+          threadId: thread.id,
+        });
+      }
+    }
     const surfaced =
       thread.starred ||
       thread.attentionLinked ||
@@ -268,10 +299,11 @@ export function assessMail(
     if (
       snapshot.sourceFreshness === "current" &&
       surfaced &&
+      inMotion &&
       !thread.currentDisposition &&
       thread.openQuestions.length === 0
     ) {
-      questions.push({
+      const question: MailAssessment["questions"][number] = {
         accountId: thread.accountId,
         evidence: [thread.source],
         fingerprint: fingerprint({
@@ -288,13 +320,34 @@ export function assessMail(
         reason:
           "You or one of your rules marked this conversation as important, but nohmi doesn't know what you want done with it.",
         threadId: thread.id,
-      });
-      openQuestionCount += 1;
+      };
+      candidates.push({ question, receivedAt: thread.receivedAt ?? thread.updatedAt });
     }
     for (const match of thread.approvedRuleMatches ?? []) {
       ruleWorkIntentions.push({ ...match, threadId: thread.id });
     }
   }
+
+  // New questions only fill the free places, newest mail first, so a pass never asks about a
+  // whole backlog at once. The rest wait for answers.
+  const freePlaces = Math.max(
+    0,
+    playbook.questionPolicy.maxOpen -
+      ((snapshot.openQuestionTotal ?? openInScope) - questionWithdrawals.length),
+  );
+  const questions = candidates
+    .toSorted(
+      (left, right) =>
+        right.receivedAt.localeCompare(left.receivedAt) ||
+        left.question.threadId.localeCompare(right.question.threadId),
+    )
+    .slice(0, freePlaces)
+    .map((candidate) => candidate.question);
+  const withdrawn = new Set(questionWithdrawals.map((withdrawal) => withdrawal.questionId));
+  const keptQuestions = snapshot.threads.flatMap((thread) =>
+    thread.openQuestions.filter((question) => !withdrawn.has(question.id)),
+  );
+  const openQuestionCount = keptQuestions.length + questions.length;
 
   const blockers: string[] = [];
   if (snapshot.sourceFreshness !== "current") {
@@ -336,9 +389,7 @@ export function assessMail(
     {
       dimension: "ambiguity",
       evidenceIds: boundedEvidenceIds([
-        ...snapshot.threads.flatMap((thread) =>
-          thread.openQuestions.map((question) => question.id),
-        ),
+        ...keptQuestions.map((question) => question.id),
         ...questions.map((question) => question.threadId),
       ]),
       signal: openQuestionCount > 0 ? "attention" : "healthy",
@@ -373,9 +424,7 @@ export function assessMail(
     health,
     ledgerFingerprint: fingerprint(
       assessmentIdentity(snapshot, playbook, [
-        ...snapshot.threads.flatMap((thread) =>
-          thread.openQuestions.map((question) => question.fingerprint),
-        ),
+        ...keptQuestions.map((question) => question.fingerprint),
         ...questions.map((question) => question.fingerprint),
       ]),
     ),
@@ -383,6 +432,7 @@ export function assessMail(
     obligationTransitions,
     openQuestionCount,
     proposedSettlement,
+    questionWithdrawals,
     questions,
     ruleWorkIntentions,
   };

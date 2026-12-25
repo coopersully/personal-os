@@ -10,6 +10,10 @@ const dayMs = 86_400_000;
 /** A conversation quiet for longer than this is history, not something still in motion. */
 export const recentConversationDays = 30;
 
+export function recentConversationSince(now: Date) {
+  return new Date(now.getTime() - recentConversationDays * dayMs);
+}
+
 /** The answer the latest message points to, from its headers alone, with a reason to check it. */
 export function suggestMailDisposition(input: {
   from: string;
@@ -17,7 +21,7 @@ export function suggestMailDisposition(input: {
   receivedAt: Date;
   now: Date;
 }): MailQuestionSuggestion {
-  const recent = input.now.getTime() - input.receivedAt.getTime() <= recentConversationDays * dayMs;
+  const recent = input.receivedAt >= recentConversationSince(input.now);
   if (input.lastMessageFromOwner)
     return recent
       ? { answer: "waiting", reason: "You wrote last, and it was in the past 30 days." }

@@ -1519,7 +1519,7 @@ describe.sequential("Mail stewardship service", () => {
         from: { address: `sender-${index}@example.com`, name: null },
         messageCount: 1,
         provider: "google" as const,
-        receivedAt: new Date(1_700_000_000_000 + index),
+        receivedAt: new Date(now.getTime() - index * 1_000),
         remoteMailboxIds: [],
         remoteThreadId: `bounded-thread-${index}`,
         snippet: "",
@@ -1538,4 +1538,71 @@ describe.sequential("Mail stewardship service", () => {
     expect(status.details.evidenceLimited).toBe(true);
     expect(status.state).not.toBe("clean");
   }, 60_000);
+
+  it("closes the questions it asked about old mail and keeps the ones a person opened", async () => {
+    const day = 86_400_000;
+    const old = new Date(now.getTime() - 200 * day);
+    const inserted = await database.db
+      .insert(mailThreads)
+      .values(
+        Array.from({ length: 3 }, (_, index) => ({
+          accountId,
+          bodyText: "",
+          from: { address: `old-${index}@example.com`, name: null },
+          messageCount: 1,
+          provider: "google" as const,
+          receivedAt: old,
+          remoteMailboxIds: [],
+          remoteThreadId: `old-thread-${index}`,
+          snippet: "",
+          starred: true,
+          subject: `Old ${index}`,
+          to: [],
+          unread: false,
+          userId: principal.userId,
+        })),
+      )
+      .returning();
+    const questions = await database.db
+      .insert(mailStewardshipQuestions)
+      .values(
+        inserted.slice(0, 2).map((thread, index) => ({
+          accountId,
+          evidence: [],
+          fingerprint: String(index + 1).repeat(64),
+          kind: "needs_disposition" as const,
+          options: index === 0 ? [{ label: "Done", value: "resolved" }] : [],
+          reason: "Where does this belong?",
+          threadId: thread.id,
+          userId: principal.userId,
+        })),
+      )
+      .returning();
+
+    const before = await service.snapshot(principal.userId, { type: "all_outstanding" });
+    expect(before.openQuestionTotal).toBe(2);
+    // The third old star has no question, so it is not outstanding at all.
+    expect(before.threads.map((thread) => thread.id).sort()).toEqual(
+      [threadId, inserted[0]?.id, inserted[1]?.id].sort(),
+    );
+    await service.reconcileAssessment(principal.userId, before, assessMail(before, MAIL_PLAYBOOK));
+
+    const open = await service.listQuestions(principal.userId, { limit: 10, status: "open" });
+    expect(open.items.map((question) => question.threadId).sort()).toEqual(
+      [threadId, inserted[1]?.id].sort(),
+    );
+    const dismissed = await service.listQuestions(principal.userId, {
+      limit: 10,
+      status: "dismissed",
+    });
+    expect(dismissed.items).toEqual([
+      expect.objectContaining({ answer: null, id: questions[0]?.id, version: 2 }),
+    ]);
+
+    // A second pass settles on the same ledger instead of asking again.
+    const after = await service.snapshot(principal.userId, { type: "all_outstanding" });
+    const settled = assessMail(after, MAIL_PLAYBOOK);
+    expect(settled.questions).toEqual([]);
+    expect(settled.questionWithdrawals).toEqual([]);
+  });
 });

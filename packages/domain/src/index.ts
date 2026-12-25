@@ -17,6 +17,7 @@ export * from "./calendar-stewardship.js";
 export * from "./calendar-today.js";
 export * from "./common.js";
 export * from "./connection.js";
+export * from "./custom-automation.js";
 export * from "./day-order.js";
 export * from "./desktop.js";
 export * from "./desktop-release.js";

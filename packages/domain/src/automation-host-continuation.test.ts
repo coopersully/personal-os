@@ -60,6 +60,7 @@ describe("automation host schedule contract", () => {
           type: "scheduled";
           localTimes: string[];
           weekdays?: number[] | undefined;
+          monthDay?: number | undefined;
           timeZone: string;
         }
     >();
@@ -644,6 +645,17 @@ describe("Claude daily wall-clock slots", () => {
       expect(scheduledAutomationHostTriggerSchema.safeParse({ ...trigger, weekdays }).success).toBe(
         false,
       );
+  });
+  it("keeps to one day of the month, in the schedule's own time zone", () => {
+    const first = { ...trigger, localTimes: ["22:30"], monthDay: 1 };
+    // 02:30Z on the 2nd is still the evening of the 1st in New York.
+    expect(nextScheduledAutomationHostSlot(first, new Date("2026-10-02T02:30:00Z"))).toBe(
+      "2026-11-02T03:30:00.000Z",
+    );
+    for (const change of [{ monthDay: 29 }, { monthDay: 1, weekdays: [1] }])
+      expect(
+        scheduledAutomationHostTriggerSchema.safeParse({ ...trigger, ...change }).success,
+      ).toBe(false);
   });
   it("rejects an invalid observation clock before projecting a slot", () => {
     expect(() => nextScheduledAutomationHostSlot(trigger, new Date(Number.NaN))).toThrow(

@@ -1214,7 +1214,10 @@ it("shows carried money and an invalid limit on the category page", async () => 
   expect(await screen.findByText("$25.00 over · includes $25.00 carried over")).toBeTruthy();
   press(/Monthly limit/);
   fireEvent.change(await screen.findByDisplayValue("300"), { target: { value: "-1" } });
-  expect(screen.getByRole("button", { name: /Save/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  expect(
+    screen.getByText("Enter a limit greater than $0, with up to two decimal places."),
+  ).toBeTruthy();
   cleanup();
   h.api.getFinanceBudgetStatus.mockResolvedValue([
     status({ budget: { ...status().budget, limit: 0 }, spent: 20, remaining: -20 }),

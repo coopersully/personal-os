@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { plainReason } from "../../lib/plain-reason";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ProfileTime } from "../settings/profile-time";
@@ -87,9 +88,7 @@ export function TodaySetupPanel({
         } catch (error) {
           actionToast(
             `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
-          ).error(
-            error instanceof Error && error.message ? error.message : "Try again in a moment.",
-          );
+          ).error(plainReason(error));
           onStep(ritual === "morning" ? "morning" : "evening");
           return;
         }

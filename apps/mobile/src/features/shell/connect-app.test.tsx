@@ -154,12 +154,11 @@ it("offers no choice when an app needs everything it asked for", async () => {
   );
 });
 
-it("reports a failed approval in a toast and lets the person try again", async () => {
+it("says above the buttons why an approval failed and lets the person try again", async () => {
   h.api.approveOAuth.mockRejectedValueOnce(new Error("Couldn’t save it."));
   open();
   fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
-  expect(screen.queryByText("Couldn’t save it.")).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t confirm the result.");
   expect(h.assign).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
 });

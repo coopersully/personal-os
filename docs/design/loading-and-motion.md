@@ -23,8 +23,8 @@ Keep valid same-owner cached material visible during refresh. Mark refreshing
 regions busy without replacing their controls or moving focus. Access denial or
 owner changes must clear private material immediately, without an exit animation.
 Successful absence uses `DataViewEmpty` and its centered icon, with no nested card
-or dashed boundary. Initial failure uses the shared recovery component; transient
-refresh and action failures use the existing Sonner contract. Never turn pending,
+or dashed boundary. Initial failure uses the shared recovery component; other
+failures follow the [five questions](feedback.md#five-questions). Never turn pending,
 failed, or partial reads into an empty result.
 
 On iPhone, iOS shows the nohmi mark on ink (`app.json`, `expo-splash-screen`) while the app

@@ -264,6 +264,12 @@ beforeEach(() => {
   h.router.canGoBack.mockReturnValue(true);
   h.api = {
     getAgentOverview: vi.fn(async () => overview()),
+    listCustomAutomations: vi.fn(async () => ({
+      asOf: at(8),
+      automations: [],
+      setups: [],
+      steps: [],
+    })),
     getTodayGlance: vi.fn(async () => ({ needsYou: [{}, {}] })),
     getTodaySetup: vi.fn(async () => ({
       morningBriefing: { enabled: true, minute: 450 },
@@ -838,7 +844,7 @@ describe("One agent’s steps", () => {
         { id: "toast" },
       ),
     );
-    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    expect(screen.getAllByText(/^Not saved/)).toHaveLength(1);
     expect(await row("Log big purchases")).toBeVisible();
     fireEvent.click(await row("Save"));
     await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());

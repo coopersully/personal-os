@@ -79,6 +79,7 @@ import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
 import { createCoordinatorHostService } from "./coordinator-host-service.js";
+import { createCustomAutomationService } from "./custom-automation-service.js";
 import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
 import { createDesktopActivityService } from "./desktop-activity-service.js";
 import { createDesktopReleaseService } from "./desktop-release-service.js";
@@ -194,6 +195,7 @@ import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
+import { registerCustomAutomationRoutes } from "./routes/custom-automations.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
@@ -2370,6 +2372,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       },
     }),
   );
+  registerCustomAutomationRoutes(app, createCustomAutomationService({ db: dependencies.db, now }));
   registerAgentOverviewRoutes(app, createAgentOverviewService(dependencies.db, now));
   registerAutomationHostRoutes({
     app,

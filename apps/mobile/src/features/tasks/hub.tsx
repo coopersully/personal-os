@@ -4,6 +4,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
+import { PageProblems } from "../../components/feedback-places";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon, type IconName } from "../../components/icons";
 import {
@@ -196,6 +197,7 @@ export function TasksHub({
         ListHeaderComponent={
           <>
             <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
+            <PageProblems />
             {titled && mode !== "archive" ? null : <Heading>{headings[mode]}</Heading>}
             {mode === "archive" && (
               <SearchField

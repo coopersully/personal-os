@@ -89,7 +89,7 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
   const feedbackId = `today-handled-${owner}`;
   useEffect(() => {
     if (trouble)
-      actionToast("Couldn’t check everything that was handled").error({
+      actionToast("Couldn’t check everything that was handled").problem({
         id: feedbackId,
         action: { label: "Retry", onClick: () => retry.current() },
       });

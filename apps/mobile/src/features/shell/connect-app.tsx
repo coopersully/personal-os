@@ -9,6 +9,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { FormFeedback } from "../../components/feedback-places";
 import { FootButton } from "../../components/forms/foot-buttons";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
@@ -90,14 +91,14 @@ function ConfirmEmailFirst({ email, search }: { email: string; search: string })
         title="Confirm your email to connect this app"
         detail={`Open the link we sent to ${email}. You come back here afterwards.`}
         foot={
-          <>
+          <FormFeedback>
             <FootButton
               label="Send another"
               disabled={action.pending}
               onPress={() =>
                 void action.run(
                   (api) => api.resendEmailVerification(),
-                  `Sent to ${email}`,
+                  { unseen: `Sent to ${email}` },
                   "Sending another email…",
                 )
               }
@@ -109,7 +110,7 @@ function ConfirmEmailFirst({ email, search }: { email: string; search: string })
               disabled={action.pending}
               onPress={() => void check()}
             />
-          </>
+          </FormFeedback>
         }
       />
     </View>
@@ -226,7 +227,7 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
       <SetupPage
         title={`What can ${approval.clientName} do in nohmi?`}
         foot={
-          <>
+          <FormFeedback>
             <FootButton label="Cancel" disabled={busy} onPress={() => leave(approval.cancelUrl)} />
             <FootButton
               label="Connect"
@@ -235,7 +236,7 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
               disabled={busy || nothing}
               onPress={() => void connect()}
             />
-          </>
+          </FormFeedback>
         }
       >
         <View accessible={false} aria-hidden style={styles.marks}>

@@ -20,15 +20,21 @@ function dayWords(weekdays: readonly number[] | undefined) {
   );
 }
 
+const ordinals = new Intl.PluralRules("en-US", { type: "ordinal" });
+const endings: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "st", two: "nd", few: "rd" };
+export const ordinal = (day: number) => `${day}${endings[ordinals.select(day)] ?? "th"}`;
+
 /** "Every hour", "Every Friday at 5 PM", or how often its app says it runs. */
 export function cadenceLine(trigger: Trigger) {
   if (!trigger) return "On its own schedule";
   if (trigger.type === "event") return "When something happens";
   if (trigger.type === "scheduled") {
+    const times = list(trigger.localTimes.map(clock));
+    if (trigger.monthDay) return `Every month on the ${ordinal(trigger.monthDay)} at ${times}`;
     const days = dayWords(trigger.weekdays);
     if (trigger.localTimes.length >= 24)
       return days === "day" ? "Every hour" : `Every hour, every ${days}`;
-    return `Every ${days} at ${list(trigger.localTimes.map(clock))}`;
+    return `Every ${days} at ${times}`;
   }
   const minutes = trigger.recurrence.everyMinutes;
   if (minutes === 60) return "Every hour";

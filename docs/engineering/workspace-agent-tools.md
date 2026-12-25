@@ -3252,6 +3252,177 @@ Record an intentionally unlinked generic note in one domain. For Mail conversati
 }
 ```
 
+## create_automation
+
+Saves something the person wants done on a schedule: their request in their words, one to twelve steps, its local times, and what it may use in nohmi (every workspace is off unless you say read or write; ask for no more than it needs). Use it for a scheduled task they already have too. Then follow the returned steps to create or update the scheduled task; nohmi doesn't run it by itself.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `createCustomAutomation`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "icon": {
+      "default": "bolt",
+      "type": "string",
+      "enum": [
+        "bolt",
+        "calendar",
+        "cart",
+        "gift",
+        "mail",
+        "note",
+        "people",
+        "receipt",
+        "star",
+        "tasks",
+        "today",
+        "wallet"
+      ]
+    },
+    "request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "steps": {
+      "default": [],
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "scheduled"
+        },
+        "localTimes": {
+          "minItems": 1,
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          }
+        },
+        "weekdays": {
+          "minItems": 1,
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "monthDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 28
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "type",
+        "localTimes",
+        "timeZone"
+      ],
+      "additionalProperties": false
+    },
+    "access": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "calendar": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "mail": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "finances": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "request",
+    "hostSurface",
+    "trigger"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## create_automation_host_schedule
 
 Choose a fresh UUID registrationId per intent and reuse it only for identical retries. Register metadata for an externally managed schedule using this caller's existing connection and a subset of its scopes. Does not schedule the external host. Requires finances:read and finances:maintain. Agent mutations also require finances:write, finances:execute and enabled review bypass.
@@ -3487,6 +3658,11 @@ Choose a fresh UUID registrationId per intent and reuse it only for identical re
                     "minimum": 0,
                     "maximum": 6
                   }
+                },
+                "monthDay": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 28
                 },
                 "timeZone": {
                   "type": "string",
@@ -7353,6 +7529,94 @@ Turns the agent on in nohmi. Call it only after this app has really created or u
 }
 ```
 
+## finish_automation_run
+
+Call last in every run with the runId, its outcome (changed, nothing or failed) and one plain sentence for the person. Report failed when something couldn't be read or completed, so the next run covers it. The person sees the sentence on the automation's page; it sends no notification.
+
+- Domain: assistant; stage: commit; policy: approved_rule.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `finishCustomAutomationRun`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "changed",
+        "nothing",
+        "failed"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280
+    }
+  },
+  "required": [
+    "runId",
+    "outcome",
+    "summary"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## finish_automation_setup
+
+Turns the automation on, or confirms its new times. Call it only after this app has really created or updated the scheduled task. Repeating it is safe.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `finishCustomAutomationSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "hostAutomationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "expectedVersion",
+    "hostSurface",
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_activity_volume
 
 Count recent activity by action, record type and actor over the last `days` (default 7), with a per-day rate and share, and flag actions noisy enough to drown out real changes. Read only. Requires audit:read.
@@ -10691,6 +10955,24 @@ List schedule metadata bound to this original host connection, including health 
   "type": "object",
   "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_automations
+
+Start here when the person asks to set up, change or look at an automation of their own in nohmi. Returns every automation with its steps, schedule, what it may use and its last run. Anything waiting to be set up in this app also has a setup: the scheduled task's name, times and entire prompt, with the steps to follow. nohmi's own Mail, Tasks, Calendar and Coordinator agents are in get_agent_setup instead.
+
+- Domain: assistant; stage: inspect; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `listCustomAutomations`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -18279,6 +18561,11 @@ Register the calling Mail connection's actual external automation ID and existin
                 "maximum": 6
               }
             },
+            "monthDay": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 28
+            },
             "timeZone": {
               "type": "string",
               "minLength": 1,
@@ -18439,6 +18726,11 @@ Prefer get_agent_setup, which needs no IDs. This registers an external automatio
                 "maximum": 6
               }
             },
+            "monthDay": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 28
+            },
             "timeZone": {
               "type": "string",
               "minLength": 1,
@@ -18471,6 +18763,33 @@ Prefer get_agent_setup, which needs no IDs. This registers an external automatio
       "additionalProperties": false
     }
   ]
+}
+```
+
+## remove_automation
+
+Deletes the automation and its run history from nohmi. Only when the person asks; pausing keeps it. Delete its scheduled task in this app too, if you can.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `removeCustomAutomation`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -23162,6 +23481,41 @@ Call first in every run of nohmi's Mail, Tasks, Calendar or Coordinator agent. R
 }
 ```
 
+## start_automation_run
+
+Call first in every run. Returns the current steps to follow, the runId and since: the moment to read from so nothing is missed. If state is off, follow the instructions and stop.
+
+- Domain: assistant; stage: commit; policy: approved_rule.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `startCustomAutomationRun`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "hostSurface",
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## start_finance_account_connection
 
 Start a secure external bank connection when the user asks to connect an account. Return the hosted HTTPS provider authorization URL directly in chat, then call complete_finance_account_connection after consent; never send the user to the nohmi web application. The external provider may still require the user to authenticate and consent. Requires finances:write, finances:execute and enabled review bypass for agents.
@@ -24397,6 +24751,191 @@ Resolve, dismiss, or reopen one nohmi attention item using the version returned 
     "status"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## update_automation
+
+Changes only the fields you pass: name, icon, request, all of its steps, times, app, or paused. Pass the version you read. New times or another app return what to change in the scheduled task; pass setUpAgain when that task is gone, and it returns how to make it again. You can narrow what it uses but not widen it; the person does that in nohmi.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `updateCustomAutomation`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "icon": {
+      "type": "string",
+      "enum": [
+        "bolt",
+        "calendar",
+        "cart",
+        "gift",
+        "mail",
+        "note",
+        "people",
+        "receipt",
+        "star",
+        "tasks",
+        "today",
+        "wallet"
+      ]
+    },
+    "request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "steps": {
+      "minItems": 1,
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "scheduled"
+        },
+        "localTimes": {
+          "minItems": 1,
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          }
+        },
+        "weekdays": {
+          "minItems": 1,
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "monthDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 28
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "type",
+        "localTimes",
+        "timeZone"
+      ],
+      "additionalProperties": false
+    },
+    "access": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "calendar": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "mail": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "finances": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "paused": {
+      "type": "boolean"
+    },
+    "setUpAgain": {
+      "type": "boolean",
+      "const": true
+    },
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "expectedVersion",
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -28942,6 +29481,11 @@ Prefer get_agent_setup, which needs no IDs. This registers an external automatio
                 "minimum": 0,
                 "maximum": 6
               }
+            },
+            "monthDay": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 28
             },
             "timeZone": {
               "type": "string",

@@ -131,7 +131,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
     const id = `decisions-sources-${owner}`;
     if (!failure.signature) return void dismissToast(id);
     if (failure.announced) return;
-    actionToast(failure.message).error({
+    actionToast(failure.message).problem({
       id,
       ...(failure.retryable.length
         ? { action: { label: "Retry", onClick: () => retry.current() } }

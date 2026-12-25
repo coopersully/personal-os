@@ -426,7 +426,7 @@ function PlanForm({
       if (saved.status === "proposed") {
         actionToast(
           `Version ${saved.version} saved as a proposal. Approve it to make it active.`,
-        ).success({
+        ).unseen({
           id,
         });
         router.replace({

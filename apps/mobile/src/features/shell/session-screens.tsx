@@ -119,10 +119,7 @@ export function AccountRecovery({ retry }: { retry: () => Promise<void> }) {
       await retry();
       dismissToast(reconnectNotice);
     } catch {
-      actionToast("Couldn’t reconnect to your account.").error({
-        id: reconnectNotice,
-        duration: Number.POSITIVE_INFINITY,
-      });
+      actionToast("Couldn’t reconnect to your account.").error({ id: reconnectNotice });
     } finally {
       running.current = false;
       setBusy(false);
@@ -196,7 +193,7 @@ export function VerifyEmailScreen({ token, session }: { token: string; session: 
     const id = actionToast("Confirming your email…").loading();
     try {
       await session.confirmEmail(token);
-      actionToast("Email confirmed").success({ id });
+      actionToast("Email confirmed").unseen({ id });
       router.replace((takePendingConnect() ?? "/today") as Href);
     } catch (error) {
       actionToast("Couldn’t confirm your email").error({
@@ -253,7 +250,7 @@ export function ResetPasswordScreen({
       await session.resetPassword(token, password);
       setPassword("");
       setConfirmation("");
-      actionToast("Password reset").success({ id, description: "Sign in with your new password." });
+      actionToast("Password reset").unseen({ id, description: "Sign in with your new password." });
       router.replace("/login");
     } catch (error) {
       actionToast("Couldn’t reset your password").error({

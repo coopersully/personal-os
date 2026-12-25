@@ -107,26 +107,26 @@ beforeEach(() => {
 it("keeps the actual Save above changing keyboard frames and returns to its safe-area position when hidden", () => {
   const save = vi.fn();
   render(<FormSave disabled={false} onPress={save} />);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "0px", right: "18px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "0px", right: "18px" });
   expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "34px" });
   frame(510);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "334px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "334px" });
   // The home indicator is under the keyboard, so its room is given back to the form.
   expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "12px" });
   frame(600);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "244px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "244px" });
   // The words are on the button, not only in its accessible name.
   expect(screen.getByText("Save changes")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(save).toHaveBeenCalledOnce();
   hide();
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "0px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "0px" });
   expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "34px" });
 });
 it("retains explicit offset authority without subscribing to duplicate keyboard events", () => {
   h.bottomInset = 0;
   const view = render(<FormSave disabled onPress={vi.fn()} keyboardOffset={120} />);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "120px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "120px" });
   expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "16px" });
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   // While it waits it is faint, so it stands on the page's own color.
@@ -134,9 +134,9 @@ it("retains explicit offset authority without subscribing to duplicate keyboard 
   expect(h.subscribe).not.toHaveBeenCalled();
   frame(510);
   hide();
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "120px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "120px" });
   view.rerender(<FormSave disabled onPress={vi.fn()} keyboardOffset={0} />);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "0px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "0px" });
   expect(h.subscribe).not.toHaveBeenCalled();
 });
 it("removes default subscriptions when an explicit offset takes over and resubscribes when default returns", () => {
@@ -146,15 +146,15 @@ it("removes default subscriptions when an explicit offset takes over and resubsc
   expect([...h.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
   frame(600);
   hide();
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "42px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "42px" });
   view.rerender(<FormSave disabled={false} onPress={vi.fn()} />);
   frame(600);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "244px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "244px" });
 });
 it("cleans up keyboard subscriptions on unmount and clamps an offscreen keyboard to zero", () => {
   const view = render(<FormSave disabled={false} onPress={vi.fn()} />);
   frame(900);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "0px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ bottom: "0px" });
   expect(h.listeners.get("keyboardWillChangeFrame")?.size).toBe(1);
   expect(h.listeners.get("keyboardDidHide")?.size).toBe(1);
   view.unmount();
@@ -197,6 +197,6 @@ it("is solid on iPhone, in the workspace's color or ink", () => {
 it("keeps the browser's glass", () => {
   h.platform.OS = "web";
   render(<FormSave disabled={false} onPress={vi.fn()} />);
-  expect(screen.getByTestId("save-position")).toHaveStyle({ right: "20px" });
+  expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ right: "20px" });
   expect(screen.getByTestId("save-surface").tagName).toBe("DIV");
 });

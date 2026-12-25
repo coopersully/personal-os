@@ -701,7 +701,9 @@ it("retains earlier work pages across a later read failure and only hands confir
   expect(h.openURL).not.toHaveBeenCalled();
   await approve();
   expect(h.openURL).toHaveBeenCalledWith("https://app.example.com/tasks/review?id=first");
-  expect(h.success).toHaveBeenCalledWith("Requested opening the web flow");
+  expect(h.success).toHaveBeenCalledWith({
+    unseen: "Requested opening the web flow",
+  });
 });
 it.each([
   "agent-directory",

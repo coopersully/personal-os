@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
+import { PageProblems } from "../../components/feedback-places";
 import { Icon } from "../../components/icons";
 import { Arrive } from "../../components/motion";
 import { RecordRow } from "../../components/record-row";
@@ -552,6 +553,7 @@ export default function TodayHome() {
             gap: 22,
           }}
         >
+          <PageProblems />
           {!glance && !data.loadFailed && <TodayLoading />}
           {data.loadFailed && !glance && (
             <TodayAlert

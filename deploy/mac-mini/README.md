@@ -64,7 +64,8 @@ those names, so keep their DNS records and tunnel ingress.
 The installed builder compiles the website's API address, and nothing rebuilds a revision that is
 already deployed. Install the new controller before it can deploy the merge commit.
 
-1. Add DNS and tunnel ingress for `api.nohmi.xyz` and `mcp.nohmi.xyz`. Leave the apex alone.
+1. Add DNS and tunnel ingress for the new names, including the website and `www`. They answer 404
+   until step 7, and the previous names keep working.
 2. Confirm no operation is running, then unload the continuous controller. The current release
    keeps serving. Merge, and wait for the merge commit's push CI to pass.
 3. Copy `api.env`, `mcp.env`, `gateway.conf`, `config.json`, `compose.json`, `activation.json`,
@@ -82,12 +83,14 @@ already deployed. Install the new controller before it can deploy the merge comm
    `LEGACY_OAUTH_AUTHORIZATION_SERVER_URL`. `environmentFiles` in `compose.mjs` has the values.
 7. Run the new controller's `cli.mjs check` while the old release still serves. It catches a
    gateway or Compose mismatch, not a wrong environment value, so reread the edited URLs. A wrong
-   value stops the API only after the old release has stopped. Then load the controller. It builds the merge commit with the new addresses, backs up, and
-   recreates the application and gateway.
-8. Confirm the running website image calls `https://api.nohmi.xyz` by searching its built files
-   with `docker exec`; the public name still shows the parking page. Then point `nohmi.xyz` and
-   `www` at the tunnel and remove the parking redirect. Until this step the previous website
-   redirects to the parking page, so do it at once.
+   value stops the API only after the old release has stopped.
+
+   Load the controller only once push CI is green for the merge commit or a newer one. Before
+   that it falls back to the newest green commit, which would run old code with the new values.
+   It then builds the merge commit with the new addresses, backs up, and recreates the
+   application and gateway.
+8. Confirm the served website bundle calls `https://api.nohmi.xyz`, and check sign-in, agent
+   connections, app links and redirects on both sets of names.
 
 To go back:
 
@@ -100,7 +103,8 @@ To go back:
 4. Archive the current `continuous-state.json` outside its active path, as
    [recovery](continuous.md#transaction-maintenance-and-recovery) describes. Run `check`, then
    `publish`.
-5. If step 8 was done, restore the parking redirect for `nohmi.xyz` and `www`.
+5. `nohmi.xyz` and `www` answer 404 again until the next attempt. Remove their DNS records if
+   that is not wanted.
 
 Website sessions and agent connections made on the new names stop working after a rollback. The
 website redirect is temporary (302), so browsers do not keep it.

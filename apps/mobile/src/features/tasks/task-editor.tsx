@@ -716,7 +716,8 @@ function TaskEditor({
                       .filter((row) => !row.deletedAt && row.availability === "active")
                       .map((row) => containerOption("list", row))}
                     onChange={(value) => {
-                      if (reviewingRelease) setMove(null);
+                      // Confirm would still move it to the destination that was reviewed.
+                      setMove(null);
                       setListId(value);
                       setProjectId("");
                     }}
@@ -740,7 +741,7 @@ function TaskEditor({
                           .map((row) => containerOption("project", row)),
                       ]}
                       onChange={(value) => {
-                        if (reviewingRelease) setMove(null);
+                        setMove(null);
                         setProjectId(value);
                       }}
                     />

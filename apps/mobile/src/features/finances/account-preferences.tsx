@@ -20,7 +20,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useTheme } from "../../theme";
 import { useFinance } from "./data";
-import { financeUndo } from "./mutations";
+import { confirmedRejection, financeUndo } from "./mutations";
 import { IconTile, moneyTone, SheetRows } from "./sheet";
 
 /** On iPhone the choices join the page's own group, after `children`. */
@@ -111,13 +111,19 @@ export function AccountPreferences({
           },
         );
       void client.invalidateQueries({ queryKey: ["finances", owner] });
-    } catch {
+    } catch (error) {
+      const refused = confirmedRejection(error);
+      if (refused) attempt.current = null;
       if (currentSession() && active.current === owner)
         actionToast("Couldn’t update account").error({
           id,
-          description: "Couldn’t confirm the change. Check the account before retrying.",
+          description: refused
+            ? "Nothing was changed. Check the account, then try again."
+            : "Couldn’t confirm the change. Check the account before retrying.",
         });
       else dismissToast(id);
+      // A bank update changes the account's version, and trying again with the old one never works.
+      void client.invalidateQueries({ queryKey: ["finances", owner] });
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

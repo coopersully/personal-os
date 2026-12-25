@@ -7,7 +7,7 @@ import { Placeholder } from "../../components/placeholder";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { Screen } from "../../components/screen";
-import { useShellTitle } from "../../components/shell-title";
+import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useTheme } from "../../theme";
 import { PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
@@ -44,14 +44,16 @@ function ListPage({
   children,
 }: React.PropsWithChildren<{ title: string; menu: RowAction[] }>) {
   const titled = useShellTitle();
+  // The sidebar already leads to everything in the menu.
+  const sidebar = useShellSidebar();
   useKeptDrafts();
   useWorkspaceHeader({ menu });
   return (
     <Screen chrome tabBar refreshScope={["notes"]} contentMaxWidth={760}>
       <View style={{ gap: 14 }}>
         {!titled && <PageTitle title={title} />}
-        {titled && (
-          <View style={{ alignItems: "flex-end" }}>
+        {titled && !sidebar && menu.length > 0 && (
+          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
             <RowActions label="Notes actions" placement="header" actions={menu} />
           </View>
         )}

@@ -35,10 +35,12 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { relativeTime } from "../../components/when";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useCalendarScope } from "../calendar/data";
 import { FoundEventSheet } from "../calendar/event-editor";
 import { mailChatDraft } from "../manager/conversation-draft";
+import { newNote } from "../notes/open";
 import { listedAttachments, MessageAttachments } from "./attachments";
 import { MailEventLine, MailSummary, useSummaryFirst } from "./brief";
 import { MailComposer } from "./composer";
@@ -461,6 +463,17 @@ function ConversationReader({
       }),
   };
   const discuss = agent ? [discussion] : [];
+  const access = useWorkspaceAccess();
+  const note: RowAction = {
+    id: "note",
+    label: "Add note",
+    icon: "note",
+    onPress: () =>
+      leaveConversation(() => {
+        if (!inline) close();
+        newNote({ about: { kind: "mail", id: thread.id } });
+      }),
+  };
   const offered: readonly RowAction[] = [
     ...(compose && loaded?.length && own
       ? [
@@ -562,6 +575,7 @@ function ConversationReader({
     ...discuss,
     ...(replyMenu.length ? [] : groupAction),
     ...(forward && !replyMenu.length && !buttons.includes(forward) ? [forward] : []),
+    ...(own && access.full ? [note] : []),
     ...(actions ?? []).filter((action) => action !== archive && !toolbar.includes(action)),
   ];
   const bar = !composing && (native ? buttons.length > 0 : !!primary);

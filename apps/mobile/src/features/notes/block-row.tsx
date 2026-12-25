@@ -276,6 +276,7 @@ export const BlockRow = memo(function BlockRow({
         <TableBlockView
           block={block}
           disabled={readOnly || selecting}
+          actions={actions ?? []}
           onChange={(rows) => host.table(block.id, rows)}
         />
       ) : (

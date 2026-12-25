@@ -48,7 +48,7 @@ import { openNote } from "./open";
 import { noteTitle, useNoteFields, useNoteRecords, useNotes, useNotesAbout } from "./queries";
 import { RecordPicker } from "./record-block";
 import { isBlank, type NewPage, type NoteSession } from "./session";
-import { EditorBar } from "./toolbar";
+import { EditorBar, SlashList } from "./toolbar";
 import { recordTitle, useEditor } from "./use-editor";
 
 const home = "/notes" as never;
@@ -389,6 +389,7 @@ function PageView({
               backgroundColor: web ? "transparent" : t.surface,
             }}
           >
+            {!web && <SlashList editor={editor} />}
             <EditorBar
               editor={editor}
               blockMenu={[

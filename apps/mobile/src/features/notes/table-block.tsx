@@ -1,6 +1,7 @@
 import { type NoteBlock, noteLimits } from "@personal-os/domain";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { useTheme, withAlpha } from "../../theme";
 import { InlineText } from "./inline-text";
@@ -11,10 +12,13 @@ type TableBlock = Extract<NoteBlock, { type: "table" }>;
 export function TableBlockView({
   block,
   disabled,
+  actions,
   onChange,
 }: {
   block: TableBlock;
   disabled: boolean;
+  /** What every block offers, after what only a table does. */
+  actions: readonly RowAction[];
   onChange: (rows: string[][]) => void;
 }) {
   const t = useTheme();
@@ -78,6 +82,8 @@ export function TableBlockView({
                       minHeight: 44,
                       paddingHorizontal: 12,
                       paddingVertical: 11,
+                      borderLeftWidth: x ? 1 : 0,
+                      borderLeftColor: withAlpha(t.ink, 0.08),
                       backgroundColor: open ? t.pressed : "transparent",
                     }}
                   >
@@ -154,6 +160,7 @@ export function TableBlockView({
               disabled: columns < 2,
               onPress: () => change(rows.map((row) => row.slice(0, -1))),
             },
+            ...actions,
           ]}
         />
       )}

@@ -6269,12 +6269,13 @@ Make a page from Markdown or HTML, inside another page with parentId if the pers
         {
           "type": "string",
           "enum": [
+            "orange",
             "amber",
-            "red",
-            "pink",
-            "purple",
-            "blue",
             "green",
+            "teal",
+            "blue",
+            "purple",
+            "pink",
             "gray"
           ]
         },
@@ -29786,12 +29787,13 @@ Rename, move, pin or give an icon or color to a page, set a collection’s field
         {
           "type": "string",
           "enum": [
+            "orange",
             "amber",
-            "red",
-            "pink",
-            "purple",
-            "blue",
             "green",
+            "teal",
+            "blue",
+            "purple",
+            "pink",
             "gray"
           ]
         },

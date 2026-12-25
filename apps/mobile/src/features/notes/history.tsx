@@ -77,7 +77,7 @@ export function HistorySheet({
                   <PageRow
                     key={one.id}
                     title={dayAndTime(one.createdAt)}
-                    detail={one.preview || "Empty page"}
+                    detail={one.preview.slice(0, 90) || "Empty page"}
                     value={one.editedBy === "agent" ? "Agent" : "You"}
                     onPress={() => setOpen(one.id)}
                   />

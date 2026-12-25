@@ -13,6 +13,7 @@ import { Screen } from "../../components/screen";
 import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme, workspaceColor } from "../../theme";
+import { NotesAbout } from "../notes/about";
 import { AttendanceActions } from "./attendance";
 import {
   isNotFound,
@@ -244,6 +245,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
             </Card>
           </View>
         )}
+        <NotesAbout record={{ kind: "event", id: event.id }} />
       </View>
     </Screen>
   );

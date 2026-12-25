@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { type ReactNode, useEffect, useRef } from "react";
+import { Platform, Pressable, ScrollView, View, type ViewInstance } from "react-native";
 import {
   Dropdown,
   type DropdownGroup,
@@ -188,16 +188,35 @@ export function EditorBar({ editor, blockMenu }: { editor: Editor; blockMenu: Dr
   );
 }
 
-/** What `/` offers, under the line it was typed on, so nothing being written is covered. */
+/**
+ * What `/` offers: under the line it was typed on in a browser, and just above the keyboard on
+ * iPhone, so nothing being written is covered.
+ */
 export function SlashList({ editor }: { editor: Editor }) {
   const { slash } = editor;
+  const list = useRef<ViewInstance>(null);
+  const open = !!slash;
+  useEffect(() => {
+    if (!open || Platform.OS !== "web") return;
+    // Near the end of the window, the page moves up to show the whole list.
+    (list.current as unknown as HTMLElement | null)?.scrollIntoView({ block: "nearest" });
+  }, [open]);
   if (!slash) return null;
+  const rows = Platform.OS === "web" ? 7 : 4;
   const found = findChoices(slash.query);
-  const shown = found.slice(Math.max(0, Math.min(slash.at - 5, found.length - 7)));
+  const shown = found.slice(Math.max(0, Math.min(slash.at - rows + 2, found.length - rows)));
   return (
-    <View {...(keepsFocus as object)} style={{ paddingVertical: 6, maxWidth: 320 }}>
+    <View
+      ref={list}
+      {...(keepsFocus as object)}
+      style={
+        Platform.OS === "web"
+          ? ({ paddingVertical: 6, maxWidth: 320, scrollMarginBottom: 84 } as object)
+          : { paddingHorizontal: 12, paddingBottom: 8 }
+      }
+    >
       <DropdownSurface style={{ padding: 6 }}>
-        {shown.slice(0, 7).map((choice) => (
+        {shown.slice(0, rows).map((choice) => (
           <Pressable
             key={choice.id}
             accessibilityRole="button"

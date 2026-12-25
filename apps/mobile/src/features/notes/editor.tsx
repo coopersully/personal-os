@@ -1,6 +1,6 @@
 import { type NoteRecord, noteExamples } from "@personal-os/domain";
 import { Fragment, useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { BlockRow } from "./block-row";
 import { useSnapshot } from "./data";
 import { foldedBlocks, listNumbers } from "./editing";
@@ -44,7 +44,7 @@ export function EditorBody({
               readOnly={readOnly}
               host={host}
             />
-            {active === block.id && <SlashList editor={editor} />}
+            {Platform.OS === "web" && active === block.id && <SlashList editor={editor} />}
           </Fragment>
         ),
       )}

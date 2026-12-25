@@ -1,6 +1,6 @@
 import type { Note, NoteField, NoteSummary, NoteView, UpdateNoteInput } from "@personal-os/domain";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { Dropdown } from "../../components/dropdown";
 import { Icon, type IconName } from "../../components/icons";
 import { Placeholder } from "../../components/placeholder";
@@ -43,6 +43,8 @@ export function Collection({
 }) {
   const t = useTheme();
   const [editing, setEditing] = useState(false);
+  // On an iPhone the four controls share one line.
+  const narrow = useWindowDimensions().width < 480;
   const list = useNotes({ parentId: id, view: "all", limit: 500 }, page !== null);
   const fields = page?.fields ?? [];
   const view = page?.view ?? defaultView;
@@ -124,7 +126,7 @@ export function Collection({
               },
             ]}
           >
-            <Tool icon="arrowDown" label={sort?.label ?? "Sort"} />
+            <Tool icon="reorder" label={narrow ? "" : (sort?.label ?? "Sort")} />
           </Dropdown>
           <Pressable
             accessibilityRole="button"
@@ -142,7 +144,7 @@ export function Collection({
               if (page || (await onChange({ view }))) newNote({ parentId: id });
             }}
           >
-            <Tool icon="add" label="New" main />
+            <Tool icon="add" label={narrow ? "" : "New"} main />
           </Pressable>
         </View>
       )}
@@ -212,15 +214,17 @@ function Tool({ icon, label, main = false }: { icon: IconName; label: string; ma
         alignItems: "center",
         gap: 6,
         minHeight: 38,
-        paddingHorizontal: 13,
+        paddingHorizontal: label ? 13 : 11,
         borderRadius: 19,
         backgroundColor: main ? t.ink : t.surface,
       }}
     >
       <Icon name={icon} size={16} color={ink} />
-      <Text maxFontSizeMultiplier={1.4} style={{ color: ink, fontSize: 15, fontWeight: "500" }}>
-        {label}
-      </Text>
+      {!!label && (
+        <Text maxFontSizeMultiplier={1.4} style={{ color: ink, fontSize: 15, fontWeight: "500" }}>
+          {label}
+        </Text>
+      )}
     </View>
   );
 }

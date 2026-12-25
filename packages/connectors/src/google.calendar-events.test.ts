@@ -106,3 +106,18 @@ describe("Google Calendar all-day changes", () => {
     });
   });
 });
+
+describe("Google Calendar names", () => {
+  it("lists a calendar under the name the person gave it", async () => {
+    const { connector } = google({
+      items: [
+        { accessRole: "owner", id: "primary", summary: "person@example.com" },
+        { accessRole: "reader", id: "shared", summary: "team-7f3", summaryOverride: "Team" },
+      ],
+    });
+
+    const { value } = await connector.listCalendars(credentials);
+
+    expect(value.map(({ name }) => name)).toEqual(["person@example.com", "Team"]);
+  });
+});

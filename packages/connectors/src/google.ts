@@ -66,6 +66,7 @@ const calendarListEntrySchema = z.object({
   primary: z.boolean().optional(),
   selected: z.boolean().optional(),
   summary: z.string(),
+  summaryOverride: z.string().optional(),
   timeZone: z.string().optional(),
 });
 
@@ -406,7 +407,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           accessRole: calendar.accessRole,
           color: calendar.backgroundColor ?? null,
           id: calendar.id,
-          name: calendar.summary,
+          name: calendar.summaryOverride || calendar.summary,
           primary: calendar.primary ?? false,
           selected: calendar.selected ?? true,
           timezone: calendar.timeZone ?? "UTC",

@@ -59,7 +59,6 @@ export const calendarAgentHostConfig: WorkspaceAgentHostConfig = {
   workspace: "calendar",
   scopes: calendarHostScopes,
   // Calendar reads Mail and Tasks; a broader grant could write where Calendar must not.
-  exactGrant: true,
   noun: "Calendar",
   label: "Calendar agent",
   accessMessage:

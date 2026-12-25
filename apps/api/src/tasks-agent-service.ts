@@ -60,7 +60,6 @@ export const tasksAgentHostConfig: WorkspaceAgentHostConfig = {
   workspace: "tasks",
   scopes: tasksHostScopes,
   // Tasks reads Mail, Calendar and Reminders; a broader grant could write where Tasks must not.
-  exactGrant: true,
   noun: "Tasks",
   label: "Tasks agent",
   accessMessage:

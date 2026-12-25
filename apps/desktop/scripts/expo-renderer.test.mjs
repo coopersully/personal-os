@@ -25,6 +25,13 @@ test("the release configuration packages the Expo desktop export", () => {
   assert.deepEqual(release.plugins["deep-link"].desktop.schemes, ["nohmi"]);
 });
 
+test("the interface may hand any web or email address to the system", () => {
+  const { permissions } = config("src-tauri/capabilities/default.json");
+  const opener = permissions.find((entry) => entry.identifier === "opener:allow-open-url");
+  // Links in mail, chat and events, call links, directions and provider sign-in go anywhere.
+  assert.deepEqual(opener.allow, [{ url: "https://*" }, { url: "http://*" }, { url: "mailto:*" }]);
+});
+
 test("the Vite overlay restores only the previous renderer build", () => {
   const vite = config("src-tauri/tauri.vite.conf.json");
   assert.deepEqual(Object.keys(vite).sort(), ["$schema", "build"]);

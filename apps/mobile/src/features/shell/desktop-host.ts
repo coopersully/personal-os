@@ -31,9 +31,10 @@ export function desktopOverlayWindow(): boolean {
 }
 
 /**
- * Opens an https address in the system browser through the native opener (the Vite renderer's
- * `openUrl`). The webview cannot open windows, so `Linking.openURL` would do nothing there. The
- * opener capability (src-tauri/capabilities/default.json) lists the addresses it may open.
+ * Opens an address in the system browser through the native opener (the Vite renderer's
+ * `openUrl`). The webview cannot open windows; `openLinksInSystemBrowser` points
+ * `Linking.openURL` here too. The opener capability (src-tauri/capabilities/default.json) lists
+ * the kinds of address it may open.
  */
 export async function openDesktopUrl(url: string): Promise<void> {
   const host = internals();

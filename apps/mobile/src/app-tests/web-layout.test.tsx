@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   replace: vi.fn(),
   clear: vi.fn(),
   toast: vi.fn(),
+  openLinks: vi.fn(),
   clients: [] as import("@tanstack/react-query").QueryClient[],
   host: undefined as ExpoWorkspace | undefined,
   location: { pathname: "/tasks", search: "" },
@@ -44,6 +45,7 @@ vi.mock("expo-router", () => ({
   Slot: () => <main>routed workspace</main>,
   router: { replace: h.replace },
 }));
+vi.mock("../features/shell/desktop-links", () => ({ openLinksInSystemBrowser: h.openLinks }));
 vi.mock("../features/shell/route-preload", () => ({
   RoutePreload: () => <span data-testid="route preload" />,
 }));
@@ -122,6 +124,10 @@ it("opens the Expo-native shell by default", () => {
   window.history.replaceState(null, "", "/today");
   render(<WebRootLayout />);
   expect(screen.getByRole("region", { name: "expo shell" })).toBeInTheDocument();
+});
+
+it("decides once, before anything renders, where the app's outside links open", () => {
+  expect(h.openLinks).toHaveBeenCalledTimes(1);
 });
 async function renderCompat() {
   const view = render(<Compat />);

@@ -9,6 +9,7 @@ export function hasWorkspaceDock(path: string) {
   return Object.hasOwn(workspacePages, path.split("/")[1]);
 }
 
+/** Height of the icon row; the page fade starts above it. */
 export const dockRowHeight = 56;
 /** Space under the icons: just clear of the home indicator on iPhone, a small margin elsewhere. */
 export function dockBottomPadding(bottomInset: number) {

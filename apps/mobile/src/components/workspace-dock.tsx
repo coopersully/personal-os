@@ -27,7 +27,6 @@ import {
 /** A count on a page's icon, with the words a screen reader says for it. */
 type DockBadge = { value: string; label: string };
 
-/** Height of the icon row; the page fade starts above it. */
 /** Icons with their names, on the page itself: no material, border or capsule, only a fade of the page behind. */
 export function WorkspaceDock() {
   const owner = usePathname().split("/")[1];

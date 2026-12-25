@@ -125,6 +125,7 @@ const dueWords = (date: string, today: string) => {
 /** The next bills and paycheck. "See all" has the whole month. */
 function Next({ today, tight }: { today: string; tight: boolean }) {
   const upcoming = useUpcoming();
+  const payday = usePayday();
   const hold = useRecurringHold();
   const waiting = (upcoming.data?.occurrences ?? [])
     .filter(
@@ -150,7 +151,8 @@ function Next({ today, tight }: { today: string; tight: boolean }) {
           : { label: "See all", accessibilityLabel: "See upcoming income and bills", onPress: all }
       }
     >
-      <ReadState query={upcoming}>
+      {/* The payday row goes above these, so they wait for it instead of being pushed down. */}
+      <ReadState query={{ ...upcoming, isPending: upcoming.isPending || payday.isPending }}>
         <SheetRows>
           {rows.map((item) => {
             const income = item.source.kind === "income";

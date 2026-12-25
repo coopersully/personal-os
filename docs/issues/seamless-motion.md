@@ -54,6 +54,15 @@ All 20 switches were recorded twice on a build of `ac15a9a` with demo data.
 - The clock changes color over 0.4 seconds, a little longer than the fade. That is iOS's own
   crossfade, started by react-native-screens. Left as it is.
 
+With answers slowed to three seconds:
+
+- [x] Mail's “Inbox” was pushed down when the groups arrived. It now waits for them.
+- [x] Finances' next bills were pushed down by the payday row. They now arrive together.
+- [x] Mail's waiting list never said “Still loading…”. It does now.
+- A Calendar question found after the page is drawn from saved events still goes above the day. The
+  saved day is worth more than holding the page back, and the other workspaces load ahead of time, so
+  this shows only on a slow first open.
+
 ## Remaining
 
 - [ ] Record all 20 switches again on the fixed build, before it is merged.

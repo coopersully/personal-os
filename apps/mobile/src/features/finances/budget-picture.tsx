@@ -14,17 +14,16 @@ export function categoryPicture({
   item,
   today,
   failed,
-  dark,
 }: {
   item: FinanceBudgetStatus | undefined;
   /** The person's own day, or null when their timezone isn't known. */
   today: string | null;
   failed: boolean;
-  dark: boolean;
 }): PictureProps {
   if (!item)
     return {
-      palette: picturePalette.fog,
+      palette: failed ? picturePalette.fog : picturePalette.checking,
+      waiting: !failed,
       title: failed ? "I couldn’t load this budget" : "Checking this budget",
       art: null,
       artHeight,
@@ -47,7 +46,7 @@ export function categoryPicture({
   const spentLabel = `${wholeMoney(item.spent)} of ${wholeMoney(room)}`;
   const paceLabel = today ? `Even pace for ${formatLocalDate(today)}` : "";
   return {
-    palette: dark ? picturePalette.mintDark : picturePalette.mint,
+    palette: picturePalette.spending,
     title: roomWords(left, name),
     detail:
       progress && left > 0
@@ -62,7 +61,6 @@ export function categoryPicture({
         spentLabel={spentLabel}
         usualLabel={paceLabel}
         tight={used > 1 || (used > 0.85 && used > (progress?.part ?? 1))}
-        dark={dark}
       />
     ),
     artHeight,

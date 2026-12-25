@@ -75,11 +75,11 @@ export function State({
   empty?: string;
 }) {
   const t = useTheme();
+  // Where the rows will be, not inset like a message.
+  if (loading) return <Placeholder label="Loading tasks" />;
   return (
     <View style={{ padding: spacing.xl, alignItems: "center", gap: spacing.sm }}>
-      {loading ? (
-        <Placeholder label="Loading tasks" />
-      ) : retry ? (
+      {retry ? (
         <Action label="Retry loading" onPress={retry} />
       ) : (
         <Text style={{ color: t.secondary, textAlign: "center", fontSize: 16 }}>

@@ -76,9 +76,16 @@ export const motion = {
   pop: 260,
   /** A card leaving to the side it was answered on. */
   leave: 180,
+  /** One workspace fading in over another. */
+  fade: 180,
+  /** The page's key element popping into place: its sentence or number, and then its drawing. */
+  key: 340,
+  /** How long a load may take before anything says so, and the placeholder's own fade. */
+  patience: 150,
+  wait: 200,
   /** Content taking the place of its placeholder, and the wait between one block and the next. */
   arrive: 320,
-  step: 45,
+  step: 30,
   /** The sky changing behind a drawing. */
   sky: 450,
   /** A progress bar filling. */

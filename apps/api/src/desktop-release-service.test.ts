@@ -8,7 +8,7 @@ it("advertises official downloads only for the official API", async () => {
     release: null,
   });
   expect(read).not.toHaveBeenCalled();
-  expect(await createDesktopReleaseService("https://nohmi-api.coopersully.me/", read)()).toEqual({
+  expect(await createDesktopReleaseService("https://api.nohmi.xyz/", read)()).toEqual({
     status: "not_published",
     release: null,
   });
@@ -21,7 +21,7 @@ it("sends release failures through the API structured logger", async () => {
     .mockResolvedValue(new Response(null, { status: 429 }));
   const log = vi.fn();
   try {
-    const read = createDesktopReleaseService("https://nohmi-api.coopersully.me", undefined, log);
+    const read = createDesktopReleaseService("https://api.nohmi.xyz", undefined, log);
     expect(await read()).toEqual({ status: "unavailable", release: null });
     await read();
     expect(log).toHaveBeenCalledExactlyOnceWith({

@@ -8,6 +8,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   // builds without that origin keep no associated-domains entitlement.
   const appUrl = process.env.EXPO_PUBLIC_APP_URL;
   const linkHost = appUrl?.startsWith("https://") ? new URL(appUrl).host : null;
+  // Links sent before the move to nohmi.xyz still open in the production app.
+  const linkHosts = linkHost === "nohmi.xyz" ? [linkHost, "nohmi.coopersully.me"] : [linkHost];
   // Widgets and Siri read the session the app shares through these groups. The widget target
   // (targets/widgets) derives the same values from the bundle ID.
   const bundleIdentifier = config.ios?.bundleIdentifier;
@@ -21,7 +23,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: { ...config.extra, apnsEnvironment: environment ?? null },
     ios: {
       ...config.ios,
-      ...(linkHost ? { associatedDomains: [`applinks:${linkHost}`] } : {}),
+      ...(linkHost ? { associatedDomains: linkHosts.map((host) => `applinks:${host}`) } : {}),
       infoPlist: {
         ...config.ios?.infoPlist,
         PersonalOsAppGroup: appGroup,

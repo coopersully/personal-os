@@ -77,7 +77,8 @@ The Today hero states what the day holds instead of a slogan.
   Cooper lists them.
 - Manifesto: drafted Dec 5 in Cooper's voice, research-backed. Not yet approved for Notion or the
   site.
-- Namecheap retains nohmi.xyz registration. Cooper chose Cloudflare for DNS. Track [domain readiness](operations.md#domain-and-host-readiness) separately from launch.
+- Namecheap retains nohmi.xyz registration. Cooper chose Cloudflare for DNS. The website, API and MCP server
+  move there under [this checklist](../issues/nohmi-xyz-domain.md).
 
 ## Design research essays (Dec 10)
 

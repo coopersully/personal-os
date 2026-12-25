@@ -63,7 +63,7 @@ COPY . .
 ARG PERSONAL_OS_RELEASE_SHA
 ARG PERSONAL_OS_RELEASE_TARGET=production
 ARG VITE_API_BASE_URL=http://localhost:8787
-ARG PERSONAL_OS_APP_URL=https://nohmi.coopersully.me
+ARG PERSONAL_OS_APP_URL=https://nohmi.xyz
 # Metro's web graph needs more than Node's default heap.
 RUN NODE_OPTIONS=--max-old-space-size=6144 \
     EXPO_PUBLIC_API_BASE_URL="$VITE_API_BASE_URL" \

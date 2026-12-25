@@ -380,6 +380,25 @@ describe("the Mac reporter", () => {
       }
     });
 
+    it("clears nothing while a folder to leave alone can't be opened", () => {
+      let opens = true;
+      const one = mac(
+        { can: ["clear"], cleanups: [rule], never: ["/srv/world"] },
+        [{}, { orders: [{ id, kind: "clear", digest }] }, {}],
+        [
+          [/pwd -P.*\/srv\/world'/, () => (opens ? "/srv/world\n" : "")],
+          [/^find .*copies/, listed],
+        ],
+      );
+      reporter.tick(one.host, now);
+      expect(one.sent[0]?.cleanup).not.toBeNull();
+      opens = false;
+      reporter.tick(one.host, now + 60);
+      reporter.tick(one.host, now + 2 * day);
+      expect(one.commands.join("\n")).not.toContain("rm -f");
+      expect(one.sent.at(-1)?.cleanup ?? null).toBeNull();
+    });
+
     it("goes by settings the person changed while an earlier order ran", () => {
       const one = mac(
         { can: ["wake", "clear"], cleanups: [rule] },

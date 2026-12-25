@@ -60,6 +60,12 @@ function Get-Reading($state) {
   $os = Get-CimInstance Win32_OperatingSystem
   $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'"
   $battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+  # Whether it is plugged in. A battery's own status can't tell, so it only counts when Windows can't.
+  $line = Try-Get {
+    Add-Type -AssemblyName System.Windows.Forms
+    [string][System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus
+  }
+  $plugged = $(if ($line -in 'Online', 'Offline') { $line -eq 'Online' } else { $battery.BatteryStatus -in 2, 6, 7, 8, 9 })
   $load = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
   $total = [long]$os.TotalVisibleMemorySize * 1024
   $used = $total - [long]$os.FreePhysicalMemory * 1024
@@ -75,7 +81,7 @@ function Get-Reading($state) {
     disk = @{ totalBytes = [long]$disk.Size; freeBytes = [long]$disk.FreeSpace }
     heat = $null
     battery = $(if ($battery) {
-        @{ percent = [math]::Min(100, [int]$battery.EstimatedChargeRemaining); onPower = ($battery.BatteryStatus -in 2, 3, 6, 7, 8, 9); healthPercent = $null }
+        @{ percent = [math]::Min(100, [int]$battery.EstimatedChargeRemaining); onPower = $plugged; healthPercent = $null }
       } else { $null })
     updates = $updates
     copy = $null

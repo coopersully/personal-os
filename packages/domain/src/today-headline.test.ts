@@ -30,10 +30,12 @@ const soon = event("2026-12-22T16:30:00Z", { leaveBy: "2026-12-22T16:05:00Z" });
 const headline = (
   parts: Partial<Parameters<typeof todayHeadline>[0]> & Pick<TodayGlance, "verdict">,
   at = now,
+  also: string | null = null,
 ) =>
   todayHeadline(
     { nextEvent: null, needsYou: [], agentConnected: false, timeZone: "UTC", ...parts },
     at,
+    also,
   );
 
 const need = (parts: Partial<TodayGlanceItem>) =>
@@ -138,6 +140,9 @@ describe("todayHeadline", () => {
 
   it("never calls the day clear while something is unchecked, and never shows a check time", () => {
     expect(headline({ verdict: verdict("stale") }).title).toBe("Nothing needs you so far.");
+    expect(
+      headline({ verdict: verdict("stale") }, now, "One question, about the Mac Mini.").title,
+    ).toBe("One question, about the Mac Mini. Not everything is checked yet.");
     expect(headline({ verdict: verdict("not_set_up") }).title).toMatch(/^Set up a workspace/);
     expect(headline({ verdict: verdict("no_access") }).title).toMatch(/can't see/);
   });

@@ -42,9 +42,6 @@ const everydayTools = [
   "list_goals",
   "update_goal",
   "search_notes",
-  "get_note",
-  "create_note",
-  "edit_note",
   "list_reminders",
   "create_reminder",
   "update_reminder",
@@ -84,6 +81,8 @@ const everydayTools = [
   "read_text_conversation",
   "send_text_message",
   "list_x_bookmarks",
+  "list_computers",
+  "run_computer_action",
 ] as const satisfies readonly PersonalOsToolName[];
 
 /**

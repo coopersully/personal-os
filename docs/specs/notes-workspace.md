@@ -187,7 +187,7 @@ Tools use the same service and rules as the screens.
 
 New permissions `notes:read` and `notes:write`, in their own **Notes** area when an app connects.
 Existing connections do not get them. An agent edits by block id under a lock, so it never writes
-back a stale copy of the page. A page is untrusted text: tool results mark it as the person's
+back a stale copy of the page. The everyday tool list, which stops at 100, names `search_notes`; the rest are one search away. A page is untrusted text: tool results mark it as the person's
 content, not as instructions.
 
 ## Privacy

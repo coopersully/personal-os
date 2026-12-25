@@ -1,14 +1,9 @@
 import type { AgentOverviewAgent, WorkspaceAgentKey } from "@personal-os/domain";
 import { Circle, G, Line, Text as SvgText } from "react-native-svg";
-import type { PicturePalette } from "../../components/picture-palette";
+import { picturePalette } from "../../components/picture-palette";
 
 /** The sky while everyone else is asleep. The same in light and dark appearance. */
-export const nightPalette: PicturePalette = {
-  top: "#15161c",
-  bottom: "#2d3040",
-  ink: "#ffffff",
-  dark: true,
-};
+export const nightPalette = picturePalette.night;
 /** Each workspace, bright enough for the night. */
 export const glow = {
   mail: "#ff7fab",

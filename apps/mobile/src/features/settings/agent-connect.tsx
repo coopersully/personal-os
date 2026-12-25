@@ -234,7 +234,7 @@ function ConnectOne({ kind }: { kind: ConnectKind }) {
   );
 }
 
-function StepRow({
+export function StepRow({
   number,
   text,
   children,

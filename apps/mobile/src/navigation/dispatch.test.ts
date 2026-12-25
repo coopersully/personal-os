@@ -474,6 +474,8 @@ describe("Settings (NOH-158)", () => {
     ["/settings/friends", "expo", "/settings/friends", false],
     [`/settings/friends/person?id=${id}`, "expo", `/settings/friends/person?id=${id}`, false],
     ["/settings/agents/policy", "expo", "/settings/agents/policy", false],
+    ["/settings/devices", "expo", "/settings/devices", false],
+    ["/settings/devices/computer?id=1", "expo", "/settings/devices/computer?id=1", false],
     ["/settings/workspace-tour", "expo", "/settings/workspace-tour", false],
     ["/settings/rituals/edit?kind=noon", "expo", "/settings/rituals/edit?kind=noon", false],
     ["/settings/mail/rule?id=nope", "expo", "/settings/mail/rule?id=nope", false],

@@ -40,6 +40,61 @@ export function useAreaColor() {
           : t[area];
 }
 
+/** Short choices side by side, from off to the most an app may do. */
+export function LevelPicker<T extends string>({
+  label,
+  levels,
+  value,
+  color,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  levels: readonly { value: T; label: string }[];
+  value: T;
+  color: string;
+  disabled?: boolean;
+  onChange: (value: T) => void;
+}) {
+  const t = useTheme();
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={[styles.levels, { backgroundColor: t.canvas }]}
+    >
+      {levels.map((level) => {
+        const checked = level.value === value;
+        const off = level.value === "off";
+        return (
+          <Pressable
+            key={level.value}
+            accessibilityRole="radio"
+            accessibilityLabel={`${label}: ${level.label}`}
+            accessibilityState={{ checked, disabled }}
+            // React Native Web drops the state above.
+            aria-checked={checked}
+            disabled={disabled}
+            onPress={() => onChange(level.value)}
+            style={[styles.level, checked && { backgroundColor: off ? t.secondary : color }]}
+          >
+            <Text
+              maxFontSizeMultiplier={1.4}
+              style={{
+                color: checked ? (off || color === t.ink ? t.canvas : "#ffffff") : t.secondary,
+                fontSize: 14,
+                fontWeight: checked ? "600" : "500",
+              }}
+            >
+              {level.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 /** One part of nohmi with Off, Read and Change side by side. */
 export function AccessRow({
   area,
@@ -68,42 +123,14 @@ export function AccessRow({
         {detail && <Text style={{ color: t.secondary, fontSize: 13 }}>{detail}</Text>}
       </View>
       {offered.length ? (
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={label}
-          style={[styles.levels, { backgroundColor: t.canvas }]}
-        >
-          {offered.map((level) => {
-            const checked = level === value;
-            return (
-              <Pressable
-                key={level}
-                accessibilityRole="radio"
-                accessibilityLabel={`${label}: ${accessLevels[level]}`}
-                accessibilityState={{ checked, disabled }}
-                // React Native Web drops the state above.
-                aria-checked={checked}
-                disabled={disabled}
-                onPress={() => onChange(level)}
-                style={[
-                  styles.level,
-                  checked && { backgroundColor: level === "off" ? t.secondary : color },
-                ]}
-              >
-                <Text
-                  maxFontSizeMultiplier={1.4}
-                  style={{
-                    color: checked ? (level === "off" ? t.canvas : "#ffffff") : t.secondary,
-                    fontSize: 14,
-                    fontWeight: checked ? "600" : "500",
-                  }}
-                >
-                  {accessLevels[level]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <LevelPicker
+          label={label}
+          levels={offered.map((level) => ({ value: level, label: accessLevels[level] }))}
+          value={value}
+          color={color}
+          disabled={disabled}
+          onChange={onChange}
+        />
       ) : (
         <Text style={{ color: t.secondary, fontSize: 14 }}>Read and send</Text>
       )}

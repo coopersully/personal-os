@@ -67,7 +67,7 @@ export function registerNoteTools(server: McpServer, api: PersonalOsApiClient): 
   server.registerTool(
     "search_notes",
     {
-      description: `Find Notes pages by their words, or list them: recent, all (a tree by parentId), collections or trash. Private pages are never listed. ${reading}`,
+      description: `Find Notes pages by their words, or list them: recent, all (a tree by parentId), collections or trash. Open one with get_note. Private pages are never listed. ${reading}`,
       inputSchema: z
         .object({
           ...noteListQuerySchema.shape,

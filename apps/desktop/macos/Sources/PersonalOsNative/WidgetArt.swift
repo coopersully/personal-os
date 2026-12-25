@@ -548,7 +548,7 @@ enum WidgetArt {
     let run = c.width - 78
     let points = (0...steps).map { index -> ArtPoint in
       let share = Double(index) / Double(steps)
-      return ArtPoint(24 + run * share, 142 - 39 * sin(.pi * share * 0.55))
+      return ArtPoint(24 + run * share, 150 - 39 * sin(.pi * share * 0.55))
     }
     let end = points[steps]
     let turn = ArtPoint(end.x, end.y - 14)

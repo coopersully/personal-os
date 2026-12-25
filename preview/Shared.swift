@@ -162,14 +162,14 @@ func pvDay() -> CalendarNow {
 }
 func pvGlance(_ now: Date = pvNow, rows: Int = 3, decision: Bool = false) -> TodayGlance {
   func row(_ n: Int, _ t: String, _ c: String, _ k: String, _ a: String) -> TodayGlanceItem {
-    TodayGlanceItem(id: k == "decision" ? "decision:tasks:11111111-1111-4111-8111-11111111111\(n)" : t, workspace: "tasks", kind: k, recordId: "11111111-1111-4111-8111-11111111111\(n)", title: t, context: c, urgency: "due_today", at: nil, path: "/today", action: a, reason: nil, decisionRevision: k == "decision" ? "1" : nil)
+    TodayGlanceItem(id: k == "decision" ? "decision:tasks:11111111-1111-4111-8111-11111111111\(n)" : t, workspace: "tasks", kind: k, recordId: "11111111-1111-4111-8111-11111111111\(n)", title: t, context: c, urgency: "due_today", at: nil, path: k == "decision" ? "/reviews" : "/today", action: a, reason: nil, decisionRevision: k == "decision" ? "1" : nil)
   }
   var items = [row(1, "Renew passport", "Was due Monday", "task", "complete"), row(2, "Bring printed mocks", "10:30", "task", "complete"), row(3, "Call mom", "6:00 PM", "reminder", "complete")]
-  if decision { items = [row(4, "Move \u{201C}Budget review\u{201D} to Friday?", "It clashes with the dentist", "decision", "answer")] + items }
+  if decision { items = [row(4, "Move \u{201C}Budget review\u{201D} to Friday?", "It clashes with the dentist", "decision", "yes_no")] + items }
   return TodayGlance(
     version: 1, verdict: .init(kind: rows == 0 ? .clear : .needsYou, count: rows, lastCheckedAt: ago(0, now)),
     needsYou: Array(items.prefix(rows)), checklist: [],
     nextEvent: .init(recordId: "e", title: "Design review", startsAt: "2027-01-13T15:30:00Z", endsAt: "2027-01-13T16:15:00Z", path: "/calendar"),
-    handledCount: 0, sources: [], agentConnected: true, timeZone: "America/New_York",
+    handledCount: 0, sources: [.init(workspace: "tasks", coverage: "covered", checkedAt: nil)], agentConnected: true, timeZone: "America/New_York",
     generatedAt: ago(0.05, now), eventsLeft: 3, day: rows == 0 ? nil : .init(sentence: "Three meetings, then a free evening"))
 }

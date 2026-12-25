@@ -45,8 +45,13 @@ struct WidgetArtView: View {
 
   var body: some View {
     Group {
-      // A tinted widget keeps only opacity, so dark strokes on white become cut-outs.
-      if mode == .accented { Color.white.mask { canvas.luminanceToAlpha() } } else { canvas }
+      // A tinted widget keeps only opacity, so dark strokes on white become cut-outs. Black goes
+      // underneath because brightness alone would turn a faint glow solid.
+      if mode == .accented {
+        Color.white.mask { canvas.background(.black).compositingGroup().luminanceToAlpha() }
+      } else {
+        canvas
+      }
     }
     .accessibilityHidden(true)
   }

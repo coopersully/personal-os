@@ -23,6 +23,12 @@
 - **Account and devices** in Settings is now **Account and sign-ins**. See the
   [checklist](../issues/devices.md). No reporter is installed yet, and the iPhone pages need a new build.
 
+## 2026-12-25 — A switch that closes Google mail and events to agents
+
+- `GOOGLE_AGENT_ACCESS_WITHHELD` closes Mail, Calendar and Activity to agents on accounts where Google
+  supplies Mail or Calendar. It is off, so nothing changes until an operator sets it. See the
+  [checklist](../issues/google-agent-access.md).
+
 ## 2026-12-25 — The iPhone's workspaces are no longer blank
 
 - The iPhone's workspaces never told the tabs which pages to draw, so Today, Tasks, Mail, Finances and

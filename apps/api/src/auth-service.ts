@@ -41,6 +41,7 @@ import { ensureAgentAccount } from "./agent-account-service.js";
 import { endComputerAccess } from "./computer-access.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
+import { withholdGoogleWorkspaces } from "./google-agent-access.js";
 import { assertPhoneAvailable } from "./invitation-phone.js";
 import {
   encryptJson,
@@ -157,12 +158,16 @@ type AuthServiceOptions = {
   ownerEmails?: readonly string[];
   registrationMode?: "invite" | "open";
   sessionTtlDays: number;
+  /** Set by GOOGLE_AGENT_ACCESS_WITHHELD. */
+  withholdGoogleFromAgents?: boolean;
 };
 
 export function createAuthService(options: AuthServiceOptions) {
   const { db, now, sessionTtlDays } = options;
   const ownerEmails = new Set(options.ownerEmails ?? []);
   const registrationMode = options.registrationMode ?? "invite";
+  const agentAccess = async (principal: AuthenticatedPrincipal) =>
+    options.withholdGoogleFromAgents ? withholdGoogleWorkspaces(db, principal) : principal;
   /** An owner address counts once the person who holds it has confirmed it. */
   const holdsOwnerEmail = (user: Pick<typeof users.$inferSelect, "email" | "emailVerifiedAt">) =>
     user.emailVerifiedAt !== null && ownerEmails.has(user.email);
@@ -365,7 +370,7 @@ export function createAuthService(options: AuthServiceOptions) {
         .set({ lastUsedAt: currentTime })
         .where(eq(accessTokens.id, record.id));
       // Do not provision an agent account as a side effect of a restricted request.
-      if (principal.narrowed) return principal;
+      if (principal.narrowed) return agentAccess(principal);
       await db.transaction((tx) =>
         ensureAgentAccount(
           tx,
@@ -375,7 +380,7 @@ export function createAuthService(options: AuthServiceOptions) {
           currentTime,
         ),
       );
-      return principal;
+      return agentAccess(principal);
     },
 
     async authenticateSession(token: string): Promise<AuthenticatedPrincipal> {

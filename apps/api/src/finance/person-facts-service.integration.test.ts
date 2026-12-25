@@ -7,6 +7,7 @@ import {
   financeIncomeStreams,
   financePersonFacts,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
@@ -253,6 +254,70 @@ describe.sequential("Finance person facts", () => {
     });
     await facts.inferMissing(userId);
     expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 159_000 });
+  });
+
+  it("sets aside both payments of a bill confirmed as twice a month", async () => {
+    const { userId, accountId } = await owner();
+    await seed(userId, accountId);
+    const { facts } = services();
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 156_000 });
+    const phone = required(
+      (
+        await database.db
+          .select()
+          .from(financeRecurringObligations)
+          .where(
+            and(
+              eq(financeRecurringObligations.userId, userId),
+              eq(financeRecurringObligations.displayName, "Phone"),
+            ),
+          )
+      )[0],
+    );
+    const schedule = {
+      userId,
+      actorUserId: userId,
+      obligationId: phone.id,
+      sourceRevision: phone.revision,
+      accountId: null,
+      cadence: "semimonthly",
+      semimonthlyDays: [12, 17],
+      timezone: "UTC",
+      anchorLocalDate: "2026-12-12",
+      effectiveFrom: "2026-12-01",
+      amountCents: 6_000,
+      amountBasis: "fixed",
+      currencyCode: "USD",
+    };
+    const confirmed = required(
+      (await database.db.insert(financeRecurringScheduleVersions).values(schedule).returning())[0],
+    );
+    await facts.inferMissing(userId);
+    // Before the 18th: rent, and the phone on both the 12th and the 17th.
+    expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 162_000 });
+
+    // The next date the bill had as a monthly one hides neither payment.
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ nextExpectedDate: "2026-12-22" })
+      .where(eq(financeRecurringObligations.id, phone.id));
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 162_000 });
+
+    // An amount confirmed in another currency is never added up as dollars.
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ revision: phone.revision + 1 })
+      .where(eq(financeRecurringObligations.id, phone.id));
+    await database.db.insert(financeRecurringScheduleVersions).values({
+      ...schedule,
+      sourceRevision: phone.revision + 1,
+      currencyCode: "EUR",
+      supersedesId: confirmed.id,
+    });
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]?.amountCents).toBeNull();
   });
 
   it("uses the known semimonthly calendar and USD account fallback without foreign or reserve paydays", async () => {

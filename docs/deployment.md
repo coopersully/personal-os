@@ -86,6 +86,7 @@ operational ledger.
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID; required in the private Mac production configuration |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret; required in the private Mac production configuration |
 | `GOOGLE_REDIRECT_URI` | Exact registered Google OAuth callback |
+| `GOOGLE_AGENT_ACCESS_WITHHELD` | Closes Mail, Calendar and Activity to every agent on accounts where Google supplies Mail or Calendar; defaults off. See [closing Google data to agents](engineering/connector-reliability.md#closing-google-data-to-agents) |
 | `GOOGLE_GMAIL_PUSH_ENABLED` | Independent Gmail push gate; defaults off and fails closed unless every Pub/Sub value below is present |
 | `GOOGLE_GMAIL_PUBSUB_TOPIC` | Fully qualified Gmail watch topic (`projects/.../topics/...`) |
 | `GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION` | Exact push subscription expected in each envelope (`projects/.../subscriptions/...`) |

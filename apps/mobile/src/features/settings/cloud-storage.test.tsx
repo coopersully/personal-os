@@ -47,7 +47,13 @@ const h = vi.hoisted(() => ({
     replace: vi.fn(),
     canGoBack: vi.fn(() => true),
   },
-  toast: { loading: vi.fn(() => "toast"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
+  toast: {
+    loading: vi.fn(() => "toast"),
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  },
   openURL: vi.fn(async (_url: string) => true),
   confirm: vi.fn(),
 }));
@@ -440,15 +446,15 @@ describe("Cloud storage", () => {
     expect(h.api.takeBackCloudAnswer).toHaveBeenCalledWith("google-1", "empty_trash");
   });
   it.each([
-    [409, "stale"],
-    [500, "unconfirmed"],
-  ])("brings the question back when an answer fails with %s", async (status) => {
+    [409, "info"],
+    [500, "error"],
+  ] as const)("brings the question back when an answer fails with %s", async (status, said) => {
     h.api.answerCloudQuestion = vi.fn(async () => {
       throw Object.assign(new Error("no"), { status });
     });
     show(<CloudStorageScreen />, storage({ questions: [question()] }));
     await press(/^Leave it/);
-    await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(h.toast[said]).toHaveBeenCalled());
     expect(h.api.getCloudStorage).toHaveBeenCalledTimes(2);
   });
   it("answers an agent’s request and shows its files first", async () => {

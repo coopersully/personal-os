@@ -54,6 +54,7 @@ describe("API configuration", () => {
       encryptionKey: "secret",
       googleClientId: "",
       googleClientSecret: "",
+      googleAgentAccessWithheld: false,
       googleCalendarPushEnabled: false,
       googleCalendarWebhookUrl: "",
       googleGmailPubsubSubscription: "",

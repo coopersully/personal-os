@@ -502,6 +502,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     registrationMode:
       dependencies.config.registrationMode ?? (dependencies.config.production ? "invite" : "open"),
     sessionTtlDays: dependencies.config.sessionTtlDays,
+    withholdGoogleFromAgents: dependencies.config.googleAgentAccessWithheld ?? false,
   });
   const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
   const oauthConnectionEnded = () =>

@@ -12,6 +12,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import type { ClientMetadata } from "../auth-service.js";
 import { AppError } from "../errors.js";
+import { missingScope } from "../google-agent-access.js";
 import type { AppEnv } from "../types.js";
 
 /** Shared route helpers. Feature route modules consume these; they do not
@@ -58,7 +59,7 @@ export function requestSource(context: Context, trustProxy = false): string {
 export function requireScope(scope: AccessScope): MiddlewareHandler<AppEnv> {
   return async (context, next) => {
     if (!context.get("principal").scopes.has(scope)) {
-      throw new AppError("forbidden", `This token requires the ${scope} scope.`);
+      throw missingScope(context.get("principal"), scope);
     }
     await next();
   };
@@ -71,7 +72,7 @@ export function requireFeatureAccess(feature: FeatureAccessPolicyId): Middleware
     const isRead = context.req.method === "GET";
     const scope = isRead ? policy.readScope : policy.writeScope;
     if (!context.get("principal").scopes.has(scope)) {
-      throw new AppError("forbidden", `This token requires the ${scope} scope.`);
+      throw missingScope(context.get("principal"), scope);
     }
     assertAgentMutationAllowed(context.get("principal").actorType, isRead, policy.mutationPolicy);
     if (!isRead) refuseWorkspaceAgentGeneralWrite(context.get("principal"), feature);
@@ -134,7 +135,7 @@ export function assertDirectedAgent(
   if (principal.actorType !== "agent" || isScheduledAgentScopeSet([...principal.scopes]))
     throw new AppError("forbidden", "This operation requires an interactive user session.");
   const missing = needed.find((scope) => !principal.scopes.has(scope));
-  if (missing) throw new AppError("forbidden", `This token requires the ${missing} scope.`);
+  if (missing) throw missingScope(principal, missing);
 }
 
 export const requireHuman: MiddlewareHandler<AppEnv> = async (context, next) => {

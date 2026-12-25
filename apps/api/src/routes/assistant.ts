@@ -18,6 +18,7 @@ import type { createAgentAccessWorkItemService } from "../agent-access-work-item
 import type { createAssistantService } from "../assistant-service.js";
 import { AppError } from "../errors.js";
 import type { createExecutionPolicyService } from "../execution-policy-service.js";
+import { missingScope } from "../google-agent-access.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman } from "./support.js";
 
@@ -145,6 +146,6 @@ function assertDomainAccess(principal: Principal, domain: AssistantDomain, write
   const access = featureAccessPolicies[domain];
   const scope = write ? access.writeScope : access.readScope;
   if (!principal.scopes.has(scope)) {
-    throw new AppError("forbidden", `This token requires the ${scope} scope.`);
+    throw missingScope(principal, scope);
   }
 }

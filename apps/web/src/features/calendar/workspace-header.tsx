@@ -68,11 +68,7 @@ export function CalendarAppBarIdentity({
   const storedView = preferences.data?.preferences.calendarView;
   const defaultView: CalendarView =
     storedView && storedView !== "auto" ? storedView : compactCalendar ? "day" : "week";
-  const expo = useContext(ExpoWorkspaceContext);
-  const view =
-    searchParams.get("view") === "agenda" && expo?.owns("/calendar", searchParams.toString())
-      ? "day"
-      : calendarViewFromSearch(searchParams.get("view"), defaultView);
+  const view = calendarViewFromSearch(searchParams.get("view"), defaultView);
   const includeWeekends = searchParams.has("weekends")
     ? searchParams.get("weekends") !== "0"
     : (preferences.data?.preferences.showWeekends ??
@@ -103,16 +99,7 @@ export function CalendarAppBarIdentity({
         ? `${formatLocalDate(start, { month: "short" })} ${start.day}–${start.month === end.month ? "" : `${formatLocalDate(end, { month: "short" })} `}${end.day}`
         : formatLocalDate(anchor, { month: "short", year: "numeric" });
   const filters = useDesktopFilters();
-  if (filters && !expo?.owns("/calendar", searchParams.toString()))
-    return <span className="workspace-app-bar__title">Calendar</span>;
-  // Expo's Calendar names its date or period in its own large title, as on iPhone, so the shell
-  // header keeps only the workspace name instead of repeating it.
-  if (expo?.owns("/calendar", searchParams.toString()))
-    return workspaceSwitcher ? (
-      <div className="calendar-app-bar__identity-cluster">
-        <div className="calendar-workspace-switcher">{workspaceSwitcher}</div>
-      </div>
-    ) : null;
+  if (filters) return <span className="workspace-app-bar__title">Calendar</span>;
 
   return (
     <div className="calendar-app-bar__identity-cluster">
@@ -204,13 +191,6 @@ export function CalendarAppBarControls({
     });
     onToday();
   };
-  if (expo?.owns("/calendar", searchParams.toString()))
-    return (
-      <>
-        {search}
-        <WorkspaceHeaderControls label="Calendar accounts">{accounts}</WorkspaceHeaderControls>
-      </>
-    );
   return (
     <>
       <WorkspaceHeaderControls label="Calendar period">

@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { View } from "react-native";
 import { spacing } from "../../theme";
 import { useTaskAction, useTaskApi } from "../tasks/data";
+import { useItemActions } from "../tasks/item-actions";
 import { actWithUndo, isOpen, itemKey } from "../tasks/logic";
 import { useTaskCompletion } from "../tasks/task-completion";
 import { TaskRow } from "../tasks/task-row";
@@ -61,6 +62,7 @@ export function DayTaskItems({
   title?: string | null;
 }) {
   const actions = useCalendarTaskActions();
+  const itemActions = useItemActions(actions.toggle, actions.pending);
   if (!items.length) return null;
   return (
     <View style={{ gap: spacing.sm }}>
@@ -78,6 +80,7 @@ export function DayTaskItems({
             onSelect={() => {}}
             onComplete={() => actions.toggle(item)}
             onOpen={() => openTaskItem(item)}
+            {...itemActions(item)}
           />
         ))}
       </View>

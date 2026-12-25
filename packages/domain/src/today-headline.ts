@@ -1,7 +1,8 @@
 /**
  * Today's title and the line under it. The title is the most important text on the page, so it
- * says what the day needs, never when something was last checked. A source that fell behind is an
- * alert below (`todaySourceAlert`), and it stops the title from calling the day clear.
+ * says what kind of day it is, never a count of needs or when something was last checked. A source
+ * that fell behind is an alert below (`todaySourceAlerts`), and it stops the title from calling the
+ * day clear.
  */
 
 import { localDateAt, localDateTimeToUtc, sameLocalDate } from "./time.js";
@@ -18,8 +19,6 @@ export type TodayHeadline = { title: string; detail: string | null };
 
 /** From this local minute the day is winding down and Today looks at tomorrow. */
 export const TODAY_EVENING_MINUTE = 18 * 60;
-/** An event this close is what the needs have to fit around. */
-const NEXT_UP_MS = 3 * 60 * 60_000;
 
 /** "10:30": the page is about today, so the hour alone is never ambiguous for long. */
 export function shortClock(at: string, timeZone: string): string {
@@ -37,13 +36,87 @@ const eventTitle = (event: TodayGlanceNextEvent) => event.title.trim() || "an un
 const leave = (event: TodayGlanceNextEvent, timeZone: string) =>
   event.leaveBy ? ` Leave by ${shortClock(event.leaveBy, timeZone)}.` : "";
 
-export function todayHeadline(
-  glance: Pick<
-    TodayGlance,
-    "verdict" | "nextEvent" | "decisions" | "agentConnected" | "timeZone" | "tomorrowEvent"
-  >,
-  now: Date,
-): TodayHeadline {
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+const numbers = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+const numberWord = (count: number) => numbers[count] ?? String(count);
+/** A longer name would push the rest of the sentence off the first lines. */
+const shortTitle = 32;
+
+/** What the page says while the first look at the day is still on its way: "Good morning, Cooper". */
+export function todayGreeting(name: string | undefined, now: Date, timeZone: string): string {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone }).format(now),
+  );
+  const part = hour < 4 || hour >= 18 ? "evening" : hour < 12 ? "morning" : "afternoon";
+  const first = name?.trim().split(/\s+/)[0];
+  return `Good ${part}${first ? `, ${first}` : ""}`;
+}
+
+type HeadlineGlance = Pick<
+  TodayGlance,
+  | "verdict"
+  | "nextEvent"
+  | "eventsLeft"
+  | "day"
+  | "needsYou"
+  | "more"
+  | "decisions"
+  | "agentConnected"
+  | "timeZone"
+  | "tomorrowEvent"
+>;
+
+/** What the calendar still holds: "Lunch at 12:30, then two more." */
+function calendarSentence(glance: HeadlineGlance, event: TodayGlanceNextEvent | null) {
+  if (!event) return null;
+  const at = shortClock(event.startsAt, glance.timeZone);
+  const title = eventTitle(event);
+  const opening = capital(title);
+  const named = title.length <= shortTitle;
+  const count = Math.max(1, glance.eventsLeft ?? 1);
+  // An older server sends no count, so nothing is said about what follows the next event.
+  if (glance.eventsLeft === undefined) return named ? `${opening} at ${at}.` : `Next up at ${at}.`;
+  if (count === 1)
+    return named ? `${opening} at ${at}, then you’re free.` : `One thing left today, at ${at}.`;
+  return named
+    ? `${opening} at ${at}, then ${numberWord(count - 1).toLowerCase()} more.`
+    : `${numberWord(count)} things left today, starting at ${at}.`;
+}
+
+/** The one need worth naming: who is waiting first, then what is due, then what to decide. */
+function needSentence(glance: HeadlineGlance) {
+  const rows = glance.needsYou.filter((item) => item.kind !== "decision");
+  const mail = rows.filter((item) => item.kind === "mail_thread");
+  const people = [...new Set(mail.flatMap((item) => item.person ?? []))];
+  const beyond = (workspace: string) =>
+    glance.more?.find((entry) => entry.workspace === workspace)?.count ?? 0;
+  if (mail.length) {
+    const [first, second] = people;
+    if (!first || people.length > 2 || beyond("mail"))
+      return `${numberWord(mail.length + beyond("mail"))} emails need a reply.`;
+    return second ? `${first} and ${second} are waiting on you.` : `${first} is waiting on you.`;
+  }
+  const tasks = rows.filter((item) => item.workspace === "tasks");
+  const due = tasks.length + beyond("tasks");
+  const [only] = tasks;
+  if (due === 1 && only)
+    return only.title.length <= shortTitle ? `“${only.title}” is due.` : "One task is due.";
+  if (due) return `${numberWord(due)} tasks are due.`;
+  const decisions = glance.agentConnected ? (glance.decisions?.length ?? 0) : 0;
+  if (decisions)
+    return decisions === 1
+      ? "One quick decision is waiting."
+      : `${numberWord(decisions)} quick decisions are waiting.`;
+  const [other] = rows;
+  return other ? `${other.title}.` : null;
+}
+
+/**
+ * The day in a sentence. The coordinator writes it when there is one; otherwise it is put together
+ * from the calendar and the one need worth naming. It never counts everything that needs the
+ * person, which says nothing about the day.
+ */
+export function todayHeadline(glance: HeadlineGlance, now: Date): TodayHeadline {
   const { verdict, timeZone } = glance;
   if (verdict.kind === "not_set_up" || verdict.kind === "no_access")
     return { title: todayGlanceVerdictLine(verdict, timeZone, now), detail: null };
@@ -52,41 +125,40 @@ export function todayHeadline(
     glance.nextEvent && Date.parse(glance.nextEvent.startsAt) > now.getTime()
       ? glance.nextEvent
       : null;
-  const starts = event ? shortClock(event.startsAt, timeZone) : null;
-  const soon = !!event && Date.parse(event.startsAt) - now.getTime() <= NEXT_UP_MS;
-  const nextLine = event
-    ? soon
-      ? `Then ${eventTitle(event)}.${leave(event, timeZone)}`
-      : `Next is ${eventTitle(event)} at ${starts}.${leave(event, timeZone)}`
-    : null;
-  const { count } = verdict;
-  if (count > 0) {
-    const decisions = glance.agentConnected ? (glance.decisions?.length ?? 0) : 0;
-    if (decisions === count) {
-      const quick = count === 1 ? "1 quick decision" : `${count} quick decisions`;
-      return event && soon
-        ? {
-            title: `${quick}, then ${eventTitle(event)}`,
-            detail: `${starts}${event.location ? ` at ${event.location}` : ""}.${leave(event, timeZone)}`,
-          }
-        : { title: quick, detail: nextLine };
-    }
-    const needs = count === 1 ? "1 thing needs you" : `${count} things need you`;
-    return { title: soon ? `${needs} before ${starts}` : needs, detail: nextLine };
-  }
-  // Something has not been checked, so this is not an all-clear.
-  if (verdict.kind === "stale") return { title: "Nothing needs you so far", detail: nextLine };
-  if (event) return { title: `You’re clear until ${starts}`, detail: `Then ${eventTitle(event)}.` };
-  if (isTodayEvening(now, timeZone)) {
-    const { tomorrowEvent } = glance;
+  const { tomorrowEvent } = glance;
+  const evening = isTodayEvening(now, timeZone);
+  const tomorrow =
+    !event && evening && tomorrowEvent
+      ? `Tomorrow starts at ${shortClock(tomorrowEvent.startsAt, timeZone)} with ${eventTitle(tomorrowEvent)}.`
+      : null;
+  if (glance.day)
     return {
-      title: "Nothing left for today",
-      detail: tomorrowEvent
-        ? `Tomorrow starts at ${shortClock(tomorrowEvent.startsAt, timeZone)} with ${eventTitle(tomorrowEvent)}.`
-        : null,
+      title: glance.day.sentence,
+      detail: event
+        ? `${capital(eventTitle(event))} at ${shortClock(event.startsAt, timeZone)}.${leave(event, timeZone)}`
+        : tomorrow,
     };
-  }
-  return { title: "You’re clear today", detail: null };
+  const calendar = calendarSentence(glance, event);
+  const need = needSentence(glance);
+  const place = event?.location ? `At ${event.location}.` : "";
+  const detail = event ? `${place}${leave(event, timeZone)}`.trim() || null : tomorrow;
+  if (calendar || need)
+    return {
+      title: [calendar, need].filter(Boolean).join(" "),
+      detail,
+    };
+  if (verdict.count > 0) return { title: "A few things are waiting in your workspaces.", detail };
+  // Something has not been checked, so this is not an all-clear.
+  if (verdict.kind === "stale") return { title: "Nothing needs you so far.", detail };
+  if (evening) return { title: "Nothing left for today.", detail };
+  // Without a calendar to read there is nothing to say about it.
+  return {
+    title:
+      glance.eventsLeft === 0
+        ? "Nothing left on your calendar, and nothing needs you."
+        : "Nothing needs you today.",
+    detail,
+  };
 }
 
 const sourceCopy: Record<TodayGlanceWorkspace, { name: string; missing: string }> = {

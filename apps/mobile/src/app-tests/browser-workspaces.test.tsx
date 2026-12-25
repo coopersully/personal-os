@@ -5,7 +5,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import BrowserWorkspaces from "../app/(workspaces)/_layout.web";
-import { WebShellOwnsCapture } from "../navigation/web-shell-capture";
 import { WebWorkspaceActive } from "../navigation/web-workspace-slot";
 
 vi.mock("react", async () => createRequire(`${process.cwd()}/package.json`)("react"));
@@ -56,19 +55,12 @@ it.each(["/tasks", "/tasks/views", "/calendar", "/mail", "/finances"])(
   },
 );
 
-it("draws no button under an open editor or in a host that has its own", () => {
+it("draws no button under an open editor", () => {
   h.path = "/tasks/habits";
   render(
     <WebWorkspaceActive.Provider value={false}>
       <BrowserWorkspaces />
     </WebWorkspaceActive.Provider>,
-  );
-  expect(screen.queryByRole("button")).toBeNull();
-  cleanup();
-  render(
-    <WebShellOwnsCapture.Provider value={true}>
-      <BrowserWorkspaces />
-    </WebShellOwnsCapture.Provider>,
   );
   expect(screen.queryByRole("button")).toBeNull();
 });

@@ -53,8 +53,11 @@ import {
   financeStatedDecisionsResultSchema,
   financeStatedDecisionUndoSchema,
   financeToolResultSchema,
+  finishAgentRunSchema,
+  finishAgentSetupSchema,
   habitCheckInInputSchema,
   habitSuggestionAnswerSchema,
+  hostedAgentKeys,
   idSchema,
   loadManagedMailHostSchema,
   mailInboxStatusSchema,
@@ -68,6 +71,7 @@ import {
   managedMailStateSchema,
   morningTimeSchema,
   planWeekTasksSchema,
+  postAgentMessageSchema,
   prepareFinanceEvidenceRefreshInputSchema,
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchInputSchema,
@@ -77,6 +81,7 @@ import {
   recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
+  requestAgentSetupSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
@@ -88,6 +93,7 @@ import {
   specialistPromptSchema,
   specialistResultSchema,
   specialistWorkspaceSchema,
+  startAgentRunSchema,
   suggestTaskFromMailSchema,
   surfaceCalendarConflictSchema,
   tasksAgentAnswerResultSchema,
@@ -223,6 +229,20 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       401: { description: "Authentication required" },
       403: { description: "Mail read authorization required" },
     },
+  });
+  const hostedAgentParameter = {
+    in: "path",
+    name: "agent",
+    required: true,
+    schema: { type: "string", enum: [...hostedAgentKeys] },
+  };
+  const agentOperation = (description: string, input: z.ZodType) => ({
+    security,
+    requestBody: {
+      required: true,
+      content: { "application/json": { schema: z.toJSONSchema(input, { io: "input" }) } },
+    },
+    responses: { 200: { description } },
   });
   const mailPageInput = z.toJSONSchema(mailSummaryQuerySchema, { io: "input" });
   const mailPage = {
@@ -3777,6 +3797,61 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "x-required-scopes": ["tracking:read", "tracking:write"],
           responses: {
             204: { description: "Delete ritual and its history; interactive user only" },
+          },
+        },
+      },
+      "/v1/agents/setups": {
+        post: agentOperation(
+          "The signed-in person turns agents on: saves the request, adds the permissions those agents need to that app's connection, and returns the message to send there",
+          requestAgentSetupSchema,
+        ),
+      },
+      "/v1/agents/setups/{agent}": {
+        delete: {
+          security,
+          parameters: [hostedAgentParameter],
+          responses: { 204: { description: "Setup request withdrawn; interactive user only" } },
+        },
+      },
+      "/v1/agents/setups/plans": {
+        get: {
+          security,
+          parameters: [{ ...hostedAgentParameter, in: "query", required: false }],
+          responses: {
+            200: {
+              description:
+                "The scheduled tasks the calling agent's app should create, with their prompts and steps",
+            },
+          },
+        },
+      },
+      "/v1/agents/setups/finish": {
+        post: agentOperation(
+          "The calling agent's app created the scheduled task; the agent is on",
+          finishAgentSetupSchema,
+        ),
+      },
+      "/v1/agents/runs": {
+        post: agentOperation(
+          "Start one run of an agent on its own connection: current instructions and the time to read from",
+          startAgentRunSchema,
+        ),
+      },
+      "/v1/agents/runs/finish": {
+        post: agentOperation("Report how a run went", finishAgentRunSchema),
+      },
+      "/v1/agents/messages": {
+        post: agentOperation(
+          "Post once per key in the running agent's own channel, without a notification",
+          postAgentMessageSchema,
+        ),
+      },
+      "/v1/agents/{agent}/off": {
+        post: {
+          security,
+          parameters: [hostedAgentParameter],
+          responses: {
+            204: { description: "Agent turned off on every connection; interactive user only" },
           },
         },
       },

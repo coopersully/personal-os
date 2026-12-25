@@ -158,9 +158,8 @@ export function configDigest(config) {
     .digest("hex");
 }
 
-export function webShell(config) {
-  return config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "0" ? "web-compat" : "expo-native";
-}
+/** Every release opens in the Expo shell. The stamp still names it for whoever reads it. */
+export const releaseShell = "expo-native";
 
 // The two generated receipts describe each other. Hash the payload only, including binary
 // assets and their paths, in an order independent of filesystem enumeration and platform.
@@ -198,10 +197,7 @@ export function inspectStamp(stamp) {
   if (stamp.renderer !== "expo-export") problems.push("/release.json: renderer is not expo-export");
   if (stamp.channel !== "web") problems.push("/release.json: expected web channel");
   const config = stamp.publicConfig ?? {};
-  if (stamp.shell !== webShell(config))
-    problems.push("/release.json: shell disagrees with publicConfig");
-  if (stamp.target === "production" && webShell(config) !== "expo-native")
-    problems.push("/release.json: production must use the Expo-native shell");
+  if (stamp.shell !== releaseShell) problems.push(`/release.json: shell is not ${releaseShell}`);
   for (const key of publicConfigKeys) {
     if (
       typeof config[key] !== "string" ||
@@ -211,7 +207,6 @@ export function inspectStamp(stamp) {
   }
   for (const key of Object.keys(config)) {
     if (publicConfigKeys.includes(key)) continue;
-    if (key === "EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL" && config[key] === "0") continue;
     const reason = key.startsWith("EXPO_PUBLIC_") ? "unexpected" : "non-public";
     problems.push(`/release.json: publicConfig carries the ${reason} key ${key}`);
   }

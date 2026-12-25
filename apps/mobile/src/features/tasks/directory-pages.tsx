@@ -4,6 +4,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
+import { HoldPressable } from "../../components/hold-pressable";
 import { Icon, type IconName } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
@@ -14,9 +15,11 @@ import { useAuth } from "../auth/context";
 import { namesLine, useSharedProject, useSharedProjects } from "../sharing/data";
 import { PendingInviteStack } from "../sharing/invites";
 import { useBrowseFacts } from "./browse-data";
+import { containerHold, useContainerActions } from "./container-actions";
 import {
   containerDirectory,
   type ProjectStatus,
+  projectAcceptsNewWork,
   projectEmptyMessage,
   projectStatuses,
 } from "./container-directory";
@@ -164,6 +167,25 @@ function ProjectCard({ project }: { project: TaskProject }) {
   const progress = useProjectProgress(project);
   const shared = useSharedProject(project.id);
   const goals = useGoals({ optional: true });
+  // A project someone shared with you is theirs to edit and pin.
+  const { projects, lists } = useTaskResources();
+  const mine = projects.data?.find(({ id }) => id === project.id);
+  const list = lists.data?.find(({ id }) => id === mine?.listId);
+  const [pin, ...edit] = containerHold(useContainerActions("project", mine));
+  const hold: RowAction[] = [
+    ...(pin ? [pin] : []),
+    ...(shared || (mine && list && projectAcceptsNewWork(mine, list))
+      ? [
+          {
+            id: "share",
+            label: "Share",
+            icon: "people" as const,
+            onPress: () => router.push({ pathname: "/project-share", params: { id: project.id } }),
+          },
+        ]
+      : []),
+    ...edit,
+  ];
   const others = (shared?.members ?? []).filter((member) => member.userId !== me);
   const goal = goals.data?.find(
     ({ status, links }) =>
@@ -189,7 +211,9 @@ function ProjectCard({ project }: { project: TaskProject }) {
     );
   const facts = [done, by].filter(Boolean).join(" · ");
   return (
-    <Pressable
+    <HoldPressable
+      hold={hold}
+      name={project.name}
       accessibilityRole="button"
       accessibilityLabel={`Open ${project.name}`}
       accessibilityValue={{ text: [about, facts].filter(Boolean).join(", ") }}
@@ -253,7 +277,7 @@ function ProjectCard({ project }: { project: TaskProject }) {
           {facts}
         </Text>
       </View>
-    </Pressable>
+    </HoldPressable>
   );
 }
 
@@ -315,9 +339,11 @@ export function ListsPage() {
 function ListPageRow({ list }: { list: TaskList }) {
   const t = useTheme();
   const look = containerLook("list", list, useLooks()("task_list", list.id));
+  const hold = containerHold(useContainerActions("list", list));
   return (
     <CountRow
       title={list.name}
+      hold={hold}
       scope={containerScope({ kind: "list", record: list }, false)}
       leading={
         <Patch
@@ -335,11 +361,13 @@ function CountRow({
   detail,
   scope,
   leading,
+  hold,
 }: {
   title: string;
   detail?: string;
   scope: TaskScope;
   leading: React.ReactNode;
+  hold?: readonly RowAction[];
 }) {
   const [count] = useItemCounts([scope]);
   return (
@@ -350,6 +378,7 @@ function CountRow({
       value={count?.toLocaleString("en-US")}
       accessibilityLabel={`Open ${title}`}
       accessibilityValue={count === undefined ? undefined : itemCount(count)}
+      hold={hold}
       onPress={() => openTasks(title, scope)}
     />
   );

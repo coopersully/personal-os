@@ -10,6 +10,7 @@ import {
   mailMessages,
   mailThreads,
   mailWorkspaceSettings,
+  managedMailStatuses,
   migrateDatabase,
   nativePushEvents,
   users,
@@ -687,12 +688,41 @@ describe.sequential("managed Mail", () => {
       updatedAt: thread.updatedAt,
     });
   });
+  it("publishes before setup is finished, but only pushes after it", async () => {
+    // Its own person, so the history below stays as it was.
+    const agent = { ...other, actorType: "agent" as const };
+    const pushes = async () =>
+      (
+        await client.db
+          .select()
+          .from(nativePushEvents)
+          .where(eq(nativePushEvents.userId, other.userId))
+      ).filter(({ sourceType }) => sourceType === "mail_summary").length;
+    const alerts = { userId: other.userId, notifySummary: true };
+    await client.db
+      .insert(mailWorkspaceSettings)
+      .values(alerts)
+      .onConflictDoUpdate({ target: mailWorkspaceSettings.userId, set: alerts });
+    await service.managed.updateProfile(other.userId, { setupComplete: false });
+    const first = await service.managed.publishStatus(agent, {
+      message: "No replies due.",
+      previousWrittenAt: null,
+    });
+    expect((await service.managed.statusHistory(other.userId)).statuses).toEqual([first]);
+    expect(await pushes()).toBe(0);
+    await service.managed.updateProfile(other.userId, { setupComplete: true });
+    current = new Date(current.getTime() + 3600000);
+    await service.managed.publishStatus(agent, {
+      message: "One reply is due.",
+      previousWrittenAt: first.writtenAt,
+    });
+    expect(await pushes()).toBe(1);
+    await client.db.delete(managedMailStatuses).where(eq(managedMailStatuses.userId, other.userId));
+  });
   it("serializes hourly publication, rejects stale writes and pages private history", async () => {
     const agent = { ...owner, actorType: "agent" as const };
     const write = (message: string, previousWrittenAt: string | null) =>
       service.managed.publishStatus(agent, { message, previousWrittenAt });
-    await service.managed.updateProfile(owner.userId, { setupComplete: false });
-    await expect(write("No replies due.", null)).rejects.toMatchObject({ code: "conflict" });
     await service.managed.updateProfile(owner.userId, { setupComplete: true });
     const attempts = await Promise.allSettled([
       write("One reply is due.", null),

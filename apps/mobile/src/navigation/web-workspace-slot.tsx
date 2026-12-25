@@ -1,7 +1,6 @@
 import { Navigator, Slot } from "expo-router";
 import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
-import { WebShellOwnsCapture } from "./web-shell-capture";
 
 export const WebWorkspaceActive = createContext(true);
 
@@ -17,8 +16,7 @@ type HeaderOptions = {
  * page offers its Close, Edit and Delete only there.
  */
 function WebPageHeader({ options }: { options: HeaderOptions | undefined }) {
-  const hosted = useContext(WebShellOwnsCapture);
-  if (hosted || !options || options.headerShown === false) return null;
+  if (!options || options.headerShown === false) return null;
   const leading = options.headerLeft?.({});
   const trailing = options.headerRight?.({});
   if (!leading && !trailing) return null;
@@ -64,6 +62,7 @@ export function WebRootSlot() {
   );
 }
 
+/** Keeps a nested navigator registered while the shell draws the frame around it. */
 export function WebLeafLayout() {
   return (
     <Navigator>

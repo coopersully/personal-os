@@ -2168,7 +2168,11 @@ const noSnoozeResult = () =>
       /Snoozed until|Snoozing|Snooze ended|Ending|conversations? (snoozed|archived|marked|unsnoozed)|not confirmed|Couldn’t/,
     ),
   ).toBeNull();
-const hold = (name: RegExp) => fireEvent.contextMenu(screen.getByRole("button", { name }));
+/** Selecting starts from the menu that holding a row opens. */
+const hold = (name: RegExp) => {
+  fireEvent.contextMenu(screen.getByRole("button", { name }));
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
+};
 const row = (name: RegExp, pressed?: boolean) =>
   screen.queryByRole("button", pressed === undefined ? { name } : { name, pressed });
 const maya = /Maya Chen/;
@@ -2610,7 +2614,9 @@ it("holds the selection still while its action runs and keeps what was not confi
   // Nothing about the selection can be changed until the action reports.
   fireEvent.click(row(/Sam/) as HTMLElement);
   fireEvent.click(row(/Lee/) as HTMLElement);
-  hold(maya);
+  // A row being selected has no menu: a hold is only a slow tap.
+  fireEvent.contextMenu(row(maya) as HTMLElement);
+  expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
   expect(screen.getByText("3 selected")).toBeTruthy();
   await waitFor(() => expect(row(/Sam/, true)).toBeTruthy());
   expect(row(/Lee/, true)).toBeTruthy();
@@ -2710,7 +2716,7 @@ it("offers no Undo when nothing archived can be moved back, and no Archive outsi
   render(wrap(<InboxRoute />));
   await screen.findByRole("button", readRow);
   hold(/Shop/);
-  hold(maya);
+  fireEvent.click(row(maya) as HTMLElement);
   // One selected conversation is in no inbox, so the selection cannot be archived.
   expect(screen.queryByRole("button", { name: /^Archive/ })).toBeNull();
   fireEvent.click(row(/Shop/) as HTMLElement);
@@ -3583,8 +3589,8 @@ it("detects the agent itself, checks its calls on real mail and asks one questio
   // Nothing to press while the agent registers: the step waits and moves on by itself.
   expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
   expect(screen.getByRole("button", { name: "Waiting for your agent" })).toBeDisabled();
-  fireEvent.click(await screen.findByRole("button", { name: "View instructions" }));
-  expect(screen.getByText("Install the Mail agent")).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: "Turn on the Mail agent" }));
+  expect(h.push).toHaveBeenLastCalledWith("/settings/agents/turn-on?agents=mail");
   h.hosts.mockResolvedValue(activeHost);
   await client.invalidateQueries({ queryKey: ["mail", "owner", "managed-hosts"] });
   expect(await screen.findByText("I would have flagged this. Right?")).toBeVisible();

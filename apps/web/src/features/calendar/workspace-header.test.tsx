@@ -222,68 +222,46 @@ it("makes Calendar view conflicts reviewable at the contextual control", async (
   expect(mocks.updateWorkspaceSettings).toHaveBeenCalledTimes(1);
 });
 
-it.each([true, false])(
-  "moves the period without losing filters, then hands agenda to Expo without duplicate controls (switcher %s)",
-  async (showSwitcher) => {
-    const browser = userEvent.setup();
-    mocks.getWorkspaceSettings.mockResolvedValue({
-      revision: 0,
-      preferences: { calendarView: "week" },
-    });
-    const workspace = {
-      owns: (_path: string, search: string) => new URLSearchParams(search).get("view") === "agenda",
-      pathname: "/calendar",
-      wrap: vi.fn(),
-      render: vi.fn(),
-      manager: vi.fn(),
-      onSignedOut: vi.fn(),
-      enter: vi.fn(),
-    };
-    const user = { planningTimezone: "UTC" } as User;
-    function Header() {
-      const route = useLocation();
-      return (
-        <>
-          <CalendarAppBarIdentity
-            workspaceSwitcher={showSwitcher ? <span>Switch</span> : null}
-            user={user}
-          />
-          <CalendarAppBarControls
-            accounts={<span>Calendars</span>}
-            user={user}
-            onToday={() => {}}
-          />
-          <output aria-label="Current route">{route.search}</output>
-        </>
-      );
-    }
-    render(
-      <MemoryRouter
-        initialEntries={["/calendar?view=week&date=2026-09-30&follow=1&weekends=0&calendars=work"]}
-      >
-        <QueryClientProvider client={preferenceClient()}>
-          <TooltipProvider>
-            <ExpoWorkspaceContext.Provider value={workspace}>
-              <Header />
-            </ExpoWorkspaceContext.Provider>
-          </TooltipProvider>
-        </QueryClientProvider>
-      </MemoryRouter>,
+it("moves the period without losing filters, then opens agenda in the Expo shell", async () => {
+  const browser = userEvent.setup();
+  mocks.getWorkspaceSettings.mockResolvedValue({
+    revision: 0,
+    preferences: { calendarView: "week" },
+  });
+  const workspace = { manager: vi.fn(), onSignedOut: vi.fn() };
+  const user = { planningTimezone: "UTC" } as User;
+  function Header() {
+    const route = useLocation();
+    return (
+      <>
+        <CalendarAppBarIdentity workspaceSwitcher={null} user={user} />
+        <CalendarAppBarControls accounts={<span>Calendars</span>} user={user} onToday={() => {}} />
+        <output aria-label="Current route">{route.search}</output>
+      </>
     );
-    const route = screen.getByLabelText("Current route");
-    await browser.click(screen.getByRole("button", { name: "Next week" }));
-    expect(route).toHaveTextContent("date=2026-10-07");
-    expect(route).toHaveTextContent("follow=0");
-    await browser.click(screen.getByRole("button", { name: "Previous week" }));
-    expect(route).toHaveTextContent("date=2026-09-30");
-    await browser.click(screen.getByRole("button", { name: "Calendar view: week" }));
-    await browser.click(await screen.findByRole("menuitemradio", { name: "Agenda" }));
-    expect(route).toHaveTextContent("view=agenda");
-    expect(route).toHaveTextContent("calendars=work");
-    expect(route).not.toHaveTextContent(/follow|weekends/);
-    expect(screen.getByText("Calendars")).toBeVisible();
-    expect(screen.queryByRole("heading")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Next week" })).toBeNull();
-    expect(Boolean(screen.queryByText("Switch"))).toBe(showSwitcher);
-  },
-);
+  }
+  render(
+    <MemoryRouter
+      initialEntries={["/calendar?view=week&date=2026-09-30&follow=1&weekends=0&calendars=work"]}
+    >
+      <QueryClientProvider client={preferenceClient()}>
+        <TooltipProvider>
+          <ExpoWorkspaceContext.Provider value={workspace}>
+            <Header />
+          </ExpoWorkspaceContext.Provider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  const route = screen.getByLabelText("Current route");
+  await browser.click(screen.getByRole("button", { name: "Next week" }));
+  expect(route).toHaveTextContent("date=2026-10-07");
+  expect(route).toHaveTextContent("follow=0");
+  await browser.click(screen.getByRole("button", { name: "Previous week" }));
+  expect(route).toHaveTextContent("date=2026-09-30");
+  await browser.click(screen.getByRole("button", { name: "Calendar view: week" }));
+  await browser.click(await screen.findByRole("menuitemradio", { name: "Agenda" }));
+  expect(route).toHaveTextContent("view=agenda");
+  expect(route).toHaveTextContent("calendars=work");
+  expect(route).not.toHaveTextContent(/follow|weekends/);
+});

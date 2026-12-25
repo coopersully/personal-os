@@ -8,7 +8,6 @@ import {
   type CreateTaskInput,
   createReminderInputSchema,
   createTaskInputSchema,
-  formatDateOnly,
   type Reminder,
   type Task,
   type TaskEditScope,
@@ -48,6 +47,7 @@ import { FocusPanel } from "./focus-panel";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
 import { TaskGoalLine } from "./goal-line";
+import { skipFeedback } from "./item-actions";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import {
@@ -511,11 +511,7 @@ function TaskEditor({
       () => api.skipTask(current.id, { expectedRevision: current.revision }),
       finish,
       handleError,
-      ({ next }) => ({
-        message: next?.occurrenceDate
-          ? `Skipped. Next is ${formatDateOnly(next.occurrenceDate, { day: "numeric", month: "short", weekday: "short" })}`
-          : "Skipped. No more dates",
-      }),
+      skipFeedback,
       ({ task: skipped }) => api.reopenTask(skipped.id, { expectedRevision: skipped.revision }),
     );
   const transition = (operation: ItemAction) => {

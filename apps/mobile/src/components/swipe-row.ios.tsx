@@ -1,22 +1,18 @@
 import { useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
-import { Icon } from "../../components/icons";
-import { useStablePan } from "../../navigation/use-stable-pan";
-import { useTheme } from "../../theme";
-import type { SwipeConversationProps } from "./swipe-conversation";
+import { useStablePan } from "../navigation/use-stable-pan";
+import { useTheme } from "../theme";
+import { Icon } from "./icons";
+import { anyModalOpen } from "./open-modals";
+import type { SwipeRowProps } from "./swipe-row";
 
-export function SwipeConversation({ actions, selecting, children, swipe }: SwipeConversationProps) {
+export function SwipeRow({ left, right, children }: SwipeRowProps) {
   const t = useTheme();
   const offset = useRef(new Animated.Value(0)).current;
   const [direction, setDirection] = useState(0);
   const actionFor = (dx: number) => {
-    const configured = dx > 0 ? (swipe?.right ?? "unread") : (swipe?.left ?? "archive");
-    // Reply later is the same local hold. Respect the person's configured swipe side.
-    const id =
-      configured === "snooze" && actions.some((a) => a.id === "replyLater")
-        ? "replyLater"
-        : configured;
-    return actions.find((a) => a.id === id && !a.disabled);
+    const action = dx > 0 ? right : left;
+    return action?.disabled ? undefined : action;
   };
   function reset() {
     Animated.spring(offset, { toValue: 0, useNativeDriver: false, overshootClamping: true }).start(
@@ -27,7 +23,8 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
   }
   const pan = useStablePan({
     onMoveShouldSetPanResponderCapture: (_, g) =>
-      !selecting &&
+      // A finger that held the row until its menu opened is still down; moving it is not a swipe.
+      !anyModalOpen() &&
       Math.abs(g.dx) > 12 &&
       Math.abs(g.dx) > Math.abs(g.dy) * 1.5 &&
       !!actionFor(g.dx),
@@ -38,8 +35,7 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
       offset.setValue(Math.max(-120, Math.min(120, dx)));
     },
     onPanResponderRelease: (_, g) => {
-      if (!selecting && Math.abs(g.dx) >= 72 && Math.abs(g.dx) > Math.abs(g.dy))
-        actionFor(g.dx)?.onPress();
+      if (Math.abs(g.dx) >= 72 && Math.abs(g.dx) > Math.abs(g.dy)) actionFor(g.dx)?.onPress();
       reset();
     },
     onPanResponderTerminate: reset,

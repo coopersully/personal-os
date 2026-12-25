@@ -14,17 +14,15 @@ import { isSplit } from "./splits";
 import { canBeRefund } from "./transaction-refund";
 
 /**
- * Top-right transaction actions. Splitting is offered once a transaction has posted. Remove is offered only where the server allows it: on a
+ * One transaction's actions. Splitting is offered once a transaction has posted. Remove is offered only where the server allows it: on a
  * transaction whose account is known to be manual. Imported records keep their evidence.
  */
-export function TransactionActions({
-  item,
-  manualAccount,
-}: {
-  item: FinanceTransaction;
-  manualAccount: boolean;
-}) {
-  const t = useTheme();
+function useTransactionActions(
+  item: FinanceTransaction,
+  manualAccount: boolean,
+  /** The record is gone, so its own page closes. */
+  removed?: () => void,
+): RowAction[] {
   const { api, owner } = useFinance();
   const refresh = useRefreshTransactions();
   const [pending, setPending] = useState(false);
@@ -47,7 +45,7 @@ export function TransactionActions({
     const identity = JSON.stringify([owner, item.id, item.editRevision, item.updatedAt]);
     if (removal.current?.identity !== identity) removal.current = { identity, key: randomUUID() };
     const leave = async () => {
-      router.back();
+      removed?.();
       // Everything derived from the ledger is re-read except the removed record itself, which
       // this screen still shows until it closes and would only fail to load.
       await refresh({
@@ -146,5 +144,51 @@ export function TransactionActions({
           ],
         ),
     });
+  return actions;
+}
+
+export function TransactionActions({
+  item,
+  manualAccount,
+}: {
+  item: FinanceTransaction;
+  manualAccount: boolean;
+}) {
+  const t = useTheme();
+  const actions = useTransactionActions(item, manualAccount, router.back);
   return <Stack.Screen options={editorActionsOptions("Transaction actions", actions, t)} />;
+}
+
+const rowOrder = ["split", "refund", "edit"];
+/**
+ * What holding a transaction in a list does. Changing its category comes first, because that is
+ * what a list of transactions is mostly read for.
+ */
+export function useTransactionHold(
+  item: FinanceTransaction,
+  onSelect?: (() => void) | undefined,
+): RowAction[] {
+  const actions = useTransactionActions(item, item.manualEntry === true);
+  return [
+    // A split transaction has several categories, which its splits change.
+    ...(isSplit(item)
+      ? []
+      : [
+          {
+            id: "category",
+            label: "Change category",
+            icon: "categoryTags" as const,
+            onPress: () =>
+              router.push({
+                pathname: "/finance-transaction-edit",
+                params: { id: item.id, field: "category" },
+              }),
+          },
+        ]),
+    ...rowOrder.flatMap((id) => actions.find((action) => action.id === id) ?? []),
+    ...(onSelect
+      ? [{ id: "select", label: "Select", icon: "check" as const, onPress: onSelect }]
+      : []),
+    ...actions.filter((action) => action.destructive),
+  ];
 }

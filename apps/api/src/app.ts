@@ -12,19 +12,23 @@ import {
   type AgentConnectionGuide,
   activityVolumeQuerySchema,
   assistantDomains,
+  calendarHostScopes,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
   connectImapInputSchema,
+  coordinatorHostScopes,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
+  managedMailHostScopes,
   pinterestPinsQuerySchema,
   registerInputSchema,
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
   startGoogleAuthorizationInputSchema,
+  tasksHostScopes,
   textingAgentScopes,
   updateAccountSetupInputSchema,
   updatePinterestWallpaperSettingsInputSchema,
@@ -47,6 +51,7 @@ import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAgentOverviewService } from "./agent-overview-service.js";
+import { createAgentSetupService, workspaceAgentHost } from "./agent-setup-service.js";
 import { createAppearanceService } from "./appearance-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
@@ -171,6 +176,7 @@ import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
 
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAgentOverviewRoutes } from "./routes/agent-overview.js";
+import { registerAgentSetupRoutes } from "./routes/agent-setup.js";
 import { registerAppearanceRoutes } from "./routes/appearances.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
@@ -2349,6 +2355,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     accounts: agentAccounts,
   });
+  registerAgentSetupRoutes(
+    app,
+    createAgentSetupService({
+      db: dependencies.db,
+      now,
+      hosts: {
+        coordinator: workspaceAgentHost(coordinatorHosts, coordinatorHostScopes, now),
+        mail: workspaceAgentHost(managedMailHosts, managedMailHostScopes, now),
+        tasks: workspaceAgentHost(tasksAgentHosts, tasksHostScopes, now),
+        calendar: workspaceAgentHost(calendarAgentHosts, calendarHostScopes, now),
+      },
+    }),
+  );
   registerAgentOverviewRoutes(app, createAgentOverviewService(dependencies.db, now));
   registerAutomationHostRoutes({
     app,

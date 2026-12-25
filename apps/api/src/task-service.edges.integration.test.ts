@@ -72,6 +72,30 @@ describe.sequential("task service edges", { timeout: 30_000 }, () => {
     ).rejects.toMatchObject({ code: "not_found", message: "The Task owner was not found." });
   });
 
+  it("lists Tasks planned for today without a deadline, one page at a time", async () => {
+    const plan = (title: string, dates: { workDay?: string; dueAt?: string }) =>
+      tasks.create(
+        createTaskInputSchema.parse({ idempotencyKey: crypto.randomUUID(), title, ...dates }),
+        as("owner"),
+      );
+    await plan("Due today", { dueAt: "2026-12-10T20:00:00.000Z" });
+    await plan("Planned today", { workDay: "2026-12-10" });
+    await plan("Planned before", { workDay: "2026-12-08" });
+    await plan("Planned tomorrow", { workDay: "2026-12-11" });
+    const titles: string[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const page = await tasks.list(
+        ids.owner,
+        taskListQuerySchema.parse({ limit: 1, view: "today", ...(cursor ? { cursor } : {}) }),
+      );
+      titles.push(...page.items.map((item) => item.title));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(titles.slice(0, 2).sort()).toEqual(["Planned before", "Planned today"]);
+    expect(titles.slice(2)).toEqual(["Due today"]);
+  });
+
   it("keeps a member's shared-Project Task in the Project's List", async () => {
     const [list] = await database.db
       .insert(taskLists)

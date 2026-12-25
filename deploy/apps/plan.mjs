@@ -46,3 +46,26 @@ export function canReplaceMac({ running, frontmost, idleMs }) {
 export function canInstallPhone({ locked, waitingMs }) {
   return locked || waitingMs >= 30 * minute;
 }
+
+/** The phone went out of reach mid-command, which says nothing about the build. */
+export function lostConnection(error) {
+  return (
+    error.code === "ETIMEDOUT" ||
+    /connection (invalid|interrupted|reset|was (invalidated|interrupted|lost))|timed out|IXRemoteErrorDomain error 6\b/i.test(
+      `${error.message} ${error.cause ?? ""}`,
+    )
+  );
+}
+
+/** Keeps the finished build and tries again after 5, 10, 20, 40, then every 60 minutes. */
+export function recordLostConnection(waiting, now) {
+  const lost = (waiting.lost ?? 0) + 1;
+  return { ...waiting, lost, retryAt: now + Math.min(5 * 2 ** (lost - 1), 60) * minute };
+}
+
+/** Reads one export's output: true when the network failed, not the signing setup. */
+export function lostAppleConnection(output) {
+  return /NSURLErrorDomain|network connection was lost|Internet connection appears to be offline/i.test(
+    output,
+  );
+}

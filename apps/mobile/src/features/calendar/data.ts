@@ -163,8 +163,12 @@ export function useToday(timeZone: string | undefined): LocalDate | null {
 }
 
 /** Calendar sources share the Settings cache, so a change in either place is seen by both. */
-export function useCalendars() {
-  return useSettingsResource("calendar-sources", (api) => api.listCalendars());
+export function useCalendars(
+  /** False on a row, which uses what its screen read: a row that mounts must not read again. */
+  read = true,
+  quiet = false,
+) {
+  return useSettingsResource("calendar-sources", (api) => api.listCalendars(), read, quiet);
 }
 
 /**
@@ -373,8 +377,8 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
  * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
  * free time, computed by the API from every shown calendar with repeating events expanded.
  */
-function useDisplaySelectionRevision() {
-  const calendars = useCalendars();
+function useDisplaySelectionRevision(enabled = true, quiet = false) {
+  const calendars = useCalendars(enabled, quiet);
   return {
     selection:
       calendars.data
@@ -385,8 +389,12 @@ function useDisplaySelectionRevision() {
   };
 }
 
-export function useCalendarToday(enabled = true) {
-  const { selection, sources } = useDisplaySelectionRevision();
+export function useCalendarToday(
+  enabled = true,
+  /** The page tells a failed read in its own way. */
+  quiet = false,
+) {
+  const { selection, sources } = useDisplaySelectionRevision(enabled, quiet);
   const { api, epoch, owner } = useCalendarScope();
   const read = useQuery({
     queryKey: ["calendar", owner, epoch, "today", selection],
@@ -394,9 +402,11 @@ export function useCalendarToday(enabled = true) {
     enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
     refetchInterval: 5 * 60_000,
+    meta: { scopedReadFeedback: quiet },
   });
   return {
     ...read,
+    calendars: sources.data,
     data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,
     isError: read.isError || sources.isError,

@@ -17,6 +17,7 @@ import { LookButton } from "../appearance/look-editor";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { FormSave, FormSaveSpace } from "./form-save";
+import { useGoalMenu } from "./goal-actions";
 import { useGoalActions, useGoals, useMoneyGoals } from "./goal-data";
 import {
   type GoalDraft,
@@ -30,17 +31,7 @@ import {
 import { useHabits } from "./habit-data";
 import { NewGoal } from "./new-goal-page";
 import { SearchableChoice } from "./searchable-choice";
-import {
-  Action,
-  Choice,
-  confirm,
-  Field,
-  FormBody,
-  Section,
-  State,
-  TitleField,
-  ToggleRow,
-} from "./ui";
+import { Action, Choice, Field, FormBody, Section, State, TitleField, ToggleRow } from "./ui";
 
 export function GoalEditorScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -98,36 +89,11 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
       undefined,
       () => ({ message: "Goal saved" }),
     );
-  const setStatus = (status: Goal["status"], message: string) => {
-    if (!opened) return;
-    const before = goal?.status ?? opened.status;
-    void action.run(
-      "Saving…",
-      () => api.updateGoal(opened.id, { status }),
-      close,
-      undefined,
-      () => ({ message }),
-      () => api.updateGoal(opened.id, { status: before }),
-    );
-  };
-  const remove = () =>
-    confirm(
-      "Delete this goal?",
-      "Its projects, habits and tasks stay. This can’t be undone.",
-      () => {
-        if (!opened) return;
-        void action.run(
-          "Deleting…",
-          () => api.deleteGoal(opened.id),
-          close,
-          undefined,
-          () => ({ message: "Goal deleted" }),
-        );
-      },
-      true,
-    );
-  const status = goal?.status ?? "active";
-  const blocked = action.pending || dirty;
+  const menu = useGoalMenu(opened && { ...opened, status: goal?.status ?? opened.status }, {
+    action,
+    disabled: action.pending || dirty,
+    done: close,
+  });
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen
@@ -139,48 +105,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
             disabled: action.pending,
             onPress: () => router.back(),
           }),
-          ...editorOppositeActionsOptions(
-            "Goal actions",
-            opened
-              ? [
-                  ...(status === "active"
-                    ? [
-                        {
-                          id: "complete",
-                          label: "Mark complete",
-                          icon: "check" as const,
-                          disabled: blocked,
-                          onPress: () => setStatus("completed", "Goal completed"),
-                        },
-                        {
-                          id: "pause",
-                          label: "Pause goal",
-                          icon: "clock" as const,
-                          disabled: blocked,
-                          onPress: () => setStatus("paused", "Goal paused"),
-                        },
-                      ]
-                    : [
-                        {
-                          id: "resume",
-                          label: "Make active",
-                          icon: "refresh" as const,
-                          disabled: blocked,
-                          onPress: () => setStatus("active", "Goal active again"),
-                        },
-                      ]),
-                  {
-                    id: "delete",
-                    label: "Delete goal",
-                    icon: "trash" as const,
-                    destructive: true,
-                    disabled: blocked,
-                    onPress: remove,
-                  },
-                ]
-              : [],
-            t,
-          ),
+          ...editorOppositeActionsOptions("Goal actions", menu, t),
         }}
       />
       <FormBody>

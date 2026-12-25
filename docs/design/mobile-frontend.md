@@ -1413,7 +1413,7 @@ behind white badge counts and the navigation tint for the selected icon.
 The five Finances pages reserve at least 100 points on iPhone.
 Mail on iPhone owns a single dock so it can show the selected inboxes’ unread count, pending
 Decisions when enabled and Chat. New message is the round button, disabled without a sender.
-Without an agent Inbox is the only page, so Mail shows no bar.
+Without an agent the bar has Inbox and Sorted, and Decisions while a new sender waits.
 Narrow browser windows reserve the icon row in normal flow as the visible viewport changes.
 The fade can overlap scrolling lists. On Assistant and Chat it stays clear of the composer.
 Wide browser windows keep their sidebar. Details and editors above the workspace have no dock.

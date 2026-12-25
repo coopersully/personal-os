@@ -87,7 +87,7 @@ export function Dock({
     ? workspacePages[owner]
     : workspacePages[owner]?.filter((p) => p.name !== "chat" && (asking || p.name !== "review"));
   const pages = (destinations as readonly WorkspacePageDefinition[] | undefined)?.filter(
-    (page) => Platform.OS !== "ios" || !page.apart,
+    (page) => (Platform.OS !== "ios" || !page.apart) && (Platform.OS !== "web" || !page.phone),
   );
   const selected = selectedPage(path);
   const row = useRef<ComponentRef<typeof View>>(null);

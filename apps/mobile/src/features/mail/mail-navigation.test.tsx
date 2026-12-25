@@ -180,6 +180,7 @@ it("starts with every inbox checked, updates the dock title and composes from th
   expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
     "Decisions",
     "Inbox",
+    "Sorted",
     "Chat",
   ]);
 });
@@ -203,13 +204,16 @@ it("never badges the inbox with an unread count, which is not an ask", () => {
   }
 });
 
-it("needs no bar until a Mail agent brings Decisions and Chat", () => {
+it("has only Inbox and Sorted until a Mail agent brings Decisions and Chat", () => {
   host.active = false;
   try {
     render(<MailNavigation />);
-    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
+      "Inbox",
+      "Sorted",
+    ]);
     expect(screen.getByRole("button", { name: "New message" })).toBeTruthy();
-    expect(screen.getByLabelText("Page clearance")).toHaveTextContent("0");
+    expect(screen.getByLabelText("Page clearance")).not.toHaveTextContent(/^0$/);
   } finally {
     host.active = true;
   }
@@ -226,7 +230,10 @@ it("brings Decisions without an agent only while a new sender waits", () => {
     nav.path = "/mail";
     queue.rows = [];
     view.rerender(<MailNavigation />);
-    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "Inbox",
+      "Sorted",
+    ]);
   } finally {
     host.active = true;
     queue.rows = [];

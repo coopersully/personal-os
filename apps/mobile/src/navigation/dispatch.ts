@@ -75,6 +75,7 @@ export const expoPaths: ReadonlySet<string> = new Set([
   "/mail/chat",
   "/mail/compose",
   "/mail/mailboxes",
+  "/mail/sorted",
   "/tasks/project",
   // A shared Project: its people and link, and the invite a link opens.
   "/join",

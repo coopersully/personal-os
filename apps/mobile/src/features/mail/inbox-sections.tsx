@@ -23,7 +23,7 @@ import { SwipeConversation } from "./swipe-conversation";
 /** Rows in each group before it offers the rest. */
 const SHOWN = 3;
 
-export function InboxSectionTitle({ title, count }: { title: string; count?: number }) {
+function InboxSectionTitle({ title, count }: { title: string; count?: number }) {
   const t = useTheme();
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexShrink: 1 }}>
@@ -135,6 +135,9 @@ const filingIcon: Record<MailFiling, IconName> = {
   code: "key",
 };
 
+export const filedCount = (groups: readonly MailGlanceFiled[] = []) =>
+  groups.reduce((total, { count }) => total + count, 0);
+
 /** A week of filed mail as a few rows, one for each kind. Nothing in it needs the person. */
 function FiledGroups({
   groups,
@@ -146,7 +149,7 @@ function FiledGroups({
   const t = useTheme();
   return (
     <>
-      <InboxSectionTitle title="Filed this week" />
+      <InboxSectionTitle title="Filed this week" count={filedCount(groups)} />
       <Group>
         {groups.map(({ filing, count, senders }, index) => (
           <Pressable
@@ -187,9 +190,8 @@ function FiledGroups({
 }
 
 /**
- * The first page of the inbox in groups: who needs the person, who they are waiting on, and
- * unread account notices. A group with nothing in it is left out. `summary` is
- * the agent's note and the new-sender card.
+ * The inbox in groups: who needs the person, who they are waiting on, unread account notices and
+ * what was filed. A group with nothing in it is left out.
  */
 export function InboxSections({
   glance,
@@ -198,7 +200,6 @@ export function InboxSections({
   hold,
   search,
   filed,
-  summary,
 }: {
   glance: MailGlance | undefined;
   /** The first page of conversations, so paging further down adds nothing up here. */
@@ -209,7 +210,6 @@ export function InboxSections({
   search: (query: string) => void;
   /** Opens one kind of filed mail. */
   filed: (filing: MailFiling) => void;
-  summary?: ReactNode;
 }) {
   const { timeZone } = useMail();
   const expectNoReply = useExpectNoReply();
@@ -223,35 +223,37 @@ export function InboxSections({
   return (
     <>
       {needs.length > 0 && glance && (
-        <Group
-          more={
-            glance.counts.needReply > needs.length && (
-              <ShowAll
-                count={glance.counts.needReply}
-                what="that need a reply"
-                onPress={() => search("reply:needed")}
-              />
-            )
-          }
-        >
-          {needs.map((need, index) => {
-            const thread = asking.get(need.threadId);
-            return (
-              <PersonRow
-                key={need.threadId}
-                divided={index > 0}
-                from={need.from}
-                title={senderName(need.from)}
-                detail={`${subjectText(need.subject)}${need.draftReady ? " · draft ready" : ""}`}
-                time={messageTime(need.waitingSince)}
-                onPress={() => open(need.threadId)}
-                hold={thread && hold(thread)}
-              />
-            );
-          })}
-        </Group>
+        <>
+          <InboxSectionTitle title="Needs a reply" count={glance.counts.needReply} />
+          <Group
+            more={
+              glance.counts.needReply > needs.length && (
+                <ShowAll
+                  count={glance.counts.needReply}
+                  what="that need a reply"
+                  onPress={() => search("reply:needed")}
+                />
+              )
+            }
+          >
+            {needs.map((need, index) => {
+              const thread = asking.get(need.threadId);
+              return (
+                <PersonRow
+                  key={need.threadId}
+                  divided={index > 0}
+                  from={need.from}
+                  title={senderName(need.from)}
+                  detail={`${subjectText(need.subject)}${need.draftReady ? " · draft ready" : ""}`}
+                  time={messageTime(need.waitingSince)}
+                  onPress={() => open(need.threadId)}
+                  hold={thread && hold(thread)}
+                />
+              );
+            })}
+          </Group>
+        </>
       )}
-      {summary}
       {waiting.length > 0 && glance && (
         <>
           <InboxSectionTitle title="Waiting on" count={glance.counts.waiting} />

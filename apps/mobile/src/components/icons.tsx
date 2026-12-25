@@ -76,6 +76,7 @@ export const icons = {
   dockChat: require("../../assets/navigation/DockChat.png"),
   more: require("../../assets/navigation/MoreHorizontalFilled.png"),
   memory: require("../../assets/navigation/Sparkle.png"),
+  summary: require("../../assets/navigation/Sparkle.png"),
   bolt: require("../../assets/navigation/Bolt.png"),
   lock: require("../../assets/navigation/Lock.png"),
 
@@ -137,6 +138,7 @@ export const selectedIcons = {
   profile: require("../../assets/navigation/UserFilled.png"),
   comment: require("../../assets/navigation/ChatRound.png"),
   note: require("../../assets/navigation/FileTextFilled.png"),
+  categoryLayers: require("../../assets/navigation/LayersFilled.png"),
   views: require("../../assets/navigation/ListTodoFilled.png"),
   pin: require("../../assets/navigation/PinFilled.png"),
   history: require("../../assets/navigation/HistoryFilled.png"),

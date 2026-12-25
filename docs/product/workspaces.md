@@ -232,8 +232,8 @@ The one toast offers Undo. An email with no text shows its files in place of an 
 
 ### New senders
 
-The first mail from someone the person has never corresponded with asks one yes/no question at
-the top of the inbox: “Pat is new. Let them in?”. It is swipeable and has Undo. No keeps that
+The first mail from someone the person has never corresponded with asks one yes/no question on
+Mail's Decisions page: “Let Pat in?”. It is swipeable and has Undo. Screen out keeps that
 sender out of the sorted inbox without deleting any mail; the answer can be reversed under
 Settings → Mail → New senders. People the person has written to, addresses whose first message is
 older than fourteen days and machine-style senders are never screened. Screening is a plain rule
@@ -290,7 +290,7 @@ sends mail or changes anything at the provider. Agents read the same state with
 
 ### Manage Mail
 
-After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail agent, the inbox menu offers **Add an agent**. Person-facing Mail text says “agent”: no screen, toast, accessibility label or notification says inbox upkeep, host, subscription host or Manage Mail. Those remain internal names in code, APIs and agent instructions. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
+After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone it lies over the blurred list, under the page's drawing, and stays short. The header's X dismisses it and turns back into the menu, whose first row shows it again. Without an active Mail agent, the inbox menu offers **Add an agent**. Person-facing Mail text says “agent”: no screen, toast, accessibility label or notification says inbox upkeep, host, subscription host or Manage Mail. Those remain internal names in code, APIs and agent instructions. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
 
 Decisions live in their own tab, which also asks about new senders. Users can create a list from the filter row or hold a list to rename it, edit its details, or change who manages it. Turning off agent management preserves membership and reserves edits for the owner.
 

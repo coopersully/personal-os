@@ -220,7 +220,7 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
   an event, **Reply** when a person asked something, otherwise **Got it**.
 - **Status line.** One line under the inbox heading: “3 need a reply”, “2 waiting on others”, “41
   handled today”, leaving out zero parts. Each part is its own button. With nothing outstanding it reads “Nothing needs you right now”.
-  It is hidden in a list, the Filed view and search results.
+  It is hidden in a list, the Filed view and search results. iPhone has the Sorted page instead.
 - **Move to inbox.** In the Filed view each conversation offers Move to inbox. The result is one
   Sonner toast with a six-second Undo; the rules never file that conversation again.
 
@@ -231,11 +231,11 @@ clients that do not ask for rules see the provider inbox unchanged.
 
 - **When.** The newest inbox conversation from a person (not a machine-style address) whose first
   message arrived in the last fourteen days, whom the person has never written to from any
-  connected account, and who has not been answered. One card at a time, at the top of the sorted
-  inbox; hidden in lists, the Filed view, search and selection.
-- **Card.** Two lines, “Pat is new. Let them in?” and the subject (with “2 more waiting” when others
-  are), then No and Yes. Swipe right lets them in; swipe left screens
-  them out.
+  connected account, and who has not been answered. One question at a time, on the
+  Decisions page after everything else Mail asks. Nothing is asked in the inbox. Without an agent,
+  Decisions is in the bar only while someone waits.
+- **Card.** The [shared card](../decisions.md): “Let Pat in?” with their first words as the picture, then
+  **Screen out** and **Let in**. Tapping the picture opens the message.
 - **Feedback.** A toast with a six-second Undo that clears the answer and brings the card
   back. Screening out says the mail stays out of the inbox; nothing is deleted.
 - **Settings.** Settings → Mail → New senders lists every answer with the opposite action (Let in
@@ -251,12 +251,13 @@ clients that do not ask for rules see the provider inbox unchanged.
   conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
   deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
 - **Learned.** Under the recap, each habit Mail learned from the person has its own Undo.
-- **Filed this week.** On iPhone the inbox groups the last seven days of filed mail into Receipts,
+- **Filed this week.** On iPhone the Sorted page groups the last seven days of filed mail into Receipts,
   Builds and testing, Newsletters and updates, and Sign-in codes, each with its newest senders and
-  a count. A row opens that kind; a kind with nothing in it is left out.
+  a count. A row opens that kind on the Inbox page; a kind with nothing in it is left out.
 - **You decided.** Decisions is titled by how many are open (“3 decisions”), counting replies,
   rules, questions and new senders, in that order. Under the stack, the
   latest five senders let in or screened out each have Undo, which asks about them again.
+- **On iPhone** “14 handled today” is at the top of the Sorted page and opens the same recap.
 - **Empty day.** With nothing handled that part is left out and there is no recap.
 
 ### What needs you
@@ -457,7 +458,7 @@ Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Sn
 
 On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
 
-The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and has one Send at the bottom right. Send saves the message, then holds it for ten seconds with Undo; leaving the app sends it at once. Undo leaves it in Drafts. Closing the composer keeps what was typed as a draft. An unsent draft waiting on a conversation shows under it with Edit and Review and send, and that review is kept, because the person may not have written it. The browser keeps its review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+The dock has Decisions, Inbox, Sorted and Chat, with a separate compose button above it. Without an agent it has Inbox and Sorted, and Decisions while a new sender waits. **Inbox** is the drawing of the letter waiting longest and the plain list of conversations. **Sorted** is a plain page of the same mail in groups: Needs a reply, Waiting on, Account notices and Filed this week. “Show all” and a kind of filed mail open on the Inbox page. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and has one Send at the bottom right. Send saves the message, then holds it for ten seconds with Undo; leaving the app sends it at once. Undo leaves it in Drafts. Closing the composer keeps what was typed as a draft. An unsent draft waiting on a conversation shows under it with Edit and Review and send, and that review is kept, because the person may not have written it. The browser keeps its review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
 
 iPhone conversation avatars use the connected account photo when the sender address matches.
 Organization senders can use a cached site icon. The lookup sends only the public registrable
@@ -496,10 +497,14 @@ available rules or stewardship questions and offers manual inbox review. Keeping
 advances locally. Archiving requires an explicit action on the conversation.
 
 On iPhone, the Inbox badge counts unread mail in the selected inboxes. Each conversation with an
-open decision has a white hand on a Mail-colored badge beside its timestamp. The Inbox summary
-floats under search. Its backdrop blurs the entire paragraph and feathers below the text. Closing
-it restores the Inbox options menu in the same position. The menu opens the summary, starts
-selection, or opens Mail settings. Holding a row opens its menu, which has Select
+open decision has a white hand on a Mail-colored badge beside its timestamp. The summary
+lies over the list: one sentence, up to two lines from the agent, when it was written and one
+button, **Reply to Dana**. The list is blurred behind it and holds still. The drawing, the header and
+the dock stay as they are. The header's “…” is an X while it is open. The X, or a tap on the blur,
+dismisses it, and “…” starts with **Show summary**. A new summary opens by itself once, and never over
+a list being read; the device remembers the last one dismissed. Without an agent the sentence alone
+opens once a day while someone is waiting. The browser and the Mac show the agent's words over the
+list, with the X in the place of the Inbox options button. Holding a row opens its menu, which has Select
 ([press and hold](../press-and-hold.md)). The selection bar provides
 select all, read, unread, archive, snooze, and cancel.
 

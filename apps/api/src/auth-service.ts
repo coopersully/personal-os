@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   accessTokens,
   accountActionTokens,
@@ -88,6 +88,12 @@ const allScopes = new Set<AccessScope>([
   "tasks:write",
 ]);
 const inactiveNewTokenScopes = new Set<AccessScope>(["automations:write"]);
+/** Checked when no account matches, so a faster answer never reveals who has one. */
+const absentPasswordHash = [
+  "scrypt",
+  randomBytes(16).toString("base64url"),
+  randomBytes(64).toString("base64url"),
+].join("$");
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type AccountActionPurpose = "email_verification" | "password_reset";
@@ -672,8 +678,11 @@ export function createAuthService(options: AuthServiceOptions) {
         .from(users)
         .where(eq(users.email, input.email))
         .limit(1);
-      if (!credential || !(await verifyPassword(input.password, credential.passwordHash)))
-        throw invalid();
+      const verified = await verifyPassword(
+        input.password,
+        credential?.passwordHash ?? absentPasswordHash,
+      );
+      if (!credential || !verified) throw invalid();
       // Password verification must not hold a connection. A reset or account edit during
       // verification invalidates the old credentials before this short issuance lock.
       return db.transaction(async (transaction) => {

@@ -18,6 +18,8 @@ asked for this on December 24, 2026. The rules are in
 - [x] The rebuilt pages' cards and headings arrive, and the memory sky, the week's towers, a ritual's steps
   and the agents' night draw themselves.
 - [x] Mail: the inbox rows arrive one after another, and so does an opened conversation or its summary.
+- [x] A tap during a fade leaves every block fully visible, also before its turn has come.
+- [x] Drawings and progress bars don't play again on a return to their page.
 
 ## Evidence
 
@@ -31,4 +33,5 @@ asked for this on December 24, 2026. The rules are in
 
 ## Remaining
 
+- [ ] Repeat the tap test in the iPhone simulator on Today, Memory and Tasks.
 - [ ] Watch it on an iPhone.

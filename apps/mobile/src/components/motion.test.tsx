@@ -20,7 +20,7 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-type Run = { to: number; delay: number; end: () => void; stopped: boolean };
+type Run = { to: number; delay: number; begin: () => void; end: () => void; stopped: boolean };
 const h = vi.hoisted(() => ({
   runs: [] as Run[],
   reduced: async () => false,
@@ -32,9 +32,20 @@ vi.mock("react-native", async () => {
   const { useLayoutEffect, useState } = await import("react");
   class Value {
     listeners = new Set<(state: { value: number }) => void>();
-    constructor(public value: number) {}
+    /** Set by the first native animation. From then on iOS ignores what React says about the view. */
+    native = false;
+    onScreen: number;
+    constructor(public value: number) {
+      this.onScreen = value;
+    }
     setValue(value: number) {
+      this.onScreen = value;
+      this.report(value);
+    }
+    /** What JavaScript is told, which changes nothing on screen for a native value. */
+    report(value: number) {
       this.value = value;
+      if (!this.native) this.onScreen = value;
       for (const listener of [...this.listeners]) listener({ value });
     }
     addListener(listener: (state: { value: number }) => void) {
@@ -58,7 +69,7 @@ vi.mock("react-native", async () => {
   type Moving = Value | { of: Value; read: () => string | number };
   const read = (value: unknown) =>
     value instanceof Value
-      ? value.value
+      ? value.onScreen
       : value && typeof value === "object" && "read" in value
         ? (value as { read: () => unknown }).read()
         : value;
@@ -72,12 +83,15 @@ vi.mock("react-native", async () => {
   }: PropsWithChildren<{ style?: unknown; testID?: string }>) => {
     const [, draw] = useState(0);
     const all = flat(style);
+    const [held, hold] = useState<Value>();
+    const fade = all.opacity instanceof Value ? all.opacity : held;
     const moving = [all.opacity, all.width, ...(all.transform ?? []).flatMap(Object.values)];
     useLayoutEffect(() => {
       const values = moving.map((item) =>
         item instanceof Value ? item : (item as { of?: Value })?.of,
       );
       const listener = () => draw((count) => count + 1);
+      if (all.opacity instanceof Value) hold(all.opacity);
       for (const value of values) value?.addListener(listener);
       return () => {
         for (const value of values) value?.removeListener(listener);
@@ -89,7 +103,12 @@ vi.mock("react-native", async () => {
         data-testid={testID}
         data-moving=""
         data-scale={scale === undefined ? undefined : String(read(scale))}
-        style={{ opacity: read(all.opacity), width: read(all.width) } as CSSProperties}
+        style={
+          {
+            opacity: fade?.native ? fade.onScreen : read(all.opacity),
+            width: read(all.width),
+          } as CSSProperties
+        }
       >
         {children}
       </div>
@@ -131,9 +150,13 @@ vi.mock("react-native", async () => {
           useNativeDriver,
         }: { toValue: number; delay?: number; useNativeDriver: boolean },
       ) => {
-        const run: Run = { to: toValue, delay, end: () => {}, stopped: false };
+        const run: Run = { to: toValue, delay, begin: () => {}, end: () => {}, stopped: false };
         return {
           start: (done: (result: { finished: boolean }) => void) => {
+            run.begin = () => {
+              value.native = useNativeDriver;
+              value.onScreen = 0.4;
+            };
             run.end = () => {
               value.setValue(toValue);
               done({ finished: true });
@@ -143,7 +166,7 @@ vi.mock("react-native", async () => {
           stop: () => {
             run.stopped = true;
             // iOS reports where a native animation stopped a moment later, over whatever was set.
-            if (useNativeDriver) queueMicrotask(() => value.setValue(0.4));
+            if (value.native) queueMicrotask(() => value.report(0.4));
           },
         };
       },
@@ -253,6 +276,8 @@ it("finishes everything on a tap, and still gives the tap to what is under it", 
   await act(async () => {});
   view.rerender(app(true));
   expect(opacity("second")).toBe("0");
+  // The first block is halfway, and the second still waits for its turn.
+  act(() => h.runs[0]?.begin());
   const button = screen.getByRole("button", { name: "Pay" });
   fireEvent.mouseDown(button);
   fireEvent.click(button);
@@ -310,8 +335,12 @@ it("fills a bar once, then moves it only when its amount changes", () => {
       <MeterFill percent={percent} />
     </div>
   );
+  const cached = render(bar(40));
+  expect(h.runs).toHaveLength(0);
+  cached.unmount();
   const width = () => (screen.getByTestId("bar").firstElementChild as HTMLElement).style.width;
-  const view = render(bar(40));
+  const view = render(<Placeholder />);
+  view.rerender(bar(40));
   expect(width()).toBe("0%");
   act(() => h.runs[0]?.end());
   expect(width()).toBe("40%");
@@ -402,6 +431,9 @@ it.each(drawings)("draws the %s once, and ends on exactly the still drawing", (_
   const final = still.container.innerHTML.replace(/_r_\w+_/g, "id");
   still.unmount();
   setMotionStill(false);
+  // Memory's sky is empty while it loads, which must not use up the one time it is drawn.
+  render(<MemorySkyArt clusters={[]} />).unmount();
+  h.runs = [];
   const view = render(picture);
   const now = () => view.container.innerHTML.replace(/_r_\w+_/g, "id");
   expect(now()).not.toBe(final);
@@ -409,18 +441,26 @@ it.each(drawings)("draws the %s once, and ends on exactly the still drawing", (_
   expect(now()).toBe(final);
   view.rerender(picture);
   expect(h.runs).toHaveLength(1);
+  // Coming back to the page shows it finished.
+  view.unmount();
+  expect(render(picture).container.innerHTML.replace(/_r_\w+_/g, "id")).toBe(final);
+  expect(h.runs).toHaveLength(1);
 });
 
-it("stops a drawing that leaves the screen, and settles one when motion is turned off", () => {
+it("stops a drawing that leaves the screen, keeps one that is renamed, and settles one when motion is turned off", () => {
   const seen: number[] = [];
-  function Drawn() {
-    seen.push(useDrawing());
+  function Drawn({ name }: { name: string }) {
+    seen.push(useDrawing(name));
     return null;
   }
-  const view = render(<Drawn />);
+  const view = render(<Drawn name="left" />);
   view.unmount();
   expect(h.runs[0]?.stopped).toBe(true);
-  render(<Drawn />);
+  render(<Drawn name="settled" />);
+  const edited = render(<Drawn name="old goal" />);
+  const runs = h.runs.length;
+  edited.rerender(<Drawn name="new goal" />);
+  expect(h.runs).toHaveLength(runs);
   act(() => setMotionStill(true));
   expect(seen.at(-1)).toBe(1);
 });

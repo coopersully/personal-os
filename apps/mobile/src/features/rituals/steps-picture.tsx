@@ -20,7 +20,7 @@ export function stepPoints(count: number) {
 
 /** The ritual's path across the sky, with one dot for each step. */
 export function StepsArc({ count, ink }: { count: number; ink: string }) {
-  const progress = useDrawing();
+  const progress = useDrawing("ritual steps");
   return (
     <>
       <Path

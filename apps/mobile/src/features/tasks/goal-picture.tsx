@@ -15,7 +15,7 @@ export function Summit({
   you?: string | undefined;
   summit: string;
 }) {
-  const progress = useDrawing();
+  const progress = useDrawing(`goal ${summit}`);
   const { you: at, behind, ahead } = climb(share * step(progress, 0, 0.9));
   const words = step(progress, 0.75, 1);
   // Ends beside the dot, or starts at the edge while the dot is still near it.

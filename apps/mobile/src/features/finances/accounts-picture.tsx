@@ -36,7 +36,7 @@ export function NetWorthLayers({
   currency?: string | null | undefined;
   height?: number;
 }) {
-  const progress = useDrawing();
+  const progress = useDrawing("net worth");
   const drawing = netWorthLayers(layers, owed, height, at);
   if (!drawing) return null;
   const { ground } = drawing;

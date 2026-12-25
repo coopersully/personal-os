@@ -23,7 +23,7 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
   const id = useId().replace(/:/g, "");
   const color = tight ? "#ffe0b0" : "#c9f5d9";
   const { sun, start, keep } = shape;
-  const progress = useDrawing();
+  const progress = useDrawing("runway");
   const drawn = step(progress, 0, 0.85) * 390;
   const rise = step(progress, 0.1, 0.8);
   const reached = (x: number) => Math.min(1, Math.max(0, (drawn - x) / 40));

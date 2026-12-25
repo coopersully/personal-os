@@ -457,6 +457,16 @@ describe("Cloud storage", () => {
     await waitFor(() => expect(h.toast[said]).toHaveBeenCalled());
     expect(h.api.getCloudStorage).toHaveBeenCalledTimes(2);
   });
+  it("never opens an address that isn’t a secure page", async () => {
+    show(
+      <CloudStorageScreen />,
+      storage({ questions: [question({ url: "http://drive.google.com/drive/trash" })] }),
+    );
+    await press(/^Open the trash/);
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+    expect(h.openURL).not.toHaveBeenCalled();
+    expect(h.api.answerCloudQuestion).not.toHaveBeenCalled();
+  });
   it("answers an agent’s request and shows its files first", async () => {
     const asked = question({
       accountId: "dropbox-1",
@@ -532,6 +542,19 @@ describe("one account", () => {
     expect(await screen.findByText(/Apple doesn’t say which plan you have/)).toBeTruthy();
     expect(screen.getByText("MacBook")).toBeTruthy();
     expect(screen.queryByText("What agents can do")).toBeNull();
+  });
+  it("lets the person correct a guessed plan", async () => {
+    h.params = { id: "icloud-1" };
+    h.api.updateCloudAccount = vi.fn(async () => storage());
+    show(<CloudAccountScreen />);
+    await screen.findByText(/Apple doesn’t say which plan you have/);
+    await press(/^Your plan/);
+    fireEvent.click(await screen.findByRole("radio", { name: /^6 TB/ }));
+    await waitFor(() =>
+      expect(h.api.updateCloudAccount).toHaveBeenCalledWith("icloud-1", {
+        totalBytes: 6 * 1024 * GB,
+      }),
+    );
   });
   it("explains the wait for a Mac", async () => {
     h.params = { id: "icloud-1" };

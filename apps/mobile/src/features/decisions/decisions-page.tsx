@@ -1,13 +1,15 @@
 import type { PropsWithChildren } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { Screen } from "../../components/screen";
 
-/** A Decisions route: the browser shell already scrolls and pads it, the iPhone needs both. */
+/** A Decisions route. No shell pads or scrolls a page, so each one brings its own frame. */
 export function DecisionsPage({
   workspace,
   children,
 }: PropsWithChildren<{ workspace: "tasks" | "calendar" | "mail" | "finances" }>) {
-  const content = <View style={{ gap: 12 }}>{children}</View>;
-  if (Platform.OS === "web") return content;
-  return <Screen refreshScope={["decisions", workspace]}>{content}</Screen>;
+  return (
+    <Screen refreshScope={["decisions", workspace]}>
+      <View style={{ gap: 12 }}>{children}</View>
+    </Screen>
+  );
 }

@@ -27,6 +27,8 @@ can show real records from every other workspace. The design and its reasons are
 - [ ] Build the iPhone app again. `react-native-webview` is a new native part, so an older build can't open
       Notes from a web update.
 - [ ] Look at the editor on a real iPhone: the keyboard, the bar above it, and Run.
+- [ ] On iPhone, a note opened from a task has an empty strip above its header. A workspace page shown inside
+      a sheet still leaves room for the status bar (`workspace-chrome.tsx`).
 - [ ] Nightly upkeep: title, link and fill fields with Undo, and ask before merging pages.
 - [ ] Notion import, images, Notes in Today and in the search that covers every workspace.
 
@@ -52,3 +54,6 @@ can show real records from every other workspace. The design and its reasons are
 - Used in a browser on December 25, 2026 at phone and desktop sizes, light and dark: writing with Markdown
   marks, `/`, tables, running HTML with a script, records, collections, history, Trash, two windows on one
   page, and writing offline.
+- Used in an iPhone 17 Pro simulator on December 25, 2026, in a Release build of `e6038332`: every workspace
+  draws, and writing, `/`, Run, the keyboard bar, Markdown, collections, a note from a task, Trash with Undo
+  and reopening the app all work.

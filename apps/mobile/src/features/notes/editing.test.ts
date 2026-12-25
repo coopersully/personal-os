@@ -1,5 +1,6 @@
 import type { NoteBlock } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
+import { findChoices } from "./add-menu";
 import {
   addLink,
   foldedBlocks,
@@ -245,6 +246,8 @@ describe("marks and places", () => {
   });
   it("opens the menu after a slash that starts a word", () => {
     expect(slashQuery(text("a", "/ta"), at(3))).toEqual({ query: "ta", from: 0, to: 3 });
+    expect(slashQuery(text("a", "/to-do"), at(6))).toEqual({ query: "to-do", from: 0, to: 6 });
+    expect(findChoices("to-do")[0]?.label).toBe("To-do");
     expect(slashQuery(text("a", "and/or"), at(6))).toBeNull();
     expect(slashQuery(text("a", "this and / or"), at(13))).toBeNull();
     expect(slashQuery(text("a", "x /"), at(3))).toMatchObject({ query: "" });

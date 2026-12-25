@@ -15,6 +15,9 @@ rules are in [action feedback](../design/feedback.md).
 - [x] A failure never shows the network’s or the code’s own words (`plainReason`): first setup, Today setup,
   rituals, goals, Mail recap, notifications and invites.
 - [x] The five questions are in the design docs, `AGENTS.md`, the frontend skill and the code standards.
+- [x] On an iPhone the words had no width, so every toast was a narrow, tall shape with nothing to read. The
+  library's text box has `flex: 1`, which the iPhone's layout engine combines with an "auto" basis as zero.
+  Browsers do not, and the toasts had only been looked at in a browser.
 
 ## Evidence
 
@@ -30,4 +33,4 @@ rules are in [action feedback](../design/feedback.md).
 
 ## Remaining
 
-- [ ] Look at it on an iPhone.
+- [ ] Look at every kind on an iPhone, in light, dark and large text.

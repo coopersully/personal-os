@@ -82,9 +82,7 @@ type Shown = {
 
 /** A notice with more than one line of words puts its button below them, at the bottom right. */
 const stacked = {
-  styles: {
-    textContainer: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" },
-  },
+  styles: { textContainer: { flexDirection: "column", alignItems: "stretch" } },
   actionButtonStyle: { borderLeftWidth: 0, paddingLeft: spacing.lg, marginLeft: "auto" },
 } satisfies Partial<Shown>;
 /** About as many letters as fit on one line beside a button. */
@@ -118,7 +116,7 @@ export function TimedToast({ toastId, children }: PropsWithChildren<{ toastId: T
         {...(variant === "success" && action && !waits ? { ring: time } : {})}
       />
     ) : undefined;
-  const tall = !!action && (!!description || (title?.length ?? 0) > lineLetters);
+  const tall = !!description || (!!action && (title?.length ?? 0) > lineLetters);
   return (
     <View
       pointerEvents="box-none"
@@ -276,16 +274,16 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           },
           info: { paddingLeft: 18 },
           toastContentStyle: { gap: 10, alignItems: "center" },
-          // The title and its button share one line; a description takes the full width below.
+          // The title and its button share one line; `stacked` puts them in a column instead.
           textContainerStyle: {
-            // Each part by name: in a browser `flex: 0` would also take the width of its words away.
+            // The library's `flex: 1` makes an iPhone read an "auto" basis as zero, which leaves the
+            // words no width at all. In a browser `flex: 0` would do the same.
+            ...(!web && { flex: 0 }),
             flexGrow: 0,
             flexShrink: 1,
             flexBasis: "auto",
             flexDirection: "row",
-            flexWrap: "wrap",
             alignItems: "center",
-            columnGap: spacing.md,
           },
           titleStyle: {
             color: inverse.foreground,
@@ -313,6 +311,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
             borderLeftWidth: 1,
             borderLeftColor: inverse.separator,
             paddingVertical: 0,
+            marginLeft: spacing.md,
             paddingLeft: spacing.md,
             paddingRight: 0,
             backgroundColor: "transparent",

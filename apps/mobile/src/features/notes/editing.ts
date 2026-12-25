@@ -515,7 +515,7 @@ export function neighbor(
 /** What is typed after a `/` at the start of a line or after a space, or null. "and / or" is words. */
 export function slashQuery(block: NoteBlock | undefined, { start, end }: Selection) {
   if (!block || !hasBlockText(block) || block.type === "code" || start !== end) return null;
-  const match = /(?:^|\s)\/((?:[\p{L}\p{N}][\p{L}\p{N} ]{0,19})?)$/u.exec(
+  const match = /(?:^|\s)\/((?:[\p{L}\p{N}][\p{L}\p{N} -]{0,19})?)$/u.exec(
     block.text.slice(0, start),
   );
   if (!match) return null;

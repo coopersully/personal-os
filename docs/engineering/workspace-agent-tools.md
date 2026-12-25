@@ -24917,7 +24917,7 @@ Correct an account's name, kind, institution, manual balance, ownership, or plan
 
 ## update_finance_income_stream
 
-Accept or pause an inferred income stream using its reviewed revision from list_finance_recurring_items. Review changes before retrying.
+Accept or pause an income stream, or correct when confirmed pay arrives, using its reviewed revision from list_finance_recurring_items. To correct it, send status active and a schedule with the cadence, the next payday and, for pay twice a month, both days of the month. Use what the person said or what several deposits show, never one odd deposit. Review changes before retrying.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -24945,6 +24945,50 @@ Accept or pause an inferred income stream using its reviewed revision from list_
         "active",
         "paused"
       ]
+    },
+    "schedule": {
+      "type": "object",
+      "properties": {
+        "cadence": {
+          "type": "string",
+          "enum": [
+            "weekly",
+            "biweekly",
+            "semimonthly",
+            "monthly"
+          ]
+        },
+        "nextDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "description": "The next payday, after today."
+        },
+        "semimonthlyDays": {
+          "description": "Only for semimonthly pay: both days of the month in order, such as [15, 31]. A day past a month's end means its last day.",
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 27
+            },
+            {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 31
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "cadence",
+        "nextDate"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

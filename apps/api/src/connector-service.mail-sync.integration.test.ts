@@ -24,6 +24,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq } from "drizzle-orm";
 import { createConnectorService } from "./connector-service.js";
 import { createMailService } from "./mail-service.js";
+import { createMailStewardshipService } from "./mail-stewardship-service.js";
 import { encryptJson } from "./security.js";
 
 const start = new Date("2026-07-13T12:00:00.000Z");
@@ -273,6 +274,18 @@ describe.sequential("connector service Mail synchronization", () => {
     await service.dispatchDueMailRuleWork();
     expect(updateMailThread).toHaveBeenCalledTimes(2);
     expect((await storedThread(owned.account.id)).remoteMailboxIds).not.toContain("INBOX");
+  });
+
+  it("does not hold maintenance open for work scheduled on a later day", async () => {
+    const owned = await fixture();
+    await approvedRule(owned, { afterDays: 7, mailboxId: null, type: "trash" });
+    await sync(owned, [remoteThread("digest", start)]);
+    const stewardship = createMailStewardshipService({ db: database.db, now: () => clock });
+    const pending = async () =>
+      (await stewardship.snapshot(owned.user.id, { type: "all_outstanding" })).effectCounts.pending;
+    expect(await pending()).toBe(0);
+    clock = new Date(start.getTime() + 7 * DAY + 60_000);
+    expect(await pending()).toBe(1);
   });
 
   describe("while a sync is reading the provider", () => {

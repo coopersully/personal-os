@@ -162,6 +162,13 @@ Found while cleaning up a real account with a year of history.
       person has to come from the app's own export or the person's notes.
 - [x] **Exact card payments never matched.** A payment and its only matching receipt, up to six days
       apart, now link by themselves.
+- [x] **Some payments still counted as nothing after that.** An unrelated purchase, or a transfer already
+      matched to something else, was taken for the other side because the amount was the same. Only a row
+      still waiting for its other side counts now. Check deposits and credit card charges the bank
+      labelled as transfers are included too.
+- [ ] Old round-ups into a savings space whose history the bank no longer sends each stay a question. They
+      don't count as spending. The playbook says a round-up name alone is not proof.
+- [ ] On a payday whose pay hasn't arrived, Payday shows today while planned bills run to the next one.
 - [x] **Matched transfers stayed in review.** Linking now clears them, and upkeep clears older ones. A
       question about something else stays open.
 - [x] **Returned wires were held as transfers.** Upkeep links a credit the bank calls a return to the one

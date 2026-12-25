@@ -20,3 +20,5 @@ vi.mock("sonner-native", () => ({
     success: () => {},
   }),
 }));
+// So does the clipboard. A file that asserts what was copied mocks its own.
+vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));

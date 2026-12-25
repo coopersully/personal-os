@@ -6,6 +6,7 @@ import {
   type FinancePresentationKind,
   isCalendarHostScopeSet,
   isCoordinatorHostScopeSet,
+  isScheduledAgentScopeSet,
   isTasksHostScopeSet,
   tasksHostScopes,
 } from "@personal-os/domain";
@@ -49,6 +50,8 @@ export type PersonalOsToolDefinition = {
   presentation?: FinancePresentationKind;
   readOnly: boolean;
   requiredScopes: readonly AccessScope[];
+  /** For an agent the person is directing. Hidden on a scheduled agent's exact grant. */
+  directed?: boolean;
   scopeMatch?: "any" | "all";
   stage: PersonalOsToolStage;
 };
@@ -125,6 +128,11 @@ function write(
 /** A write the Tasks or Calendar agent makes through its own route on its exact grant. */
 function agentOwn(definition: PersonalOsToolDefinition): PersonalOsToolDefinition {
   return { ...definition, workspaceAgentOwn: true };
+}
+
+/** The person's own setting or answer, made by an agent they direct. */
+function directed(definition: PersonalOsToolDefinition): PersonalOsToolDefinition {
+  return { ...definition, directed: true };
 }
 
 const calendarHostTool = agentOwn(write("calendar", calendarHostScopes));
@@ -461,6 +469,10 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
   }),
   get_nohmi_context: read("assistant", [], "context"),
+  find_nohmi_tools: read("assistant", [], "context"),
+  run_nohmi_read: read("assistant", []),
+  run_nohmi_change: write("assistant", [], { destructive: true, openWorld: true }),
+  read_nohmi_guide: read("assistant", [], "context"),
   get_nohmi_setup: read("assistant", [], "context"),
   get_agent_setup_status: { ...read("assistant", [], "context"), compatibility: true },
   get_domain_profile: read("assistant", domainReadScopes),
@@ -567,6 +579,18 @@ export const personalOsToolCatalog = {
   ),
   get_today_dashboard: read("today", ["today:read"]),
   get_today_glance: read("today", ["today:read"]),
+  get_today_settings: read("today", ["today:read"]),
+  update_today_settings: directed(write("today", ["today:read", "today:publish"])),
+  list_schedule_suggestions: directed({
+    ...read("today", ["tasks:read", "calendar:read"]),
+    scopeMatch: "any",
+  }),
+  answer_schedule_suggestion: directed({
+    ...write("today", ["tasks:write", "calendar:write"]),
+    scopeMatch: "any",
+  }),
+  list_icons_and_colors: directed(read("assistant", domainReadScopes)),
+  set_icon_and_color: directed(write("assistant", domainWriteScopes)),
   propose_schedule_decision: write("today", ["today:publish"], { policy: "approved_rule" }),
   publish_today_dashboard: write("today", ["today:read", "today:publish"], {
     policy: "approved_rule",
@@ -749,6 +773,14 @@ export const personalOsToolCatalog = {
     idempotent: true,
     openWorld: false,
   },
+  update_mail_preferences: directed(write("mail", ["mail:read", "mail:write"])),
+  answer_mail_decision: directed(write("mail", ["mail:read", "mail:write"])),
+  answer_mail_suggestion: directed(write("mail", ["mail:read", "mail:write"])),
+  mark_mail_list_read: directed(write("mail", ["mail:read", "mail:write"])),
+  delete_managed_mail_list: directed(
+    write("mail", ["mail:read", "mail:write"], { destructive: true }),
+  ),
+  decline_mail_rule: directed(write("mail", ["mail:read", "mail:write"])),
   maintain_mail: write("mail", ["mail:write"], {
     idempotent: false,
     openWorld: true,
@@ -760,6 +792,15 @@ export const personalOsToolCatalog = {
   list_trackers: read("tracking", ["tracking:read"]),
   list_habits: read("tracking", ["tracking:read"]),
   list_observation_history: read("tracking", ["tracking:read"]),
+  save_habit: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  log_habit: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  remove_habit_entry: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  answer_habit_suggestion: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  run_habit_timer: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  list_rituals: read("tracking", ["tracking:read"]),
+  save_ritual: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  get_reminder_settings: directed(read("reminders", ["reminders:read"])),
+  update_reminder_settings: directed(write("reminders", ["reminders:read", "reminders:write"])),
   get_reminder: read("reminders", ["reminders:read"]),
   preview_overdue_reminder_deferral: preview("reminders", ["reminders:read"]),
   create_reminder: write("reminders", ["reminders:write"]),
@@ -1165,6 +1206,7 @@ export function canDiscoverTool(
   definition = toolForScopes(definition, scopes);
   if (definition.compatibility && !includeCompatibility) return false;
   if (isWorkspaceAgentGeneralWrite(definition, scopes)) return false;
+  if (definition.directed && isScheduledAgentScopeSet([...scopes])) return false;
   if (readOnly && !definition.readOnly) return false;
   if (definition.requiredScopes.length === 0) return true;
   if (definition.scopeMatch === "all")
@@ -1172,12 +1214,16 @@ export function canDiscoverTool(
   return definition.requiredScopes.some((scope) => scopes.has(scope));
 }
 
+/** Ways to reach a tool that is not listed. They add no ability, so they are not counted as one. */
+export const moreToolNames = ["find_nohmi_tools", "run_nohmi_read", "run_nohmi_change"] as const;
+
 export function availableToolNames(
   scopes: ReadonlySet<AccessScope>,
   readOnly: boolean,
   includeCompatibility = false,
 ): PersonalOsToolName[] {
   return (Object.entries(personalOsToolCatalog) as [PersonalOsToolName, PersonalOsToolDefinition][])
+    .filter(([name]) => !(moreToolNames as readonly string[]).includes(name))
     .filter(([, definition]) => canDiscoverTool(definition, scopes, readOnly, includeCompatibility))
     .map(([name]) => name);
 }

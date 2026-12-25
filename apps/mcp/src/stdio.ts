@@ -23,6 +23,7 @@ serveStdio(() =>
     api,
     appBaseUrl,
     includeCompatibilityTools: process.env.MCP_INCLUDE_COMPATIBILITY_TOOLS === "true",
+    listing: "everyday",
     scopes: new Set(context.access.grantedScopes),
     timeZone:
       process.env.PERSONAL_OS_TIMEZONE ??

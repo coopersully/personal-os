@@ -23,6 +23,7 @@ import { registerHabitRoutes } from "./habits.js";
 import { registerObservationRoutes } from "./observations.js";
 
 const NY = "America/New_York";
+const agentId = "a9e00000-0000-4000-8000-000000000001";
 const all: AccessScope[] = ["tracking:read", "tracking:write", "tasks:write", "calendar:read"];
 
 describe.sequential("habits", { timeout: 30_000 }, () => {
@@ -49,7 +50,8 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     scopes: AccessScope[] = all,
   ) {
     const app = new Hono<AppEnv>();
-    const principal: Principal = { userId, actorId: userId, actorType, scopes: new Set(scopes) };
+    const actorId = actorType === "agent" ? agentId : userId;
+    const principal: Principal = { userId, actorId, actorType, scopes: new Set(scopes) };
     app.use("*", async (c, next) => {
       c.set("principal", principal);
       await next();
@@ -365,7 +367,46 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     expect(await edit({ paused: false }, 4)).toMatchObject({ paused: false });
   });
 
-  it("keeps private habits and all changes away from agents and other people", async () => {
+  it("lets an agent the person directs add, log, change and undo, under its own name", async () => {
+    const userId = await person("directed");
+    clock = new Date("2026-12-15T15:00:00.000Z");
+    const agent = session(userId, "agent");
+    const habit = await agent.create({ name: "Stretch" });
+    const logged = await agent.log(habit.id, "2026-12-15");
+    expect(logged.body.habit.week.completed).toBe(1);
+    const [entry] = logged.body.habit.week.days[1].entries;
+    const changed = await agent.send("PATCH", `/v1/habits/${habit.id}`, {
+      expectedRevision: habit.revision,
+      name: "Stretch and breathe",
+    });
+    expect(changed.body.habit.name).toBe("Stretch and breathe");
+    const move = (kind: string, expectedRevision: number) =>
+      agent.send("POST", `/v1/observations/${kind}`, {
+        id: entry.id,
+        requestId: randomUUID(),
+        expectedRevision,
+      });
+    // Trash can be put back, so an agent may use it. Erasing cannot.
+    expect((await move("erase", entry.revision)).status).toBe(403);
+    expect((await move("trash", entry.revision)).status).toBe(200);
+    expect((await session(userId).list()).habits[0]?.week.completed).toBe(0);
+    const events = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, userId));
+    expect(events.map((event) => event.action)).toEqual(
+      expect.arrayContaining(["habit.created", "habit.logged", "habit.updated"]),
+    );
+    expect(events.every((event) => event.actorId === agentId)).toBe(true);
+    // Yes to a suggestion plans a task, which needs Tasks.
+    const answer = { weekStart: "2026-12-14", evidence: "x", startsAt: clock.toISOString() };
+    const narrow = session(userId, "agent", ["tracking:read", "tracking:write"]);
+    const path = `/v1/habits/${habit.id}/suggestion`;
+    expect((await narrow.send("POST", path, { ...answer, answer: "accepted" })).status).toBe(403);
+    expect((await narrow.send("POST", path, { ...answer, answer: "dismissed" })).status).toBe(200);
+  });
+
+  it("keeps private habits away from agents, and everything away from other people", async () => {
     const userId = await person("private");
     const own = session(userId);
     clock = new Date("2026-12-15T15:00:00.000Z");
@@ -373,11 +414,23 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     const hidden = await own.create({ name: "Take meds", sensitive: true });
     const agent = session(userId, "agent");
     expect((await agent.list()).habits.map((habit) => habit.id)).toEqual([shown.id]);
-    expect((await agent.log(shown.id, "2026-12-15")).status).toBe(403);
+    expect((await agent.log(hidden.id, "2026-12-15")).status).toBe(404);
     expect(
-      (await agent.send("PATCH", `/v1/habits/${shown.id}`, { expectedRevision: 1, daysPerWeek: 7 }))
+      (await agent.send("PATCH", `/v1/habits/${hidden.id}`, { expectedRevision: 1, name: "Meds" }))
         .status,
+    ).toBe(404);
+    expect(
+      (
+        await agent.send("POST", "/v1/habits", {
+          id: randomUUID(),
+          name: "Secret",
+          daysPerWeek: 1,
+          sensitive: true,
+        })
+      ).status,
     ).toBe(403);
+    const reader = session(userId, "agent", ["tracking:read"]);
+    expect((await reader.log(shown.id, "2026-12-15")).status).toBe(403);
     const other = session(await person("stranger"));
     expect((await other.list()).habits).toEqual([]);
     expect((await other.log(shown.id, "2026-12-15")).status).toBe(404);

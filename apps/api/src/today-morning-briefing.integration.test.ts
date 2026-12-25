@@ -231,6 +231,7 @@ describe.sequential("daily morning briefing notification", () => {
     const app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {
       c.set("principal", principal);
+      c.set("requestId", "morning-briefing");
       await next();
     });
     app.onError(errorResponse);

@@ -101,11 +101,8 @@ vi.mock("../rituals/settings", () => ({
   RitualTemplateEditor: ({ kind }: { kind: string }) => <p>Ritual editor {kind}</p>,
 }));
 vi.mock("../knowledge/screen", () => ({ MemoryScreen: () => <p>Memory content</p> }));
-vi.mock("./agents", () => ({
-  AgentsSettingsScreen: () => <p>Agents content</p>,
-  ConnectedAgentsScreen: () => <p>Connected agents content</p>,
-  AgentAccessScreen: () => <p>Workspace access content</p>,
-}));
+vi.mock("./agents-overview", () => ({ AgentsDeskScreen: () => <p>Agents content</p> }));
+vi.mock("./agent-reach", () => ({ AgentReachScreen: () => <p>Who can see what content</p> }));
 vi.mock("./connections", () => ({ ConnectionsSettingsScreen: () => <p>Connections content</p> }));
 vi.mock("./texting", () => ({ TextingSettingsScreen: () => <p>Texting content</p> }));
 vi.mock("./workspaces", () => ({
@@ -133,21 +130,8 @@ describe("the browser Settings page", () => {
   it.each([
     [{ page: "profile" }, "Profile content", "Profile", "none"],
     [{ page: "connections" }, "Connections content", "Connections", "none"],
-    [{ page: "connections", subpage: "agent-settings" }, "Agents content", "Agents", "none"],
-    [
-      { page: "connections", subpage: "agent-connections" },
-      "Connected agents content",
-      "Agents",
-      "none",
-    ],
     [{ page: "security" }, "Security content", "Security & Access", "none"],
     [{ page: "security", subpage: "sessions" }, "Security content", "Security & Access", "none"],
-    [
-      { page: "security", subpage: "workspace-access" },
-      "Workspace access content",
-      "Agents",
-      "none",
-    ],
     [
       { page: "security", subpage: "invitations" },
       "Invitations content",
@@ -180,6 +164,25 @@ describe("the browser Settings page", () => {
     expect(screen.getByRole("navigation", { name: "Settings" })).toBeTruthy();
     expect(selected()).toBe(row);
     expect(screen.getByRole("region", { name: `accent ${accent}` })).toBeTruthy();
+  });
+
+  it.each([
+    [{ page: "connections", subpage: "agent-settings" }, "Agents content"],
+    [{ page: "security", subpage: "workspace-access" }, "Who can see what content"],
+  ])("gives %o the whole window, without the list", (params, content) => {
+    h.params = params;
+    render(<SettingsWebPage />);
+    expect(screen.getByText(content)).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Settings" })).toBeNull();
+  });
+
+  it("opens Agents for the old list of connected agents", () => {
+    h.params = { page: "connections", subpage: "agent-connections" };
+    render(<SettingsWebPage />);
+    expect(screen.getByRole("link", { name: "redirect" })).toHaveAttribute(
+      "href",
+      "/settings?page=connections&subpage=agent-settings",
+    );
   });
 
   it("links every row to its canonical address and lists the web pages for this host", () => {

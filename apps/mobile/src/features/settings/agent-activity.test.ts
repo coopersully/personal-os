@@ -14,14 +14,14 @@ import {
   changeLine,
   changesLine,
   clockTime,
+  dayDetail,
+  dayDots,
+  dayLabels,
   daySection,
   groupActivity,
-  nightDetail,
-  nightDots,
-  nightLabels,
   nightStart,
-  nightTitle,
   runTime,
+  troubleTitle,
   yourLine,
 } from "./agent-activity";
 
@@ -163,49 +163,45 @@ describe("the night", () => {
     expect(nightStart(local(2))).toEqual(local(18, 0, 13));
   });
 
-  it("titles the page by what matters most", () => {
+  it("names what went wrong, and nothing while they all keep up", () => {
     const runs = [run("mail", 1), run("mail", 2)];
-    expect(nightTitle(overview({ runs }), now)).toBe("Agents kept up all night");
-    expect(nightTitle(overview({ runs }), local(15))).toBe("Finances is running late");
-    expect(nightTitle(overview(), now)).toBe("Quiet so far");
-    expect(nightTitle(overview({ runs: [run("tasks", 3, 0, true)] }), now)).toBe(
+    expect(troubleTitle(overview({ runs }), now)).toBeNull();
+    expect(troubleTitle(overview({ runs }), local(15))).toBe("Finances is running late");
+    expect(troubleTitle(overview({ runs: [run("tasks", 3, 0, true)] }), now)).toBe(
       "Tasks didn’t finish its last run",
     );
     expect(
-      nightTitle(overview({ runs, agents: [agent("mail", { nextRunAt: null })] }), local(15)),
-    ).toBe("Agents kept up all day");
-    expect(nightTitle(overview({ agents: [agent("mail", { state: "off" })] }), now)).toBe(
-      "Your agents can take it from here",
-    );
+      troubleTitle(overview({ agents: [agent("mail", { state: "off" })] }), local(15)),
+    ).toBeNull();
   });
 
-  it("sums runs, changes and questions", () => {
+  it("sums changes and questions", () => {
     const busy = overview({
       runs: [run("mail", 1)],
       agents: [agent("mail", { changes: [{ action: "mail.thread.updated", count: 1_031 }] })],
     });
-    expect(nightDetail(busy, 1)).toBe("1 run, 1,031 changes, 1 question for you");
-    expect(nightDetail(busy, 0)).toBe("1 run, 1,031 changes");
-    expect(nightDetail(overview({ agents: [agent("mail", { state: "off" })] }), 0)).toContain(
-      "Connect Claude or Codex",
-    );
+    expect(dayDetail(busy, 1)).toBe("1,031 changes today. 1 question for you.");
+    expect(dayDetail(busy, 0)).toBe("1,031 changes today.");
+    expect(dayDetail(overview(), undefined)).toBe("Nothing changed yet today.");
   });
 
   it("puts each run at its own time and size, with labels that fit", () => {
-    const dots = nightDots(
+    const span = { left: 102, right: 362 };
+    const dots = dayDots(
       overview({ runs: [run("mail", 0, 40), run("mail", 5), run("mail", 10, 0, true)] }),
+      span,
     );
     expect(dots.map(({ x, r, failed }) => [x, r, failed])).toEqual([
       [102, 8, false],
       [232, 4.5, false],
       [362, 4.5, true],
     ]);
-    expect(nightLabels(overview())).toEqual({
+    expect(dayLabels(overview(), span)).toEqual({
       start: "Midnight",
       end: "Now",
       middle: { x: 232, text: "5 AM" },
     });
-    expect(nightLabels(overview({ asOf: local(2).toISOString() })).middle).toBeNull();
+    expect(dayLabels(overview({ asOf: local(2).toISOString() }), span).middle).toBeNull();
   });
 
   it("says one thing about each agent, trouble first", () => {

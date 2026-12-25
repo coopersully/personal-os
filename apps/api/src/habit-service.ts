@@ -455,6 +455,8 @@ export function createHabitService({ db, now, tasks }: Options) {
       mutation: MutationContext,
     ): Promise<TrackedHabit> {
       const { principal } = mutation;
+      if (input.sensitive && !human(principal))
+        throw new AppError("forbidden", "Only the person can add a private habit.");
       return db.transaction(async (tx) => {
         const [user] = await tx
           .select({ timeZone: users.planningTimezone })
@@ -612,7 +614,7 @@ export function createHabitService({ db, now, tasks }: Options) {
             source: { kind: "direct", id: input.entryId },
             sourceRevision: 1,
             requestId: `habit:${input.entryId}`,
-            actorId: principal.userId,
+            actorId: principal.actorId,
             value: input.value,
             // An earlier day has no known time, so it is recorded at midday.
             observedAt: (input.date === item.today
@@ -624,7 +626,7 @@ export function createHabitService({ db, now, tasks }: Options) {
           },
           {
             ownerId: principal.userId,
-            actorId: principal.userId,
+            actorId: principal.actorId,
             writableTrackerIds: [tracker.id],
             sensitiveTrackerIds: [tracker.id],
           },
@@ -635,6 +637,8 @@ export function createHabitService({ db, now, tasks }: Options) {
           .from(users)
           .where(eq(users.id, principal.userId));
         const schedule = nextSchedule(habit.schedule, at, { timeZone: user?.timeZone });
+        // The amount stays out of the activity log; the entry itself holds it.
+        await audit(tx, "habit.logged", id, null, { date: input.date }, mutation);
         if (JSON.stringify(schedule) !== JSON.stringify(habit.schedule))
           await tx.update(habits).set({ schedule }).where(eq(habits.id, id));
         return (await read(tx, principal, id)).item.view;

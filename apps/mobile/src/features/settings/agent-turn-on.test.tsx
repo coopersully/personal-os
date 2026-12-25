@@ -74,6 +74,7 @@ vi.mock("../../components/keyboard-avoiding-page", () => ({
   KeyboardAvoidingPage: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../../components/picture-screen", () => ({
+  hasPictures: true,
   PictureScreen: ({
     picture,
     children,

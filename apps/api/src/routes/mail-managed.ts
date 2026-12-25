@@ -2,6 +2,7 @@ import {
   changeMailViewSchema,
   createManagedMailListSchema,
   idSchema,
+  isManagedMailHostScopeSet,
   isoDateTimeSchema,
   publishMailStatusSchema,
   readManagedMailListSchema,
@@ -13,10 +14,17 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import { AppError } from "../errors.js";
 import type { createManagedMailService } from "../mail-managed-service.js";
 import type { createMailService } from "../mail-service.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, parseOptionalBody, requireHuman, requireScope } from "./support.js";
+import {
+  parseBody,
+  parseOptionalBody,
+  personOrDirectedAgent,
+  requireHuman,
+  requireScope,
+} from "./support.js";
 
 export function registerManagedMailRoutes(
   app: Hono<AppEnv>,
@@ -57,10 +65,18 @@ export function registerManagedMailRoutes(
       ),
     }),
   );
-  app.patch(`${path}/profile`, requireHuman, async (c) => {
+  const change = personOrDirectedAgent("mail:write");
+  // The Mail agent reads what strangers write, so it never rewrites its own instructions or deletes
+  // a list. Its grant looks like any Mail-only app's, so neither can.
+  const beyondMailOnly = ({ actorType, scopes }: AppEnv["Variables"]["principal"]) => {
+    if (actorType === "agent" && isManagedMailHostScopeSet([...scopes]))
+      throw new AppError("forbidden", "This needs an app with more than Mail access.");
+  };
+  app.patch(`${path}/profile`, change, async (c) => {
+    beyondMailOnly(principal(c));
     const userId = principal(c).userId;
     const input = await parseBody(c, updateManagedMailProfileSchema);
-    const profile = await service.updateProfile(userId, input);
+    const profile = await service.updateProfile(userId, input, mutationContext(c));
     // Finishing setup seeds learned habits from mail history. The profile is already saved, and
     // the learning state rebuilds itself on its next read, so a failed seed does not fail setup.
     if (input.setupComplete) await mail.learning.refresh(userId).catch(() => undefined);
@@ -100,11 +116,12 @@ export function registerManagedMailRoutes(
       list: await service.link(principal(c), id(c), idSchema.parse(c.req.param("messageId")), true),
     }),
   );
-  app.delete(`${path}/lists/:id`, requireHuman, async (c) => {
-    await service.deleteList(principal(c).userId, id(c));
+  app.delete(`${path}/lists/:id`, change, async (c) => {
+    beyondMailOnly(principal(c));
+    await service.deleteList(principal(c).userId, id(c), mutationContext(c));
     return c.body(null, 204);
   });
-  app.patch(`${path}/lists/:id/read`, requireHuman, async (c) => {
+  app.patch(`${path}/lists/:id/read`, change, async (c) => {
     const { read, expectedUpdatedAt } = await parseOptionalBody(c, readManagedMailListSchema);
     return c.json({
       list: await service.readList(principal(c).userId, id(c), read, expectedUpdatedAt),
@@ -122,15 +139,15 @@ export function registerManagedMailRoutes(
       ),
     }),
   );
-  app.patch(`${path}/decisions/:id`, requireHuman, async (c) =>
-    c.json({
-      decision: await service.change(
-        principal(c).userId,
-        id(c),
-        await parseBody(c, updateManagedMailDecisionSchema),
-      ),
-    }),
-  );
+  app.patch(`${path}/decisions/:id`, change, async (c) => {
+    const input = await parseBody(c, updateManagedMailDecisionSchema);
+    // An edited reply counts as the person's own words, so an agent proposes one through PUT.
+    if (input.action === "edit" && principal(c).actorType !== "user")
+      throw new AppError("forbidden", "Only the person can write their own reply here.");
+    return c.json({
+      decision: await service.change(principal(c).userId, id(c), input, mutationContext(c)),
+    });
+  });
   app.post(`${path}/decisions/:id/send`, requireHuman, async (c) =>
     c.json({
       decision: await service.send(
@@ -141,10 +158,18 @@ export function registerManagedMailRoutes(
       ),
     }),
   );
-  app.delete(`${path}/preferences/:id`, requireHuman, async (c) =>
-    c.json({ profile: await service.removePreference(principal(c).userId, c.req.param("id")) }),
+  app.delete(`${path}/preferences/:id`, change, async (c) =>
+    c.json({
+      profile: await service.removePreference(
+        principal(c).userId,
+        c.req.param("id"),
+        mutationContext(c),
+      ),
+    }),
   );
-  app.post(`${path}/suggestions/:id/adopt`, requireHuman, async (c) =>
-    c.json({ profile: await service.adopt(principal(c).userId, c.req.param("id")) }),
+  app.post(`${path}/suggestions/:id/adopt`, change, async (c) =>
+    c.json({
+      profile: await service.adopt(principal(c).userId, c.req.param("id"), mutationContext(c)),
+    }),
   );
 }

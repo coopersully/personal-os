@@ -31,7 +31,7 @@ export function CloudAccessScreen() {
 function Access({ account }: { account: CloudAccount }) {
   const t = useTheme();
   const change = useCloudChange();
-  const { agentAccess, grantedAccess, id, provider } = account;
+  const { agentAccess, detail, grantedAccess, id, provider } = account;
   const name = cloudProviderNames[provider];
   const [choice, setChoice] = useState<CloudAgentAccess | null>(null);
   const shown = choice ?? agentAccess;
@@ -114,7 +114,7 @@ function Access({ account }: { account: CloudAccount }) {
         text={
           grantedAccess === "change"
             ? "This is the most any app can do here. Under Agents you can give one app less."
-            : `Choosing more opens ${name}, where you sign in once more to allow it.`
+            : `Choosing more opens ${name}, where you sign in once more to allow it.${detail === "totals" ? " nohmi then reads file names too." : ""}`
         }
       />
       <SectionTitle title="They just do it" />

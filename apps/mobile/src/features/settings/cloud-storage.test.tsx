@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Cloud storage: every account at a glance, one account, adding one, files and agent access. */
 import type { CloudAccount, CloudChange, CloudQuestion, CloudStorage } from "@personal-os/domain";
+import { cloudName } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, type ReactNode, useEffect } from "react";
@@ -13,7 +14,6 @@ import { CloudFilesScreen } from "./cloud-files";
 import {
   changeLine,
   cloudLine,
-  cloudName,
   cloudReachOf,
   cloudRoomLine,
   cloudSentence,
@@ -106,8 +106,15 @@ vi.mock("../../components/picture-screen", () => ({
   PictureScreen: ({
     picture,
     children,
-  }: PropsWithChildren<{ picture: { title: string; art?: ReactNode; artLabel?: string } }>) => (
+    onRefresh,
+  }: PropsWithChildren<{
+    picture: { title: string; art?: ReactNode; artLabel?: string };
+    onRefresh: () => Promise<unknown>;
+  }>) => (
     <main>
+      <button type="button" onClick={() => void onRefresh()}>
+        Pull
+      </button>
       <h1>{picture.title}</h1>
       <div role="img" aria-label={picture.artLabel}>
         {picture.art}
@@ -258,7 +265,8 @@ function show(element: ReactElement, data: CloudStorage | Error = storage()) {
     return data;
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+  render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+  return client;
 }
 const press = async (name: string | RegExp, role = "button") => {
   const target = await screen.findByRole(role, { name });
@@ -309,6 +317,9 @@ describe("what an account says", () => {
     );
     expect(line({ status: "reconnect" })).toBe("Sign in again");
     expect(line({ status: "unreachable" })).toBe("Didn’t answer. nohmi keeps trying");
+    expect(line({ readAt: new Date(Date.now() - 9 * 86_400_000).toISOString() })).toMatch(
+      /^Last read /,
+    );
     expect(cloudLine(google, today)).toBe(`Fills up ${longFrom(11)}`);
     expect(line({ lastChangedOn: dayFrom(-200) })).toBe(`Nothing new since ${longFrom(-200)}`);
     expect(cloudLine(icloud, today)).toBe("Read by MacBook");
@@ -335,7 +346,12 @@ describe("what an account says", () => {
       title: "60 GB used",
       detail: "This plan has no set limit.",
     });
-    expect(said({ totalBytes: null, usedBytes: null, freeBytes: null }).title).toBe("0 GB used");
+    expect(said({ status: "unreachable", readAt: null, usedBytes: null, freeBytes: null })).toEqual(
+      {
+        title: "Couldn’t read Dropbox yet",
+        detail: "It didn’t answer. nohmi keeps trying.",
+      },
+    );
     expect(said({ status: "waiting" }).detail).toBe("This takes a minute.");
     expect(said({ status: "waiting" }, icloud).detail).toContain("Your Mac reads it");
     expect(said({ status: "reconnect" }).title).toBe("Sign in again");
@@ -343,6 +359,9 @@ describe("what an account says", () => {
   it("keeps small things right", () => {
     expect(cloudRoomLine(account({ freeBytes: null }))).toBe("60 GB used");
     expect(cloudRoomLine(account({ freeBytes: null, usedBytes: null }))).toBe("Reading it");
+    expect(
+      cloudRoomLine(account({ freeBytes: null, usedBytes: null, status: "unreachable" })),
+    ).toBe("Not read yet");
     expect(cloudRoomLine(account({ status: "reconnect" }))).toBe("Signed out");
     expect(cloudShare(account({ usedBytes: 1 }))).toBe(0.03);
     expect(cloudShare(account({ usedBytes: null }))).toBe(0);
@@ -396,6 +415,33 @@ describe("Cloud storage", () => {
     show(<CloudStorageScreen />, new Error("down"));
     await press("Try again");
     expect(h.api.getCloudStorage).toHaveBeenCalledTimes(2);
+  });
+  it("asks the providers again on a pull, then shows what they said", async () => {
+    h.api.refreshCloudStorage = vi.fn(async () => undefined);
+    show(<CloudStorageScreen />);
+    await screen.findByRole("button", { name: "iCloud" });
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Pull" }));
+    await act(async () => vi.advanceTimersByTimeAsync(2_500));
+    vi.useRealTimers();
+    expect(h.api.refreshCloudStorage).toHaveBeenCalledOnce();
+    expect(h.api.getCloudStorage).toHaveBeenCalledTimes(2);
+  });
+  it("says so on the page when newer numbers can’t be read", async () => {
+    h.api.refreshCloudStorage = vi.fn(async () => undefined);
+    const client = show(<CloudStorageScreen />);
+    await screen.findByRole("button", { name: "iCloud" });
+    h.api.getCloudStorage?.mockRejectedValue(new Error("down"));
+    await act(async () => {
+      await client.refetchQueries();
+    });
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "Couldn’t reach nohmi",
+        expect.objectContaining({ description: expect.stringMatching(/^These numbers are from/) }),
+      ),
+    );
+    expect(screen.getByRole("button", { name: "iCloud" })).toBeTruthy();
   });
   it("shows nothing when signed out", () => {
     h.signedIn = false;
@@ -580,6 +626,12 @@ describe("one account", () => {
     h.params = { id: "dropbox-1" };
     show(<CloudAccountScreen />, storage({ accounts: [account({ status: "unreachable" })] }));
     expect(await screen.findByText(/These are the last numbers nohmi read/)).toBeTruthy();
+  });
+  it("says when a Mac last read iCloud, once that is days ago", async () => {
+    h.params = { id: "icloud-1" };
+    const readAt = new Date(Date.now() - 9 * 86_400_000).toISOString();
+    show(<CloudAccountScreen />, storage({ accounts: [{ ...icloud, readAt }] }));
+    expect(await screen.findByText(/^Your Mac last read this on /)).toBeTruthy();
   });
   it("disconnects after one question", async () => {
     h.params = { id: "dropbox-1" };

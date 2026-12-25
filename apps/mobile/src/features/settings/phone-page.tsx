@@ -53,11 +53,17 @@ export function PhonePage({
   children,
   footer,
   refreshScope,
-}: PropsWithChildren<{ footer?: ReactNode; refreshScope?: readonly string[] }>) {
+  onRefresh,
+}: PropsWithChildren<{
+  footer?: ReactNode;
+  refreshScope?: readonly string[];
+  /** The page's own refresh, when a reread isn't enough. */
+  onRefresh?: () => Promise<unknown>;
+}>) {
   const t = useTheme();
   return (
     <KeyboardAvoidingPage style={{ flex: 1, backgroundColor: t.canvas }}>
-      <Screen edgeToEdge refreshScope={refreshScope}>
+      <Screen edgeToEdge refreshScope={refreshScope} onRefresh={onRefresh}>
         <View
           style={[
             { paddingHorizontal: pageSide, paddingVertical: spacing.sm, gap: spacing.md },

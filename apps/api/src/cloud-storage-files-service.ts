@@ -54,6 +54,19 @@ const unsettled = ["asked", "waiting", "undoing"] as const;
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const pathOf = ({ folder, name }: Pick<FileRow, "folder" | "name">) => `${folder ?? ""}/${name}`;
+/** Dropbox ignores case in folders and does not always write it the same way. */
+const sameFolder = (left: string, right: string) =>
+  folderOf(left).toLowerCase() === folderOf(right).toLowerCase();
+const samePath = (left: string, right: string) =>
+  sameFolder(left, right) && nameOf(left) === nameOf(right);
+const refusal = (message: string) =>
+  new ConnectorError({
+    category: "rejected",
+    code: "cloud_file_changed",
+    disposition: "operator",
+    message,
+    status: 409,
+  });
 /** Matches a word anywhere, with the characters LIKE treats as wildcards taken literally. */
 const containing = (word: string) => `%${word.replace(/[\\%_]/g, "\\$&")}%`;
 
@@ -138,7 +151,8 @@ export function createCloudStorageFilesService(options: {
           openedAt: sql`excluded.opened_at`,
           parentId: sql`excluded.parent_id`,
           revision: sql`excluded.revision`,
-          seenAt: sql`excluded.seen_at`,
+          // Two listings can overlap. The older one must not make a file look gone.
+          seenAt: sql`greatest(${cloudStorageFiles.seenAt}, excluded.seen_at)`,
           size: sql`excluded.size`,
         },
       });
@@ -159,7 +173,12 @@ export function createCloudStorageFilesService(options: {
       const page = await using<GoogleCredentials, Awaited<ReturnType<typeof listGoogle>>["value"]>(
         account,
         (credentials) => listGoogle(credentials, cursor),
-      );
+      ).catch((error: unknown) => {
+        // Google forgets where a list was after a while, so it starts over.
+        if (cursor && error instanceof ConnectorError && error.status === 400) return null;
+        throw error;
+      });
+      if (!page) return null;
       return {
         done: !page.nextPageToken,
         next: page.nextPageToken,
@@ -394,26 +413,37 @@ export function createCloudStorageFilesService(options: {
     );
   }
 
+  /**
+   * Makes one change and says where the file ended up. The file goes by its id, so another file that
+   * took its place is never touched, and a try whose answer was lost is recognized by its result.
+   */
   async function perform(account: AccountRow, row: ChangeRow): Promise<string | null> {
     const call = <T>(run: (credentials: DropboxCredentials) => Promise<CredentialResult<T>>) =>
       using<DropboxCredentials, T>(account, run);
-    if (row.status === "undoing") {
-      const { toPath } = row;
-      const back = await call((credentials) =>
-        toPath
-          ? dropbox.moveFile(credentials, toPath, row.fromPath)
-          : dropbox.restoreFile(credentials, row.fromPath, row.revision),
-      );
-      await db.transaction((tx) => saveFiles(tx, account.id, [dropboxRow(back)], now()));
-      return toPath;
+    const undoing = row.status === "undoing";
+    async function move(from: string, to: string): Promise<DropboxFile> {
+      const at = await call((credentials) => dropbox.findFile(credentials, row.remoteId));
+      if (!at) throw refusal("That file is no longer in Dropbox.");
+      if (!samePath(at.path, from)) {
+        if (sameFolder(at.path, to)) return at;
+        throw refusal("That file was moved in the meantime.");
+      }
+      return call((credentials) => dropbox.moveFile(credentials, row.remoteId, to));
     }
-    if (row.toPath) {
-      const { toPath } = row;
-      const moved = await call((credentials) =>
-        dropbox.moveFile(credentials, row.fromPath, toPath),
-      );
-      await db.transaction((tx) => saveFiles(tx, account.id, [dropboxRow(moved)], now()));
-      return moved.path;
+    async function restore(): Promise<DropboxFile> {
+      const at = await call((credentials) => dropbox.findFile(credentials, row.fromPath));
+      if (at?.id === row.remoteId) return at;
+      if (at) throw refusal("Another file has its name now.");
+      return call((credentials) => dropbox.restoreFile(credentials, row.fromPath, row.revision));
+    }
+    if (undoing || row.toPath) {
+      const file = !row.toPath
+        ? await restore()
+        : undoing
+          ? await move(row.toPath, row.fromPath)
+          : await move(row.fromPath, row.toPath);
+      await db.transaction((tx) => saveFiles(tx, account.id, [dropboxRow(file)], now()));
+      return undoing ? row.toPath : file.path;
     }
     try {
       // Its id finds the file even where it was renamed while the question waited.
@@ -431,6 +461,32 @@ export function createCloudStorageFilesService(options: {
         ),
       );
     return null;
+  }
+
+  /**
+   * Takes a claimed change again right before it is sent, since those ahead of it can take longer
+   * than a claim lasts. Null when it is no longer this pass's to send. False when an agent asked for
+   * it and the person has turned that off. What they said yes to themselves still goes ahead.
+   */
+  async function stillWanted(accountId: string, row: ChangeRow): Promise<boolean | null> {
+    const [held] = await db
+      .update(cloudStorageChanges)
+      .set({ triedAt: now() })
+      .where(
+        and(
+          eq(cloudStorageChanges.id, row.id),
+          eq(cloudStorageChanges.status, row.status),
+          eq(cloudStorageChanges.triedAt, row.triedAt as Date),
+        ),
+      )
+      .returning({ id: cloudStorageChanges.id });
+    if (!held) return null;
+    if (row.actorType === "user" || row.kind === "trash" || row.status === "undoing") return true;
+    const [account] = await db
+      .select({ agentAccess: cloudStorageAccounts.agentAccess })
+      .from(cloudStorageAccounts)
+      .where(eq(cloudStorageAccounts.id, accountId));
+    return account?.agentAccess === "change";
   }
 
   return {
@@ -503,9 +559,10 @@ export function createCloudStorageFilesService(options: {
       );
       if (!found) throw new AppError("not_found", "That file is no longer there.");
       const { url } = await using<DropboxCredentials, { url: string }>(account, (credentials) =>
-        dropbox.openFile(credentials, pathOf(found.file)),
+        dropbox.openFile(credentials, found.file.remoteId),
       );
-      const text = found.file.size <= MAX_TEXT_BYTES ? await dropbox.readText(url) : null;
+      const text =
+        found.file.size <= MAX_TEXT_BYTES ? await dropbox.readText(url, MAX_TEXT_BYTES) : null;
       // Which file was opened stays with the account it is in, so only its size is written down.
       await db.transaction((tx) =>
         record(tx, context, "file_opened", accountId, { size: found.file.size }),
@@ -621,6 +678,16 @@ export function createCloudStorageFilesService(options: {
       await db
         .delete(cloudStorageChanges)
         .where(lt(cloudStorageChanges.createdAt, new Date(at.getTime() - KEEP_CHANGES_MS)));
+      // A question nobody answered leaves the page after this long, so it lets go of its files.
+      await db
+        .update(cloudStorageChanges)
+        .set({ status: "declined", finishedAt: at })
+        .where(
+          and(
+            eq(cloudStorageChanges.status, "asked"),
+            lt(cloudStorageChanges.createdAt, new Date(at.getTime() - CLOUD_UNDO_DAYS * DAY)),
+          ),
+        );
       const claimed = await db
         .update(cloudStorageChanges)
         .set({ triedAt: at })
@@ -663,8 +730,11 @@ export function createCloudStorageFilesService(options: {
             );
           for (const row of queue) {
             const undoing = row.status === "undoing";
+            const allowed = await stillWanted(account.id, row);
+            if (allowed === null) continue;
             let values: Partial<ChangeRow>;
             try {
+              if (!allowed) throw refusal("You turned this off for agents before it happened.");
               const toPath = await perform(account, row);
               values = { status: undoing ? "undone" : "done", toPath, problem: null };
               count.done += 1;

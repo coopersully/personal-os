@@ -1,7 +1,7 @@
-import type { CloudAccount } from "@personal-os/domain";
+import { type CloudAccount, cloudName } from "@personal-os/domain";
 import { useId } from "react";
 import { ClipPath, Defs, G, Path, Rect, Text as SvgText } from "react-native-svg";
-import { cloudName, cloudRoomLine, cloudShare, cloudTone } from "./cloud-look";
+import { cloudRoomLine, cloudShare, cloudTone } from "./cloud-look";
 import { shorten, storageFill } from "./computers-look";
 
 /** A cloud in a 104 by 66 box, its flat side at the bottom. */

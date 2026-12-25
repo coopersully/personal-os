@@ -5,6 +5,7 @@ import { useWorkspaceAccess } from "../../navigation/access";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import type { DecisionResult, DecisionSide } from "../decisions/decision-stack";
+import { useOldNumbersAlert } from "./computers-data";
 import { type SettingsApi, useSettingsAction } from "./data";
 import { openOutside } from "./open-outside";
 
@@ -34,6 +35,29 @@ export function useCloudStorage() {
         ? 4_000
         : shown),
   });
+}
+
+/** Says on the page that these are older numbers, once nohmi can't be reached. */
+export const useCloudAlert = ({
+  data,
+  dataUpdatedAt,
+  isError,
+  refetch,
+}: ReturnType<typeof useCloudStorage>) =>
+  useOldNumbersAlert({ isError, refetch }, data && new Date(dataUpdatedAt).toISOString());
+
+/** How long most providers take to answer, so a pull ends with their new numbers. */
+const answerMs = 2_000;
+/** Pull to refresh: asks every provider again, then shows what they said. */
+export function useCloudRefresh() {
+  const { state, session } = useAuth();
+  const client = useQueryClient();
+  return async () => {
+    const queryKey = ["settings", state.user?.id, session.epoch()];
+    await session.api().refreshCloudStorage();
+    await new Promise((done) => setTimeout(done, answerMs));
+    await client.refetchQueries({ queryKey, type: "active" }, { throwOnError: true });
+  };
 }
 
 /** Changes to accounts. Each one shows what the server returned at once. */

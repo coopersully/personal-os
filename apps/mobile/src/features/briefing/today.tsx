@@ -387,12 +387,6 @@ function AddWorkspaces({ glance }: { glance: TodayGlance }) {
 /** The page width from which Today has room for two columns of cards. */
 const wideTodayWidth = 640;
 
-/**
- * Today on iPhone, read from the shared glance: the day in a sentence, then the day itself or the due
- * ritual at the foot of the sky, then alerts, decisions, needs, what is left and what was handled. A
- * section with nothing in it is left out. Today owns no records; every row opens or writes its
- * workspace record.
- */
 /** What is asked outside the workspaces, for a day that would otherwise read as an all-clear. */
 function otherQuestions(computer: ComputerQuestion | null, cloud: readonly CloudQuestion[]) {
   const [first] = cloud;
@@ -406,6 +400,12 @@ function otherQuestions(computer: ComputerQuestion | null, cloud: readonly Cloud
     : `${cloud.length} questions, about your storage.`;
 }
 
+/**
+ * Today on iPhone, read from the shared glance: the day in a sentence, then the day itself or the due
+ * ritual at the foot of the sky, then alerts, decisions, needs, what is left and what was handled. A
+ * section with nothing in it is left out. Today owns no records; every row opens or writes its
+ * workspace record.
+ */
 export default function TodayHome() {
   const t = useTheme();
   const user = useAuth().state.user;

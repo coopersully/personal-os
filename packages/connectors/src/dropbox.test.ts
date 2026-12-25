@@ -174,6 +174,24 @@ it("moves, trashes and restores one file, and says why it could not", async () =
   await expect(move()).rejects.toThrow("refused");
 });
 
+it("finds a file by its id, and says when nothing is there", async () => {
+  const { connector, sent } = setup(
+    json(metadata("id:a", "/B/a.txt")),
+    refusal("path/not_found/.."),
+    json({ ".tag": "folder", path_display: "/B" }),
+    refusal("path/restricted_content/.."),
+    refusal("too_many_write_operations/.."),
+  );
+  expect((await connector.findFile(fresh, "id:a")).value?.path).toBe("/B/a.txt");
+  expect(sent().body).toBe('{"path":"id:a"}');
+  expect((await connector.findFile(fresh, "id:a")).value).toBeNull();
+  await expect(connector.findFile(fresh, "/B")).rejects.toThrow("refused");
+  await expect(connector.findFile(fresh, "/B")).rejects.toThrow("refused");
+  await expect(connector.moveFile(fresh, "/a", "/b")).rejects.toMatchObject({
+    disposition: "retry",
+  });
+});
+
 it("reads only text, and only from Dropbox's own links", async () => {
   const link = "https://uc1.dl.dropboxusercontent.com/file";
   const { connector } = setup(
@@ -181,15 +199,18 @@ it("reads only text, and only from Dropbox's own links", async () => {
     new Response("hello"),
     new Response(new Uint8Array([0xff, 0xfe, 0x00])),
     new Response("a\0b"),
+    new Response("x".repeat(101)),
     json({}, 500),
   );
   expect((await connector.openFile(fresh, "/a.txt")).value.url).toBe(link);
-  expect(await connector.readText(link)).toBe("hello");
-  expect(await connector.readText(link)).toBeNull();
-  expect(await connector.readText(link)).toBeNull();
-  await expect(connector.readText(link)).rejects.toMatchObject({ disposition: "retry" });
+  expect(await connector.readText(link, 100)).toBe("hello");
+  expect(await connector.readText(link, 100)).toBeNull();
+  expect(await connector.readText(link, 100)).toBeNull();
+  // Longer than asked for.
+  expect(await connector.readText(link, 100)).toBeNull();
+  await expect(connector.readText(link, 100)).rejects.toMatchObject({ disposition: "retry" });
   for (const other of ["https://evil.test/x", "http://uc1.dropboxusercontent.com/x"])
-    await expect(connector.readText(other)).rejects.toThrow("refused");
+    await expect(connector.readText(other, 100)).rejects.toThrow("refused");
 });
 
 it("ends access, also when the person already did", async () => {

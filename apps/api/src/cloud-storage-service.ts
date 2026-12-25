@@ -31,6 +31,7 @@ import {
   type CloudReach,
   type CloudStorage,
   type ConnectCloudInput,
+  cloudAgentAccessSchema,
   cloudOutlook,
   cloudReachSchema,
   cloudStoragePath,
@@ -65,6 +66,7 @@ const DAY = 24 * HOUR;
 /** Longer than every call one reading makes, so a pass that dies is picked up again. */
 const CLAIM_MS = 5 * MINUTE;
 const READ_EVERY_MS = 6 * HOUR;
+const NAMES_RETRY_MS = 15 * MINUTE;
 /** One failure is usually the network. This many in a row is worth telling the person about. */
 const FAILURES_BEFORE_TELLING = 3;
 /** Enough to see that nothing changed in half a year. */
@@ -92,8 +94,11 @@ export function createCloudStorageService(options: {
   const { db, dropbox, encryptionKey, google, now } = options;
   const authorization = createConnectorAuthorizationService({ db, encryptionKey, now });
 
-  async function localDay(userId: string): Promise<string> {
-    const [owner] = await db
+  async function localDay(
+    userId: string,
+    executor: Pick<Database, "select"> = db,
+  ): Promise<string> {
+    const [owner] = await executor
       .select({ zone: users.planningTimezone })
       .from(users)
       .where(eq(users.id, userId));
@@ -128,7 +133,7 @@ export function createCloudStorageService(options: {
     row: Pick<CloudAccountRow, "id" | "userId">,
     numbers: Numbers,
   ): Promise<void> {
-    const day = await localDay(row.userId);
+    const day = await localDay(row.userId, tx);
     await tx
       .insert(cloudStorageReadings)
       .values({ accountId: row.id, day, usedBytes: numbers.usedBytes })
@@ -170,6 +175,34 @@ export function createCloudStorageService(options: {
     };
   }
 
+  /** Brings file names up to date. The numbers are saved by now, so a failure here has its own say. */
+  async function readNames(row: CloudAccountRow): Promise<boolean> {
+    let next: { nextReadAt: Date; problem?: "reconnect" } | null = null;
+    let failed = false;
+    try {
+      // A long list carries on in the next pass.
+      if (!(await options.files.syncNames(row))) next = { nextReadAt: now() };
+    } catch (error) {
+      failed = true;
+      next =
+        error instanceof ConnectorError && error.disposition === "reconnect"
+          ? { nextReadAt: new Date(now().getTime() + DAY), problem: "reconnect" }
+          : { nextReadAt: new Date(now().getTime() + NAMES_RETRY_MS) };
+    }
+    if (next)
+      await db
+        .update(cloudStorageAccounts)
+        .set(next)
+        .where(
+          and(
+            eq(cloudStorageAccounts.id, row.id),
+            // A new sign-in meanwhile asks to be read right away.
+            eq(cloudStorageAccounts.nextReadAt, row.nextReadAt),
+          ),
+        );
+    return !failed;
+  }
+
   async function readAccount(row: CloudAccountRow): Promise<boolean> {
     try {
       const { credentials, numbers } = await readNumbers(row);
@@ -196,13 +229,7 @@ export function createCloudStorageService(options: {
         .select()
         .from(cloudStorageAccounts)
         .where(eq(cloudStorageAccounts.id, row.id));
-      // A long list of names carries on in the next pass.
-      if (current && !(await options.files.syncNames(current)))
-        await db
-          .update(cloudStorageAccounts)
-          .set({ nextReadAt: now() })
-          .where(eq(cloudStorageAccounts.id, row.id));
-      return true;
+      return !current || (await readNames(current));
     } catch (error) {
       const failures = row.failures + 1;
       const reconnect = error instanceof ConnectorError && error.disposition === "reconnect";
@@ -379,6 +406,22 @@ export function createCloudStorageService(options: {
     );
   }
 
+  /** Queues the end of a sign-in at its provider, which can be out of reach right now. */
+  async function endAccess(tx: Transaction, row: CloudAccountRow): Promise<void> {
+    if (!row.encryptedCredentials) return;
+    const at = now();
+    const credentials = decryptJson<Credentials>(row.encryptedCredentials, encryptionKey);
+    await tx.insert(credentialRevocations).values({
+      provider: row.provider as Exclude<CloudProvider, "icloud">,
+      encryptedCredentials: encryptJson(
+        { ...credentials, providerAccountId: row.providerAccountId },
+        encryptionKey,
+      ),
+      nextAttemptAt: at,
+      expiresAt: new Date(at.getTime() + KEEP_REVOKING_MS),
+    });
+  }
+
   /** What the provider granted, or null when the person left out what this sign-in was for. */
   async function identify(provider: "dropbox" | "google", credentials: Credentials) {
     if (provider === "dropbox") {
@@ -490,6 +533,24 @@ export function createCloudStorageService(options: {
           problem: null,
         };
         const accountId = await db.transaction(async (tx) => {
+          const [before] = await tx
+            .select()
+            .from(cloudStorageAccounts)
+            .where(
+              and(
+                eq(cloudStorageAccounts.userId, attempt.userId),
+                eq(cloudStorageAccounts.provider, provider),
+                eq(cloudStorageAccounts.providerAccountId, id),
+              ),
+            )
+            .for("update");
+          const order = cloudAgentAccessSchema.options;
+          // Signing in again must not turn agents back on. Only asking for more than before does.
+          if (before && order.indexOf(access) <= order.indexOf(before.grantedAccess))
+            values.agentAccess =
+              order[Math.min(order.indexOf(access), order.indexOf(before.agentAccess))] ?? "off";
+          // Dropbox keeps every sign-in alive until it is ended. Google has one for all of nohmi.
+          if (before?.encryptedCredentials && provider === "dropbox") await endAccess(tx, before);
           const [saved] = await tx
             .insert(cloudStorageAccounts)
             .values({ ...values, provider, providerAccountId: id, userId: attempt.userId })
@@ -615,7 +676,7 @@ export function createCloudStorageService(options: {
     ): Promise<void> {
       await db.transaction(async (tx) => {
         const row = await ownedAccount(context.principal.userId, id, tx);
-        const order = ["off", "read", "change"];
+        const order = cloudAgentAccessSchema.options;
         if (
           input.agentAccess &&
           order.indexOf(input.agentAccess) > order.indexOf(row.grantedAccess)
@@ -661,21 +722,9 @@ export function createCloudStorageService(options: {
 
     /** Forgets everything nohmi read and ends its access at the provider. No file is touched. */
     async disconnect(id: string, context: MutationContext): Promise<void> {
-      const at = now();
       await db.transaction(async (tx) => {
         const row = await ownedAccount(context.principal.userId, id, tx);
-        if (row.encryptedCredentials) {
-          const credentials = decryptJson<Credentials>(row.encryptedCredentials, encryptionKey);
-          await tx.insert(credentialRevocations).values({
-            provider: row.provider as Exclude<CloudProvider, "icloud">,
-            encryptedCredentials: encryptJson(
-              { ...credentials, providerAccountId: row.providerAccountId },
-              encryptionKey,
-            ),
-            nextAttemptAt: at,
-            expiresAt: new Date(at.getTime() + KEEP_REVOKING_MS),
-          });
-        }
+        await endAccess(tx, row);
         await tx.delete(cloudStorageAccounts).where(eq(cloudStorageAccounts.id, id));
         await record(tx, context, "disconnected", row, { provider: row.provider }, null);
       });

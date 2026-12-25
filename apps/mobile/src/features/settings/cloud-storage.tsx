@@ -6,6 +6,7 @@ import {
   cloudChangeTitle,
   cloudConnectProblemSchema,
   cloudHeadline,
+  cloudName,
   cloudProviderNames,
   formatStorage,
 } from "@personal-os/domain";
@@ -26,11 +27,16 @@ import { PageRow, RowButton, RowGroup, SectionTitle } from "../tasks/page-parts"
 import { SkyButton } from "./agents-overview";
 import { MarkTile } from "./app-tile";
 import { CloudSky, cloudPlaces } from "./cloud-art";
-import { useAnswerCloud, useCloudChange, useCloudStorage } from "./cloud-data";
+import {
+  useAnswerCloud,
+  useCloudAlert,
+  useCloudChange,
+  useCloudRefresh,
+  useCloudStorage,
+} from "./cloud-data";
 import {
   changeLine,
   cloudLine,
-  cloudName,
   cloudPalettes,
   cloudPartName,
   cloudPrice,
@@ -39,7 +45,7 @@ import {
   cloudTone,
   wholeDate,
 } from "./cloud-look";
-import { localDay } from "./computers-look";
+import { useComputerDay } from "./computers-data";
 import { LoadState, PageBar, PageButton, PageNote } from "./phone-page";
 
 const base = "/settings/cloud-storage";
@@ -87,14 +93,17 @@ function useSignInResult() {
 function useCloudHome() {
   const query = useCloudStorage();
   const data = query.data;
-  const today = localDay(new Date());
+  const today = useComputerDay();
   const some = !!data?.accounts.length;
   const said = some ? cloudHeadline(data.accounts, today) : null;
   const tones = data?.accounts.map((account) => cloudTone(account, today)) ?? [];
   const tone = tones.includes("tight") ? "tight" : tones.includes("fog") ? "fog" : "okay";
+  const refresh = useCloudRefresh();
   useSignInResult();
+  useCloudAlert(query);
   return {
     query,
+    refresh,
     data,
     today,
     some,
@@ -130,7 +139,7 @@ function Phone() {
       <PageBar title="Cloud storage" menu={home.menu} />
       <PictureScreen
         tabBar={false}
-        refreshScope={["settings"]}
+        onRefresh={home.refresh}
         picture={{
           palette: home.palette,
           title: home.title,
@@ -294,7 +303,7 @@ function Desk() {
   const { scale } = cloudPlaces(data?.accounts.length ?? 1, inner, 1.8);
   const rest = Math.round(66 * scale) + 20;
   return (
-    <Screen edgeToEdge refreshScope={["settings"]}>
+    <Screen edgeToEdge onRefresh={home.refresh}>
       <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
         <View
           style={{

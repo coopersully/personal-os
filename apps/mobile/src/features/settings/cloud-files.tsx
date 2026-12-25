@@ -1,16 +1,16 @@
 import type { CloudFile } from "@personal-os/domain";
-import { cloudProviderNames, formatStorage } from "@personal-os/domain";
+import { cloudName, cloudProviderNames, formatStorage } from "@personal-os/domain";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { SearchField } from "../../components/forms/form-rows";
 import { shortDate } from "../../components/when";
+import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { chipWrap, PageChip, PageRow, PageTitle, RowGroup } from "../tasks/page-parts";
 import { MarkTile } from "./app-tile";
 import { useCloudStorage } from "./cloud-data";
-import { cloudName } from "./cloud-look";
 import { cloudBack } from "./cloud-storage";
 import { useSettingsAction } from "./data";
 import { openOutside } from "./open-outside";
@@ -18,6 +18,8 @@ import { LoadState, PageBar, PageButton, PageNote, PhonePage } from "./phone-pag
 
 const pageSize = 50;
 const typingMs = 250;
+/** How often to look again while nohmi is still reading file names. */
+export const namesMs = 8_000;
 const sorts = [
   { value: "best", label: "Newest" },
   { value: "largest", label: "Biggest" },
@@ -64,6 +66,7 @@ function Files({ accountId, first }: { accountId: string | undefined; first: Sor
     const timer = setTimeout(() => setAsked(text.trim()), typingMs);
     return () => clearTimeout(timer);
   }, [text]);
+  const shown = useShownInterval(namesMs);
   const query = useInfiniteQuery({
     queryKey: [
       "settings",
@@ -85,6 +88,7 @@ function Files({ accountId, first }: { accountId: string | undefined; first: Sor
       }),
     getNextPageParam: (last, pages) => (last.more ? pages.length * pageSize : undefined),
     placeholderData: keepPreviousData,
+    refetchInterval: ({ state: { data } }) => !!data?.pages[0]?.reading.length && shown,
     retry: false,
     meta: { scopedReadFeedback: true },
   });
@@ -118,7 +122,7 @@ function Files({ accountId, first }: { accountId: string | undefined; first: Sor
             <CloudFileRow key={`${file.accountId}:${file.id}`} file={file} mark={!place} />
           ))}
         </RowGroup>
-      ) : (
+      ) : query.isPlaceholderData ? null : (
         <PageNote text={asked ? `No file is called “${asked}”.` : "No files yet."} />
       )}
       {query.hasNextPage && (

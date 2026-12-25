@@ -221,17 +221,24 @@ export type CloudChange = z.infer<typeof cloudChangeSchema>;
 /** What one request did, for the list of what happened lately. */
 export function cloudChangeTitle({ files, provider, status }: CloudChange): string {
   const place = cloudProviderNames[provider];
-  const [first] = files;
-  const what = files.length === 1 && first ? first.name : `${files.length} files`;
-  const trashed = files.every(({ to }) => to === null);
-  const renamed = files.every(
+  // One file can fail while the rest go through, so only what happened is counted.
+  const failed = status === "failed" ? 0 : files.filter((file) => file.status === "failed").length;
+  const settled = status === "done" || status === "undone";
+  const counted = files.filter((file) =>
+    settled ? file.status === status : status === "failed" || file.status !== "failed",
+  );
+  const [first] = counted;
+  const what = counted.length === 1 && first ? first.name : `${counted.length} files`;
+  const trashed = counted.every(({ to }) => to === null);
+  const renamed = counted.every(
     ({ from, to }) =>
       to && from.slice(0, from.lastIndexOf("/")) === to.slice(0, to.lastIndexOf("/")),
   );
   const verb = trashed ? "trash" : renamed ? "rename" : "move";
   const past = { trash: "Put", rename: "Renamed", move: "Moved" }[verb];
   const doing = { trash: "Putting", rename: "Renaming", move: "Moving" }[verb];
-  const end = trashed ? ` in ${place}’s trash` : ` in ${place}`;
+  const end = `${trashed ? ` in ${place}’s trash` : ` in ${place}`}${failed ? `, ${failed} didn’t work` : ""}`;
+  if (status === "declined") return `Kept ${what} in ${place}`;
   if (status === "undone") return `Undone: ${past.toLowerCase()} ${what}${end}`;
   if (status === "undoing") return `Undoing: ${past.toLowerCase()} ${what}${end}`;
   if (status === "failed") return `Couldn’t ${verb === "trash" ? "put" : verb} ${what}${end}`;
@@ -386,6 +393,29 @@ export const cloudDate = (day: string) =>
     timeZone: "UTC",
   });
 
+/** "Google", or its address where someone has two of them. */
+export const cloudName = (
+  account: Pick<CloudAccount, "id" | "label" | "provider">,
+  all: readonly Pick<CloudAccount, "id" | "provider">[],
+) =>
+  account.label &&
+  all.some(({ id, provider }) => id !== account.id && provider === account.provider)
+    ? account.label
+    : cloudProviderNames[account.provider];
+
+/** Days after which a reading is too old to speak for today. A Mac that stays shut reads nothing. */
+const STALE_DAYS = 2;
+/** The day an account was last read, when that is a while ago. Otherwise null. */
+export function cloudStaleSince(
+  { readAt }: Pick<CloudAccount, "readAt">,
+  today: string,
+): string | null {
+  const day = readAt?.slice(0, 10);
+  return day && dayNumber(today) - dayNumber(day) > STALE_DAYS ? day : null;
+}
+
+/** With less than this left, an account isn't called roomy, however slowly it fills. */
+const TIGHT_SHARE = 0.1;
 const counted = ["no", "one", "both", "all three", "all four", "all five", "all six"];
 
 /** The one line over all accounts, and the one under it. Trouble is named before calm. */
@@ -393,7 +423,7 @@ export function cloudHeadline(
   accounts: readonly CloudAccount[],
   today: string,
 ): { title: string; detail: string; trouble: boolean } {
-  const named = (account: CloudAccount) => cloudProviderNames[account.provider];
+  const named = (account: CloudAccount) => cloudName(account, accounts);
   const full = accounts.find(({ outlook }) => outlook.state === "full");
   if (full)
     return {
@@ -423,8 +453,46 @@ export function cloudHeadline(
     };
   const read = accounts.filter(({ readAt }) => readAt);
   if (!read.length)
-    return { title: "Reading your storage", detail: "This takes a minute.", trouble: false };
-  const filling = read.filter(({ outlook }) => outlook.fillsOn);
+    return accounts.some(({ status }) => status === "unreachable")
+      ? {
+          title: "Couldn’t read your storage yet",
+          detail: "nohmi keeps trying.",
+          trouble: false,
+        }
+      : { title: "Reading your storage", detail: "This takes a minute.", trouble: false };
+  // An old reading can't say there is room today.
+  const fresh = read.filter((account) => !cloudStaleSince(account, today));
+  if (!fresh.length) {
+    const last = read
+      .map(({ readAt }) => (readAt as string).slice(0, 10))
+      .sort()
+      .at(-1) as string;
+    return {
+      title: `Last read ${cloudDate(last)}`,
+      detail: "nohmi reads your storage again as soon as it can.",
+      trouble: false,
+    };
+  }
+  const tight = fresh
+    .map((account) => ({
+      account,
+      share:
+        account.freeBytes !== null && account.totalBytes
+          ? account.freeBytes / account.totalBytes
+          : 1,
+    }))
+    .sort((left, right) => left.share - right.share)[0];
+  if (tight && tight.share < TIGHT_SHARE) {
+    const { fillsOn } = tight.account.outlook;
+    return {
+      title: `${named(tight.account)} has ${formatStorage(tight.account.freeBytes ?? 0)} left`,
+      detail: fillsOn
+        ? `At this pace it fills up ${cloudDate(fillsOn)}.`
+        : `Of ${formatStorage(tight.account.totalBytes ?? 0)}.`,
+      trouble: false,
+    };
+  }
+  const filling = fresh.filter(({ outlook }) => outlook.fillsOn);
   const next = filling.sort((left, right) =>
     (left.outlook.fillsOn as string).localeCompare(right.outlook.fillsOn as string),
   )[0];
@@ -434,11 +502,13 @@ export function cloudHeadline(
       detail: `At this pace ${named(next)} fills up ${cloudDate(next.outlook.fillsOn as string)}.`,
       trouble: false,
     };
-  const settled = read.every(({ outlook }) => outlook.state === "roomy");
+  const settled = fresh.every(({ outlook }) => outlook.state === "roomy");
   const where =
-    read.length === 1
-      ? `In ${named(read[0] as CloudAccount)}`
-      : `In ${counted[read.length] ?? "all of them"}`;
+    fresh.length === 1
+      ? `In ${named(fresh[0] as CloudAccount)}`
+      : fresh.length < accounts.length
+        ? `In ${fresh.map(named).join(" and ")}`
+        : `In ${counted[fresh.length] ?? "all of them"}`;
   return {
     title: "Plenty of room",
     detail: settled

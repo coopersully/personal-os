@@ -1,7 +1,10 @@
 import {
   type CloudAccount,
   type CloudStorage,
+  cloudDate,
+  cloudName,
   cloudProviderNames,
+  cloudStaleSince,
   formatStorage,
   icloudPlans,
 } from "@personal-os/domain";
@@ -16,16 +19,16 @@ import { MeterFill } from "../../components/motion";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import type { RowAction } from "../../components/row-action-button";
 import { relativeTime } from "../../components/when";
+import { useShownInterval } from "../../navigation/shown";
 import { tabular, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
 import { CloudShape } from "./cloud-art";
-import { useCloudChange, useCloudStorage } from "./cloud-data";
-import { CloudFileRow } from "./cloud-files";
+import { useCloudAlert, useCloudChange, useCloudRefresh, useCloudStorage } from "./cloud-data";
+import { CloudFileRow, namesMs } from "./cloud-files";
 import {
   cloudHill,
-  cloudName,
   cloudPalettes,
   cloudPartName,
   cloudPriceLong,
@@ -37,7 +40,7 @@ import {
 } from "./cloud-look";
 import { CloudQuestions, cloudBack, Lately } from "./cloud-storage";
 import { StorageHillArt } from "./computers-art";
-import { localDay } from "./computers-look";
+import { useComputerDay } from "./computers-data";
 import { LoadState, PageBar, PageButton, PageFooter, PageNote, PhonePage } from "./phone-page";
 
 const home = "/settings/cloud-storage";
@@ -48,6 +51,7 @@ export function useOneCloud() {
   const { id = "" } = useLocalSearchParams<{ id?: string }>();
   const { state, session } = useAuth();
   const query = useCloudStorage();
+  useCloudAlert(query);
   const account = query.data?.accounts.find((item) => item.id === id);
   const instead: ReactNode = !state.user ? null : !query.data ? (
     <PhonePage refreshScope={["settings"]}>
@@ -73,7 +77,9 @@ export function CloudAccountScreen() {
 function Account({ account, storage }: { account: CloudAccount; storage: CloudStorage }) {
   const change = useCloudChange();
   const { id, label, provider, status } = account;
-  const today = localDay(new Date());
+  const today = useComputerDay();
+  const refresh = useCloudRefresh();
+  const stale = status === "ready" ? cloudStaleSince(account, today) : null;
   const name = cloudName(account, storage.accounts);
   const tone = cloudTone(account, today);
   const { title: sentence, detail } = cloudSentence(account, today, name);
@@ -132,7 +138,16 @@ function Account({ account, storage }: { account: CloudAccount; storage: CloudSt
       {status === "waiting" && provider === "icloud" && (
         <PageNote text="Apple gives other apps no way in, so a Mac you added under Devices reads the number. nohmi never asks for your Apple password." />
       )}
-      {status === "unreachable" && (
+      {stale && (
+        <PageNote
+          text={
+            provider === "icloud"
+              ? `Your Mac last read this on ${cloudDate(stale)}. It reads it again once it’s awake.`
+              : `nohmi last read this on ${cloudDate(stale)}.`
+          }
+        />
+      )}
+      {status === "unreachable" && account.readAt && (
         <PageNote
           text={`${cloudProviderNames[provider]} didn’t answer lately. These are the last numbers nohmi read.`}
         />
@@ -147,7 +162,7 @@ function Account({ account, storage }: { account: CloudAccount; storage: CloudSt
   const palette = cloudPalettes[tone];
   if (!hasPictures)
     return (
-      <PhonePage refreshScope={["settings"]} footer={signIn}>
+      <PhonePage onRefresh={refresh} footer={signIn}>
         <PageBar title={name} menu={menu} back={cloudBack} />
         <View
           style={{
@@ -190,7 +205,7 @@ function Account({ account, storage }: { account: CloudAccount; storage: CloudSt
       <PageBar title={name} menu={menu} />
       <PictureScreen
         tabBar={false}
-        refreshScope={["settings"]}
+        onRefresh={refresh}
         picture={{ palette, title, detail, art, artHeight: size.height, artLabel: drawing }}
       >
         {body}
@@ -256,8 +271,10 @@ function Uses({ account }: { account: CloudAccount }) {
 
 function Biggest({ account }: { account: CloudAccount }) {
   const { state, session } = useAuth();
+  const shown = useShownInterval(namesMs);
   const { data } = useQuery({
     queryKey: ["settings", state.user?.id, session.epoch(), "cloud-files", account.id, "biggest"],
+    refetchInterval: ({ state: { data } }) => !!data?.reading.length && shown,
     queryFn: () =>
       session.api().searchCloudFiles({ accountId: account.id, sort: "largest", limit: 5 }),
     staleTime: 60_000,

@@ -65,13 +65,18 @@ export type DropboxConnector = {
     credentials: DropboxCredentials,
     cursor: string | null,
   ) => Promise<CredentialResult<DropboxPage | null>>;
+  /** What is at a path, or where the file with this id is now. Null when nothing is. */
+  findFile: (
+    credentials: DropboxCredentials,
+    pathOrId: string,
+  ) => Promise<CredentialResult<DropboxFile | null>>;
   /** A link to the file's contents that stops working after four hours. */
   openFile: (
     credentials: DropboxCredentials,
-    path: string,
+    pathOrId: string,
   ) => Promise<CredentialResult<{ url: string }>>;
-  /** What such a link leads to, as text. Null when it isn't plain text. */
-  readText: (url: string) => Promise<string | null>;
+  /** What such a link leads to, as text. Null when it isn't plain text or is longer than that. */
+  readText: (url: string, mostBytes: number) => Promise<string | null>;
   /** Moves or renames. A taken name gets a number, and the answer says where the file ended up. */
   moveFile: (
     credentials: DropboxCredentials,
@@ -232,6 +237,14 @@ export function createDropboxConnector(options: {
   function refused(reason: string): ConnectorError {
     const missing = reason.includes("not_found");
     const full = reason.includes("insufficient_space");
+    if (reason.includes("too_many_write_operations"))
+      return new ConnectorError({
+        category: "temporary",
+        code: "dropbox_busy",
+        disposition: "retry",
+        message: "Dropbox is busy with other changes.",
+        status: 409,
+      });
     return new ConnectorError({
       category: missing ? "not_found" : "rejected",
       code: missing ? "dropbox_file_missing" : full ? "dropbox_full" : "dropbox_refused",
@@ -341,6 +354,17 @@ export function createDropboxConnector(options: {
         },
       };
     },
+    async findFile(credentials, pathOrId) {
+      const result = await call(credentials, "files/get_metadata", { path: pathOrId });
+      if (result.refusal) {
+        const reason = refused(result.refusal);
+        if (reason.category === "not_found") return { ...result, value: null };
+        throw reason;
+      }
+      const entry = fileSchema.safeParse(result.value);
+      if (!entry.success) throw refused("not_a_file");
+      return { credentials: result.credentials, value: file(entry.data) };
+    },
     async openFile(credentials, path) {
       const result = await answered(credentials, "files/get_temporary_link", { path });
       return {
@@ -348,14 +372,26 @@ export function createDropboxConnector(options: {
         value: { url: z.object({ link: z.url() }).parse(result.value).link },
       };
     },
-    async readText(url) {
+    async readText(url, mostBytes) {
       const { hostname, protocol } = new URL(url);
       if (protocol !== "https:" || !hostname.endsWith(".dropboxusercontent.com"))
         throw refused("unexpected_link");
       const response = await providerFetch(request, url, { redirect: "error" });
       if (!response.ok) throw await connectorHttpError(response, "dropbox");
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      // The size nohmi knows can be hours old, so the file itself decides.
+      const reader = response.body?.getReader();
+      for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+        size += part.value.byteLength;
+        if (size > mostBytes) {
+          await reader?.cancel();
+          return null;
+        }
+        chunks.push(part.value);
+      }
       try {
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(await response.arrayBuffer());
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
         return text.includes("\0") ? null : text;
       } catch {
         return null;

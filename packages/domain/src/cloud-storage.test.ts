@@ -141,6 +141,29 @@ it("says the worst first, and calm only when it is true", () => {
     title: "Plenty of room",
     detail: "nohmi names a date after a week of readings.",
   });
+  expect(headline(account({ readAt: null, status: "unreachable" }))).toMatchObject({
+    title: "Couldn’t read your storage yet",
+  });
+});
+
+it("doesn't call it roomy on little room or an old reading", () => {
+  const headline = (...accounts: CloudAccount[]) => cloudHeadline(accounts, today);
+  const tight = { totalBytes: 100 * GB, freeBytes: 6 * GB };
+  expect(headline(account({ provider: "dropbox" }), account(tight))).toEqual({
+    title: "Google has 6 GB left",
+    detail: "Of 100 GB.",
+    trouble: false,
+  });
+  expect(headline(fills("2027-03-01", tight)).detail).toBe("At this pace it fills up March 1.");
+  const old = account({ provider: "icloud", readAt: "2026-12-20T10:00:00.000Z" });
+  expect(headline(old)).toMatchObject({ title: "Last read December 20" });
+  expect(headline(old, account())).toMatchObject({ detail: "In Google, for at least a year." });
+  expect(headline(old, account(), account({ provider: "dropbox" }))).toMatchObject({
+    detail: "In Google and Dropbox, for at least a year.",
+  });
+  // Two at one provider go by their addresses.
+  const work = account({ ...tight, id: "22222222-2222-4222-8222-222222222222", label: "a@b.test" });
+  expect(headline(account(), work)).toMatchObject({ title: "a@b.test has 6 GB left" });
 });
 
 it("titles what was done to files", () => {
@@ -170,6 +193,10 @@ it("titles what was done to files", () => {
   expect(cloudChangeTitle(change("done", ["/a", "/B/a"], ["/c", null]))).toBe(
     "Moved 2 files in Dropbox",
   );
+  expect(cloudChangeTitle(change("declined", ["/a", null]))).toBe("Kept a in Dropbox");
+  const mixed = change("done", ["/a", "/B/a"], ["/c", "/B/c"], ["/d", null]);
+  if (mixed.files[2]) mixed.files[2].status = "failed";
+  expect(cloudChangeTitle(mixed)).toBe("Moved 2 files in Dropbox, 1 didn’t work");
   expect(cloudChangeTitle(change("waiting", ["/a", null]))).toBe("Putting a in Dropbox’s trash");
   expect(cloudChangeTitle(change("failed", ["/a", null]))).toBe(
     "Couldn’t put a in Dropbox’s trash",

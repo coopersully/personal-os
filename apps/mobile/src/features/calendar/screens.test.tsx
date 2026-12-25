@@ -664,6 +664,23 @@ it("opens from the list's copy, and recovers from a missing or failed event", as
   expect(h.api.getEvent).toHaveBeenCalledTimes(1);
 });
 
+it("says an event that was open is gone once it is deleted elsewhere", async () => {
+  h.params = { id: "Standup" };
+  mount(<CalendarEventRoute />);
+  expect(await screen.findByRole("heading", { name: "Standup" })).toBeVisible();
+  // Losing the connection says nothing about the event, so it stays.
+  h.api.getEvent.mockRejectedValue(new TypeError("Network request failed"));
+  await act(() => client.refetchQueries({ queryKey: ["calendar", "owner-a", 1, "event"] }));
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+
+  h.api.getEvent.mockRejectedValue(
+    new ApiClientError({ code: "not_found", message: "Event not found.", status: 404 }),
+  );
+  await act(() => client.refetchQueries({ queryKey: ["calendar", "owner-a", 1, "event"] }));
+  expect(await screen.findByText("This event is no longer available.")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Standup" })).toBeNull();
+});
+
 it("keeps hybrid event detail available when directions cannot open", async () => {
   h.params = { id: "Standup" };
   h.api.getEvent.mockResolvedValue({

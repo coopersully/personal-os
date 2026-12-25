@@ -37,6 +37,24 @@ it("leaves the form as it was when the browser's chooser is closed", async () =>
   expect(await pickCsv()).toBeNull();
 });
 
+it.each([
+  ["a file is chosen", csv("Date,Amount")],
+  ["the chooser is closed", null],
+])("keeps the chooser on the page until %s", async (_, file) => {
+  // Safari on iPhone does not always report a choice made with a field that is not on the page.
+  let attached = false;
+  vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+    this: HTMLInputElement,
+  ) {
+    attached = this.isConnected && this.hidden;
+    if (file) Object.defineProperty(this, "files", { value: [file] });
+    this.dispatchEvent(new Event(file ? "change" : "cancel"));
+  });
+  await pickCsv();
+  expect(attached).toBe(true);
+  expect(document.querySelector("input")).toBeNull();
+});
+
 it("never reads a file that is too large to import", async () => {
   const file = csv("Date,Amount");
   Object.defineProperty(file, "size", { value: csvByteLimit + 1 });

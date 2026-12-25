@@ -38,8 +38,15 @@ function pickInBrowser() {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".csv,text/csv,text/comma-separated-values";
-    input.addEventListener("change", () => resolve(input.files?.[0] ?? null));
-    input.addEventListener("cancel", () => resolve(null));
+    // Safari on iPhone does not always report a choice made with a field that is not on the page.
+    input.hidden = true;
+    document.body.append(input);
+    const finish = (file: File | null) => {
+      input.remove();
+      resolve(file);
+    };
+    input.addEventListener("change", () => finish(input.files?.[0] ?? null));
+    input.addEventListener("cancel", () => finish(null));
     // Opened in the same turn as the press, which is the only time a browser allows it.
     input.click();
   });

@@ -8834,7 +8834,7 @@ Read exact opening balances or missing evidence for the selected month. Current 
 
 ## get_finance_overview
 
-Read finance accounts, budgets, recent transactions, spending, and the uncategorized review queue.
+Read one month's finance accounts, budgets, spending totals, count of transactions needing review, and its 200 most recent transactions. The totals and the count cover the whole month; page list_finance_transactions for a busier month instead of adding up this list.
 
 - Domain: finances; stage: context; policy: read_only.
 - Grants (all): finances:read.
@@ -10934,7 +10934,7 @@ List bounded recoverable Finance runs from this original connection. A different
 
 ## list_finance_merchants
 
-List canonical merchants and provider aliases before renaming or merging.
+List canonical merchants and provider aliases before renaming or merging, most recently changed first. Returns at most limit and has no next page: when the headline says there may be more, raise limit (up to 200) before deciding a merchant does not exist.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -12506,7 +12506,7 @@ List owned connected sources with enabled Mail/Calendar capabilities, freshness 
 
 ## list_x_bookmarks
 
-List synchronized posts from the user's selected X bookmark folder. Use each post URL as source attribution when proposing a calendar event; do not create an event until its date and time are definite.
+List synchronized posts from the user's selected X bookmark folder, newest first. Returns at most limit (up to 100) and has no next page, so a full list may leave out older posts. Use each post URL as source attribution when proposing a calendar event; do not create an event until its date and time are definite.
 
 - Domain: bookmarks; stage: inspect; policy: read_only.
 - Grants (all): bookmarks:read.

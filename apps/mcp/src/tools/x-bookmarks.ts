@@ -9,7 +9,7 @@ export function registerXBookmarkTools(server: McpServer, api: PersonalOsApiClie
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "List synchronized posts from the user's selected X bookmark folder. Use each post URL as source attribution when proposing a calendar event; do not create an event until its date and time are definite.",
+        "List synchronized posts from the user's selected X bookmark folder, newest first. Returns at most limit (up to 100) and has no next page, so a full list may leave out older posts. Use each post URL as source attribution when proposing a calendar event; do not create an event until its date and time are definite.",
       inputSchema: z.object({ limit: z.number().int().min(1).max(100).default(50) }),
       title: "List X bookmarks",
     },

@@ -415,7 +415,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: readAnnotations,
       description:
-        "Read finance accounts, budgets, recent transactions, spending, and the uncategorized review queue.",
+        "Read one month's finance accounts, budgets, spending totals, count of transactions needing review, and its 200 most recent transactions. The totals and the count cover the whole month; page list_finance_transactions for a busier month instead of adding up this list.",
       inputSchema: z
         .object({
           month: z

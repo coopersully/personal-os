@@ -265,6 +265,33 @@ it("reads Spending once after a save, not again because its open list was refuse
   expect(h.api.getFinanceSpending).toHaveBeenCalledTimes(1);
 });
 
+it("reads Spending once when its open list is refused as the new total lands", async () => {
+  const client = mount();
+  await openGroceries();
+  expect(await screen.findByText("Good Bread")).toBeTruthy();
+  change([market, { ...bakery, group: "fun" }, cinema]);
+  h.api.getFinanceSpending?.mockClear();
+  let answer = () => {};
+  const both = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  h.api.listFinanceSpendingTransactions?.mockImplementationOnce(async () => {
+    await both;
+    throw refused();
+  });
+  h.api.getFinanceSpending?.mockImplementation(async () => {
+    await both;
+    return dashboard(server.charges, server.revision);
+  });
+  const saving = saved(client);
+  await waitFor(() => expect(h.api.getFinanceSpending).toHaveBeenCalled());
+  answer();
+  await saving;
+  await waitFor(() => expect(screen.queryByText("Good Bread")).toBeNull());
+  expect(await screen.findByText("Corner Market")).toBeTruthy();
+  expect(h.api.getFinanceSpending).toHaveBeenCalledTimes(1);
+});
+
 it("offers Retry when Spending could not be read again for a refused list", async () => {
   mount();
   await screen.findByRole("button", { name: /^Groceries/ });

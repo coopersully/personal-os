@@ -3890,6 +3890,7 @@ export function createFinanceService({
     lastObservedDate: row.lastObservedDate,
     nextExpectedDate: row.nextExpectedDate,
     payer: payrollSourceLabel(row),
+    payCalendarDays: row.payCalendarDays,
     source: row.source,
     status: row.status,
   });
@@ -6054,11 +6055,31 @@ export function createFinanceService({
           "conflict",
           "The recurring source changed. Refresh and review it again.",
         );
+      const { schedule } = input;
+      const today = await planningDate(userId, executor);
+      if (schedule) {
+        if (input.status !== "active")
+          throw new AppError("invalid_request", "Correct the schedule of pay that is active.");
+        if (!before.setupPayReviewedAt && context.principal.actorType !== "user")
+          throw new AppError(
+            "conflict",
+            "The person has to confirm this pay before its schedule can be corrected.",
+          );
+        if (schedule.nextDate <= today)
+          throw new AppError("invalid_request", "Choose an upcoming payday.");
+      }
+      const corrected = schedule && {
+        cadence: schedule.cadence,
+        nextExpectedDate: schedule.nextDate,
+        payCalendarDays:
+          schedule.semimonthlyDays ??
+          (schedule.cadence === "monthly" ? [Number(schedule.nextDate.slice(8))] : null),
+      };
       if (input.status === "active" && streams.some((row) => row.payrollTransition)) {
         resolvePayrollLinks(
-          streams,
+          streams.map((row) => (row.id === id ? { ...row, ...corrected } : row)),
           { pay: [{ id, revision: before.revision, keep: true }] },
-          await planningDate(userId, executor),
+          today,
         );
       }
       const [row] = await executor
@@ -6066,7 +6087,8 @@ export function createFinanceService({
         .set({
           source: context.principal.actorType === "user" ? "user" : before.source,
           status: input.status,
-          scheduleCarry: carrySchedule(before, { status: input.status }),
+          ...corrected,
+          scheduleCarry: carrySchedule(before, { status: input.status, ...corrected }),
           ...(context.principal.actorType === "user" && input.status === "active"
             ? {
                 confidence: 10_000,
@@ -6096,11 +6118,23 @@ export function createFinanceService({
       await executor.insert(auditEvents).values(
         auditValues({
           action: "finance.income_stream_updated",
-          after: { id: value.id, source: value.source, status: value.status },
+          after: {
+            id: value.id,
+            source: value.source,
+            status: value.status,
+            ...corrected,
+          },
           before: {
             id: before.id,
             source: before.source,
             status: before.status,
+            ...(corrected
+              ? {
+                  cadence: before.cadence,
+                  nextExpectedDate: before.nextExpectedDate,
+                  payCalendarDays: before.payCalendarDays,
+                }
+              : {}),
           },
           entityId: id,
           entityType: "finance_income_stream",

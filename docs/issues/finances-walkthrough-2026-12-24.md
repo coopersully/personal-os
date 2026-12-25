@@ -106,8 +106,9 @@ disconnected bank end to end, and duplicate accounts.
 - [ ] **A confirmed bill still sticks when its price really changes or it is paid more than three days
       off.** Ask "Is this the new price?" and widen the window for monthly bills.
 - [x] **Confirmed pay stuck on its old date when take-home changed slightly.**
-- [ ] **Agents cannot correct a pay schedule.** Add a tool for how often pay arrives, both paydays and the
-      next date, with the same checks and history as setup.
+- [x] **Agents could not correct a pay schedule.** `update_finance_income_stream` now takes how often pay
+      arrives, both paydays and the next date, with the same checks and history as setup. The person
+      still confirms the pay itself.
 - [ ] **Pay that arrives more than three days off, or changes by more than 8%, still sticks.** Ask once.
 - [x] **Detected bills drift off their day.** The next date used an average gap, not the calendar.
 - [x] **"Over pace" compared all spending with only some limits.** Rent with no limit made every other

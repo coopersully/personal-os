@@ -57,6 +57,7 @@ import {
   setFinanceBudgetPlanInputSchema,
   setFinanceTransactionBreakdownInputSchema,
   toCents,
+  type UpdateFinanceIncomeStreamInput,
   updateFinanceIncomeStreamInputSchema,
   updateFinanceMerchantInputSchema,
   updateFinanceProfileInputSchema,
@@ -493,6 +494,17 @@ function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): Fina
  * Separates Finance semantic preparation from its eventual disposition. The
  * only source of bypass authority is the persisted Finance settings row.
  */
+/** "twice a month on days 15 and 31, next on 2026-12-31", for the person who reviews it. */
+function payScheduleWords(schedule: NonNullable<UpdateFinanceIncomeStreamInput["schedule"]>) {
+  const every = {
+    weekly: "every week",
+    biweekly: "every two weeks",
+    monthly: "once a month",
+    semimonthly: `twice a month on days ${schedule.semimonthlyDays?.join(" and ")}`,
+  }[schedule.cadence];
+  return `${every}, next on ${schedule.nextDate}`;
+}
+
 export function createFinanceActionService({
   db,
   finances,
@@ -2359,7 +2371,7 @@ export function createFinanceActionService({
         };
       }
       case "income_stream": {
-        const input = parse<Record<string, unknown>>(updateFinanceIncomeStreamInputSchema);
+        const input = parse<UpdateFinanceIncomeStreamInput>(updateFinanceIncomeStreamInputSchema);
         const id = typeof rawInput.id === "string" ? rawInput.id : "";
         if (!input || !id)
           return missing("Provide a valid income-stream ID, displayed revision and status.", [
@@ -2392,7 +2404,9 @@ export function createFinanceActionService({
             {
               entityId: item.id,
               entityType: "finance_income_stream",
-              summary: `Set ${item.displayName} to ${String(input.status)}.`,
+              summary: input.schedule
+                ? `Set ${item.displayName} to arrive ${payScheduleWords(input.schedule)}.`
+                : `Set ${item.displayName} to ${input.status}.`,
             },
           ],
           [localSource(item.id, item.updatedAt.toISOString())],

@@ -15,6 +15,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   header: undefined as HeaderPage | undefined,
   held: undefined as boolean | undefined,
+  scroll: undefined as ((event: unknown) => void) | undefined,
   problem: undefined as ((shown: boolean) => void) | undefined,
 }));
 vi.mock("expo-router", () => ({ Stack: { Screen: () => null }, useFocusEffect: () => {} }));
@@ -33,8 +34,13 @@ vi.mock("./header-page", () => ({
   },
 }));
 vi.mock("./screen", () => ({
-  Screen: ({ children, held }: PropsWithChildren<{ held?: boolean }>) => {
+  Screen: ({
+    children,
+    held,
+    onScroll,
+  }: PropsWithChildren<{ held?: boolean; onScroll?: typeof h.scroll }>) => {
     h.held = held;
+    h.scroll = onScroll;
     return <main>{children}</main>;
   },
 }));
@@ -101,6 +107,16 @@ it("never covers a problem the page has to show", async () => {
   expect(screen.getByText("On the sky")).toBeVisible();
   expect(h.header?.menu?.[0]?.disabled).toBe(true);
   act(() => h.problem?.(false));
+  expect(summary()).toBeVisible();
+});
+
+it("doesn't cover a page again that was scrolled in the meantime, until it is asked to", async () => {
+  await show(words);
+  act(() => h.problem?.(true));
+  act(() => h.scroll?.({ nativeEvent: { contentOffset: { y: 300 } } }));
+  act(() => h.problem?.(false));
+  expect(summary()).toBeNull();
+  act(() => h.header?.menu?.[0]?.onPress());
   expect(summary()).toBeVisible();
 });
 

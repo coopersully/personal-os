@@ -118,13 +118,13 @@ export function TodayPage({
   const lead = headline?.lead?.event;
   const attendance = useAttendance(lead);
   const openLead = () => headline?.lead && openEvent(occurrenceEvent(headline.lead));
-  const timeZone = data?.timeZone ?? state.user?.planningTimezone ?? "UTC";
+  const timeZone = away?.timeZone ?? data?.timeZone ?? state.user?.planningTimezone ?? "UTC";
   const name = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
   const asks = today && questionPicture(first, today, now) ? first : undefined;
   const summary = usePictureSummary({
     workspace: "calendar",
     words:
-      today && lead && !asks
+      today && lead && !asks && !notices
         ? {
             // Once a day: the next event taking over is not a reason to cover the page again.
             id: today.date,

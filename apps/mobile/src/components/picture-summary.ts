@@ -1,4 +1,4 @@
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "../features/auth/context";
 import { useWorkspaceHeader } from "./header-page";
 import { summaryHeader, usePageSummary } from "./page-summary";
@@ -53,9 +53,18 @@ export function usePictureSummary({
     ready: !blocked,
     atTop: () => atTop.current,
   });
-  const open = summary.open && !!words && !blocked;
+  // While the page has something else to show it can be scrolled, and a page being read isn't covered
+  // again when that is over. "Show summary" still opens it.
+  const quiet = blocked || !words;
+  const [away, setAway] = useState(false);
+  useLayoutEffect(() => setAway(quiet || !atTop.current), [quiet]);
+  const open = summary.open && !quiet && !away;
+  const show = () => {
+    setAway(false);
+    summary.show();
+  };
   useWorkspaceHeader(
-    words ? summaryHeader({ ...summary, open }, { menu, disabled: blocked }) : { menu },
+    words ? summaryHeader({ ...summary, open, show }, { menu, disabled: blocked }) : { menu },
   );
   return {
     workspace,

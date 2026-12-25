@@ -86,21 +86,21 @@ export function TodoScreen() {
   });
   const left = habitsLeft(habits.data?.habits ?? []);
   const [next] = today;
-  // With nothing listed below there is nothing to cover, so the words stay on the sky.
-  const listed = today.length + left.length + older.length > 0;
+  // With no task to open there is nothing to cover, and a count that couldn’t be read stays in sight.
+  const covers = !!next && done !== null;
   const waiting = "waiting" in picture;
   const searching = !!search.trim();
   const summary = usePictureSummary({
     workspace: "tasks",
     words:
-      failed || waiting || searching || !listed
+      failed || waiting || searching || !covers
         ? null
         : {
             id: day.date,
             title: picture.title,
             line: picture.detail,
             time: formatClock(new Date(query.dataUpdatedAt).toISOString(), day.timeZone),
-            action: next && { label: "Open task", onPress: () => openItem(next) },
+            action: { label: "Open task", onPress: () => openItem(next) },
           },
     menu: [
       {

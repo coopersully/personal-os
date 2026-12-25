@@ -39,7 +39,7 @@ export function PictureScreen({
 }>) {
   const t = useTheme();
   const scroll = usePictureScroll();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   // The usual height of the sky until it is measured, so the summary doesn't jump into place.
   const [sky, setSky] = useState(
     () => scroll.inset + 64 + summaryArtHeight * Math.min(width / pictureWidth, 1.4),
@@ -107,7 +107,8 @@ export function PictureScreen({
       {covered && words && (
         <SummaryOverlay
           workspace={workspace}
-          top={sky - pictureOverlap}
+          // On a phone held sideways the drawing fills the window, so the words go over it.
+          top={Math.min(sky - pictureOverlap, height / 2)}
           title={words.title}
           line={words.line}
           written={words.time ? { time: words.time } : undefined}

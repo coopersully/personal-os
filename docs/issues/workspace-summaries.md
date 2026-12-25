@@ -23,5 +23,5 @@ the workspace bar in sight, and approved the
 ## Decisions
 
 - iPhone only. The browser and the Mac keep their layout.
-- Chosen while building, not by Cooper: a summary comes back once a day, and never covers a question, a
-  lasting problem or an empty page.
+- Chosen while building, not by Cooper: a summary comes back once a day, and never covers a
+  question its answer rests on, a lasting problem or an empty page.

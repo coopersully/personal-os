@@ -287,7 +287,8 @@ export function OverviewPicturePage() {
   const suggested = usePayday().data?.suggestedPaycheck;
   const summary = usePictureSummary({
     workspace: "finances",
-    words,
+    // The answer rests on the paycheck and on every account, so a question about those goes first.
+    words: suggested || dropped[0] ? null : words,
     menu: [
       {
         id: "bills",

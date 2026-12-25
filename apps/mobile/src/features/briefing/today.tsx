@@ -524,6 +524,7 @@ export default function TodayHome() {
       fadingScrollbar
       onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
+        summary.atTop.current = nativeEvent.contentOffset.y <= 8;
         const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
         reportHero.current(visible);

@@ -1382,13 +1382,19 @@ function safeCalendarObjectUrl(href: string, calendarUrl: string): string | null
   }
 }
 
+/** The event itself. A changed occurrence of a series is a VEVENT too and may be listed first. */
+function eventComponent(root: ICAL.Component): ICAL.Component | null {
+  const events = root.getAllSubcomponents("vevent");
+  return events.find((event) => !event.hasProperty("recurrence-id")) ?? events[0] ?? null;
+}
+
 /**
- * The provider DATE pair of an all-day iCalendar object, read from its first VEVENT exactly as
+ * The provider DATE pair of an all-day iCalendar object, read from the event exactly as
  * normalization does; the end comes from DTEND or DURATION. Null for timed or unreadable data.
  */
 export function icalendarAllDayDates(data: string): { start: string; end: string } | null {
   try {
-    const component = new ICAL.Component(ICAL.parse(data)).getFirstSubcomponent("vevent");
+    const component = eventComponent(new ICAL.Component(ICAL.parse(data)));
     if (!component) return null;
     const event = new ICAL.Event(component);
     if (!event.startDate?.isDate || !event.endDate?.isDate) return null;
@@ -1437,8 +1443,7 @@ function normalizeCalendarObject(
   object: DAVCalendarObject & { data: string },
   fallbackTimezone: string,
 ): NormalizedRemoteEvent {
-  const root = new ICAL.Component(ICAL.parse(object.data));
-  const component = root.getFirstSubcomponent("vevent");
+  const component = eventComponent(new ICAL.Component(ICAL.parse(object.data)));
   if (!component) {
     throw new ConnectorError({
       category: "invalid_response",
@@ -1559,7 +1564,7 @@ function updateEventDocument(
   fallbackTimezone: string,
 ): string {
   const root = new ICAL.Component(ICAL.parse(data));
-  const component = root.getFirstSubcomponent("vevent");
+  const component = eventComponent(root);
   if (!component) {
     throw new ConnectorError({
       category: "invalid_response",

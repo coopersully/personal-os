@@ -206,6 +206,40 @@ describe("iCloud repeating events", () => {
     );
   });
 
+  it("is read and changed as a series when a changed occurrence is listed first", async () => {
+    const { connector, saved } = icloud(
+      ics(
+        ...vevent(
+          "RECURRENCE-ID:20260722T130000Z",
+          "DTSTART:20260722T150000Z",
+          "DTEND:20260722T153000Z",
+          "SUMMARY:Standup, later",
+        ),
+        ...vevent(
+          "DTSTART:20260107T130000Z",
+          "DTEND:20260107T133000Z",
+          "RRULE:FREQ=WEEKLY",
+          "SUMMARY:Standup",
+        ),
+      ),
+    );
+
+    const { changes } = await connector.syncCalendar(credentials, calendarId, null);
+    expect(changes).toMatchObject([
+      {
+        event: {
+          recurrence: ["RRULE:FREQ=WEEKLY"],
+          startsAt: new Date("2026-01-07T13:00:00.000Z"),
+          title: "Standup",
+        },
+      },
+    ]);
+
+    await connector.updateEvent(credentials, calendarId, eventId, "etag-1", { title: "Weekly" });
+    expect(saved()).toContain("SUMMARY:Standup\\, later");
+    expect(saved()).toContain("SUMMARY:Weekly");
+  });
+
   it("leaves its removed days alone when only its title changes", async () => {
     const { connector, saved } = icloud(weekly);
     await connector.updateEvent(credentials, calendarId, eventId, "etag-1", { title: "Daily" });

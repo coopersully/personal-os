@@ -173,6 +173,21 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       expect(await database.db.select().from(financeMutationRecords)).toEqual([]);
     },
   );
+  it("does not confirm a days-old reply when texts are turned back on", async () => {
+    const receivedHoursAgo = async (hours: number) => {
+      const { claim } = await fixture(undefined, true);
+      const createdAt = new Date(now().getTime() - hours * 60 * 60_000);
+      await database.db.insert(textInboundClaims).values({ ...claim, createdAt });
+      await dispatch()();
+    };
+    const ack = acknowledge();
+    await receivedHoursAgo(25);
+    await ack.run();
+    expect(ack.send).not.toHaveBeenCalled();
+    await receivedHoursAgo(1);
+    await ack.run();
+    expect(ack.send).toHaveBeenCalledTimes(1);
+  });
   it("still confirms the next person's reply when the first one is refused", async () => {
     const people = [await fixture("Finance: \u200B"), await fixture("Finance: \u200B")];
     const [first, second] = people.map((person) => person.userId).sort();

@@ -20,6 +20,9 @@ import { AppError } from "./errors.js";
 import type { createTextingRecoveryService } from "./texting-recovery-service.js";
 import type { createTextingService } from "./texting-service.js";
 
+/** A confirmation this late says nothing useful, and a backlog of them would arrive as a flood. */
+const ACKNOWLEDGEMENT_MAX_AGE_MS = 24 * 60 * 60_000;
+
 /** Receipt-confirmed acknowledgment, atomically paired with its durable Texting message.
  * A queued or uncertain provider delivery never causes another acknowledgment. */
 export function createFinanceSmsAcknowledgementDispatcher(options: {
@@ -66,6 +69,10 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
       .where(
         and(
           isNull(financeSmsCompletions.acknowledgementMessageId),
+          gt(
+            textInboundClaims.createdAt,
+            new Date(options.now().getTime() - ACKNOWLEDGEMENT_MAX_AGE_MS),
+          ),
           or(
             exists(accepted),
             inArray(financeSmsCompletions.disposition, [

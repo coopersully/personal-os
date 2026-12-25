@@ -5,7 +5,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { type PropsWithChildren, useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import WebRootLayout from "../app/_layout.web";
-import { WebWorkspaceSlot } from "./web-workspace-slot";
+import { WebRootSlot, WebWorkspaceActive, WebWorkspaceSlot } from "./web-workspace-slot";
 
 vi.mock("react", async () => createRequire(`${process.cwd()}/package.json`)("react"));
 vi.mock("react-native", () => import("../../test/native"));
@@ -84,7 +84,10 @@ vi.mock("./dispatch", () => ({
 }));
 vi.mock("./web-host-loader", () => ({ loadWebHost: vi.fn() }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.unmounted.mockClear();
+});
 
 it("keeps the workspace page to return to while an editor covers it", () => {
   const view = render(<WebRootLayout />);
@@ -120,4 +123,22 @@ it("draws the header controls only the open page declares", () => {
   view.rerender(<WebRootLayout />);
   expect(screen.getByText("covered event")).toBeVisible();
   expect(names()).toEqual([]);
+});
+
+it("draws no page while the web host is showing one, and keeps the workspace to return to", async () => {
+  const { Navigator } = await import("expo-router");
+  h.open = "task-editor-1";
+  const page = (active: boolean) => (
+    <Navigator>
+      <WebWorkspaceActive.Provider value={active}>
+        <WebRootSlot />
+      </WebWorkspaceActive.Provider>
+    </Navigator>
+  );
+  const view = render(page(true));
+  expect(screen.getByText("task editor")).toBeVisible();
+  view.rerender(page(false));
+  expect(screen.queryByText("task editor")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(h.unmounted).not.toHaveBeenCalled();
 });

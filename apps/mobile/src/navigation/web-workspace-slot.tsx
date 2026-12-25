@@ -50,8 +50,10 @@ const nestedRoutes: ReadonlySet<string> = new Set(["(workspaces)", "settings"]);
  * unmounts to its first page, so closing an editor opened over a list would return to Today.
  */
 export function WebRootSlot() {
+  // Nothing is open here while the web host draws the page.
+  const shown = useContext(WebWorkspaceActive);
   const { state, descriptors } = Navigator.useContext();
-  const open = state.routes[state.index]?.key;
+  const open = shown ? state.routes[state.index]?.key : undefined;
   return state.routes.map((route) =>
     route.key === open || nestedRoutes.has(route.name) ? (
       <WebWorkspaceActive.Provider key={route.key} value={route.key === open}>

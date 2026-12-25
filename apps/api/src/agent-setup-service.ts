@@ -38,6 +38,7 @@ import { visibleAgents } from "./agent-overview.js";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { AppError } from "./errors.js";
+import { lockOAuthGrant } from "./oauth-grant-lock.js";
 import type { Principal } from "./types.js";
 import {
   type ActiveSchedule,
@@ -99,7 +100,7 @@ export function workspaceAgentHost(
     active: hosts.active,
     place: hosts.place,
     end: (principal, schedule, requestId) =>
-      hosts.cancel(principal, schedule.id, schedule.version, requestId),
+      hosts.cancel(principal, schedule.id, schedule.version, requestId, true),
     load: (principal, { id, version, trigger }, requestId) =>
       hosts.load(
         principal,
@@ -210,6 +211,14 @@ export function createAgentSetupService({
   ) {
     const platform = surface === "codex_desktop" ? "codex" : "claude";
     await db.transaction(async (tx) => {
+      // The same gate a token refresh takes, so a new token can't miss the added permissions.
+      const grants = await tx
+        .selectDistinct({ clientId: accessTokens.clientId, resource: accessTokens.audience })
+        .from(accessTokens)
+        .where(and(eq(accessTokens.userId, principal.userId), activeHostConnectionGrant(now())))
+        .orderBy(accessTokens.clientId, accessTokens.audience);
+      for (const { clientId, resource } of grants)
+        if (clientId && resource) await lockOAuthGrant(tx, principal.userId, clientId, resource);
       const tokens = await tx
         .select({
           id: accessTokens.id,
@@ -315,9 +324,9 @@ export function createAgentSetupService({
     async turnOff(principal: Principal, agent: HostedAgentKey, requestId: string) {
       const userId = owner(principal);
       await allow(userId, [agent]);
-      await db.delete(agentSetups).where(own(userId, agent));
       for (const { schedule } of await hosts[agent].active(userId))
         await hosts[agent].end(principal, schedule, requestId);
+      await db.delete(agentSetups).where(own(userId, agent));
     },
 
     /** Everything the agent's app needs to create the scheduled tasks. Reading changes nothing. */
@@ -415,24 +424,26 @@ export function createAgentSetupService({
               `${label(agent)} runs from another connection to nohmi, so this scheduled task is a leftover.`,
             ),
           };
-        // Either the app skipped finish_agent_setup, or the person reconnected nohmi and the
-        // schedule still points at the old connection. Both were asked for and never turned off.
-        const asked = (await pendingSetups(userId)).find((row) => row.agent === agent);
+        // The person reconnected nohmi, and the schedule still points at the old connection. It was
+        // never turned off, so the same scheduled task carries on.
         const lost = rows[0]?.schedule;
-        const plan = asked ?? lost;
-        if (!plan)
+        if (!lost) {
+          const asked = (await pendingSetups(userId)).some((row) => row.agent === agent);
           return {
             state: "off",
-            instructions: offInstructions(agent, `${label(agent)} is turned off in nohmi.`),
+            // A task left over from before can't take the place of the one the person just asked for.
+            instructions: asked
+              ? `${label(agent)} isn't set up yet. If you just created its scheduled task in this chat, call finish_agent_setup and then start_agent_run again. Otherwise this scheduled task is from before: do nothing else in this run, and tell the person to finish the setup they started in nohmi.`
+              : offInstructions(agent, `${label(agent)} is turned off in nohmi.`),
           };
+        }
         const lacking = missing(principal, agent);
         if (lacking.length) throw new AppError("forbidden", blockedText(agent, lacking));
         schedule = await hosts[agent].place(
           principal,
-          { hostSurface: plan.hostSurface, trigger: plan.trigger },
+          { hostSurface: lost.hostSurface, trigger: lost.trigger },
           requestId,
         );
-        await db.delete(agentSetups).where(own(userId, agent));
       }
       const startedAt = now();
       const { instructions, channels } = await hosts[agent].load(principal, schedule, requestId);
@@ -448,12 +459,20 @@ export function createAgentSetupService({
         )
         .orderBy(desc(agentRuns.startedAt))
         .limit(1);
+      // Until one run has finished, every run starts where the first one did.
+      const [first] = last
+        ? []
+        : await db
+            .select({ since: agentRuns.since })
+            .from(agentRuns)
+            .where(and(eq(agentRuns.userId, userId), eq(agentRuns.agent, agent)))
+            .orderBy(agentRuns.since)
+            .limit(1);
       const at = startedAt.getTime();
-      const since = new Date(
-        last
-          ? Math.max(last.startedAt.getTime() - overlapMs, at - longestLookBackMs)
-          : at - firstLookBackMs,
-      );
+      const from = last
+        ? last.startedAt.getTime() - overlapMs
+        : (first?.since.getTime() ?? at - firstLookBackMs);
+      const since = new Date(Math.max(from, at - longestLookBackMs));
       const [run] = await db
         .insert(agentRuns)
         .values({ userId, agent, scheduleId: schedule.id, startedAt, since })
@@ -520,6 +539,18 @@ export function createAgentSetupService({
         { scheduleId: mine.id, expectedVersion: mine.version },
         async (tx) => {
           const idempotencyKey = `agent:${key}`;
+          // Runs reread the same things and may word a question differently. The first one stands.
+          const [saved] = await tx
+            .select({ id: workspaceChatMessages.id })
+            .from(workspaceChatMessages)
+            .where(
+              and(
+                eq(workspaceChatMessages.userId, principal.userId),
+                eq(workspaceChatMessages.workspace, agent),
+                eq(workspaceChatMessages.idempotencyKey, idempotencyKey),
+              ),
+            );
+          if (saved) return { id: saved.id, created: false };
           const [recent] = await tx
             .select({ total: count() })
             .from(workspaceChatMessages)
@@ -528,7 +559,6 @@ export function createAgentSetupService({
                 eq(workspaceChatMessages.userId, principal.userId),
                 eq(workspaceChatMessages.workspace, agent),
                 sql`${workspaceChatMessages.idempotencyKey} LIKE 'agent:%'`,
-                ne(workspaceChatMessages.idempotencyKey, idempotencyKey),
                 gte(workspaceChatMessages.createdAt, new Date(now().getTime() - day)),
               ),
             );

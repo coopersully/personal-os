@@ -29,7 +29,7 @@ import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { CheckCircle, PageChip, PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { Choice } from "../tasks/ui";
-import { agentNames, clockTime, surfaceNames } from "./agent-activity";
+import { agentNames, clockTime, runBroke, runEnded, surfaceNames } from "./agent-activity";
 import { cadenceLine, cadenceNames, cadenceOf } from "./agent-cadence";
 import { nightPalette, RunDay } from "./agents-night";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -312,6 +312,11 @@ function Choose({
           />
         )}
       </RowGroup>
+      {ready && chosen.includes("coordinator") && !(only && changing) && (
+        <PageNote
+          text={`Turning on the coordinator lets ${app} read and reorder Today, and see what your other agents are doing.`}
+        />
+      )}
       <PageNote
         text={
           !ready
@@ -355,25 +360,43 @@ export function AgentsWaiting({
 }) {
   const action = useSettingsAction();
   const mine = hosted(overview).filter(({ agent }) => agents.includes(agent));
-  // Once an agent is set up its request is gone, so what was asked is kept from the first look.
-  const [asked] = useState(() => new Map(mine.map(({ agent, pending }) => [agent, pending])));
+  // Once an agent is set up its request is gone, so when it was asked is kept.
+  const [asked, setAsked] = useState<ReadonlyMap<HostedAgentKey, string>>(new Map());
+  const fresh = mine.filter(
+    ({ agent, pending }) => pending && asked.get(agent) !== pending.requestedAt,
+  );
+  if (fresh.length)
+    setAsked(
+      new Map([...asked, ...fresh.map((a) => [a.agent, a.pending?.requestedAt ?? ""] as const)]),
+    );
   const [before] = useState(() => new Set(mine.flatMap((a) => (a.state === "off" ? [] : a.agent))));
   const waiting = mine.filter(({ pending }) => pending);
-  const now = new Date(overview.asOf).getTime();
+  const now = new Date(overview.asOf);
   const firstRun = (agent: HostedAgent) => {
-    const since = asked.get(agent.agent)?.requestedAt;
+    const since = asked.get(agent.agent);
     return agent.lastRun && since && agent.lastRun.startedAt >= since ? agent.lastRun : null;
   };
-  const running = mine.filter((agent) => !agent.pending && !firstRun(agent)?.finishedAt);
+  // Its request ended without it being set up: canceled somewhere else, or a week went by.
+  const dropped = mine.filter((agent) => !agent.pending && agent.state === "off");
+  const running = mine.filter((agent) => {
+    const run = firstRun(agent);
+    return !agent.pending && agent.state !== "off" && !(run && runEnded(run, now));
+  });
   const request = waiting[0]?.pending;
-  const stuck = !!request && now - new Date(request.requestedAt).getTime() > stuckMs;
-  const live = waiting.length > 0 || running.length > 0;
+  const long = (since: string | undefined) =>
+    !!since && now.getTime() - new Date(since).getTime() > stuckMs;
+  const stuck = long(request?.requestedAt);
+  const unstarted = running.filter((agent) => !firstRun(agent) && long(asked.get(agent.agent)));
+  const slow = waiting.length
+    ? stuck
+    : dropped.every(({ agent }) => asked.has(agent)) && unstarted.length === running.length;
+  const live = waiting.length > 0 || running.length > 0 || dropped.length > 0;
   useFocusEffect(
     useCallback(() => {
       if (!live) return;
-      const timer = setInterval(() => void refetch(), stuck ? 30_000 : 5_000);
+      const timer = setInterval(() => void refetch(), slow ? 30_000 : 5_000);
       return () => clearInterval(timer);
-    }, [live, stuck, refetch]),
+    }, [live, slow, refetch]),
   );
   const only = mine.length === 1 ? mine[0] : undefined;
   const names = together(mine.map(({ agent }) => agent));
@@ -388,9 +411,9 @@ export function AgentsWaiting({
     const cancel = async () => {
       const result = await action.run(async (api) => {
         for (const { agent } of waiting) await api.cancelAgentSetup(agent);
-        await refetch();
       }, "Setup canceled");
       if (result.ok) close();
+      await refetch();
     };
     const kept = waiting.filter(({ agent }) => before.has(agent));
     const names = together(waiting.map(({ agent }) => agent));
@@ -479,7 +502,39 @@ export function AgentsWaiting({
     );
   }
 
-  const failed = mine.some((agent) => firstRun(agent)?.outcome === "failed");
+  if (dropped.length) {
+    const keys = dropped.map(({ agent }) => agent);
+    const known = keys.some((key) => asked.has(key));
+    return (
+      <TurnOnPage
+        header={header}
+        title={
+          known ? `${together(keys)} ${keys.length === 1 ? "isn’t" : "aren’t"} on` : "One moment"
+        }
+        detail={known ? "The setup was canceled or ran out of time" : `Checking on ${app}`}
+        art={<RunDay agents={keys} trigger={trigger} waiting />}
+        footer={
+          <>
+            <PageButton label="Not now" onPress={close} />
+            {known && (
+              <PageButton
+                primary
+                label="Start again"
+                onPress={() => router.replace(turnOnPath(keys))}
+              />
+            )}
+          </>
+        }
+      >
+        <Results agents={mine} firstRun={firstRun} now={now} />
+      </TurnOnPage>
+    );
+  }
+
+  const failed = mine.some((agent) => {
+    const run = firstRun(agent);
+    return run && runBroke(run, now);
+  });
   const off = hosted(overview).filter(({ state, pending }) => state === "off" && !pending);
   const next = only?.nextRunAt;
   return (
@@ -487,18 +542,32 @@ export function AgentsWaiting({
       header={header}
       title={`${names} ${mine.length === 1 ? "is" : "are"} on`}
       detail={
-        running.length
-          ? `${app} is doing the first ${running.length === 1 ? "run" : "runs"} now`
-          : failed
-            ? "The first run didn’t finish. The next one covers it again."
-            : next
-              ? `Next run at ${clockTime(next, new Date(now))}`
-              : cadenceLine(trigger)
+        unstarted.length
+          ? `${together(unstarted.map(({ agent }) => agent))} ${unstarted.length === 1 ? "hasn’t" : "haven’t"} started a first run yet`
+          : running.length
+            ? `${app} is doing the first ${running.length === 1 ? "run" : "runs"} now`
+            : failed
+              ? "The first run didn’t finish. The next one covers it again."
+              : next
+                ? `Next run at ${clockTime(next, now)}`
+                : cadenceLine(trigger)
       }
       art={<RunDay agents={agents} trigger={trigger} waiting={false} />}
       footer={<PageButton primary label="Done" onPress={close} />}
     >
       <Results agents={mine} firstRun={firstRun} now={now} />
+      {unstarted.length > 0 && (
+        <>
+          <SectionTitle title="What to check" />
+          <RowGroup>
+            <PageRow
+              leading={<RowTile icon="comment" color={rowTone.gray} />}
+              title={`Is ${app} asking you something?`}
+              detail="Choose Always allow for nohmi, so runs don’t wait for you"
+            />
+          </RowGroup>
+        </>
+      )}
       {off.length > 0 && (
         <>
           <SectionTitle title="Turn on next" />
@@ -526,7 +595,7 @@ function Results({
 }: {
   agents: readonly HostedAgent[];
   firstRun: (agent: HostedAgent) => AgentOverviewAgent["lastRun"];
-  now: number;
+  now: Date;
 }) {
   return (
     <>
@@ -540,11 +609,18 @@ function Results({
               leading={<AgentTile agent={agent.agent} />}
               title={agentNames[agent.agent]}
               detail={
-                agent.pending
+                agent.pending || agent.state === "off"
                   ? "Not set up yet"
-                  : (run?.summary ?? (run ? "Running now" : "Set up. The first run comes next."))
+                  : (run?.summary ??
+                    (!run
+                      ? "Set up. The first run comes next."
+                      : runBroke(run, now)
+                        ? "It didn’t finish"
+                        : run.finishedAt
+                          ? "Finished"
+                          : "Running now"))
               }
-              value={run?.finishedAt ? clockTime(run.finishedAt, new Date(now)) : undefined}
+              value={run?.finishedAt ? clockTime(run.finishedAt, now) : undefined}
             />
           );
         })}

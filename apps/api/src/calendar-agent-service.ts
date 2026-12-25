@@ -58,11 +58,11 @@ export const calendarAgentHostConfig: WorkspaceAgentHostConfig = {
   key: "calendar",
   workspace: "calendar",
   scopes: calendarHostScopes,
-  // Calendar reads Mail and Tasks; a broader grant could write where Calendar must not.
+  // A broader connection may host it too; its instructions keep its writes to Calendar.
   noun: "Calendar",
   label: "Calendar agent",
   accessMessage:
-    "Use the original connected agent with exactly Calendar read and write, Mail read, Tasks read and Reminders read.",
+    "Use the original connected agent with Calendar read and write, Mail read, Tasks read and Reminders read.",
   lockPrefix: "calendar-agent",
   audit: { host: "calendar_host", run: "calendar_maintenance_run", prefix: "calendar.host" },
   instructionVersion: CALENDAR_AGENT_INSTRUCTION_VERSION,

@@ -194,6 +194,8 @@ export function createWorkspaceAgentHostService(
     principal: Principal,
     scheduleId: string,
     reason: "owner_cancelled" | "host_unavailable",
+    /** The person turned the agent off, which doesn't wait for a run to let go. */
+    atOnce = false,
   ) {
     if (!config.workspace) return null;
     const [open] = await tx
@@ -212,7 +214,7 @@ export function createWorkspaceAgentHostService(
       )
       .for("update");
     if (!open) return null;
-    if (open.liveLease)
+    if (open.liveLease && !atOnce)
       throw new AppError(
         "conflict",
         `This ${config.noun} run is executing. Wait for it to finish or for its lease to expire.`,
@@ -293,8 +295,9 @@ export function createWorkspaceAgentHostService(
     principal: Principal,
     { id, schedule: saved }: typeof automationHostSchedules.$inferSelect,
     requestId: string,
+    atOnce = false,
   ) {
-    const retiredRunId = await retireRun(tx, principal, id, "owner_cancelled");
+    const retiredRunId = await retireRun(tx, principal, id, "owner_cancelled", atOnce);
     const at = now();
     const schedule = automationHostScheduleSchema.parse({
       ...saved,
@@ -635,7 +638,13 @@ export function createWorkspaceAgentHostService(
         .orderBy(desc(automationHostSchedules.createdAt));
       return rows as { schedule: ActiveSchedule; authorized: boolean }[];
     },
-    async cancel(principal: Principal, id: string, expectedVersion: number, requestId: string) {
+    async cancel(
+      principal: Principal,
+      id: string,
+      expectedVersion: number,
+      requestId: string,
+      atOnce = false,
+    ) {
       if (principal.actorType !== "user" || principal.userId !== principal.actorId)
         throw new AppError("forbidden", `Only the owner may disconnect a ${config.noun} agent.`);
       return db.transaction(async (tx) => {
@@ -675,7 +684,7 @@ export function createWorkspaceAgentHostService(
             "conflict",
             `This ${config.noun} agent’s registration changed. Refresh before disconnecting.`,
           );
-        return end(tx, principal, row, requestId);
+        return end(tx, principal, row, requestId, atOnce);
       });
     },
     async beginRun(

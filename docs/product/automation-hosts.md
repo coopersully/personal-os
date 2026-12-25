@@ -286,7 +286,9 @@ from its own page, because its schedule also needs permission to act on money.
 1. The app saves the request (`POST /v1/agents/setups`): which agents, Claude or Codex, and how often.
    It lasts seven days. The signed-in tap is also the consent for the permissions only the coordinator
    needs. nohmi adds them to that app's own live connections that already hold everything else, and
-   records it as `agent_connection.permissions_added`. An agent can never add permissions.
+   records it as `agent_connection.permissions_added`. An agent can never add permissions. The page
+   says so before the tap. The permissions stay on the connection after a cancel or a turn off; the
+   person removes them by disconnecting the app.
 2. Claude opens with a one-sentence request typed in. Codex has no such link, so the request is shared.
 3. The agent calls `get_agent_setup`, which returns the task's name, times, cron line and prompt. It
    creates the scheduled task, then calls `finish_agent_setup`. Only then does nohmi say the agent is on.
@@ -297,12 +299,22 @@ holds no IDs, so nothing has to be copied or kept in step. `start_agent_run` ret
 instructions and `since`, the moment to read from:
 
 - the start of the last run that finished without failing, less two hours for sources that arrive late;
-- three days on the first run, and never more than 14 days.
+- three days on the first run. Until a run finishes, each one starts where the first did;
+- never more than 14 days.
 
 A run that stopped early or failed is covered by the next one. Turning an agent off takes effect in
 nohmi at once; a scheduled task left in the app is told so and does nothing. If the person reconnects
 nohmi, the next run moves the schedule to the new connection. A second task for the same agent on
 another connection is told it is a leftover.
+
+`finish_agent_setup` also works without a request from the app, because the person can ask for an agent
+in a chat with Claude or Codex. `start_agent_run` never uses up a waiting request, so a task left over
+from before can't take its place. Turning off ends a run that is still going. When several agents share
+a connection, a change is credited only to the agent that owns that kind of record.
+
+On a shared connection the limits on each agent are its instructions and the approval rules every
+connection has, not a smaller set of permissions. For example, the Tasks agent is told never to answer
+its own cards. A connection with only one agent's permissions still limits it in the API.
 
 What nohmi can't prove: that the app will start a run on time, that the person tapped **Schedule** on
 the app's own card, or that they chose **Always allow** for nohmi's tools. The Agents page shows a late

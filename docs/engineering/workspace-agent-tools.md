@@ -14204,7 +14204,7 @@ Post as the Mail, Tasks or Calendar agent in its own channel, such as a yes/no q
     "key": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 200
+      "maxLength": 190
     },
     "text": {
       "type": "string",

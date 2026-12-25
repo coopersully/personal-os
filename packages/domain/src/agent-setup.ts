@@ -171,7 +171,7 @@ export const postAgentMessageSchema = z
   .object({
     agent: agentMessageKeySchema,
     /** The same key never posts twice, such as `event:` and the message ID it is about. */
-    key: z.string().trim().min(1).max(200),
+    key: z.string().trim().min(1).max(190),
     text: z.string().trim().min(1).max(600),
   })
   .strict();

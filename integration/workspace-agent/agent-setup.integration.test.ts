@@ -188,6 +188,51 @@ describe("Turning agents on", () => {
     });
   });
 
+  it("starts where the first run did until one finishes, up to two weeks back", async () => {
+    const agent = await connect();
+    await ask(["tasks"]);
+    await agent.call("finish_agent_setup", { agent: "tasks", hostSurface: claude });
+    const start = () => agent.call<Started>("start_agent_run", { agent: "tasks" });
+    const first = await start();
+    await agent.call("finish_agent_run", {
+      runId: first.runId,
+      outcome: "failed",
+      summary: "Mail was out of date.",
+    });
+    f.advanceTime(5 * 24 * hour);
+    expect((await start()).since).toBe(first.since);
+    f.advanceTime(20 * 24 * hour);
+    const late = await start();
+    expect(Date.parse(late.startedAt) - Date.parse(late.since)).toBe(14 * 24 * hour);
+  });
+
+  it("keeps a new request away from a task left over from before", async () => {
+    const agent = await connect();
+    await ask(["calendar"]);
+    await agent.call("finish_agent_setup", { agent: "calendar", hostSurface: claude });
+    await human.turnOffAgent("calendar");
+    await human.requestAgentSetup({ agents: ["calendar"], hostSurface: claude, cadence: "daily" });
+    const old = await agent.call<StartAgentRunResult>("start_agent_run", { agent: "calendar" });
+    expect(old).toMatchObject({ state: "off" });
+    expect(old.instructions).toContain("finish the setup they started");
+    expect(await overview("calendar")).toMatchObject({ state: "off", pending: expect.anything() });
+    expect((await agent.call<AgentSetupPlans>("get_agent_setup")).plans).toHaveLength(1);
+  });
+
+  it("gives an agent its channel on a connection that can't write Mail", async () => {
+    const agent = await connect([...tasksHostScopes, "calendar:write"]);
+    await ask(["tasks"]);
+    await agent.call("finish_agent_setup", { agent: "tasks", hostSurface: claude });
+    const run = await agent.call<Started>("start_agent_run", { agent: "tasks" });
+    expect(
+      await agent.call("process_workspace_chat", {
+        workspace: "tasks",
+        scheduleId: run.scheduleId,
+        expectedVersion: run.expectedVersion,
+      }),
+    ).toBeDefined();
+  });
+
   it("stops at once when the person turns it off, and tells the leftover task to go", async () => {
     const agent = await connect();
     await ask(["calendar"]);
@@ -209,11 +254,11 @@ describe("Turning agents on", () => {
     });
   });
 
-  it("finishes a setup the app forgot to report, and keeps one schedule through every change", async () => {
+  it("keeps one schedule through every change", async () => {
     const agent = await connect();
     await ask(["mail"]);
+    await agent.call("finish_agent_setup", { agent: "mail", hostSurface: claude });
     const first = await agent.call<Started>("start_agent_run", { agent: "mail" });
-    expect(await overview("mail")).toMatchObject({ state: "on", pending: null });
 
     // A new cadence updates the same schedule, and its saved task ID comes back to be reused.
     await human.requestAgentSetup({ agents: ["mail"], hostSurface: claude, cadence: "daily" });
@@ -282,6 +327,10 @@ describe("Turning agents on", () => {
     };
     expect(await agent.call("post_agent_message", question)).toMatchObject({ created: true });
     expect(await agent.call("post_agent_message", question)).toMatchObject({ created: false });
+    // A later run words the same question its own way. It is still the same question.
+    expect(
+      await agent.call("post_agent_message", { ...question, text: "Is Dentist on Tuesday?" }),
+    ).toMatchObject({ created: false });
     const answer = crypto.randomUUID();
     await human.sendCalendarChat(answer, "Yes");
     const turn = await agent.call<{ pending: { id: string }[]; recent: { text: string }[] }>(

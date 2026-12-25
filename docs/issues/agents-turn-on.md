@@ -25,7 +25,7 @@ Contract: [turning an agent on](../product/automation-hosts.md#turning-an-agent-
 - [x] Cadence: hourly, three times a day or daily, staggered so the coordinator reads the others' results
 - [x] Turn-on page, waiting, stuck, first run, several at once, Codex, change how often, turn off
 - [x] Tasks, Calendar, Mail and Today setup open that page instead of sharing a message
-- [ ] Independent review
+- [x] Independent review: 2 blockers and 14 smaller findings fixed or documented
 - [ ] Own automations on the Agents page (next change)
 
 ## Evidence

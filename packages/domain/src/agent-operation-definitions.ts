@@ -1,13 +1,6 @@
 import type { AgentCapability, AgentWorkspace } from "./agent-permissions.js";
 import type { AccessScope } from "./auth.js";
-import {
-  calendarHostScopes,
-  coordinatorHostScopes,
-  isCalendarHostScopeSet,
-  isCoordinatorHostScopeSet,
-  isTasksHostScopeSet,
-  tasksHostScopes,
-} from "./workspace-agents.js";
+import { calendarHostScopes, coordinatorHostScopes, tasksHostScopes } from "./workspace-agents.js";
 
 export type AgentOperationDefinition = {
   legacyHumanOnly?: boolean;
@@ -34,9 +27,14 @@ export function agentOperationConnectionSelected(
   definition: AgentOperationDefinition,
   scopes: ReadonlySet<AccessScope>,
 ) {
-  if (definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])) return true;
-  if (definition.calendarVariant && isCalendarHostScopeSet([...scopes])) return true;
-  if (definition.tasksVariant && isTasksHostScopeSet([...scopes])) return true;
+  const { coordinatorVariant, calendarVariant, tasksVariant } = definition;
+  // A connection that can host the agent sees its tools, whatever else it holds.
+  if (
+    [coordinatorVariant, calendarVariant, tasksVariant].some((variant) =>
+      variant?.legacyScopes.every((scope) => scopes.has(scope)),
+    )
+  )
+    return true;
   return (definition.connectionReadScopes ?? []).every((scope) => scopes.has(scope));
 }
 export function agentOperationRequiredCapabilities(

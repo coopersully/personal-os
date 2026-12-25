@@ -59,11 +59,11 @@ export const tasksAgentHostConfig: WorkspaceAgentHostConfig = {
   key: "tasks",
   workspace: "tasks",
   scopes: tasksHostScopes,
-  // Tasks reads Mail, Calendar and Reminders; a broader grant could write where Tasks must not.
+  // A broader connection may host it too; its instructions keep its writes to Tasks.
   noun: "Tasks",
   label: "Tasks agent",
   accessMessage:
-    "Use the original connected agent with exactly Tasks read and write, Mail read, Calendar read and Reminders read.",
+    "Use the original connected agent with Tasks read and write, Mail read, Calendar read and Reminders read.",
   lockPrefix: "tasks-agent",
   audit: { host: "tasks_host", run: "tasks_maintenance_run", prefix: "tasks.host" },
   instructionVersion: TASKS_AGENT_INSTRUCTION_VERSION,

@@ -254,6 +254,57 @@ it("says when the first run couldn’t finish", async () => {
   expect(screen.getByText("Gmail was out of date.")).toBeVisible();
 });
 
+it("never says on for a setup that ended without one", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  h.params = { agent: "mail" };
+  agents.mail = { pending: pending("mail") };
+  show(<AgentUpkeepScreen />);
+  expect(await heading("Waiting for Claude")).toBeVisible();
+  // Canceled on another device, or a week went by.
+  agents.mail = {};
+  await look();
+  expect(await heading("Mail isn’t on")).toBeVisible();
+  expect(screen.getByText("Not set up yet")).toBeVisible();
+  await press("Start again");
+  expect(h.router.replace).toHaveBeenCalledWith("/settings/agents/turn-on?agents=mail");
+});
+
+it("doesn’t say on when nohmi couldn’t be read right after asking", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  show();
+  expect(await heading("Mail, looked after every hour")).toBeVisible();
+  h.api.getAgentOverview?.mockRejectedValueOnce(new Error("offline"));
+  await press("Set up in Claude");
+  expect(await heading("One moment")).toBeVisible();
+  await look();
+  expect(await heading("Waiting for Claude")).toBeVisible();
+});
+
+it("says when a first run never starts, or stops without a word", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  h.params = { agent: "mail" };
+  agents.mail = { pending: pending("mail") };
+  show(<AgentUpkeepScreen />);
+  expect(await heading("Waiting for Claude")).toBeVisible();
+  agents.mail = { state: "on", surface: claude };
+  asOf = at(13, 20);
+  await look();
+  expect(await screen.findByText("Mail hasn’t started a first run yet")).toBeVisible();
+  expect(screen.getByText(/Choose Always allow for nohmi/)).toBeVisible();
+  const lastRun = { startedAt: at(13, 21), finishedAt: null, outcome: null, summary: null };
+  agents.mail = { ...agents.mail, lastRun };
+  asOf = at(15);
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(await screen.findByText("It didn’t finish")).toBeVisible();
+  cleanup();
+  show(<AgentUpkeepScreen />);
+  expect(await screen.findByText("The last run didn’t finish")).toBeVisible();
+  cleanup();
+  asOf = at(13, 40);
+  show(<AgentUpkeepScreen />);
+  expect(await screen.findByText("Running now")).toBeVisible();
+});
+
 it("turns on the ones left checked together, and follows each", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   h.params = { agents: "coordinator,mail,tasks,mail,nobody" };

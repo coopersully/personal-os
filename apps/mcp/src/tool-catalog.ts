@@ -145,7 +145,14 @@ export function toolForScopes(
   if (definition.calendarVariant && isCalendarHostScopeSet([...scopes]))
     return definition.calendarVariant;
   if (definition.tasksVariant && isTasksHostScopeSet([...scopes])) return definition.tasksVariant;
-  return definition;
+  if (definition.requiredScopes.every((scope) => scopes.has(scope))) return definition;
+  // Without Mail's permissions a broader connection can still host the others.
+  const hosted = [
+    definition.calendarVariant,
+    definition.tasksVariant,
+    definition.coordinatorVariant,
+  ].find((variant) => variant?.requiredScopes.every((scope) => scopes.has(scope)));
+  return hosted ?? definition;
 }
 
 /** A general write in the Tasks or Calendar agent's own workspace, hidden on its exact grant. */

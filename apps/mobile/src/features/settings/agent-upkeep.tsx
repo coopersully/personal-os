@@ -36,7 +36,7 @@ import { useAuth } from "../auth/context";
 import { errorMessage } from "../tasks/data";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
-import { agentLine, agentNames, runTime, surfaceNames } from "./agent-activity";
+import { agentLine, agentNames, runBroke, runTime, surfaceNames } from "./agent-activity";
 import { cadenceLine } from "./agent-cadence";
 import { AgentsWaiting, isHosted } from "./agent-turn-on";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -210,7 +210,7 @@ function Upkeep({
       <RowGroup>
         <PageRow
           leading={
-            agent.lastRun?.outcome === "failed" ? (
+            agent.lastRun && runBroke(agent.lastRun, now) ? (
               <RowTile icon="attention" color={rowTone.orange} />
             ) : (
               <RowTile icon="save" color={rowTone.done} />

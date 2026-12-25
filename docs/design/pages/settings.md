@@ -450,8 +450,7 @@ links to this one surface. All preferences have stable Settings search destinati
 
 The preview contains synthetic cards only. In browser/mobile, account defaults persist while
 layout/sound/appearance controls remain clearly labelled device previews. Native display choices
-come from actual display inventory; the simulated Dock remains a sample control. The standalone
-`preview:active-cards` remains an API-free design harness, not a second settings store. The sample
+come from actual display inventory; the simulated Dock remains a sample control. The sample
 HTML ships as a production asset and is excluded from the service-worker SPA fallback.
 
 Focus waiting is capability-gated. This build does not configure Communication Notifications,

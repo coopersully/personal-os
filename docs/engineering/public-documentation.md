@@ -32,17 +32,16 @@ entry remains the application. Public page headers link home and to `/login`.
 
 Use the **actual deployed APP_BASE_URL** plus these paths for submission; do not substitute an API
 origin, localhost, or an unverified product domain. The documentation has no JavaScript or account
-requirement. Edit reviewed content in `apps/web/content/public`; `public:generate` renders nine documents, the published research essays and six redirects for the former nested guides
-through the shared public shell, editorial guide navigation and plain legal layout before dev/build. Vite publishes compiled stylesheet links
-for these documents; nginx serves directory indexes before the app
+requirement. Edit reviewed content in `apps/web/content/public`; the web export's public site step renders nine documents, the published research essays and six redirects for the former nested guides
+through the shared public shell, editorial guide navigation and plain legal layout, linked to the export's compiled stylesheets; nginx serves directory indexes before the app
 fallback. Extensionless public URLs redirect to a relative trailing-slash path, preserving the
 visitor's HTTPS origin behind the gateway rather than exposing the container's HTTP port.
 `deploy/mac-mini/public-nginx.test.mjs` exercises the document redirects and directory indexes using
 the production nginx image and configuration. The PWA navigation fallback excludes these paths. Full document links intentionally use
 anchors, not client-side routing. The sign-in footer and SMS enrollment link to the same documents.
 
-The root product page is also rendered from `ProductLanding` during `public:generate`. Vite
-embeds that shared markup in the root HTML before loading the client app, so the product page and
+The root product page is also rendered from `ProductLanding` in the same step, which
+embeds that shared markup in the root HTML before the client app loads, so the product page and
 its policy links remain readable without JavaScript. The generated fragment is ignored; edit the
 React component rather than maintaining a second copy of the landing text. Browser acceptance
 covers the root, the nine documents, the docs hub, the guide chapters and the six former guide addresses
@@ -79,14 +78,8 @@ legal pages keep the rule below, and the guide still may not make the promises t
 
 Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
 using the production origin. `public/robots.txt` is maintained by hand; `sitemap.xml` is generated
-from the rendered pages into `apps/web/public` and into the export. Landing images declare their intrinsic size and load lazily below
-the first screen. `main.tsx` is a small entry: at the site root it checks `/v1/me` and, when the API
-confirms there is no session (a 401), mounts `landing-entry.tsx` alone, so the signed-in application
-bundle (`app-entry.tsx`) is not imported or run before the landing page appears. Every other route, a
-signed-in visit to the root, and a session check that fails or times out load the application as
-before. Only the application registers the service worker, whose precache holds every application
-chunk, so a landing visitor downloads none of it; `pnpm test:landing-pwa` checks this on a production
-build (`apps/web/dist`). A browser that already installed the worker keeps it until it is updated.
+from the rendered pages into the export. Landing images declare their intrinsic size and load lazily below
+the first screen. A browser that already installed the worker keeps it until it is updated.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
 authentication brand panel explain context, tools, and controls in plain language.

@@ -72,7 +72,7 @@ async function signIn(page: Page, account: QaFixtureAccount) {
   expect(new URL(page.url()).origin).toBe(webUrl);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const step = onboarding.get(account.key);
   await expect(page).toHaveURL(webUrl + (step ? "/setup" : "/today"));
   const { user } = await read(page, "/v1/me");
@@ -240,7 +240,7 @@ for (const account of qaFixtureAccounts) {
     }
 
     expect(snapshot.completedAt).not.toBeNull();
-    const content = page.locator(".expo-workspace-content");
+    const content = page.getByRole("main");
     const cash = transition ? "$30,875.34" : overview.get(key);
     await expect(content.getByRole("button", { name: `Cash, ${cash}`, exact: true })).toBeVisible();
     if (key === "qa-finance-reconnect") expect(glance.reasonCode).toBe("reconnect_needed");

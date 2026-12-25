@@ -23,6 +23,7 @@ import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import type { ExpoDispatch } from "../../navigation/dispatch";
 import { loadedWebHost, loadWebHost, type WebHostModule } from "../../navigation/web-host-loader";
+import { WebWorkspaceActive } from "../../navigation/web-workspace-slot";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { nameAccount } from "../auth/account-identity";
 import { SessionContext } from "../auth/context";
@@ -214,7 +215,10 @@ function ShellAccount({
               </ShellFrame>
             </WorkspaceMotion>
           ) : (
-            <WebFallback cache={cache} signedOut={signedOut} />
+            <>
+              <WebFallback cache={cache} signedOut={signedOut} />
+              <WebWorkspaceActive.Provider value={false}>{children}</WebWorkspaceActive.Provider>
+            </>
           )}
         </ManagerPaneProvider>
         {blocked ? <AccountRecovery retry={retry} /> : null}

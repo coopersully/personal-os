@@ -1,10 +1,6 @@
 // The public site generator. It renders the landing fragment, the public documents and the
 // legacy guide redirects from repository-owned content, independent of any bundler.
 //
-//   tsx scripts/generate-public-documents.tsx
-//     Writes the documents into apps/web/public and the landing into .public-site for Vite,
-//     which links its compiled stylesheet in place of the development one.
-//
 //   tsx scripts/generate-public-documents.tsx --export <dir>
 //     Completes a built web output (the Expo export): documents linked to that output's own
 //     stylesheets, the landing inside its shell and the agent skill files.
@@ -12,7 +8,7 @@
 //   tsx scripts/generate-public-documents.tsx --describe <dir>
 //     After the service worker is added, checks the static metadata and icons, gives every file
 //     an owner and writes /static-output.json for the release wiring.
-import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ReactElement } from "react";
@@ -36,8 +32,6 @@ import { writeStaticOutputManifest } from "./static-output-files.js";
 
 const root = new URL("../", import.meta.url);
 const origin = "https://nohmi.xyz";
-/** Vite serves this in development and replaces it with the compiled stylesheet in a build. */
-export const developmentStylesheet = "/src/styles.css?direct";
 
 export function renderLanding(): string {
   return renderToStaticMarkup(
@@ -264,16 +258,9 @@ export function stylesheetLinks(html: string): string[] {
   );
 }
 
-/**
- * The landing's search and sharing metadata: apps/web/index.html from its description through
- * the structured data, and its title.
- */
+/** The landing's search and sharing metadata, for the export shell's head. */
 export async function landingHead(): Promise<string> {
-  const source = await readFile(new URL("index.html", root), "utf8");
-  const metadata = source.match(/<meta name="description"[\s\S]*?<\/script>/)?.[0];
-  const title = source.match(/<title>[^<]*<\/title>/)?.[0];
-  if (!metadata || !title) throw new Error("apps/web/index.html lost the landing metadata.");
-  return `${metadata}\n${title}`;
+  return (await readFile(new URL("content/public/landing-head.html", root), "utf8")).trim();
 }
 
 /** Gives a built shell the landing's metadata and puts the pre-rendered landing in its root. */
@@ -353,26 +340,9 @@ export async function describeExport(output: string): Promise<void> {
   );
 }
 
-async function generateForVite(): Promise<void> {
-  const landingDirectory = new URL(".public-site/", root);
-  await mkdir(landingDirectory, { recursive: true });
-  await writeFile(new URL("landing.fragment", landingDirectory), renderLanding());
-  const pages = await renderPublicDocuments([developmentStylesheet]);
-  // Generated directories are rewritten whole, so an essay taken off research.json leaves no page.
-  for (const path of new Set([...pages.keys()].map((page) => page.split("/")[0] as string)))
-    await rm(fileURLToPath(new URL(`public/${path}/`, root)), { recursive: true, force: true });
-  await writePages(fileURLToPath(new URL("public/", root)), pages);
-  // Vite serves and emits every generated directory page, research essays included.
-  await writeFile(new URL("directories.json", landingDirectory), JSON.stringify([...pages.keys()]));
-  console.log(
-    `Rendered ${pages.size} public pages into ${fileURLToPath(new URL("public/", root))}`,
-  );
-}
-
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [mode, output] = process.argv.slice(2);
-  if (mode === undefined) await generateForVite();
-  else if (output && mode === "--export") await completeExport(resolve(output));
+  if (output && mode === "--export") await completeExport(resolve(output));
   else if (output && mode === "--describe") await describeExport(resolve(output));
-  else throw new Error("Usage: generate-public-documents.tsx [--export|--describe <output>]");
+  else throw new Error("Usage: generate-public-documents.tsx --export|--describe <output>");
 }

@@ -127,6 +127,7 @@ const cases = [
     ["apps/mobile/src/features/shell/shell-frame.tsx"],
     scope({
       node: true,
+      browser: true,
       desktop: true,
       changed_packages: ["@personal-os/mobile"],
     }),
@@ -369,8 +370,8 @@ test("browser shards retain both complete matrices and coverage is merged before
   assert.equal(scripts["test:coverage:shard"], "NOHMI_COVERAGE_MODE=shard vitest run --coverage");
   assert.equal(scripts["test:coverage:merge"], "node scripts/merge-coverage-shards.mjs");
   assert.match(browser, /project: \[desktop-chromium, mobile-chromium\]/);
-  assert.match(browser, /shard: \[1, 2, 3, 4, 5, 6\]/);
-  assert.match(browser, /--project=\$\{\{ matrix.project \}\} --shard=\$\{\{ matrix.shard \}\}\/6/);
+  assert.match(browser, /shard: \[1, 2\]/);
+  assert.match(browser, /--project=\$\{\{ matrix.project \}\} --shard=\$\{\{ matrix.shard \}\}\/2/);
 
   assert.match(
     browser,
@@ -1063,7 +1064,7 @@ test("readiness full-source inventory matches workflow names and both complete m
     }
     if (block.startsWith("  browser:\n")) {
       for (const project of ["desktop-chromium", "mobile-chromium"])
-        for (const shard of [1, 2, 3, 4, 5, 6])
+        for (const shard of [1, 2])
           names.push(
             match[1]
               .replace(/\$\{\{ matrix\.project \}\}/u, project)
@@ -1161,7 +1162,7 @@ test("a merge-lane observation names exactly the jobs that lane ran", () => {
     "Node quality",
     "Source verification",
   ]);
-  assert.equal(selectedJobNames(full).length, 19);
+  assert.equal(selectedJobNames(full).length, 11);
   assert.throws(() => selectedJobNames(scope({ repo: true }), "merge"));
 });
 

@@ -1,5 +1,22 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — The Vite web build is gone
+
+- The Expo export is the only web build. `pnpm dev` starts it on port 5173.
+- Nothing changes for people using nohmi. Older pages the new shell still opens stay until they are
+  ported; see the [cutover checklist](../issues/expo-cutover-and-auto-ship.md).
+
+## 2026-12-25 — Browser fixes, and browser tests run on the shipped interface
+
+- **Detailed view** in Finances opens the detailed page instead of Today.
+- Messages show inside the window on the account recovery screen.
+- A phone browser's Back returns to the workspace you switched from instead of leaving nohmi.
+- The calendar's keyboard shortcuts keep working after you page to another week or month.
+- Browser acceptance now runs on the Expo web release candidate, and a change to the Expo app selects it.
+  The specs for the old screens are gone; the
+  [cutover checklist](../issues/expo-cutover-and-auto-ship.md) lists what replaced them and what lost
+  browser coverage.
+
 ## 2026-12-25 — Changing your email asks for your password
 
 - Changing the account's email in Profile needs the password, and the address it left is told.

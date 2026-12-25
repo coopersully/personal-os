@@ -15,6 +15,7 @@ import {
   Platform,
   useWindowDimensions,
   View,
+  type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
@@ -186,6 +187,14 @@ function NoticeMark({ good, ring }: { good: boolean; ring?: number }) {
   );
 }
 
+/**
+ * In a browser, notices hang from the window: behind the account recovery screen and the web pages
+ * the root has no height. The layer is no wider than a notice, so the page beside it takes clicks.
+ * React Native's types leave out `fixed`, which React Native Web supports.
+ */
+const windowPositioner = (left: number, width: number) =>
+  ({ position: "fixed", zIndex: 200, left, width }) as unknown as ViewStyle;
+
 /** One active default-channel host, including above native record editor sheets. */
 export function AppToaster({ editor = false }: { editor?: boolean }) {
   const t = useTheme();
@@ -215,6 +224,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const maxWidth = wide
     ? Math.min(480, width - side * 2)
     : width - side * 2 - captureSize - spacing.md;
+  const layer = maxWidth + side * 2;
   return (
     <>
       {!editor && <Announcements />}
@@ -226,7 +236,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         position="bottom-center"
         swipeDirections={["bottom"]}
         // In a browser, notices stay above the account recovery screen, whose only feedback they are.
-        positionerStyle={web ? { zIndex: 200 } : undefined}
+        positionerStyle={web ? windowPositioner(wide ? (width - layer) / 2 : 0, layer) : undefined}
         // The same height on every page, with or without a dock. Only an open keyboard moves it, and
         // then it clears the form's button, which rides on the keyboard too.
         offset={

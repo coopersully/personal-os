@@ -1,5 +1,5 @@
-// Babel plugin: translate the Vite `import.meta.env` contract used by the shared web UI into
-// the Expo equivalents, so one source tree builds with both Vite and Metro.
+// Babel plugin: translate the `import.meta.env` contract used by the shared web UI into
+// the Expo equivalents.
 //
 //   import.meta.env.DEV        -> process.env.NODE_ENV !== "production"
 //   import.meta.env.PROD       -> process.env.NODE_ENV === "production"
@@ -9,7 +9,7 @@
 //   import.meta.env.VITE_<KEY> -> process.env.EXPO_PUBLIC_<KEY> (inlined by babel-preset-expo)
 //
 // Any other key, and a bare `import.meta.env`, fails the build instead of silently becoming
-// undefined: a new Vite variable needs an explicit Expo mapping.
+// undefined: a new variable needs an explicit Expo mapping.
 
 function isImportMetaEnv(node) {
   return (

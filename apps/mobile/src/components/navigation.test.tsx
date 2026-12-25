@@ -314,7 +314,7 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
   expect(screen.getByLabelText("Search Today")).toBe(search);
   fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
+  expect(h.push).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
     ["Memory", "/memory"],
@@ -686,7 +686,7 @@ it("opens another workspace from the menu while the header and the bar hold stil
   await act(async () => {});
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
   fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
-  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
+  expect(h.push).toHaveBeenLastCalledWith("/tasks");
   expect(h.animations).toEqual([]);
 });
 it("offers workspace-specific tabs and contextual capture while leaving previews disabled", async () => {
@@ -957,7 +957,17 @@ const switchProbe = () => (
 const switchTo = (id: string) =>
   fireEvent.click(screen.getByRole("button", { name: `Switch to ${id}` }));
 
+it("adds a browser history entry per switch, so Back returns to the workspace you left", () => {
+  h.path = "/mail";
+  h.replace.mockClear();
+  render(switchProbe());
+  switchTo("tasks");
+  expect(h.push).toHaveBeenLastCalledWith("/tasks");
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
 it("switches workspaces, and ignores a switch to the current one", () => {
+  h.platform.OS = "ios";
   h.path = "/calendar";
   const view = render(switchProbe());
   switchTo("index");
@@ -972,6 +982,7 @@ it("switches workspaces, and ignores a switch to the current one", () => {
 });
 
 it("returns to a workspace that is already there, and opens one that isn't", () => {
+  h.platform.OS = "ios";
   h.path = "/mail";
   const opened: string[] = [];
   function Kept() {

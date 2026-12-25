@@ -45,6 +45,9 @@ try {
   // The web export is built here, not in the engine's VM: Metro needs about 5 GB, more than
   // the VM that also runs the live services has.
   const web = join(temporary, "web");
+  // Metro caches about 265 MB per build under TMPDIR, so it goes where the cleanup below reaches.
+  const cache = join(temporary, "cache");
+  mkdirSync(cache);
   const buildEnv = {
     ...env,
     CI: "1",
@@ -53,6 +56,7 @@ try {
     EXPO_PUBLIC_API_URL: apiOrigin,
     EXPO_PUBLIC_APP_URL: "https://nohmi.xyz",
     NODE_OPTIONS: "--max-old-space-size=4096",
+    TMPDIR: cache,
   };
   console.log(`Building the web export from ${revision}.`);
   // Corepack picks the pnpm version pinned by the folder it runs in, not by `--dir`.

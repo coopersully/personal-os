@@ -3,8 +3,8 @@ export function isDesktopShell() {
 }
 
 /**
- * Applies the document classes the web UI reads before first paint. Every host (the Vite PWA,
- * the Tauri shell and the Expo web target) calls this once before rendering {@link WebRoot}.
+ * Applies the document classes the web UI reads before first paint. The Expo web target and
+ * the Tauri shell call this once before rendering {@link WebRoot}.
  */
 export function prepareWebDocument() {
   const desktop = isDesktopShell();

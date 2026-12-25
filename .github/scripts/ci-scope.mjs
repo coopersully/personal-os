@@ -358,7 +358,10 @@ export function classifyChanges(paths, options = {}) {
     result.changed_packages = [...expanded].sort();
     result.node = [...expanded].some((name) => name !== "@personal-os/desktop");
     result.database = directlyChangedPackages.has("@personal-os/database");
-    result.browser = expanded.has("@personal-os/api") || expanded.has("@personal-os/web");
+    // Browser acceptance runs on the Expo web export (apps/mobile) against the real API.
+    result.browser = ["@personal-os/api", "@personal-os/web", "@personal-os/mobile"].some((name) =>
+      expanded.has(name),
+    );
     // The Mac app packages the Expo web export (apps/mobile), which also bundles the web host.
     result.desktop =
       directlyChangedPackages.has("@personal-os/desktop") ||

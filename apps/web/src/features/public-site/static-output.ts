@@ -1,5 +1,5 @@
 // The static delivery contract for the public site and the signed-in app shell: which paths the
-// public generator owns, and how a static host must answer each request. The Vite build, the
+// public generator owns, and how a static host must answer each request. The
 // Expo export, the export test host (e2e/export-host.ts) and the release wiring (NOH-164) all
 // read it from here, so production nginx can be checked against one list.
 import { legacyGuideChapters } from "./guide-pages.js";
@@ -166,7 +166,7 @@ export type StaticOwner =
   | "release-metadata"
   | "search";
 
-/** Shared by the Expo export and Vite preview. Keep unknown uploads unowned. */
+/** Keep unknown uploads unowned. */
 export const activeCardPreviewFiles = [
   "/active-cards-playground.html",
   "/sounds/active-cards/EARSHOT-LICENSE.txt",

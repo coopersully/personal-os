@@ -1,5 +1,6 @@
 import { router, usePathname } from "expo-router";
 import { createContext, type PropsWithChildren, useContext, useMemo, useRef } from "react";
+import { Platform } from "react-native";
 import { ownerOf } from "./workspace-order";
 
 type Open = (id: string) => boolean;
@@ -22,7 +23,10 @@ export function WorkspaceMotion({ children }: PropsWithChildren) {
       opener,
       switchWorkspace: (id: string) => {
         if (id === (ownerOf(path.current) ?? "") || opener.current(id)) return;
-        router.replace(id === "index" ? "/" : `/${id}`);
+        const href = id === "index" ? "/" : `/${id}`;
+        // A browser's Back returns to the workspace you left; on iPhone switching never stacks up.
+        if (Platform.OS === "web") router.push(href);
+        else router.replace(href);
       },
     }),
     [],

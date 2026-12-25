@@ -51,7 +51,7 @@ import {
   spendingRange,
   spendingToday,
 } from "./spending-math";
-import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
+import { findGroup, SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 import {
   CustomRange,
   type OpenSpendingEvidence,
@@ -792,14 +792,26 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   // Changing a charge changes the revision, and the server answers only for the current one. An
   // open list therefore follows its total instead of keeping the revision it was opened with.
   const evidence =
-    openedEvidence &&
-    revision &&
-    JSON.stringify(openedEvidence.reference.query) === JSON.stringify(request)
+    openedEvidence && request && revision
       ? {
           ...openedEvidence,
-          reference: { ...openedEvidence.reference, referenceRevision: revision },
+          reference: { ...openedEvidence.reference, query: request, referenceRevision: revision },
         }
       : openedEvidence;
+  const closeEvidence = () => {
+    setEvidence(null);
+    setEveryCharge(false);
+  };
+  // A bucket leaves the total with its last charge, and a new day can move the dates on.
+  if (
+    evidence &&
+    request &&
+    query.data &&
+    (evidence.reference.from < request.scope.from ||
+      evidence.reference.through > request.scope.through ||
+      (evidence.reference.groupId !== null && !findGroup(query.data, evidence.reference.groupId)))
+  )
+    closeEvidence();
   const { canAddTransaction } = useManualCreation();
   const add = canAddTransaction ? () => router.push("/finance-transaction-edit") : undefined;
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
@@ -891,10 +903,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const showMode = (next: SpendingMode) => {
     setMode(next);
     router.setParams({ mode: next });
-  };
-  const closeEvidence = () => {
-    setEvidence(null);
-    setEveryCharge(false);
   };
   const editBuckets = {
     id: "buckets",

@@ -229,3 +229,21 @@ it("opens a bucket whose total went out of date in the background", async () => 
   expect(screen.queryByRole("button", { name: "Retry loading" })).toBeNull();
   expect(h.toast.error).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["the website", false],
+  ["iPhone", true],
+])("closes a bucket whose last charge moved away on %s", async (_, pictures) => {
+  h.pictures = pictures;
+  const client = mount();
+  await openGroceries();
+  expect(await screen.findByText("Corner Market")).toBeTruthy();
+  expect(screen.queryByText("Night Cinema")).toBeNull();
+  change([cinema]);
+  await saved(client);
+  // Back on the buckets, not on a list of everything under the old bucket's name.
+  expect(await screen.findByRole("button", { name: /^Fun/ })).toBeTruthy();
+  expect(screen.queryByText("Night Cinema")).toBeNull();
+  expect(h.page?.detail).toBeUndefined();
+  expect(h.toast.error).not.toHaveBeenCalled();
+});

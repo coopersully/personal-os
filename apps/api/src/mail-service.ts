@@ -944,18 +944,28 @@ export function createMailService({
     if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
     if (query.rules === "sorted" && !query.query && !query.listId)
       conditions.push(sql`not ${filed}`);
-    if (query.mailboxRole) {
-      const folderMatch = sql`exists (
+    const inFolder = (role: Mailbox["role"]) => sql`exists (
           select 1 from ${mailboxes}
           inner join ${calendarAccounts}
             on ${calendarAccounts.id} = ${mailboxes.accountId}
            and ${calendarAccounts.mailEnabled} = true
           where ${mailboxes.userId} = ${userId}
             and ${mailboxes.accountId} = ${mailThreads.accountId}
-            and ${mailboxes.role} = ${query.mailboxRole}
+            and ${mailboxes.role} = ${role}
             and ${mailboxes.deletedAt} is null
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
         )`;
+    if (
+      !query.mailboxRole &&
+      !query.mailboxId &&
+      !query.listId &&
+      (query.unread || query.starred || query.snoozed)
+    )
+      // Unread, Starred and Snoozed span every folder but Spam and Trash, as at the provider. A
+      // conversation with one trashed message can still be in the inbox.
+      conditions.push(sql`(${ruleLiveSql()} or ${inFolder("inbox")})`);
+    if (query.mailboxRole) {
+      const folderMatch = inFolder(query.mailboxRole);
       // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
       conditions.push(
         query.mailboxRole === "archive"

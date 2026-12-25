@@ -370,6 +370,38 @@ describe.sequential("connector service Mail synchronization", () => {
     expect(waiting.map((thread) => thread.remoteThreadId)).toEqual(["sent"]);
   });
 
+  it("leaves Spam and Trash out of Unread, Starred and Snoozed", async () => {
+    const owned = await fixture();
+    const at = (id: string, mailboxIds: string[]) =>
+      remoteThread(id, start, { arrivals: [], mailboxIds, starred: true });
+    await sync(owned, [
+      at("inbox", ["INBOX"]),
+      at("archived", []),
+      at("spam", ["SPAM"]),
+      at("trash", ["TRASH"]),
+      // One message of an inbox conversation was trashed.
+      at("partly-trashed", ["INBOX", "TRASH"]),
+    ]);
+    const live = ["archived", "inbox", "partly-trashed"];
+    const listed = async (scope: Record<string, string>) =>
+      (await mail.listThreads(owned.user.id, mailListQuerySchema.parse(scope)))
+        .map((thread) => thread.remoteThreadId)
+        .sort();
+    expect(await listed({ unread: "true" })).toEqual(live);
+    expect(await listed({ starred: "true" })).toEqual(live);
+    expect(await mail.navigationCounts(owned.user.id)).toMatchObject({ starred: 3, unread: 3 });
+    // Both folders still list their own Mail.
+    expect(await listed({ mailboxRole: "trash", unread: "true" })).toEqual([
+      "partly-trashed",
+      "trash",
+    ]);
+
+    for (const { id } of await mail.listThreads(owned.user.id, mailListQuerySchema.parse({})))
+      await mail.snoozeThread(owned.user.id, id, new Date(clock.getTime() + DAY));
+    expect(await listed({ snoozed: "true" })).toEqual(live);
+    expect(await mail.navigationCounts(owned.user.id)).toMatchObject({ snoozed: 3, unread: 0 });
+  });
+
   it("keeps a conversation's revision when a sync changes nothing", async () => {
     const owned = await fixture();
     const same = remoteThread("quiet", start, { arrivals: [] });

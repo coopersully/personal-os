@@ -211,6 +211,8 @@ export function Transactions({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"All" | "Posted" | "Pending">("All");
   const [term, setTerm] = useState("");
+  // A search can look past the page's dates; clearing it returns to them.
+  const [everyDate, setEveryDate] = useState(false);
   const [view, setView] = useState(defaultTransactionView);
   const [filtering, setFiltering] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -223,10 +225,15 @@ export function Transactions({
     const timer = setTimeout(() => setTerm(search.trim()), 250);
     return () => clearTimeout(timer);
   }, [search]);
+  useEffect(() => {
+    if (!term) setEveryDate(false);
+  }, [term]);
+  const dated = !!(from || through);
+  const allDates = everyDate && !!term;
   const filters = {
     budgetId,
-    from,
-    to: through,
+    from: allDates ? undefined : from,
+    to: allDates ? undefined : through,
     search: term || undefined,
     pending: status === "All" ? undefined : status === "Pending",
     ...transactionViewQuery(view, !budgetId),
@@ -345,6 +352,23 @@ export function Transactions({
   const activeCount = chips.length;
   const sorted = view.sortBy !== "date" || view.sortDirection !== "desc";
   const accent = workspaceColor(t, "finances");
+  const noMatch = `Nothing matches “${term}”${dated && !allDates ? " in these dates" : ""}.`;
+  const emptySearch = !!term && !reference && (
+    <SettingsAccentProvider workspace="finances">
+      <Actions inset={false}>
+        {dated && !allDates && !budgetId && (
+          <Action label="Search all dates" onPress={() => setEveryDate(true)} />
+        )}
+        <Action
+          label="Clear search"
+          onPress={() => {
+            setSearch("");
+            setTerm("");
+          }}
+        />
+      </Actions>
+    </SettingsAccentProvider>
+  );
   const page = (cursor: string | undefined) =>
     api.listFinanceTransactions({ ...filters, accountId, cursor, limit: 100 });
   const exporting = useTransactionExport({ view: filterKey, page });
@@ -431,7 +455,7 @@ export function Transactions({
           {!budgetId && (!quiet || searching) && (
             <Segments value={status} options={["All", "Posted", "Pending"]} onChange={setStatus} />
           )}
-          {(activeCount > 0 || sorted) && (
+          {(activeCount > 0 || sorted || allDates) && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
               {chips.map((chip) => (
                 <FilterChip
@@ -442,6 +466,14 @@ export function Transactions({
                   onPress={() => setView({ ...view, ...chip.clear })}
                 />
               ))}
+              {allDates && (
+                <FilterChip
+                  selected
+                  color={accent}
+                  label="All dates"
+                  onPress={() => setEveryDate(false)}
+                />
+              )}
               {sorted && (
                 <FilterChip
                   selected
@@ -559,7 +591,12 @@ export function Transactions({
           ]),
         }}
       >
-        {quiet ? (
+        {quiet && !rows.length && term && !query.isPlaceholderData ? (
+          <>
+            <SheetNote>{noMatch}</SheetNote>
+            {emptySearch}
+          </>
+        ) : quiet ? (
           <TransactionRows
             rows={rows}
             selection={selection}
@@ -593,22 +630,8 @@ export function Transactions({
               ? // Rows kept from the last search say nothing about this one.
                 !query.isPlaceholderData && (
                   <>
-                    <Copy secondary>
-                      {term
-                        ? `Nothing matches “${term}” in these dates.`
-                        : "No transactions in this view."}
-                    </Copy>
-                    {!!term && (
-                      <Actions inset={false}>
-                        <Action
-                          label="Clear search"
-                          onPress={() => {
-                            setSearch("");
-                            setTerm("");
-                          }}
-                        />
-                      </Actions>
-                    )}
+                    <Copy secondary>{term ? noMatch : "No transactions in this view."}</Copy>
+                    {emptySearch}
                   </>
                 )
               : rows.map((item) => {

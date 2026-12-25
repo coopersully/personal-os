@@ -509,7 +509,8 @@ const goalPriority = { high: 0, medium: 1, low: 2 } as const;
 export interface FinanceGlanceGoalRow {
   id: string;
   name: string;
-  currentAmountCents: number;
+  /** Null until someone confirms what is saved. */
+  currentAmountCents: number | null;
   targetAmountCents: number | null;
   deadline: string | null;
   priority: keyof typeof goalPriority;
@@ -517,12 +518,19 @@ export interface FinanceGlanceGoalRow {
   createdAt: string;
 }
 
-/** The highest-priority active goal; ties go to the nearest deadline, then the oldest goal. */
+/**
+ * The highest-priority active goal; ties go to the nearest deadline, then the oldest goal. A goal
+ * whose savings nobody confirmed is left out, because this answer has no way to say "unknown".
+ */
 export function selectFinanceGlanceGoal(
   rows: readonly FinanceGlanceGoalRow[],
 ): FinanceGlance["goal"] {
   const goal = rows
-    .filter((row) => row.status === "active")
+    .flatMap((row) =>
+      row.status === "active" && row.currentAmountCents !== null
+        ? [{ ...row, currentAmountCents: row.currentAmountCents }]
+        : [],
+    )
     .sort(
       (a, b) =>
         goalPriority[a.priority] - goalPriority[b.priority] ||

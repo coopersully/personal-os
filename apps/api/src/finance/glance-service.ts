@@ -4,6 +4,7 @@ import {
   financeGlanceVerdicts,
   financeGoals,
   financeOnboardingStates,
+  financePlanningEvidence,
   financeProviderItems,
   financesWorkspaceSettings,
   users,
@@ -125,6 +126,11 @@ export function createFinanceGlanceService({
             .from(financeProviderItems)
             .where(eq(financeProviderItems.userId, userId));
           const goals = await tx.select().from(financeGoals).where(eq(financeGoals.userId, userId));
+          const statements = await tx
+            .selectDistinct({ goalId: financePlanningEvidence.goalId })
+            .from(financePlanningEvidence)
+            .where(eq(financePlanningEvidence.userId, userId));
+          const confirmedGoals = new Set(statements.map((row) => row.goalId));
           const settings = await tx
             .select({ chosen: financesWorkspaceSettings.financeGlanceCategoryIds })
             .from(financesWorkspaceSettings)
@@ -209,7 +215,9 @@ export function createFinanceGlanceService({
               goals.map((row) => ({
                 id: row.id,
                 name: row.name,
-                currentAmountCents: row.currentAmount,
+                // A new goal is stored at zero. That is an amount only once someone confirms it.
+                currentAmountCents:
+                  row.currentAmount || confirmedGoals.has(row.id) ? row.currentAmount : null,
                 targetAmountCents: row.targetAmount,
                 deadline: row.deadline,
                 priority: row.priority,

@@ -12,6 +12,7 @@ export {
   type ItemAction,
   isOpen,
   itemKey,
+  planWithUndo,
   uniqueItems,
 } from "./logic";
 

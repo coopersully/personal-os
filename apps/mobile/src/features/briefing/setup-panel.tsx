@@ -171,7 +171,7 @@ export function TodaySetupPanel({
       }
     >
       <View accessibilityLabel={`${kind === "morning" ? "Morning" : "Evening"} check-in steps`}>
-        {defaultRitualSteps[kind].map((label) => (
+        {defaultRitualSteps[kind].map(({ label }) => (
           <View
             key={label}
             style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 28 }}

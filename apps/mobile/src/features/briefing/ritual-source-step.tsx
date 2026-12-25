@@ -7,19 +7,16 @@ import {
   ritualSourceReads,
   ritualSourceView,
   ritualStepType,
-  type TodayGlance,
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
-import { GlassSurface } from "../../components/glass-surface";
 import { useAuth } from "../auth/context";
 import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import { InboxStack, type InboxWorkspace } from "../decisions/inbox-stack";
 import { glanceKey, openGlancePath } from "./live-data";
-import type { RitualAnswerOption } from "./ritual-answers";
-import type { RitualPalette } from "./ritual-palette";
+import { ritualSheet } from "./ritual-palette";
 
 /**
  * The choices a chart puts in front of the person. Morning keeps to what shapes the day; evening
@@ -29,7 +26,7 @@ export function chartWorkspaces(template: RitualTemplate | null | undefined): In
   return template === "morning" ? ["calendar", "tasks"] : ["calendar", "tasks", "finances"];
 }
 
-function useGlance(wanted: boolean) {
+export function useGlance(wanted: boolean) {
   const { session, state } = useAuth();
   const owner = state.user?.id;
   const glance = useQuery({
@@ -47,25 +44,6 @@ function useGlance(wanted: boolean) {
 export function useChartChoices(wanted: boolean) {
   const glance = useGlance(wanted);
   return wanted && glance.data?.agentConnected === true;
-}
-
-/** Today's open tasks and reminders, needs first, each once. */
-export function taskPicks(glance: Pick<TodayGlance, "needsYou" | "checklist">) {
-  const picks = new Map<string, RitualAnswerOption>();
-  for (const item of glance.needsYou)
-    if (item.kind === "task" || item.kind === "reminder")
-      picks.set(item.title, { id: item.title, title: item.title, detail: item.context });
-  for (const item of glance.checklist)
-    if (!item.done && !picks.has(item.title))
-      picks.set(item.title, { id: item.title, title: item.title });
-  return [...picks.values()].slice(0, 5);
-}
-
-/** Undefined until Today has answered; empty when there is nothing to pick or it could not be read. */
-export function useTaskPicks(wanted: boolean): RitualAnswerOption[] | undefined {
-  const glance = useGlance(wanted);
-  if (glance.isError && !glance.data) return [];
-  return glance.data && taskPicks(glance.data);
 }
 
 export type RitualSource = {
@@ -137,11 +115,9 @@ export function useRitualSource(
 }
 
 export function RitualSourceItems({
-  palette,
   source: { view, failed, answers, waiting, setWaiting },
   onOpen,
 }: {
-  palette: RitualPalette;
   source: RitualSource;
   onOpen: (path: string) => void;
 }) {
@@ -149,51 +125,47 @@ export function RitualSourceItems({
     <View style={{ gap: 8 }}>
       {answers && <InboxStack onWaiting={setWaiting} workspaces={answers} />}
       {failed ? (
-        <Text style={{ color: palette.secondary, fontSize: 17 }}>
+        <Text style={{ color: ritualSheet.secondary, fontSize: 17 }}>
           Couldn’t load this right now.
         </Text>
       ) : !view ? (
-        <ActivityIndicator accessibilityLabel="Loading" color={palette.ink} />
+        <ActivityIndicator accessibilityLabel="Loading" color={ritualSheet.ink} />
       ) : view.items.length === 0 ? (
         (!answers || waiting === 0) && (
-          <Text style={{ color: palette.secondary, fontSize: 17 }}>{view.empty}</Text>
+          <Text style={{ color: ritualSheet.secondary, fontSize: 17 }}>{view.empty}</Text>
         )
       ) : (
         view.items.map((item) => (
-          <GlassSurface
-            onSky
+          <Pressable
             key={item.id}
-            colorScheme={palette.dark ? "dark" : "light"}
-            style={{ borderRadius: 24, overflow: "hidden" }}
+            accessibilityRole="link"
+            accessibilityLabel={item.detail ? `${item.title}, ${item.detail}` : item.title}
+            disabled={!item.path}
+            onPress={() => item.path && onOpen(item.path)}
+            style={{
+              minHeight: 58,
+              borderRadius: 20,
+              backgroundColor: ritualSheet.field,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+            }}
           >
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel={item.detail ? `${item.title}, ${item.detail}` : item.title}
-              disabled={!item.path}
-              onPress={() => item.path && onOpen(item.path)}
-              style={{
-                minHeight: 58,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                paddingHorizontal: 20,
-                paddingVertical: 12,
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text
-                  numberOfLines={2}
-                  style={{ color: palette.ink, fontSize: 18, fontWeight: "600" }}
-                >
-                  {item.title}
-                </Text>
-                {item.detail ? (
-                  <Text style={{ color: palette.secondary, fontSize: 15 }}>{item.detail}</Text>
-                ) : null}
-              </View>
-              {item.path ? <Chevron color={palette.secondary} /> : null}
-            </Pressable>
-          </GlassSurface>
+            <View style={{ flex: 1 }}>
+              <Text
+                numberOfLines={2}
+                style={{ color: ritualSheet.ink, fontSize: 17, fontWeight: "600" }}
+              >
+                {item.title}
+              </Text>
+              {item.detail ? (
+                <Text style={{ color: ritualSheet.secondary, fontSize: 15 }}>{item.detail}</Text>
+              ) : null}
+            </View>
+            {item.path ? <Chevron color={ritualSheet.secondary} /> : null}
+          </Pressable>
         ))
       )}
     </View>

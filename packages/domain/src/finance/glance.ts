@@ -63,7 +63,14 @@ export const financeGlanceSchema = z.object({
   reason: z.string().nullable(),
   reasonCode: financeGlanceReasonCodeSchema,
   currencyCode: z.string().nullable(),
-  leftToSpend: z.object({ amountCents: centsSchema, untilDate: isoDateSchema }).nullable(),
+  leftToSpend: z
+    .object({
+      amountCents: centsSchema,
+      untilDate: isoDateSchema,
+      /** Payday came and the paycheck hasn't, so `untilDate` is only today. */
+      waitingForPay: z.literal(true).optional(),
+    })
+    .nullable(),
   categories: z.array(financeGlanceCategorySchema).max(financeGlanceCategoryLimit),
   nextBill: z
     .object({
@@ -297,7 +304,11 @@ export function projectFinanceGlanceVerdict(
   const when = verdict.waitingForPay
     ? "your paycheck arrives"
     : financeGlanceDayWords(verdict.untilDate, input.asOf);
-  const leftToSpend = { amountCents: verdict.amountCents, untilDate: verdict.untilDate };
+  const leftToSpend = {
+    amountCents: verdict.amountCents,
+    untilDate: verdict.untilDate,
+    ...(verdict.waitingForPay && { waitingForPay: true as const }),
+  };
   if (verdict.amountCents >= 0)
     return {
       state: "okay",

@@ -91,8 +91,8 @@ Anything else appears without motion.
   `useShown`. What went stale is read again when its workspace opens.
 - **Come back to the same place.** Workspaces and the pages in the bar stay in place, with their
   scroll position. Don’t reset one on leaving it.
-- **Only what changed moves.** A switch is a fade. Pages, rows and the header never slide in or shove
-  each other.
+- **Only what changed moves.** A switch is a fade. Workspaces, the pages in the bar, rows and the
+  header never slide or shove each other. A record opened above them keeps the system's push.
 - **One key element on a page**, in at most two parts: the sentence, number or drawing that says what
   the page is about. It is the most expressive thing in the app, and it is over in a third of a
   second. Never a list, a button or a control.

@@ -160,7 +160,7 @@ ask these in order. The first yes decides:
 
 Anything else appears without motion.
 
-- Workspaces fade, and nothing slides. The header and the bar hold still.
+- Workspaces fade and never slide. The header and the bar hold still. Records keep the system push.
 - Workspaces stay mounted and load ahead of time. Poll through `useShownInterval`, and start
   per-visit work with `useShown`, never on mount.
 - Times come from `motion` in `theme.ts`. A tap skips everything, and Reduce Motion shows the end state.

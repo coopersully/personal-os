@@ -3921,6 +3921,7 @@ export function createFinanceService({
     title: row.title,
     type: row.type,
   });
+  const clearedBySchedule = JSON.stringify({ clearedBySchedule: true });
   async function openAlert(
     input: {
       body: string;
@@ -3945,6 +3946,7 @@ export function createFinanceService({
     if (context?.maintenance && !source) {
       throw new AppError("conflict", "The Finance alert source evidence is unavailable.");
     }
+    const { expectedAmount: _expectedAmount, ...occurrence } = input.evidence;
     const existing = await executor
       .select({ id: financeAlerts.id })
       .from(financeAlerts)
@@ -3952,7 +3954,15 @@ export function createFinanceService({
         and(
           eq(financeAlerts.userId, input.userId),
           eq(financeAlerts.type, input.type),
-          eq(financeAlerts.status, "open"),
+          or(
+            eq(financeAlerts.status, "open"),
+            // An alert someone closed stays closed for the same missed date or charge. One nohmi
+            // cleared itself can open again: the payment that cleared it is no longer there.
+            and(
+              sql`${financeAlerts.evidence} @> ${JSON.stringify(occurrence)}::jsonb`,
+              sql`NOT ${financeAlerts.evidence} @> ${clearedBySchedule}::jsonb`,
+            ),
+          ),
           input.incomeStreamId
             ? eq(financeAlerts.incomeStreamId, input.incomeStreamId)
             : isNull(financeAlerts.incomeStreamId),
@@ -4897,6 +4907,12 @@ export function createFinanceService({
       today,
     });
     if (obsoleteAlerts.length) {
+      const cleared = {
+        evidence: sql`${financeAlerts.evidence} || ${clearedBySchedule}::jsonb`,
+        resolvedAt: now(),
+        status: "resolved" as const,
+        updatedAt: now(),
+      };
       if (context?.maintenance) {
         for (const alertId of obsoleteAlerts) {
           const [beforeAlert] = await executor
@@ -4926,7 +4942,7 @@ export function createFinanceService({
           }
           const [saved] = await executor
             .update(financeAlerts)
-            .set({ resolvedAt: now(), status: "resolved", updatedAt: now() })
+            .set(cleared)
             .where(and(eq(financeAlerts.id, alertId), eq(financeAlerts.status, "open")))
             .returning();
           if (!saved) continue;
@@ -4948,7 +4964,7 @@ export function createFinanceService({
       } else {
         await executor
           .update(financeAlerts)
-          .set({ resolvedAt: now(), status: "resolved", updatedAt: now() })
+          .set(cleared)
           .where(inArray(financeAlerts.id, obsoleteAlerts));
       }
     }

@@ -1,0 +1,4 @@
+    |                              |- error: value of optional type 'Double?' must be unwrapped to a value of type 'Double'
+/Users/runner/work/personal-os/personal-os/apps/mobile/targets/widgets/FinanceWidgets.swift:208:30: error: value of optional type 'Double?' must be unwrapped to a value of type 'Double'
+== iPhone type-check
+== Mac widgets

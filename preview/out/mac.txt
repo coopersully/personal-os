@@ -1,0 +1,5 @@
+   |                                                                                 `- error: cannot convert value of type 'KeyPath<EnvironmentValues, WidgetFamily>' to expected argument type 'WritableKeyPath<EnvironmentValues, WidgetFamily>'
+   |                                       `- error: extraneous argument label 'value:' in call
+preview/Mac.swift:16:39: error: extraneous argument label 'value:' in call
+preview/Mac.swift:21:81: error: cannot convert value of type 'KeyPath<EnvironmentValues, WidgetFamily>' to expected argument type 'WritableKeyPath<EnvironmentValues, WidgetFamily>'
+preview/run.sh: line 11: /tmp/pv/macrender: No such file or directory

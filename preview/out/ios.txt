@@ -1,0 +1,2 @@
+    |                              |- error: value of optional type 'Double?' must be unwrapped to a value of type 'Double'
+/tmp/pv/ios/FinanceWidgets.swift:208:30: error: value of optional type 'Double?' must be unwrapped to a value of type 'Double'

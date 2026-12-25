@@ -3,8 +3,8 @@ import { router, usePathname } from "expo-router";
 import { type ComponentRef, type PropsWithChildren, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useMailDecisionCount } from "../features/decisions/mail-decisions";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
-import { useMailUpkeep } from "../features/mail/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import {
   selectedPage,
@@ -41,8 +41,8 @@ export function WorkspaceDock() {
   return <Dock />;
 }
 function MailDock() {
-  const hosts = useMailUpkeep();
-  return <Dock agentPages={!!hosts.data?.schedules.some((s) => s.state === "active")} />;
+  const { agent, count } = useMailDecisionCount();
+  return <Dock agentPages={agent.active} asking={agent.active || count > 0} />;
 }
 function FinanceDock() {
   const unread = useAssistantBadge();
@@ -73,10 +73,13 @@ export function DockInsets({ children, enabled = true }: PropsWithChildren<{ ena
 
 export function Dock({
   agentPages = true,
+  asking = agentPages,
   badges,
   ask,
 }: {
   agentPages?: boolean;
+  /** Something waits for a yes or no, which needs no agent. */
+  asking?: boolean;
   /** The round chat button at the end of the row. */
   ask?: { label: string; badge: string | undefined; onPress: () => void };
   badges?: Partial<Record<string, DockBadge>>;
@@ -85,10 +88,10 @@ export function Dock({
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
-  // Mail's Decisions and Chat both need an agent, so they arrive with one.
+  // Mail's Chat needs an agent, so it arrives with one. So does Decisions, or with a new sender.
   const destinations = agentPages
     ? workspacePages[owner]
-    : workspacePages[owner]?.filter((p) => p.name !== "review" && p.name !== "chat");
+    : workspacePages[owner]?.filter((p) => p.name !== "chat" && (asking || p.name !== "review"));
   const pages = (destinations as readonly WorkspacePageDefinition[] | undefined)?.filter(
     (page) => Platform.OS !== "ios" || !page.apart,
   );

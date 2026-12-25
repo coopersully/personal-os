@@ -430,10 +430,13 @@ export function PairPicture({
 export function LetterPicture({
   leading,
   to,
+  from,
   words,
 }: {
   leading: ReactNode;
-  to: string;
+  /** Who a reply goes to, or `from` for mail that came in. */
+  to?: string;
+  from?: string;
   words: string;
 }) {
   const t = useTheme();
@@ -447,7 +450,7 @@ export function LetterPicture({
             numberOfLines={1}
             style={{ flex: 1, color: t.secondary, fontSize: 13, fontWeight: "600" }}
           >
-            To {to}
+            {from ?? `To ${to}`}
           </Text>
         </View>
         <Text {...scale} numberOfLines={2} style={{ color: t.ink, fontSize: 14, lineHeight: 19 }}>

@@ -72,17 +72,10 @@ import {
   snoozeTime,
   withMailChanges,
 } from "./logic";
-import { NewSenderCard } from "./new-sender-card";
 import { usePrivateMailSearch } from "./private-search";
 import { type DraftStart, MailReader } from "./reader";
 import { RecapSheet } from "./recap-sheet";
-import {
-  FILED_VIEW,
-  useKeepInInbox,
-  useMailRuleSummary,
-  useMailSenderScreening,
-  useScreenSender,
-} from "./rules";
+import { FILED_VIEW, useKeepInInbox, useMailRuleSummary } from "./rules";
 import {
   incompleteSearch,
   MailSearchFilters,
@@ -219,8 +212,6 @@ export function MailThreadList({
   const unseen = glance.isError && !glance.data;
   const ruleSummary = useMailRuleSummary(ruled && (!wholeInbox || unseen));
   const keepInInbox = useKeepInInbox();
-  const screening = useMailSenderScreening(ruled);
-  const screenSender = useScreenSender();
   const [recapOpen, setRecapOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // The two counts open as plain views that say what they hold, not as a typed search.
@@ -722,23 +713,6 @@ export function MailThreadList({
   const counts = ruled && !list && !filedView && !query && ruleSummary.data && (
     <InboxCounts summary={ruleSummary.data} search={runSearch} recap={() => setRecapOpen(true)} />
   );
-  const newSender = ruled &&
-    !list &&
-    !filedView &&
-    !query &&
-    (phone || !selecting) &&
-    screening.data?.next &&
-    !screenSender.busy(screening.data.next.address) && (
-      <NewSenderCard
-        key={screening.data.next.address}
-        sender={screening.data.next}
-        pending={screening.data.pending}
-        answer={(decision) => {
-          const address = screening.data?.next?.address;
-          if (address) void screenSender(address, decision);
-        }}
-      />
-    );
   const filters = (
     <MailListFilters
       lists={lists}
@@ -781,7 +755,6 @@ export function MailThreadList({
             setSelected([]);
           }}
           summary={note}
-          question={newSender}
         />
       )}
       {!settling && (
@@ -809,7 +782,6 @@ export function MailThreadList({
       )}
       {!pictured && note}
       {!pictured && counts}
-      {!pictured && newSender}
     </View>
   );
   return (
@@ -946,7 +918,6 @@ export function MailThreadList({
               {/* In the browser the workspace header names the mailbox and holds search. */}
               {!showLists && !browser && heading}
               {!phone && counts}
-              {!phone && newSender}
               {!emptyFilter && !list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>

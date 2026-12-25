@@ -1644,7 +1644,7 @@ it("reports denied schedule access once without retrying a typed answer", async 
   const ref = createRef<FinanceDecisionReply>();
   render(
     <QueryClientProvider client={client}>
-      <FinanceDecisions workspace="calendar" replyRef={ref} joined />
+      <FinanceDecisions workspace="calendar" replyRef={ref} />
     </QueryClientProvider>,
   );
   await screen.findByText("Dentist");
@@ -1669,7 +1669,7 @@ it("moves a calendar event by typed reply and says when the proposal changed fir
   const ref = createRef<FinanceDecisionReply>();
   render(
     <QueryClientProvider client={client}>
-      <FinanceDecisions workspace="calendar" replyRef={ref} joined />
+      <FinanceDecisions workspace="calendar" replyRef={ref} />
     </QueryClientProvider>,
   );
   await screen.findByText("Dentist");

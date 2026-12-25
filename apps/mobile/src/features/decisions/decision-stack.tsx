@@ -59,6 +59,7 @@ export function DecisionStack<T extends StackDecision>({
   current,
   count,
   behind = [],
+  enters = false,
 }: {
   decisions: readonly T[];
   /**
@@ -74,6 +75,8 @@ export function DecisionStack<T extends StackDecision>({
   count?: string | null | undefined;
   /** Questions that come after these but are drawn by another owner. They only add to the count. */
   behind?: readonly WaitingCard[];
+  /** This stack takes over from another owner's, so its first card comes forward too. */
+  enters?: boolean;
   decide: (decision: T, side: DecisionSide) => Promise<DecisionResult>;
 }) {
   const reduceMotion = useReduceMotion();
@@ -120,7 +123,7 @@ export function DecisionStack<T extends StackDecision>({
   /** The front card coming forward out of the stack. */
   const [forward] = useState(() => new Animated.Value(1));
   const topKey = top?.key;
-  const front = useRef(topKey);
+  const front = useRef<string | null | undefined>(enters ? null : topKey);
   useLayoutEffect(() => {
     const before = front.current;
     if (before === topKey) return;

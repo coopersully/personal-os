@@ -15,26 +15,29 @@ import {
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
+import { Text } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { CardHeaderActions } from "../../components/card-header-actions";
-import { Chevron } from "../../components/chevron";
-import { CardActionsDropdown } from "../../components/dashboard-ui";
-import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
-import { dayAndTimeInSentence, relativeTime } from "../../components/when";
+import type { RowAction } from "../../components/row-action-button";
+import { dayAndTimeInSentence } from "../../components/when";
 import { useShown, useShownInterval } from "../../navigation/shown";
-import { useTheme, withAlpha, workspaceColor } from "../../theme";
+import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
-import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
 import { managedMailKey } from "../mail/data";
+import { useHeldSends } from "../mail/held-send";
 import { MailLoading } from "../mail/loading";
-import { FinanceChoiceEditor } from "./finance-choice-editor";
+import type { DecisionFace, WaitingCard } from "./decision-card";
+import { FilingPicture } from "./decision-pictures";
+import { DecisionStack } from "./decision-stack";
+import { AllDecided } from "./decisions-page";
+import { useFinanceCards } from "./finance-cards";
 import { InboxReview } from "./inbox-review";
 import { refId, useMailQueue } from "./mail-queue";
 import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
-import { RuleEvidence } from "./mail-rule";
+import { RuleEvidence, ruleWords } from "./mail-rule";
+import { scheduleFace } from "./schedule-card";
+import { heldReply } from "./send-managed-reply";
 import { decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 export {
@@ -44,12 +47,17 @@ export {
 
 type Decision = WorkspaceDecision;
 export type DecisionContext = { key: string; label: string; color: string; count: number };
+/** `failed` is never an all-clear: what couldn’t be read may still be asking. */
+export type QueueState = "loading" | "empty" | "asking" | "failed";
 type ReplyTarget = { thread: string; revision?: string | undefined };
 type Props = {
-  onEmptyChange?: (empty: boolean) => void;
+  /** Whether anything waits here, once that is known. */
+  onState?: (state: QueueState) => void;
   onDecision?: (value: DecisionContext | null) => void;
-  bounded?: boolean;
-  joined?: boolean;
+  /** The page says that nothing waits. */
+  quietEmpty?: boolean;
+  /** Questions this queue doesn't draw, which come after its own. */
+  behind?: readonly WaitingCard[];
   replyRef?: Ref<FinanceDecisionReply>;
   preferredMailThread?: string | undefined;
   requestedMailReply?: ReplyTarget;
@@ -77,11 +85,11 @@ function DecisionQueue({
   preferredMailThread,
   requestedMailReply,
   requestedMailRule,
-  bounded = false,
+  quietEmpty = false,
+  behind = [],
   workspace,
-  onEmptyChange,
+  onState,
   onDecision,
-  joined,
 }: Props) {
   const { api, owner } = useFinance();
   const client = useQueryClient(),
@@ -171,6 +179,9 @@ function DecisionQueue({
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
   const mailDeck = workspace === "mail";
+  const held = useHeldSends();
+  // Answered on a page that shows one reply, which then has nothing left to ask.
+  const [answered, setAnswered] = useState(false);
   const [localReply, setLocalReply] = useState<ReplyTarget>();
   const [selected, setSelected] = useState("");
   useEffect(() => {
@@ -208,10 +219,12 @@ function DecisionQueue({
   // substitute for a failed read or an absent, closed or superseded target.
   const replies =
     show("mail") && managed.isSuccess && (!requestedMailReply || managed.isFetchedAfterMount)
-      ? managed.data.decisions.filter((row) => row.state === "open")
+      ? managed.data.decisions.filter(
+          (row) => row.state === "open" && !held.has(heldReply(row.threadId)),
+        )
       : [];
   const prepared = replies.filter(isPreparedManagedReply);
-  const rows: Decision[] = composeWorkspaceDecisions({
+  const queued = composeWorkspaceDecisions({
     managed: replies,
     finance: show("finances") ? finance.data : undefined,
     rules: show("mail") ? mail.data : undefined,
@@ -222,6 +235,14 @@ function DecisionQueue({
       (ref) => !(requestedMailRule && ref.workspace === "mail" && ref.id === requestedMailRule),
     ),
   });
+  const asReply = (managed: ManagedMailDecision): Decision => ({
+    workspace: "mail",
+    id: managed.threadId,
+    revision: String(managed.version),
+    managed,
+  });
+  // A reply the person already wrote only waits to be sent, so it comes first in Mail.
+  const rows: Decision[] = mailDeck && !replyRef ? [...prepared.map(asReply), ...queued] : queued;
   // A refresh can rank a new choice first. Keep the card being read until it is answered.
   const reading = useRef<string>(undefined);
   const chosen = rows.findIndex((row) => row.id === selected);
@@ -229,24 +250,17 @@ function DecisionQueue({
     0,
     chosen >= 0 ? chosen : rows.findIndex((row) => row.id === reading.current),
   );
-  const target = localReply ?? requestedMailReply;
+  // Only a page or a chat about one reply keeps to it; the stack finds its place by thread.
+  const target = requestedMailReply && (localReply ?? requestedMailReply);
   const focused = target
     ? replies.find(
         (row) =>
           row.threadId === target.thread &&
           (!target.revision || String(row.version) === target.revision),
       )
-    : mailDeck && !rows.length && prepared.length === 1
-      ? prepared[0]
-      : undefined;
-  const direct = focused && isPreparedManagedReply(focused);
+    : undefined;
   const top: Decision | undefined = focused
-    ? {
-        workspace: "mail",
-        id: focused.threadId,
-        revision: String(focused.version),
-        managed: focused,
-      }
+    ? asReply(focused)
     : requestedMailReply
       ? undefined
       : rows[index];
@@ -258,7 +272,7 @@ function DecisionQueue({
     !focused && !requestedMailReply && rows.length > 1
       ? rows[(index + 1) % rows.length]
       : undefined;
-  const key = top && !direct ? refId(top) : undefined;
+  const key = top ? refId(top) : undefined;
   const label =
     top &&
     [
@@ -278,16 +292,21 @@ function DecisionQueue({
   }, [onDecision, key, label, color, rows.length]);
   const empty =
     !top &&
-    !(mailDeck && prepared.length) &&
     !rows.length &&
     deferrals.isSuccess &&
     (!show("finances") || sourceSettled(finance)) &&
     (!show("tasks") || sourceSettled(tasks)) &&
     (!show("calendar") || sourceSettled(calendar)) &&
     (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
+  const failed = [
+    deferrals,
+    ...(show("mail") ? [mail, ...(unavailable ? [] : [managed])] : []),
+    ...sources.map(({ query }) => query),
+  ].some((query) => query.isError);
+  const state: QueueState = top ? "asking" : empty ? "empty" : failed ? "failed" : "loading";
   useEffect(() => {
-    onEmptyChange?.(empty);
-  }, [onEmptyChange, empty]);
+    onState?.(state);
+  }, [onState, state]);
   async function defer(card: Decision) {
     if (deferring || !deferrals.data) return;
     setDeferring(true);
@@ -308,208 +327,127 @@ function DecisionQueue({
       setDeferring(false);
     }
   }
-  const CardArea = bounded ? ScrollView : View;
-  function pageButton(direction: -1 | 1) {
-    const label = direction === 1 ? "Next decision" : "Previous decision";
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        disabled={!next || replyPending}
-        onPress={() => {
-          const target = rows[(index + direction + rows.length) % rows.length];
-          if (target) setSelected(target.id);
-        }}
-        style={{
-          width: 44,
-          height: 44,
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: next && !replyPending ? 1 : 0.35,
-        }}
-      >
-        <Chevron direction={direction === 1 ? "right" : "left"} />
-      </Pressable>
-    );
-  }
+  const seen = useRef<string>(undefined);
+  const frontKey = top && ("managed" in top ? `managed:${top.id}` : refId(top));
+  const enters = seen.current !== undefined && seen.current !== frontKey;
+  useLayoutEffect(() => {
+    if (frontKey) seen.current = frontKey;
+  }, [frontKey]);
   if (requestedMailReply && !focused) {
     if (managed.isPending || !managed.isFetchedAfterMount)
       return <MailLoading kind="decision" label="Loading reply" />;
+    if (answered || held.has(heldReply(requestedMailReply.thread))) return <AllDecided />;
     return <Text style={{ color: t.secondary }}>This reply is no longer available.</Text>;
   }
-  if (empty && bounded && mailDeck) {
-    if (unavailable) return <InboxReview />;
-    const checked = managed.data?.lastCheckInAt ?? managed.data?.latestStatus?.writtenAt;
-    return (
-      <View style={{ gap: 4, paddingVertical: 12 }}>
-        <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>No action required</Text>
-        <Text style={{ color: t.secondary }}>
-          {checked ? `Last check-in ${relativeTime(checked)}` : "No check-in yet"}
-        </Text>
-      </View>
-    );
-  }
+  if (empty && mailDeck && !replyRef && unavailable) return <InboxReview />;
   if (
-    bounded &&
     mailDeck &&
+    !replyRef &&
     !rows.length &&
     [mail, managed, deferrals].some((q) => q.isPending) &&
     ![mail, managed, deferrals].some((q) => q.isError)
   ) {
     return <MailLoading kind="decision" label="Loading decisions" />;
   }
+  const waiting: WaitingCard[] = [
+    ...(focused ? [] : rows.filter((row) => row !== top)).map((row) => ({
+      key: refId(row),
+      workspace: row.workspace,
+    })),
+    ...(focused ? [] : behind),
+  ];
+  const place = waiting.length ? `${index + 1} of ${waiting.length + 1}` : null;
+  const skip: RowAction[] = next
+    ? [
+        {
+          id: "next",
+          label: "Next one",
+          icon: "chevron",
+          disabled: replyPending,
+          onPress: () => setSelected(next.id),
+        },
+      ]
+    : [];
   return (
     <ReadState query={{ ...deferrals, feedbackKey: `decisions-deferred-${owner}` }}>
       {show("mail") && (
         <ReadState query={{ ...mail, feedbackKey: `decisions-mail-${owner}` }}>{null}</ReadState>
       )}
-      <View style={{ gap: 8, ...(bounded ? { flexShrink: 1, minHeight: 0 } : {}) }}>
-        <CardArea
-          key={bounded ? top?.id : "cards"}
-          style={bounded ? { flexGrow: 0, flexShrink: 1 } : undefined}
-          {...(bounded
-            ? {
-                bounces: false,
-                keyboardShouldPersistTaps: "handled" as const,
-                contentContainerStyle: { paddingBottom: 6 },
-              }
-            : {})}
-        >
-          {(top ? [top] : []).map((card) => (
-            <View key={"managed" in card ? `managed:${card.id}` : refId(card)} style={{ gap: 4 }}>
-              {mailDeck && next && (
-                <View
-                  pointerEvents="none"
-                  style={{
-                    position: "absolute",
-                    left: 10,
-                    right: 10,
-                    top: 10,
-                    bottom: -5,
-                    borderRadius: 18,
-                    backgroundColor: t.surface,
-                    opacity: 0.6,
-                  }}
-                />
-              )}
-              {"managed" in card ? (
-                <MailReplyCard
-                  decision={card.managed}
-                  onEdited={(updated) => {
-                    setLocalReply(
-                      requestedMailReply || isPreparedManagedReply(updated)
-                        ? { thread: updated.threadId, revision: String(updated.version) }
-                        : undefined,
-                    );
-                  }}
-                  refresh={refresh}
-                  replyRef={replyRef}
-                  configurations={drafts}
-                  onPending={setReplyPending}
-                />
-              ) : (
-                <DecisionCard
-                  card={card}
-                  replyRef={replyRef}
-                  refresh={refresh}
-                  moreActions={
-                    <CardActionsDropdown
-                      label="More decision actions"
-                      actions={[
-                        {
-                          id: "tomorrow",
-                          label: "Remind me tomorrow",
-                          icon: "clock",
-                          disabled: deferring,
-                          onPress: () => void defer(card),
-                        },
-                        ...(!mailDeck && next
-                          ? [
-                              {
-                                id: "next",
-                                label: `Next · ${index + 1} of ${rows.length}`,
-                                icon: "chevron" as const,
-                                onPress: () => setSelected(next.id),
-                              },
-                            ]
-                          : []),
-                      ]}
-                    />
-                  }
-                />
-              )}
-            </View>
-          ))}
-        </CardArea>
-        {mailDeck &&
-          !requestedMailReply &&
-          prepared
-            .filter((row) => row.threadId !== focused?.threadId)
-            .map((row) => (
-              <Pressable
-                key={row.threadId}
-                accessibilityRole="button"
-                disabled={replyPending}
-                onPress={() =>
-                  setLocalReply({ thread: row.threadId, revision: String(row.version) })
-                }
-                style={{ minHeight: 44, justifyContent: "center" }}
-              >
-                <Text style={{ color: t.ink }}>Review reply · {row.title}</Text>
-              </Pressable>
-            ))}
-        {direct && !requestedMailReply && rows.length > 0 && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={replyPending}
-            onPress={() => setLocalReply(undefined)}
-            style={{ minHeight: 44, justifyContent: "center" }}
-          >
-            <Text style={{ color: t.ink }}>Back to decisions</Text>
-          </Pressable>
-        )}
-        {!focused && top && (mailDeck || "managed" in top) && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 12,
-              marginTop: 4,
+      {top &&
+        ("managed" in top ? (
+          <MailReplyCard
+            key={`managed:${top.id}`}
+            decision={top.managed}
+            onEdited={(updated) => {
+              setSelected(updated.threadId);
+              setLocalReply({ thread: updated.threadId, revision: String(updated.version) });
             }}
-          >
-            {pageButton(-1)}
-            <Text
-              accessibilityLabel={`Decision ${index + 1} of ${rows.length}`}
-              style={{ color: t.secondary, fontVariant: ["tabular-nums"] }}
-            >
-              {index + 1} of {rows.length}
-            </Text>
-            {pageButton(1)}
-          </View>
-        )}
-        {empty && !replyRef && (
-          <Text style={{ color: t.secondary, padding: 8 }}>No decisions waiting.</Text>
-        )}
-      </View>
+            onAnswered={() => setAnswered(true)}
+            refresh={refresh}
+            replyRef={replyRef}
+            configurations={drafts}
+            onPending={setReplyPending}
+            place={place}
+            behind={waiting}
+            enters={enters}
+            actions={skip}
+          />
+        ) : (
+          <QueueCard
+            key={refId(top)}
+            card={top}
+            replyRef={replyRef}
+            refresh={refresh}
+            place={place}
+            behind={waiting}
+            enters={enters}
+            actions={[
+              {
+                id: "tomorrow",
+                label: "Remind me tomorrow",
+                icon: "clock",
+                disabled: deferring,
+                onPress: () => void defer(top),
+              },
+              ...skip,
+            ]}
+          />
+        ))}
+      {empty && !replyRef && !quietEmpty && (
+        <Text style={{ color: t.secondary, padding: 8 }}>No decisions waiting.</Text>
+      )}
     </ReadState>
   );
 }
 
-function DecisionCard({
+/** What a rule would do, in the two or three words a picture has room for. */
+const ruleEnds = {
+  archive: { where: "Archive", icon: "archive" },
+  mark_read: { where: "Read", icon: "check" },
+  star: { where: "Starred", icon: "star" },
+  trash: { where: "Trash", icon: "trash" },
+  add_label: { where: "A label", icon: "views" },
+} as const;
+
+/** One question from the queue on the shared card, answered here or by a typed reply in chat. */
+function QueueCard({
   card,
   replyRef,
-  moreActions,
+  actions,
   refresh,
+  place,
+  behind,
+  enters,
 }: {
   card: Exclude<Decision, { managed: ManagedMailDecision }>;
-  moreActions: React.ReactNode;
+  actions: readonly RowAction[];
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
+  place: string | null;
+  behind: readonly WaitingCard[];
+  enters: boolean;
 }) {
-  const { api, owner, currentSession } = useFinance(),
-    t = useTheme(),
-    color = workspaceColor(t, card.workspace);
+  const { api, owner, currentSession } = useFinance();
   const rule = card.workspace === "mail" ? card.rule : undefined;
   const preview = useQuery({
     queryKey: ["decisions", owner, "preview", card.id, card.revision],
@@ -539,10 +477,7 @@ function DecisionCard({
       mailSetup.isSuccess &&
       profile.data?.domains.find((d) => d.domain === "mail")?.profileStatus === "active"
     );
-  const [pending, setPending] = useState(false),
-    busy = useRef(false);
-  const [drag] = useState(() => new Animated.Value(0)),
-    width = useRef(300);
+  const busy = useRef(false);
   const scope = useRef(owner);
   useEffect(() => {
     scope.current = owner;
@@ -560,7 +495,6 @@ function DecisionCard({
     )
       return "unconfirmed" as const;
     busy.current = true;
-    setPending(true);
     const id = actionToast("Saving decision…").loading();
     try {
       const outcome =
@@ -603,9 +537,7 @@ function DecisionCard({
       }
       return outcome;
     } finally {
-      drag.setValue(0);
       busy.current = false;
-      setPending(false);
     }
   }
   // A reviewed candidate's evidence is part of a typed answer's target. Refreshing an
@@ -622,191 +554,70 @@ function DecisionCard({
       : {}),
     run: (side: "accept" | "decline") => run(side, card.workspace === "finances"),
   }));
-  const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
-  const pan = PanResponder.create({
-    onMoveShouldSetPanResponder: (_, g) =>
-      !busy.current && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-    onPanResponderMove: (_, g) => drag.setValue(g.dx),
-    onPanResponderTerminate: restore,
-    onPanResponderRelease: (_, g) => {
-      if (Math.abs(g.dx) < Math.min(100, width.current * 0.28) || (g.dx > 0 && !canAccept))
-        return restore();
-      const side = g.dx > 0 ? "accept" : "decline";
-      Animated.timing(drag, {
-        toValue: Math.sign(g.dx) * (width.current + 32),
-        duration: 180,
-        useNativeDriver: false,
-      }).start(({ finished }) => {
-        if (finished) void run(side);
-      });
-    },
+  const [finance] = useFinanceCards({
+    owner,
+    reviews: "review" in card ? [card.review] : [],
+    refresh,
   });
-  return (
-    <View
-      onLayout={(e) => {
-        width.current = e.nativeEvent.layout.width;
-      }}
-    >
-      <View style={{ overflow: "hidden" }}>
-        <Animated.View
-          {...pan.panHandlers}
-          style={{
-            paddingHorizontal: 16,
-            paddingTop: 8,
-            paddingBottom: 12,
-            gap: 8,
-            borderRadius: 14,
-            backgroundColor: drag.interpolate({
-              inputRange: [-90, 0, 90],
-              outputRange: [withAlpha(t.destructive, 0.14), t.surface, withAlpha(t.success, 0.14)],
-              extrapolate: "clamp",
-            }),
-            transform: [{ translateX: drag }],
-          }}
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              gap: 8,
-              alignItems: "flex-start",
-            }}
-          >
-            <View style={{ height: 28, justifyContent: "center" }}>
-              <Icon name={card.workspace} color={color} size={18} />
-            </View>
-            <Text
-              accessibilityRole="header"
-              style={{
-                color: t.secondary,
-                fontWeight: "600",
-                fontSize: 14,
-                paddingVertical: 4,
-                lineHeight: 20,
-                flex: 1,
-              }}
-            >
-              {title(card)}
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              {moreActions}
-              <CardHeaderActions />
-            </View>
-          </View>
-          {card.workspace === "finances" ? (
-            <>
-              <Text style={{ color: t.ink }}>
-                {card.review.transaction.merchant} ·{" "}
-                {formatMoney(card.review.transaction.amount, card.review.transaction.currencyCode)}
-              </Text>
-              <Text style={{ color: t.secondary }}>
-                {card.review.transaction.accountName} · {card.review.transaction.date}
-              </Text>
-              {card.review.note && (
-                <Text style={{ color: t.secondary }}>Your note · {card.review.note}</Text>
-              )}
-              <FinanceChoiceEditor
-                key={card.review.transaction.revision}
-                review={card.review}
-                refresh={refresh}
+  const checked = profile.isSuccess && preview.isSuccess && mailSetup.isSuccess;
+  const face: DecisionFace | undefined =
+    "schedule" in card
+      ? {
+          workspace: card.workspace,
+          ...scheduleFace({
+            workspace: card.workspace,
+            title: card.schedule.title,
+            at: card.schedule.scheduledAt,
+            endsAt: card.schedule.endsAt,
+            from: card.schedule.previousAt,
+            timeZone: card.schedule.timezone,
+          }),
+          reason: card.schedule.reason,
+        }
+      : rule
+        ? {
+            workspace: "mail",
+            question: `Turn on “${rule.name}”?`,
+            detail: ruleWords(rule, mailSetup.data),
+            reason:
+              checked && !canAccept
+                ? "Check the Mail profile and rule preview before enabling."
+                : preview.data
+                  ? `${preview.data.matchedCount} of ${preview.data.scannedCount} recent conversations match.`
+                  : null,
+            picture: (
+              <FilingPicture
+                who={rule.condition.value}
+                {...(ruleEnds[rule.actions[0]?.type ?? "archive"] ?? ruleEnds.archive)}
               />
-              {card.review.proposal.type === "classify_transaction" && (
-                <Text style={{ color: t.secondary }}>{card.review.proposal.meaning}</Text>
-              )}
-            </>
-          ) : "schedule" in card ? (
-            <>
-              <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
-              {card.schedule.previousAt && (
-                <Text style={{ color: t.secondary }}>
-                  Currently {timeLabel(card.schedule.previousAt, card.schedule.timezone)}
-                </Text>
-              )}
-              <Text style={{ color: t.secondary }}>{card.schedule.reason}</Text>
-            </>
-          ) : (
-            <>
-              <RuleEvidence rule={card.rule} preview={preview.data} setup={mailSetup.data} />
-              <ReadState query={preview}>{null}</ReadState>
-              <ReadState query={mailSetup}>{null}</ReadState>
-              <ReadState query={profile}>{null}</ReadState>
-              {profile.isSuccess && !canAccept && preview.isSuccess && mailSetup.isSuccess && (
-                <Text style={{ color: t.secondary }}>
-                  Check the Mail profile and rule preview before enabling.
-                </Text>
-              )}
-            </>
-          )}
-          <View style={{ flexDirection: "row", gap: 8, justifyContent: "space-between" }}>
-            {(["decline", "accept"] as const).map((side) => (
-              <Pressable
-                key={side}
-                accessibilityRole="button"
-                disabled={pending || (side === "accept" && !canAccept)}
-                onPress={() => void run(side)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  alignItems: "center",
-                  paddingHorizontal: 10,
-                  minHeight: 44,
-                  justifyContent: "center",
-                  borderRadius: 8,
-                  backgroundColor: side === "accept" ? color : t.canvas,
-                  opacity: side === "accept" && !canAccept ? 0.5 : 1,
-                }}
-              >
-                <Text style={{ color: side === "accept" ? t.white : t.ink, fontWeight: "600" }}>
-                  {side === "accept"
-                    ? card.workspace === "tasks"
-                      ? "Schedule"
-                      : card.workspace === "calendar"
-                        ? "Move"
-                        : "Accept"
-                    : "schedule" in card
-                      ? "Keep"
-                      : "Decline"}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          {(["decline", "accept"] as const).map((side) => (
-            <Animated.View
-              key={side}
-              accessible={false}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                top: 12,
-                ...(side === "accept" ? { left: 12 } : { right: 12 }),
-                padding: 8,
-                borderRadius: 8,
-                backgroundColor: t.canvas,
-                opacity: drag.interpolate({
-                  inputRange: side === "accept" ? [12, 70] : [-70, -12],
-                  outputRange: side === "accept" ? [0, 1] : [1, 0],
-                  extrapolate: "clamp",
-                }),
-              }}
-            >
-              <Text
-                style={{ fontWeight: "700", color: side === "accept" ? t.success : t.destructive }}
-              >
-                {side === "accept"
-                  ? card.workspace === "tasks"
-                    ? "Schedule"
-                    : card.workspace === "calendar"
-                      ? "Move"
-                      : "Accept"
-                  : "schedule" in card
-                    ? "Keep"
-                    : "Decline"}
-              </Text>
-            </Animated.View>
-          ))}
-        </Animated.View>
-      </View>
-    </View>
+            ),
+            more: "See the rule",
+            body: (
+              <>
+                <RuleEvidence rule={rule} preview={preview.data} setup={mailSetup.data} />
+                <ReadState query={preview}>{null}</ReadState>
+                <ReadState query={mailSetup}>{null}</ReadState>
+                <ReadState query={profile}>{null}</ReadState>
+              </>
+            ),
+            yesLabel: "Turn on",
+            noLabel: "No",
+          }
+        : finance;
+  if (!face) return null;
+  return (
+    <DecisionStack
+      decisions={[{ ...face, key: refId(card), canYes: canAccept, actions, quiet: true }]}
+      current={() => scope.current === owner}
+      count={place}
+      behind={behind}
+      enters={enters}
+      decide={async (_, side) =>
+        // `run` says what happened; an answer that didn't land brings the card back.
+        (await run(side === "yes" ? "accept" : "decline")) === "applied"
+          ? { outcome: "applied", title: "" }
+          : { outcome: "abandoned" }
+      }
+    />
   );
 }

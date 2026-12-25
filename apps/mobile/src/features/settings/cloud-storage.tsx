@@ -12,7 +12,7 @@ import {
 } from "@personal-os/domain";
 import { type Href, router, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import Svg from "react-native-svg";
 import { actionToast } from "../../components/action-toast";
 import { RowTile, rowTone } from "../../components/forms/row-look";

@@ -744,7 +744,6 @@ function Conversation({
               preferredMailThread={taggedThread}
               replyRef={currentDecision}
               onDecision={setDecision}
-              joined={linked}
             />
           </Collapsible>
         )}

@@ -4,11 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { Action } from "../../components/forms/form-rows";
+import { Action, Field } from "../../components/forms/form-rows";
 import { InlineOptions } from "../../components/forms/inline-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing } from "../../theme";
 import { useFinance } from "../finances/data";
+import type { WaitingCard } from "./decision-card";
 import { DecisionStack, type StackDecision } from "./decision-stack";
 import { useReadFailure } from "./read-failure";
 
@@ -26,8 +27,8 @@ const revision = (question: MailStewardshipQuestion) => `${question.id}:${questi
 const asRead = ({ conversation }: MailStewardshipQuestion) =>
   conversation ? { expectedReceivedAt: conversation.receivedAt } : {};
 
-/** Every open question about where a conversation belongs, oldest first. */
-async function readFilingQuestions(api: Api) {
+/** Every open Mail question, oldest first. */
+async function readMailQuestions(api: Api) {
   const items: MailStewardshipQuestion[] = [];
   let cursor: string | null | undefined;
   do {
@@ -35,41 +36,56 @@ async function readFilingQuestions(api: Api) {
     items.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor);
-  // One without choices takes a typed answer, so it is asked on its own card instead.
-  return items.filter(
-    (question) => question.kind === "needs_disposition" && question.options.length > 0,
-  );
+  return items;
 }
+/** The open Mail questions, shared by the stack that asks them and the page that counts them. */
+export function useMailQuestions(enabled = true) {
+  const { api, owner } = useFinance();
+  return useQuery({
+    queryKey: ["decisions", owner, "mail-questions"],
+    queryFn: () => readMailQuestions(api),
+    enabled: !!owner && enabled,
+    refetchOnMount: "always",
+    meta: { scopedReadFeedback: true },
+  });
+}
+/** Whether this one asks where a conversation belongs, so its subject says what it is about. */
+const isFiling = (question: MailStewardshipQuestion) =>
+  question.kind === "needs_disposition" && question.options.length > 0;
 
 /**
- * Conversations nohmi can't file alone, one card at a time with the place it suggests. Yes takes
- * the suggestion, Later leaves the card for another visit, and one action takes every suggestion
- * still showing. `onEmpty` runs once no card is left to show here.
+ * What nohmi asks about mail, one card at a time. A conversation it can't file alone comes with the
+ * place it suggests; any other question takes a choice or a typed answer. Later leaves the card for
+ * another visit, and one action takes every suggestion still showing. `onEmpty` runs once no card is
+ * left to show here.
  */
 export function MailQuestionStack({
   first,
   onChanged,
   onEmpty,
   openConversation,
+  behind,
+  enters,
+  onWaiting,
 }: {
   /** The question a link asked for; it shows on top. */
   first?: string | undefined;
   onChanged: () => void;
   onEmpty: () => void;
   openConversation: (threadId: string) => void;
+  /** Questions another owner asks after these. */
+  behind?: readonly WaitingCard[];
+  enters?: boolean;
+  /** How many of these still wait on this visit. */
+  onWaiting?: (count: number) => void;
 }) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
-  const query = useQuery({
-    queryKey: ["decisions", owner, "mail-questions"],
-    queryFn: () => readFilingQuestions(api),
-    enabled: !!owner,
-    refetchOnMount: "always",
-    meta: { scopedReadFeedback: true },
-  });
+  const query = useMailQuestions();
   useReadFailure(query, `mail-questions-${owner}`, "Couldn’t load these questions");
   // The place picked instead of the suggestion, and the cards left for later, on this visit.
   const [picked, setPicked] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [choosing, setChoosing] = useState<string>();
   const [later, setLater] = useState<ReadonlySet<string>>(() => new Set());
   // Answered here but possibly still in the last read, so they are never sent twice.
@@ -87,7 +103,19 @@ export function MailQuestionStack({
     const value = picked[question.id] ?? question.suggestion?.answer;
     return question.options.find((option) => option.value === value);
   };
-  const ready = waiting.filter((question) => place(question));
+  const answerTo = (question: MailStewardshipQuestion) => {
+    const chosen = place(question);
+    if (chosen) return chosen;
+    const words = typed[question.id]?.trim();
+    return !question.options.length && words
+      ? { label: "Send answer", value: words, typed: true }
+      : undefined;
+  };
+  const ready = waiting.filter((question) => isFiling(question) && place(question));
+  const left = waiting.length;
+  useEffect(() => {
+    if (query.data) onWaiting?.(left);
+  }, [query.data, left, onWaiting]);
 
   const empty =
     query.isSuccess && query.isFetchedAfterMount && !query.isFetching && !waiting.length;
@@ -157,23 +185,41 @@ export function MailQuestionStack({
   }
 
   const cards = waiting.map((question): StackDecision & { source: MailStewardshipQuestion } => {
-    const chosen = place(question);
+    const chosen = answerTo(question);
     const about = question.conversation;
+    const filing = isFiling(question);
+    const subject = about?.subject.trim() || "No subject";
+    const from = about ? `${about.from} · ${day(about.receivedAt)}` : null;
     return {
       key: revision(question),
       workspace: "mail",
-      question: about?.subject.trim() || "No subject",
-      detail: about ? `${about.from} · ${day(about.receivedAt)}` : null,
-      reason:
-        question.suggestion && chosen?.value === question.suggestion.answer
+      question: filing ? subject : question.reason,
+      detail: filing ? from : about ? [subject, from].join(" · ") : null,
+      reason: !filing
+        ? null
+        : question.suggestion && chosen?.value === question.suggestion.answer
           ? question.suggestion.reason
           : question.reason,
-      yesLabel: chosen?.label ?? "Choose a place",
+      yesLabel:
+        chosen?.label ??
+        (filing ? "Choose a place" : question.options.length ? "Choose an answer" : "Send answer"),
       noLabel: "Later",
       canYes: !!chosen && !saving,
       body: (
         <SettingsAccentProvider workspace="mail">
-          {choosing === question.id ? (
+          {!question.options.length && (
+            <Field
+              compact={false}
+              label="Your answer"
+              value={typed[question.id] ?? ""}
+              maxLength={2000}
+              editable={!saving && answering === 0}
+              onChangeText={(value) =>
+                setTyped((current) => ({ ...current, [question.id]: value }))
+              }
+            />
+          )}
+          {question.options.length > 0 && (choosing === question.id || (!filing && !chosen)) ? (
             <InlineOptions
               value={chosen?.value ?? null}
               options={question.options}
@@ -188,7 +234,12 @@ export function MailQuestionStack({
                 label="Open conversation"
                 onPress={() => openConversation(question.threadId)}
               />
-              <Action label="Choose another place" onPress={() => setChoosing(question.id)} />
+              {question.options.length > 0 && (
+                <Action
+                  label={filing ? "Choose another place" : "Choose another answer"}
+                  onPress={() => setChoosing(question.id)}
+                />
+              )}
             </View>
           )}
         </SettingsAccentProvider>
@@ -203,12 +254,14 @@ export function MailQuestionStack({
         <DecisionStack
           decisions={cards}
           current={currentSession}
+          {...(behind ? { behind } : {})}
+          {...(enters ? { enters } : {})}
           decide={async ({ source }, side) => {
             if (side === "no") {
               setLater((current) => new Set(current).add(source.id));
               return { outcome: "applied", title: "Left for later" };
             }
-            const chosen = place(source);
+            const chosen = answerTo(source);
             if (!chosen || busy.current) return { outcome: "unconfirmed" };
             setAnswering((count) => count + 1);
             try {
@@ -230,7 +283,7 @@ export function MailQuestionStack({
             if (!currentSession()) return { outcome: "abandoned" };
             setAnswered((current) => new Set(current).add(revision(source)));
             void refresh();
-            return { outcome: "applied", title: chosen.label };
+            return { outcome: "applied", title: "typed" in chosen ? "Answer sent" : chosen.label };
           }}
         />
         {ready.length > 1 && (

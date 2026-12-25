@@ -6,8 +6,9 @@ import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
 import type { WorkspaceWithPages } from "../../navigation/workspace-pages";
 import { radius, tabular, useTheme, withAlpha, workspaceColor, workspaces } from "../../theme";
+import { useMailDecisionCount } from "../decisions/mail-decisions";
 import { useAssistantBadge } from "../finances/conversation-unread";
-import { useMailAccounts, useMailUpkeep } from "../mail/data";
+import { useMailAccounts } from "../mail/data";
 import { containerDirectory } from "../tasks/container-directory";
 import { useTaskResources } from "../tasks/data";
 import { browseScopes, useItemCounts } from "../tasks/navigation-counts";
@@ -268,10 +269,10 @@ function TasksSidebar() {
 }
 
 function MailSidebar() {
-  const hosts = useMailUpkeep();
+  const { agent, count } = useMailDecisionCount();
   const accounts = useMailAccounts();
-  // As on iPhone, Decisions appears once a mail steward is active.
-  const decisions = hosts.data?.schedules.some((schedule) => schedule.state === "active");
+  // As on iPhone, Decisions appears with a mail steward or a new sender who waits.
+  const decisions = agent.active || count > 0;
   const unread = accounts.data
     ?.flatMap((account) => account.mailboxes)
     .filter((mailbox) => mailbox.role === "inbox")

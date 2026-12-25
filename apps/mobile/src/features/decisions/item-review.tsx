@@ -1,16 +1,16 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { normalizedPath } from "@personal-os/client-features/navigation";
-import type { AgentAccessWorkItem, MailStewardshipQuestion } from "@personal-os/domain";
+import type { AgentAccessWorkItem } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Href, router } from "expo-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Platform, Text, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { dispatch } from "../../navigation/dispatch";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { offerLink } from "../links/pending";
-import { answerFailure } from "../mail/logic";
+import { DecisionCard, type DecisionFace } from "./decision-card";
 import { MailQuestionStack } from "./mail-question-stack";
 import { useReadFailure } from "./read-failure";
 
@@ -144,41 +144,28 @@ export function ItemReview({
     close.current(answered.current ? "done" : unchecked ? "unchecked" : "gone");
   }, [missing, unchecked]);
   if (!found || item.startsWith("mail-rule:")) return null;
-  if (isQuestionStack(found))
+  if (asksInMail(found) || item.startsWith("mail-run:"))
     return (
-      <MailQuestions
+      <MailQuestionStack
+        openConversation={openConversation}
         first={item.startsWith("mail-question:") ? item.slice("mail-question:".length) : undefined}
-        onAnswered={() => {
+        onChanged={() => {
           answered.current = true;
           void query.refetch();
         }}
         onEmpty={leave}
       />
     );
-  return (
-    <ReviewCard item={found} onLater={leave}>
-      {item.startsWith("attention:") ? (
-        <AttentionAnswer
-          item={found}
-          workspace={workspace}
-          onDone={leave}
-          onGone={() => close.current("gone")}
-        />
-      ) : item.startsWith("mail-question:") ? (
-        <QuestionAnswer id={item.slice("mail-question:".length)} onDone={leave} />
-      ) : item.startsWith("mail-run:") ? (
-        <MailQuestions
-          onAnswered={() => {
-            answered.current = true;
-            void query.refetch();
-          }}
-          onEmpty={leave}
-        />
-      ) : (
-        <ItemAction item={found} workspace={workspace} />
-      )}
-    </ReviewCard>
-  );
+  if (item.startsWith("attention:"))
+    return (
+      <AttentionCard
+        item={found}
+        workspace={workspace}
+        onDone={leave}
+        onGone={() => close.current("gone")}
+      />
+    );
+  return <ActionCard item={found} workspace={workspace} onLater={leave} />;
 }
 
 /**
@@ -216,8 +203,9 @@ export function MailQuestionsReview() {
     return () => void dismissToast("mail-questions-unchecked");
   }, [unchecked, refetch]);
   return (
-    <MailQuestions
-      onAnswered={() => {
+    <MailQuestionStack
+      openConversation={openConversation}
+      onChanged={() => {
         answered.current = true;
         void query.refetch();
       }}
@@ -230,126 +218,30 @@ export function MailQuestionsReview() {
   );
 }
 
-/** The open Mail questions, always one at a time: the filing stack first, then any others. */
-function MailQuestions({
-  first,
-  onAnswered,
-  onEmpty,
-}: {
-  first?: string | undefined;
-  onAnswered: () => void;
-  /** Every filing question here was answered or left for later, and no other question waits. */
-  onEmpty: () => void;
-}) {
-  const t = useTheme();
-  const query = useWorkItems("mail");
-  const [sorted, setSorted] = useState(false);
-  // Filing cards left for later keep their item listed, so nothing else would end this visit.
-  const done =
-    sorted &&
-    freshlyRead(query) &&
-    !query.data?.unavailable &&
-    !(query.data?.items ?? []).some(isQuestion);
-  const report = useRef(onEmpty);
-  report.current = onEmpty;
-  useEffect(() => {
-    if (done) report.current();
-  }, [done]);
-  const items = query.data?.items ?? [];
-  const questions = items.filter(isQuestion);
-  const top = questions[0];
-  if (!sorted && items.some(isQuestionStack))
-    return (
-      <MailQuestionStack
-        first={first}
-        onChanged={onAnswered}
-        onEmpty={() => (top ? setSorted(true) : onEmpty())}
-        openConversation={openConversation}
-      />
-    );
-  if (!top) return null;
-  return (
-    <View style={{ gap: 12 }}>
-      <ReviewCard key={top.id} item={top}>
-        <QuestionAnswer id={top.id.slice("mail-question:".length)} onDone={onAnswered} />
-      </ReviewCard>
-      {questions.length > 1 && (
-        <Text style={{ color: t.secondary, fontSize: 13, textAlign: "center" }}>
-          {questions.length - 1} more waiting
-        </Text>
-      )}
-    </View>
-  );
+/** What one review item asks, on the shared card. Its fields open under it. */
+function itemFace(item: AgentAccessWorkItem, workspace: ReviewWorkspace): DecisionFace {
+  return {
+    workspace,
+    question: item.title,
+    reason: item.summary,
+    ...(item.preview?.length && {
+      body: (
+        <View style={{ gap: 8 }}>
+          {item.preview.map((field) => (
+            <Field key={field.label} {...field} />
+          ))}
+        </View>
+      ),
+    }),
+  };
 }
-
-function ReviewCard({
-  item,
-  onLater,
-  children,
-}: {
-  item: AgentAccessWorkItem;
-  onLater?: () => void;
-  children: ReactNode;
-}) {
+function Field({ label, value }: { label: string; value: string }) {
   const t = useTheme();
-  const question = item.id.startsWith("mail-question:");
   return (
-    <View
-      style={{
-        gap: 8,
-        padding: 16,
-        borderRadius: 14,
-        backgroundColor: t.surface,
-      }}
-    >
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
-        {item.title}
-      </Text>
-      {/* A question's card shows its own reason; its summary names internal account ids. */}
-      {!question && <Text style={{ color: t.secondary }}>{item.summary}</Text>}
-      {!question &&
-        item.preview?.map((field) => (
-          <View key={field.label} style={{ gap: 2 }}>
-            <Text style={{ color: t.secondary, fontSize: 12 }}>{field.label}</Text>
-            <Text style={{ color: t.ink }}>{field.value}</Text>
-          </View>
-        ))}
-      {children}
-      {onLater && <Button label="Later" onPress={onLater} />}
+    <View style={{ gap: 2 }}>
+      <Text style={{ color: t.secondary, fontSize: 13 }}>{label}</Text>
+      <Text style={{ color: t.ink, fontSize: 15 }}>{value}</Text>
     </View>
-  );
-}
-
-function Button({
-  label,
-  onPress,
-  disabled = false,
-  primary = false,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  primary?: boolean;
-}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{
-        minHeight: 44,
-        paddingHorizontal: 12,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 8,
-        backgroundColor: primary ? t.ink : t.canvas,
-        opacity: disabled ? 0.5 : 1,
-      }}
-    >
-      <Text style={{ color: primary ? t.surface : t.ink, fontWeight: "600" }}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -360,7 +252,7 @@ function undoOutcome(error: unknown) {
 }
 
 /** Resolve or dismiss one attention item against its loaded version, with a faithful Undo. */
-function AttentionAnswer({
+function AttentionCard({
   item,
   workspace,
   onDone,
@@ -453,111 +345,16 @@ function AttentionAnswer({
   }
   const disabled = !entry || pending || !freshlyRead(current);
   return (
-    <View style={{ flexDirection: "row", gap: 8 }}>
-      <Button label="Dismiss" disabled={disabled} onPress={() => void answer("dismissed")} />
-      <Button
-        label="Mark resolved"
-        primary
-        disabled={disabled}
-        onPress={() => void answer("resolved")}
-      />
-    </View>
-  );
-}
-
-/** Answer one Mail stewardship question with one of its choices or a typed answer. */
-function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
-  const { api, owner, currentSession } = useFinance();
-  const client = useQueryClient();
-  const t = useTheme();
-  const query = useQuery({
-    queryKey: ["mail", owner, "question", id],
-    queryFn: () => api.getMailQuestion(id),
-    enabled: !!owner,
-    refetchOnMount: "always",
-    meta: { scopedReadFeedback: true },
-  });
-  useReadFailure(query, `mail-question-${owner}-${id}`, "Couldn’t load this question");
-  const question: MailStewardshipQuestion | undefined =
-    query.data?.status === "open" ? query.data : undefined;
-  const [typed, setTyped] = useState("");
-  const [pending, setPending] = useState(false);
-  const busy = useRef(false);
-  async function send(answer: string) {
-    if (!question || busy.current || !answer) return;
-    busy.current = true;
-    setPending(true);
-    const toast = actionToast("Sending answer…").loading();
-    try {
-      await api.answerMailQuestion(question.id, {
-        answer,
-        expectedVersion: question.version,
-        generalize: false,
-      });
-      if (!currentSession()) return void dismissToast(toast);
-      actionToast("Answer sent").success({ id: toast });
-      setTyped("");
-      onDone();
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["decisions", owner] }),
-        client.invalidateQueries({ queryKey: ["today", owner] }),
-        client.invalidateQueries({ queryKey: ["mail", owner] }),
-      ]);
-    } catch (error) {
-      if (!currentSession()) return void dismissToast(toast);
-      // An unknown outcome is never re-sent: the question is read again to show what was kept.
-      actionToast("Couldn’t send answer").error({ id: toast, description: answerFailure(error) });
-      // The controls stay off until the reread shows what was kept, so a cached version is not
-      // sent again.
-      await query.refetch();
-    } finally {
-      busy.current = false;
-      setPending(false);
-    }
-  }
-  if (!question) return null;
-  // Answers are written against the version shown, so only a completed fresh read enables them.
-  const locked = pending || !freshlyRead(query);
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={{ color: t.ink }}>{question.reason}</Text>
-      {question.options.length ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {question.options.map((option) => (
-            <Button
-              key={option.value}
-              label={option.label}
-              disabled={locked}
-              onPress={() => void send(option.value)}
-            />
-          ))}
-        </View>
-      ) : (
-        <>
-          <TextInput
-            accessibilityLabel="Your answer"
-            placeholder="Your answer"
-            placeholderTextColor={t.secondary}
-            value={typed}
-            onChangeText={setTyped}
-            maxLength={2000}
-            style={{
-              color: t.ink,
-              backgroundColor: t.canvas,
-              borderRadius: 8,
-              padding: 8,
-            }}
-          />
-          <Button
-            label="Send answer"
-            primary
-            disabled={locked || !typed.trim()}
-            onPress={() => void send(typed.trim())}
-          />
-        </>
-      )}
-      <Button label="Open conversation" onPress={() => openConversation(question.threadId)} />
-    </View>
+    <DecisionCard
+      face={{
+        ...itemFace(item, workspace),
+        yesLabel: "Mark resolved",
+        noLabel: "Dismiss",
+        actions: [{ id: "later", label: "Later", icon: "clock", onPress: onDone }],
+      }}
+      disabled={disabled}
+      onAnswer={(side) => void answer(side === "yes" ? "resolved" : "dismissed")}
+    />
   );
 }
 
@@ -565,7 +362,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
  * The browser opens a conversation at its canonical Mail address; native Mail reads no `thread`
  * key, so the iPhone hands it to the link opener, which reads and shows the conversation.
  */
-function openConversation(threadId: string) {
+export function openConversation(threadId: string) {
   if (Platform.OS === "web") router.push(`/mail?thread=${threadId}` as Href);
   else offerLink({ kind: "conversation", id: threadId });
 }
@@ -578,19 +375,32 @@ function openAction(to: string) {
 }
 
 /** Any other item opens the screen its owner named, unless that is the decisions already shown. */
-function ItemAction({
+function ActionCard({
   item,
   workspace,
+  onLater,
 }: {
   item: AgentAccessWorkItem;
   workspace: ReviewWorkspace;
+  onLater: () => void;
 }) {
   const action = item.action;
-  if (!action) return null;
-  const target = dispatch(action.to).href;
-  if (
-    normalizedPath(new URL(target, "https://nohmi.invalid").pathname) === `/${workspace}/decisions`
-  )
-    return null;
-  return <Button label={action.label} primary onPress={() => openAction(action.to)} />;
+  const here =
+    !action ||
+    normalizedPath(new URL(dispatch(action.to).href, "https://nohmi.invalid").pathname) ===
+      `/${workspace}/decisions`;
+  return (
+    <DecisionCard
+      face={{
+        ...itemFace(item, workspace),
+        ...(here
+          ? { yesLabel: "Later", canNo: false }
+          : { yesLabel: action.label, noLabel: "Later" }),
+      }}
+      onAnswer={(side) => {
+        if (here || side === "no") return onLater();
+        openAction(action.to);
+      }}
+    />
+  );
 }

@@ -6,9 +6,8 @@ import type {
 } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { type ReactNode, useCallback, useState } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { actionToast, type UndoOutcome } from "../../components/action-toast";
-import { Chevron } from "../../components/chevron";
 import { rowTone } from "../../components/forms/row-look";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { picturePalette } from "../../components/picture-palette";
@@ -322,7 +321,6 @@ function MemoryQuestions({
   /** Shown once nothing is left to ask. */
   otherwise: ReactNode;
 }) {
-  const t = useTheme();
   const [current] = useState(() => access.capture());
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const decisions = questions.map((ask) => toDecision(ask, open));

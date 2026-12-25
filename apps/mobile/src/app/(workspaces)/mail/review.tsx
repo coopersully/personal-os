@@ -1,52 +1,18 @@
-import { Redirect, router } from "expo-router";
-import { Text, View } from "react-native";
-import { KeyboardAvoidingPage } from "../../../components/keyboard-avoiding-page";
-import { RowActions } from "../../../components/row-actions";
+import { View } from "react-native";
 import { Screen } from "../../../components/screen";
 import { SettingsAccentProvider } from "../../../components/settings-accent";
-import { WorkspaceDecisions } from "../../../features/decisions/finance-decisions";
-import { useMailUpkeep } from "../../../features/mail/data";
-import { useTheme } from "../../../theme";
+import { MailDecisions } from "../../../features/decisions/mail-decisions";
+import { DecidedSenders } from "../../../features/mail/decided-senders";
 
+/** Everything Mail asks, in one place. New senders ask here with or without an agent. */
 export default function MailReview() {
-  const theme = useTheme();
-  const hosts = useMailUpkeep();
-  if (hosts.isPending) return null;
-  if (!hosts.data?.schedules.some((s) => s.state === "active")) return <Redirect href="/mail" />;
   return (
     <SettingsAccentProvider workspace="mail">
-      <Screen chrome tabBar scroll={false}>
-        <KeyboardAvoidingPage style={{ flex: 1, minHeight: 0 }}>
-          <View
-            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
-          >
-            <Text
-              accessibilityRole="header"
-              style={{ fontSize: 14, fontWeight: "600", color: theme.secondary }}
-            >
-              Decisions
-            </Text>
-            <RowActions
-              label="Mail options"
-              placement="header"
-              actions={[
-                {
-                  id: "lists",
-                  label: "Review lists",
-                  icon: "views",
-                  onPress: () => router.push("/mail/managed"),
-                },
-                {
-                  id: "settings",
-                  label: "Mail settings",
-                  icon: "settings",
-                  onPress: () => router.push("/settings/mail"),
-                },
-              ]}
-            />
-          </View>
-          <WorkspaceDecisions workspace="mail" bounded />
-        </KeyboardAvoidingPage>
+      <Screen chrome tabBar refreshScope={["decisions", "mail"]}>
+        <View style={{ gap: 14 }}>
+          <MailDecisions />
+          <DecidedSenders />
+        </View>
       </Screen>
     </SettingsAccentProvider>
   );

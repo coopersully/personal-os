@@ -7,11 +7,11 @@ import { Dock, DockInsets } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
 import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
-import { useMailQueue } from "../decisions/mail-queue";
+import { useMailDecisionCount } from "../decisions/mail-decisions";
 import { useSettingsResource } from "../settings/data";
 import { inboxName } from "./account-identity";
 import { MailComposer } from "./composer";
-import { useMail, useMailAccounts, useMailUpkeep } from "./data";
+import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
 import { MailFilterMenu } from "./filter-menu";
 import { type ConversationFolder, conversationFolders, InboxControls } from "./inbox-controls";
@@ -37,13 +37,13 @@ export function MailNavigation() {
 function MailPages() {
   const theme = useTheme();
 
-  const hosts = useMailUpkeep();
-  const installed = hosts.data?.schedules.some((s) => s.state === "active") === true;
+  const { agent, count: pending } = useMailDecisionCount();
+  const installed = agent.active;
   const mail = useMail();
   const client = useContext(QueryClientContext);
-  const queue = useMailQueue(mail, installed);
-  const pending = queue.deferrals.data ? queue.rows.length : 0;
   const path = usePathname();
+  // The page stays in the bar while it is open, so its last answer doesn't take it away.
+  const asking = installed || pending > 0 || path === "/mail/review";
   const accountQuery = useMailAccounts();
   const accounts = accountQuery.data ?? [];
   const [folder, setFolder] = useState<ConversationFolder>("inbox");
@@ -183,8 +183,8 @@ function MailPages() {
         scope,
       }}
     >
-      {/* Without an agent Inbox is the only page, so there is no bar to clear. */}
-      <DockInsets enabled={installed}>
+      {/* Without an agent or a question Inbox is the only page, so there is no bar to clear. */}
+      <DockInsets enabled={asking}>
         <WorkspaceTabs workspace="mail" />
         {(path === "/mail" || path === "/mail/review") && (
           <RoundButton
@@ -199,6 +199,7 @@ function MailPages() {
       {path.split("/")[1] === "mail" && (
         <Dock
           agentPages={installed}
+          asking={asking}
           // Only a real ask earns a badge; an unread count is not one (brand kit, No hooks).
           badges={{ review: mailBadge(pending, "pending") }}
         />

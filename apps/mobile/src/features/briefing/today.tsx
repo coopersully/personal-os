@@ -4,7 +4,6 @@ import {
   type ComputerOverview,
   type ComputerQuestion,
   cloudProviderNames,
-  isLocalToday,
   shortClock,
   type TodayGlance,
   type TodayGlanceItem,
@@ -33,6 +32,7 @@ import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { RestOfToday } from "../calendar/rest-of-today";
 import { type DecisionSide, DecisionStack, type OwnDecision } from "../decisions/decision-stack";
+import { useReadyReplies } from "../decisions/ready-replies";
 import { scheduleFace } from "../decisions/schedule-card";
 import { usePaydayGoals } from "../finances/payday";
 import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
@@ -87,6 +87,7 @@ function Decisions({
   glance,
   data,
   setup,
+  replies,
   payday,
   computers,
   cloud,
@@ -94,6 +95,8 @@ function Decisions({
   glance: TodayGlance;
   data: Data;
   setup: readonly OwnDecision[];
+  /** Mail replies that are written and only wait to be sent. */
+  replies: readonly OwnDecision[];
   payday: readonly OwnDecision[];
   /** The one question about the person's own computers, after what their workspaces ask. */
   computers: ComputerOverview | undefined;
@@ -118,6 +121,7 @@ function Decisions({
   const decisions: OwnDecision[] = [
     ...setup,
     ...asked,
+    ...replies,
     ...payday,
     ...(computer
       ? [
@@ -420,6 +424,7 @@ export default function TodayHome() {
   const payday = usePaydayGoals(
     !!glance?.needsYou.some(({ id }) => id.startsWith(paydayRowPrefix)),
   );
+  const ready = useReadyReplies(glance ?? undefined);
   // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
   const refresh = async () => {
     void setupRead.refetch();
@@ -618,6 +623,7 @@ export default function TodayHome() {
                 glance={glance}
                 data={data}
                 setup={setupDecisions}
+                replies={ready.replies}
                 payday={payday}
                 computers={computers.data}
                 cloud={storage.data}
@@ -629,7 +635,7 @@ export default function TodayHome() {
                 glance={glance}
                 data={data}
                 bleed={wide ? 0 : pageSide}
-                asked={payday.length ? [paydayRowPrefix] : []}
+                asked={[...(payday.length ? [paydayRowPrefix] : []), ...ready.asked]}
               />
               {Platform.OS === "web" ? (
                 <BriefingBoard

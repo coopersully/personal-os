@@ -188,7 +188,7 @@ function FiledGroups({
 
 /**
  * The first page of the inbox in groups: who needs the person, who they are waiting on, and
- * unread account notices. A group with nothing in it is left out. `summary` and `question` are
+ * unread account notices. A group with nothing in it is left out. `summary` is
  * the agent's note and the new-sender card.
  */
 export function InboxSections({
@@ -199,7 +199,6 @@ export function InboxSections({
   search,
   filed,
   summary,
-  question,
 }: {
   glance: MailGlance | undefined;
   /** The first page of conversations, so paging further down adds nothing up here. */
@@ -211,7 +210,6 @@ export function InboxSections({
   /** Opens one kind of filed mail. */
   filed: (filing: MailFiling) => void;
   summary?: ReactNode;
-  question?: ReactNode;
 }) {
   const { timeZone } = useMail();
   const expectNoReply = useExpectNoReply();
@@ -321,7 +319,6 @@ export function InboxSections({
           </Group>
         </>
       )}
-      {question}
       {!!glance?.filed?.length && <FiledGroups groups={glance.filed} open={filed} />}
     </>
   );

@@ -28,7 +28,7 @@ import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useShownTimeZone } from "../calendar/shown-zone";
-import { memoryStatement } from "../knowledge/presentation";
+import { isSentence, memoryStatement } from "../knowledge/presentation";
 import { managerDraft } from "../manager/conversation-draft";
 import {
   opensSettings,
@@ -93,12 +93,18 @@ export function SearchScreen() {
     .map(({ workspace, item, rank }) => ({ rank, row: resultRow(workspace, item, zone) }));
   const remembered: Row[] = (text && memories.data ? memories.data.items : []).map((record) => {
     const isPrivate = record.sensitivity === "sensitive";
+    // A sentence is titled by its own first words, so a private one is not named at all.
+    const unnamed = isPrivate && isSentence(record.content);
     return {
       key: `memory:${record.id}`,
       workspace: null,
       icon: "memory",
-      title: isPrivate ? knowledgeSummary(record.content).title : memoryStatement(record),
-      detail: isPrivate ? "Private memory" : "Memory",
+      title: unnamed
+        ? "Private memory"
+        : isPrivate
+          ? knowledgeSummary(record.content).title
+          : memoryStatement(record),
+      detail: isPrivate && !unnamed ? "Private memory" : "Memory",
       onPress: () => router.push({ pathname: "/memory", params: { id: record.id } }),
     };
   });

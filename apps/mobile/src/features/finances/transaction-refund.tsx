@@ -32,12 +32,16 @@ const daysBefore = (date: string, days: number) => {
 const linked = (item: FinanceTransaction) =>
   item.reconciliationStatus === "matched" || item.reconciliationStatus === "confirmed";
 
-function usePurchases(record: FinanceTransaction, filters: Partial<FinanceTransactionQuery>) {
+function usePurchases(
+  record: FinanceTransaction,
+  filters: Partial<FinanceTransactionQuery>,
+  enabled = true,
+) {
   const { api, owner } = useFinance();
   const query = useInfiniteQuery({
     meta: { scopedReadFeedback: true },
     queryKey: ["finances", owner, "refund-purchases", record.id, filters],
-    enabled: !!owner,
+    enabled: !!owner && enabled,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api.listFinanceTransactions({
@@ -56,6 +60,35 @@ function usePurchases(record: FinanceTransaction, filters: Partial<FinanceTransa
     .flatMap((page) => page.items)
     .filter((item) => !!item.editRevision && !linked(item));
   return { query, items };
+}
+
+/** Points out a deposit that returns exactly one earlier purchase from the same shop. */
+export function RefundSuggestion({ record }: { record: FinanceTransaction }) {
+  const shop = shopName(record.merchant);
+  const { query, items } = usePurchases(
+    record,
+    {
+      ...(record.merchantId ? { merchantIds: [record.merchantId] } : { search: shop }),
+      maxAmount: record.amount,
+      from: daysBefore(record.date, 90),
+    },
+    canBeRefund(record),
+  );
+  // Several equal purchases have no obvious answer; the menu still offers the full list.
+  if (!canBeRefund(record) || query.hasNextPage || items.length !== 1 || !items[0]) return null;
+  return (
+    <FinanceRow
+      title="Is this a refund?"
+      subtitle={`It matches ${formatMoney(items[0].amount, items[0].currencyCode ?? "USD")} at ${shop} on ${formatLocalDate(items[0].date)}. It counts as income until you link it.`}
+      icon="receipt"
+      onPress={() =>
+        router.push({
+          pathname: "/finance-transaction-edit",
+          params: { id: record.id, field: "refund" },
+        })
+      }
+    />
+  );
 }
 
 /** Picks the purchase a deposit refunds. Linking the two takes it out of income. */

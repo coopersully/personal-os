@@ -32,6 +32,8 @@ vi.mock("react", async () => {
 });
 vi.mock("react-native", async () => ({
   ...(await import("../../test/native")),
+  // This stage is only on iPhone.
+  Platform: { OS: "ios" },
   AppState: h.app,
   Easing: { out: () => 0, quad: 0 },
 }));

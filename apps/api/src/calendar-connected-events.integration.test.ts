@@ -349,4 +349,13 @@ describe.sequential("events on a connected calendar", () => {
     changes = { home: [{ kind: "delete", remoteEventId: "call" }] };
     await sync();
   });
+
+  it("saves the repeat rule of a new nohmi event", async () => {
+    const event = await service.createEvent(
+      eventInput({ recurrence: ["RRULE:FREQ=WEEKLY"] }),
+      context(),
+    );
+    expect(event.recurrence).toEqual(["RRULE:FREQ=WEEKLY"]);
+    await service.deleteEvent(event.id, context());
+  });
 });

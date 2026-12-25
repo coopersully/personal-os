@@ -994,7 +994,7 @@ export function createCalendarService({
                   url: input.url,
                   provider: calendar.provider,
                   raw: remote?.raw,
-                  recurrence: remote?.recurrence ?? [],
+                  recurrence: remote?.recurrence ?? input.recurrence ?? [],
                   reminders: input.reminders ?? [],
                   remoteEtag: remote?.etag,
                   remoteEventId: remote?.remoteEventId,

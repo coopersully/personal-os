@@ -18,6 +18,7 @@ import { useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
+import { isCalendarDate } from "./goal-progress";
 import { appliedRecord, confirmedRejection, parseAmount } from "./mutations";
 import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
@@ -246,8 +247,6 @@ function LongText({
   );
 }
 
-const validDate = (value: string) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
 const cents = (value: number) => Math.round(value * 100);
 
 /**
@@ -297,7 +296,7 @@ function CorrectionForm({
   const parsed = parseAmount(amount);
   const amountValid = parsed !== undefined && cents(parsed) >= cents(snapshot.receivedAmount);
   const due = dueDate.trim();
-  const dueValid = !due || validDate(due);
+  const dueValid = !due || isCalendarDate(due);
   const valid = !!reason.trim() && !!summary.trim() && (match ? true : amountValid && dueValid);
 
   function build(): Correction | null {

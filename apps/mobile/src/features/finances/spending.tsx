@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
@@ -50,7 +51,7 @@ import {
   spendingRange,
   spendingToday,
 } from "./spending-math";
-import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
+import { findGroup, SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 import {
   CustomRange,
   type OpenSpendingEvidence,
@@ -249,6 +250,15 @@ export function Transactions({
     async (api) => (await api.listFinanceAccounts()).accounts,
     !reference && !accountId && (filtering || view.accountIds.length > 0),
   );
+  // The spending behind this list changed, so the server refuses its revision and asking again can
+  // never work. Reading Spending again gives the list a new one.
+  const refused =
+    reference && query.error instanceof ApiClientError && query.error.status === 409
+      ? query.error
+      : null;
+  useEffect(() => {
+    if (refused) void client.invalidateQueries({ queryKey: ["finances", owner, "spending"] });
+  }, [refused, client, owner]);
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const firstPage = query.data?.pages[0];
   const contribution = firstPage && "netCents" in firstPage ? (firstPage.netCents as number) : null;
@@ -509,8 +519,10 @@ export function Transactions({
         </SettingsAccentProvider>
       )}
       <ReadState
+        notifyErrors={!refused}
         query={{
           ...query,
+          isPending: query.isPending || (!!refused && !query.data),
           feedbackKey: JSON.stringify([
             "finances",
             owner,
@@ -647,7 +659,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const [custom, setCustom] = useState<{ from: string; through: string } | null>(null);
   // The last custom range that could be read, kept while the fields hold one that cannot.
   const [usable, setUsable] = useState<{ from: string; through: string } | null>(null);
-  const [evidence, setEvidence] = useState<{
+  const [openedEvidence, setEvidence] = useState<{
     title: string;
     reference: FinanceSpendingReferenceFilter;
   } | null>(null);
@@ -777,6 +789,29 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
             },
           })
       : undefined;
+  // Changing a charge changes the revision, and the server answers only for the current one. An
+  // open list therefore follows its total instead of keeping the revision it was opened with.
+  const evidence =
+    openedEvidence && request && revision
+      ? {
+          ...openedEvidence,
+          reference: { ...openedEvidence.reference, query: request, referenceRevision: revision },
+        }
+      : openedEvidence;
+  const closeEvidence = () => {
+    setEvidence(null);
+    setEveryCharge(false);
+  };
+  // A bucket leaves the total with its last charge, and a new day can move the dates on.
+  if (
+    evidence &&
+    request &&
+    query.data &&
+    (evidence.reference.from < request.scope.from ||
+      evidence.reference.through > request.scope.through ||
+      (evidence.reference.groupId !== null && !findGroup(query.data, evidence.reference.groupId)))
+  )
+    closeEvidence();
   const { canAddTransaction } = useManualCreation();
   const add = canAddTransaction ? () => router.push("/finance-transaction-edit") : undefined;
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
@@ -868,10 +903,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const showMode = (next: SpendingMode) => {
     setMode(next);
     router.setParams({ mode: next });
-  };
-  const closeEvidence = () => {
-    setEvidence(null);
-    setEveryCharge(false);
   };
   const editBuckets = {
     id: "buckets",

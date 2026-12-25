@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   threads: new Map<string, unknown>(),
   update: vi.fn(),
   recap: vi.fn(),
+  /** Who each message was sent to, besides the person. */
+  others: [] as { name: string; address: string }[],
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 const go = (href: string) => {
@@ -51,6 +53,7 @@ vi.mock("../../components/screen", () => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("./composer-frame", async () => import("./composer-frame.web"));
 vi.mock("./sender-avatar", () => ({ SenderAvatar: () => null }));
 vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
 vi.mock("expo-secure-store", () => ({
@@ -135,7 +138,7 @@ const api = {
       references: [],
       replyTo: [],
       threadId,
-      to: [],
+      to: h.others,
     } satisfies MailMessage,
   ],
   getMailBrief: async () => {
@@ -161,6 +164,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.href = "/mail";
   h.params = {};
+  h.others = [];
   h.toast.loading.mockReturnValue("toast-1");
   h.threads = new Map([1, 2, 3, 4].map((n) => [id(n), summary(n)]));
   h.update.mockImplementation(async (thread: string, input: Record<string, unknown>) => {
@@ -187,7 +191,9 @@ const wrap = (node: React.ReactNode) => (
 );
 const choose = async (action: string) => {
   fireEvent.click(await screen.findByRole("button", { name: "Conversation actions" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: action })));
+  // The reader's own bar can offer the same action as the menu.
+  const [offered] = screen.getAllByRole("button", { name: action });
+  await act(async () => fireEvent.click(offered as HTMLElement));
 };
 const read = (n: number) =>
   waitFor(() => expect((h.threads.get(id(n)) as MailThreadSummary).unread).toBe(false));
@@ -235,5 +241,48 @@ it("follows each change to a conversation that is open but not in the loaded lis
     expect(h.toast.error).not.toHaveBeenCalled();
   } finally {
     api.listMailThreadSummaries = listed;
+  }
+});
+
+it("starts each kind of reply with its own recipients and asks before replacing what is typed", async () => {
+  h.others = [{ name: "Ada", address: "ada@example.test" }];
+  h.href = `/mail?thread=${id(1)}`;
+  const confirm = vi.spyOn(globalThis, "confirm").mockReturnValue(false);
+  try {
+    render(wrap(<BrowserMailWorkspace />));
+    expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+
+    await choose("Reply");
+    expect(await screen.findByRole("dialog", { name: "Reply" })).toBeVisible();
+    expect(field("To").value).toBe("Sender <sender@example.test>");
+
+    // Nothing is typed yet, so a reply to everyone takes its place at once.
+    await choose("Reply all");
+    expect(screen.getByRole("dialog", { name: "Reply all" })).toBeVisible();
+    expect(field("To").value).toContain("ada@example.test");
+    expect(confirm).not.toHaveBeenCalled();
+
+    fireEvent.change(field("Message"), { target: { value: "Thanks, all" } });
+    await choose("Forward");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Reply all" })).toBeVisible();
+    expect(field("Message").value).toBe("Thanks, all");
+    await choose("Reply");
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("dialog", { name: "Reply all" })).toBeVisible();
+    expect(field("Message").value).toBe("Thanks, all");
+
+    confirm.mockReturnValue(true);
+    await choose("Reply");
+    expect(await screen.findByRole("dialog", { name: "Reply" })).toBeVisible();
+    expect(field("To").value).toBe("Sender <sender@example.test>");
+    expect(field("Message").value).toBe("");
+    await choose("Forward");
+    expect(screen.getByRole("dialog", { name: "Forward" })).toBeVisible();
+    expect(field("To").value).toBe("");
+    expect(field("Message").value).toContain("Text of Subject 1");
+  } finally {
+    confirm.mockRestore();
   }
 });

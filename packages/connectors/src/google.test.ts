@@ -741,7 +741,8 @@ describe("Google Calendar connector", () => {
                 { name: "From", value: 'John "Johnny" Doe <john@example.com>' },
                 {
                   name: "To",
-                  value: '"Doe, \\"JD\\" Jane" <jane@example.com>, "" <plain@example.com>, bare@example.com',
+                  value:
+                    '"Doe, \\"JD\\" Jane" <jane@example.com>, "" <plain@example.com>, bare@example.com',
                 },
                 { name: "Cc", value: "undisclosed-recipients:;" },
               ],

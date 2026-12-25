@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import {
   accessTokens,
   calendarAccounts,
+  computerAccess,
+  computers,
   createDatabaseClient,
   type DatabaseClient,
   invitations,
@@ -901,11 +903,38 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       const link = await auth.createPasswordResetToken(email);
       await auth.resetPassword(link?.token ?? "", account.password, disconnectAgents);
     };
+    const [connection] = await database.db
+      .select({ id: accessTokens.authorizationConnectionId })
+      .from(accessTokens)
+      .where(eq(accessTokens.userId, userId));
+    const [computer] = await database.db
+      .insert(computers)
+      .values({
+        userId,
+        name: "Mac",
+        platform: "macos",
+        kind: "laptop",
+        machineHash: randomUUID(),
+        tokenHash: randomUUID(),
+      })
+      .returning();
+    if (!connection || !computer) throw new Error("The app was not connected");
+    const grant = { computerId: computer.id, connectionId: connection.id, level: "run" as const };
+    await database.db.insert(computerAccess).values(grant);
+    const reach = async () =>
+      (
+        await database.db
+          .select()
+          .from(computerAccess)
+          .where(eq(computerAccess.computerId, computer.id))
+      ).length;
     const path = "/v1/finances/authority-probe";
     await reset(false);
     expect((await request(bearer, path)).status).toBe(200);
+    expect(await reach()).toBe(1);
     await reset(true);
     expect((await request(bearer, path)).status).toBe(401);
+    expect(await reach()).toBe(0);
     // A request that arrived on the old session can't make a new token afterwards.
     await expect(
       auth.createAccessToken(userId, { name: "Late", scopes: ["finances:read"] }, sessionId),

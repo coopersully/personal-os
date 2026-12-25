@@ -24,6 +24,7 @@ import { requireCredentialIssuance } from "./account-entitlements.js";
 import { serializeAgentAccount } from "./agent-account-service.js";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { endComputerAccess } from "./computer-access.js";
 import { AppError } from "./errors.js";
 import { lockOAuthGrant } from "./oauth-grant-lock.js";
 import type { Principal } from "./types.js";
@@ -284,6 +285,7 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
           .limit(1);
         if (!known) throw new AppError("not_found", "This app is no longer connected.");
         await retireConnection(tx, userId, connectionId, now());
+        await endComputerAccess(tx, [connectionId], now());
         // Also recorded for one that had already lapsed: the person is done with it.
         await tx.insert(auditEvents).values({
           ...auditValues({

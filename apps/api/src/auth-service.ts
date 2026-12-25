@@ -38,6 +38,8 @@ import {
   unrestricted,
 } from "./account-entitlements.js";
 import { ensureAgentAccount } from "./agent-account-service.js";
+import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { endComputerAccess } from "./computer-access.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { withholdGoogleWorkspaces } from "./google-agent-access.js";
@@ -299,10 +301,16 @@ export function createAuthService(options: AuthServiceOptions) {
           gt(oauthAuthorizationCodes.expiresAt, at),
         ),
       );
-    await transaction
+    const ended = await transaction
       .update(accessTokens)
       .set({ revokedAt: at })
-      .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.revokedAt)));
+      .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.revokedAt)))
+      .returning({ connectionId: accessTokens.authorizationConnectionId });
+    await endComputerAccess(
+      transaction,
+      [...new Set(ended.map(({ connectionId }) => connectionId))],
+      at,
+    );
     await transaction
       .update(oauthRefreshTokens)
       .set({ replacedAt: at })
@@ -980,20 +988,33 @@ export function createAuthService(options: AuthServiceOptions) {
     // serializes with canonical OAuth refresh's retained old-access SHARE; it
     // never takes a later owner/grant lock or revokes an already-issued successor.
     async revokeAccessToken(userId: string, tokenId: string): Promise<void> {
-      const [record] = await db
-        .update(accessTokens)
-        .set({ revokedAt: now() })
-        .where(
-          and(
-            eq(accessTokens.id, tokenId),
-            eq(accessTokens.userId, userId),
-            isNull(accessTokens.revokedAt),
-          ),
-        )
-        .returning({ id: accessTokens.id });
-      if (!record) {
-        throw new AppError("not_found", "The access token was not found.");
-      }
+      await db.transaction(async (tx) => {
+        const [record] = await tx
+          .update(accessTokens)
+          .set({ revokedAt: now() })
+          .where(
+            and(
+              eq(accessTokens.id, tokenId),
+              eq(accessTokens.userId, userId),
+              isNull(accessTokens.revokedAt),
+            ),
+          )
+          .returning({ connectionId: accessTokens.authorizationConnectionId });
+        if (!record) throw new AppError("not_found", "The access token was not found.");
+        // A renewed app goes on with its newer token, and so does what it may do.
+        const [renewed] = await tx
+          .select({ id: accessTokens.id })
+          .from(accessTokens)
+          .where(
+            and(
+              eq(accessTokens.userId, userId),
+              eq(accessTokens.authorizationConnectionId, record.connectionId),
+              activeHostConnectionGrant(now()),
+            ),
+          )
+          .limit(1);
+        if (!renewed) await endComputerAccess(tx, [record.connectionId], now());
+      });
     },
 
     async revokeSession(userId: string, sessionId: string): Promise<void> {

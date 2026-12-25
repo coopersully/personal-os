@@ -1,4 +1,5 @@
 import {
+  aboutComputer,
   byteWords,
   type Computer,
   type ComputerOverview,
@@ -20,7 +21,7 @@ import { useAuth } from "../auth/context";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
 import { ComputerShape, StorageHillArt } from "./computers-art";
-import { openAction, useComputerChange, useComputers } from "./computers-data";
+import { openAction, useComputerChange, useComputers, useComputersAlert } from "./computers-data";
 import {
   computerPalettes,
   computerRoomLine,
@@ -29,8 +30,17 @@ import {
   longDay,
   storageHill,
 } from "./computers-look";
-import { FactRows, nowFacts, safetyFacts, storageFact, WakeButton, wakeNote } from "./device-facts";
+import {
+  canWake,
+  FactRows,
+  nowFacts,
+  safetyFacts,
+  storageFact,
+  WakeButton,
+  wakeNote,
+} from "./device-facts";
 import { Question } from "./devices";
+import { useConnectedApps } from "./overview-data";
 import { LoadState, PageBar, PageButton, PageFooter, PageNote, PhonePage } from "./phone-page";
 
 export const devicesBack = { label: "Devices", href: "/settings/devices" };
@@ -42,6 +52,7 @@ export function useOneComputer() {
   const { id = "" } = useLocalSearchParams<{ id?: string }>();
   const { state, session } = useAuth();
   const query = useComputers();
+  useComputersAlert(query);
   const computer = query.data?.computers.find((item) => item.id === id);
   const instead: ReactNode = !state.user ? null : !query.data ? (
     <PhonePage refreshScope={["settings"]}>
@@ -68,17 +79,25 @@ export function DeviceScreen() {
   );
 }
 
-const hillSize = { width: 390, height: 208 };
+const phoneHill = { width: 390, height: 208 };
 
 function Device({ computer, overview }: { computer: Computer; overview: ComputerOverview }) {
   const change = useComputerChange();
   const [renaming, setRenaming] = useState(false);
+  // A window has its own width, so the drawing is made for it instead of stretched.
+  const [deskWidth, setDeskWidth] = useState(0);
+  const hillSize = hasPictures ? phoneHill : { width: deskWidth || 640, height: 240 };
   if (renaming) return <Rename computer={computer} onDone={() => setRenaming(false)} />;
   const { on, room, name, lastSeenAt } = computer;
   const today = localDay(new Date());
   const tone = computerTone(computer);
+  // It may have been turned on by hand since, and then an old try says nothing about now.
   const failedWake = computer.actions.find(
-    ({ kind, status }) => kind === "wake" && status === "failed",
+    ({ kind, status, finishedAt }) =>
+      kind === "wake" &&
+      status === "failed" &&
+      !!finishedAt &&
+      Date.parse(finishedAt) > Date.parse(lastSeenAt ?? finishedAt),
   );
   const missed = !on && !openAction(computer, "wake") && failedWake;
   const title = !lastSeenAt
@@ -86,7 +105,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     : missed
       ? "It didn’t wake up"
       : !on
-        ? `${name} is off`
+        ? `${aboutComputer(name)} is off`
         : room
           ? `${byteWords(room.freeBytes)} free`
           : name;
@@ -109,7 +128,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     ) : (
       <ComputerShape
         computer={computer}
-        x={195}
+        x={hillSize.width / 2}
         base={164}
         scale={computer.kind === "mini" ? 2.1 : 1.6}
       />
@@ -164,7 +183,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
             <PageRow
               leading={<RowTile icon="location" color={rowTone.ink} />}
               title="It’s not on your home network"
-              detail={`${computer.wokenBy ?? "Your other computer"} can only wake what’s at home`}
+              detail={`${computer.wokenBy ? aboutComputer(computer.wokenBy) : "Your other computer"} can only wake what’s at home`}
             />
           </RowGroup>
         </>
@@ -189,7 +208,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     </>
   );
   const footer =
-    !on && lastSeenAt ? (
+    !on && lastSeenAt && canWake(computer) ? (
       <WakeButton computer={computer} label={missed ? "Try again" : "Wake it up"} />
     ) : null;
   const palette = computerPalettes[tone];
@@ -198,6 +217,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
       <PhonePage refreshScope={["settings"]} footer={footer}>
         <PageBar title={name} menu={menu} back={devicesBack} />
         <View
+          onLayout={({ nativeEvent }) => setDeskWidth(Math.round(nativeEvent.layout.width))}
           style={{
             borderRadius: 26,
             overflow: "hidden",
@@ -219,9 +239,9 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
           <View accessible accessibilityRole="image" accessibilityLabel={label}>
             <Svg
               width="100%"
-              height={260}
-              viewBox={`0 0 390 ${height}`}
-              preserveAspectRatio={hill ? "none" : "xMidYMax meet"}
+              height={height}
+              viewBox={`0 0 ${hillSize.width} ${height}`}
+              preserveAspectRatio="xMidYMax meet"
             >
               {art}
             </Svg>
@@ -232,7 +252,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     );
   return (
     <View style={{ flex: 1 }}>
-      <PageBar title={name} menu={menu} />
+      <PageBar title={name} menu={menu} back={devicesBack} />
       <PictureScreen
         tabBar={false}
         refreshScope={["settings"]}
@@ -291,6 +311,9 @@ function Uses({ computer }: { computer: Computer }) {
   );
 }
 
+const failedLately = (computer: Computer, kind: "restart" | "restart_nohmi") =>
+  computer.actions.some((action) => action.kind === kind && action.status === "failed");
+
 /** What can be done to it now, and who else may. */
 function Doing({ computer }: { computer: Computer }) {
   const change = useComputerChange();
@@ -313,12 +336,13 @@ function Doing({ computer }: { computer: Computer }) {
     message: string,
   ) => {
     const busy = !!openAction(computer, kind);
+    const failed = !busy && failedLately(computer, kind);
     return (
       (can.includes(kind) || busy) && (
         <PageRow
           leading={<RowTile icon={icon} color={rowTone.ink} />}
           title={title}
-          detail={detail}
+          detail={failed ? "It didn’t restart last time" : detail}
           value={busy ? "Restarting…" : undefined}
           disabled={busy || change.pending}
           onPress={() => restart(kind, `${title}?`, message)}
@@ -327,10 +351,14 @@ function Doing({ computer }: { computer: Computer }) {
     );
   };
   const clearing = !!openAction(computer, "clear");
-  const levels = computer.access.length;
+  // The same count as the page behind it: an app that is no longer connected isn't one.
+  const connected = useConnectedApps().data;
+  const levels = connected?.filter(
+    ({ id, live }) => live && computer.access.some(({ connectionId }) => connectionId === id),
+  ).length;
   return (
     <>
-      <SectionTitle title="Do something" />
+      {computer.on && <SectionTitle title="Do something" />}
       <RowGroup>
         {computer.on && (cleanup || clearing) && (
           <PageRow
@@ -360,7 +388,13 @@ function Doing({ computer }: { computer: Computer }) {
         <PageRow
           leading={<RowTile icon="showPassword" color={rowTone.ink} />}
           title="Who can use it"
-          value={levels ? `${levels} ${levels === 1 ? "app" : "apps"}` : "Only you"}
+          value={
+            levels === undefined
+              ? undefined
+              : levels
+                ? `${levels} ${levels === 1 ? "app" : "apps"}`
+                : "Only you"
+          }
           action
           onPress={() => router.push(`/settings/devices/access?id=${computer.id}` as Href)}
         />

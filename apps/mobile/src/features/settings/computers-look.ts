@@ -1,7 +1,6 @@
 import type { Computer, ComputerDay, ComputerQuestion, ComputerRoom } from "@personal-os/domain";
 import { byteWords } from "@personal-os/domain";
-import type { PicturePalette } from "../../components/picture-palette";
-import { nightPalette } from "./agents-night";
+import { type PicturePalette, picturePalette } from "../../components/picture-palette";
 
 const day = 86_400_000;
 const daysTo = (value: string) => Date.parse(`${value}T00:00:00Z`) / day;
@@ -9,7 +8,7 @@ const daysTo = (value: string) => Date.parse(`${value}T00:00:00Z`) / day;
 export type ComputerTone = "okay" | "tight" | "fog";
 /** The sky behind a computer: night when it is fine, amber when it is filling up, gray when off. */
 export const computerPalettes: Record<ComputerTone, PicturePalette> = {
-  okay: nightPalette,
+  okay: picturePalette.night,
   tight: { top: "#2a1c08", bottom: "#5a3a0c", ink: "#ffffff", dark: true },
   fog: { top: "#22242a", bottom: "#474a54", ink: "#ffffff", dark: true },
 };
@@ -156,9 +155,27 @@ export const computerRoomLine = ({ on, room }: Pick<Computer, "on" | "room">) =>
 
 /** What an answer did, for the one line that follows it. */
 export function answerWords(question: ComputerQuestion, side: "yes" | "no") {
-  if (side === "no") return question.no === "Keep them" ? "Kept" : "Okay, not now";
-  if (question.yes.startsWith("Clear")) return `Clearing on ${question.computerName}`;
-  if (question.yes === "Restart") return `Restarting ${question.computerName}`;
-  if (question.yes === "Remove it") return `${question.computerName} removed`;
-  return "Added to your tasks";
+  const { computerName: name, kind } = question;
+  if (side === "no")
+    // These are never asked again, so "not now" would be wrong.
+    return {
+      clear: "Kept",
+      restart: "Okay, not now",
+      restart_nohmi: "Okay, not now",
+      wake: "Okay, not now",
+      room: "Okay, not now",
+      update: "Skipped this update",
+      copy: "Okay, no copy",
+      quiet: `Kept ${name}`,
+    }[kind];
+  return {
+    clear: `Clearing on ${name}`,
+    restart: `Restarting ${name}`,
+    restart_nohmi: "Restarting nohmi",
+    wake: `Waking ${name}`,
+    room: "Added to your tasks",
+    update: "Added to your tasks",
+    copy: "Added to your tasks",
+    quiet: `${name} removed`,
+  }[kind];
 }

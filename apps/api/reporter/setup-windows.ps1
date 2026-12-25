@@ -1,6 +1,6 @@
 # Adds this PC to nohmi. It needs an administrator PowerShell, because the reporter runs before
 # anyone signs in. It opens nothing to the network. To undo it:
-#   Unregister-ScheduledTask nohmi-reporter; Remove-Item -Recurse "$env:ProgramData\nohmi-reporter"
+#   Unregister-ScheduledTask nohmi-reporter; Remove-Item -Recurse "$env:ProgramFiles\nohmi-reporter"
 & {
   $ErrorActionPreference = 'Stop'
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -13,7 +13,8 @@
     throw 'Open PowerShell with "Run as administrator" and paste the line again.'
   }
 
-  $folder = Join-Path $env:ProgramData 'nohmi-reporter'
+  # Only an administrator can make a folder here, so nobody else can own it first.
+  $folder = Join-Path $env:ProgramFiles 'nohmi-reporter'
   New-Item -ItemType Directory -Force $folder | Out-Null
   # Only the system and administrators can read the token or change what runs.
   & icacls $folder /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null

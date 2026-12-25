@@ -393,6 +393,19 @@ const wideTodayWidth = 640;
  * section with nothing in it is left out. Today owns no records; every row opens or writes its
  * workspace record.
  */
+/** What is asked outside the workspaces, for a day that would otherwise read as an all-clear. */
+function otherQuestions(computer: ComputerQuestion | null, cloud: readonly CloudQuestion[]) {
+  const [first] = cloud;
+  if (computer)
+    return first
+      ? "A few questions, about your computer and storage."
+      : `One question, about ${theComputer(computer.computerName)}.`;
+  if (!first) return null;
+  return cloud.length === 1
+    ? `One question, about ${cloudProviderNames[first.provider]}.`
+    : `${cloud.length} questions, about your storage.`;
+}
+
 export default function TodayHome() {
   const t = useTheme();
   const user = useAuth().state.user;
@@ -414,7 +427,6 @@ export default function TodayHome() {
   const glance = data.glance;
   const computer = useComputers().data?.question ?? null;
   const cloud = useCloudStorage().data?.questions ?? [];
-  const [stored] = cloud;
   const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
   // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
@@ -443,20 +455,7 @@ export default function TodayHome() {
       </Screen>
     );
   const headline = glance
-    ? {
-        ...todayHeadline(glance, new Date()),
-        // The day's sentence counts workspaces only, so it would call this an all-clear.
-        ...(glance.verdict.count === 0 &&
-          (computer && stored
-            ? { title: "A few questions, about your computer and storage." }
-            : computer
-              ? { title: `One question, about ${theComputer(computer.computerName)}.` }
-              : stored && {
-                  title: `${cloud.length === 1 ? "One question" : `${cloud.length} questions`}, about ${
-                    cloud.length === 1 ? cloudProviderNames[stored.provider] : "your storage"
-                  }.`,
-                })),
-      }
+    ? todayHeadline(glance, new Date(), otherQuestions(computer, cloud))
     : {
         // The page is itself from the first frame; only what it says about the day is missing.
         title: todayGreeting(user?.displayName, new Date(), timezone),

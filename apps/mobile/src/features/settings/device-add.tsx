@@ -1,4 +1,4 @@
-import type { Computer, ComputerPlatform } from "@personal-os/domain";
+import { type Computer, type ComputerPlatform, computerPairingMs } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type Href, router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -51,10 +51,13 @@ function Add() {
     return () => clearTimeout(timer);
   }, [data, refetch]);
   const list = useComputers({ often: true });
-  const [before, setBefore] = useState<ReadonlySet<string> | null>(null);
-  if (!before && list.data && list.dataUpdatedAt >= opened)
-    setBefore(new Set(list.data.computers.map(({ id }) => id)));
-  const arrived = before && list.data?.computers.find(({ id }) => !before.has(id));
+  // Also true for a computer that was here before and is set up again. Both times are the server's.
+  const [made, setMade] = useState<number | null>(null);
+  if (data && made === null) setMade(Date.parse(data.expiresAt) - computerPairingMs);
+  const joined =
+    made !== null &&
+    list.data?.lately.find(({ kind, at }) => kind === "added" && Date.parse(at) >= made);
+  const arrived = joined && list.data?.computers.find(({ id }) => id === joined.computerId);
   if (arrived) return <Arrived computer={arrived} />;
   return (
     <PhonePage>
@@ -70,7 +73,7 @@ function Add() {
           onChange={(value) => setPlatform(value as ComputerPlatform)}
         />
       </RowGroup>
-      {data ? (
+      {data && !pairing.isError ? (
         <>
           <RowGroup>
             <StepRow number={1} text={where[platform]}>
@@ -107,7 +110,7 @@ function Arrived({ computer }: { computer: Computer }) {
       <RowGroup>
         <PageRow
           title="See how it’s doing"
-          detail="Its first numbers are here"
+          detail={computer.on ? "Its first numbers are here" : "Waiting for its first numbers"}
           onPress={() => router.replace(devicePath(computer.id))}
         />
       </RowGroup>

@@ -38,6 +38,7 @@ import {
   unrestricted,
 } from "./account-entitlements.js";
 import { ensureAgentAccount } from "./agent-account-service.js";
+import { endComputerAccess } from "./computer-access.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { assertPhoneAvailable } from "./invitation-phone.js";
@@ -977,20 +978,21 @@ export function createAuthService(options: AuthServiceOptions) {
     // serializes with canonical OAuth refresh's retained old-access SHARE; it
     // never takes a later owner/grant lock or revokes an already-issued successor.
     async revokeAccessToken(userId: string, tokenId: string): Promise<void> {
-      const [record] = await db
-        .update(accessTokens)
-        .set({ revokedAt: now() })
-        .where(
-          and(
-            eq(accessTokens.id, tokenId),
-            eq(accessTokens.userId, userId),
-            isNull(accessTokens.revokedAt),
-          ),
-        )
-        .returning({ id: accessTokens.id });
-      if (!record) {
-        throw new AppError("not_found", "The access token was not found.");
-      }
+      await db.transaction(async (tx) => {
+        const [record] = await tx
+          .update(accessTokens)
+          .set({ revokedAt: now() })
+          .where(
+            and(
+              eq(accessTokens.id, tokenId),
+              eq(accessTokens.userId, userId),
+              isNull(accessTokens.revokedAt),
+            ),
+          )
+          .returning({ connectionId: accessTokens.authorizationConnectionId });
+        if (!record) throw new AppError("not_found", "The access token was not found.");
+        await endComputerAccess(tx, [record.connectionId], now());
+      });
     },
 
     async revokeSession(userId: string, sessionId: string): Promise<void> {

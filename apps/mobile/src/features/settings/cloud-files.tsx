@@ -13,7 +13,7 @@ import { useCloudStorage } from "./cloud-data";
 import { cloudName } from "./cloud-look";
 import { cloudBack } from "./cloud-storage";
 import { useSettingsAction } from "./data";
-import { openProvider } from "./open-provider";
+import { openOutside } from "./open-outside";
 import { LoadState, PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 
 const pageSize = 50;
@@ -36,7 +36,7 @@ export function CloudFileRow({ file, mark = false }: { file: CloudFile; mark?: b
       value={formatStorage(file.size)}
       accessibilityHint={`Opens it in ${cloudProviderNames[file.provider]}`}
       disabled={action.pending}
-      onPress={() => void action.run(() => openProvider(file.url))}
+      onPress={() => void action.run(() => openOutside(file.url))}
     />
   );
 }

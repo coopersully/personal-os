@@ -26,6 +26,7 @@ import {
   type ComputerPairing,
   type ComputerReport,
   type ComputerReportReply,
+  computerPairingMs,
   computerQuestion,
   computerRoom,
   createTaskInputSchema,
@@ -39,9 +40,10 @@ import {
   theComputer,
   type UpdateComputerInput,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { endComputerAccess } from "./computer-access.js";
 import { AppError } from "./errors.js";
 import { generateToken, hashToken } from "./security.js";
 import type { createTaskService } from "./task-service.js";
@@ -54,8 +56,8 @@ type ActionRow = typeof computerActions.$inferSelect;
 
 const minute = 60_000;
 const day = 24 * 60 * minute;
-const pairingLasts = 30 * minute;
 const most = 12;
+const mostPairings = 10;
 const open = ["asked", "waiting", "running"] as const;
 
 /** How long each step may take before nohmi says it didn't happen. */
@@ -129,6 +131,14 @@ export function createComputerService({
     if (!row) throw new AppError("not_found", "This computer is no longer in nohmi.");
     return row;
   }
+
+  /** Always in the same order, so the computer that is said to send a wake-up is the one that does. */
+  const everyone = (tx: Tx, userId: string) =>
+    tx
+      .select()
+      .from(computers)
+      .where(inUser(userId))
+      .orderBy(desc(computers.alwaysOn), asc(computers.createdAt), asc(computers.id));
 
   /** Closes what took too long. It runs on every read and report, so nothing stays "Waking…". */
   async function settle(tx: Tx, userId: string) {
@@ -215,11 +225,7 @@ export function createComputerService({
       await settle(tx, userId);
       const timeZone = await timeZoneOf(tx, userId);
       const today = localDateToIso(localDateAt(at, timeZone));
-      const all = await tx
-        .select()
-        .from(computers)
-        .where(inUser(userId))
-        .orderBy(desc(computers.alwaysOn), asc(computers.createdAt), asc(computers.id));
+      const all = await everyone(tx, userId);
       const ids = all.map(({ id }) => id);
       if (!ids.length) return { computers: [], question: null, lately: [], asOf: at.toISOString() };
       const access = await tx
@@ -262,9 +268,13 @@ export function createComputerService({
           .map(({ day: date, usedBytes, totalBytes }) => ({ day: date, usedBytes, totalBytes }));
         const on = isComputerOn(row.lastSeenAt, at);
         const seen = row.lastSeenAt ? localDateToIso(localDateAt(row.lastSeenAt, timeZone)) : today;
+        // The newest of each kind, unless an older one is still open.
         const latest = new Map<ComputerActionKind, ActionRow>();
         for (const action of actions)
-          if (action.computerId === row.id && !latest.has(action.kind))
+          if (
+            action.computerId === row.id &&
+            (!latest.has(action.kind) || open.some((status) => status === action.status))
+          )
             latest.set(action.kind, action);
         return {
           id: row.id,
@@ -434,13 +444,26 @@ export function createComputerService({
         return current;
       }
     }
-    const all = await tx.select().from(computers).where(inUser(userId));
-    // Yes to an app's ask is about the list it asked for, which the computer keeps, so a newer list
-    // doesn't undo it.
-    const able = current
-      ? isComputerOn(target.lastSeenAt, now()) && target.can.includes(input.kind)
-      : possible(all, target).includes(input.kind);
-    if (!able)
+    if (agent && !current) {
+      const [refused] = await tx
+        .select({ id: computerActions.id })
+        .from(computerActions)
+        .where(
+          and(
+            eq(computerActions.computerId, computerId),
+            eq(computerActions.kind, input.kind),
+            eq(computerActions.status, "declined"),
+            // A reason means nohmi withdrew it. Without one the person said no.
+            isNull(computerActions.reason),
+            gte(computerActions.finishedAt, new Date(now().getTime() - day)),
+          ),
+        )
+        .limit(1);
+      if (refused)
+        throw new AppError("conflict", "The person said no to this. Ask again in a day.");
+    }
+    const all = await everyone(tx, userId);
+    if (!possible(all, target).includes(input.kind))
       throw new AppError(
         "conflict",
         input.kind === "wake"
@@ -452,7 +475,7 @@ export function createComputerService({
             : `${aboutComputer(target.name)} is off.`,
       );
     const cleanup = input.kind === "clear" ? target.cleanup : null;
-    if (!current && input.kind === "clear" && cleanup?.digest !== input.digest)
+    if (input.kind === "clear" && cleanup?.digest !== input.digest)
       throw new AppError("conflict", "These files changed. Look at the list again.");
     const [row] = current
       ? await tx
@@ -497,7 +520,7 @@ export function createComputerService({
     /** One line to run on a computer. The code in it works once, for half an hour. */
     async startPairing({ principal, requestId }: Context): Promise<ComputerPairing> {
       const code = generateToken("add");
-      const expiresAt = new Date(now().getTime() + pairingLasts);
+      const expiresAt = new Date(now().getTime() + computerPairingMs);
       await db.transaction(async (tx) => {
         await tx
           .delete(computerPairings)
@@ -507,6 +530,12 @@ export function createComputerService({
               lt(computerPairings.expiresAt, now()),
             ),
           );
+        const waiting = await tx.$count(
+          computerPairings,
+          eq(computerPairings.userId, principal.userId),
+        );
+        if (waiting >= mostPairings)
+          throw new AppError("conflict", "Several setup lines are waiting. Use one of those.");
         const [pairing] = await tx
           .insert(computerPairings)
           .values({ userId: principal.userId, codeHash: hashToken(code), expiresAt })
@@ -578,8 +607,13 @@ export function createComputerService({
               })
               .returning();
         if (!row) throw new AppError("internal_error", "This computer could not be added.");
-        if (!again)
-          await tx.insert(computerEvents).values({ computerId: row.id, kind: "added", at: now() });
+        // The page that showed the line waits for this, also when the computer isn't new.
+        await tx.insert(computerEvents).values({
+          computerId: row.id,
+          kind: "added",
+          detail: again ? "Set up again" : null,
+          at: now(),
+        });
         await tx.insert(auditEvents).values(
           auditValues({
             action: again ? "computer.set_up_again" : "computer.added",
@@ -666,6 +700,26 @@ export function createComputerService({
           }
         }
         await settle(tx, row.userId);
+        // The person says yes to what they can still look at. An app may ask again about the new list.
+        const asked = await tx
+          .select()
+          .from(computerActions)
+          .where(and(eq(computerActions.runnerId, row.id), eq(computerActions.status, "asked")));
+        for (const action of asked) {
+          const moved =
+            action.kind === "clear" &&
+            input.cleanup !== undefined &&
+            input.cleanup?.digest !== action.digest;
+          if (moved || !input.can.includes(action.kind))
+            await tx
+              .update(computerActions)
+              .set({
+                status: "declined",
+                reason: moved ? "The files changed." : "The computer may no longer do that.",
+                finishedAt: at,
+              })
+              .where(eq(computerActions.id, action.id));
+        }
 
         const events: (typeof computerEvents.$inferInsert)[] = [];
         if (row.reading && row.reading.osVersion !== reading.osVersion)
@@ -722,6 +776,15 @@ export function createComputerService({
           await tx
             .delete(computerEvents)
             .where(and(eq(computerEvents.computerId, row.id), lt(computerEvents.at, old)));
+          await tx
+            .delete(computerActions)
+            .where(
+              and(
+                eq(computerActions.computerId, row.id),
+                lt(computerActions.askedAt, old),
+                notInArray(computerActions.status, [...open]),
+              ),
+            );
         }
 
         const claimed = await tx
@@ -825,20 +888,8 @@ export function createComputerService({
           .from(computerAccess)
           .where(one)
           .limit(1);
-        if (level === "off") {
-          await tx.delete(computerAccess).where(one);
-          // What it asked for goes with it.
-          await tx
-            .update(computerActions)
-            .set({ status: "declined", finishedAt: now() })
-            .where(
-              and(
-                eq(computerActions.computerId, id),
-                eq(computerActions.connectionId, connectionId),
-                eq(computerActions.status, "asked"),
-              ),
-            );
-        } else {
+        if (level === "off") await endComputerAccess(tx, [connectionId], now(), id);
+        else {
           const [live] = await tx
             .select({ id: accessTokens.id })
             .from(accessTokens)

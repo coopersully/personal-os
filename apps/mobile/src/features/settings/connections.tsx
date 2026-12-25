@@ -2,7 +2,7 @@ import type { CalendarAccount } from "@personal-os/api-client";
 import { connectICloudInputSchema } from "@personal-os/domain";
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { AppState, Linking, Pressable, View } from "react-native";
+import { AppState, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Chevron } from "../../components/chevron";
 import { formRow } from "../../components/forms/form-row";
@@ -29,14 +29,9 @@ import {
   useSettingsResource,
 } from "./data";
 import { ImapConnectForm } from "./imap-connect-form";
+import { openOutside } from "./open-outside";
 import { ProviderMark } from "./provider-mark";
 import { SettingsActionRow, SettingsDetailRow, SettingsIdentity } from "./settings-row";
-export async function openAuthorization(url: string) {
-  const parsed = new URL(url);
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password)
-    throw new Error("The authorization address is invalid.");
-  await Linking.openURL(url);
-}
 export function ConnectionsSettingsScreen() {
   const { state, session } = useAuth();
   // These are Mail, Calendar and X accounts; a limited account connects agents and banks elsewhere.
@@ -95,7 +90,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
               returnTo: "/settings?section=connections",
               services,
             });
-            await openAuthorization(url);
+            await openOutside(url);
           },
           { unseen: "Browser opened. Finish authorization, then return to nohmi." },
         ),
@@ -435,7 +430,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                   "Finish X authorization in the browser, then return to nohmi to refresh the connection.",
                   () =>
                     void action.run(
-                      async (api) => openAuthorization(await api.getXBookmarkAuthorizationUrl()),
+                      async (api) => openOutside(await api.getXBookmarkAuthorizationUrl()),
                       { unseen: "Browser opened. Return to nohmi to check the connection." },
                     ),
                 )

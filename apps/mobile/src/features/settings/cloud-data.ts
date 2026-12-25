@@ -5,9 +5,8 @@ import { useWorkspaceAccess } from "../../navigation/access";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import type { DecisionResult, DecisionSide } from "../decisions/decision-stack";
-import { openAuthorization } from "./connections";
 import { type SettingsApi, useSettingsAction } from "./data";
-import { openProvider } from "./open-provider";
+import { openOutside } from "./open-outside";
 
 const moving = ({ status }: Pick<CloudChange, "status">) =>
   status === "waiting" || status === "undoing";
@@ -52,7 +51,7 @@ export function useCloudChange() {
       }, success),
     /** Opens the provider's own sign-in page. */
     signIn: (input: { provider: "google" | "dropbox"; reach: CloudReach; address?: string }) =>
-      action.run(async (api) => openAuthorization(await api.connectCloud(input))),
+      action.run(async (api) => openOutside(await api.connectCloud(input))),
     undo: (id: string) =>
       action.run(async (api) => {
         await api.undoCloudChange(id);
@@ -92,7 +91,7 @@ export function useAnswerCloud() {
         return { outcome: "applied", title: answered(question, side) };
       }
       // The person finishes at the provider, so its page opens before anything is saved.
-      if (side === "yes" && url) await openProvider(url);
+      if (side === "yes" && url) await openOutside(url);
       const data = await api.answerCloudQuestion(accountId, { kind, yes: side === "yes" });
       if (!current()) return { outcome: "abandoned" };
       client.setQueryData(queryKey, data);

@@ -16,6 +16,7 @@ import {
   listedCredentialPermissions,
   requireCredentialIssuance,
 } from "./account-entitlements.js";
+import { endComputerAccess } from "./computer-access.js";
 import { lockConnectionGrants, retireConnection } from "./connection-access-service.js";
 import { AppError } from "./errors.js";
 import {
@@ -334,7 +335,7 @@ export function createOAuthService(options: {
           .orderBy(asc(accessTokens.id))
           .for("update");
         const current = now();
-        await transaction
+        const ended = await transaction
           .update(accessTokens)
           .set({ revokedAt: current })
           .where(
@@ -344,7 +345,13 @@ export function createOAuthService(options: {
               eq(accessTokens.audience, resource),
               isNull(accessTokens.revokedAt),
             ),
-          );
+          )
+          .returning({ connectionId: accessTokens.authorizationConnectionId });
+        await endComputerAccess(
+          transaction,
+          [...new Set(ended.map(({ connectionId }) => connectionId))],
+          current,
+        );
         // Audience-specific grant key must never retire another resource's refresh.
         await transaction
           .update(oauthRefreshTokens)

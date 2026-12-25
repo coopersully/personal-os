@@ -142,6 +142,8 @@ export const pairComputerSchema = z.strictObject({
 });
 export type PairComputerInput = z.infer<typeof pairComputerSchema>;
 
+/** How long a setup line works. */
+export const computerPairingMs = 30 * 60_000;
 export const computerPairingSchema = z.strictObject({
   expiresAt: isoDateTimeSchema,
   /** The one line to run on each kind of computer. It works once. */
@@ -208,6 +210,8 @@ export const computerRoomSchema = z.strictObject({
   fullOn: daySchema.nullable(),
   /** The day too little is left for updates. */
   tightOn: daySchema.nullable(),
+  /** There are enough days to tell, and it won't fill up within half a year. */
+  lasting: z.boolean(),
 });
 export type ComputerRoom = z.infer<typeof computerRoomSchema>;
 
@@ -237,7 +241,19 @@ export const computerSchema = z.strictObject({
 });
 export type Computer = z.infer<typeof computerSchema>;
 
+export const computerQuestionKinds = [
+  "clear",
+  "restart",
+  "restart_nohmi",
+  "wake",
+  "room",
+  "update",
+  "copy",
+  "quiet",
+] as const;
 export const computerQuestionSchema = z.strictObject({
+  /** What yes does. Screens go by this, never by the words on the button. */
+  kind: z.enum(computerQuestionKinds),
   id: z.string().min(1).max(200),
   computerId: idSchema,
   computerName: z.string(),
@@ -321,6 +337,7 @@ export function computerRoom(
   const needed = roomNeeded(totalBytes);
   let fullOn: string | null = null;
   let tightOn: string | null = null;
+  let lasting = false;
   if (first && last && dayNumber(last.day) - dayNumber(first.day) >= 2 && since.length >= 3) {
     const meanX = since.reduce((sum, entry) => sum + dayNumber(entry.day), 0) / since.length;
     const meanY = since.reduce((sum, entry) => sum + entry.usedBytes, 0) / since.length;
@@ -334,7 +351,7 @@ export function computerRoom(
       const on = (left: number) => dayText(dayNumber(today) + Math.max(0, Math.floor(left / pace)));
       fullOn = on(freeBytes);
       tightOn = on(freeBytes - needed);
-    }
+    } else lasting = true;
   }
   const low =
     freeBytes < needed * 2 ||
@@ -342,7 +359,7 @@ export function computerRoom(
       dayNumber(tightOn) - dayNumber(today) <= 7 &&
       // A big disk taking one large download is not running out.
       freeBytes < totalBytes * 0.2);
-  return { usedBytes, freeBytes, totalBytes, low, fullOn, tightOn };
+  return { usedBytes, freeBytes, totalBytes, low, fullOn, tightOn, lasting };
 }
 
 /** "The Mac Mini", for a name inside a sentence. A name the person chose stays as it is. */
@@ -373,7 +390,8 @@ export function roomSentence(computer: Pick<Computer, "room" | "reading">, today
     return `${reading?.nohmi ? "nohmi" : "It"} can’t update after ${roomDay(room.tightOn, today)}.`;
   if (room.low) return "Too little for its next updates.";
   if (room.fullOn) return `Room until about ${roomDay(room.fullOn, today)}.`;
-  return "It isn’t filling up.";
+  // Too few days to tell is not the same as plenty of room.
+  return room.lasting ? "Room for at least half a year." : null;
 }
 
 export const actionQuestion = (
@@ -414,6 +432,7 @@ export function computerQuestion(
       if (action.status === "asked")
         return {
           ...about(computer),
+          kind: action.kind,
           id: `action:${action.id}`,
           title: actionQuestion(
             action.kind,
@@ -441,7 +460,8 @@ export function computerQuestion(
         };
 
   for (const computer of computers) {
-    const { room, cleanup } = computer;
+    const { room } = computer;
+    const cleanup = computer.can.includes("clear") ? computer.cleanup : null;
     // A computer that is off keeps old numbers, and nothing could be done there now.
     if (!room?.low || !computer.on) continue;
     const busy = computer.actions.some(
@@ -457,6 +477,7 @@ export function computerQuestion(
     return cleanup
       ? {
           ...about(computer),
+          kind: "clear",
           id,
           title: actionQuestion("clear", computer.name, cleanup),
           detail: [left, cleanup.keeps, "These files can’t be brought back."]
@@ -468,6 +489,7 @@ export function computerQuestion(
         }
       : {
           ...about(computer),
+          kind: "room",
           id,
           title: `Make room on ${theComputer(computer.name)}?`,
           detail: `${left} Yes adds it to your tasks.`,
@@ -489,6 +511,7 @@ export function computerQuestion(
       continue;
     return {
       ...about(computer),
+      kind: "update",
       id,
       title: `Update ${theComputer(computer.name)}?`,
       detail: `${version} has been waiting two weeks. Yes adds it to your tasks.`,
@@ -503,6 +526,7 @@ export function computerQuestion(
     if (computer.reading?.copy?.set !== false || answered(id)) continue;
     return {
       ...about(computer),
+      kind: "copy",
       id,
       title: `Set up a copy of ${theComputer(computer.name)}?`,
       detail: `${computer.platform === "macos" ? "Time Machine is off" : "It has no backup"}, so its own files exist once. Yes adds it to your tasks.`,
@@ -519,6 +543,7 @@ export function computerQuestion(
     if (answered(id)) continue;
     return {
       ...about(computer),
+      kind: "quiet",
       id,
       title: `Remove ${theComputer(computer.name)}?`,
       detail: `nohmi hasn’t heard from it since ${roomDay(computer.lastSeenAt.slice(0, 10), "1970-01-01")}. You can add it again.`,
@@ -530,8 +555,15 @@ export function computerQuestion(
   return null;
 }
 
-/** What Devices says at the top: what is fine, what isn't, and what it can't know. */
-export function computersSentence(computers: readonly Computer[], today: string) {
+/**
+ * What Devices says at the top: what is fine, what isn't, and what it can't know. With a question
+ * right under it, it never says that nothing needs the person.
+ */
+export function computersSentence(
+  computers: readonly Computer[],
+  today: string,
+  question: ComputerQuestion | null = null,
+) {
   const low = computers.find(({ on, room }) => on && room?.low);
   if (low?.room)
     return {
@@ -542,12 +574,21 @@ export function computersSentence(computers: readonly Computer[], today: string)
   const on = computers.filter((computer) => computer.on);
   const off = computers.filter((computer) => !computer.on);
   const [first] = on;
+  const silent = off.length === 1 && !off[0]?.lastSeenAt;
   const quiet =
     off.length === 1 && off[0]
-      ? `${aboutComputer(off[0].name)} is off or asleep, so nohmi can’t tell.`
+      ? silent
+        ? `${aboutComputer(off[0].name)} hasn’t reported yet.`
+        : `${aboutComputer(off[0].name)} is off or asleep, so nohmi can’t tell.`
       : off.length
         ? `${off.length} are off or asleep, so nohmi can’t tell.`
         : null;
+  if (!first && off.every(({ lastSeenAt }) => !lastSeenAt))
+    return {
+      title: off.length === 1 ? "Waiting to hear from it" : "Waiting to hear from them",
+      detail: "The first numbers come as soon as the setup finishes.",
+      tone: "fog" as const,
+    };
   if (!first)
     return {
       title:
@@ -564,7 +605,7 @@ export function computersSentence(computers: readonly Computer[], today: string)
         : on.every(({ platform }) => platform === "macos")
           ? "Your Macs are fine"
           : "Your computers are fine",
-    detail: quiet ?? "Nothing needs you.",
+    detail: quiet ?? (question ? "One thing to decide." : "Nothing needs you."),
     tone: "okay" as const,
   };
 }

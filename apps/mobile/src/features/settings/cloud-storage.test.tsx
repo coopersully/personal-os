@@ -431,6 +431,26 @@ describe("Cloud storage", () => {
     await waitFor(() => expect(h.api.answerCloudQuestion).toHaveBeenCalled());
     expect(h.openURL).not.toHaveBeenCalled();
   });
+  it("takes an answer back", async () => {
+    show(<CloudStorageScreen />, storage({ questions: [question()] }));
+    await press(/^Leave it/);
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Left it", expect.anything()));
+    const [, shown] = h.toast.success.mock.calls.at(-1) ?? [];
+    await act(async () => shown.action.onClick());
+    expect(h.api.takeBackCloudAnswer).toHaveBeenCalledWith("google-1", "empty_trash");
+  });
+  it.each([
+    [409, "stale"],
+    [500, "unconfirmed"],
+  ])("brings the question back when an answer fails with %s", async (status) => {
+    h.api.answerCloudQuestion = vi.fn(async () => {
+      throw Object.assign(new Error("no"), { status });
+    });
+    show(<CloudStorageScreen />, storage({ questions: [question()] }));
+    await press(/^Leave it/);
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+    expect(h.api.getCloudStorage).toHaveBeenCalledTimes(2);
+  });
   it("answers an agent’s request and shows its files first", async () => {
     const asked = question({
       accountId: "dropbox-1",

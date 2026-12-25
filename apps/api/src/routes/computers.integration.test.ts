@@ -232,6 +232,8 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
     ).toBe(201);
     // The same machine stays one computer, and its old token stops working.
     expect((await owner.list()).computers).toHaveLength(1);
+    // The page that waits for a computer learns about this one too.
+    expect((await owner.list()).lately[0]).toMatchObject({ kind: "added", detail: "Set up again" });
     expect((await mini.send(report())).status).toBe(401);
     // Another of the same model gets a name of its own.
     await add(owner, "Mac Mini", "mini");
@@ -467,11 +469,17 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
       id: `action:${asked.action.id}`,
       title: "Clear 23 GB of old backups?",
     });
-    // The offer moved on, but the yes is about the list Claude asked for.
-    await mini.report(report({ can, cleanup: { ...cleanup, digest: "c".repeat(64) } }));
-    await owner.call("POST", "computers/answers", { id: question?.id, answer: "yes" });
+    // The list moved on, so the person would be shown other files than the ones Claude asked about.
+    const moved = "c".repeat(64);
+    await mini.report(report({ can, cleanup: { ...cleanup, digest: moved } }));
+    expect((await owner.list()).question).toBeNull();
+    const yes = (id: string) => owner.call("POST", "computers/answers", { id, answer: "yes" });
+    expect((await yes(question?.id ?? "")).status).toBe(409);
+    // Nobody said no, so Claude may ask about the new one at once.
+    const again = await app.run(miniId, { kind: "clear", digest: moved });
+    expect((await yes(`action:${again.action.id}`)).status).toBe(200);
     const after = await mini.report(report({ can }));
-    expect(after.orders).toMatchObject([{ kind: "clear", digest }]);
+    expect(after.orders).toMatchObject([{ kind: "clear", digest: moved }]);
 
     const restart = await app.run(miniId, { kind: "restart" });
     expect(restart.action.status).toBe("asked");
@@ -480,7 +488,17 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
       answer: "no",
     });
     expect((await mini.report(report({ can }))).orders).toEqual([]);
+    // A no holds for a day.
+    expect((await app.run(miniId, { kind: "restart" })).status).toBe(409);
+    later(25 * 60 * minute);
+    await mini.report(report({ can }));
+    expect((await app.run(miniId, { kind: "restart" })).status).toBe(202);
+    // Its own settings stopped allowing it before the person answered.
+    await mini.report(report({ can: ["wake"] }));
+    expect((await owner.list()).question).toBeNull();
+    await mini.report(report({ can }));
     await app.run(miniId, { kind: "restart" });
+    expect((await owner.list()).question?.kind).toBe("restart");
     await allow(miniId, "off");
     expect((await owner.list()).question).toBeNull();
     expect((await app.list()).computers.map(({ name }) => name)).toEqual(["MacBook"]);

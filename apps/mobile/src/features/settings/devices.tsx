@@ -20,7 +20,7 @@ import { DecisionStack } from "../decisions/decision-stack";
 import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { SkyButton } from "./agents-overview";
 import { ComputerLineUp } from "./computers-art";
-import { useAnswerComputer, useComputers } from "./computers-data";
+import { useAnswerComputer, useComputers, useComputersAlert } from "./computers-data";
 import {
   computerLine,
   computerPalettes,
@@ -37,7 +37,7 @@ export const deviceIcon = ({ kind }: Pick<Computer, "kind">) =>
   kind === "laptop" ? "laptop" : "monitor";
 /** What nohmi reads from a computer. Setup and an empty page both say it. */
 export const whatIsRead =
-  "Storage, memory, processor, temperature, battery and updates. Never your files, screen or what you type.";
+  "Storage, memory, processor, temperature, battery and updates. Never what’s in your files, on your screen or what you type.";
 
 const addAction: RowAction = {
   id: "add",
@@ -54,9 +54,12 @@ const eventLook = {
 
 function useDevicesHome() {
   const query = useComputers();
+  useComputersAlert(query);
   const data = query.data;
   const today = localDay(new Date());
-  const said = data?.computers.length ? computersSentence(data.computers, today) : null;
+  const said = data?.computers.length
+    ? computersSentence(data.computers, today, data.question)
+    : null;
   return {
     query,
     data,
@@ -91,7 +94,7 @@ function Phone() {
   const some = !!data?.computers.length;
   return (
     <View style={{ flex: 1 }}>
-      <PageBar title="Devices" menu={[addAction]} />
+      <PageBar title="Devices" menu={[addAction]} back={{ label: "Settings", href: "/settings" }} />
       <PictureScreen
         tabBar={false}
         refreshScope={["settings"]}

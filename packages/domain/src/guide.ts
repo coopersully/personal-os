@@ -289,7 +289,7 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
         title: "What it shows",
         lines: [
           "Each computer you add tells nohmi how full it is, how hard it works and whether updates and backups are fine.",
-          "nohmi never reads your files, your screen or what you type there.",
+          "nohmi never reads what’s in your files, your screen or what you type there. It sees the names of old files it offers to clear.",
           "A computer that’s off can’t report, so its numbers carry the date they’re from.",
         ],
       },

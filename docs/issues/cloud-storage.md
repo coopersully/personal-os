@@ -1,0 +1,50 @@
+# Cloud storage: iCloud, Google and Dropbox in one place
+
+Owner: Cooper. Approved in full December 25, 2026, from the
+[feasibility report](https://claude.ai/artifact/BSx4VWqtobCQ8HeQc9rMvP) and the
+[mockups](https://claude.ai/artifact/VvSRcdsCXPxj4ySLLcv4e2). Built on [Devices](devices.md).
+
+## How full each account is
+
+- [x] Google and Dropbox totals, read by nohmi. Google gives Gmail and Photos only as one sum.
+- [x] iCloud totals, read by a Mac linked under Devices with `brctl quota`. Apple has no way in for other
+      apps. nohmi never asks for an Apple password. The plan is a guess the person can correct.
+- [x] One reading a day, a fill-up date after a week of them, and what each account costs from the
+      person's own transactions.
+- [x] Settings, Cloud storage on iPhone, Mac and web, and a page for each account.
+
+## Asking and acting
+
+- [x] One yes or no at a time, on the page and in Today: empty Google's trash before it is full, or stop
+      paying for a Dropbox nobody uses.
+- [x] File names and sizes, only when the person says so, with the biggest files and one search.
+- [x] Off, Read or Change for agents in each Dropbox account, on top of each app's own access. A move or
+      a rename happens at once. Anything for the trash waits for the person's yes. Both can be undone for
+      30 days.
+- [x] `get_cloud_storage`, `search_cloud_files`, `open_cloud_file`, `organize_cloud_files` and
+      `undo_cloud_change` for an agent the person directs.
+
+## After merging
+
+- [ ] Register nohmi with Dropbox and set `DROPBOX_CLIENT_ID` and `DROPBOX_CLIENT_SECRET` in production.
+      Until then Dropbox is not offered.
+- [ ] Turn on the Drive API in nohmi's Google project and declare the two Drive permissions.
+- [ ] Set the reporter up again on the Macs, so they read iCloud.
+- [ ] Link each real account once and compare its numbers with the provider's own page.
+- [ ] See the pages in a new iPhone build.
+
+## Not in this change
+
+- iCloud file names and moves. They need the reporter to open iCloud Drive, which may make macOS ask.
+- Agents in Google files. That waits for an answer on Google's
+  [AI agent rule](google-agent-access.md) of February 1, 2027.
+- OneDrive. It waits for nohmi's Microsoft registration.
+
+## Evidence
+
+- Rules and wording: `packages/domain/src/cloud-storage.test.ts`.
+- Linking, readings, questions, files, agent access and undo against PostgreSQL:
+  `apps/api/src/cloud-storage.integration.test.ts`. The providers are stand-ins, so it does not prove a
+  real account.
+- Every page: `apps/mobile/src/features/settings/cloud-storage.test.tsx`. The pages were looked at in a
+  browser with sample data, in phone and desktop sizes, not in an iPhone build.

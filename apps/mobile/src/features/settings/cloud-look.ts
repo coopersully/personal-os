@@ -136,6 +136,7 @@ export const cloudHill = (
           freeBytes: freeBytes ?? 0,
           fullOn: outlook.fillsOn,
           low: false,
+          lasting: outlook.state === "roomy",
           tightOn: null,
         },
         today,

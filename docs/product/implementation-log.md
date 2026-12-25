@@ -1,5 +1,28 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Cloud storage: iCloud, Google and Dropbox in one place
+
+- **Settings, Cloud storage** shows how full each account is, when it fills up at the current pace and
+  what it costs. A Mac linked under Devices reads iCloud, because Apple has no way in for other apps.
+- One yes or no appears there and in Today when Google's trash would make room or a paid Dropbox sits
+  unused.
+- With file names turned on, one search covers every account. Agents can read or tidy Dropbox files as far
+  as the person allows. Anything for the trash asks first, and every change can be undone for 30 days.
+- Dropbox and Google each need one registration step before they can be linked in production. See the
+  [checklist](../issues/cloud-storage.md).
+
+## 2026-12-25 — Devices: your own computers
+
+- **Settings, Devices** shows each computer the person adds: whether it is on, how full it is and when it
+  fills up, how hard it works, and whether updates and backups are fine. It is on iPhone, Mac and web.
+- When storage runs low, one yes or no appears in Devices and Today, with the exact files behind it.
+- nohmi can wake a sleeping computer through another one at home, restart it, and restart itself.
+- Each connected app is Off, Look or Run on each computer, and starts at Off. A restart or a clear an app
+  asks for waits for the person.
+- A check outside nohmi opens an issue when nohmi stops answering, and closes it when it is back.
+- **Account and devices** in Settings is now **Account and sign-ins**. See the
+  [checklist](../issues/devices.md). No reporter is installed yet, and the iPhone pages need a new build.
+
 ## 2026-12-25 — The iPhone's workspaces are no longer blank
 
 - The iPhone's workspaces never told the tabs which pages to draw, so Today, Tasks, Mail, Finances and

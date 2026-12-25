@@ -166,7 +166,7 @@ Settings
 ├── Experience: Appearance, wallpaper where supported, locale & time
 ├── History & access: Activity, sessions, invitations, account recovery, privacy, exports
 ├── Communications: Shared notification policy, channel connections/defaults, widgets
-└── Agents: Connected agents, Workspace overview
+└── Agents: connected apps and keys, who can see what, when they ask, upkeep
 
 Each workspace
 └── Workspace settings
@@ -618,7 +618,7 @@ capability. The wider Finance features below remain the master product direction
 
 ### 6.8 Agent controls, Reviews, and activity
 
-**Guided setup:** after connecting sources, the Ready step and Settings → Connected agents provide
+**Guided setup:** after connecting sources, the Ready step and Agents → Connect an app provide
 the deployment's remote MCP URL. Hosted OAuth with plain-language consent is primary; scoped
 personal tokens are an advanced local fallback. Each workspace's own Settings explains its actual
 read, write, approval, source-scope, and unavailable boundaries while supervising one server-owned

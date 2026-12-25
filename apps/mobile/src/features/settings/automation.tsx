@@ -1,17 +1,8 @@
 import { type CustomAutomation, customAutomationRequest } from "@personal-os/domain";
-import {
-  type Href,
-  Redirect,
-  router,
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-} from "expo-router";
+import { type Href, Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { editorActionsOptions } from "../../components/editor-header";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { RowAction } from "../../components/row-action-button";
-import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
@@ -20,7 +11,7 @@ import { cadenceLine } from "./agent-cadence";
 import { InApp, RequestText, sendRequest, stuckMs } from "./agent-turn-on";
 import { accessLine, automationGlyphs, needsLine, useAutomations } from "./automation-look";
 import { useSettingsAction } from "./data";
-import { LoadState, PageButton, PageNote, PhonePage } from "./phone-page";
+import { LoadState, PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 
 /** One of the person's own automations: waiting for its app, or what it does and did. */
 export function AutomationScreen() {
@@ -39,14 +30,14 @@ export function AutomationScreen() {
   if (!list.data)
     return (
       <PhonePage refreshScope={["settings"]}>
-        <Stack.Screen options={{ title: "Automation" }} />
+        <PageBar title="Automation" />
         <LoadState query={list} label="Loading automation" />
       </PhonePage>
     );
   if (!automation && lookedFor !== id)
     return (
       <PhonePage refreshScope={["settings"]}>
-        <Stack.Screen options={{ title: "Automation" }} />
+        <PageBar title="Automation" />
         <LoadState query={{ isError: false, refetch: list.refetch }} label="Loading automation" />
       </PhonePage>
     );
@@ -72,7 +63,6 @@ function Automation({
   now: Date;
   refetch: () => Promise<unknown>;
 }) {
-  const t = useTheme();
   const action = useSettingsAction();
   const { id, version, name, state, surface, trigger, steps, lastRun } = automation;
   // Paused comes first: nothing runs, whatever its app still has to change.
@@ -214,7 +204,7 @@ function Automation({
         ) : undefined
       }
     >
-      <Stack.Screen options={{ title: name, ...editorActionsOptions("More", menu, t) }} />
+      <PageBar title={name} menu={menu} />
       <PageTitle title={title} />
       {waitingSince && (
         <>

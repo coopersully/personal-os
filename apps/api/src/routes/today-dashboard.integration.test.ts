@@ -128,7 +128,8 @@ it("serializes user and manager edits, keeps explicit pins, scopes reads and exp
   await update("PATCH", { weeklyReviewEnabled: false });
   expect(board.morningHour).toBe(8);
   const hourEdit = { date: board.date, revision: board.revision, morningHour: 7 };
-  expect((await agent("PATCH", hourEdit)).status).toBe(403);
+  const reading = session(owner, "agent", new Set(["today:read"]));
+  expect((await reading("PATCH", hourEdit)).status).toBe(403);
   await update("PATCH", { morningHour: 7 });
   expect((await request("PATCH", hourEdit)).status).toBe(409);
   await update("PATCH", { card: "weather", action: "pin", slot: 0 });
@@ -179,7 +180,7 @@ it("serializes user and manager edits, keeps explicit pins, scopes reads and exp
   board = await read();
   await update("PUT", { ...board.composition, reason: "plans_changed" });
   expect(notices).toHaveLength(noticeCount);
-  expect((await agent("PATCH", {})).status).toBe(403);
+  expect((await agent("PATCH", {})).status).toBe(400);
   expect((await session(owner, "agent", new Set(["today:read"]))("PUT", {})).status).toBe(403);
   expect((await (await session(other)()).json()).preferences).toEqual({});
   clock = new Date("2026-11-02T06:01:00Z");

@@ -7,7 +7,7 @@ import { MemorySkyArt } from "../features/knowledge/memory-picture";
 import type { SkyCluster } from "../features/knowledge/sky-layout";
 import { MailLoading } from "../features/mail/loading";
 import { StepsArc } from "../features/rituals/steps-picture";
-import { AgentsNight } from "../features/settings/agents-night";
+import { AgentWires, phoneWires } from "../features/settings/agents-wires";
 import { WeekTowers } from "../features/tasks/week-picture";
 import { ShownPage } from "../navigation/shown";
 import { DrawingPlace, useDrawing } from "./drawing";
@@ -198,6 +198,7 @@ vi.mock("react-native-svg", async () => {
       "ClipPath",
       "Defs",
       "G",
+      "Image",
       "Line",
       "LinearGradient",
       "Mask",
@@ -405,9 +406,29 @@ const drawings = [
   ],
   ["ritual steps", <StepsArc key="steps" count={5} ink="#ffffff" />],
   [
-    "agents' night",
-    <AgentsNight
-      key="night"
+    "agents' day",
+    <AgentWires
+      key="day"
+      apps={[
+        {
+          id: "claude",
+          kind: "app",
+          name: "Claude",
+          returnsTo: "claude.ai",
+          account: null,
+          access: { mail: "change", tasks: "read" },
+          actsAlone: [],
+          allOrNothing: false,
+          live: true,
+          connectedAt: "2026-12-01T09:00:00.000Z",
+          lastUsedAt: "2026-12-24T14:00:00.000Z",
+          expiresAt: null,
+          agents: ["mail"],
+        },
+      ]}
+      areas={["mail", "tasks"]}
+      layout={phoneWires}
+      now={new Date("2026-12-24T14:00:00.000Z")}
       overview={
         {
           since: "2026-12-23T22:00:00.000Z",
@@ -417,7 +438,7 @@ const drawings = [
             { id: "1", agent: "mail", at: "2026-12-23T22:00:00.000Z", failed: false, changes: 4 },
             { id: "2", agent: "mail", at: "2026-12-24T14:00:00.000Z", failed: true, changes: 0 },
           ],
-        } as unknown as Parameters<typeof AgentsNight>[0]["overview"]
+        } as unknown as Parameters<typeof AgentWires>[0]["overview"]
       }
     />,
   ],

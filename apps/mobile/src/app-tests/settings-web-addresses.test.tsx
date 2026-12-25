@@ -4,8 +4,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Account from "../app/settings/account.web";
 import ActivityLog from "../app/settings/activity-log.web";
-import Guide from "../app/settings/agents/guide.web";
-import Upkeep from "../app/settings/agents/upkeep.web";
+import Connected from "../app/settings/agents/connected";
+import Guide from "../app/settings/agents/guide";
 import Briefing from "../app/settings/briefing.web";
 import CalendarPreferences from "../app/settings/calendar/preferences.web";
 import YourDay from "../app/settings/calendar/your-day.web";
@@ -28,7 +28,6 @@ it.each([
   ["briefing", Briefing, "/settings?page=rituals"],
   ["activity-log", ActivityLog, "/settings?page=activity"],
   ["texting-setup", TextingSetup, "/settings?page=texting"],
-  ["agents/upkeep", Upkeep, "/settings?page=connections&subpage=agent-settings"],
   ["agents/guide", Guide, "/settings/agents/setup"],
   ["calendar/preferences", CalendarPreferences, "/settings?page=calendar"],
   ["calendar/your-day", YourDay, "/settings?page=profile"],
@@ -37,4 +36,9 @@ it.each([
   expect(screen.getByRole("link")).toHaveAttribute("href", href);
   const [path = "", query] = href.split("?");
   expect(query ? !!expoSettingsTarget(query) : settingsScreenPaths.has(path)).toBe(true);
+});
+
+it("sends the old list of connected agents to Agents", () => {
+  render(<Connected />);
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/agents");
 });

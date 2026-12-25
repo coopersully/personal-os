@@ -68,7 +68,8 @@ export function createActiveReminderService({
       input: SaveActiveReminderPreferences,
       context: { principal: Principal; requestId: string },
     ): Promise<ActiveReminderPreferences> {
-      if (context.principal.actorType !== "user" || context.principal.userId !== userId)
+      // The route already refused an agent the person does not direct.
+      if (context.principal.userId !== userId)
         throw new AppError("forbidden", "Sign in to change active reminder preferences.");
       return db.transaction(async (tx) => {
         const before = await readActiveReminderPreferences(tx, userId);

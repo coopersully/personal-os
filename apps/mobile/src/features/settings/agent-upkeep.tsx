@@ -14,17 +14,9 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import {
-  type Href,
-  Redirect,
-  router,
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-} from "expo-router";
+import { type Href, Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useCallback, useState } from "react";
 import { Text, View } from "react-native";
-import { editorActionsOptions } from "../../components/editor-header";
 import { Field } from "../../components/forms/form-rows";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -41,7 +33,7 @@ import { cadenceLine } from "./agent-cadence";
 import { AgentsWaiting, isHosted } from "./agent-turn-on";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useAgentOverview } from "./overview-data";
-import { LoadState, PageButton, PageNote, PhonePage } from "./phone-page";
+import { LoadState, PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 import { turnOnPath } from "./turn-on-path";
 
 /** Where each agent's own page is, with its open questions. The coordinator asks through Today. */
@@ -177,9 +169,7 @@ function Upkeep({
         ]
       : []),
   ];
-  const header = (
-    <Stack.Screen options={{ title: name, ...editorActionsOptions("More", menu, t) }} />
-  );
+  const header = <PageBar title={name} menu={menu} />;
   if (!agent || !overview.data)
     return (
       <PhonePage refreshScope={["settings"]}>

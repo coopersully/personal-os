@@ -73,6 +73,7 @@ const handler = createMcpHandler(
       api: apiClient(authInfo.token, extra.resource),
       appBaseUrl,
       includeCompatibilityTools: process.env.MCP_INCLUDE_COMPATIBILITY_TOOLS === "true",
+      listing: "everyday",
       readOnly: extra.readOnly,
       scopes: new Set(extra.context.access.grantedScopes),
       timeZone: extra.timeZone,

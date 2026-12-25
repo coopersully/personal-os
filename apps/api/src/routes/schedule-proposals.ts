@@ -50,7 +50,7 @@ import { AppError } from "../errors.js";
 import type { createTaskService } from "../task-service.js";
 import { projectIsShared } from "../task-sharing-access.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, parseOptionalBody, requireHuman, requireScope } from "./support.js";
+import { parseBody, parseOptionalBody, personOrDirectedAgent, requireScope } from "./support.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Dependencies = {
@@ -67,6 +67,9 @@ async function requireScheduleAuthority(
   principal: Principal & Partial<Pick<AuthenticatedPrincipal, "entitlements">>,
   now: () => Date,
 ) {
+  // An agent has no session to hold open. Its access was checked when this request arrived, like
+  // every other change it can make to the same task or event.
+  if (principal.actorType === "agent") return;
   const { userId, actorId, sessionId, entitlements } = principal;
   const denied = () => new AppError("forbidden", "This session or workspace access changed.");
   if (
@@ -403,7 +406,7 @@ export function registerScheduleProposals(
       throw new AppError("forbidden", "Workspace read access required.");
     await next();
   });
-  app.get(root, requireHuman, async (c) => {
+  app.get(root, personOrDirectedAgent(), async (c) => {
     const workspace = workspaces.parse(c.req.param("workspace"));
     const principal = c.get("principal");
     if (!principal.scopes.has(`${workspace}:read`))
@@ -457,7 +460,7 @@ export function registerScheduleProposals(
       throw new AppError("conflict", "That proposal ID was already used.");
     return c.json(saved);
   });
-  app.get(root + "/:id", requireHuman, async (c) =>
+  app.get(root + "/:id", personOrDirectedAgent(), async (c) =>
     c.json(
       await latest(
         c.get("principal").userId,
@@ -466,7 +469,7 @@ export function registerScheduleProposals(
       ),
     ),
   );
-  app.post(root + "/:id/answer", requireHuman, async (c) => {
+  app.post(root + "/:id/answer", personOrDirectedAgent(), async (c) => {
     const principal = c.get("principal"),
       w = workspaces.parse(c.req.param("workspace")),
       id = idSchema.parse(c.req.param("id"));
@@ -615,7 +618,7 @@ export function registerScheduleProposals(
    * accept moves the task or event back to its previous time and reopens the question against
    * that restored source. Refused once the window passes or the source changed since.
    */
-  app.post(root + "/:id/undo", requireHuman, async (c) => {
+  app.post(root + "/:id/undo", personOrDirectedAgent(), async (c) => {
     const principal = c.get("principal"),
       w = workspaces.parse(c.req.param("workspace")),
       id = idSchema.parse(c.req.param("id"));

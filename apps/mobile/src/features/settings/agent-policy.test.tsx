@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, useState } from "react";
+import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "../tasks/data";
-import { AgentPolicyScreen } from "./agents";
+import { AgentPolicyScreen } from "./agent-policy";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -17,8 +18,11 @@ vi.mock("@tanstack/react-query", async () => {
 const h = vi.hoisted(() => ({
   api: {} as Record<string, unknown>,
   policy: vi.fn(),
+  apps: [] as object[],
   update: vi.fn(),
   confirm: vi.fn(),
+  push: vi.fn(),
+  workspaces: undefined as string[] | undefined,
   error: vi.fn(),
   loading: vi.fn(() => "policy-toast"),
   success: vi.fn(),
@@ -26,7 +30,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
-    state: { user: { id: "fixture" } },
+    state: { user: { id: "fixture", workspaces: h.workspaces } },
     session: { epoch: () => 1, api: () => h.api },
   }),
 }));
@@ -40,30 +44,58 @@ vi.mock("react-native", () => ({
     <div style={style}>{children}</div>
   ),
 }));
-vi.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
-  useNavigation: () => ({
-    getState: () => ({ index: 1 }),
-    isFocused: () => true,
-    addListener: () => () => {},
-  }),
-}));
-vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
-vi.mock("../../components/forms/form-save", () => ({ FormSave: () => null }));
+vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: () => () => {} }));
 vi.mock("../../theme", () => ({
   useTheme: () => ({}),
   spacing: { xs: 4, md: 12, lg: 16 },
   workspaceColor: () => "#123456",
 }));
-vi.mock("../tasks/ui", () => ({ Choice: () => null, State: () => null, confirm: h.confirm }));
+vi.mock("../tasks/ui", () => ({ confirm: h.confirm }));
+vi.mock("../tasks/page-parts", () => ({
+  PageTitle: ({ title }: { title: string }) => <h1>{title}</h1>,
+  SectionTitle: ({ title }: { title: string }) => <h2>{title}</h2>,
+  RowGroup: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  PageRow: ({
+    title,
+    detail,
+    onPress,
+  }: {
+    title: string;
+    detail?: string;
+    onPress?: () => void;
+  }) => (
+    <button type="button" aria-label={title} onClick={onPress}>
+      {detail}
+    </button>
+  ),
+}));
+vi.mock("../../components/forms/row-look", () => ({ RowTile: () => null, rowTone: {} }));
+vi.mock("./access-row", () => ({ accessAreas: { mail: { label: "Mail" } } }));
+vi.mock("./app-tile", () => ({ AppTile: () => null }));
+vi.mock("./phone-page", () => ({
+  PageBar: () => null,
+  PageNote: ({ text }: { text: string }) => <p>{text}</p>,
+  PhonePage: ({ children, footer }: PropsWithChildren<{ footer?: ReactNode }>) => (
+    <main>
+      {children}
+      {footer}
+    </main>
+  ),
+  PageButton: ({ label, disabled, onPress }: PageButtonProps) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
+  ),
+  LoadState: ({ query }: { query: { isError: boolean; refetch: () => void } }) =>
+    query.isError ? (
+      <button type="button" onClick={query.refetch}>
+        Try again
+      </button>
+    ) : null,
+}));
+type PageButtonProps = { label: string; disabled?: boolean; onPress: () => void };
 vi.mock("../../components/forms/form-rows", () => ({
-  formBlock: {},
-  Section: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  SectionNote: () => null,
-  SectionFootnote: () => null,
-  FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  Field: () => null,
   ToggleRow: ({
     label,
     detail,
@@ -89,39 +121,17 @@ vi.mock("../../components/forms/form-rows", () => ({
     </>
   ),
 }));
-vi.mock("./settings-row", () => ({
-  SettingsRow: () => null,
-  SettingsDetailRow: () => null,
-  SettingsActionRow: ({
-    label,
-    onPress,
-    disabled,
-  }: {
-    label: string;
-    onPress: () => void;
-    disabled: boolean;
-  }) => (
-    <button type="button" disabled={disabled} onClick={onPress}>
-      {label}
-    </button>
-  ),
-}));
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  h.apps = [];
+  h.workspaces = undefined;
   h.policy.mockReset();
   h.update.mockReset();
   h.api = {
     getExecutionPolicySettings: h.policy,
     updateExecutionPolicySettings: h.update,
-    listAgentAccounts: async () => ({ accounts: [], connections: [] }),
-    getAgentConnectionGuide: async () => null,
-    listAccessTokens: async () => [],
-    listOAuthClients: async () => [],
-    getAssistantSetupStatus: async () => ({ domains: [] }),
-    getPersonalOsSetup: async () => null,
-    getPersonalOsContext: async () => null,
-    listAgentAccessWorkItems: async () => ({ items: [], unavailableDomains: [], nextCursor: null }),
+    listConnectedApps: async () => h.apps,
   };
 });
 let client: QueryClient | undefined;
@@ -136,60 +146,25 @@ const show = () =>
       <AgentPolicyScreen />
     </MobileDataProvider>,
   );
-it("uses exactly one loading-to-error toast for a cached policy refresh with the real provider QueryCache", async () => {
+const label = "Ask me first";
+it("reports a first read that failed once, and reads it again", async () => {
   h.policy
-    .mockResolvedValueOnce({ version: 9, reviewBypassEnabled: false })
-    .mockRejectedValueOnce(new Error("Offline"));
-  show();
-  await screen.findByLabelText("Apply eligible work without waiting in Review");
-  await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Refresh review policy" })),
-  );
-  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  expect(h.loading).toHaveBeenCalledOnce();
-  expect(h.error).toHaveBeenCalledWith(expect.any(String), { id: "policy-toast" });
-  expect(h.success).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Apply eligible work without waiting in Review")).not.toBeChecked();
-  expect(screen.queryByText(h.error.mock.calls[0]?.[0])).not.toBeInTheDocument();
-});
-it("keeps initial policy read failures visible through one local Sonner without the global duplicate", async () => {
-  h.policy.mockRejectedValue(new Error("Offline"));
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({ version: 9, reviewBypassEnabled: false });
   show();
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
   expect(h.error.mock.calls[0]).toHaveLength(1);
   expect(h.loading).not.toHaveBeenCalled();
-  expect(screen.queryByText(h.error.mock.calls[0]?.[0])).not.toBeInTheDocument();
-  h.error.mockClear();
-  await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Refresh review policy" })),
-  );
-  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  expect(h.error).toHaveBeenCalledWith(expect.any(String), { id: "policy-toast" });
-  expect(h.loading).toHaveBeenCalledOnce();
-});
-it("updates one loading toast on a successful cached policy refresh", async () => {
-  h.policy
-    .mockResolvedValueOnce({ version: 9, reviewBypassEnabled: false })
-    .mockResolvedValueOnce({ version: 10, reviewBypassEnabled: true });
-  show();
-  await screen.findByLabelText("Apply eligible work without waiting in Review");
-  await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Refresh review policy" })),
-  );
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Review policy refreshed", { id: "policy-toast" }),
-  );
-  expect(h.loading).toHaveBeenCalledOnce();
-  expect(h.error).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Apply eligible work without waiting in Review")).toBeChecked();
-  expect(screen.queryByText("Review policy refreshed")).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByLabelText(label)).toBeChecked();
+  expect(h.error).toHaveBeenCalledOnce();
 });
 it("reports a later background read failure once while keeping the cached policy on screen", async () => {
   h.policy
     .mockResolvedValueOnce({ version: 9, reviewBypassEnabled: true })
     .mockRejectedValueOnce(new Error("Offline"));
   show();
-  await screen.findByLabelText("Apply eligible work without waiting in Review");
+  await screen.findByLabelText(label);
   expect(h.error).not.toHaveBeenCalled();
   await act(async () => {
     await client?.refetchQueries();
@@ -198,10 +173,33 @@ it("reports a later background read failure once while keeping the cached policy
   // Reported by the screen itself: no loading toast and no toast id to update.
   expect(h.error.mock.calls[0]).toHaveLength(1);
   expect(h.loading).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Apply eligible work without waiting in Review")).toBeChecked();
-  expect(screen.queryByText(h.error.mock.calls[0]?.[0])).not.toBeInTheDocument();
+  expect(screen.getByLabelText(label)).not.toBeChecked();
 });
-const label = "Apply eligible work without waiting in Review";
+it("says what waits for the person, and which apps could act alone", async () => {
+  h.policy.mockResolvedValue({ version: 9, reviewBypassEnabled: true });
+  h.apps = [
+    { id: "a", name: "Claude", live: true, actsAlone: ["mail"] },
+    { id: "b", name: "Codex", live: true, actsAlone: [] },
+    { id: "c", name: "Old Claude", live: false, actsAlone: ["mail"] },
+  ];
+  show();
+  expect(
+    await screen.findByRole("heading", { name: "Some agents act without asking" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Sending email" })).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: "Claude" }));
+  expect(h.push).toHaveBeenCalledWith("/settings/agents/app?id=a");
+  expect(screen.queryByRole("button", { name: "Codex" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Old Claude" })).toBeNull();
+});
+it("says when no app could act alone, and leaves out mail for a Finances-only account", async () => {
+  h.workspaces = ["finances"];
+  h.policy.mockResolvedValue({ version: 9, reviewBypassEnabled: true });
+  show();
+  expect(await screen.findByText(/^None of your apps has permission/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Money approvals" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Sending email" })).toBeNull();
+});
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -222,10 +220,10 @@ it("shows the saved policy after a save without reading it a second time", async
   await screen.findByLabelText(label);
   await flipAndConfirm();
   expect(h.update).toHaveBeenCalledWith({ expectedVersion: 9, reviewBypassEnabled: true });
-  await waitFor(() => expect(screen.getByLabelText(label)).toBeChecked());
+  await waitFor(() => expect(screen.getByLabelText(label)).not.toBeChecked());
   expect(screen.getByLabelText(label)).toBeEnabled();
   expect(h.policy).toHaveBeenCalledOnce();
-  expect(h.success).toHaveBeenCalledWith("Review policy saved", { id: "policy-toast" });
+  expect(h.success).toHaveBeenCalledWith("They act without asking now", { id: "policy-toast" });
   // The next save uses the accepted version, not the one read before the save.
   h.update.mockResolvedValue({ version: 11, reviewBypassEnabled: false });
   await flipAndConfirm();
@@ -261,7 +259,7 @@ it("does not let a read that started before the save overwrite the saved policy"
     await reading.catch(() => {});
   });
   await waitFor(() => expect(screen.getByLabelText(label)).toBeEnabled());
-  expect(screen.getByLabelText(label)).toBeChecked();
+  expect(screen.getByLabelText(label)).not.toBeChecked();
   h.update.mockResolvedValue({ version: 11, reviewBypassEnabled: false });
   await flipAndConfirm();
   expect(h.update).toHaveBeenLastCalledWith({ expectedVersion: 10, reviewBypassEnabled: false });
@@ -283,7 +281,7 @@ it("re-reads and stays blocked when the screen is reopened after an uncertain sa
   await screen.findByLabelText(label);
   await flipAndConfirm();
   await waitFor(() => expect(screen.getByLabelText(label)).toBeDisabled());
-  expect(screen.getByLabelText(label)).toBeChecked();
+  expect(screen.getByLabelText(label)).not.toBeChecked();
   expect(h.policy).toHaveBeenCalledOnce();
   act(() => setOpen(false));
   expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
@@ -291,15 +289,67 @@ it("re-reads and stays blocked when the screen is reopened after an uncertain sa
   // The server did apply the timed-out save.
   h.policy.mockResolvedValue({ version: 10, reviewBypassEnabled: true });
   act(() => setOpen(true));
-  expect(screen.getByLabelText(label)).toBeChecked();
+  expect(screen.getByLabelText(label)).not.toBeChecked();
   expect(screen.getByLabelText(label)).toBeDisabled();
-  expect(screen.getByText(/^Not confirmed/)).toBeVisible();
+  expect(screen.getByText(/^The connection dropped/)).toBeVisible();
   await waitFor(() => expect(h.policy).toHaveBeenCalledTimes(2));
   expect(screen.getByLabelText(label)).toBeDisabled();
   await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Refresh review policy" })),
+    fireEvent.click(screen.getByRole("button", { name: "Check what is saved" })),
+  );
+  await waitFor(() => expect(screen.getByLabelText(label)).toBeEnabled());
+  expect(screen.getByLabelText(label)).not.toBeChecked();
+  expect(screen.queryByText(/^The connection dropped/)).not.toBeInTheDocument();
+});
+it("asks before changing it either way, and sends the version on screen", async () => {
+  h.policy.mockResolvedValue({ version: 12, reviewBypassEnabled: true });
+  h.update.mockResolvedValue({ version: 13, reviewBypassEnabled: false });
+  show();
+  fireEvent.click(await screen.findByLabelText(label));
+  expect(h.update).not.toHaveBeenCalled();
+  expect(h.confirm.mock.calls.at(-1)?.[0]).toBe("Ask you first again?");
+  await act(async () => h.confirm.mock.calls.at(-1)?.[2]());
+  expect(h.update).toHaveBeenCalledWith({ expectedVersion: 12, reviewBypassEnabled: false });
+  await waitFor(() => expect(screen.getByLabelText(label)).toBeChecked());
+  fireEvent.click(screen.getByLabelText(label));
+  expect(h.confirm.mock.calls.at(-1)?.[0]).toBe("Let them act without asking?");
+});
+const rejection = (status: number) =>
+  new ApiClientError({ code: "rejected", status, message: `Rejected ${status}` });
+it.each([
+  [409, 2],
+  [403, 1],
+  [422, 1],
+])("stays on the saved policy after a definite %i rejection", async (status, reads) => {
+  h.policy.mockResolvedValue({ version: 9, reviewBypassEnabled: false });
+  h.update.mockRejectedValue(rejection(status));
+  show();
+  await screen.findByLabelText(label);
+  await flipAndConfirm();
+  // Nothing was written. Only a conflict means the policy on screen is out of date.
+  await waitFor(() => expect(screen.getByLabelText(label)).toBeEnabled());
+  expect(screen.getByLabelText(label)).toBeChecked();
+  expect(h.policy).toHaveBeenCalledTimes(reads);
+  expect(screen.queryByText(/^The connection dropped/)).toBeNull();
+});
+it.each([503, 408])("treats a %i as uncertain until a check succeeds", async (status) => {
+  h.policy.mockResolvedValueOnce({ version: 9, reviewBypassEnabled: false });
+  h.update.mockRejectedValue(rejection(status));
+  show();
+  await screen.findByLabelText(label);
+  await flipAndConfirm();
+  await waitFor(() => expect(screen.getByLabelText(label)).toBeDisabled());
+  expect(screen.getByText(/^The connection dropped/)).toBeVisible();
+  // A failed check does not unblock it.
+  h.policy.mockRejectedValueOnce(new Error("Offline"));
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Check what is saved" })),
+  );
+  expect(screen.getByLabelText(label)).toBeDisabled();
+  h.policy.mockResolvedValueOnce({ version: 9, reviewBypassEnabled: false });
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Check what is saved" })),
   );
   await waitFor(() => expect(screen.getByLabelText(label)).toBeEnabled());
   expect(screen.getByLabelText(label)).toBeChecked();
-  expect(screen.queryByText(/^Not confirmed/)).not.toBeInTheDocument();
 });

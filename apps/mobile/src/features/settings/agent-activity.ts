@@ -133,40 +133,35 @@ export function agentLine(overview: AgentOverview, agent: AgentOverviewAgent, no
   );
 }
 
-export function nightTitle(overview: AgentOverview, now: Date) {
+/** What went wrong with an agent, as a page's title, or null while they all keep up. */
+export function troubleTitle(overview: AgentOverview, now: Date) {
   const on = overview.agents.filter((agent) => agent.state !== "off");
-  if (!on.length) return "Your agents can take it from here";
   const stuck = on.find((agent) => lastFailed(overview, agent, now));
   if (stuck) return `${agentNames[stuck.agent]} didn’t finish its last run`;
   const late = on.find((agent) => isLate(agent, now));
-  if (late) return `${agentNames[late.agent]} is running late`;
-  if (!overview.runs.length) return "Quiet so far";
-  return now.getHours() < 12 ? "Agents kept up all night" : "Agents kept up all day";
+  return late ? `${agentNames[late.agent]} is running late` : null;
 }
 
 const counted = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
-export function nightDetail(overview: AgentOverview, questions: number | undefined) {
-  if (overview.agents.every((agent) => agent.state === "off"))
-    return "Connect Claude or Codex and each workspace looks after itself.";
+/** "38 changes today. 1 question for you." */
+export function dayDetail(overview: AgentOverview, questions: number | undefined) {
   const changes = overview.agents.reduce(
     (sum, agent) => sum + agent.changes.reduce((part, change) => part + change.count, 0),
     0,
   );
   return [
-    counted(overview.runs.length, "run"),
-    counted(changes, "change"),
-    ...(questions ? [`${counted(questions, "question")} for you`] : []),
-  ].join(", ");
+    changes ? `${counted(changes, "change")} today.` : "Nothing changed yet today.",
+    ...(questions ? [`${counted(questions, "question")} for you.`] : []),
+  ].join(" ");
 }
 
-/** The drawing runs from `left` to `right` on the 390-point canvas. */
-export const nightSpan = { left: 102, right: 362 };
-export function nightDots(overview: AgentOverview) {
+/** Where a drawing's day begins and ends, in its own points. */
+export type DaySpan = { left: number; right: number };
+export function dayDots(overview: AgentOverview, { left, right }: DaySpan) {
   const start = new Date(overview.since).getTime();
   const length = Math.max(1, new Date(overview.asOf).getTime() - start);
-  const { left, right } = nightSpan;
   return overview.runs.map((run) => ({
     id: run.id,
     agent: run.agent,
@@ -180,13 +175,12 @@ export function nightDots(overview: AgentOverview) {
 }
 
 /** Where the night began and the whole hour nearest its middle. */
-export function nightLabels(overview: AgentOverview) {
+export function dayLabels(overview: AgentOverview, { left, right }: DaySpan) {
   const start = new Date(overview.since);
   const end = new Date(overview.asOf);
   const length = end.getTime() - start.getTime();
   const middle = new Date(start.getTime() + length / 2);
   middle.setMinutes(middle.getMinutes() < 30 ? 0 : 60, 0, 0);
-  const { left, right } = nightSpan;
   const at = left + ((middle.getTime() - start.getTime()) / Math.max(1, length)) * (right - left);
   return {
     start: hourLabel(start),

@@ -3,7 +3,7 @@ import {
   adoptAutomationRequest,
   type CustomAutomationIcon,
 } from "@personal-os/domain";
-import { router, Stack, useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Field } from "../../components/forms/form-rows";
 import { RowTile, rowTone } from "../../components/forms/row-look";
@@ -24,7 +24,7 @@ import {
 } from "./automation-look";
 import { AutomationSchedule } from "./automation-schedule";
 import { useSettingsAction, useSettingsResource } from "./data";
-import { PageButton, PageNote, PhonePage } from "./phone-page";
+import { PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 
 export function NewAutomationScreen() {
   const { state, session } = useAuth();
@@ -95,7 +95,7 @@ function NewAutomation({ timeZone }: { timeZone: string }) {
           />
         }
       >
-        <Stack.Screen options={{ title: "New automation" }} />
+        <PageBar title="New automation" />
         <PageTitle title="What should it do?" />
         <RowGroup>
           <Field
@@ -162,7 +162,7 @@ function NewAutomation({ timeZone }: { timeZone: string }) {
         </>
       }
     >
-      <Stack.Screen options={{ title: "New automation" }} />
+      <PageBar title="New automation" />
       <PageTitle title="When, and with what?" />
       <AutomationSchedule
         when={when}

@@ -60,7 +60,7 @@ describe.sequential("Finance fast sync requests", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await database?.pool.end();
+    await database?.close();
     await container?.stop();
   });
 

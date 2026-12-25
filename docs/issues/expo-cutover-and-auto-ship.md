@@ -17,8 +17,14 @@ happen after the merge.
 - [x] Report the checked state of setup checkboxes to assistive technology.
 - [x] Build signed Mac releases from the Expo renderer, and count `apps/mobile/` as a desktop change.
 - [x] Build the production export on the Mac Mini host.
-- [ ] Install the new controller revision on the Mac Mini.
-- [ ] Confirm the live site: `/release.json`, sign-in, and worker scripts not cached at the edge.
+- [x] Install the new controller revision on the Mac Mini.
+- [x] Confirm the live site. On December 25 it served `5fa0f0fe` with renderer `expo-export` and shell
+  `expo-native`, and the sign-in page loaded. The signed-in pages were not checked there.
+- [ ] Stop Cloudflare turning the worker script's `no-cache` into four hours. Browsers check for a new
+  worker past their cache anyway, so this is low priority.
+- [x] Recover when one of the app's scripts fails to download. The first load of the live site was
+  blank once (`ERR_QUIC_PROTOCOL_ERROR`) until a reload. `load-recovery.js` now reloads once, then
+  shows a message with a **Reload** button.
 - [ ] Confirm a signed Mac release from the Expo renderer.
 
 ## Automatic app builds

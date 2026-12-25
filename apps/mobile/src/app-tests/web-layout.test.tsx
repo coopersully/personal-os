@@ -8,13 +8,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import WebRootLayout from "../app/_layout.web";
 import NativeNotFound from "../app/+not-found";
 import WebNotFound from "../app/+not-found.web";
+import { WebWorkspaceActive, WebWorkspaceSlot } from "../navigation/web-workspace-slot";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+const h = vi.hoisted(() => ({ route: "(workspaces)" }));
 vi.mock("expo-router", () => ({
-  Navigator: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  Navigator: Object.assign(({ children }: PropsWithChildren) => <div>{children}</div>, {
+    useContext: () => ({ state: { index: 0, routes: [{ key: h.route, name: h.route }] } }),
+  }),
   Unmatched: () => <p>unmatched</p>,
   Slot: () => <main>routed workspace</main>,
 }));
@@ -41,6 +45,20 @@ vi.mock("@personal-os/web/expo-host", () => ({
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
+});
+
+it("keeps only nested navigators under a web page, never the page itself", () => {
+  const slot = () => (
+    <WebWorkspaceActive.Provider value={false}>
+      <WebWorkspaceSlot groups={["(workspaces)"]} />
+    </WebWorkspaceActive.Provider>
+  );
+  const view = render(slot());
+  expect(screen.getByText("routed workspace")).toBeInTheDocument();
+  h.route = "task-editor";
+  view.rerender(slot());
+  expect(screen.queryByText("routed workspace")).toBeNull();
+  h.route = "(workspaces)";
 });
 
 it("leaves unmatched web paths to the shell", () => {

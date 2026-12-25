@@ -45,9 +45,9 @@ Pages the Expo shell still loads from `apps/web` stay.
 
 - [x] Delete the compat mode, the old website's Docker output and the Mac and Windows overlay that
   could still build it. Windows now compiles the Expo renderer.
+- [x] Let the Metro resolver read Windows paths. Without it the Windows build failed on main.
 - [x] Run the browser matrix on the Expo export (details below).
 - [ ] Delete the Vite app entry and its build.
-- [ ] Fix **Detailed view** in Finances, which opens Today instead of the detailed page.
 
 ### What the browser tests cover now
 
@@ -69,8 +69,8 @@ No browser test covers these on the new screens any more; the Expo app's unit te
 - Weather failure on Today.
 - The desktop title bar and sidebar shortcuts.
 
-Moving to the new screens found two bugs, both fixed: a phone browser's Back left nohmi after switching
-workspaces, and the calendar's keyboard shortcuts stopped after paging once.
+Moving to the new screens found three bugs, all fixed: **Detailed view** in Finances opened Today, a phone
+browser's Back left nohmi after switching workspaces, and the calendar's keyboard shortcuts stopped after paging once.
 
 ## Accepted follow-ups
 

@@ -14,8 +14,8 @@ Owner: Cooper. Approved December 25, 2026, from the
 
 ## Choosing access
 
-- [ ] Connecting while signed out opens sign-in, then returns to the approval.
-- [ ] The approval offers Off, Read or Change per workspace and shows where it returns to.
+- [x] Connecting while signed out opens sign-in, then returns to the approval.
+- [x] The approval offers Off, Read or Change per workspace and shows where it returns to.
 - [ ] Access can be changed later without reconnecting.
 - [ ] Reconnecting keeps the same agent and its schedules.
 
@@ -35,5 +35,7 @@ Starts after the Turn on and own-automations changes merge, because they edit th
 
 ## Evidence
 
+- Approval: `e2e/expo-account-journeys.spec.ts` connects an app while signed out on phone and desktop,
+  lowers two workspaces and checks the issued permissions.
 - Connections: focused MCP and OAuth suites, including two-session PostgreSQL tests for lost, racing,
   revoked and expired renewals. A real Claude renewal can only be checked in production.

@@ -23,6 +23,7 @@ import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import type { ExpoDispatch } from "../../navigation/dispatch";
 import { loadedWebHost, loadWebHost, type WebHostModule } from "../../navigation/web-host-loader";
+import { WebWorkspaceActive } from "../../navigation/web-workspace-slot";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { nameAccount } from "../auth/account-identity";
 import { SessionContext } from "../auth/context";
@@ -33,6 +34,7 @@ import { followWorkspaceSettingsChanges } from "../settings/settings-changes.web
 import { MobileDataProvider } from "../tasks/data";
 import { AccountSetupScreen } from "./account-setup";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
+import { ConnectAppScreen } from "./connect-app";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { useDocumentTheme } from "./document-theme";
 import { shellDraws, shellGate, type WrittenLocation } from "./gate";
@@ -182,7 +184,7 @@ function ShellAccount({
   children,
 }: PropsWithChildren<{
   user: User;
-  mode: "app" | "web" | "setup";
+  mode: "app" | "web" | "setup" | "connect";
   search: string;
   blocked: boolean;
   retry: () => Promise<void>;
@@ -202,6 +204,8 @@ function ShellAccount({
         <ManagerPaneProvider>
           {mode === "setup" ? (
             <AccountSetupScreen user={user} search={search} />
+          ) : mode === "connect" ? (
+            <ConnectAppScreen key={search} user={user} search={search} />
           ) : mode === "app" ? (
             <WorkspaceMotion>
               <ShellFrame>
@@ -209,7 +213,10 @@ function ShellAccount({
               </ShellFrame>
             </WorkspaceMotion>
           ) : (
-            <WebFallback cache={cache} signedOut={signedOut} />
+            <>
+              <WebFallback cache={cache} signedOut={signedOut} />
+              <WebWorkspaceActive.Provider value={false}>{children}</WebWorkspaceActive.Provider>
+            </>
           )}
         </ManagerPaneProvider>
         {blocked ? <AccountRecovery retry={retry} /> : null}
@@ -281,6 +288,7 @@ function ShellGateView({
     case "web":
     case "app":
     case "setup":
+    case "connect":
       if (state.status !== "signedIn") return <WebFallback cache={cache} signedOut={signedOut} />;
       return (
         <ShellAccount

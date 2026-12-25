@@ -1,4 +1,4 @@
-import { Navigator, Slot } from "expo-router";
+import { Navigator } from "expo-router";
 import { useState } from "react";
 import { ExpoBrowserShell } from "../features/shell/browser-shell";
 import {
@@ -8,6 +8,7 @@ import {
 } from "../features/shell/desktop-window";
 import { RoutePreload } from "../features/shell/route-preload";
 import { dispatch } from "../navigation/dispatch";
+import { WebWorkspaceSlot } from "../navigation/web-workspace-slot";
 
 /**
  * The browser and Mac app's entry (NOH-140, NOH-300): every document opens in the Expo shell,
@@ -28,7 +29,7 @@ export default function WebRootLayout() {
         <DesktopStartup>
           {entry.owner === "expo" ? <RoutePreload /> : null}
           <ExpoBrowserShell entry={entry}>
-            <Slot />
+            <WebWorkspaceSlot groups={["(workspaces)", "settings"]} />
           </ExpoBrowserShell>
         </DesktopStartup>
       ) : (

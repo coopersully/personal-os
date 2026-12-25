@@ -6,17 +6,16 @@ import {
   useRendererPageHeader,
 } from "@personal-os/web/renderer";
 import { Navigator, Slot } from "expo-router";
+import { useContext } from "react";
 import { View } from "react-native";
 import { FinanceBrowserFrame } from "../../../features/finances/browser-frame";
 import { expandedFinanceRoute } from "../../../features/finances/web-route";
+import { WebWorkspaceActive } from "../../../navigation/web-workspace-slot";
 import { useTheme } from "../../../theme";
 
 export default function FinanceLayout() {
-  return (
-    <Navigator>
-      <FinanceContent />
-    </Navigator>
-  );
+  const active = useContext(WebWorkspaceActive);
+  return <Navigator>{active ? <FinanceContent /> : null}</Navigator>;
 }
 
 function FinanceContent() {

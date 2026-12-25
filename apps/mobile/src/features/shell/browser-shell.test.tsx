@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 
 import { workspaceSettingsChangedEvent } from "@personal-os/client-features/query";
-import type { User } from "@personal-os/domain";
+import { packAuthorizeRequest, type User } from "@personal-os/domain";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
 import type { CompactHeader } from "../../components/workspace-header";
+import { WebWorkspaceActive } from "../../navigation/web-workspace-slot";
 import { guardConversationComposer } from "../mail/composer-guard";
 import { ExpoBrowserShell } from "./browser-shell";
 import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
+import { rememberPendingConnect } from "./pending-connect";
 
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -161,6 +163,9 @@ vi.mock("../manager/conversation", () => ({
     />
   ),
 }));
+vi.mock("./connect-app", () => ({
+  ConnectAppScreen: ({ search }: { search: string }) => <p>approve {search}</p>,
+}));
 vi.mock("@personal-os/web/expo-host", () => ({
   createWebQueryClient: () => {
     h.webClients += 1;
@@ -262,7 +267,16 @@ function shell(entry?: Parameters<typeof ExpoBrowserShell>[0]["entry"]) {
   return render(
     <ExpoBrowserShell entry={entry}>
       <WorkspaceClearance.Consumer>
-        {(bottom) => <p data-clearance={bottom}>routed screen</p>}
+        {(bottom) => (
+          <WebWorkspaceActive.Consumer>
+            {(active) => (
+              <>
+                <i data-testid="navigators" />
+                {active ? <p data-clearance={bottom}>routed screen</p> : null}
+              </>
+            )}
+          </WebWorkspaceActive.Consumer>
+        )}
       </WorkspaceClearance.Consumer>
     </ExpoBrowserShell>,
   );
@@ -385,6 +399,24 @@ it("confirms an email from its link with Sonner progress, then opens Today", asy
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+it("returns to the app connection that waited for the confirmed email", async () => {
+  const request = packAuthorizeRequest({
+    client_id: "client",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+    redirect_uri: "https://claude.ai/callback",
+    resource: "https://mcp.nohmi.xyz/mcp",
+  });
+  rememberPendingConnect(`?request=${request}`);
+  h.me = unauthorized;
+  h.path = "/";
+  h.params = { verifyEmail: "secret" };
+  h.routes["/v1/auth/email-verification/confirm"] = () => json(200, { user: account() });
+  shell();
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith(`/connect?request=${request}`));
+});
+
 it("reports an expired verification link through Sonner only", async () => {
   h.me = unauthorized;
   h.path = "/";
@@ -479,6 +511,8 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
   const host = await screen.findByRole("region", { name: "web host" });
   expect(host).toHaveAttribute("data-location", "/settings?page=desktop");
   expect(screen.queryByText("routed screen")).toBeNull();
+  // The Expo navigators stay registered under it, or Expo Router would reset them to Today.
+  expect(screen.getByTestId("navigators")).toBeInTheDocument();
   // The web host's manager pane is the shell's Expo conversation.
   expect(screen.getByRole("textbox", { name: "Message agent" })).toHaveAttribute(
     "data-embedded",

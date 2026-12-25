@@ -150,13 +150,18 @@ export function SpendingClimb({
         <ClipPath id={id}>
           <Rect width={last.x * step(progress, 0, 0.9)} height={height} />
         </ClipPath>
+        {/* The level so far, across the days to come. It has no edge of its own. */}
+        <LinearGradient id={`${id}level`} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset={0} stopColor={glow} stopOpacity={0} />
+          <Stop offset={1} stopColor={glow} stopOpacity={0.3} />
+        </LinearGradient>
         <LinearGradient id={`${id}fill`} x1="0" y1="0" x2="0" y2="1">
           <Stop offset={0} stopColor={fill} />
           <Stop offset={1} stopColor={deep} />
         </LinearGradient>
       </Defs>
       {/* The total so far, level across the days still to come. */}
-      <Path d={`M0 ${last.y} H390 V${height} H0Z`} fill={glow} opacity={0.18 * words} />
+      <Path d={`M0 ${last.y} H390 V${height} H0Z`} fill={`url(#${id}level)`} opacity={words} />
       <Path d={`${line} V${height} H0Z`} fill={`url(#${id}fill)`} {...clip} />
       <Path d={line} fill="none" stroke={glow} strokeWidth={3} strokeLinecap="round" {...clip} />
       {!edge && (

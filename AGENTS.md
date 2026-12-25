@@ -146,6 +146,25 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
 - Regression tests must assert Sonner delivery AND the absence of inline action-result copy.
   Follow `docs/design/feedback.md`; this rule takes precedence over generic inline-alert guidance.
 
+## Frontend Loading and Motion
+
+Before adding a loading state or an animation in Expo, read `docs/design/loading-and-motion.md` and
+ask these in order. The first yes decides:
+
+1. Is there something true to show already? Show it at once and refresh quietly.
+2. Is this the first load, and will something surely be there? `Placeholder`, or `waiting: true` on a
+   picture: the content's shape, the page's color.
+3. Might there be nothing to show? Show nothing until it is known.
+4. Is this the page's key element? `KeyElement` pops it in. One per page.
+5. Did something just happen that motion explains? `Arrive`, `DecisionStack`, `Pop` or `MeterFill`.
+
+Anything else appears without motion.
+
+- Workspaces fade, and nothing slides. The header and the bar hold still.
+- Workspaces stay mounted and load ahead of time. Poll through `useShownInterval`, and start
+  per-visit work with `useShown`, never on mount.
+- Times come from `motion` in `theme.ts`. A tap skips everything, and Reduce Motion shows the end state.
+
 ## Frontend Icons
 
 - reicon is the only permitted icon pack. Import every glyph from

@@ -53,11 +53,10 @@ trigger icon; selection accessories sit at the trailing end. Use the same glyph'
 solid states with workspace color for highlighted/selected identities. Unselected glyphs stay
 neutral. Prefer system interaction behavior wherever available.
 
-Switching workspaces replaces the workspace root. A horizontal back swipe never moves from one workspace to another. Workspace changes communicate a vertical relationship; pages within a workspace communicate a
-horizontal relationship. Animate contents inside stable search/body/tab-bar bounds, not the
-entire shell flying away. Keep transitions brief and responsive to rapid selection; interrupt
-rather than queue them. Respect Reduce Motion, avoid loading flashes and keep existing content
-visible during refresh. On iPhone the shared page stack moves inside the fixed shell.
+Switching workspaces changes the page inside a fixed shell. A horizontal back swipe never moves from one workspace to another. On iPhone a workspace fades in over the last one while the header and the bar hold still, and it
+opens on the page and at the place it was left. Nothing slides. A page opened from inside another
+uses the system's own push and swipe back. The times, the loading states and what may move are in
+[loading and motion](loading-and-motion.md#motion-in-the-expo-app).
 
 Workspace-specific tab definitions belong to the navigation registry. Selected icons use the
 solid counterpart and workspace color; unselected icons retain outline and neutral color. Give each icon an accessible name and selected state. Support drag selection with haptic feedback on native devices.

@@ -6,10 +6,10 @@ export const inboxPictureHeight = 250;
 /** The part of the canvas the letter fills, for the button laid over it. */
 export const letterBounds = { left: 64, top: 30, width: 262 };
 
-/** Wide and faint to close and brighter. */
+/** Wide and faint to close and brighter. The widest one closes just inside the drawing's top edge. */
 const rings = [
-  [226, 0.07],
-  [178, 0.1],
+  [188, 0.08],
+  [160, 0.1],
   [132, 0.14],
 ] as const;
 
@@ -33,7 +33,7 @@ export function InboxArt({
   return (
     <>
       {rings.map(([radius, opacity]) => (
-        <Circle key={radius} cx={195} cy={160} r={radius} fill="#ff7fae" opacity={opacity} />
+        <Circle key={radius} cx={195} cy={190} r={radius} fill="#ff7fae" opacity={opacity} />
       ))}
       {letter ? (
         <>

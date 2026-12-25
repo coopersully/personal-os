@@ -13,6 +13,7 @@ import {
   domainProfiles,
   mailRules,
   mailRuleWorkItems,
+  mailSenderScreens,
   mailThreads,
   migrateDatabase,
   users,
@@ -543,6 +544,30 @@ describe.sequential("connector service Mail synchronization", () => {
         unread: false,
       });
     });
+  });
+
+  it("leaves a blocked sender's filed mail out of the recap, as the counts do", async () => {
+    const owned = await fixture();
+    const receipt = (id: string, address: string) =>
+      remoteThread(id, start, {
+        arrivals: [],
+        from: { address, name: null },
+        subject: "Your receipt",
+      });
+    await sync(owned, [
+      receipt("wanted", "noreply@shop.example"),
+      receipt("blocked", "noreply@blocked.example"),
+    ]);
+    await database.db.insert(mailSenderScreens).values({
+      address: "noreply@blocked.example",
+      decidedAt: clock,
+      decision: "blocked",
+      userId: owned.user.id,
+    });
+    const recap = await mail.recap(owned.user.id);
+    expect(recap.items.map((item) => item.from?.address)).toEqual(["noreply@shop.example"]);
+    expect(recap.counts.filed).toBe(1);
+    expect((await mail.glance(owned.user.id)).counts.handledToday).toBe(1);
   });
 
   it("keeps a conversation's revision when a sync changes nothing", async () => {

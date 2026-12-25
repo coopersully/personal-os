@@ -1453,7 +1453,14 @@ export function createMailService({
           subject: mailThreads.subject,
         })
         .from(mailThreads)
-        .where(and(...inbox, ruleFileableSql(now()), gte(mailThreads.receivedAt, since)))
+        .where(
+          and(
+            ...inbox,
+            notBlockedSql(userId),
+            ruleFileableSql(now()),
+            gte(mailThreads.receivedAt, since),
+          ),
+        )
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(MAIL_RECAP_ITEM_LIMIT);
       const actions = await db

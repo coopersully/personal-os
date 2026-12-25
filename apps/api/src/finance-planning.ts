@@ -11,11 +11,11 @@ export function isIncomeCategory(category: string | null) {
   return category?.toUpperCase() === "INCOME";
 }
 
-/** Observations describe the ledger, never a promise that a bonus will repeat. */
-export function observedNetDeposits(
+/** Posted rows on the USD accounts the person plans with, each with its account. */
+function plannedRows(
   accounts: (typeof financeAccounts.$inferSelect)[],
   rows: (typeof financeTransactions.$inferSelect)[],
-  matched: Map<string, number>,
+  direction: "expense" | "income",
 ) {
   const included = accounts.filter((row) => row.includeInPlanning);
   const duplicates = new Set(financeProviderDuplicateGroups(included).flat());
@@ -30,7 +30,21 @@ export function observedNetDeposits(
       !["connected", "manual"].includes(account.status) ||
       account.userId !== row.userId ||
       row.pending ||
-      row.direction !== "income" ||
+      row.direction !== direction
+    )
+      return [];
+    return [{ account, row }];
+  });
+}
+
+/** Observations describe the ledger, never a promise that a bonus will repeat. */
+export function observedNetDeposits(
+  accounts: (typeof financeAccounts.$inferSelect)[],
+  rows: (typeof financeTransactions.$inferSelect)[],
+  matched: Map<string, number>,
+) {
+  return plannedRows(accounts, rows, "income").flatMap(({ account, row }) => {
+    if (
       row.transferGroupId ||
       row.reconciliationStatus !== "not_applicable" ||
       !isIncomeCategory(row.category)
@@ -42,6 +56,24 @@ export function observedNetDeposits(
     );
     return amount ? [{ ...row, amount }] : [];
   });
+}
+
+/**
+ * What the person bought on the accounts `observedNetDeposits` reads, before refunds.
+ * `moved` holds the rows that buy nothing: card payments, transfers and duplicates.
+ */
+export function observedPurchaseCents(
+  accounts: (typeof financeAccounts.$inferSelect)[],
+  rows: (typeof financeTransactions.$inferSelect)[],
+  moved: ReadonlySet<string>,
+) {
+  return plannedRows(accounts, rows, "expense").reduce(
+    (sum, { account, row }) =>
+      moved.has(row.id)
+        ? sum
+        : sum + (financeOwnedBalanceCents(row.amount, account.ownershipShareBps) ?? 0),
+    0,
+  );
 }
 
 export function profileMonthlyNet(

@@ -196,7 +196,16 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
           />
         </>
       )}
-      {!detail && <MoreCircle tone={tone} actions={actions} />}
+      {detail ? null : page?.close ? (
+        <HeaderCircle
+          icon="cancel"
+          label={page.close.label}
+          tone={tone}
+          onPress={page.close.onPress}
+        />
+      ) : (
+        <MoreCircle tone={tone} actions={actions} />
+      )}
     </View>
   );
 }

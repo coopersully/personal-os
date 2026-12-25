@@ -45,6 +45,8 @@ export type PictureProps = {
   art: ReactNode | ((height: number) => ReactNode);
   /** A drawing given as a function can be drawn at any height, so a short phone gets a lower one. */
   artHeight: number;
+  /** How far the drawing starts up behind the words, for a title of one line. */
+  tuck?: number | undefined;
   /** Everything the drawing shows, in words, when the title and detail don't already say it. */
   artLabel?: string | undefined;
   /** Parts to tap. Their labels are how VoiceOver reads the drawing. */
@@ -155,6 +157,7 @@ export function Picture({
   actions,
   art,
   artHeight,
+  tuck = 0,
   artLabel,
   spots,
   inset = 0,
@@ -193,7 +196,7 @@ export function Picture({
       <Sky palette={palette} />
       {fading && <FadingSky palette={fading} onDone={() => setFading(null)} />}
       <View style={{ paddingHorizontal: 18 }}>{lead}</View>
-      <KeyElement ready={!waiting} style={{ paddingHorizontal: 18 }}>
+      <KeyElement ready={!waiting} style={{ paddingHorizontal: 18, zIndex: tuck ? 1 : undefined }}>
         {waiting ? (
           <WaitingWords ink={palette.ink} label={title} figure={titleSize === "small"} />
         ) : (
@@ -244,7 +247,7 @@ export function Picture({
         ready={!waiting}
         after={motion.step * 2}
         origin="center bottom"
-        style={{ marginTop: 12 }}
+        style={{ marginTop: 12 - tuck * scale }}
       >
         <View
           pointerEvents="none"

@@ -9,6 +9,8 @@ export type HeaderTrailing = ReactNode | ((tone: { ink: string; fill: string }) 
 export type HeaderPage = {
   /** Rows of the "…" menu, above the usual ones. */
   menu?: readonly RowAction[];
+  /** An X in the place of "…", while something lies over the page. */
+  close?: { label: string; onPress: () => void };
   /** Turns the header into a detail page's: Back, a centered title and "…". */
   detail?: {
     title: string;
@@ -44,7 +46,7 @@ export function useWorkspaceHeader(page: HeaderPage) {
   latest.current = page;
   const focused = useRef(false);
   const show = useCallback(() => {
-    const { menu, detail } = latest.current;
+    const { menu, close, detail } = latest.current;
     publish({
       owner,
       page: {
@@ -52,6 +54,10 @@ export function useWorkspaceHeader(page: HeaderPage) {
           ...action,
           onPress: () => latest.current.menu?.find(({ id }) => id === action.id)?.onPress(),
         })),
+        close: close && {
+          label: close.label,
+          onPress: () => latest.current.close?.onPress(),
+        },
         detail: detail && {
           ...detail,
           ...(detail.onBack && { onBack: () => latest.current.detail?.onBack?.() }),
@@ -73,6 +79,7 @@ export function useWorkspaceHeader(page: HeaderPage) {
   // Rows are new objects on every render, so only a real change is told.
   const shape = JSON.stringify([
     page.menu?.map(({ onPress: _, ...action }) => action),
+    page.close?.label,
     page.detail && { title: page.detail.title, back: !!page.detail.onBack },
   ]);
   const { trailing } = page.detail ?? {};

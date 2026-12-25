@@ -4178,6 +4178,30 @@ it("retains transaction search and status while a new period's summary is pendin
   expect(screen.getByRole("button", { name: "Pending" }).getAttribute("aria-pressed")).toBe("true");
 });
 
+it("searches every date when the page's dates have no match", async () => {
+  h.params = { mode: "Transactions", period: "week" };
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
+  mount(<FinanceSpendingScreen />);
+  fireEvent.change(await screen.findByLabelText("Search transactions"), {
+    target: { value: "harbor" },
+  });
+  expect(await screen.findByText("Nothing matches “harbor” in these dates.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Search all dates" }));
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "harbor", from: undefined, to: undefined }),
+    ),
+  );
+  expect(await screen.findByText("Nothing matches “harbor”.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Search all dates" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "All dates" }));
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions.mock.calls.at(-1)?.[0].from).toBeTruthy(),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Clear search" }));
+  expect(screen.getByLabelText("Search transactions")).toHaveProperty("value", "");
+});
+
 it("preserves a typed note and rebases its revision after saving a category on the same transaction", async () => {
   const updated = { ...transaction, category: "Travel", updatedAt: "2026-11-10T12:00:00Z" };
   h.api.updateFinanceTransaction.mockImplementation(async (_id, input) => {

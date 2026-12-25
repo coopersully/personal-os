@@ -2254,6 +2254,28 @@ it("retains an exact typed Finance answer on needs_input without reporting succe
   expectResultSaidOnce();
 });
 
+it("sends a question with a nested answer to the chat instead of asking for code", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  h.params = { view: "For you", review: `finance-question:${id}` };
+  h.api.listFinanceQuestions.mockResolvedValue([
+    {
+      id,
+      actionKind: "profile",
+      revision: "f".repeat(64),
+      choices: [],
+      why: "The plan needs it.",
+      prompt: "How is your pay split?",
+      expectedAnswer: [{ name: "split", type: "object_array", required: true }],
+    },
+  ]);
+  mount(reviewsPage());
+  expect(await screen.findByText("How is your pay split?")).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+  press("Answer in chat");
+  expect(h.navigate).toHaveBeenCalledWith("/finances/assistant?view=Conversation");
+});
+
 it("answers a reimbursement expense without exposing structured payloads", async () => {
   const id = "11111111-1111-4111-8111-111111111111";
   h.params = { view: "For you", review: `finance-question:${id}` };
@@ -2404,16 +2426,14 @@ it.each([
     mount(reviewsPage());
     await screen.findByLabelText("Notes");
     type("Notes", "Renewal, Bonus");
-    type("Planning", "{}");
-    type("Debts", "[]");
+    expect(screen.queryByLabelText("Planning")).toBeNull();
+    expect(screen.queryByLabelText("Debts")).toBeNull();
     press("Answer");
     await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
     expect(h.api.listFinanceQuestions).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText("Notes")).toHaveValue("Renewal, Bonus");
     expect(JSON.parse(h.api.answerFinanceQuestion.mock.calls[0][1])).toEqual({
       notes: ["Renewal", "Bonus"],
-      planning: {},
-      debts: [],
     });
     expect(h.success).not.toHaveBeenCalled();
   },

@@ -170,9 +170,8 @@ export function useTodayData() {
   // Only the page on screen says what failed. Opened again, it says so then.
   const onScreen = useShown();
   useEffect(() => {
-    if (!onScreen) return;
     if (failed && actionFailure.current === glance.errorUpdateCount) return;
-    if (failed && !shown.current) {
+    if (failed && onScreen && !shown.current) {
       shown.current = true;
       actionToast("Today couldn’t refresh.").problem({
         id: feedbackId,

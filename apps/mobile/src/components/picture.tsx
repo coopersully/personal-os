@@ -237,8 +237,9 @@ export function Picture({
             {detail}
           </Text>
         )}
-        {actions}
       </KeyElement>
+      {/* A button holds still while the words above it pop. */}
+      {!!actions && <View style={{ paddingHorizontal: 18 }}>{actions}</View>}
       <KeyElement
         ready={!waiting}
         after={motion.step * 2}

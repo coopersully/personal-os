@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ShownPage } from "../../navigation/shown";
 import { errorMessage } from "../tasks/data";
 import { openGlancePath, stillSyncingLine, useTodayData } from "./live-data";
 
@@ -343,6 +344,31 @@ it("keeps cached data on a background failure with one retryable notice, cleared
   act(() => lastAction(h.toast.error)?.onClick());
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("today-glance-owner"));
   expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("says a new failure on return, after recovering while another workspace was open", async () => {
+  const view = mount();
+  const page = (shown: boolean) => (
+    <QueryClientProvider client={view.client}>
+      <ShownPage shown={shown}>
+        <Consumer />
+      </ShownPage>
+    </QueryClientProvider>
+  );
+  view.rerender(page(true));
+  await screen.findByText("Loaded");
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  await act(async () => h.listener?.("active"));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  view.rerender(page(false));
+  h.api.getTodayGlance.mockResolvedValue(current);
+  await act(async () => h.listener?.("active"));
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("today-glance-owner"));
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  await act(async () => h.listener?.("active"));
+  expect(h.toast.error).toHaveBeenCalledOnce();
+  view.rerender(page(true));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
 });
 
 it("keeps an independent background failure visible during a Mail retry", async () => {

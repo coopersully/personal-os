@@ -64,7 +64,9 @@ The best loading state is the one nobody sees. Motion is for the one thing the p
 
 ### Five questions
 
-Ask in order, for anything that loads, opens or changes. The first yes decides.
+Ask for anything that loads, opens or changes. Questions 1 to 3 decide what shows while it loads, and
+4 and 5 decide whether it moves. In each part, the first yes decides, so a page that opens with what
+it already has still pops its key element.
 
 | | Question | What the person sees | In Expo |
 | --- | --- | --- | --- |

@@ -154,8 +154,9 @@ settings error must use Sonner.
 
 ## Frontend Loading and Motion
 
-Before adding a loading state or an animation in Expo, read `docs/design/loading-and-motion.md` and
-ask these in order. The first yes decides:
+Before adding a loading state or an animation in Expo, read `docs/design/loading-and-motion.md`.
+Questions 1 to 3 decide what shows while it loads, 4 and 5 whether it moves. In each part, the first
+yes decides:
 
 1. Is there something true to show already? Show it at once and refresh quietly.
 2. Is this the first load, and will something surely be there? `Placeholder`, or `waiting: true` on a
@@ -164,12 +165,13 @@ ask these in order. The first yes decides:
 4. Is this the page's key element? `KeyElement` pops it in. One per page.
 5. Did something just happen that motion explains? `Arrive`, `DecisionStack`, `Pop` or `MeterFill`.
 
-Anything else appears without motion.
+Anything else appears without motion. Content that was already there still pops if it is the key element.
 
 - Workspaces fade and never slide. The header and the bar hold still. Records keep the system push.
 - Workspaces stay mounted and load ahead of time. Poll through `useShownInterval`, and start
   per-visit work with `useShown`, never on mount.
-- Times come from `motion` in `theme.ts`. A tap skips everything, and Reduce Motion shows the end state.
+- Times come from `motion` in `theme.ts`. A tap skips everything but the workspace
+  fade, which never holds up a tap. Reduce Motion shows the end state.
 
 ## Press and Hold, Swipes
 

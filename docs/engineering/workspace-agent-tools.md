@@ -20019,19 +20019,18 @@ Revoke this schedule's local execution binding and stored fire credentials. This
 
 ## save_domain_profile
 
-Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. A saved draft is not approval. Activating Finance guidance requires finances:write, finances:execute and enabled review bypass; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.
+Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. An update keeps the saved categories, instructions, preferences and sourceContexts you leave out; send an empty value to clear one. status defaults to draft, also on an update, and a saved draft is not approval. Activating Finance guidance requires finances:write, finances:execute and enabled review bypass; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.
 
 - Domain: assistant; stage: commit; policy: approve_each.
 - Grants (any): reminders:write, tasks:write, calendar:write, mail:write, goals:write, finances:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `upsertDomainProfile`.
+- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getDomainProfile`, `upsertDomainProfile`.
 
 ```json
 {
   "type": "object",
   "properties": {
     "categories": {
-      "default": [],
       "maxItems": 50,
       "type": "array",
       "items": {
@@ -20086,7 +20085,6 @@ Create or revise one domain preference profile after a short user interview. Sav
       "maximum": 9007199254740991
     },
     "instructions": {
-      "default": [],
       "maxItems": 100,
       "type": "array",
       "items": {
@@ -20101,7 +20099,6 @@ Create or revise one domain preference profile after a short user interview. Sav
       "maxLength": 1000
     },
     "preferences": {
-      "default": {},
       "type": "object",
       "propertyNames": {
         "type": "string",
@@ -20134,7 +20131,6 @@ Create or revise one domain preference profile after a short user interview. Sav
       }
     },
     "sourceContexts": {
-      "default": [],
       "maxItems": 50,
       "type": "array",
       "items": {

@@ -146,6 +146,12 @@ function blockInput(
   };
 }
 
+/** The event's notes with its old meeting link replaced by the new one, or taken out. */
+function notesWithLink(event: CalendarEventRecord, conferenceUrl: string | null): string | null {
+  if (!event.notes || !event.conferenceUrl) return event.notes;
+  return event.notes.replaceAll(event.conferenceUrl, conferenceUrl ?? "").trim() || null;
+}
+
 function connectedEventValues(remote: ConnectedEvent, timestamp: Date) {
   return {
     allDay: remote.allDay,
@@ -1986,12 +1992,15 @@ export function createCalendarService({
         ],
         context,
       );
+      // Providers keep the notes and the meeting link in one description, so send both.
       const providerChanges =
         changes.notes !== undefined &&
         changes.conferenceUrl === undefined &&
         before.conferenceUrl !== null
           ? { ...changes, conferenceUrl: before.conferenceUrl }
-          : changes;
+          : changes.conferenceUrl !== undefined && changes.notes === undefined
+            ? { ...changes, notes: notesWithLink(before, changes.conferenceUrl) }
+            : changes;
       const remote =
         sourceEffect !== null
           ? await ledger.run(sourceEffect, () =>

@@ -308,4 +308,45 @@ describe.sequential("events on a connected calendar", () => {
     changes = { home: [{ kind: "delete", remoteEventId: "holiday" }] };
     await sync();
   });
+
+  it("keeps an event's notes when a caller changes only its meeting link", async () => {
+    const oldLink = "https://zoom.us/j/1";
+    changes = {
+      home: [
+        {
+          event: remoteEvent("call", {
+            conferenceUrl: oldLink,
+            notes: `Bring the plan.\n\n${oldLink}`,
+          }),
+          kind: "upsert",
+        },
+      ],
+    };
+    await sync();
+    const [event] = await shown();
+    if (!event) throw new Error("The call is missing.");
+    updateEvent.mockImplementation(async (value) => ({
+      credentials: value,
+      value: remoteEvent("call", {
+        conferenceUrl: oldLink,
+        etag: `call-${clock}`,
+        notes: `Bring the plan.\n\n${oldLink}`,
+      }),
+    }));
+
+    await service.updateEvent(event.id, { conferenceUrl: "https://zoom.us/j/2" }, context());
+    expect(updateEvent.mock.lastCall?.[4]).toEqual({
+      conferenceUrl: "https://zoom.us/j/2",
+      notes: "Bring the plan.\n\nhttps://zoom.us/j/2",
+    });
+
+    clock += 1_000;
+    await service.updateEvent(event.id, { conferenceUrl: null }, context());
+    expect(updateEvent.mock.lastCall?.[4]).toEqual({
+      conferenceUrl: null,
+      notes: "Bring the plan.",
+    });
+    changes = { home: [{ kind: "delete", remoteEventId: "call" }] };
+    await sync();
+  });
 });

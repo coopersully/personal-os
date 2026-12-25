@@ -45,6 +45,8 @@ export type EventDraft = {
   endInstant?: string;
   /** Retained across unresolved start edits; an explicit end edit clears it. */
   automaticDurationMinutes?: number;
+  /** The same for an all-day event, in whole days. */
+  automaticDays?: number;
 };
 
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -123,6 +125,10 @@ const dayNumber = (date: string) => {
   const { year, month, day } = parseLocalDate(date);
   return Date.UTC(year, month - 1, day) / 86_400_000;
 };
+/** Whether a date is a complete calendar date; "2026-11-" and "2026-02-31" are not. */
+const isRealDate = (date: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+  localDateToIso(addLocalDays(parseLocalDate(date), 0)) === date;
 
 function wallClock(instant: Date, timeZone: string) {
   return {
@@ -149,11 +155,7 @@ export function newEventDraft(
 ): EventDraft {
   const current = wallClock(now, timeZone);
   // Only a real calendar date is taken from the link; "2026-02-31" is not one.
-  const real =
-    !!day &&
-    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
-    localDateToIso(addLocalDays(parseLocalDate(day), 0)) === day;
-  const date = real ? (day as string) : current.date;
+  const date = day && isRealDate(day) ? day : current.date;
   const nextHour = (Math.floor(minuteOf(current.time) / 60) + 1) * 60;
   const picked = !!time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
   const start = picked
@@ -296,10 +298,13 @@ export function withStart(
   timeZone = draft.timeZone ?? timeZone;
   const next = { ...draft, ...change };
   if (draft.allDay) {
-    const days = dayNumber(draft.endDate) - dayNumber(draft.startDate);
-    if (days < 0) return next;
+    const days = draft.automaticDays ?? dayNumber(draft.endDate) - dayNumber(draft.startDate);
+    if (!(days >= 0)) return next;
+    const automatic = { ...next, automaticDays: days };
+    // The browser's date field is typed a character at a time; the end waits for a whole date.
+    if (!isRealDate(next.startDate)) return automatic;
     return {
-      ...next,
+      ...automatic,
       endDate: localDateToIso(addLocalDays(parseLocalDate(next.startDate), days)),
     };
   }
@@ -351,7 +356,7 @@ export function withEnd(
   draft: EventDraft,
   change: { endDate?: string; endTime?: string; endInstant?: string },
 ): EventDraft {
-  return { ...draft, ...change, automaticDurationMinutes: undefined };
+  return { ...draft, ...change, automaticDurationMinutes: undefined, automaticDays: undefined };
 }
 
 /** Turning All day on for an event shorter than a day makes it that one day, not two. */
@@ -359,11 +364,23 @@ export function withAllDay(draft: EventDraft, allDay: boolean, timeZone: string)
   const span = draftSpan(draft, "local", timeZone);
   const length = span ? Date.parse(span.endsAt) - Date.parse(span.startsAt) : 0;
   const short = allDay && !draft.allDay && length > 0 && length < 86_400_000;
+  // Turned off again, an event that ran past midnight ends on the next day as it did before.
+  const late =
+    !allDay &&
+    draft.allDay &&
+    draft.endDate === draft.startDate &&
+    draft.endTime <= draft.startTime &&
+    isRealDate(draft.startDate);
   return {
     ...draft,
     allDay,
-    endDate: short ? draft.startDate : draft.endDate,
+    endDate: short
+      ? draft.startDate
+      : late
+        ? localDateToIso(addLocalDays(parseLocalDate(draft.startDate), 1))
+        : draft.endDate,
     automaticDurationMinutes: undefined,
+    automaticDays: undefined,
   };
 }
 
@@ -401,7 +418,8 @@ export function draftProblem(draft: EventDraft, timeZone: string): string | null
     } catch (error) {
       return (error as Error).message;
     }
-  }
+  } else if (!isRealDate(draft.startDate)) return "Choose a start date before saving.";
+  else if (!isRealDate(draft.endDate)) return "Choose an end date before saving.";
   const ordered = draft.allDay
     ? dayNumber(draft.endDate) >= dayNumber(draft.startDate)
     : draftInstant(draft, "end", timeZone) > draftInstant(draft, "start", timeZone);

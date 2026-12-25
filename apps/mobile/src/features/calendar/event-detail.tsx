@@ -85,8 +85,9 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   }, []);
   // Blocks linked to the same occurrence on another calendar come with the list read.
   const { event } = useEventOccurrence(query.data);
-  if (!event) {
-    const gone = !id || isNotFound(query.error);
+  // A read event stays cached after it is deleted elsewhere, so the latest answer decides.
+  const gone = !id || isNotFound(query.error);
+  if (!event || gone) {
     return (
       <Chrome>
         <Screen chrome={hasPictures} refreshScope={["calendar", "settings"]}>

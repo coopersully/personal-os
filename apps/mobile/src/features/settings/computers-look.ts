@@ -1,7 +1,6 @@
 import type { Computer, ComputerDay, ComputerQuestion, ComputerRoom } from "@personal-os/domain";
 import { byteWords } from "@personal-os/domain";
-import type { PicturePalette } from "../../components/picture-palette";
-import { nightPalette } from "./agents-night";
+import { type PicturePalette, picturePalette } from "../../components/picture-palette";
 
 const day = 86_400_000;
 const daysTo = (value: string) => Date.parse(`${value}T00:00:00Z`) / day;
@@ -9,7 +8,7 @@ const daysTo = (value: string) => Date.parse(`${value}T00:00:00Z`) / day;
 export type ComputerTone = "okay" | "tight" | "fog";
 /** The sky behind a computer: night when it is fine, amber when it is filling up, gray when off. */
 export const computerPalettes: Record<ComputerTone, PicturePalette> = {
-  okay: nightPalette,
+  okay: picturePalette.night,
   tight: { top: "#2a1c08", bottom: "#5a3a0c", ink: "#ffffff", dark: true },
   fog: { top: "#22242a", bottom: "#474a54", ink: "#ffffff", dark: true },
 };

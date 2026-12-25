@@ -91,7 +91,7 @@ function Access({ computer }: { computer: Computer }) {
         <PageRow leading={<RowTile icon="trash" color={rowTone.ink} />} title="Delete anything" />
         <PageRow leading={<RowTile icon="refresh" color={rowTone.ink} />} title="Restart it" />
       </RowGroup>
-      <PageNote text="Upkeep that runs on its own only looks. No app gets a terminal through nohmi." />
+      <PageNote text="Upkeep that runs on its own never reaches it. No app gets a terminal through nohmi." />
     </PhonePage>
   );
 }

@@ -91,7 +91,7 @@ function Phone() {
   const some = !!data?.computers.length;
   return (
     <View style={{ flex: 1 }}>
-      <PageBar title="Devices" menu={[addAction]} />
+      <PageBar title="Devices" menu={[addAction]} back={{ label: "Settings", href: "/settings" }} />
       <PictureScreen
         tabBar={false}
         refreshScope={["settings"]}

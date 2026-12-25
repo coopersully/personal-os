@@ -1,8 +1,8 @@
-import { byteWords, type Computer, roomSentence } from "@personal-os/domain";
+import { aboutComputer, byteWords, type Computer, roomSentence } from "@personal-os/domain";
 import { View } from "react-native";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
-import { dayAndTime, shortDate } from "../../components/when";
+import { relativeTime, shortDate } from "../../components/when";
 import { PageRow, RowGroup } from "../tasks/page-parts";
 import { openAction, useComputerChange } from "./computers-data";
 import { computerVitals, localDay, longDay, updatesWords } from "./computers-look";
@@ -74,7 +74,7 @@ const backupFact = ({ reading }: Computer): Fact => ({
   icon: "history",
   title: "nohmi’s backup",
   value:
-    reading?.nohmi && (reading.nohmi.backupAt ? dayAndTime(reading.nohmi.backupAt) : "None yet"),
+    reading?.nohmi && (reading.nohmi.backupAt ? relativeTime(reading.nohmi.backupAt) : "None yet"),
 });
 export function safetyFacts(computer: Computer): Fact[] {
   const copy = computer.reading?.copy;
@@ -109,7 +109,7 @@ export function DeviceFacts({ computer }: { computer: Computer }) {
 /** Why a computer that is off can or can't be woken, in one sentence. */
 export const wakeNote = ({ can, wokenBy }: Computer) =>
   can.includes("wake") && wokenBy
-    ? `${wokenBy} sends the wake-up over your home network. It works when this one is asleep, not when it’s shut down.`
+    ? `${aboutComputer(wokenBy)} sends the wake-up over your home network. It works when this one is asleep, not when it’s shut down.`
     : "nohmi can’t wake it yet. That needs another of your computers on at the same place.";
 
 export function DeviceWake({ computer }: { computer: Computer }) {

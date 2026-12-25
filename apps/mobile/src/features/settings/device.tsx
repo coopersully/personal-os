@@ -1,4 +1,5 @@
 import {
+  aboutComputer,
   byteWords,
   type Computer,
   type ComputerOverview,
@@ -68,11 +69,14 @@ export function DeviceScreen() {
   );
 }
 
-const hillSize = { width: 390, height: 208 };
+const phoneHill = { width: 390, height: 208 };
 
 function Device({ computer, overview }: { computer: Computer; overview: ComputerOverview }) {
   const change = useComputerChange();
   const [renaming, setRenaming] = useState(false);
+  // A window has its own width, so the drawing is made for it instead of stretched.
+  const [deskWidth, setDeskWidth] = useState(0);
+  const hillSize = hasPictures ? phoneHill : { width: deskWidth || 640, height: 240 };
   if (renaming) return <Rename computer={computer} onDone={() => setRenaming(false)} />;
   const { on, room, name, lastSeenAt } = computer;
   const today = localDay(new Date());
@@ -86,7 +90,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     : missed
       ? "It didn’t wake up"
       : !on
-        ? `${name} is off`
+        ? `${aboutComputer(name)} is off`
         : room
           ? `${byteWords(room.freeBytes)} free`
           : name;
@@ -109,7 +113,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     ) : (
       <ComputerShape
         computer={computer}
-        x={195}
+        x={hillSize.width / 2}
         base={164}
         scale={computer.kind === "mini" ? 2.1 : 1.6}
       />
@@ -164,7 +168,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
             <PageRow
               leading={<RowTile icon="location" color={rowTone.ink} />}
               title="It’s not on your home network"
-              detail={`${computer.wokenBy ?? "Your other computer"} can only wake what’s at home`}
+              detail={`${computer.wokenBy ? aboutComputer(computer.wokenBy) : "Your other computer"} can only wake what’s at home`}
             />
           </RowGroup>
         </>
@@ -198,6 +202,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
       <PhonePage refreshScope={["settings"]} footer={footer}>
         <PageBar title={name} menu={menu} back={devicesBack} />
         <View
+          onLayout={({ nativeEvent }) => setDeskWidth(Math.round(nativeEvent.layout.width))}
           style={{
             borderRadius: 26,
             overflow: "hidden",
@@ -219,9 +224,9 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
           <View accessible accessibilityRole="image" accessibilityLabel={label}>
             <Svg
               width="100%"
-              height={260}
-              viewBox={`0 0 390 ${height}`}
-              preserveAspectRatio={hill ? "none" : "xMidYMax meet"}
+              height={height}
+              viewBox={`0 0 ${hillSize.width} ${height}`}
+              preserveAspectRatio="xMidYMax meet"
             >
               {art}
             </Svg>
@@ -232,7 +237,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     );
   return (
     <View style={{ flex: 1 }}>
-      <PageBar title={name} menu={menu} />
+      <PageBar title={name} menu={menu} back={devicesBack} />
       <PictureScreen
         tabBar={false}
         refreshScope={["settings"]}
@@ -330,7 +335,7 @@ function Doing({ computer }: { computer: Computer }) {
   const levels = computer.access.length;
   return (
     <>
-      <SectionTitle title="Do something" />
+      {computer.on && <SectionTitle title="Do something" />}
       <RowGroup>
         {computer.on && (cleanup || clearing) && (
           <PageRow

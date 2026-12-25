@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Devices: your own computers
+
+- **Settings, Devices** shows each computer the person adds: whether it is on, how full it is and when it
+  fills up, how hard it works, and whether updates and backups are fine. It is on iPhone, Mac and web.
+- When storage runs low, one yes or no appears in Devices and Today, with the exact files behind it.
+- nohmi can wake a sleeping computer through another one at home, restart it, and restart itself.
+- Each connected app is Off, Look or Run on each computer, and starts at Off. A restart or a clear an app
+  asks for waits for the person.
+- A check outside nohmi opens an issue when nohmi stops answering, and closes it when it is back.
+- **Account and devices** in Settings is now **Account and sign-ins**. See the
+  [checklist](../issues/devices.md). No reporter is installed yet, and the iPhone pages need a new build.
+
 ## 2026-12-25 — The iPhone's workspaces are no longer blank
 
 - The iPhone's workspaces never told the tabs which pages to draw, so Today, Tasks, Mail, Finances and

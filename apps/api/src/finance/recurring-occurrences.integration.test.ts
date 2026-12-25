@@ -508,6 +508,45 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     await expect(remove(repayment.id)).rejects.toMatchObject(kept);
     await expect(remove(mistake.id)).resolves.toMatchObject({ data: { removed: true } });
   });
+  it("refuses to clear the category of a purchase whose reimbursement was cancelled", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const owner = {
+      principal: {
+        actorId: userId,
+        actorType: "user" as const,
+        scopes: new Set(["finances:read", "finances:write"] as const),
+        userId,
+      },
+      requestId: randomUUID(),
+    };
+    const spending = async () =>
+      (await f.service.listOverview(userId, "2026-03")).spendingThisMonth;
+    await database.db
+      .update(financeTransactionAllocations)
+      .set({ treatment: "reimbursable" })
+      .where(eq(financeTransactionAllocations.id, f.allocation.id));
+    await database.db.insert(financeReimbursements).values({
+      userId,
+      allocationId: f.allocation.id,
+      expectedAmount: 10000,
+      status: "cancelled",
+      cancelledAt: now(),
+      rationale: "Paid by me after all",
+    });
+    expect(await spending()).toBe(100);
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: null }, owner),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("reimbursement"),
+    });
+    expect(await spending()).toBe(100);
+    await expect(
+      f.service.updateTransaction(f.actual.id, { category: "Rent" }, owner),
+    ).resolves.toMatchObject({ category: "Rent" });
+    expect(await spending()).toBe(100);
+  });
   it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
     const f = await fixture();
     const userId = f.user.id;

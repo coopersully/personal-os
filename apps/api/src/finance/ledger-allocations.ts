@@ -107,8 +107,9 @@ export async function assertAllocationsMayBeReplaced(
 /**
  * Clears the active breakdown just before its replacement is written. Bill matches are append-only
  * and keep pointing at the part they counted, so that part stays as invalidated history and the
- * match reads as out of date. With nothing to replace it, the purchase would read as a split
- * awaiting review and drop out of spending, so that asks for a category instead.
+ * match reads as out of date. A cancelled reimbursement keeps its part the same way. With nothing to
+ * replace it, the purchase would read as a split awaiting review and drop out of spending, so that
+ * asks for a category instead.
  */
 export async function clearActiveAllocations(
   tx: FinanceActionWriteExecutor,
@@ -155,6 +156,25 @@ export async function clearActiveAllocations(
             matched.map((item) => item.id),
           ),
         ),
+      );
+  }
+  if (!replaced) {
+    const [reimbursed] = await tx
+      .select({ id: financeReimbursements.id })
+      .from(financeReimbursements)
+      .innerJoin(
+        financeTransactionAllocations,
+        and(
+          eq(financeTransactionAllocations.userId, financeReimbursements.userId),
+          eq(financeTransactionAllocations.id, financeReimbursements.allocationId),
+        ),
+      )
+      .where(own)
+      .limit(1);
+    if (reimbursed)
+      throw new AppError(
+        "conflict",
+        "This purchase had a reimbursement. Choose another category instead of clearing it.",
       );
   }
   await tx.delete(financeTransactionAllocations).where(active);

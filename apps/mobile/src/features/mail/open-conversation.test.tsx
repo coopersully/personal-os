@@ -409,3 +409,27 @@ it("asks before another draft or view replaces what was typed in the Drafts list
     confirm.mockRestore();
   }
 });
+
+it("moves on from a conversation that reading took off Unread to the ones beside it", async () => {
+  h.href = "/mail?unread=1";
+  render(wrap(<BrowserMailWorkspace />));
+  const name = (n: number) => ({ name: new RegExp(`Sender ${n}`) });
+  const gone = (n: number) =>
+    waitFor(() => expect(screen.queryByRole("button", name(n))).toBeNull());
+  const press = (key: string) => act(async () => void fireEvent.keyDown(document.body, { key }));
+
+  fireEvent.click(await screen.findByRole("button", name(2)));
+  expect(await screen.findByText("Text of Subject 2")).toBeVisible();
+  await read(2);
+  await gone(2);
+  await press("j");
+  expect(await screen.findByText("Text of Subject 3")).toBeVisible();
+  await read(3);
+  await gone(3);
+  await press("k");
+  expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+  await read(1);
+  await gone(1);
+  await choose("Archive");
+  expect(await screen.findByText("Text of Subject 4")).toBeVisible();
+});

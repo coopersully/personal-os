@@ -374,6 +374,55 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       expect.objectContaining({ status: "resolved" }),
     ]);
   });
+  it("advances a confirmed bill whose price moved a little or whose bank calls it a transfer", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const bill = {
+      userId,
+      accountId: f.account.id,
+      kind: "bill" as const,
+      cadence: "monthly" as const,
+      amountTolerance: 0,
+      sourceCurrencyCode: "USD",
+      nextExpectedDate: "2026-02-20",
+      confidence: 10000,
+      source: "user" as const,
+      status: "active" as const,
+    };
+    await database.db.insert(financeRecurringObligations).values([
+      { ...bill, merchant: "stream club", displayName: "Stream", expectedAmount: 814 },
+      { ...bill, merchant: "home rental", displayName: "Rent", expectedAmount: 500_000 },
+      { ...bill, merchant: "price jump", displayName: "Jump", expectedAmount: 1_000 },
+    ]);
+    const charge = {
+      userId,
+      accountId: f.account.id,
+      direction: "expense" as const,
+      currencyCode: "USD",
+      transactionDate: "2026-02-20",
+    };
+    await database.db.insert(financeTransactions).values([
+      { ...charge, merchant: "Stream Club", amount: 815 },
+      {
+        ...charge,
+        merchant: "Home Rental",
+        amount: 500_000,
+        reconciliationStatus: "candidate" as const,
+      },
+      { ...charge, merchant: "Price Jump", amount: 2_000 },
+    ]);
+    await f.service.refreshCashflowInsights(userId);
+    const rows = await database.db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
+    const next = Object.fromEntries(rows.map((row) => [row.displayName, row.nextExpectedDate]));
+    expect(next).toMatchObject({
+      Stream: "2026-03-20",
+      Rent: "2026-03-20",
+      Jump: "2026-02-20",
+    });
+  });
   it("does not infer settlement from partial, foreign, pending, ambiguous or off-account charges", async () => {
     const f = await fixture();
     const userId = f.user.id;

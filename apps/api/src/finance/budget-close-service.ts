@@ -11,6 +11,7 @@ import {
   type FinanceMonthCloseBlocker,
   type FinanceMonthCloseReceipt,
   finalDayOfMonth,
+  financeAccountFeedsSpending,
   financeForecastScorecard,
   financeMonthCloseReceiptSchema,
   financeMonthCloseSchema,
@@ -77,9 +78,10 @@ async function readScope(
     now: () => asOf,
   }).getQualification(userId, period, tx);
   const qualified = read.state === "qualified" ? read.qualification : null;
-  const accounts = await tx
+  const planned = await tx
     .select({
       id: financeAccounts.id,
+      kind: financeAccounts.kind,
       name: financeAccounts.name,
       currency: financeAccounts.currencyCode,
       planning: financeAccounts.includeInPlanning,
@@ -93,6 +95,9 @@ async function readScope(
           : eq(financeAccounts.includeInPlanning, true),
       ),
     );
+  // An investment's balance moves with the market, so its activity can never explain it. It holds no
+  // spending to close, unless the person's own budget names it.
+  const accounts = qualified ? planned : planned.filter(financeAccountFeedsSpending);
   const blockers: FinanceMonthCloseBlocker[] = [];
   const unsupported = accounts.filter((row) => !row.planning || row.currency !== "USD");
   if (unsupported.length)

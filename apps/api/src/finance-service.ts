@@ -113,6 +113,7 @@ import {
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
+  financeSetupNextDateAfter,
   financeSpendingAssumptionText,
   financeTransferPairDecisionSchema,
   idSchema,
@@ -255,7 +256,7 @@ import {
   nextRuleVersion,
   previewRule,
 } from "./finance/rule-preview.js";
-import { carrySchedule, observedPayAdvance } from "./finance/schedule-revision.js";
+import { carrySchedule, observedPayAdvance, payTolerance } from "./finance/schedule-revision.js";
 import { createSetupService } from "./finance/setup-service.js";
 import {
   financeSpendingLocalDate,
@@ -4234,7 +4235,7 @@ export function createFinanceService({
       const lower = amounts[Math.ceil(amounts.length / 2) - 1];
       if (upper === undefined || lower === undefined) continue;
       const expectedAmount = Math.round((upper + lower) / 2);
-      const tolerance = Math.max(500, Math.round(expectedAmount * 0.08));
+      const tolerance = payTolerance(expectedAmount);
       const confidence =
         cadence.regular &&
         depositDates.length >= 4 &&
@@ -4254,6 +4255,7 @@ export function createFinanceService({
           expectedAmount,
           lastObservedDate: last.transactionDate,
           nextExpectedDate:
+            ("next" in cadence ? cadence.next : null) ??
             nextPayCalendarDate(last.transactionDate, cadence.cadence, cadence.days) ??
             dateAfter(last.transactionDate, cadence.average),
           payer: existing[0]?.payer ?? payer,
@@ -4744,7 +4746,12 @@ export function createFinanceService({
             : existing[0]
               ? {}
               : { merchantId: null }),
-          nextExpectedDate: dateAfter(last.transactionDate, cadence.average),
+          // The same day next month, not an average gap that drifts away from it.
+          nextExpectedDate: financeSetupNextDateAfter(
+            last.transactionDate,
+            cadence.cadence,
+            dateAfter(last.transactionDate, 1),
+          ),
           source: "inferred" as const,
           status:
             kind === "subscription" && highConfidence
@@ -10496,13 +10503,36 @@ export function createFinanceService({
           };
           const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, scope);
           const projection = projectFinanceSpending(evidence, scope);
+          const categories = await tx
+            .select({ id: financeCategories.id, name: financeCategories.name })
+            .from(financeCategories)
+            .where(eq(financeCategories.userId, userId));
           const budgetByMonth = new Map<string, number>();
+          const limitedByMonth = new Map<string, Set<string>>();
           for (const item of budgets) {
             if (!months.has(item.month)) continue;
             budgetByMonth.set(item.month, (budgetByMonth.get(item.month) ?? 0) + item.limit);
+            // Matched the way category budgets are: a legacy limit may carry only a label.
+            const named = categories.filter((category) => category.name === item.category);
+            const id = item.categoryId ?? (named.length === 1 ? named[0]?.id : undefined);
+            const label = categories.find((category) => category.id === item.categoryId)?.name;
+            const limited = limitedByMonth.get(item.month) ?? new Set<string>();
+            if (id) limited.add(id);
+            limited.add(`label:${label ?? item.category}`);
+            limitedByMonth.set(item.month, limited);
           }
+          const unlinked = new Map(evidence.transactions.map((row) => [row.id, row.category]));
           const spendingByDate = new Map<string, number>();
           for (const item of projection.contributions) {
+            // Rent with no limit says nothing about whether the limits are on pace.
+            const limited = limitedByMonth.get(item.date.slice(0, 7));
+            if (
+              limited &&
+              !(item.categoryId
+                ? limited.has(item.categoryId)
+                : !item.allocationId && limited.has(`label:${unlinked.get(item.transactionId)}`))
+            )
+              continue;
             spendingByDate.set(item.date, (spendingByDate.get(item.date) ?? 0) + item.netCents);
           }
           const visibleDates = new Set(dates);

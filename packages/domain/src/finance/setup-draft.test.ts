@@ -93,6 +93,20 @@ describe("projectFinanceSetupDraft", () => {
     });
   });
 
+  it("does not reserve a bill from checking when a card pays it", () => {
+    const onCard = { ...rent, accountId: card.id, currencyCode: "USD" };
+    const draft = projectFinanceSetupDraft(base({ obligations: [onCard] }));
+    expect(draft.verdict).toMatchObject({
+      amountCents: 250_000,
+      billsBeforePaydayCents: 0,
+      billsBeforePaydayCount: 0,
+      cardBalancesExcluded: true,
+    });
+    // It is still a bill, and still part of the monthly plan.
+    expect(draft.bills).toHaveLength(1);
+    expect(draft.plan.billsMonthlyCents).toBe(120_000);
+  });
+
   it("uses only explicitly reviewed current pay, never an older inferred or expired date", () => {
     const legacy = { ...payroll, id: id(11), reviewed: false, nextExpectedDate: "2026-12-08" };
     const pending = projectFinanceSetupDraft(base({ incomeStreams: [legacy] }));

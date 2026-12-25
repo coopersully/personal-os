@@ -6741,7 +6741,8 @@ describe.sequential("finance service", () => {
     });
     await expect(service.getBudgetPace(owner.id, "month")).resolves.toMatchObject({
       cells: expect.arrayContaining([
-        expect.objectContaining({ date: "2026-07-19", spent: 62.14 }),
+        // Health and Personal Care have limits. The $30 of groceries has none.
+        expect.objectContaining({ date: "2026-07-19", spent: 32.14 }),
       ]),
     });
     await expect(service.exportData(owner.id)).resolves.toMatchObject({
@@ -8186,9 +8187,10 @@ describe.sequential("finance service", () => {
     ]);
     await expect(service.getBudgetPace(cardUser.id, "month")).resolves.toMatchObject({
       cells: expect.arrayContaining([
-        // Cumulative: the settled payment and its receipt add nothing on the 10th and 11th.
-        expect.objectContaining({ date: "2026-07-11", spent: 40 }),
-        expect.objectContaining({ date: "2026-07-12", spent: 117 }),
+        // Cumulative: the settled payment and its receipt add nothing on the 10th and 11th, and
+        // the $40 in a category with no limit is not measured against this one.
+        expect.objectContaining({ date: "2026-07-11", spent: 0 }),
+        expect.objectContaining({ date: "2026-07-12", spent: 77 }),
       ]),
     });
 
@@ -9799,6 +9801,20 @@ describe.sequential("finance service", () => {
         context,
       );
     }
+    // No limit covers rent, so it cannot put the limits over pace.
+    await service.createTransaction(
+      {
+        accountId: account.id,
+        amount: 2_850,
+        category: "Housing",
+        categoryConfidence: 1,
+        date: "2026-07-19",
+        direction: "expense",
+        merchant: "Home rental",
+        notes: null,
+      },
+      context,
+    );
     const [weekPace, monthPace, yearPace] = await Promise.all([
       service.getBudgetPace(userId, "week"),
       service.getBudgetPace(userId, "month"),
@@ -10560,7 +10576,7 @@ describe.sequential("finance service", () => {
       spendingThisMonth: 19,
     });
     await expect(service.getBudgetPace(owner.id, "month")).resolves.toMatchObject({
-      cells: expect.arrayContaining([expect.objectContaining({ date: "2026-07-19", spent: 19 })]),
+      cells: expect.arrayContaining([expect.objectContaining({ date: "2026-07-19", spent: 12 })]),
     });
     await expect(
       createFinanceStatusService({

@@ -32,10 +32,13 @@ function nextBillDate(bill: Bill, due: string, anchor: string | undefined) {
   return next > due ? next : null;
 }
 
+/** Tax rounding does not make it another bill. A real price change or part payment still waits. */
+const chargeTolerance = (amount: number) => Math.max(5, Math.round(amount * 0.005));
+
 function plausible(bill: Bill, row: Charge, due: string) {
   if (
     row.accountId !== bill.accountId ||
-    row.amount !== bill.expectedAmount ||
+    Math.abs(row.amount - bill.expectedAmount) > chargeTolerance(bill.expectedAmount) ||
     Math.abs(Date.parse(row.transactionDate) - Date.parse(due)) >
       (bill.cadence === "weekly" ? 2 : 3) * 86400000
   )
@@ -134,7 +137,9 @@ export async function advanceConfirmedBills(
       row.direction !== "expense" ||
       row.amount <= 0 ||
       row.transferGroupId ||
-      row.reconciliationStatus !== "not_applicable" ||
+      // A possible transfer still counts here: the person confirmed this payee as a bill, and a
+      // transfer that was actually linked is dropped below.
+      !["not_applicable", "candidate"].includes(row.reconciliationStatus) ||
       !row.currencyCode ||
       row.currencyCode !== currencies.get(row.accountId) ||
       booked.has(row.id) ||
@@ -193,9 +198,11 @@ export async function advanceConfirmedBills(
           .sort((a, b) => (a?.transactionDate ?? "").localeCompare(b?.transactionDate ?? ""))
           .at(-1);
       } else {
-        const candidates = history.filter(
+        const near = history.filter(
           (row) => (!last || row.transactionDate > last) && plausible(bill, row, due),
         );
+        const exact = near.filter((row) => row.amount === bill.expectedAmount);
+        const candidates = exact.length ? exact : near;
         for (const row of candidates) claimed.set(row.id, (claimed.get(row.id) ?? 0) + 1);
         if (candidates.length !== 1) break;
         receipt = candidates[0];

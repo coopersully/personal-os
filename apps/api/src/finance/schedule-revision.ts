@@ -60,6 +60,11 @@ export function carrySchedule(
   return { from: scheduleTermsRevision(before), through: before.revision + 1 };
 }
 
+/** Tax and benefit changes move take-home pay a little without making it a different paycheck. */
+export function payTolerance(amount: number) {
+  return Math.max(500, Math.round(amount * 0.08));
+}
+
 /** Advance only a contiguous chain of unambiguous posted deposits. Preserve the
  * revision of the original schedule even when a single refresh spans several dates. */
 export function observedPayAdvance<
@@ -70,7 +75,9 @@ export function observedPayAdvance<
   let receipt: T | undefined;
   if (!expected || source.status !== "active" || source.sourceCurrencyCode !== "USD") return null;
   const byDate = history.filter(
-    (row) => row.amount === source.expectedAmount && row.currencyCode === source.sourceCurrencyCode,
+    (row) =>
+      Math.abs(row.amount - source.expectedAmount) <= payTolerance(source.expectedAmount) &&
+      row.currencyCode === source.sourceCurrencyCode,
   );
   for (let i = 0; i < byDate.length; i++) {
     const due = Date.parse(expected);

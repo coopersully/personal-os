@@ -19,7 +19,7 @@ enum FinanceWidgetBackend {
     case .overview, .settings: return URL(string: "personal-os://finances")!
     case .setup: return URL(string: "personal-os://finance-setup")!
     case .budget: return URL(string: "personal-os://finances/plan")!
-    case .bills: return URL(string: "personal-os://finance-cashflow")!
+    case .bills: return URL(string: "personal-os://finance-cashflow?view=bills")!
     }
   }
 

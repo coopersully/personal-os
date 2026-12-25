@@ -827,17 +827,16 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               throw new AppError("invalid_request", "Choose an upcoming payday.");
             const correctedDays = decision.semimonthlyDays;
             const anchor = decision.nextDate ?? before.nextExpectedDate;
+            // Two calendar paydays correct pay that was read as every two weeks.
+            const cadence =
+              correctedDays && before.cadence === "biweekly" ? "semimonthly" : before.cadence;
             if (
-              (correctedDays && (!input.payReview || before.cadence !== "semimonthly")) ||
+              (correctedDays && (!input.payReview || cadence !== "semimonthly")) ||
               (input.payReview &&
                 decision.keep &&
-                before.cadence === "semimonthly" &&
+                cadence === "semimonthly" &&
                 (!anchor ||
-                  !nextPayCalendarDate(
-                    anchor,
-                    before.cadence,
-                    correctedDays ?? before.payCalendarDays,
-                  )))
+                  !nextPayCalendarDate(anchor, cadence, correctedDays ?? before.payCalendarDays)))
             )
               throw new AppError(
                 "invalid_request",
@@ -858,8 +857,10 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               .set({
                 source: "user",
                 ...review,
+                cadence,
                 status: decision.keep ? "active" : "paused",
                 scheduleCarry: carrySchedule(before, {
+                  cadence,
                   payCalendarDays: input.payReview ? payCalendarDays : before.payCalendarDays,
                   status: decision.keep ? "active" : "paused",
                   expectedAmount: decision.amountCents ?? before.expectedAmount,
@@ -881,6 +882,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               auditValues({
                 action: "finance.income_stream_updated",
                 before: {
+                  cadence: before.cadence,
                   jobId: before.payrollJobId,
                   transition: before.payrollTransition,
                   status: before.status,
@@ -888,6 +890,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   nextExpectedDate: before.nextExpectedDate,
                 },
                 after: {
+                  cadence: after?.cadence,
                   status: after?.status,
                   expectedAmount: after?.expectedAmount,
                   nextExpectedDate: after?.nextExpectedDate,
@@ -1079,9 +1082,15 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 : (priorPlanning?.obligations ?? []),
             }),
           } as const;
-          const profile = await appendFinanceProfile(tx, { changes }, context, stamp, {
-            evidence: { source: "finance_setup", asOf },
-          });
+          const profile = await appendFinanceProfile(
+            tx,
+            { changes, keepUnchanged: true },
+            context,
+            stamp,
+            {
+              evidence: { source: "finance_setup", asOf },
+            },
+          );
           return { draft, profileVersion: profile.version };
         },
       );

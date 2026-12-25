@@ -1014,7 +1014,9 @@ it("draws one cell per day and summarises the latest day", async () => {
   expect(screen.getByTitle(/Ahead of pace\. \$40\.00 spent against \$50\.00 paced/)).toBeTruthy();
   expect(screen.getByTitle(/No activity/)).toBeTruthy();
   expect(screen.getByText("Over pace")).toBeTruthy();
-  expect(screen.getByText("$130.00 spent against $100.00 paced")).toBeTruthy();
+  expect(
+    screen.getByText("$130.00 spent against $100.00 paced, in categories with a limit"),
+  ).toBeTruthy();
   expect(h.api.getFinanceBudgetPace).toHaveBeenCalledWith("week");
 });
 

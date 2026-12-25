@@ -1,0 +1,143 @@
+# Finances walkthrough fixes
+
+Cooper asked for a walk of every Finances screen and setup step on December 24, 2026, reviewed once
+for UX and once for logic. He approved the findings and asked for a second audit the same day.
+No amounts, accounts, people or merchants from production are recorded here.
+
+Totals added up on every screen. The problems are wrong inputs, screens that apply different rules to
+the same data, and setup that repeats itself and stalls at the end.
+
+## Wrong money
+
+- [x] **Pay twice a month reads as every two weeks.** A payday moved by a weekend or holiday fails the
+      exact calendar test in `finance-cashflow.ts`, and setup cannot correct the schedule.
+- [ ] **"Your share" ignores an unmatched repayment.** Support a repeating split on a bill, suggest
+      likely repayments, and do not say "your share" when no split is recorded.
+- [ ] **"Left to spend" counts every checking account.** Let each account opt out of everyday spending.
+- [x] **"Left to spend" subtracts bills charged to a card.** `setup-draft.ts` and `payday-read.ts`
+      never check which account pays.
+- [ ] Show card balances due as their own line beside "left to spend".
+- [x] **Budget groups add up raw expenses.** `budget-bucket-service.ts` counts transfers and card
+      payments, and ignores refunds, splits and pending charges. Use the Spending calculation.
+- [ ] **Some own-money moves count as spending.** Recognize brokerage buys and round-ups.
+- [ ] **The agent's payday facts go stale.** Recalculate them after setup confirms pay or bills.
+
+## Blocked or dead ends
+
+- [x] **Setup's last screen will not finish and names the wrong reason.** Choose Later for automation by
+      default and use one Finish setup button.
+- [x] **Setup blocks a waiting budget even when it changes nothing.** Do not save a new profile version
+      when every answer is the same.
+- [ ] **Any real profile change still blocks a waiting budget.** Compare only the facts the budget used.
+- [ ] **A blocked budget offers no way forward.** Turn the API's recovery step into a button.
+- [ ] **Cash flow stays empty after setup confirms pay and bills.** Setup never writes the schedule.
+      Write it, fill in items already confirmed, and leave interest and ended sources out of the count.
+- [ ] **Detail pages on the Mac have no Back or actions.**
+- [ ] **"Needs your input" never asks the question.** Use the one-card decision with answers.
+- [ ] **The setup budget step can stop with no history and no way to type an amount.**
+- [ ] **Form labels collapse to one letter per line.**
+
+## Setup
+
+- [ ] Carry earlier answers forward, and save "skipped" as an answer.
+- [ ] Show progress, and move the two display-preference screens to Settings.
+- [ ] Back returns to the previous question. Finish later returns to Overview. Retire the old form.
+- [ ] Ask about pay one deposit at a time, with salary last and optional.
+- [ ] Save bills on the Bills page. Let one transfer be corrected on Not spending.
+- [ ] Say how many transfers are hidden, and label a transfer into a card as a card payment.
+- [ ] Show the year on old deposits, and treat a source as ended after two missed cycles.
+- [ ] Do not claim a saved answer was updated when it was kept.
+- [ ] Finished reads the current budget instead of this visit's.
+- [ ] Ask which month a payment covers when rent is missing or doubled.
+- [ ] Use a date picker, "Connect a bank", shorter missed-accounts copy and one Cancel.
+- [ ] Say "nohmi needs a little more to make your budget" when there is no budget yet.
+
+## Main screens
+
+- [ ] Overview leads with what is left until payday, then the next bills and what needs an answer.
+- [ ] Card debt sits directly under the amount left to spend.
+- [ ] Income and Bills lead with active items, collapse the rest, and never call a past date "Next".
+- [ ] Budget groups say "no limit set" instead of a zero limit.
+- [ ] Replace category codes, internal line names and agent notes with plain words.
+- [ ] Page titles match the sidebar.
+- [ ] Choosing one option opens a small menu on wide windows.
+- [ ] Trends and List name the same period.
+- [ ] Messages name the item in the app, send one summary, and say when the agent could not answer.
+- [ ] Automation and settings use everyday words.
+- [ ] Accounts show the bank's name, a total for each tab, and closed accounts last.
+- [ ] One category map and better merchant name casing.
+- [ ] "Ready" means a usable result, and coverage has one message.
+- [ ] Remove Detailed view and the old pages, after
+      [PR 754](https://github.com/coopersully/personal-os/pull/754).
+
+## Cooper's own data
+
+These change production records, so they are his to confirm in the app.
+
+- [ ] Set pay to twice a month, record the rent split, and match the repayment.
+- [ ] Mark the checking account he does not use as savings.
+- [ ] End old employers, and dismiss refund and card rows listed as income.
+- [ ] Make a new budget after pay and rent are right.
+
+## Second audit
+
+Covers dates, pending charges, refunds, goals, budgets and month close, then transaction editing, bank
+connections, empty and error states, and the parts of the iPhone app that can be read in code or run
+in a browser. Not covered: native iPhone behavior, limited access, live two-device changes, replacing a
+disconnected bank end to end, and duplicate accounts.
+
+### Wrong money
+
+- [ ] **Refunds count as income unless someone links them.** Only the agent can link one. Treat a store
+      credit that is not pay, a transfer or a repayment as a refund, link exact matches, and add "This
+      is a refund".
+- [x] **A confirmed bill stuck on its old date when the charge differed by a cent or the bank called it
+      a transfer.** Once that date passes, "left to spend" goes blank.
+- [ ] **A confirmed bill still sticks when its price really changes or it is paid more than three days
+      off.** Ask "Is this the new price?" and widen the window for monthly bills.
+- [x] **Confirmed pay stuck on its old date when take-home changed slightly.**
+- [ ] **Pay that arrives more than three days off, or changes by more than 8%, still sticks.** Ask once.
+- [x] **Detected bills drift off their day.** The next date used an average gap, not the calendar.
+- [x] **"Over pace" compared all spending with only some limits.** Rent with no limit made every other
+      limit look overspent.
+- [ ] **"Left to spend" disappears on payday and the day after a late bill.** Keep the forecast, reserve
+      the late bill, and say it is waiting for the paycheck.
+- [ ] **The agent's spendable figure uses a different formula from the screens.** Return the same number.
+- [ ] **Joint accounts scale the balance to the person's share but not the bills.** Needs a product
+      decision.
+- [ ] **A budget tied to a pay source that ended has no payday.** Fall back to the next confirmed one.
+- [ ] A net refund in a category with no limit does not cover an overrun.
+- [ ] Twice-monthly bills count once a month.
+- [ ] Monthly pay due on the 1st but paid early can be learned as the 30th.
+- [ ] The agent reads an unknown goal balance as zero.
+
+### Blocked or dead ends
+
+- [x] **A month could never close while an investment account was in planning.**
+- [x] **Buttons that ask first did nothing on the Mac and in the browser.** Bulk categorize, Cancel on a
+      changed form, Remove transaction and Stop tracking.
+- [ ] Add a lint rule against calling the system alert directly.
+- [x] **The Next bill widget and setup's Open Cash Flow led to an unavailable page.**
+- [ ] **The Mac says a bank needs reconnecting and gives no way to do it.** Open the affected account and
+      say to reconnect on the iPhone.
+- [ ] **nohmi asks to confirm a transfer with no way to confirm one.**
+- [ ] **A Finances notification on iPhone sends the person to a browser.** Open the matching screen.
+- [ ] **Some questions ask for JSON.**
+
+### Correcting nohmi
+
+- [ ] Offer to remember a corrected category, and allow renaming a merchant.
+- [ ] Add "Not a bill" and "Not income".
+- [ ] "Change cost" must let the cost change.
+- [ ] Renaming or reprioritizing a goal must keep its confirmed progress.
+- [ ] Confirm goal progress and match payments in plain words, prefilled, with no required reasons.
+- [ ] Add Undo to goals, account edits, notes, dates, limits and paused bills.
+- [ ] Start Scenarios from the numbers nohmi has.
+
+### Polish
+
+- [ ] An empty search says so and offers a way out.
+- [ ] Show the year on dates outside this year.
+- [ ] Export on the Mac, or say it is in the iPhone app.
+- [ ] Shorten sentence-long notice titles.
+- [ ] Larger targets on ledger headings, and text in drawings that follows the text size.

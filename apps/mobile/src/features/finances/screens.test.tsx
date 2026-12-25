@@ -41,6 +41,7 @@ import { FinanceTransactionEditor } from "./transaction-editor";
 import { FinanceScreen } from "./ui";
 
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
+vi.mock("../../components/alert", () => ({ Alert: { alert: h.alert } }));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",

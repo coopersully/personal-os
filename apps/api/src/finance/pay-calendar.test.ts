@@ -30,6 +30,38 @@ describe("reviewed payroll calendar", () => {
     expect(nextPayCalendarDate("2026-02-28", "monthly", [31])).toBe("2026-03-31");
     expect(nextPayCalendarDate("2026-02-15", "semimonthly", null)).toBeNull();
   });
+  it("keeps paydays that a weekend or one holiday moved", () => {
+    // The 15th and the last day, paid on the Friday before a weekend.
+    const moved = ["2026-10-15", "2026-10-30", "2026-11-13", "2026-11-30", "2026-12-15"];
+    expect(payCadenceFromDates(moved)).toMatchObject({
+      cadence: "semimonthly",
+      regular: true,
+      days: [15, 31],
+      next: "2026-12-31",
+    });
+    // The last deposit came early, so the next payday follows the 15th and not the 13th.
+    expect(payCadenceFromDates(["2026-09-30", ...moved.slice(0, 3)])).toMatchObject({
+      days: [15, 31],
+      next: "2026-11-30",
+    });
+    // The 1st paid on the last weekday of the month before.
+    expect(
+      payCadenceFromDates(["2026-07-01", "2026-07-15", "2026-07-31", "2026-08-14", "2026-09-01"]),
+    ).toMatchObject({ cadence: "semimonthly", days: [1, 15], next: "2026-09-15" });
+    // Paid on the Monday after instead.
+    expect(
+      payCadenceFromDates(["2026-10-01", "2026-10-15", "2026-11-02", "2026-11-16", "2026-12-01"]),
+    ).toMatchObject({ cadence: "semimonthly", days: [1, 15] });
+  });
+  it("keeps a two-week schedule when a holiday moves one deposit", () => {
+    expect(
+      payCadenceFromDates(["2026-10-09", "2026-10-23", "2026-11-06", "2026-11-19", "2026-12-04"]),
+    ).toMatchObject({ cadence: "biweekly", days: null });
+    // Weekdays that keep moving are not a calendar schedule.
+    expect(
+      payCadenceFromDates(["2026-09-02", "2026-09-17", "2026-10-07", "2026-10-20", "2026-11-04"]),
+    ).toMatchObject({ cadence: "biweekly", regular: false });
+  });
   it("advances successive observations once, without treating an extra or later payment as a missing one", () => {
     const history = [pay("2026-01-16"), pay("2026-01-29"), pay("2026-02-27")];
     const result = observedPayAdvance(source, history);
@@ -42,6 +74,12 @@ describe("reviewed payroll calendar", () => {
     expect(observedPayAdvance(source, [...history, pay("2026-01-16")])).toMatchObject({
       state: "ambiguous",
     });
+    // A one-cent or tax-sized change is the same paycheck. A half-size deposit is not.
+    for (const amount of [199999, 200001, 190000])
+      expect(observedPayAdvance(source, [{ ...pay("2026-01-16"), amount }])).toMatchObject({
+        state: "advanced",
+        values: { nextExpectedDate: "2026-01-30" },
+      });
     expect(observedPayAdvance({ ...source, sourceCurrencyCode: null }, history)).toBeNull();
     expect(observedPayAdvance(source, [{ ...pay("2026-01-16"), currencyCode: "EUR" }])).toBeNull();
     expect(observedPayAdvance(source, [{ ...pay("2026-01-16"), amount: 50000 }])).toBeNull();

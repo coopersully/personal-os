@@ -995,7 +995,13 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     let billsBeforePaydayCents = 0;
     let billsBeforePaydayCount = 0;
     const anchors = new Map(input.obligations.map((row) => [row.id, row.anchorDate]));
+    const cardIds = new Set(
+      input.accounts.filter((account) => account.kind === "debt").map((account) => account.id),
+    );
     for (const bill of bills) {
+      // A bill charged to a card never leaves checking on its date. The card's balance is named
+      // as left out, so reserving the charge as well would count it twice once the card is paid.
+      if (bill.accountId && cardIds.has(bill.accountId)) continue;
       const dates = financeSetupOccurrencesBetween(
         bill.nextDate,
         bill.cadence,

@@ -22,7 +22,9 @@ import type { Principal } from "./types.js";
 describe.sequential("one app, one connection", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
-  let current = new Date("2026-12-25T12:00:00Z");
+  // The database stamps rows with its own clock, so this one runs a minute ahead of the real time.
+  const start = () => new Date(Date.now() + 60_000);
+  let current = start();
   const resource = "https://mcp.example.com/mcp";
   const oldResource = "https://old.example.com/mcp";
   const callback = "https://claude.example/callback";
@@ -38,7 +40,7 @@ describe.sequential("one app, one connection", () => {
     await container?.stop();
   });
   beforeEach(() => {
-    current = new Date("2026-12-25T12:00:00Z");
+    current = start();
     onConnectionEnded.mockClear();
   });
   const later = (ms: number) => {

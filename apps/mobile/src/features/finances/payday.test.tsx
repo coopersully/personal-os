@@ -172,6 +172,12 @@ it("marks a hold as moved or lets it go, and reports a failure once in a toast",
   );
 });
 
+it("says a due paycheck has not arrived instead of naming a day", async () => {
+  open({ state: "waiting", paycheck: null, nextPayday: "2026-12-11", asOf: "2026-12-11" });
+  expect(await screen.findByText(/It’s due but hasn’t shown up yet/)).toBeTruthy();
+  expect(screen.queryByText(/is due Dec 11/)).toBeNull();
+});
+
 it("says plainly when it is waiting, can't tell or has nothing to ask", async () => {
   open({ state: "waiting", paycheck: null });
   await screen.findByText(/Your next paycheck is due Dec 25/);

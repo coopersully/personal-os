@@ -406,6 +406,12 @@ Rules:
 - Pay into a spending account sets the payday. When every confirmed paycheck lands in savings, those
   paydays set it instead, and the pay is never counted as money to spend. Payday says so and asks
   no hold questions, because the money is not in checking.
+- On payday and for three days after, while the deposit has not matched, the amount runs to today,
+  leaves the paycheck out and says it is waiting ("$600 left until your paycheck arrives"). It is
+  withheld once a deposit of at least half the paycheck reaches that account unmatched, because the
+  balance may already hold it. A longer wait is can't tell.
+- A confirmed bill past its date stays reserved, with its original date, until a charge matches it.
+  One a whole cycle late withholds the amount.
 - An unreviewed regular deposit still withholds the amount when it could be a new job. Bank interest
   and a deposit worth under a tenth of confirmed pay do not: neither is ever counted.
 - During setup, if an unreviewed bill or subscription is due by payday, Glance and Forecast

@@ -11,6 +11,7 @@ import {
   nothingToAsk,
   PaycheckQuestion,
   paydayPicture,
+  paydayWords,
   skippedGoals,
   usePaydayChanges,
 } from "./payday";
@@ -40,7 +41,7 @@ function Covered({ data }: { data: Payday }) {
   const obligations = useUpcomingCategories(undated);
   const { nextPayday, safeToSpendCents: left, billsBeforePaydayCents: due, asOf } = data;
   if (left === null || due === null || !nextPayday) return null;
-  const next = formatLocalDate(nextPayday);
+  const next = paydayWords(data, nextPayday);
   if (left < 0)
     return (
       <SheetRows>

@@ -1,15 +1,13 @@
 import { resolve } from "node:path";
 import {
-  calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
   financeMerchants,
   financeTransactions,
-  mailboxes,
-  mailThreads,
   migrateDatabase,
   reminders,
+  taskLists,
   users,
 } from "@personal-os/database";
 import { type SearchableWorkspace, workspaceSearchQuerySchema } from "@personal-os/domain";
@@ -84,5 +82,54 @@ describe.sequential("workspace search results", () => {
     expect(byName?.preview).toContain(" · 2026-12-01 · ");
     // The bank's own text still finds it.
     expect((await find("finances", "crnr bkry"))[0]?.id).toBe(byName?.id);
+  });
+
+  it("puts the nearest first when several results have the same name", async () => {
+    const day = (days: number) => new Date(Date.now() + days * 86_400_000);
+    await database.db.insert(financeTransactions).values(
+      Array.from({ length: 30 }, (_, month) => ({
+        userId,
+        accountId,
+        merchant: "Streaming service",
+        amount: 1599,
+        transactionDate: day(-30 * (month + 1))
+          .toISOString()
+          .slice(0, 10),
+        direction: "expense" as const,
+      })),
+    );
+    const latest = [1, 2, 3, 4, 5].map((month) =>
+      day(-30 * month)
+        .toISOString()
+        .slice(0, 10),
+    );
+    const charges = await find("finances", "streaming service");
+    expect(charges.map(({ preview }) => preview.split(" · ")[1])).toEqual(latest);
+
+    await database.db.insert(reminders).values(
+      Array.from({ length: 20 }, (_, week) => ({
+        userId,
+        title: "Water the plants",
+        // Ten weeks back to nine weeks ahead; the nearest is tomorrow.
+        dueAt: day(7 * (week - 10) + 1),
+      })),
+    );
+    await database.db.insert(taskLists).values({
+      userId,
+      name: "Water the plants (summer)",
+      normalizedName: "water the plants (summer)",
+    });
+    const planted = await find("tasks", "water the pl");
+    expect(planted[0]?.kind).toBe("List");
+    expect(planted.slice(1).map(({ preview }) => preview.split("Due ")[1])).toEqual(
+      [1, -6, 8, -13].map((days) =>
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        }).format(day(days)),
+      ),
+    );
   });
 });

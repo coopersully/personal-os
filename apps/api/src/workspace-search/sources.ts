@@ -19,6 +19,11 @@ export type SearchSource = {
   state: string;
   /** An event's start as ISO text, or only its date when it lasts all day. */
   startsAt?: string;
+  /**
+   * When the record belongs in time. Equal matches come nearest to now first; a list, account or
+   * other record without a time comes before them.
+   */
+  at?: string;
   where: string;
 };
 const source = (value: SearchSource) => value;
@@ -40,6 +45,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       // A provider's all-day event is a date at UTC midnight; a local one starts at home's midnight.
       startsAt:
         "CASE WHEN t.all_day THEN to_char(t.starts_at AT TIME ZONE CASE WHEN t.provider = 'local' THEN u.planning_timezone ELSE 'UTC' END, 'YYYY-MM-DD') ELSE to_char(t.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END",
+      at: "t.starts_at",
       where: "t.deleted_at IS NULL AND c.deleted_at IS NULL AND t.status <> 'cancelled'",
     }),
     source({
@@ -65,6 +71,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       href: "CASE WHEN t.kind = 'task' THEN '/tasks?task=' || t.id ELSE '/reminders?reminder=' || t.id END",
       state:
         "CASE WHEN l.availability = 'archived' THEN 'Archived list' WHEN t.completed_at IS NOT NULL OR t.status = 'completed' THEN 'Completed' WHEN t.status = 'cancelled' THEN 'Cancelled' ELSE NULL END",
+      at: "coalesce(t.due_at, t.updated_at)",
       where:
         "t.deleted_at IS NULL AND (t.task_list_id IS NULL OR (l.id IS NOT NULL AND l.deleted_at IS NULL))",
     }),
@@ -112,6 +119,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       href: "'/mail?view=all&thread=' || t.id",
       state:
         "CASE WHEN NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role IN ('inbox', 'sent', 'drafts') AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Archived' ELSE NULL END",
+      at: "t.received_at",
       where:
         "t.deleted_at IS NULL AND a.mail_enabled AND NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role = 'trash' AND t.remote_mailbox_ids ? b.remote_mailbox_id)",
     }),
@@ -135,6 +143,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       text: `concat(${merchant}, ' ', t.merchant, ' ', t.notes, ' ', t.category, ' ', ${postingDay}, ' ', (t.amount_cents / 100.0)::text, ' ', a.name)`,
       href: "'/finances/transactions?transactionId=' || t.id",
       state: "CASE WHEN t.pending THEN 'Pending' ELSE NULL END",
+      at: "CASE WHEN pg_input_is_valid(t.transaction_date, 'timestamp with time zone') THEN t.transaction_date::timestamptz ELSE 'epoch' END",
       where: "TRUE",
     }),
     source({

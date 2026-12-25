@@ -9,6 +9,7 @@ import {
   mailThreads,
   mailWorkspaceSettings,
   migrateDatabase,
+  nativePushCharges,
   nativePushDeliveries,
   nativePushEvents,
   notificationPreferences,
@@ -311,5 +312,26 @@ describe.sequential("native push alert policy", () => {
     await receive(clock);
     await service().dispatch();
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends one new-mail alert for everything that arrived overnight", async () => {
+    clock = new Date(new Date(baseline).setUTCHours(1, 0, 0, 0));
+    const principal = await owner();
+    const receive = await inbox(principal);
+    for (let index = 0; index < 6; index++) await receive(clock);
+    await service().dispatch();
+    expect(transport).not.toHaveBeenCalled();
+    clock = new Date(new Date(baseline).setUTCHours(8, 0, 0, 0));
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await database.db.select().from(nativePushCharges)).toHaveLength(1);
+    expect((await outcomes()).filter((code) => code === "covered_by_earlier_alert")).toHaveLength(
+      5,
+    );
+    // Mail that nohmi reads after that alert still gets its own, even if it was sent earlier.
+    await receive(new Date(clock.getTime() - 5_000));
+    clock = new Date(clock.getTime() + 60_000);
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 });

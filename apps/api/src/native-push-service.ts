@@ -1075,6 +1075,35 @@ export function createNativePushService(options: {
                 updatedAt: now(),
               })
               .where(eq(nativePushDevices.id, row.device.id));
+          // One Mail alert speaks for every other that reads the same and was already waiting for
+          // this iPhone, so a night of new mail is one alert in the morning. An unknown outcome
+          // may have reached the phone, so it counts as sent.
+          if (mailAlert(row.event.sourceType) && (result === "accepted" || result === "uncertain"))
+            await tx
+              .update(nativePushDeliveries)
+              .set({
+                state: "suppressed",
+                outcomeCode: "covered_by_earlier_alert",
+                updatedAt: now(),
+              })
+              .where(
+                and(
+                  eq(nativePushDeliveries.deviceId, row.device.id),
+                  eq(nativePushDeliveries.state, "pending"),
+                  inArray(
+                    nativePushDeliveries.eventId,
+                    tx
+                      .select({ id: nativePushEvents.id })
+                      .from(nativePushEvents)
+                      .where(
+                        and(
+                          eq(nativePushEvents.userId, row.event.userId),
+                          eq(nativePushEvents.sourceType, row.event.sourceType),
+                        ),
+                      ),
+                  ),
+                ),
+              );
           await finish(
             result === "accepted"
               ? "accepted"

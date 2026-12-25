@@ -393,7 +393,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         .map((event) => `event:${event.id}`),
       ...ahead.map((item) => `${item.kind === "event" ? "event" : "task"}:${item.recordId}`),
     ]);
-    const day = standingDay(ranking?.day, verdict.kind !== "stale", known, current);
+    // A line that names nothing could still say something this reader may not see.
+    const shareable =
+      !!ranking?.day?.about.length || sources.every((source) => source.coverage !== "no_access");
+    const day = standingDay(ranking?.day, verdict.kind !== "stale" && shareable, known, current);
     return todayGlanceSchema.parse({
       agentConnected,
       ...(day ? { day } : {}),

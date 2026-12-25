@@ -832,6 +832,14 @@ describe("createTodayGlanceService", () => {
         .day,
     ).toBeUndefined();
     expect((await glance(shared)).day).toBeUndefined();
+    // A line that names nothing is kept from a reader who can't see every workspace.
+    const unnamed = {
+      ...shared,
+      coordinator: async () => ({ rows: [], day: { ...written, about: [] } }),
+    };
+    expect((await glance(unnamed)).day).toEqual({ sentence: written.sentence });
+    const tasksOnly = principal(["today:read", "tasks:read"], "agent");
+    expect((await glance(unnamed, tasksOnly)).day).toBeUndefined();
   });
 
   it("keeps every live decision in one stack and drops stale ordering on a new row", async () => {

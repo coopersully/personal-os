@@ -132,6 +132,25 @@ async function earlierAlert(
     return "covered";
   return sent.some((row) => row.at.getTime() > at.getTime() - group.gap) ? "wait" : null;
 }
+/**
+ * A failed Finance run (`r`) that needs nothing from the person: a newer run took over without
+ * failing too, nohmi closed it to start fresh, or the person dismissed its proposal.
+ */
+export const failedRunHandled = sql`(r.status='failed_terminal' AND (
+  EXISTS(SELECT 1 FROM workspace_maintenance_runs newer WHERE newer.user_id=r.user_id AND newer.domain=r.domain AND newer.status<>'failed_terminal' AND (newer.created_at,newer.id)>(r.created_at,r.id))
+  OR COALESCE(r.settled_result->>'recovery','') IN ('superseded_by_manual_retry','superseded_blockers_cleared','superseded_by_successor','restart_with_current_evidence','restart_under_current_rulebook')
+  OR COALESCE(r.last_safe_error->>'code','')='finance_maintenance_review_dismissed'))`;
+/**
+ * Whether the person already dealt with what this alert is about while it waited. Only sending
+ * asks this: a tap on an alert that did go out still opens its record.
+ */
+async function handledSince(tx: Store, event: typeof nativePushEvents.$inferSelect) {
+  if (event.sourceType !== "maintenance_run") return false;
+  const result = await tx.execute<{ handled: boolean }>(
+    sql`SELECT EXISTS(SELECT 1 FROM workspace_maintenance_runs r WHERE r.id=${event.sourceId}::uuid AND r.user_id=${event.userId}::uuid AND ${failedRunHandled}) AS handled`,
+  );
+  return result.rows[0]?.handled === true;
+}
 /** How long a claimed delivery owns its submission before a later pass calls it uncertain. */
 const SUBMISSION_LEASE_MS = 60_000;
 /**
@@ -876,6 +895,10 @@ export function createNativePushService(options: {
             !(await sourceCurrent(tx, row.event))
           ) {
             await finish("suppressed", "authority_or_source_changed");
+            return;
+          }
+          if (await handledSince(tx, row.event)) {
+            await finish("suppressed", "already_handled");
             return;
           }
           if (closing === null) {

@@ -5,6 +5,7 @@ import {
   type DatabaseClient,
   migrateDatabase,
   nativePushDeliveries,
+  nativePushEvents,
   notificationPreferences,
   sessions,
   users,
@@ -12,9 +13,12 @@ import {
 } from "@personal-os/database";
 import { defaultNotificationPreferences } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
+import { createNativePushRuntime } from "./native-push-runtime.js";
 import { createNativePushService, enqueueNativePushEvent } from "./native-push-service.js";
 import type { NativePushProviderResult, NativePushTransport } from "./native-push-transport.js";
 import type { Principal } from "./types.js";
+import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 
 describe.sequential("native push alert policy", () => {
   let container: StartedPostgreSqlContainer;
@@ -137,5 +141,83 @@ describe.sequential("native push alert policy", () => {
     await service().dispatch();
     expect(transport).not.toHaveBeenCalled();
     expect(await outcomes()).toEqual(["preferences_disabled"]);
+  });
+
+  it("does not alert about a failed run that was replaced or dismissed", async () => {
+    // Discovery compares the device with real run times, so it was registered a minute ago.
+    clock = new Date(Date.now() - 60_000);
+    const principal = await owner();
+    const run = await blockedRun(principal);
+    const maintenance = createWorkspaceMaintenanceService({
+      db: database.db,
+      now: () => new Date(),
+    });
+    const replacement = await maintenance.restartBlocked({
+      expectedRulebookVersion: "1",
+      runId: run.id,
+    });
+    const runtime = createNativePushRuntime({
+      db: database.db,
+      enabled: () => true,
+      dispatch: async () => undefined,
+      now: () => new Date("2026-12-07T20:00:00.000Z"),
+    });
+    const events = () =>
+      database.db
+        .select({
+          sourceId: nativePushEvents.sourceId,
+          sourceRevision: nativePushEvents.sourceRevision,
+        })
+        .from(nativePushEvents);
+    await runtime.run();
+    expect(await events()).toEqual([]);
+    const settle = (lastSafeError: { code: string; message: string }) =>
+      database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ lastSafeError, status: "failed_terminal" })
+        .where(eq(workspaceMaintenanceRuns.id, replacement.id));
+    await settle({
+      code: "finance_maintenance_review_dismissed",
+      message: "The proposed Finance maintenance turn was dismissed.",
+    });
+    await runtime.run();
+    expect(await events()).toEqual([]);
+    // A run that failed on its own still alerts.
+    await settle({ code: "not_found", message: "The account is gone." });
+    await runtime.run();
+    expect(await events()).toEqual([
+      { sourceId: replacement.id, sourceRevision: "failed_terminal" },
+    ]);
+  });
+
+  it("drops a held failure alert once a newer run took over", async () => {
+    clock = new Date(new Date(baseline).setUTCHours(1, 0, 0, 0));
+    const principal = await owner();
+    const failed = await blockedRun(principal);
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "failed_terminal" })
+      .where(eq(workspaceMaintenanceRuns.id, failed.id));
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId: failed.id,
+        sourceType: "maintenance_run",
+        kind: "attention",
+        sourceRevision: "failed_terminal",
+        createdAt: clock,
+      }),
+    );
+    await service().dispatch();
+    expect(await outcomes()).toEqual(["quiet_hours"]);
+    const newer = await blockedRun(principal);
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "completed" })
+      .where(eq(workspaceMaintenanceRuns.id, newer.id));
+    clock = new Date(new Date(baseline).setUTCHours(8, 0, 0, 0));
+    await service().dispatch();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await outcomes()).toEqual(["already_handled"]);
   });
 });

@@ -12,6 +12,7 @@ export const guideTopics = [
   "finances",
   "memory",
   "rituals",
+  "devices",
   "upkeep",
   "access",
 ] as const;
@@ -249,6 +250,40 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
     forAgents: [
       "Answers are private. Read them only when they help with what was asked.",
       "Set one up with list_rituals and save_ritual when asked. Never answer, finish or skip it for the person.",
+    ],
+  },
+  devices: {
+    title: "Your computers",
+    summary: "Watching and waking the person’s computers",
+    sections: [
+      {
+        title: "What it shows",
+        lines: [
+          "Each computer you add tells nohmi how full it is, how hard it works and whether updates and backups are fine.",
+          "nohmi never reads your files, your screen or what you type there.",
+          "A computer that’s off can’t report, so its numbers carry the date they’re from.",
+        ],
+      },
+      {
+        title: "What nohmi asks",
+        lines: [
+          "When storage runs low, you get one yes or no in Today, days ahead. You can look at the exact files first.",
+          "Cleared files can’t be brought back.",
+        ],
+      },
+      {
+        title: "What nohmi can do there",
+        lines: [
+          "Wake a sleeping computer through another one at the same place, restart it, or restart nohmi itself.",
+          "You choose Off, Look or Run for each app on each computer. Every app starts at Off.",
+          "With Run, an app wakes a computer by itself. Restarting and clearing still wait for your yes.",
+        ],
+      },
+    ],
+    forAgents: [
+      "list_computers shows only the computers the person turned on for this app.",
+      "Waking works on a computer that is asleep at home, not one that is shut down. It is awake once on is true.",
+      "nohmi gives no terminal on a computer. Don’t look for one.",
     ],
   },
   upkeep: {

@@ -15,6 +15,7 @@ import { useAuth } from "../auth/context";
 import { useMorningBriefing, useTodaySetup } from "../briefing/setup-data";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { PageRow, pageSide, RowGroup } from "../tasks/page-parts";
+import { useComputers } from "./computers-data";
 import { useSettingsResource } from "./data";
 import {
   opensSettings,
@@ -26,6 +27,7 @@ import {
 const homeRows: readonly SettingsDestinationId[] = [
   "notifications",
   "agents",
+  "devices",
   "memory",
   "connections",
   "mail",
@@ -142,7 +144,7 @@ function Home() {
             <PageRow
               leading={<Initials name={state.user?.displayName ?? ""} />}
               title={state.user?.displayName ?? "Account"}
-              detail="Account and devices"
+              detail="Account and sign-ins"
               onPress={() => router.push("/settings/account")}
             />
           </RowGroup>
@@ -249,6 +251,29 @@ function AgentsRow() {
   );
 }
 
+/** How many computers are linked, or that one of them needs a look. */
+function DevicesRow() {
+  const { data } = useComputers();
+  const count = data?.computers.length;
+  return (
+    <Row
+      icon="monitor"
+      color={rowTone.ink}
+      title="Devices"
+      value={
+        count === undefined
+          ? undefined
+          : data?.question
+            ? "1 question"
+            : count
+              ? counted(count, "computer")
+              : "Add one"
+      }
+      href="/settings/devices"
+    />
+  );
+}
+
 function SystemRows({ access }: { access: WorkspaceAccess }) {
   const t = useTheme();
   const memory = useSettingsResource(
@@ -273,6 +298,7 @@ function SystemRows({ access }: { access: WorkspaceAccess }) {
       ) : (
         <Row icon="bolt" color={rowTone.ink} title="Agents" href="/settings/agents" />
       )}
+      {access.full && <DevicesRow />}
       {access.full && (
         <Row
           icon="memory"

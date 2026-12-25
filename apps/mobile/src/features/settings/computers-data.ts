@@ -1,0 +1,80 @@
+import type { Computer, ComputerAction, ComputerOverview } from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
+import { useWorkspaceAccess } from "../../navigation/access";
+import { useShownInterval } from "../../navigation/shown";
+import { useAuth } from "../auth/context";
+import type { DecisionSide } from "../decisions/decision-stack";
+import { answerWords } from "./computers-look";
+import { useSettingsAction } from "./data";
+
+export const isOpen = ({ status }: Pick<ComputerAction, "status">) =>
+  status === "waiting" || status === "running";
+/** The action of one kind that is still going. */
+export const openAction = (computer: Computer, kind: ComputerAction["kind"]) =>
+  computer.actions.find((action) => action.kind === kind && isOpen(action));
+
+/** Every computer and the one question about them. Reads often only while something is going on. */
+export function useComputers({ often = false }: { often?: boolean } = {}) {
+  const { state, session } = useAuth();
+  const access = useWorkspaceAccess();
+  const owner = state.user?.id;
+  const epoch = session.epoch();
+  const shown = useShownInterval(60_000);
+  return useQuery({
+    queryKey: ["settings", owner, epoch, "computers"],
+    meta: { scopedReadFeedback: true },
+    queryFn: () => {
+      if (!owner || epoch !== session.epoch()) throw new Error("Your session changed.");
+      return session.api().listComputers();
+    },
+    enabled: !!owner && access.full,
+    retry: false,
+    refetchInterval: ({ state: { data } }) =>
+      shown &&
+      (often || data?.computers.some((computer) => computer.actions.some(isOpen)) ? 4_000 : shown),
+  });
+}
+
+/** Changes to computers. Each one shows the list the server returned at once. */
+export function useComputerChange() {
+  const { state, session } = useAuth();
+  const client = useQueryClient();
+  const action = useSettingsAction();
+  const queryKey = ["settings", state.user?.id, session.epoch(), "computers"];
+  const show = (overview: ComputerOverview) => client.setQueryData(queryKey, overview);
+  return {
+    ...action,
+    show,
+    reread: () => client.invalidateQueries({ queryKey }),
+  };
+}
+
+/** Answers the question about a computer, from Devices or from Today. */
+export function useAnswerComputer() {
+  const { state, session } = useAuth();
+  const client = useQueryClient();
+  const live = useRef({ owner: state.user?.id, epoch: session.epoch() });
+  live.current = { owner: state.user?.id, epoch: session.epoch() };
+  return async (question: NonNullable<ComputerOverview["question"]>, side: DecisionSide) => {
+    const { owner, epoch } = live.current;
+    const queryKey = ["settings", owner, epoch, "computers"];
+    try {
+      const overview = await session
+        .api()
+        .answerComputerQuestion({ id: question.id, answer: side });
+      if (live.current.owner !== owner || session.epoch() !== epoch)
+        return { outcome: "abandoned" as const };
+      client.setQueryData(queryKey, overview);
+      if (question.yes === "Add a task" && side === "yes")
+        for (const root of ["tasks", "today"]) void client.invalidateQueries({ queryKey: [root] });
+      return { outcome: "applied" as const, title: answerWords(question, side) };
+    } catch (error) {
+      void client.invalidateQueries({ queryKey });
+      const status = (error as { status?: number }).status;
+      return {
+        outcome: status === 404 || status === 409 ? ("stale" as const) : ("unconfirmed" as const),
+      };
+    }
+  };
+}

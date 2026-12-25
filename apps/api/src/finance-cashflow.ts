@@ -113,6 +113,20 @@ function semimonthlyPaydays(dates: readonly string[]) {
   return best;
 }
 
+/** The payday after the one a monthly deposit belongs to. A weekend can move the deposit itself. */
+function nextMonthlyPayday(deposit: string, day: number) {
+  const [year, month] = deposit.split("-").map(Number) as [number, number];
+  const paydays = [-1, 0, 1].map((offset) => {
+    const last = new Date(Date.UTC(year, month + offset, 0)).getUTCDate();
+    return new Date(Date.UTC(year, month - 1 + offset, Math.min(day, last)))
+      .toISOString()
+      .slice(0, 10);
+  });
+  const distance = (date: string) => Math.abs(dayNumber(date) - dayNumber(deposit));
+  const own = paydays.reduce((best, date) => (distance(date) < distance(best) ? date : best));
+  return nextPayCalendarDate(own, "monthly", [day]);
+}
+
 /** Two stable calendar days in successive months differ from fourteen-day intervals.
  * Ambiguous near-fortnightly samples stay available for review at low confidence. */
 export function payCadenceFromDates(dates: readonly string[]) {
@@ -120,7 +134,10 @@ export function payCadenceFromDates(dates: readonly string[]) {
   const cadence = cadenceFromDates(sorted);
   if (!cadence) return null;
   const dayNumbers = sorted.map((date) => Number(date.slice(8)));
-  if (cadence.cadence === "monthly") return { ...cadence, days: [Math.max(...dayNumbers)] };
+  if (cadence.cadence === "monthly") {
+    const day = Math.max(...dayNumbers);
+    return { ...cadence, days: [day], next: nextMonthlyPayday(sorted.at(-1) as string, day) };
+  }
   if (cadence.cadence !== "biweekly") return { ...cadence, days: null };
   const fortnightly = sorted.every(
     (date, i) =>

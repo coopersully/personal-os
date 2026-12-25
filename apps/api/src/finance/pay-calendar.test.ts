@@ -54,6 +54,33 @@ describe("reviewed payroll calendar", () => {
       payCadenceFromDates(["2026-10-01", "2026-10-15", "2026-11-02", "2026-11-16", "2026-12-01"]),
     ).toMatchObject({ cadence: "semimonthly", days: [1, 15] });
   });
+  it("keeps monthly pay on its day when a weekend moved the last deposit", () => {
+    // November 15 is a Sunday, so that pay came on Friday the 13th.
+    const learned = payCadenceFromDates(["2026-08-14", "2026-09-15", "2026-10-15", "2026-11-13"]);
+    expect(learned).toMatchObject({ cadence: "monthly", days: [15], next: "2026-12-15" });
+    // Once confirmed, December's deposit moves it on to January.
+    expect(
+      observedPayAdvance(
+        {
+          ...source,
+          cadence: "monthly",
+          lastObservedDate: "2026-11-13",
+          nextExpectedDate: (learned as { next: string }).next,
+          payCalendarDays: [15],
+        },
+        [pay("2026-12-15")],
+      ),
+    ).toMatchObject({ state: "advanced", values: { nextExpectedDate: "2027-01-15" } });
+    // The last weekday of the month, ending on February 26.
+    expect(
+      payCadenceFromDates(["2026-11-30", "2026-12-31", "2027-01-29", "2027-02-26"]),
+    ).toMatchObject({ cadence: "monthly", days: [31], next: "2027-03-31" });
+    // A deposit on its own day still points at the same day next month.
+    expect(payCadenceFromDates(["2026-08-25", "2026-09-25", "2026-10-25"])).toMatchObject({
+      days: [25],
+      next: "2026-11-25",
+    });
+  });
   it("keeps a two-week schedule when a holiday moves one deposit", () => {
     expect(
       payCadenceFromDates(["2026-10-09", "2026-10-23", "2026-11-06", "2026-11-19", "2026-12-04"]),

@@ -523,10 +523,8 @@ async function reviewAndSave() {
   press("Continue");
   await screen.findByText("Spending view");
   press("Continue");
-  press(/^Automation/);
-  fireEvent.click(screen.getByRole("radio", { name: /Later/ }));
-  press("Save review");
-  await waitFor(() => expect(button("Finish setup").disabled).toBe(false));
+  // Later is already chosen, and one press saves the answers and finishes.
+  expect(screen.queryByText("Save review")).toBeNull();
   await act(async () => {
     press("Finish setup");
   });
@@ -1391,9 +1389,7 @@ it("does not show completion when the server still has a blocker", async () => {
   press("Continue");
   await screen.findByText("Spending view");
   press("Continue");
-  press(/^Automation/);
-  fireEvent.click(screen.getByRole("radio", { name: /Later/ }));
-  press("Save review");
+  press("Finish setup");
   await screen.findByText("Add an account or import records to continue.");
   expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
   expect(screen.queryByText("Finances is set up")).toBeNull();
@@ -4498,6 +4494,31 @@ it("requires the selected deposit account, a future day and both anchors for man
   );
 });
 
+it("corrects pay read as every two weeks to twice a month", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [{ ...draft.pay[0], cadence: "biweekly", reviewed: false }],
+  });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Your pay");
+  fireEvent.click(screen.getByRole("radio", { name: "This is my pay" }));
+  press("Fix amount or day");
+  press("I’m paid twice a month");
+  expect(button("Confirm selected pay")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("First monthly payday"), { target: { value: "15" } });
+  fireEvent.change(screen.getByLabelText("Second monthly payday"), { target: { value: "31" } });
+  fireEvent.change(screen.getByLabelText("Next payday"), { target: { value: "2026-12-15" } });
+  expect(screen.getByText(/twice a month/)).toBeTruthy();
+  press("Confirm selected pay");
+  await waitFor(() =>
+    expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        pay: [expect.objectContaining({ semimonthlyDays: [15, 31], nextDate: "2026-12-15" })],
+      }),
+    ),
+  );
+});
+
 it("requires the person to distinguish a new job from a processor switch on the same pair of deposits", async () => {
   const current = { ...draft.pay[0], name: "Current", lastDate: "2026-12-04", reviewed: false };
   const prior = {
@@ -4621,7 +4642,7 @@ it("retries a profile read and saves only each reviewed answer against the lates
       changes: { incomeStability: "variable" },
     },
   ]);
-  press("Save review");
+  press("Finish setup");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Setup review saved", { id: "feedback" }),
   );
@@ -4698,7 +4719,7 @@ it("accepts an explicit empty goals answer after removed goals are filtered", as
   await waitFor(() => expect(button("No goals")).toBeEnabled());
   press("No goals");
   expect(await screen.findByText("Unsaved · None")).toBeTruthy();
-  press("Save review");
+  press("Finish setup");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Setup review saved", { id: "feedback" }),
   );
@@ -5109,7 +5130,10 @@ it("redirects oversized payment reviews to Cash Flow without submitting a partia
   mount();
   await screen.findByText("Open Cash Flow");
   press("Open Cash Flow");
-  expect(h.push).toHaveBeenCalledWith("/finance-cashflow");
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-cashflow",
+    params: { view: "bills" },
+  });
   expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
 });
 

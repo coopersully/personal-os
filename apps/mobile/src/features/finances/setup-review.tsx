@@ -77,17 +77,30 @@ export function SetupReview({
   const [snapshot, setSnapshot] = useState(initial);
   const [answers, setAnswers] = useState(() => dispositions(initial));
   const [displayReviewed, setDisplayReviewed] = useState(initial.displayPreferences.reviewed);
-  const [choice, setChoice] = useState(initial.automationChoice);
+  // nohmi works without automation, so an unanswered choice starts at Later.
+  const [choice, setChoice] = useState<"later" | "now">(initial.automationChoice ?? "later");
   const [mustReload, setMustReload] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
-  const readiness = deriveFinanceOnboardingReadiness(snapshot);
   const complete = snapshot.completedAt !== null;
   const dirty =
     displayReviewed !== snapshot.displayPreferences.reviewed ||
-    choice !== snapshot.automationChoice ||
+    choice !== (snapshot.automationChoice ?? "later") ||
     snapshot.questions.some((question) => answers[question.questionId] !== question.disposition);
+  // One press saves the answers and finishes when nothing on this screen is left to answer.
+  const readiness = deriveFinanceOnboardingReadiness({
+    ...snapshot,
+    automationChoice: choice,
+    // Saving reviews these answers. With nothing to save, the server's own verdict stands.
+    contextReview:
+      dirty && snapshot.contextReview === "needs_review" ? "reviewed" : snapshot.contextReview,
+    displayPreferences: { ...snapshot.displayPreferences, reviewed: displayReviewed },
+    questions: snapshot.questions.map((question) => ({
+      ...question,
+      disposition: answers[question.questionId] ?? question.disposition,
+    })),
+  });
   const locked = pending || complete;
   useDirtyDismiss(dirty, pending);
 
@@ -95,7 +108,7 @@ export function SetupReview({
     setSnapshot(next);
     setAnswers(dispositions(next));
     setDisplayReviewed(next.displayPreferences.reviewed);
-    setChoice(next.automationChoice);
+    setChoice(next.automationChoice ?? "later");
   }
   // A newer server snapshot (say, after registering an automation) refreshes a review that has
   // no unsaved choices. It never replaces a draft, and never lifts the reload lock.
@@ -131,8 +144,15 @@ export function SetupReview({
       if (current()) setPending(false);
     }
   }
-  async function write(operation: "save" | "complete") {
-    if (busy.current || !choice || mustReload) return;
+  /** Saves what changed, then finishes in the same press once the server agrees it can. */
+  async function finish() {
+    if (!dirty && snapshot.automationChoice === choice) return void (await write("complete"));
+    const saved = await write("save");
+    if (saved && deriveFinanceOnboardingReadiness(saved).canComplete)
+      await write("complete", saved);
+  }
+  async function write(operation: "save" | "complete", from = snapshot) {
+    if (busy.current || mustReload) return;
     busy.current = true;
     setPending(true);
     const reviewed = snapshot.questions.flatMap((question) => {
@@ -143,13 +163,13 @@ export function SetupReview({
     });
     const slot = `${owner}:${JSON.stringify(
       operation === "save"
-        ? [operation, snapshot.revision, choice, displayReviewed, reviewed]
-        : [operation, snapshot.revision, choice],
+        ? [operation, from.revision, choice, displayReviewed, reviewed]
+        : [operation, from.revision, choice],
     )}`;
     const idempotencyKey = requestKeys.get(slot) ?? randomUUID();
     requestKeys.set(slot, idempotencyKey);
     const common = {
-      expectedRevision: snapshot.revision,
+      expectedRevision: from.revision,
       idempotencyKey,
       automationChoice: choice,
     };
@@ -175,6 +195,7 @@ export function SetupReview({
         actionToast("Finance setup finished").success({ id });
         onComplete?.();
       } else actionToast("Setup is still pending").info({ id });
+      return next;
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) requestKeys.delete(slot);
@@ -253,11 +274,15 @@ export function SetupReview({
       backLabel={complete ? "Back" : "Later"}
       secondary={complete ? () => void reload() : leaveFinanceSetup}
       secondaryLabel={complete ? "Reload review" : "Finish later"}
-      next={complete ? leaveFinanceSetup : () => void write(dirty ? "save" : "complete")}
-      nextLabel={complete ? "Done" : dirty ? "Save review" : "Finish setup"}
-      disabled={
-        pending || (!complete && (mustReload || (dirty ? !choice : !readiness.canComplete)))
+      next={
+        complete
+          ? leaveFinanceSetup
+          : () => void (dirty && !readiness.canComplete ? write("save") : finish())
       }
+      nextLabel={
+        complete ? "Done" : dirty && !readiness.canComplete ? "Save review" : "Finish setup"
+      }
+      disabled={pending || (!complete && (mustReload || (!dirty && !readiness.canComplete)))}
     >
       <SettingsAccentProvider workspace="finances">
         <Copy secondary>
@@ -316,9 +341,7 @@ export function SetupReview({
               label="Automation"
               icon="agent"
               value={choice}
-              valueLabel={
-                choice === "later" ? "Later" : choice === "now" ? "Set up now" : "Choose when"
-              }
+              valueLabel={choice === "later" ? "Later" : "Set up now"}
               disabled={locked}
               options={automationOptions}
               onChange={(next) => setChoice(next as "later" | "now")}
@@ -342,18 +365,11 @@ export function SetupReview({
         {complete ? (
           <Copy>Setup is complete. Your workspace remains available.</Copy>
         ) : (
-          readiness.blockers
-            .filter(
-              (blocker) =>
-                blocker !== "display_review_required" &&
-                blocker !== "automation_choice_required" &&
-                (blocker !== "context_review_required" || questionsToReview.length === 0),
-            )
-            .map((blocker) => (
-              <Copy key={blocker} secondary>
-                {blockerCopy[blocker]}
-              </Copy>
-            ))
+          readiness.blockers.map((blocker) => (
+            <Copy key={blocker} secondary>
+              {blockerCopy[blocker]}
+            </Copy>
+          ))
         )}
         {!complete && mustReload && (
           <>

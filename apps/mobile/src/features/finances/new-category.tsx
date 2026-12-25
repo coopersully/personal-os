@@ -1,8 +1,9 @@
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { Modal } from "../../components/modal";
 import { useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";

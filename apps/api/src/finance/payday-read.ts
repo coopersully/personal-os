@@ -446,6 +446,8 @@ export async function qualifyPayday(
   >();
   for (const row of [...left.bills, ...pay]) {
     const isPay = "steady" in row;
+    // A bill charged to a card is paid with the card, so it takes nothing from checking.
+    if (!isPay && row.accountId && accountKinds.get(row.accountId) === "debt") continue;
     const gap = versionGaps.get((isPay ? "income:" : "obligation:") + row.id);
     if (gap && gap !== "unconfirmed_schedule") return unavailable("unconfirmed_schedule");
     if (!row.accountId || row.currencyCode !== "USD") return unavailable("missing_source");

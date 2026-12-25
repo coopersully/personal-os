@@ -142,7 +142,7 @@ export function BudgetPace() {
                 </Text>
                 {latest && latest.status !== "blank" && (
                   <Copy secondary>
-                    {`${formatMoney(latest.spent, "USD")} spent against ${formatMoney(latest.planned, "USD")} paced`}
+                    {`${formatMoney(latest.spent, "USD")} spent against ${formatMoney(latest.planned, "USD")} paced, in categories with a limit`}
                   </Copy>
                 )}
               </View>

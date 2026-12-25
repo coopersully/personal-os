@@ -11,6 +11,7 @@ import { FinanceTransactionEditor } from "./transaction-editor";
 import { MultiChoice } from "./transaction-filters";
 
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
+vi.mock("../../components/alert", () => ({ Alert: { alert: h.alert } }));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({
   randomUUID: () => crypto.randomUUID(),
@@ -57,6 +58,7 @@ const h = vi.hoisted(() => ({
     removeFinanceTransaction: vi.fn(),
     createFinanceCategory: vi.fn(),
     applyFinanceCategorizations: vi.fn(),
+    linkFinanceTransactions: vi.fn(),
   },
 }));
 vi.mock("../../components/placeholder", () => ({
@@ -2334,4 +2336,127 @@ it("requires workspace access before recording a transaction", async () => {
   mount(<FinanceTransactionEditor />);
   await screen.findByText(/Finish setting up Finances/);
   expect(screen.queryByLabelText("Merchant")).toBeNull();
+});
+
+// Marking a deposit as a refund
+
+const credit = {
+  ...transaction,
+  id: "t-credit",
+  amount: 5,
+  direction: "income",
+  editRevision: "b".repeat(64),
+  date: "2026-11-12",
+};
+
+it("offers This is a refund only for unlinked money in", async () => {
+  h.params = { id: credit.id };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  const view = mount(<FinanceTransactionScreen />);
+  await openActions();
+  press("This is a refund");
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-transaction-edit",
+    params: { id: credit.id, field: "refund" },
+  });
+  for (const item of [
+    transaction,
+    { ...credit, pending: true },
+    { ...credit, reconciliationStatus: "matched" },
+  ]) {
+    cleanup();
+    h.api.getFinanceTransaction.mockResolvedValue({ data: item });
+    mount(<FinanceTransactionScreen />);
+    await openActions();
+    expect(screen.queryByRole("button", { name: "This is a refund" })).toBeNull();
+  }
+  view.unmount();
+});
+
+it("links the chosen purchase after confirming, and keeps the key when the outcome is unknown", async () => {
+  h.params = { id: credit.id, field: "refund" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  h.api.listFinanceTransactions.mockImplementation(async (query: { from?: string }) => ({
+    items: query.from ? [transaction, other] : [transaction],
+    nextCursor: null,
+  }));
+  h.api.linkFinanceTransactions
+    .mockRejectedValueOnce(new Error("timeout"))
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ outcome: "completed", data: {} });
+  mount(<FinanceTransactionEditor />);
+  const purchase = await screen.findByText("Corner market");
+  // Listed once, under its own shop.
+  await screen.findByText("Harbor cafe");
+  expect(screen.getAllByText("Corner market")).toHaveLength(1);
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({
+      flow: "out",
+      minAmount: 5,
+      to: "2026-11-12",
+      search: "Corner market",
+    }),
+  );
+  const confirm = async () => {
+    fireEvent.click(purchase.closest("button") as HTMLElement);
+    const [, , buttons] = h.alert.mock.lastCall as [string, string, { onPress?: () => void }[]];
+    await act(async () => buttons[1].onPress?.());
+  };
+  await confirm();
+  expect(h.error).toHaveBeenLastCalledWith(
+    expect.stringContaining("Couldn’t confirm the refund"),
+    expect.anything(),
+  );
+  await confirm();
+  expect(h.back).not.toHaveBeenCalled();
+  await confirm();
+  const sent = h.api.linkFinanceTransactions.mock.calls.map(([input]) => input);
+  expect(sent[0]).toMatchObject({
+    relationship: "refund",
+    transactionIds: [transaction.id, credit.id],
+    expectedEdits: [
+      { transactionId: transaction.id, expectedEditRevision: transaction.editRevision },
+      { transactionId: credit.id, expectedEditRevision: credit.editRevision },
+    ],
+  });
+  expect(sent[1].idempotencyKey).toBe(sent[0].idempotencyKey);
+  expect(sent[2].idempotencyKey).not.toBe(sent[0].idempotencyKey);
+  expect(h.success).toHaveBeenCalledWith("Marked as a refund", expect.anything());
+  expect(h.back).toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("reaches later purchases, says when a list failed, and refreshes after closing mid-save", async () => {
+  h.params = { id: credit.id, field: "refund" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  h.api.listFinanceTransactions.mockImplementation(
+    async (query: { from?: string; cursor?: string }) => {
+      if (query.from) throw new Error("offline");
+      return query.cursor
+        ? { items: [other], nextCursor: null }
+        : { items: [], nextCursor: "page-2" };
+    },
+  );
+  let finish!: (value: unknown) => void;
+  h.api.linkFinanceTransactions.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const view = mount(<FinanceTransactionEditor />);
+  const more = await screen.findByText("Show more");
+  // Neither list may claim there is nothing: one has more, the other never loaded.
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(screen.queryByText("No purchase here is large enough.")).toBeNull();
+  fireEvent.click(more.closest("button") as HTMLElement);
+  const purchase = await screen.findByText("Harbor cafe");
+  fireEvent.click(purchase.closest("button") as HTMLElement);
+  const [, , buttons] = h.alert.mock.lastCall as [string, string, { onPress?: () => void }[]];
+  await act(async () => buttons[1].onPress?.());
+  const refreshed = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  view.unmount();
+  await act(async () => finish({ outcome: "completed", data: {} }));
+  expect(refreshed).toHaveBeenCalledWith({ queryKey: ["finances", "owner-a"] });
+  expect(h.success).not.toHaveBeenCalled();
+  refreshed.mockRestore();
 });

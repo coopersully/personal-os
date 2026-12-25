@@ -610,6 +610,37 @@ describe.sequential("Finance setup draft", () => {
       .where(eq(financeIncomeStreams.id, f.stream.id));
     expect(current?.scheduleCarry).toBeNull();
   });
+  it("corrects pay that was read as every two weeks", async () => {
+    const f = await fixture();
+    expect(f.stream.cadence).toBe("biweekly");
+    const result = await f.service.confirmFinanceSetupDraft(
+      {
+        idempotencyKey: crypto.randomUUID(),
+        payReview: {},
+        bills: [],
+        pay: [
+          {
+            id: f.stream.id,
+            revision: f.stream.revision,
+            keep: true,
+            nextDate: "2026-12-15",
+            semimonthlyDays: [15, 31],
+          },
+        ],
+      },
+      f.context,
+    );
+    expect(result.draft.pay[0]).toMatchObject({
+      cadence: "semimonthly",
+      payCalendarDays: [15, 31],
+      nextDate: "2026-12-15",
+    });
+    const [saved] = await database.db
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.id, f.stream.id));
+    expect(saved).toMatchObject({ cadence: "semimonthly", scheduleCarry: null });
+  });
   it("rejects invalid or stale salary edits without moving the monthly calendar", async () => {
     const f = await fixture();
     const db = database.db;
@@ -989,7 +1020,8 @@ describe.sequential("Finance setup draft", () => {
       .update(financeAccounts)
       .set({ balance: 700_000 })
       .where(eq(financeAccounts.id, f.vault.id));
-    expect((await confirm()).profileVersion).toBe(2);
+    // Nothing changed, so a budget waiting on this version can still be approved.
+    expect((await confirm()).profileVersion).toBe(1);
     const versions = await database.db
       .select({
         version: financeProfileVersions.version,
@@ -999,7 +1031,6 @@ describe.sequential("Finance setup draft", () => {
       .where(eq(financeProfileVersions.userId, f.owner.id));
     expect(versions.sort((a, b) => a.version - b.version)).toEqual([
       { version: 1, reserves: 600_000 },
-      { version: 2, reserves: 600_000 },
     ]);
   });
 

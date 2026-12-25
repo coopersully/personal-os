@@ -4983,7 +4983,10 @@ describe.sequential("finance action service", () => {
         .insert(financeAccounts)
         .values({
           institution: "Direct bucket bank",
+          currencyCode: "USD",
           name: "Direct bucket checking",
+          ownershipShareBps: 10_000,
+          ownershipType: "individual",
           provider: "manual",
           status: "manual",
           userId,
@@ -5020,6 +5023,16 @@ describe.sequential("finance action service", () => {
           direction: "expense",
           merchant: "Mapped direct expense",
           transactionDate: "2026-08-17",
+          userId,
+        },
+        {
+          // Money moved between own accounts keeps its category, and is still not spending.
+          accountId: account.id,
+          amount: 9_000,
+          categoryId: category.id,
+          direction: "transfer",
+          merchant: "Mapped own transfer",
+          transactionDate: "2026-08-18",
           userId,
         },
         {

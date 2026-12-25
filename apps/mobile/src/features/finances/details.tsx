@@ -236,6 +236,13 @@ function AccountPage() {
             </Metric>
             {dropped && <DroppedAccountQuestion account={account} />}
             <Card rows>
+              {!dropped && needsBankSignIn(account) && !canLinkBank() && (
+                <FinanceRow
+                  title="Reconnect on your iPhone"
+                  subtitle={`Open nohmi there, then Finances, Accounts, ${account.name}.`}
+                  icon="attention"
+                />
+              )}
               <FinanceRow
                 centered
                 title="Source"

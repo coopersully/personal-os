@@ -219,7 +219,7 @@ function open(view = <FinanceOverviewScreen />) {
 
 it("opens on the verdict and the hill, and keeps every section below", async () => {
   open();
-  expect(screen.getByText("Checking your money")).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "Checking your money" })).toBeTruthy();
   await screen.findByRole("heading", { name: "You’re okay" });
   expect(screen.getByText("$900")).toBeTruthy();
   const hill = await screen.findByRole("image", { name: /Bills on the way: Electric \$84/ });
@@ -347,7 +347,7 @@ it("never shows a verdict it couldn’t read or one whose payday has passed", as
     leftToSpend: { amountCents: 90_000, untilDate: today },
   });
   fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
-  await screen.findByText("Checking your money");
+  await screen.findByRole("progressbar", { name: "Checking your money" });
   expect(screen.queryByText("You’re okay")).toBeNull();
 });
 
@@ -384,7 +384,7 @@ it("asks one question at a time, the paycheck first", async () => {
 it("raises the sun when the paycheck arrives, with the bills and the rest below", async () => {
   h.api.getFinancePayday?.mockResolvedValue({ ...payday, state: "ready", paycheck });
   open(<PaydayPhone />);
-  expect(screen.getByText("Checking your payday")).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "Checking your payday" })).toBeTruthy();
   await screen.findByRole("heading", { name: "It’s payday" });
   expect(screen.getByText("$2,000")).toBeTruthy();
   expect(screen.getByText("Landed in Checking today")).toBeTruthy();

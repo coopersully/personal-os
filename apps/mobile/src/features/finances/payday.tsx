@@ -57,6 +57,7 @@ export function paydayPicture(data: FinancePayday | undefined, failed: boolean):
   if (!data)
     return {
       ...fog,
+      ...(!failed && { palette: picturePalette.checking, art: null, waiting: true }),
       title: failed ? "Can’t check your payday right now" : "Checking your payday",
     };
   const { paycheck, nextPayday, asOf } = data;

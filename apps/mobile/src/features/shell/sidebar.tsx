@@ -4,7 +4,6 @@ import type { PropsWithChildren } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
-import { regionMotion, useWorkspaceMotion } from "../../navigation/workspace-motion";
 import type { WorkspaceWithPages } from "../../navigation/workspace-pages";
 import { radius, tabular, useTheme, withAlpha, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
@@ -358,7 +357,6 @@ function FinanceSidebar() {
  * counts. The page title in the app bar names the page, so the sidebar carries no title.
  */
 export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
-  const motion = useWorkspaceMotion();
   const label = workspaces.find((workspace) => workspace.id === owner)?.label ?? owner;
   return (
     <View role="navigation" aria-label={`${label} pages`} style={styles.sidebar}>
@@ -366,7 +364,7 @@ export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
         contentContainerStyle={styles.content}
         {...({ dataSet: { fadingScroll: "" } } as object)}
       >
-        <View style={[styles.pages, motion && regionMotion(motion.workspaceProgress, 12)]}>
+        <View style={styles.pages}>
           {owner === "tasks" ? (
             <TasksSidebar />
           ) : owner === "mail" ? (

@@ -204,10 +204,12 @@ struct FinanceNextBillRectangular: View {
 struct FinanceGoalCircular: View {
   let entry: FinanceEntry
   var body: some View {
-    if let (glance, outOfDate) = entry.glance, let goal = glance.goal, glance.currencyCode != nil {
-      let percent = Int(goal.savedFraction * 100)
+    if let (glance, outOfDate) = entry.glance, let share = glance.goal?.savedFraction,
+      glance.currencyCode != nil
+    {
+      let percent = Int(share * 100)
       WidgetLockCircle(
-        marks: WidgetArt.Lock.summit(share: goal.savedFraction),
+        marks: WidgetArt.Lock.summit(share: share),
         label: "Savings goal, \(percent) percent"
           + (outOfDate ? ". \(entry.asOf(glance))" : ""), dim: outOfDate)
     } else {

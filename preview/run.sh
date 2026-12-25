@@ -6,7 +6,7 @@ root=$PWD; out=$root/preview/out; mkdir -p "$out" /tmp/pv/ios /tmp/pv/mac
 echo "== iPhone type-check"; bash apps/mobile/scripts/typecheck-widgets.sh
 echo "== Mac widgets"; bash apps/desktop/macos/scripts/build-widgets.sh
 } > /tmp/build.log 2>&1; grep -E "error|==|type-check" /tmp/build.log | sort -u | head -80 > "$out/build.txt"
-srcs=(); while read -r f; do sed 's/^@main struct PersonalOsWidgets/struct PersonalOsWidgets/' "$f" > "/tmp/pv/mac/$(basename "$f")"; done < apps/desktop/macos/build/sources.txt
+srcs=(); while read -r f; do sed -e 's/^@main struct PersonalOsWidgets/struct PersonalOsWidgets/' -e '/PersonalOsWidgets.swift/!s/widgetFamily) private/pvFamily) private/' "$f" > "/tmp/pv/mac/$(basename "$f")"; done < apps/desktop/macos/build/sources.txt
 xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" /tmp/pv/mac/*.swift preview/Shared.swift preview/Mac.swift -o /tmp/pv/macrender > /tmp/mac.log 2>&1
 grep error /tmp/mac.log | sort -u | head -40 > "$out/mac.txt"; /tmp/pv/macrender "$out" >> "$out/mac.txt" 2>&1
 for f in apps/mobile/targets/widgets/*.swift apps/mobile/targets/widgets/_shared/*.swift; do sed 's/^@main$//' "$f" > "/tmp/pv/ios/$(basename "$f")"; done

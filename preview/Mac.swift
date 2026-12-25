@@ -13,12 +13,12 @@ import WidgetKit
       reminders: [item("Call mom", 8)], events: [], financeSummary: nil, stale: false)
     var day = pvDay(); day.next?.id = "e|2027-01-13T15:30:00Z"
     s.calendarToday = day
-    s.todayGlance = LenientTodayGlance(value: pvGlance(rows: 3))
+    s.todayGlance = LenientTodayGlance(pvGlance(rows: 3))
     let c = WorkspaceConfiguration()
     (c.tasks, c.reminders, c.calendar, c.finances) = (true, true, true, false)
     let e = TodayEntry(date: pvNow, snapshot: s, configuration: c)
     let none = TodayEntry(date: pvNow, snapshot: nil, configuration: c)
-    func f(_ v: some View, _ family: WidgetFamily) -> some View { v.environment(\.widgetFamily, family) }
+    func f(_ v: some View, _ family: WidgetFamily) -> some View { v.environment(\.pvFamily, family) }
     write("mac", [
       Shot("glance M", pvM, f(GlanceView(entry: e), .systemMedium)),
       Shot("cal M", pvM, f(CalendarNowView(entry: .init(date: pvNow, snapshot: s)), .systemMedium)),
@@ -31,3 +31,6 @@ import WidgetKit
     ], to: dir)
   }
 }
+
+struct PvFamily: EnvironmentKey { static let defaultValue = WidgetFamily.systemSmall }
+extension EnvironmentValues { var pvFamily: WidgetFamily { get { self[PvFamily.self] } set { self[PvFamily.self] = newValue } } }

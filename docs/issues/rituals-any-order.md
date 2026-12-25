@@ -13,6 +13,8 @@ the person do something, and picked the tiles from the
 - [x] A step counts only after its change worked. Every change has one toast with Undo.
 - [x] Today's card, the ritual editor and the default steps match.
 - [x] Migration 0282 upgrades steps that still carry a default's name, keeping their days; 0283 records it as a new revision.
+- [x] "Left to spend" says "Until your paycheck arrives" while a paycheck is late, instead of today's date.
+- [x] The ritual editor's switches have the right colors in the browser.
 
 ## Acceptance
 

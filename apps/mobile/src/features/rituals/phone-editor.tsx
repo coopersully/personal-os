@@ -9,6 +9,7 @@ import { ReorderList } from "../../components/forms/reorder-list";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
 import { PictureScreen } from "../../components/picture-screen";
+import { useSwitchColors } from "../../components/switch-colors";
 import { useTheme, withAlpha } from "../../theme";
 import { ritualPalette } from "../briefing/ritual-palette";
 import { stepLook } from "../briefing/ritual-tiles";
@@ -218,6 +219,7 @@ function SwitchRow({
   onChange: (value: boolean) => void;
 }) {
   const t = useTheme();
+  const colors = useSwitchColors(rowTone.done);
   return (
     <View
       style={{
@@ -236,7 +238,7 @@ function SwitchRow({
         value={value}
         disabled={disabled}
         onValueChange={onChange}
-        trackColor={{ true: rowTone.done }}
+        {...colors}
       />
     </View>
   );

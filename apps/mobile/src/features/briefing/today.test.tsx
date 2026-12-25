@@ -1417,7 +1417,7 @@ describe("on iPhone", () => {
   });
 
   it("puts the day in two lines on the page, which X takes away until the menu brings them back", async () => {
-    h.sky = { ...h.sky, sky: { ...h.sky.sky, source: "time" }, weather: null };
+    h.sky = { ...h.sky, sky: { ...h.sky.sky, source: "time" } };
     mount();
     expect(screen.getByRole("heading", { name: "Monday" })).toBeVisible();
     const words = () => screen.getAllByRole("heading").map((title) => title.textContent);

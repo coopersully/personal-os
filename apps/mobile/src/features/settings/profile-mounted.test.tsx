@@ -283,6 +283,22 @@ it("persists the minimal Profile patch through real settings/auth hooks and rese
   expect((screen.getByText("Save changes") as HTMLButtonElement).disabled).toBe(true);
   expect(h.me).not.toHaveBeenCalled();
 });
+it("counts an email as saved when only its capital letters differ from the stored one", async () => {
+  show();
+  const email = screen.getByLabelText("Email");
+  fireEvent.change(email, { target: { value: h.user.email.toUpperCase() } });
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  h.update.mockResolvedValueOnce({ ...h.user, email: "alex.new@example.com" });
+  fireEvent.change(email, { target: { value: "Alex.New@Example.com" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Profile updated", { id: "profile-toast" }),
+  );
+  expect(h.update).toHaveBeenCalledWith({ email: "alex.new@example.com" });
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  act(() => h.close?.());
+  expect(h.confirm).not.toHaveBeenCalled();
+});
 it("confirms draft discard, validates email, and retains an invalid email without network or inline error", () => {
   show();
   act(() => h.close?.());

@@ -45,7 +45,8 @@ export function profilePatch(
 ) {
   const values = {
     displayName: [draft.first.trim(), draft.last.trim()].filter(Boolean).join(" "),
-    email: draft.email.trim(),
+    // The account keeps its email in lowercase, so capitals alone are not a change.
+    email: draft.email.trim().toLowerCase(),
     planningTimezone: draft.timezone,
     workdayStartMinute: draft.start,
     workdayEndMinute: draft.end,

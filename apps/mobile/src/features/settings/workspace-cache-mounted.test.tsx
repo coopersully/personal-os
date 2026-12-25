@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { type WorkspaceSettings, workspacePreferenceSchemas } from "@personal-os/domain";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "../tasks/data";
-import { MailSettingsScreen } from "./workspaces";
+import { CalendarPreferencesScreen, MailSettingsScreen } from "./workspaces";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -351,4 +351,30 @@ it("rejects old-owner publication after an account epoch changes during cancella
     preferences: { mailListDensity: "comfortable" },
   });
   expect(h.error).not.toHaveBeenCalled();
+});
+
+it("rereads what Spending counts its weeks from when Calendar's week start changes", async () => {
+  const calendar = (revision: number, preferences: object) => ({
+    workspace: "calendar",
+    revision,
+    preferences: workspacePreferenceSchemas.calendar.parse(preferences),
+  });
+  h.getA.mockImplementation(async () => calendar(0, { weekStartsOn: "sunday" }));
+  h.writeA.mockImplementation(async (_workspace, input) => calendar(1, input.preferences));
+  const spending = vi.fn(async () => "preferences");
+  function Behind() {
+    useQuery({ queryKey: ["finances", "owner-a", "spending-preferences"], queryFn: spending });
+    return null;
+  }
+  render(
+    <MobileDataProvider>
+      <Behind />
+      <CalendarPreferencesScreen />
+    </MobileDataProvider>,
+  );
+  fireEvent.change(await screen.findByLabelText("Week starts on"), {
+    target: { value: "monday" },
+  });
+  await waitFor(() => expect(h.writeA).toHaveBeenCalledOnce());
+  await waitFor(() => expect(spending).toHaveBeenCalledTimes(2));
 });

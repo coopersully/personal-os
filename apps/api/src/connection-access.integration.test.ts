@@ -22,7 +22,7 @@ import type { Principal } from "./types.js";
 describe.sequential("one app, one connection", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
-  // The database stamps rows with its own clock, so this one runs a minute ahead of the real time.
+  // The database stamps when a token was issued, so the test's clock has to stay just ahead of it.
   const start = () => new Date(Date.now() + 60_000);
   let current = start();
   const resource = "https://mcp.example.com/mcp";

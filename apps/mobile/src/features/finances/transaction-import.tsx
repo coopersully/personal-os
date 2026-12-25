@@ -16,6 +16,7 @@ import {
 import { useFinance, useFinanceRead } from "./data";
 import { pickCsv } from "./finance-files";
 import { ManualCreationGate } from "./manual-creation";
+import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
@@ -47,6 +48,18 @@ function ImportForm(props: {
       ? formatMoney(value, currency)
       : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  /** The file is already read here, so a failure is about the account or the connection. */
+  async function check(csv: string) {
+    try {
+      setSummary(await api.previewFinanceImport({ accountId: account.id, provider, csv }));
+    } catch (error) {
+      actionToast(
+        confirmedRejection(error)
+          ? `Couldn’t check this file. Nothing was imported.${rejectionReason(error)}`
+          : "Couldn’t check this file. Choose it again to retry.",
+      ).error();
+    }
+  }
   async function choose() {
     if (picking.current || write.locked.current) return;
     picking.current = true;
@@ -58,10 +71,7 @@ function ImportForm(props: {
         setFile(picked);
         if (picked.text) {
           const local = previewCsv(provider, picked.text, account.currencyCode, timezone);
-          if ("rows" in local && local.rows.length)
-            setSummary(
-              await api.previewFinanceImport({ accountId: account.id, provider, csv: picked.text }),
-            );
+          if ("rows" in local && local.rows.length) await check(picked.text);
         }
       }
     } catch {

@@ -171,10 +171,15 @@ export const confirmEmailVerificationInputSchema = z.object({
 });
 export type ConfirmEmailVerificationInput = z.infer<typeof confirmEmailVerificationInputSchema>;
 
+const invitationExpiryRule = "Choose from 1 to 90 days before the invitation expires.";
 export const createInvitationInputSchema = z.strictObject({
   workspaces: workspaceGrantsSchema.optional(),
   email: emailAddressSchema.optional(),
-  expiresInDays: z.int().min(1).max(90).default(14),
+  expiresInDays: z
+    .int(invitationExpiryRule)
+    .min(1, invitationExpiryRule)
+    .max(90, invitationExpiryRule)
+    .default(14),
 });
 export type CreateInvitationInput = z.infer<typeof createInvitationInputSchema>;
 
@@ -227,7 +232,12 @@ export const updateUserInputSchema = z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/)
       .optional(),
-    displayName: z.string().trim().min(1).max(80).optional(),
+    displayName: z
+      .string()
+      .trim()
+      .min(1, "Enter your name.")
+      .max(80, "Use 80 characters or fewer for your name.")
+      .optional(),
     email: emailAddressSchema.optional(),
     theme: themeSchema.optional(),
     planningTimezone: timeZoneSchema.optional(),

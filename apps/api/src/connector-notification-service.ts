@@ -585,6 +585,8 @@ export function createConnectorNotificationService({
             } else {
               if (!calendarWebhookUrl) throw new Error("calendar_watch_disabled");
               channelId = randomUUID();
+              // Google numbers messages per channel, so the old channel's count means nothing here.
+              providerCursor = null;
               const token = randomBytes(32).toString("base64url");
               verificationTokenHash = createHash("sha256").update(token).digest("hex");
               if (subscription.kind === "google_calendar_list") {

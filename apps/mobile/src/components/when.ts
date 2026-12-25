@@ -39,13 +39,16 @@ export function shortDate(value: string, now = Date.now(), timeZone?: string) {
 export function dayAndTime(value: string, now = Date.now(), timeZone?: string) {
   const at = new Date(value);
   if (Number.isNaN(at.getTime())) return "Unknown";
-  const key = (time: number) => new Date(time).toLocaleDateString("en-CA", { timeZone });
-  const named = [
-    ["Today", now],
-    ["Yesterday", now - day],
-    ["Tomorrow", now + day],
-  ] as const;
-  const name = named.find(([, time]) => key(time) === key(at.getTime()))?.[0];
+  // Whole calendar days: a day with a clock change is 23 or 25 hours long.
+  const date = (time: Date) => Date.parse(time.toLocaleDateString("en-CA", { timeZone })) / day;
+  const names: Record<string, string> = { "-1": "Yesterday", "0": "Today", "1": "Tomorrow" };
+  const name = names[date(at) - date(new Date(now))];
   const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
   return `${name ?? shortDate(value, now, timeZone)} at ${time}`;
 }
+
+/** The same day and time in the middle of a sentence: "Move to today at 8:00 PM?". */
+export const dayAndTimeInSentence = (value: string, now = Date.now(), timeZone?: string) =>
+  dayAndTime(value, now, timeZone).replace(/^(Today|Yesterday|Tomorrow)/, (name) =>
+    name.toLowerCase(),
+  );

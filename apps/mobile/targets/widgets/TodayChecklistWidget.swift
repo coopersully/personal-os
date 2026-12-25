@@ -10,6 +10,7 @@ import WidgetKit
 struct CompleteChecklistItemIntent: AppIntent {
   static var title: LocalizedStringResource = "Check off"
   static var isDiscoverable = false
+  static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
   @Parameter(title: "Item") var itemId: String
   @Parameter(title: "Kind") var kind: String
   @Parameter(title: "Snapshot") var generation: String

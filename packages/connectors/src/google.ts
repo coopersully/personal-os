@@ -66,6 +66,7 @@ const calendarListEntrySchema = z.object({
   primary: z.boolean().optional(),
   selected: z.boolean().optional(),
   summary: z.string(),
+  summaryOverride: z.string().optional(),
   timeZone: z.string().optional(),
 });
 
@@ -84,7 +85,8 @@ const eventSchema = z.object({
   attendees: z
     .array(
       z.object({
-        email: z.email(),
+        // Google returns the guest's address as it was typed, or none at all.
+        email: z.string().optional(),
         displayName: z.string().optional(),
         organizer: z.boolean().default(false),
         responseStatus: z
@@ -405,7 +407,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           accessRole: calendar.accessRole,
           color: calendar.backgroundColor ?? null,
           id: calendar.id,
-          name: calendar.summary,
+          name: calendar.summaryOverride || calendar.summary,
           primary: calendar.primary ?? false,
           selected: calendar.selected ?? true,
           timezone: calendar.timeZone ?? "UTC",
@@ -1025,7 +1027,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(remoteCalendarId)}/events/${encodeURIComponent(remoteEventId)}`,
         { ...(etag ? { headers: { "if-match": etag } } : {}), method: "DELETE" },
       );
-      await parseResponse(result.response);
+      // Someone already deleted it at Google, which is what was asked for.
+      if (![404, 410].includes(result.response.status)) await parseResponse(result.response);
       return result.credentials;
     },
 
@@ -1392,7 +1395,15 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           method: "POST",
         },
       );
-      await parseResponse(response);
+      try {
+        await parseResponse(response);
+      } catch (error) {
+        // Gmail refused this request, so nothing was sent and the draft can be fixed or tried again.
+        // A timeout or a server error leaves that open.
+        if (response.status >= 400 && response.status < 500 && response.status !== 408)
+          throw new MailSendPreAcceptanceError("Google Mail refused the message.", error);
+        throw error;
+      }
       return currentCredentials;
     },
 
@@ -1416,7 +1427,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       );
       url.searchParams.set("conferenceDataVersion", "1");
       const result = await authenticatedRequest(credentials, url.toString(), {
-        body: JSON.stringify(toGoogleEvent(input)),
+        body: JSON.stringify(toGoogleEvent(input, { patch: true })),
         ...(etag ? { headers: { "if-match": etag } } : {}),
         method: "PATCH",
       });
@@ -1470,10 +1481,14 @@ function mailboxRole(id: string): RemoteMailbox["role"] {
 function normalizeMailThread(
   thread: z.infer<typeof gmailThreadSchema>,
 ): NormalizedRemoteMailThread {
-  const last = thread.messages.at(-1) as z.infer<typeof gmailMessageSchema>;
+  // Gmail keeps an unsent reply inside its conversation. Nobody has received it, so it is neither a
+  // message here nor the newest one. A conversation that is only a draft stays, for Drafts.
+  const delivered = thread.messages.filter((message) => !message.labelIds.includes("DRAFT"));
+  const current = delivered.length ? delivered : thread.messages;
+  const last = current.at(-1) as z.infer<typeof gmailMessageSchema>;
   const subject = gmailHeader(last, "subject") || "(No subject)";
   const receivedAt = new Date(Number(last.internalDate ?? 0));
-  const messages = thread.messages.map((message) => ({
+  const messages = current.map((message) => ({
     attachments: projectGmailAttachments(message.payload),
     authenticationResults: gmailHeaders(message, "authentication-results"),
     ...gmailBodies(message.payload),
@@ -1495,7 +1510,7 @@ function normalizeMailThread(
     mailboxIds: [...new Set(thread.messages.flatMap((message) => message.labelIds))],
     messages,
     messagesComplete: true,
-    messageCount: thread.messages.length,
+    messageCount: current.length,
     receivedAt: Number.isNaN(receivedAt.getTime()) ? new Date(0) : receivedAt,
     remoteThreadId: thread.id,
     snippet: last.snippet,
@@ -1640,16 +1655,22 @@ function gmailBodies(root: z.infer<typeof gmailPartSchema>) {
 }
 
 function splitAddresses(value: string): Array<{ address: string; name: string | null }> {
-  return value
-    .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
-    .map((entry) => parseMailAddress(entry))
-    .filter((entry) => entry.address);
+  return (
+    value
+      .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+      .map((entry) => parseMailAddress(entry))
+      // `undisclosed-recipients:;` names nobody.
+      .filter((entry) => entry.address.includes("@"))
+  );
 }
 
 function parseMailAddress(value: string): { address: string; name: string | null } {
-  const match = value.trim().match(/^(?:"?([^"<]+?)"?\s*)?<([^>]+)>$/);
-  if (match) return { address: String(match[2]).trim(), name: match[1]?.trim() || null };
-  return { address: value.trim(), name: null };
+  const match = value.trim().match(/^(.*)<([^<>]+)>$/s);
+  if (!match) return { address: value.trim(), name: null };
+  const name = String(match[1]).trim();
+  // Quotes around the whole name are syntax; quotes inside it, as in John "Johnny" Doe, are the name.
+  const quoted = name.match(/^"((?:[^"\\]|\\.)*)"$/)?.[1]?.replace(/\\(.)/g, "$1");
+  return { address: String(match[2]).trim(), name: (quoted ?? name).trim() || null };
 }
 
 function normalizeChange(event: GoogleEvent, fallbackTimezone: string): RemoteEventChange {
@@ -1691,13 +1712,19 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
     extractConferenceUrl(event.location);
   return {
     allDay,
-    attendees: event.attendees.map((attendee) => ({
-      email: attendee.email,
-      name: attendee.displayName ?? null,
-      isOrganizer: attendee.organizer,
-      response:
-        attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
-    })),
+    attendees: event.attendees.flatMap((attendee) => {
+      const email = z.email().safeParse(attendee.email);
+      if (!email.success) return [];
+      return [
+        {
+          email: email.data,
+          name: attendee.displayName ?? null,
+          isOrganizer: attendee.organizer,
+          response:
+            attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
+        },
+      ];
+    }),
     conferenceStatus:
       event.conferenceData?.createRequest?.status.statusCode ?? (conferenceUrl ? "success" : null),
     conferenceUrl,
@@ -1715,8 +1742,15 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
   };
 }
 
-function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<string, unknown> {
+function toGoogleEvent(
+  input: CreateEventInput | UpdateEventInput,
+  options: { patch?: boolean } = {},
+): Record<string, unknown> {
   const value: Record<string, unknown> = {};
+  // PATCH merges start and end with what is stored, and Google refuses an event holding both a
+  // date and a time, so switching all-day on or off clears the other form.
+  const timed = options.patch ? { date: null } : {};
+  const dated = options.patch ? { dateTime: null } : {};
   const conferenceUrl = "conferenceUrl" in input ? input.conferenceUrl : undefined;
   const conferenceProvider = "conferenceProvider" in input ? input.conferenceProvider : undefined;
   if (input.title !== undefined) value.summary = input.title;
@@ -1735,13 +1769,13 @@ function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<strin
   const allDay = input.allDay ?? false;
   if (input.startsAt !== undefined) {
     value.start = allDay
-      ? { date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.startsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.startsAt, timeZone: input.timezone };
   }
   if (input.endsAt !== undefined) {
     value.end = allDay
-      ? { date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.endsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.endsAt, timeZone: input.timezone };
   }
   return value;
 }

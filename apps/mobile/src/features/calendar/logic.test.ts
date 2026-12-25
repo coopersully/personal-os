@@ -95,6 +95,15 @@ describe("calendar day model", () => {
     expect(eventOccursOnDay(localDayOff, saturday, zone)).toBe(false);
   });
 
+  it("puts an event with no length at midnight on the day it starts", () => {
+    const midnight = event("switch", "2026-11-14T05:00:00.000Z", "2026-11-14T05:00:00.000Z");
+    expect(eventOccursOnDay(midnight, friday, zone)).toBe(false);
+    expect(eventOccursOnDay(midnight, saturday, zone)).toBe(true);
+    // One that only ends at midnight still leaves the next day out.
+    const late = event("late", "2026-11-14T04:00:00.000Z", "2026-11-14T05:00:00.000Z");
+    expect(eventOccursOnDay(late, saturday, zone)).toBe(false);
+  });
+
   it("separates all-day events from the timeline and orders them", () => {
     const day = dayEvents([lunch, trip, standup, holiday, localDayOff, overnight], friday, zone);
     expect(day.allDay.map((item) => item.id)).toEqual(["holiday", "trip", "day off"]);

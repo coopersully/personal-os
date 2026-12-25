@@ -163,6 +163,25 @@ it("keeps an event's length when its start moves", () => {
   ).toMatchObject({ endDate: "2026-11-01" });
 });
 
+it("keeps an all-day event's length while its start date is typed a character at a time", () => {
+  const typed = (dates: readonly string[], from: EventDraft) =>
+    dates.reduce((current, startDate) => withStart(current, { startDate }, zone), from);
+  const days = draft({ allDay: true, endDate: "2026-11-15" });
+  const partial = typed(["2", "20", "2026-", "2026-12-", "2026-12-0"], days);
+  expect(partial).toMatchObject({ startDate: "2026-12-0", endDate: "2026-11-15" });
+  expect(draftProblem(partial, zone)).toBe("Choose a start date before saving.");
+  expect(typed(["2026-12-01"], partial)).toMatchObject({
+    startDate: "2026-12-01",
+    endDate: "2026-12-03",
+  });
+  // An end typed by hand is kept, and the next start measures from it.
+  const ended = withEnd(typed(["2026-12-01"], partial), { endDate: "2026-12-01" });
+  expect(typed(["2026-12-1", "2026-12-10"], ended)).toMatchObject({ endDate: "2026-12-10" });
+  expect(draftProblem(withEnd(days, { endDate: "2026-11-31" }), zone)).toBe(
+    "Choose an end date before saving.",
+  );
+});
+
 it("names what stops a draft from being saved", () => {
   expect(draftProblem(draft(), zone)).toBeNull();
   expect(draftProblem(draft({ title: "  " }), zone)).toBe("Add a title before saving.");
@@ -635,6 +654,19 @@ it("converts London timed events to one local all-day account date and back with
     endsAt: original.endsAt,
     timezone: "Europe/London",
   });
+});
+
+it("gives back an event that ends after midnight when All day is turned on and off", () => {
+  const evening = draft({ startTime: "23:00", endDate: "2026-11-14", endTime: "00:00" });
+  const allDay = withAllDay(evening, true, zone);
+  expect(allDay).toMatchObject({ startDate: "2026-11-13", endDate: "2026-11-13" });
+  const timed = withAllDay(allDay, false, zone);
+  expect(timed).toMatchObject({ startTime: "23:00", endDate: "2026-11-14", endTime: "00:00" });
+  expect(draftProblem(timed, zone)).toBeNull();
+  // A date still being typed has no next day to move to.
+  expect(withAllDay({ ...allDay, startDate: "2026", endDate: "2026" }, false, zone).endDate).toBe(
+    "2026",
+  );
 });
 
 it("saves only changed supported local options without touching time or private metadata", () => {

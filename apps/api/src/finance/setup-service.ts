@@ -28,6 +28,7 @@ import {
   type FinanceMutationContext,
   requireFinanceMutation,
 } from "./context.js";
+import { readFinancePlanningDate } from "./posting-day.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
 
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -484,7 +485,7 @@ export function createSetupService({ db, now, planning, executor }: Options) {
                 ...assumptions.slice(0, 99),
                 `${assumptions.length - 99} further unknowns remain in the financial profile. Review all planning facts before completing the plan.`,
               ],
-        effectiveFrom: now().toISOString().slice(0, 7),
+        effectiveFrom: (await readFinancePlanningDate(db, context.userId, now())).slice(0, 7),
         idempotencyKey: `setup-budget:${session.id}:${session.version}`,
         name: "First monthly plan",
         rationale:

@@ -68,7 +68,11 @@ export function PhoneCalendar() {
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [answer, read, calendars] : [read, calendars]);
+  const refresh = useCalendarRefresh(
+    next
+      ? [answer, read, calendars]
+      : [read, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
+  );
   const byId: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],

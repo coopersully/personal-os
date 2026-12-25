@@ -363,7 +363,8 @@ function BucketForm({
           });
       if (!current()) return void dismissToast(id);
       attempt.current = null;
-      void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
+      // Spending and the category pages group by bucket too.
+      void client.invalidateQueries({ queryKey: ["finances", owner] });
       if (!appliedTransaction(result)) {
         actionToast(
           "status" in result && result.status === "needs_input"
@@ -378,7 +379,7 @@ function BucketForm({
         await look.saveFor(added.id);
         // A new bucket is made first and filled second. It stays if filling it fails.
         const filled = await fillBucket(api, added, selected);
-        void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
+        void client.invalidateQueries({ queryKey: ["finances", owner] });
         if (!current()) return void dismissToast(id);
         if (!filled) {
           actionToast("Bucket added, but not its categories. Open it to choose them.").error({

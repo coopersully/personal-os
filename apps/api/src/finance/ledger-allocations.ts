@@ -2,6 +2,7 @@ import {
   type Database,
   financeCategories,
   financeClassificationDecisions,
+  financeOccurrenceMatchEvents,
   financeReimbursementMatches,
   financeReimbursements,
   financeTransactionAllocations,
@@ -103,6 +104,82 @@ export async function assertAllocationsMayBeReplaced(
   );
 }
 
+/**
+ * Clears the active breakdown just before its replacement is written. Bill matches are append-only
+ * and keep pointing at the part they counted, so that part stays as invalidated history and the
+ * match reads as out of date. A cancelled reimbursement keeps its part the same way. With nothing to
+ * replace it, the purchase would read as a split awaiting review and drop out of spending, so that
+ * asks for a category instead.
+ */
+export async function clearActiveAllocations(
+  tx: FinanceActionWriteExecutor,
+  row: Pick<Row, "id" | "userId">,
+  replaced: boolean,
+  now: () => Date,
+) {
+  const own = and(
+    eq(financeTransactionAllocations.userId, row.userId),
+    eq(financeTransactionAllocations.transactionId, row.id),
+  );
+  const active = and(own, eq(financeTransactionAllocations.state, "active"));
+  const matched = await tx
+    .select({ id: financeTransactionAllocations.id })
+    .from(financeTransactionAllocations)
+    .innerJoin(
+      financeOccurrenceMatchEvents,
+      and(
+        eq(financeOccurrenceMatchEvents.userId, financeTransactionAllocations.userId),
+        eq(financeOccurrenceMatchEvents.allocationId, financeTransactionAllocations.id),
+      ),
+    )
+    // An earlier category change may have kept its matched part, so clearing looks at every part.
+    .where(replaced ? active : own);
+  if (matched.length) {
+    if (!replaced)
+      throw new AppError(
+        "conflict",
+        "This purchase is matched to a bill. Choose another category instead of clearing it.",
+      );
+    await tx
+      .update(financeTransactionAllocations)
+      .set({
+        state: "invalidated",
+        invalidatedAt: now(),
+        updatedAt: now(),
+        revision: sql`${financeTransactionAllocations.revision}+1`,
+      })
+      .where(
+        and(
+          active,
+          inArray(
+            financeTransactionAllocations.id,
+            matched.map((item) => item.id),
+          ),
+        ),
+      );
+  }
+  if (!replaced) {
+    const [reimbursed] = await tx
+      .select({ id: financeReimbursements.id })
+      .from(financeReimbursements)
+      .innerJoin(
+        financeTransactionAllocations,
+        and(
+          eq(financeTransactionAllocations.userId, financeReimbursements.userId),
+          eq(financeTransactionAllocations.id, financeReimbursements.allocationId),
+        ),
+      )
+      .where(own)
+      .limit(1);
+    if (reimbursed)
+      throw new AppError(
+        "conflict",
+        "This purchase had a reimbursement. Choose another category instead of clearing it.",
+      );
+  }
+  await tx.delete(financeTransactionAllocations).where(active);
+}
+
 // A category command must never replace an unseen split or turn somebody
 // else's share into personal spending. Editing parts is a separate command.
 export async function assertSimpleClassification(
@@ -185,14 +262,7 @@ export async function prepareBreakdown(
     .where(eq(financeTransactionAllocations.transactionId, before.id))
     .orderBy(financeTransactionAllocations.allocationOrder)
     .for("update");
-  await tx
-    .delete(financeTransactionAllocations)
-    .where(
-      and(
-        eq(financeTransactionAllocations.transactionId, before.id),
-        eq(financeTransactionAllocations.state, "active"),
-      ),
-    );
+  await clearActiveAllocations(tx, before, true, now);
   const categoryById = new Map(categories.map((category) => [category.id, category]));
 
   return {

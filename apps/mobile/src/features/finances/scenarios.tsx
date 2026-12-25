@@ -12,6 +12,7 @@ import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
 import {
   cashflowDate,
+  monthCount,
   newScenarioDraft,
   type ScenarioDraft,
   scenarioAmount,
@@ -225,7 +226,7 @@ function ScenarioResult({
             value={
               projection.reserveRunwayMonths === null
                 ? "Unavailable"
-                : `${Math.round(projection.reserveRunwayMonths * 10) / 10} months`
+                : monthCount(Math.round(projection.reserveRunwayMonths * 10) / 10)
             }
             icon="clock"
           />
@@ -235,7 +236,7 @@ function ScenarioResult({
             value={
               projection.debtPayoffMonths === null
                 ? "Unavailable"
-                : `${projection.debtPayoffMonths} months`
+                : monthCount(projection.debtPayoffMonths)
             }
             icon="target"
           />

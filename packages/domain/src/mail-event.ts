@@ -128,10 +128,14 @@ function dayOf(match: RegExpExecArray, received: LocalDate, american: boolean): 
   }
   if (monthNumber < 1 || monthNumber > 12 || !day) return null;
   if (year) return real({ year: Number(year), month: monthNumber, day });
-  // A date with no year is the coming one, unless it only just passed.
-  const same = real({ year: received.year, month: monthNumber, day });
-  if (same && localDateToIso(same) >= localDateToIso(addLocalDays(received, -60))) return same;
-  return real({ year: received.year + 1, month: monthNumber, day });
+  // A date with no year is the coming one, unless it only just passed. In January that is often
+  // last year's: "December 28" is last week, not next winter.
+  const recent = localDateToIso(addLocalDays(received, -60));
+  for (const candidate of [received.year - 1, received.year, received.year + 1]) {
+    const date = real({ year: candidate, month: monthNumber, day });
+    if (date && localDateToIso(date) >= recent) return date;
+  }
+  return null;
 }
 
 /** The address written just under a date and time, with the venue's name when that comes first. */

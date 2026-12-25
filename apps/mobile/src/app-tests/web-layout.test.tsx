@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Unmatched } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import WebRootLayout from "../app/_layout.web";
+import WebRootLayout, { ErrorBoundary } from "../app/_layout.web";
 import NativeNotFound from "../app/+not-found";
 import WebNotFound from "../app/+not-found.web";
 
@@ -13,11 +13,20 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("react-native", () => import("../../test/native"));
+const h = vi.hoisted(() => ({ openLinks: vi.fn() }));
 vi.mock("expo-router", () => ({
-  Navigator: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  Navigator: Object.assign(({ children }: PropsWithChildren) => <div>{children}</div>, {
+    useContext: () => ({
+      state: { index: 0, routes: [{ key: "tasks", name: "tasks" }] },
+      descriptors: { tasks: { render: () => <main>routed workspace</main> } },
+    }),
+  }),
+  router: {},
   Unmatched: () => <p>unmatched</p>,
   Slot: () => <main>routed workspace</main>,
 }));
+vi.mock("../features/shell/desktop-links", () => ({ openLinksInSystemBrowser: h.openLinks }));
 vi.mock("../features/shell/route-preload", () => ({
   RoutePreload: () => <span data-testid="route preload" />,
 }));
@@ -38,9 +47,29 @@ vi.mock("@personal-os/web/expo-host", () => ({
   // The Mac app's overlay windows.
   ExpoWebHost: () => <main>web overlay</main>,
 }));
+it("decides once, before anything renders, where the app's outside links open", () => {
+  expect(h.openLinks).toHaveBeenCalledTimes(1);
+});
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
+});
+
+it("offers a reload and Today when a page fails, never a blank window", () => {
+  const location = { reload: vi.fn(), assign: vi.fn() };
+  vi.stubGlobal("location", location);
+  try {
+    render(<ErrorBoundary retry={async () => {}} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("This page couldn’t open");
+    // Drawing again would ask for the same missing file, so the way on is a new document.
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(location.reload).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Open Today" }));
+    expect(location.assign).toHaveBeenCalledExactlyOnceWith("/today");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("leaves unmatched web paths to the shell", () => {

@@ -90,8 +90,9 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
       if (shown.current) (close ?? (() => leaveTo("/calendar")))();
     },
   });
-  if (!event) {
-    const gone = !id || isNotFound(query.error);
+  // A read event stays cached after it is deleted elsewhere, so the latest answer decides.
+  const gone = !id || isNotFound(query.error);
+  if (!event || gone) {
     return (
       <Chrome>
         <Screen chrome={hasPictures} refreshScope={["calendar", "settings"]}>

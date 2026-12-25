@@ -249,6 +249,17 @@ it("shows them at once when the saved choice is on", async () => {
   });
 });
 
+it("re-reads tasks and reminders when the page is pulled to refresh", async () => {
+  h.api.getWorkspaceSettings.mockResolvedValue(settings(true));
+  mount(<CalendarRoute />);
+  await screen.findByText("Send the report");
+  // Completed or moved somewhere else since.
+  h.api.listTaskWorkspace.mockResolvedValue({ items: [pills], nextCursor: null, total: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Pull to refresh" }));
+  await waitFor(() => expect(screen.queryByText("Send the report")).toBeNull());
+  expect(screen.getByText("Take vitamins")).toBeVisible();
+});
+
 it("puts the choice back with one Sonner error when it cannot be saved", async () => {
   h.api.updateWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount(<CalendarRoute />);

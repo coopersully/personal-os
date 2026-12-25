@@ -674,6 +674,26 @@ describe("occurrence expansion", () => {
     ]);
   });
 
+  it("keeps a repeating all-day event to its own day when the clocks go forward", () => {
+    const sundays = event({
+      provider: "local",
+      allDay: true,
+      startsAt: "2026-01-04T05:00:00.000Z",
+      endsAt: "2026-01-05T05:00:00.000Z",
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+    });
+    const springForward = {
+      from: Date.parse("2026-03-08T05:00:00.000Z"),
+      to: Date.parse("2026-03-09T04:00:00.000Z"),
+    };
+    expect(eventOccurrences(sundays, springForward, zone)).toEqual([
+      expect.objectContaining({
+        endsAt: "2026-03-09T04:00:00.000Z",
+        startsAt: "2026-03-08T05:00:00.000Z",
+      }),
+    ]);
+  });
+
   it("reports an iCloud series in range as not counted when its document was not read", () => {
     const weekly = event({
       provider: "icloud",

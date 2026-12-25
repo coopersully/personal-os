@@ -26,7 +26,7 @@ import {
   type TrackedHabit,
   type UpdateHabitInput,
 } from "@personal-os/domain";
-import { and, asc, eq, gte, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lt, or } from "drizzle-orm";
 import type { z } from "zod";
 import { auditValues } from "./audit.js";
 import { readCalendarAvailability } from "./calendar-availability.js";
@@ -285,9 +285,13 @@ export function createHabitService({ db, now, tasks }: Options) {
       .from(reminders)
       .where(
         and(
-          eq(reminders.userId, userId),
+          // Reserved time belongs to whoever holds the Task, also in a shared Project.
+          or(
+            eq(reminders.assigneeUserId, userId),
+            and(eq(reminders.userId, userId), isNull(reminders.assigneeUserId)),
+          ),
           isNull(reminders.deletedAt),
-          isNull(reminders.completedAt),
+          eq(reminders.taskLifecycle, "open"),
           gte(reminders.scheduledAt, new Date(from.getTime() - 1440 * minute)),
           lt(reminders.scheduledAt, to),
         ),

@@ -68,6 +68,18 @@ export const expoPaths: ReadonlySet<string> = new Set([
   "/tasks/decisions",
   "/tasks/plan",
   "/calendar/decisions",
+  // Workspace pages with no feature guard of their own.
+  "/finances/manage",
+  "/finances/money",
+  "/finances/planning",
+  "/mail/chat",
+  "/mail/compose",
+  "/mail/mailboxes",
+  "/tasks/project",
+  // A shared Project: its people and link, and the invite a link opens.
+  "/join",
+  "/project-invite",
+  "/project-share",
 ]);
 
 const decisionWorkspaces: ReadonlySet<string> = new Set(["/calendar", "/mail", "/tasks"]);

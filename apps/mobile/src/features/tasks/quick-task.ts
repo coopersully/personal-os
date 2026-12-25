@@ -1,5 +1,5 @@
 import type { TaskList } from "@personal-os/domain";
-import { localDateAt, localDateTimeToUtc, localDateToIso } from "@personal-os/domain";
+import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from "@personal-os/domain";
 import { type CaptureSuggestion, captureSuggestions } from "./capture-review";
 
 export type ClockHint = { start: number; end: number; minute: number };
@@ -66,7 +66,7 @@ export function readQuickTask(
     let when = at(day ?? today, clock.minute);
     if (!day && when <= now) {
       // "9am" typed in the evening means tomorrow morning.
-      const tomorrow = localDateToIso(localDateAt(new Date(now.getTime() + 86_400_000), timeZone));
+      const tomorrow = localDateToIso(addLocalDays(localDateAt(now, timeZone), 1));
       when = at(tomorrow, clock.minute);
     }
     dueAt = when.toISOString();

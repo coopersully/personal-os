@@ -202,9 +202,10 @@ PERSONAL_OS_E2E_RENDERER=expo-export pnpm exec playwright test e2e/installed-tas
 Desktop signs in as `qa-recovery` (its connection-check dialog is snoozed when it appears) and the
 mobile project as `qa-loaded`; each completes its own copy of the seeded task, so the two projects
 never share a record. `demo-full` is not used because its Today lists that task as **Draft weekly
-program update** behind a "Show more" disclosure. On Expo web the task editor has no header
-**Record actions** menu, so the spec opens the task from Today, checks the editor, goes back and
-completes it with the Today row checkbox; it records this as the `expo-web-editor-gap` annotation.
+program update** behind a "Show more" disclosure. The browser shell draws the header controls a page
+declares, so on Expo web the spec completes the task from the editor's **Record actions** menu.
+Where that menu is absent it goes back, completes the task with the Today row checkbox and records
+the `expo-web-editor-gap` annotation.
 After the return to Today a second browser context signs in, rereads the same record through
 `assertSingleCompletion` and checks that Today has no open row.
 The final record is attached to the Playwright report as `final-api-record.json`. When the export
@@ -733,7 +734,7 @@ What the Vite renderer gave the Mac app, and where it lives now:
 | Startup update gate (`DesktopStartupGate` in `WebRoot`) | `DesktopStartupHold` wraps the shell in the Mac app |
 | `index.html#pet` and `index.html#ritual` windows (`WebRoot`) | `_layout.web.tsx` renders the web host's overlay directly, outside the shell |
 | `nohmi://open`, tray, widget and notification actions (`useDesktopActions`) | `receiveDesktopActions` in the shell frame; the web host keeps its own for its pages |
-| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`) for policy links, Google authorization and the Apple password page; the capability adds the public site and the Apple page |
+| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`); `openLinksInSystemBrowser` makes `Linking.openURL` use it, so every outside link opens in the system browser; the capability allows web and email addresses |
 | Mac window controls (`nohmiGlass`, `nohmi-command`) | `mac-window.ts` and the shell frame (see `mac-liquid-glass.md`) |
 | Service worker (`sw.js`, skipped inside Tauri) | Not in the desktop export |
 | Desktop Settings pages (desktop, pet, wallpaper, notifications) | Web host fallback (I-3) |

@@ -258,6 +258,7 @@ describe.sequential("Personal OS API", () => {
       const { sessionToken } = await (
         await post("/v1/auth/register", { ...account, email: owner })
       ).json();
+      await database.db.update(users).set({ emailVerifiedAt: now() }).where(eq(users.email, owner));
       await database.db.insert(waitlistEntries).values({
         firstName: "Avery",
         lastName: "Lee",
@@ -437,6 +438,10 @@ describe.sequential("Personal OS API", () => {
       const bootstrap = await post("/v1/auth/register", { ...account, email: owner });
       expect(bootstrap.status).toBe(201);
       const { sessionToken } = await bootstrap.json();
+      await database.db
+        .update(users)
+        .set({ emailVerifiedAt: new Date() })
+        .where(eq(users.email, owner));
 
       const issued = await post("/v1/invitations", { email: manual }, sessionToken);
       expect(issued.status).toBe(201);
@@ -6051,6 +6056,10 @@ describe.sequential("Personal OS API", () => {
     const ownerRegistration = await signUp("beta-owner@example.com");
     expect(ownerRegistration.status).toBe(201);
     const ownerSession = (await ownerRegistration.json()).sessionToken as string;
+    await database.db
+      .update(users)
+      .set({ emailVerifiedAt: new Date("2026-07-13T12:00:00.000Z") })
+      .where(eq(users.email, "beta-owner@example.com"));
     const invitationResponse = await betaApp.request("/v1/invitations", {
       body: JSON.stringify({ email: "beta-friend@example.com", expiresInDays: 14 }),
       headers: { authorization: `Session ${ownerSession}`, "content-type": "application/json" },

@@ -1,6 +1,7 @@
-import { Navigator, Slot } from "expo-router";
+import { Navigator } from "expo-router";
 import { useState } from "react";
 import { ExpoBrowserShell } from "../features/shell/browser-shell";
+import { openLinksInSystemBrowser } from "../features/shell/desktop-links";
 import {
   DesktopOverlay,
   DesktopStartup,
@@ -8,6 +9,13 @@ import {
 } from "../features/shell/desktop-window";
 import { RoutePreload } from "../features/shell/route-preload";
 import { dispatch } from "../navigation/dispatch";
+import { leaveFirstPageOnBack } from "../navigation/web-back";
+import { WebRootSlot } from "../navigation/web-workspace-slot";
+
+export { ErrorScreen as ErrorBoundary } from "../features/shell/error-screen";
+
+openLinksInSystemBrowser();
+leaveFirstPageOnBack();
 
 /**
  * The browser and Mac app's entry (NOH-140, NOH-300): every document opens in the Expo shell,
@@ -28,7 +36,7 @@ export default function WebRootLayout() {
         <DesktopStartup>
           {entry.owner === "expo" ? <RoutePreload /> : null}
           <ExpoBrowserShell entry={entry}>
-            <Slot />
+            <WebRootSlot />
           </ExpoBrowserShell>
         </DesktopStartup>
       ) : (

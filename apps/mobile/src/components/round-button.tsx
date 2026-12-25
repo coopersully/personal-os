@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme, workspaceColor } from "../theme";
 import { useHoldMenu } from "./hold-menu";
@@ -35,13 +35,20 @@ export function RoundButton({
   const theme = useTheme();
   const { props: holding, menu, held } = useHoldMenu(label, disabled ? undefined : hold);
   const insets = useSafeAreaInsets();
-  const docked = useContext(WorkspaceClearance) > 0;
+  const clearance = useContext(WorkspaceClearance);
   const { fill, ink } = roundButtonTone(theme, workspace);
   return (
     <View
       style={[
         styles.floating,
-        { bottom: docked ? insets.bottom + captureGap : Math.max(insets.bottom, 18) },
+        {
+          bottom: !clearance
+            ? Math.max(insets.bottom, 18)
+            : // The browser paints the dock's fade over the page, so the button rests above it.
+              Platform.OS === "web"
+              ? clearance
+              : insets.bottom + captureGap,
+        },
       ]}
     >
       <Pressable

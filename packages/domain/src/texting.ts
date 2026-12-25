@@ -218,7 +218,11 @@ export const startTextingVerificationInputSchema = z.object({
     error: "Refresh nohmi and review the current SMS consent before requesting a code.",
   }),
   country: textingCountrySchema,
-  phoneNumber: z.string().trim().min(7).max(32),
+  phoneNumber: z
+    .string()
+    .trim()
+    .min(7, "Enter a complete mobile number.")
+    .max(32, "Enter a complete mobile number."),
 });
 export const checkTextingVerificationInputSchema = z.object({
   code: z.string().regex(/^\d{4,10}$/u),

@@ -9,6 +9,7 @@ import {
   habitAdjustments,
   migrateDatabase,
   reminders,
+  taskLists,
   users,
 } from "@personal-os/database";
 import type { AccessScope, HabitList, TrackedHabit } from "@personal-os/domain";
@@ -306,6 +307,49 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     // A suggested time says when the calendar is open, so an agent needs to read it.
     expect((await session(userId, "agent").list()).suggestions).toHaveLength(3);
     expect((await session(userId, "agent", ["tracking:read"]).list()).suggestions).toEqual([]);
+  });
+
+  it("keeps a suggestion clear of the person's own open plans and nobody else's", async () => {
+    const userId = await person("planner");
+    const guest = await person("guest");
+    const own = session(userId);
+    await localCalendar(userId);
+    clock = new Date("2026-12-08T15:00:00.000Z");
+    await own.create();
+    clock = new Date("2026-12-17T15:00:00.000Z");
+    const sixPm = "2026-12-17T23:00:00.000Z"; // The usual time, in New York.
+    const offered = async () => (await own.list()).suggestions[0]?.startsAt;
+    const plan = async (holder: string, values: Partial<typeof reminders.$inferInsert> = {}) => {
+      const name = randomUUID();
+      const [list] = await database.db
+        .insert(taskLists)
+        .values({ userId: holder, name, normalizedName: name })
+        .returning();
+      const [task] = await database.db
+        .insert(reminders)
+        .values({
+          kind: "task",
+          scheduledAt: new Date(sixPm),
+          taskLifecycle: "open",
+          taskListId: list?.id,
+          taskRevision: 1,
+          title: "Dinner",
+          userId: holder,
+          ...values,
+        })
+        .returning();
+      return task?.id as string;
+    };
+    await plan(userId, { status: "cancelled", taskCancelledAt: clock, taskLifecycle: "cancelled" });
+    // The time a guest set aside for a Task handed to them in this person's shared Project.
+    await plan(userId, { assigneeUserId: guest });
+    expect(await offered()).toBe(sixPm);
+    // A Task handed to this person lives in the other account, but the time is theirs.
+    const handed = await plan(guest, { assigneeUserId: userId });
+    expect(await offered()).not.toBe(sixPm);
+    await database.db.delete(reminders).where(eq(reminders.id, handed));
+    await plan(userId);
+    expect(await offered()).not.toBe(sixPm);
   });
 
   it("refuses a suggestion once its week is over, and has nothing to undo", async () => {

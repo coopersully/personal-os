@@ -16,12 +16,12 @@ import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
-const day = (value: string) =>
+const day = (value: string, timeZone: string) =>
   new Date(value).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
-    timeZone: "UTC",
+    timeZone,
   });
 const sorted = (ids: readonly string[]) => JSON.stringify([...ids].sort());
 
@@ -52,7 +52,9 @@ function ScopeDetails({
               : "Actor unknown"
           }
           value={
-            scope.originalApproval.approvedAt ? day(scope.originalApproval.approvedAt) : "Unknown"
+            scope.originalApproval.approvedAt
+              ? day(scope.originalApproval.approvedAt, scope.period.timezone)
+              : "Unknown"
           }
           icon="check"
         />
@@ -267,8 +269,8 @@ export function BudgetScope({ month }: { month: string }) {
             <>
               <Copy>
                 {qualification.qualificationKind === "retrospective"
-                  ? `Scope confirmed later, on ${day(qualification.confirmedAt)}. This records a later confirmation of the month’s scope, not an approval made at the time.`
-                  : `Scope confirmed ${day(qualification.confirmedAt)}.`}
+                  ? `Scope confirmed later, on ${day(qualification.confirmedAt, timezone)}. This records a later confirmation of the month’s scope, not an approval made at the time.`
+                  : `Scope confirmed ${day(qualification.confirmedAt, timezone)}.`}
               </Copy>
               <ScopeDetails scope={qualification} accountName={accountName} />
             </>
@@ -286,7 +288,7 @@ export function BudgetScope({ month }: { month: string }) {
                         disabled={pending}
                         options={candidates.map((candidate) => ({
                           value: candidate.budgetVersionId,
-                          label: `Version ${candidate.budgetVersion} · approved ${day(candidate.approvedAt)}`,
+                          label: `Version ${candidate.budgetVersion} · approved ${day(candidate.approvedAt, timezone)}`,
                         }))}
                         onChange={setVersion}
                       />

@@ -147,9 +147,16 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
           api.getMailThread(input.id),
           api.listMailMessages(input.id),
           // The conversation is still worth reading when its brief cannot be made.
-          api.getMailBrief(input.id).catch(() => null),
+          api.getMailBrief(input.id).then(
+            (value) => ({ brief: value }),
+            () => ({
+              brief: null,
+              briefError:
+                "The brief could not be made just now. The mail may still hold an event or need a reply.",
+            }),
+          ),
         ]);
-        return { ...thread, messages, brief };
+        return { ...thread, messages, ...brief };
       }),
   );
   server.registerTool(

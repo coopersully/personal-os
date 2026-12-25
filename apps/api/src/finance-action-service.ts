@@ -89,6 +89,7 @@ import {
 import { reservedLedgerTransactions } from "./finance/ledger-relationships.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
 import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
+import { readFinancePlanningDate } from "./finance/posting-day.js";
 import { financeQuestionLimit } from "./finance/question-limit.js";
 import { findClaimReplay } from "./finance/reimbursement-create-replay.js";
 import {
@@ -602,11 +603,17 @@ export function createFinanceActionService({
 
     switch (actionKind) {
       case "profile": {
-        const input = parse<Record<string, unknown>>(updateFinanceProfileInputSchema);
-        if (!input)
+        const parsed = parse<Record<string, unknown>>(updateFinanceProfileInputSchema);
+        if (!parsed)
           return missing("Provide a complete valid Finance profile.", [
             profileValidationAnswer(rawInput),
           ]);
+        // Fix the day now, so an approval tomorrow still applies the profile that was reviewed.
+        const input: Record<string, unknown> = {
+          ...parsed,
+          effectiveDate:
+            parsed.effectiveDate ?? (await readFinancePlanningDate(executor, userId, now())),
+        };
         const account = input.payAccountId
           ? await row(
               lockRead(

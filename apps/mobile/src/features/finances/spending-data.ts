@@ -1,5 +1,7 @@
 import { type FinanceSpendingQuery, getDefaultWorkspacePreferences } from "@personal-os/domain";
-import { useFinanceRead } from "./data";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useFinance, useFinanceRead } from "./data";
 import type { SpendingPeriod, WeekStart } from "./spending-math";
 
 export function monthNavigation(request: FinanceSpendingQuery | null) {
@@ -48,6 +50,26 @@ export function useSpendingPreferences() {
       weekStartsOn: calendar.preferences.weekStartsOn,
     };
   });
+}
+
+/**
+ * The server answers an open list only for the Spending it was opened from. Once it refuses that
+ * one, asking again can never work, so Spending is read again and gives the list a new one. True
+ * while that answer is on its way.
+ */
+export function useSpendingAgain(refused: Error | null) {
+  const { owner } = useFinance();
+  const client = useQueryClient();
+  const reading = useIsFetching({ queryKey: ["finances", owner, "spending"] }) > 0;
+  const [asked, setAsked] = useState<Error | null>(null);
+  const waiting = !!refused && asked !== refused;
+  useEffect(() => {
+    // A save reads Spending together with the list, so that answer is waited for, not asked twice.
+    if (!waiting || reading) return;
+    setAsked(refused);
+    void client.invalidateQueries({ queryKey: ["finances", owner, "spending"] });
+  }, [waiting, reading, refused, client, owner]);
+  return waiting || (!!refused && reading);
 }
 
 /** What the total counts, written out from the preferences that produced it. */

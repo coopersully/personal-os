@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import RootLayout from "../app/_layout";
+import RootLayout, { ErrorBoundary } from "../app/_layout";
 
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -81,6 +81,15 @@ afterEach(() => {
   vi.clearAllMocks();
   h.mounts = [];
 });
+it("offers another try when a screen fails to draw, instead of closing the app", () => {
+  const retry = vi.fn(async () => {});
+  render(<ErrorBoundary retry={retry} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("This page couldn’t open");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+});
+
 it("blocks protected routes while checking or offline and reports failed retries through Sonner", async () => {
   h.status = "checking";
   const { rerender } = render(<RootLayout />);

@@ -22,7 +22,7 @@ import { Chevron } from "../../components/chevron";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
-import { dayAndTime, relativeTime } from "../../components/when";
+import { dayAndTimeInSentence, relativeTime } from "../../components/when";
 import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
@@ -57,11 +57,11 @@ type Props = {
   requestedMailRule?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
-const timeLabel = (value: string, zone: string) => dayAndTime(value, Date.now(), zone);
+const timeLabel = (value: string, zone: string) => dayAndTimeInSentence(value, Date.now(), zone);
 function title(card: Decision) {
   if ("managed" in card) return card.managed.title;
   if ("schedule" in card)
-    return `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
+    return `${card.workspace === "calendar" ? "Move to" : "Schedule for"} ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
   return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
 }
 export function FinanceDecisions(props: Props) {
@@ -197,6 +197,7 @@ function DecisionQueue({
     }
     await Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["today", owner] }),
       client.invalidateQueries({ queryKey: ["mail", owner] }),
       client.invalidateQueries({ queryKey: ["finances", owner] }),
       client.invalidateQueries({ queryKey: ["calendar", owner] }),

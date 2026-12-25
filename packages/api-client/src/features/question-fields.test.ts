@@ -153,3 +153,28 @@ it("restricts reimbursement matching to visible balances and exact cents", () =>
   expect(encodeFinanceAnswer(expense, { ...draft, amount: "10.01" })).toBeUndefined();
   expect(encodeFinanceAnswer(expense, { ...draft, dueDate: "2026-02-30" })).toBeUndefined();
 });
+
+it("reads an amount typed with thousands commas and refuses any other comma", () => {
+  const expense: FinanceQuestion = {
+    ...question,
+    actionKind: "reimbursement",
+    expectedAnswer: [{ name: "answer", type: "object", nullable: false, required: true }],
+    reimbursement: {
+      kind: "expense",
+      description: "Flights",
+      availableCents: 200000,
+      currencyCode: "USD",
+      claims: [],
+    },
+  };
+  const owed = (amount: string) =>
+    encodeFinanceAnswer(expense, { decision: "reimbursable", amount, rationale: "Shared" });
+  expect(JSON.parse(owed("1,234.50") ?? "null")).toMatchObject({ answer: { amount: 1234.5 } });
+  expect(encodeFinanceAnswer(ask("number"), { value: "-1,234,567.8" })).toBe(
+    JSON.stringify({ value: -1234567.8 }),
+  );
+  for (const amount of ["12,50", "1,23", "1234,567", ",500", "1,234,5"]) {
+    expect(owed(amount), amount).toBeUndefined();
+    expect(encodeFinanceAnswer(ask("number"), { value: amount }), amount).toBeUndefined();
+  }
+});

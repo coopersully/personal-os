@@ -52,7 +52,7 @@ const readyBudget = (dashboard: FinanceSpendingDashboard) => {
 const counted = (dashboard: FinanceSpendingDashboard) =>
   dashboard.snapshot.coverage === "complete" && !dashboard.currency.unsupported.length;
 
-const findGroup = (dashboard: FinanceSpendingDashboard, id: string | null) =>
+export const findGroup = (dashboard: FinanceSpendingDashboard, id: string | null) =>
   id === null
     ? undefined
     : dashboard.groups

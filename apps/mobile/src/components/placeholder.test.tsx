@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { MailLoading } from "../features/mail/loading";
 import { Placeholder } from "./placeholder";
 import { Pulse } from "./pulse.ios";
 
@@ -75,10 +76,18 @@ it("waits out of sight for a moment, then breathes, and holds still under Reduce
 
 it("says it is still loading only once the wait is long", () => {
   vi.useFakeTimers();
-  render(<Placeholder label="Loading rules">its own shape</Placeholder>);
+  const own = render(<Placeholder label="Loading rules">its own shape</Placeholder>);
   expect(screen.getByText("its own shape")).toBeInTheDocument();
   act(() => vi.advanceTimersByTime(3_900));
   expect(screen.queryByText("Still loading…")).toBeNull();
   act(() => vi.advanceTimersByTime(200));
   expect(screen.getByText("Still loading…")).toBeInTheDocument();
+  own.unmount();
+  render(<MailLoading kind="inbox" label="Loading Inbox" />);
+  expect(screen.queryByText("Still loading…")).toBeNull();
+  act(() => vi.advanceTimersByTime(4_100));
+  expect(screen.getByText("Still loading…")).toBeInTheDocument();
+  expect(
+    screen.getByRole("progressbar", { name: "Loading Inbox. Still loading…" }),
+  ).toBeInTheDocument();
 });

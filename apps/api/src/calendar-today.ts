@@ -12,21 +12,25 @@ import type {
 } from "@personal-os/domain";
 import {
   addLocalDays,
+  type CalendarMeal,
   calendarBreakMinimumMinutes,
   calendarBusyTitle,
   calendarFreeBlockMinimumMinutes,
+  calendarLongEventMinutes,
   calendarMealMinimumMinutes,
+  calendarMealsNamed,
   calendarMealWindows,
   calendarOverloadMinutes,
   localDateAt,
   localDateRange,
   localDateTimeToUtc,
   localDateToIso,
+  marksWorkHours,
   sameLocalDate,
 } from "@personal-os/domain";
 import ICAL from "ical.js";
 import type { CalendarAvailability } from "./calendar-availability.js";
-import type { IcloudOccurrence } from "./calendar-icloud-series.js";
+import { type IcloudOccurrence, icloudSeriesOccurrences } from "./calendar-icloud-series.js";
 
 /*
  * Calendar's today answer (NOH-187) and free time (NOH-188), computed from records the API
@@ -235,6 +239,36 @@ function icloudOccurrence(event: CalendarEvent, found: IcloudOccurrence): Calend
 }
 
 /**
+ * One listed event as the times it happens in `range`: itself, or a repeating event once for each
+ * occurrence. A series that cannot be read in full stays the one record it is stored as, when that
+ * record's own time is in the range, so nothing listed before goes missing.
+ */
+export function eventsDuring(
+  event: CalendarEvent,
+  icloudData: unknown,
+  range: Range,
+  timeZone: string,
+): CalendarEvent[] {
+  const stored = Date.parse(event.endsAt) > range.from ? [event] : [];
+  // Google is synced as one record for each occurrence already.
+  if (!event.recurrence.length || event.provider === "google") return stored;
+  const series =
+    event.provider === "icloud"
+      ? icloudSeriesOccurrences(icloudData, range, timeZone)?.map((found) =>
+          icloudOccurrence(event, found),
+        )
+      : eventOccurrences(event, range, timeZone);
+  return (
+    series
+      ?.filter(
+        ({ startsAt, endsAt }) =>
+          Date.parse(startsAt) < range.to && Date.parse(endsAt) > range.from,
+      )
+      .map(({ event: found, startsAt, endsAt }) => ({ ...found, startsAt, endsAt })) ?? stored
+  );
+}
+
+/**
  * Every occurrence on shown calendars that overlaps `range`, earliest first. A Google series is
  * already synced as one record per occurrence, so a Google record that still carries a rule is
  * the series itself and is left out rather than counted twice. An iCloud record holds only the
@@ -310,24 +344,76 @@ export function freeBlocks(
   return blocks;
 }
 
+type Named = Range & { title: string };
+/** A day's timed events as its checks see them. Only times and meals leave here, never a name. */
+export type CalendarDayTimes = {
+  /** Everything but work hours, which free time and the checks are measured inside. */
+  busy: Range[];
+  /** What can crowd out a meal or a break: no meals, and no single event that fills half a day. */
+  commitments: Range[];
+  meals: (Range & { meal: CalendarMeal })[];
+};
+
+export function dayTimes(events: readonly Named[]): CalendarDayTimes {
+  const times: CalendarDayTimes = { busy: [], commitments: [], meals: [] };
+  for (const { title, from, to } of events) {
+    if (marksWorkHours(title)) continue;
+    times.busy.push({ from, to });
+    const meals = calendarMealsNamed(title);
+    for (const meal of meals) times.meals.push({ meal, from, to });
+    if (!meals.length && to - from < calendarLongEventMinutes * 60_000)
+      times.commitments.push({ from, to });
+  }
+  return times;
+}
+
+/** `ranges` without the time `taken` covers. */
+function without(ranges: readonly Range[], taken: readonly Range[]) {
+  return taken.reduce<Range[]>(
+    (left, { from, to }) =>
+      left.flatMap((range) =>
+        from >= range.to || to <= range.from
+          ? [range]
+          : [
+              { from: range.from, to: from },
+              { from: to, to: range.to },
+            ].filter((piece) => piece.to > piece.from),
+      ),
+    [...ranges],
+  );
+}
+
 /**
- * The longest stretch of `busy` with no break, where gaps shorter than `breakMinutes` join two
- * commitments into one stretch; null when there is nothing busy.
+ * The longest stretch of back-to-back `commitments` with no break; null when there is none. A gap
+ * shorter than `calendarBreakMinimumMinutes` is no break, but a planned `meal` always is, however
+ * short. One event alone is a choice, so it is not a stretch.
  */
 export function longestStretch(
-  busy: readonly Range[],
-  breakMinutes = calendarBreakMinimumMinutes,
+  commitments: readonly Range[],
+  meals: readonly Range[] = [],
 ): Range | null {
-  const sorted = [...busy].sort((left, right) => left.from - right.from);
-  let longest: Range | null = null;
-  let stretch: Range | null = null;
-  for (const interval of sorted) {
-    if (stretch && interval.from - stretch.to < breakMinutes * 60_000)
-      stretch = { from: stretch.from, to: Math.max(stretch.to, interval.to) };
-    else stretch = { ...interval };
-    if (!longest || stretch.to - stretch.from > longest.to - longest.from) longest = stretch;
+  const stretches: Range[] = [];
+  for (const { from, to } of without(commitments, meals).sort(
+    (left, right) => left.from - right.from,
+  )) {
+    const last = stretches.at(-1);
+    if (
+      last &&
+      from - last.to < calendarBreakMinimumMinutes * 60_000 &&
+      !meals.some((meal) => meal.from < from && meal.to > last.to)
+    )
+      last.to = Math.max(last.to, to);
+    else stretches.push({ from, to });
   }
-  return longest;
+  return stretches
+    .filter(
+      (stretch) => !commitments.some(({ from, to }) => from <= stretch.from && to >= stretch.to),
+    )
+    .reduce<Range | null>(
+      (longest, stretch) =>
+        longest && longest.to - longest.from >= stretch.to - stretch.from ? longest : stretch,
+      null,
+    );
 }
 
 export type WeekStart = "sunday" | "monday";
@@ -346,7 +432,7 @@ export type CalendarTodayInput = {
   /** The person's planning window, in minutes after local midnight. */
   workday: { start: number; end: number };
   /** Server-owned busy spans. Hidden event details never enter the display projection. */
-  occupancy?: Pick<CalendarAvailability, "conflicts" | "timedConflicts" | "coverage">;
+  occupancy?: Pick<CalendarAvailability, "allDayConflicts" | "coverage" | "dayTimes">;
   /** Shown (selected) calendars. */
   calendars: readonly Calendar[];
   /** Events on shown calendars from today to the end of the week, including repeating series. */
@@ -560,17 +646,23 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const workEnd = localDateTimeToUtc(today, input.workday.end, timeZone).getTime();
   const window = { from: Math.max(workStart, current), to: Math.max(workStart, current, workEnd) };
   // Every own calendar counts, including linked blocks and repeating events; others' never do.
-  const busy =
-    input.occupancy?.conflicts.map(({ from, to }) => ({
+  const held = occurrences.filter(
+    (occurrence) => isOwn(occurrence.event) && occupiesTime(occurrence),
+  );
+  const range = (occurrence: CalendarOccurrence) => ({
+    from: Date.parse(occurrence.startsAt),
+    to: Date.parse(occurrence.endsAt),
+    title: occurrence.event.title,
+  });
+  const times =
+    input.occupancy?.dayTimes ??
+    dayTimes(held.filter(({ event }) => !event.allDay).map((occurrence) => range(occurrence)));
+  const daysOff =
+    input.occupancy?.allDayConflicts.map(({ from, to }) => ({
       from: from.getTime(),
       to: to.getTime(),
-    })) ??
-    occurrences
-      .filter((occurrence) => isOwn(occurrence.event) && occupiesTime(occurrence))
-      .map((occurrence) => ({
-        from: Date.parse(occurrence.startsAt),
-        to: Date.parse(occurrence.endsAt),
-      }));
+    })) ?? held.filter(({ event }) => event.allDay).map((occurrence) => range(occurrence));
+  const busy = [...times.busy, ...daysOff];
   const blocks = input.occupancy?.coverage.complete === false ? [] : freeBlocks(window, busy);
 
   const aheadFrom = Date.parse(aheadRange.from);
@@ -610,21 +702,8 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     today,
     timeZone,
     todayRange: { from: Date.parse(todayRange.from), to: Date.parse(todayRange.to) },
-    // Timed commitments only: an all-day trip or day off is not a day without a meal or a break.
-    busy:
-      input.occupancy?.timedConflicts.map(({ from, to }) => ({
-        from: from.getTime(),
-        to: to.getTime(),
-      })) ??
-      occurrences
-        .filter(
-          (occurrence) =>
-            !occurrence.event.allDay && isOwn(occurrence.event) && occupiesTime(occurrence),
-        )
-        .map((occurrence) => ({
-          from: Date.parse(occurrence.startsAt),
-          to: Date.parse(occurrence.endsAt),
-        })),
+    // Timed events only: an all-day trip or day off is not a day without a meal or a break.
+    times,
     tasks: input.tasks,
     freeMinutes: totalMinutes,
   });
@@ -680,17 +759,21 @@ function dayChecks(input: {
   today: LocalDate;
   timeZone: string;
   todayRange: Range;
-  busy: readonly Range[];
+  times: CalendarDayTimes;
   tasks: readonly Task[] | null;
   freeMinutes: number;
 }): CalendarDayChecks {
   const { today, timeZone, todayRange } = input;
-  const busy = input.busy
-    .map((interval) => ({
-      from: Math.max(interval.from, todayRange.from),
-      to: Math.min(interval.to, todayRange.to),
-    }))
-    .filter((interval) => interval.to > interval.from);
+  const clipped = <T extends Range>(ranges: readonly T[]) =>
+    ranges
+      .map((interval) => ({
+        ...interval,
+        from: Math.max(interval.from, todayRange.from),
+        to: Math.min(interval.to, todayRange.to),
+      }))
+      .filter((interval) => interval.to > interval.from);
+  const commitments = clipped(input.times.commitments);
+  const planned = clipped(input.times.meals);
   const meals = calendarMealWindows.map(({ meal, start, end }) => {
     const window = {
       from: localDateTimeToUtc(today, start, timeZone).getTime(),
@@ -702,10 +785,13 @@ function dayChecks(input: {
         startsAt: new Date(window.from).toISOString(),
         endsAt: new Date(window.to).toISOString(),
       },
-      hasRoom: freeBlocks(window, busy, calendarMealMinimumMinutes).length > 0,
+      // A meal on the calendar has its time, whatever else runs over it.
+      hasRoom:
+        planned.some((one) => one.meal === meal) ||
+        freeBlocks(window, commitments, calendarMealMinimumMinutes).length > 0,
     };
   });
-  const stretch = longestStretch(busy);
+  const stretch = longestStretch(commitments, planned);
   const stretchMinutes = stretch ? Math.floor((stretch.to - stretch.from) / 60_000) : 0;
   const tasks = (input.tasks ?? [])
     .filter(

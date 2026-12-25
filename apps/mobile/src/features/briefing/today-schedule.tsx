@@ -4,8 +4,13 @@ import { useEffect, useMemo } from "react";
 import { shownIn } from "../calendar/away";
 import { useAnsweredEvents, useCalendarScope, useCalendarToday, useNow } from "../calendar/data";
 import { withoutEvents } from "../calendar/same-event";
-import { nextOnYourDay, onYourDay, todayAt } from "../calendar/today";
-import { currentAnswer } from "../calendar/today-view";
+import {
+  currentAnswer,
+  nextOnYourDay,
+  occurrenceEvent,
+  onYourDay,
+  todayAt,
+} from "../calendar/today";
 import { type CalendarsById, eventColor } from "../calendar/ui";
 import { readSavedToday, saveToday } from "./saved-today";
 import type { ArcEvent } from "./today-arc";
@@ -46,7 +51,7 @@ export function useTodaySchedule(enabled: boolean): TodaySchedule {
         ...(known.today.next ? [known.today.next.occurrence] : []),
         ...known.today.later,
         ...known.today.allDay,
-      ].map((item) => item.event),
+      ].map(occurrenceEvent),
     [known],
   );
   const { gone } = useAnsweredEvents(listed, undefined);

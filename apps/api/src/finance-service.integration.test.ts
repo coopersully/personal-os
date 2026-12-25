@@ -8575,6 +8575,62 @@ describe.sequential("finance service", () => {
     ]);
   });
 
+  it("keeps a confirmed month-end bill on its day when February's payment posts late", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Late month end",
+      email: `late-month-end-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const account = await createFinanceService({ db: database.db, now: () => now }).createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      { principal: financePrincipal(userId), requestId: "late-month-end" },
+    );
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "USD" })
+      .where(eq(financeAccounts.id, account.id));
+    await database.db.insert(financeRecurringObligations).values({
+      userId,
+      accountId: account.id,
+      merchant: "Example Power",
+      displayName: "Example Power",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 8_400,
+      amountTolerance: 700,
+      lastObservedDate: "2025-12-31",
+      nextExpectedDate: "2026-01-31",
+      confidence: 10_000,
+      source: "user",
+      status: "active",
+    });
+    const paid = async (transactionDate: string, today: string) => {
+      await database.db.insert(financeTransactions).values({
+        accountId: account.id,
+        amount: 8_400,
+        category: "Utilities",
+        currencyCode: "USD",
+        direction: "expense",
+        merchant: "Example Power",
+        transactionDate,
+        userId,
+      });
+      const service = createFinanceService({
+        db: database.db,
+        now: () => new Date(`${today}T12:00:00Z`),
+      });
+      await service.refreshCashflowInsights(userId);
+      return (await service.listRecurringObligations(userId))[0]?.nextExpectedDate;
+    };
+    // Each payment posts a day or two late, in the month after the one it pays for.
+    expect(await paid("2026-02-01", "2026-02-02")).toBe("2026-02-28");
+    expect(await paid("2026-03-02", "2026-03-03")).toBe("2026-03-31");
+    expect(await paid("2026-04-01", "2026-04-02")).toBe("2026-04-30");
+  });
+
   it("keeps real bills and withdraws ones that were habits, ended or left with their account", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

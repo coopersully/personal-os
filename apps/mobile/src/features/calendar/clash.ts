@@ -4,6 +4,7 @@ import type {
   CalendarOccurrence,
   CalendarToday,
 } from "@personal-os/domain";
+import { marksWorkHours } from "@personal-os/domain";
 import { formatClock } from "./logic";
 import { carve, hasCompleteAvailability, holdsTime, onYourDay } from "./today";
 
@@ -47,7 +48,7 @@ function gaps(today: CalendarToday, now: Date) {
     ...(today.next ? [today.next.occurrence] : []),
     ...today.later,
   ]
-    .filter(onYourDay)
+    .filter((item) => onYourDay(item) && !marksWorkHours(item.event.title))
     .map((item) => ({ start: at(item.startsAt), end: at(item.endsAt) }));
   return carve(free, shown).map(({ start, end }) => ({ from: start, to: end }));
 }
@@ -78,7 +79,11 @@ export function findClashes(
     ...today.happeningNow,
     ...(today.next ? [today.next.occurrence] : []),
     ...today.later,
-  ].filter((item) => holdsTime(item) && at(item.endsAt) > now.getTime());
+  ].filter(
+    // Everything in a work day overlaps the hours it is in, so those are never in the way.
+    (item) =>
+      holdsTime(item) && at(item.endsAt) > now.getTime() && !marksWorkHours(item.event.title),
+  );
   const clashes: Clash[] = [];
 
   // A task that needs the time right before it is due, which an event already has.

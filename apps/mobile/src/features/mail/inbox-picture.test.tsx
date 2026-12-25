@@ -258,6 +258,17 @@ it("opens on the letter waiting longest, with the groups and the whole list belo
   expect(h.api.getMailThread).not.toHaveBeenCalled();
 });
 
+it("keeps the list's title back until the groups above it are known", async () => {
+  let answer = (_: unknown) => {};
+  h.api.getMailGlance?.mockReturnValue(new Promise((done) => (answer = done)));
+  h.api.listMailThreadSummaries?.mockReturnValue(new Promise(() => {}));
+  render(inbox());
+  await act(async () => {});
+  expect(screen.queryByRole("heading", { name: "Inbox" })).toBeNull();
+  await act(async () => answer(glance()));
+  expect(await heading("Inbox")).toBeTruthy();
+});
+
 it("sums up a week of filed mail in rows, and each row opens its own kind", async () => {
   h.api.getMailGlance.mockResolvedValue(
     glance({

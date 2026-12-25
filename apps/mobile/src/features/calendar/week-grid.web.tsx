@@ -23,7 +23,7 @@ import {
   shiftedEventTimes,
 } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
-import { dayEvents, eventTimeLabel, formatDay, formatHour } from "./logic";
+import { dayEvents, eventTimeLabel, formatDay, formatHour, occurrenceKey } from "./logic";
 import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
 
 export const hourHeight = 48;
@@ -414,7 +414,7 @@ export function WeekGrid({
                 }}
               >
                 {perDay[index]?.allDay.map((event) => (
-                  <li key={event.id}>
+                  <li key={occurrenceKey(event)}>
                     <EventChip
                       t={t}
                       event={event}
@@ -582,7 +582,7 @@ export function WeekGrid({
                       const lifted = preview?.event.id === event.id;
                       return (
                         <button
-                          key={event.id}
+                          key={occurrenceKey(event)}
                           type="button"
                           data-testid="calendar-timeline-event"
                           aria-label={[
@@ -710,7 +710,7 @@ export function WeekGrid({
                           >
                             {chip.events.map((event) => (
                               <EventChip
-                                key={event.id}
+                                key={occurrenceKey(event)}
                                 t={t}
                                 event={event}
                                 day={day}

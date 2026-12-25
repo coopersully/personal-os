@@ -540,6 +540,20 @@
       "when": 1798218165884,
       "tag": "0290_cloud_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798234300000,
+      "tag": "0293_read_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798236515752,
+      "tag": "0294_bill_due_anchor",
+      "breakpoints": true
     }
   ]
 }

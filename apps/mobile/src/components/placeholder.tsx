@@ -32,7 +32,7 @@ export function Placeholder({
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={long ? `${label}. Still loading…` : label}
       accessibilityState={{ busy: true }}
       style={{ alignSelf: "stretch" }}
     >

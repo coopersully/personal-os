@@ -1428,9 +1428,13 @@ it("says a bucket without a limit has none, and never marks it as over", async (
     spent: 1234.5,
     remaining: -1234.5,
   };
-  h.api.listFinanceBudgetBuckets.mockResolvedValue(data);
+  h.api.listFinanceBudgetBuckets.mockResolvedValue({
+    taxonomy: { ...data.taxonomy, uncategorizedSpent: 45 },
+  });
   open({ view: "buckets", month: "2026-11" });
   expect(await screen.findByText("$1,234.50 spent, no limit")).toBeTruthy();
+  expect(screen.getByText("No category yet")).toBeTruthy();
+  expect(screen.getByText("$45.00 spent")).toBeTruthy();
   expect(screen.getByText("$200.00 of $600.00")).toBeTruthy();
   expect(screen.queryByText(/of \$0\.00/)).toBeNull();
 });

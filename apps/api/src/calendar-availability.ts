@@ -11,7 +11,7 @@ import { and, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
 import { icloudSeriesOccurrences } from "./calendar-icloud-series.js";
 import { CALENDAR_PLAYBOOK } from "./calendar-playbook.js";
-import { eventOccurrences } from "./calendar-today.js";
+import { type CalendarDayTimes, dayTimes, eventOccurrences } from "./calendar-today.js";
 import { AppError } from "./errors.js";
 
 type Interval = { from: Date; to: Date };
@@ -28,8 +28,10 @@ export type CalendarAvailability = {
   conflicts: Interval[];
   windows: Interval[];
   coverage: Coverage;
-  /** Meals and meeting load exclude all-day time off. */
   timedConflicts: Interval[];
+  allDayConflicts: Interval[];
+  /** The timed events one by one, for Today's free time and checks. */
+  dayTimes: CalendarDayTimes;
 };
 
 function union(intervals: Interval[], range: Interval) {
@@ -59,7 +61,8 @@ function complement(range: Interval, conflicts: Interval[]) {
 /**
  * Read one consistent statement snapshot, including empty calendars and failed first syncs.
  * Display selection is deliberately absent. Match Today ownership (primary or writable).
- * A caller must already have Calendar access for userId. No provider data enters the result.
+ * A caller must already have Calendar access for userId. No provider data enters the result: an
+ * event's name only decides whether its time is a meal or work hours.
  */
 export async function readCalendarAvailability(
   db: Pick<Database, "select">,
@@ -122,6 +125,7 @@ export async function readCalendarAvailabilitySnapshot(
       },
       event: {
         id: calendarEvents.id,
+        title: calendarEvents.title,
         startsAt: calendarEvents.startsAt,
         endsAt: calendarEvents.endsAt,
         allDay: calendarEvents.allDay,
@@ -201,7 +205,7 @@ export async function readCalendarAvailabilitySnapshot(
   const gaps = new Set<Coverage["reasons"][number]>();
   const sources = new Set<string>();
   let freshThrough = Number.POSITIVE_INFINITY;
-  const timed: Interval[] = [];
+  const timed: (Interval & { title: string })[] = [];
   const allDay: Interval[] = [];
   const span = { from: from.getTime(), to: to.getTime() };
   for (const { account, source, event } of rows) {
@@ -247,17 +251,24 @@ export async function readCalendarAvailabilitySnapshot(
           occurrence.transparency !== "free" &&
           !(email && occurrence.declinedBy.includes(email))
         )
-          timed.push({ from: new Date(occurrence.startsAt), to: new Date(occurrence.endsAt) });
+          timed.push({
+            title: occurrence.title,
+            from: new Date(occurrence.startsAt),
+            to: new Date(occurrence.endsAt),
+          });
       continue;
     }
-    const busy = event.allDay ? allDay : timed;
+    const add = (from: Date, to: Date) => {
+      if (event.allDay) allDay.push({ from, to });
+      else timed.push({ title: event.title, from, to });
+    };
     if (!event.recurrence.length) {
       const local = (date: Date) =>
         event.allDay && event.provider !== "local"
           ? localDateTimeToUtc(parseLocalDate(date.toISOString().slice(0, 10)), 0, zone)
           : date;
       const repaired = repairCalendarAllDayRange(event);
-      busy.push({ from: local(repaired.startsAt), to: local(repaired.endsAt) });
+      add(local(repaired.startsAt), local(repaired.endsAt));
       continue;
     }
     // Google stores expanded instances.
@@ -269,12 +280,13 @@ export async function readCalendarAvailabilitySnapshot(
     );
     if (!occurrences) gaps.add("recurrence_unresolved");
     for (const occurrence of occurrences ?? [])
-      busy.push({ from: new Date(occurrence.startsAt), to: new Date(occurrence.endsAt) });
+      add(new Date(occurrence.startsAt), new Date(occurrence.endsAt));
   }
   if (!sources.size) gaps.add("no_source");
   const coverage = { complete: gaps.size === 0, reasons: [...gaps].sort() };
   const timedConflicts = union(timed, input);
-  const conflicts = union([...timedConflicts, ...allDay], input);
+  const allDayConflicts = union(allDay, input);
+  const conflicts = union([...timedConflicts, ...allDayConflicts], input);
   // Hash occupancy, not provider sync timestamps, display settings or private details.
   const revision = createHash("sha256")
     .update(
@@ -297,6 +309,10 @@ export async function readCalendarAvailabilitySnapshot(
       zone,
       conflicts,
       timedConflicts,
+      allDayConflicts,
+      dayTimes: dayTimes(
+        timed.map(({ title, from, to }) => ({ title, from: from.getTime(), to: to.getTime() })),
+      ),
       coverage,
       windows: coverage.complete ? complement(input, conflicts) : [],
     },

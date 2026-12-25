@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Toasts you can read on iPhone
+
+- Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a
+  narrow, tall shape with no room for the words. The fix is in the app, so it needs a new iPhone build. See
+  the [checklist](../issues/toast-redesign.md).
+
 ## 2026-12-25 — Cloud storage: iCloud, Google and Dropbox in one place
 
 - **Settings, Cloud storage** shows how full each account is, when it fills up at the current pace and
@@ -23,6 +29,15 @@
 - A check outside nohmi opens an issue when nohmi stops answering, and closes it when it is back.
 - **Account and devices** in Settings is now **Account and sign-ins**. See the
   [checklist](../issues/devices.md). No reporter is installed yet, and the iPhone pages need a new build.
+
+## 2026-12-25 — Calendar's agenda is a timeline, and it knows about lunch
+
+- Agenda, and the rest of today on Next, read top to bottom: a time, a dot in the calendar's color, what
+  happens and how long. Today marks now, folds what is over and says what is free.
+- All-day events are chips above the timeline, with "day 6 of 8" when they last longer.
+- A meal on the calendar counts as that meal and as a break. An event named Work no longer fills the day.
+- Repeating iCloud and nohmi events show on every day they happen, and Notion Calendar's "Busy" copies
+  fold again. See the [checklist](../issues/calendar-agenda-timeline.md).
 
 ## 2026-12-25 — A switch that closes Google mail and events to agents
 

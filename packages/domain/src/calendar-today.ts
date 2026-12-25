@@ -46,6 +46,11 @@ export const calendarMealMinimumMinutes = 30;
 export const calendarBreakMinimumMinutes = 15;
 /** A stretch of commitments with no break at least this long makes the day overloaded. */
 export const calendarOverloadMinutes = 3 * 60;
+/**
+ * One event at least this long, such as an offsite or an afternoon with friends, is a part of the
+ * day rather than a run of meetings. Its length says nothing about meals or breaks inside it.
+ */
+export const calendarLongEventMinutes = 4 * 60;
 
 /**
  * One occurrence of an event on the calendar. A repeating event is one record; each of its
@@ -98,7 +103,10 @@ const calendarSpanSchema = z.object({ startsAt: isoDateTimeSchema, endsAt: isoDa
 export const calendarMealCheckSchema = z.object({
   meal: z.enum(["breakfast", "lunch", "dinner"]),
   window: calendarSpanSchema,
-  /** A free stretch of at least `calendarMealMinimumMinutes` falls inside the window. */
+  /**
+   * The meal is on the calendar by name at any time today, or a free stretch of at least
+   * `calendarMealMinimumMinutes` falls inside the window.
+   */
   hasRoom: z.boolean(),
 });
 export type CalendarMealCheck = z.infer<typeof calendarMealCheckSchema>;
@@ -106,7 +114,10 @@ export type CalendarMealCheck = z.infer<typeof calendarMealCheckSchema>;
 export const calendarDayChecksSchema = z.object({
   /** Each meal window today, whether or not it has passed, measured on the person's own calendars. */
   meals: z.array(calendarMealCheckSchema),
-  /** Today's longest stretch of commitments with no break, when it is long enough to overload the day. */
+  /**
+   * Today's longest stretch of back-to-back commitments with no break, when it is long enough to
+   * overload the day. A named meal is a break; work hours and one long event are not commitments here.
+   */
   overload: calendarSpanSchema.extend({ minutes: z.number().int().positive() }).nullable(),
   /** Open tasks due today, set against the rest of today's free time. */
   mustDos: z.object({

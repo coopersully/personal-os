@@ -80,6 +80,8 @@ const everydayTools = [
   "read_text_conversation",
   "send_text_message",
   "list_x_bookmarks",
+  "list_computers",
+  "run_computer_action",
 ] as const satisfies readonly PersonalOsToolName[];
 
 /**

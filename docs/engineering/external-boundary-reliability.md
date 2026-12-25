@@ -545,6 +545,29 @@ known domains) are in
 [connector reliability](connector-reliability.md#finance-setup-look-through-mail). Only mocked
 providers and local PostgreSQL have exercised it.
 
+## Computers and their reporter
+
+A script on each of the person's computers calls nohmi; nohmi never connects to a computer. Code:
+`apps/api/reporter/`, `apps/api/src/computer-service.ts` and `apps/api/src/routes/computers.ts`.
+
+| Concern | Answer |
+| --- | --- |
+| Capability and owner | The reporter sends a reading and gets back orders: wake another computer, restart nohmi, restart, or clear a list. At most ten come at once, and a restart comes last. The API decides what is ordered. The computer decides what it will do. |
+| Configuration and authority | A setup line holds a code that works once within 30 minutes. It is exchanged for a token stored as a hash, which can only report for that computer. `settings.json` on the computer lists what it may be asked to do. Setup starts it with waking others on a Mac mini, a restart on Windows and nothing on a laptop. nohmi can't change that file. |
+| Transport | Outbound HTTPS to the API only. No port is opened. A wake-up is a UDP broadcast on the local network, sent by another computer that is on. |
+| Time and capacity | One report every 30 seconds from a Mac and every minute from a PC, at most 128 KB, rate limited. Orders nobody picks up expire after 3 minutes; a wake gets 3 minutes, restarting nohmi 10, restarting or clearing 15. |
+| Commit point | A `computer_actions` row. An app's restart or clear stays `asked` until the person says yes, for up to a day. |
+| Delivery semantics | One open action of each kind for each computer. An order is handed out once. A wake is done only when the woken computer reports; a restart, only when its uptime starts over. |
+| Clearing | nohmi sends only the digest of a list the computer saved itself. The computer reads its own settings again at that moment and clears only what today's rules would still clear and what is exactly as it was on the list, looking at each file once more right before it goes. It refuses folders in its `never` list, also when a link leads there, and clears nothing at all if an entry there isn't a plain whole path or can't be opened to see where it leads. When the list changes, an app's open request for the old one is withdrawn. At most 200 files are offered at a time, and all their names, sizes and dates are sent, so the person can read every one first. |
+| Degraded behavior | After five quiet minutes a computer is shown as off and its numbers carry their date. Only the person's own computers and apps they allowed can see them; others get "not found". |
+| Recovery and observation | On a Mac the reporter starts again at sign-in; on a PC, with Windows. The last thing that went wrong is in `last-error.txt` in its folder. Running a new setup line on the same computer replaces its token. |
+| nohmi's own computer | It can't report itself down. `.github/workflows/outside-check.yml` asks the public API every 15 minutes, tries for about five, and keeps one issue open while it doesn't answer. GitHub may run a schedule late, and stops schedules in a repository with no activity for 60 days. |
+
+What could still fail in production: storage numbers macOS counts differently, a router that drops
+broadcasts, a computer whose firmware ignores wake-ups, and a Mac that needs its password after a
+restart (the reporter offers a restart only with FileVault off and automatic sign-in on). On a Mac without
+passwordless sudo, macOS may keep the reporter off the home network; a wake-up then says so.
+
 ## Finance host instruction delivery
 
 The API owns current Finance workflow instructions; external hosts retain their existing cadence and

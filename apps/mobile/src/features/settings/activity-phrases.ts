@@ -37,6 +37,7 @@ const tags = ["memory tag", "memory tags"] as const;
 const headsUp = ["heads-up", "heads-ups"] as const;
 const profile = ["workspace profile", "workspace profiles"] as const;
 const agent = ["agent", "agents"] as const;
+const computer = ["computer", "computers"] as const;
 const texting = ["texting", null] as const;
 
 /** Every change the API records that isn't routine. The test reads the API's own names. */
@@ -309,6 +310,16 @@ export const phrases: Readonly<Record<string, Phrase>> = {
   "texting.agent.configure": ["your texting settings", null, "changed"],
   "texting.agent.reply": ["text", "texts", "answered"],
   "texting.disconnected": [...texting, "disconnected"],
+  "computer.pairing_started": ["setup line for a computer", "setup lines for computers", "made"],
+  "computer.added": [...computer, "added"],
+  "computer.set_up_again": [...computer, "set up", "again"],
+  "computer.changed": [...computer, "changed"],
+  "computer.removed": [...computer, "removed"],
+  "computer.access_changed": ["who can use a computer", null, "changed"],
+  "computer.action_asked": ["computer request", "computer requests", "made"],
+  "computer.action_started": ["computer request", "computer requests", "sent"],
+  "computer.action_declined": ["computer request", "computer requests", "turned down"],
+  "computer.question_answered": ["computer question", "computer questions", "answered"],
   "connector.disconnected": ["connected account", "connected accounts", "disconnected"],
   "appearance.updated": ["how nohmi looks", null, "changed"],
   "notifications.preferences.updated": ["your notification settings", null, "changed"],

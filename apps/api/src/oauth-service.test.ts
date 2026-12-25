@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type Database, users } from "@personal-os/database";
+import { computerAccess, type Database, users } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { createOAuthService } from "./oauth-service.js";
 
@@ -183,13 +183,17 @@ describe("OAuth authorized clients", () => {
     ]);
   });
 
-  it("revokes access and refresh tokens together", async () => {
-    const where = vi.fn().mockResolvedValue(undefined);
+  it("revokes access and refresh tokens together, and what it could do on a computer", async () => {
+    const where = vi.fn(() =>
+      Object.assign(Promise.resolve(), { returning: async () => [{ connectionId: "one" }] }),
+    );
+    const forget = vi.fn(() => ({ where }));
     const set = vi.fn(() => ({ where }));
     const update = vi.fn(() => ({ set }));
     const transaction = vi.fn(async (run: (value: { update: typeof update }) => Promise<void>) =>
       run({
         update,
+        delete: forget,
         execute: vi.fn().mockResolvedValue(undefined),
         select: () => ({
           from: () => ({
@@ -212,9 +216,11 @@ describe("OAuth authorized clients", () => {
     await service.revokeAuthorizedClient("user-1", "mcp-client");
 
     expect(transaction).toHaveBeenCalledOnce();
-    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(3);
     expect(set).toHaveBeenNthCalledWith(1, { revokedAt: now });
-    expect(set).toHaveBeenNthCalledWith(2, { replacedAt: now });
+    expect(forget).toHaveBeenCalledWith(computerAccess);
+    expect(set).toHaveBeenNthCalledWith(2, expect.objectContaining({ status: "declined" }));
+    expect(set).toHaveBeenNthCalledWith(3, { replacedAt: now });
   });
 
   it("parses defaults, removes duplicates, and rejects empty or unsupported scopes", () => {

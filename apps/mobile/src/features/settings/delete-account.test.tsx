@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   dismiss: vi.fn(),
   error: vi.fn(),
   loading: vi.fn(() => "delete-toast"),
-  logout: vi.fn(),
+  accountDeleted: vi.fn(),
   success: vi.fn(),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn(), useQueryClient: vi.fn() }));
@@ -24,7 +24,7 @@ vi.mock("../auth/context", () => ({
     session: {
       api: () => ({ deleteAccount: h.deleteAccount }),
       epoch: () => 1,
-      logout: h.logout,
+      accountDeleted: h.accountDeleted,
     },
   }),
 }));
@@ -89,7 +89,7 @@ const type = (label: string, value: string) =>
 beforeEach(() => {
   vi.clearAllMocks();
   h.deleteAccount.mockResolvedValue(undefined);
-  h.logout.mockResolvedValue(undefined);
+  h.accountDeleted.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -102,7 +102,7 @@ it("waits for the typed words and the password, then deletes and signs out", asy
   type("Type “delete my account”", "Delete my account ");
   expect(button().disabled).toBe(false);
   fireEvent.click(button());
-  await waitFor(() => expect(h.logout).toHaveBeenCalledOnce());
+  await waitFor(() => expect(h.accountDeleted).toHaveBeenCalledOnce());
   expect(h.deleteAccount).toHaveBeenCalledWith({
     confirmation: "Delete my account ",
     password: "secret",
@@ -119,11 +119,11 @@ it("keeps the person signed in and says why when it was refused", async () => {
   fireEvent.click(button());
   expect(await screen.findByRole("alert")).toHaveTextContent("That password is incorrect.");
   expect(h.error).not.toHaveBeenCalled();
-  expect(h.logout).not.toHaveBeenCalled();
+  expect(h.accountDeleted).not.toHaveBeenCalled();
 });
 
-it("says the account is gone when signing out fails", async () => {
-  h.logout.mockRejectedValue(new Error("offline"));
+it("says the account is gone when this device cannot forget the session", async () => {
+  h.accountDeleted.mockRejectedValue(new Error("offline"));
   render(<DeleteAccountScreen />);
   type("Password", "secret");
   type("Type “delete my account”", "delete my account");

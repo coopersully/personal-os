@@ -5,11 +5,13 @@ import {
   createDatabaseClient,
   credentialRevocations,
   type DatabaseClient,
+  financeAccountConnections,
   financeProviderItems,
   migrateDatabase,
   sessions,
   textingConsentEvents,
   users,
+  waitlistEntries,
   xBookmarkAccounts,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -145,19 +147,20 @@ describe.sequential("deleting an account", () => {
     expect(await exists((await register("sam@example.test")).id)).toBe(true);
   });
 
+  const link = (userId: string, name: string, providerAccountId: string) =>
+    database.db.insert(calendarAccounts).values({
+      encryptedCredentials: encryptJson(token(name), encryptionKey),
+      label: name,
+      provider: "google",
+      providerAccountId,
+      userId,
+    });
+
   it("withdraws provider access, retries an outage, and leaves other people's access alone", async () => {
     const [robin, alex] = [
       await register("robin@example.test"),
       await register("alex@example.test"),
     ];
-    const link = (userId: string, name: string, providerAccountId: string) =>
-      database.db.insert(calendarAccounts).values({
-        encryptedCredentials: encryptJson(token(name), encryptionKey),
-        label: name,
-        provider: "google",
-        providerAccountId,
-        userId,
-      });
     await link(robin.id, "own", "google-own");
     await link(robin.id, "shared", "google-shared");
     await link(alex.id, "alex", "google-shared");
@@ -190,6 +193,72 @@ describe.sequential("deleting an account", () => {
     expect(plaid.mock.calls).toEqual([["bank"], ["bank"]]);
     expect(await database.db.select().from(credentialRevocations)).toEqual([]);
     expect(await exists(alex.id)).toBe(true);
+  });
+
+  it("withdraws a bank whose setup never finished", async () => {
+    const jo = await register("jo@example.test");
+    await database.db.insert(financeAccountConnections).values([
+      {
+        encryptedHandoffState: encryptJson(
+          { phase: "exchanged", accessToken: "half-linked", itemId: "item" },
+          encryptionKey,
+        ),
+        provider: "plaid",
+        userId: jo.id,
+      },
+      {
+        encryptedHandoffState: encryptJson({ phase: "waiting", linkToken: "link" }, encryptionKey),
+        provider: "plaid",
+        userId: jo.id,
+      },
+    ]);
+    await send("/v1/me/delete", { confirmation, password }, jo.session);
+    expect(await app.revokeDeletedCredentials()).toEqual({ failed: 0, expired: 0 });
+    expect(plaid.mock.calls).toEqual([["half-linked"]]);
+  });
+
+  it("withdraws a shared Google account once, when the last two people leave together", async () => {
+    const [ana, ben] = [await register("ana@example.test"), await register("ben@example.test")];
+    await link(ana.id, "ana", "google-together");
+    await link(ben.id, "ben", "google-together");
+    const left = await Promise.all(
+      [ana, ben].map(({ session }) => send("/v1/me/delete", { confirmation, password }, session)),
+    );
+    expect(left.map(({ status }) => status)).toEqual([204, 204]);
+    await app.revokeDeletedCredentials();
+    expect(google).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a Google account alone when someone connects it before it is withdrawn", async () => {
+    const [cam, dee] = [await register("cam@example.test"), await register("dee@example.test")];
+    await link(cam.id, "cam", "google-handed-over");
+    await send("/v1/me/delete", { confirmation, password }, cam.session);
+    await link(dee.id, "dee", "google-handed-over");
+    expect(await app.revokeDeletedCredentials()).toEqual({ failed: 0, expired: 0 });
+    expect(google).not.toHaveBeenCalled();
+    expect(await database.db.select().from(credentialRevocations)).toEqual([]);
+  });
+
+  it("leaves the records of an address the person never confirmed", async () => {
+    const waiting = async (email: string) => {
+      await database.db.insert(waitlistEntries).values({
+        email,
+        firstName: "Eve",
+        intendedUse: "Tasks",
+        lastName: "Stone",
+      });
+      return async () =>
+        (await database.db.select().from(waitlistEntries).where(eq(waitlistEntries.email, email)))
+          .length;
+    };
+    const eve = await register("eve@example.test");
+    const claimed = await waiting("eve@example.test");
+    await send("/v1/me/delete", { confirmation, password }, eve.session);
+    expect(await claimed()).toBe(1);
+    const again = await register("eve@example.test");
+    await database.db.update(users).set({ emailVerifiedAt: clock }).where(eq(users.id, again.id));
+    await send("/v1/me/delete", { confirmation, password }, again.session);
+    expect(await claimed()).toBe(0);
   });
 
   it("stops keeping access a provider never lets it withdraw", async () => {
@@ -232,6 +301,12 @@ describe.sequential("deleting an account", () => {
         userId: null,
       }),
     ]);
+    // The next person with that number opts back in. When they leave, the old STOP is over too.
+    const lee = await register("lee@example.test");
+    clock = new Date(clock.getTime() + 60_000);
+    await consent(lee.id, "stopped", ["provider_start"]);
+    await send("/v1/me/delete", { confirmation, password }, lee.session);
+    expect(await database.db.select().from(textingConsentEvents)).toEqual([]);
   });
 
   it("erases every filled-in demo account", async () => {

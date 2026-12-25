@@ -31,9 +31,10 @@ function DeleteAccount({ email }: { email: string }) {
           {`Everything in ${email} is erased: mail, calendar, tasks, finances, memory, chats and automations. Projects you own disappear for the people you share them with.`}
         </SectionNote>
         <SectionNote ink>
-          nohmi loses access to your banks, Google and X, and every device and agent is signed out.
-          Your own mail and events stay in Google or iCloud. If you made an app password for nohmi,
-          remove it there.
+          Every device and agent is signed out. nohmi asks your banks, Google and X to end its
+          access, and keeps asking for 30 days if one doesn’t answer. You can also remove nohmi in
+          your account there. Your own mail and events stay in Google or iCloud. If you made an app
+          password for nohmi, remove it there.
         </SectionNote>
         <SectionNote ink>This can’t be undone.</SectionNote>
       </Section>
@@ -74,8 +75,7 @@ function DeleteAccount({ email }: { email: string }) {
                 .then(async (result) => {
                   if (!result.ok) return;
                   allowLeaving();
-                  // The account is gone, so its session is refused; this returns the app to sign-in.
-                  await session.logout().catch(() => {
+                  await session.accountDeleted().catch(() => {
                     actionToast(
                       "Your account is deleted. Close nohmi to finish signing out.",
                     ).error();

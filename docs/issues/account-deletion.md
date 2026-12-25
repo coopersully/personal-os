@@ -40,6 +40,12 @@ Cooper asked for it on December 25, 2026, after the bug sweep found neither the 
 
 - No real provider was called. The first real deletion is the first proof that Google, Plaid and X accept it.
 - A failure prints `credential revocation: … will be retried` in the API log; nothing else reports it.
+- Nothing tells the person if a provider still refuses after 30 days. The screen says they can remove
+  nohmi there themselves.
+- A bank sign-in that finishes in the same second as the deletion can stay open at Plaid.
+- On a shared Google account, the last person to disconnect it instead of deleting their nohmi account
+  leaves nohmi's access on at Google. Disconnecting has always worked that way.
+- Ritual answers a Mac never synced stay on that Mac.
 - Backups keep a deleted account until they expire, as the privacy page says.
 - The iPhone and Mac apps need a new build to show the screen.
 

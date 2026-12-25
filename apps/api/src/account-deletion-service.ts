@@ -10,6 +10,7 @@ import {
   credentialRevocations,
   type Database,
   type EncryptedCredentials,
+  financeAccountConnections,
   financeAccounts,
   financeConversationBatches,
   financeProviderItems,
@@ -28,7 +29,7 @@ import { decryptJson, encryptJson, verifyPassword } from "./security.js";
 import { transactionWithRetry } from "./transaction-retry.js";
 
 type Revocation =
-  | { provider: "google"; credentials: GoogleCredentials }
+  | { provider: "google"; credentials: GoogleCredentials & { providerAccountId?: string | null } }
   | { provider: "plaid"; credentials: { accessToken: string } }
   | { provider: "x"; credentials: XCredentials };
 
@@ -49,6 +50,27 @@ export function createAccountDeletionService(options: {
   x: Pick<XConnector, "revokeAccess">;
 }) {
   const { db, encryptionKey, now } = options;
+
+  /** Google ends a whole grant at once, so it stays while anyone else's nohmi uses the account. */
+  async function googleStillUsed(
+    executor: Pick<Database, "select">,
+    providerAccountId: string,
+    exceptUserId?: string,
+  ): Promise<boolean> {
+    const [holder] = await executor
+      .select({ id: calendarAccounts.id })
+      .from(calendarAccounts)
+      .where(
+        and(
+          eq(calendarAccounts.provider, "google"),
+          eq(calendarAccounts.providerAccountId, providerAccountId),
+          exceptUserId ? ne(calendarAccounts.userId, exceptUserId) : undefined,
+          isNotNull(calendarAccounts.encryptedCredentials),
+        ),
+      )
+      .limit(1);
+    return !!holder;
+  }
 
   function readable<T>(stored: EncryptedCredentials): T | null {
     try {
@@ -72,31 +94,22 @@ export function createAccountDeletionService(options: {
       })
       .from(calendarAccounts)
       .where(and(eq(calendarAccounts.userId, userId), eq(calendarAccounts.provider, "google")))
-      .orderBy(asc(calendarAccounts.id))
+      .orderBy(asc(calendarAccounts.providerAccountId), asc(calendarAccounts.id))
       .for("update");
     for (const account of accounts) {
       const credentials = account.credentials && readable<GoogleCredentials>(account.credentials);
       if (!credentials) continue;
-      // Google withdraws the whole grant, so it would also cut off anyone else who connected
-      // this same Google account to their own nohmi account.
-      if (account.providerAccountId) {
-        const [shared] = await tx
-          .select({ id: calendarAccounts.id })
-          .from(calendarAccounts)
-          .where(
-            and(
-              eq(calendarAccounts.provider, "google"),
-              eq(calendarAccounts.providerAccountId, account.providerAccountId),
-              ne(calendarAccounts.userId, userId),
-              isNotNull(calendarAccounts.encryptedCredentials),
-            ),
-          )
-          .limit(1);
-        if (shared) continue;
+      const { providerAccountId } = account;
+      if (providerAccountId) {
+        // Two people who share an account and delete together must not each count on the other.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`google-grant:${providerAccountId}`}, 0))`,
+        );
+        if (await googleStillUsed(tx, providerAccountId, userId)) continue;
       }
       found.set(`google:${credentials.refreshToken || credentials.accessToken}`, {
         provider: "google",
-        credentials,
+        credentials: { ...credentials, providerAccountId },
       });
     }
     const banks = [
@@ -111,6 +124,17 @@ export function createAccountDeletionService(options: {
         .from(financeAccounts)
         .where(
           and(eq(financeAccounts.userId, userId), isNotNull(financeAccounts.encryptedCredentials)),
+        )
+        .for("update")),
+      // A bank whose sign-in finished but whose setup did not is held only here.
+      ...(await tx
+        .select({ credentials: financeAccountConnections.encryptedHandoffState })
+        .from(financeAccountConnections)
+        .where(
+          and(
+            eq(financeAccountConnections.userId, userId),
+            isNotNull(financeAccountConnections.encryptedHandoffState),
+          ),
         )
         .for("update")),
     ];
@@ -139,7 +163,10 @@ export function createAccountDeletionService(options: {
     // A server without the provider's keys throws, so the row waits for one that has them.
     if (revocation.provider === "google") {
       if (!options.google.revokeAccess) throw new Error("Google revocation is unavailable.");
-      return options.google.revokeAccess(revocation.credentials);
+      const { providerAccountId, ...credentials } = revocation.credentials;
+      // Someone may have connected this account since it was queued. Their access stays.
+      if (providerAccountId && (await googleStillUsed(db, providerAccountId))) return;
+      return options.google.revokeAccess(credentials);
     }
     if (revocation.provider === "x") {
       if (!options.x.revokeAccess) throw new Error("X revocation is unavailable.");
@@ -168,7 +195,11 @@ export function createAccountDeletionService(options: {
         throw wrongPassword();
       await transactionWithRetry(db, async (tx) => {
         const [user] = await tx
-          .select({ email: users.email, passwordHash: users.passwordHash })
+          .select({
+            email: users.email,
+            emailVerifiedAt: users.emailVerifiedAt,
+            passwordHash: users.passwordHash,
+          })
           .from(users)
           .where(eq(users.id, userId))
           .limit(1)
@@ -191,6 +222,15 @@ export function createAccountDeletionService(options: {
         await tx
           .delete(financeConversationBatches)
           .where(eq(financeConversationBatches.userId, userId));
+        // Someone who opted back in also undoes an older STOP left behind by a deleted account.
+        await tx.execute(sql`
+          DELETE FROM ${textingConsentEvents} event
+          WHERE event.user_id IS NULL AND EXISTS (
+            SELECT 1 FROM ${textingConsentEvents} later
+            WHERE later.user_id = ${userId}
+              AND later.phone_fingerprint = event.phone_fingerprint
+              AND later.kind = 'provider_start'
+              AND later.occurred_at > event.occurred_at)`);
         // A number that texted STOP stays blocked for whoever uses it next. Only that one event is
         // kept, as a keyed fingerprint with no owner; the person's other texting history goes.
         await tx.execute(sql`
@@ -207,13 +247,20 @@ export function createAccountDeletionService(options: {
           .set({ providerEventId: null })
           .where(eq(textingConsentEvents.userId, userId));
         await tx.delete(textInboundDeliveries).where(eq(textInboundDeliveries.userId, userId));
-        await tx.delete(waitlistEntries).where(eq(waitlistEntries.email, user.email));
-        await tx
-          .delete(waitlistEmailChallenges)
-          .where(eq(waitlistEmailChallenges.email, user.email));
+        // An address nobody confirmed may be someone else's, so its records are not this person's.
+        const email = user.emailVerifiedAt ? user.email : null;
+        if (email) {
+          await tx.delete(waitlistEntries).where(eq(waitlistEntries.email, email));
+          await tx.delete(waitlistEmailChallenges).where(eq(waitlistEmailChallenges.email, email));
+        }
         await tx
           .delete(invitations)
-          .where(or(eq(invitations.redeemedByUserId, userId), eq(invitations.email, user.email)));
+          .where(
+            or(
+              eq(invitations.redeemedByUserId, userId),
+              email ? eq(invitations.email, email) : undefined,
+            ),
+          );
         await tx.delete(users).where(eq(users.id, userId));
       });
     },

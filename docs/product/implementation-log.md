@@ -11,7 +11,7 @@
 
 - Settings, Security has Delete account. It asks for the words "delete my account" and the password, erases
   everything the person has in nohmi, and signs out every device and agent.
-- nohmi then ends its own access at Plaid, Google and X, and keeps trying for 30 days if one is down.
+- nohmi then asks Plaid, Google and X to end its access, and keeps asking for 30 days if one is down.
 - Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
 
 ## 2026-12-25 — Today opens on the day, not a count

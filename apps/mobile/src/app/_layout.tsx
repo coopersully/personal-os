@@ -24,6 +24,8 @@ import {
 } from "../navigation/own-header";
 import { useTheme } from "../theme";
 
+export { ErrorScreen as ErrorBoundary } from "../features/shell/error-screen";
+
 const screenLayout = grantedScreens();
 
 export default function RootLayout() {

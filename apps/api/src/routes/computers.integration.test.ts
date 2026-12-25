@@ -219,7 +219,14 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
       (
         (await (await owner.call("POST", "computers/pairings")).json()) as ComputerPairing
       ).commands.windows.match(/'(.+)'/)?.[1];
+    // Opening the page again and again never locks the person out; the oldest lines make way.
+    const first = await code();
+    for (let line = 0; line < 10; line += 1) await code();
+    expect(
+      (await device().call("POST", "computer-reports/pair", { ...again, code: first })).status,
+    ).toBe(401);
     const expired = await code();
+    expect(expired).toMatch(/^add_/);
     later(31 * minute);
     expect(
       (await device().call("POST", "computer-reports/pair", { ...again, code: expired })).status,

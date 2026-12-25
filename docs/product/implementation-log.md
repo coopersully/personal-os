@@ -4,6 +4,7 @@
 
 - **Settings, Devices** shows each computer the person adds: whether it is on, how full it is and when it
   fills up, how hard it works, and whether updates and backups are fine. It is on iPhone, Mac and web.
+  What fills the disk, clearing and backups come from Macs only.
 - When storage runs low, one yes or no appears in Devices and Today, with the exact files behind it.
 - nohmi can wake a sleeping computer through another one at home, restart it, and restart itself.
 - Each connected app is Off, Look or Run on each computer, and starts at Off. A restart or a clear an app

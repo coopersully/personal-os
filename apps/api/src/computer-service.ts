@@ -526,12 +526,21 @@ export function createComputerService({
               lt(computerPairings.expiresAt, now()),
             ),
           );
-        const waiting = await tx.$count(
-          computerPairings,
-          eq(computerPairings.userId, principal.userId),
-        );
-        if (waiting >= mostPairings)
-          throw new AppError("conflict", "Several setup lines are waiting. Use one of those.");
+        // A line is shown once, so an old one nobody used makes way for the new one.
+        const kept = tx
+          .select({ id: computerPairings.id })
+          .from(computerPairings)
+          .where(eq(computerPairings.userId, principal.userId))
+          .orderBy(desc(computerPairings.expiresAt), desc(computerPairings.createdAt))
+          .limit(mostPairings - 1);
+        await tx
+          .delete(computerPairings)
+          .where(
+            and(
+              eq(computerPairings.userId, principal.userId),
+              notInArray(computerPairings.id, kept),
+            ),
+          );
         const [pairing] = await tx
           .insert(computerPairings)
           .values({ userId: principal.userId, codeHash: hashToken(code), expiresAt })

@@ -29,8 +29,11 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 
 ## After merging
 
-- [ ] Install the reporter on both Macs and compare its numbers with the Macs' own.
-- [ ] Set what the Mac that runs nohmi may do: restart nohmi, clear, and folders that are never touched.
+- [x] Install the reporter on both Macs and compare its numbers with the Macs' own (December 25, 2026).
+      System version, disk, uptime, updates and backup time matched. Two faults showed only there: measuring
+      another account's whole home made macOS ask about its Desktop, and a named folder inside the
+      person's own home was counted twice. Both are fixed with tests.
+- [x] Set what the Mac that runs nohmi may do: restart nohmi, clear, and folders that are never touched.
 - [ ] Wake a sleeping Mac on the home network.
 - [ ] Install on the Windows PC and wake it twice, once someone can turn it on.
 - [ ] See the pages in a new iPhone build.

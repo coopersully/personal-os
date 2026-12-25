@@ -276,14 +276,18 @@ function invalidResponse(): ConnectorError {
   });
 }
 
-async function isInvalidCursorResponse(response: Response): Promise<boolean> {
+/** The update's pages can't be continued; its caller must go back to the cursor before page one. */
+export const PLAID_PAGINATION_MUTATED_CODE = "plaid_sync_mutated_during_pagination";
+type PlaidCursorErrorCode = "INVALID_CURSOR" | "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION";
+
+async function readCursorErrorCode(response: Response): Promise<PlaidCursorErrorCode | null> {
   if (
     response.status !== 400 ||
     !response.headers.get("content-type")?.toLowerCase().includes("application/json") ||
     !response.body
   ) {
     void response.body?.cancel().catch(() => undefined);
-    return false;
+    return null;
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -296,21 +300,22 @@ async function isInvalidCursorResponse(response: Response): Promise<boolean> {
       bytes += chunk.value.byteLength;
       if (bytes > 4_096) {
         void reader.cancel().catch(() => undefined);
-        return false;
+        return null;
       }
       serialized += decoder.decode(chunk.value, { stream: true });
     }
     serialized += decoder.decode();
     const parsed = JSON.parse(serialized) as unknown;
-    return (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "error_code" in parsed &&
-      parsed.error_code === "INVALID_CURSOR"
-    );
+    const code =
+      typeof parsed === "object" && parsed !== null && "error_code" in parsed
+        ? parsed.error_code
+        : null;
+    return code === "INVALID_CURSOR" || code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
+      ? code
+      : null;
   } catch {
     void reader.cancel().catch(() => undefined);
-    return false;
+    return null;
   }
 }
 
@@ -848,8 +853,18 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
       throw transportFailure(error);
     }
     if (!response.ok) {
-      if (await isInvalidCursorResponse(response.clone())) {
-        await response.body?.cancel().catch(() => undefined);
+      const cursorError = await readCursorErrorCode(response.clone());
+      if (cursorError !== null) await response.body?.cancel().catch(() => undefined);
+      if (cursorError === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION") {
+        throw new ConnectorError({
+          category: "temporary",
+          code: PLAID_PAGINATION_MUTATED_CODE,
+          disposition: "retry",
+          message: "Plaid changed transactions while nohmi was reading them.",
+          status: response.status,
+        });
+      }
+      if (cursorError === "INVALID_CURSOR") {
         throw new ConnectorError({
           category: "rejected",
           code: "plaid_invalid_cursor",

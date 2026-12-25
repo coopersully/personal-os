@@ -172,4 +172,29 @@ describe("Plaid hosted link edges", () => {
       publicTokens: ["bare-token", "unmasked-token"],
     });
   });
+
+  it("reports data that changed between pages as a restart, not a rejected request", async () => {
+    const plaid = createPlaidConnector({
+      clientId: "c",
+      environment: "sandbox",
+      fetch: async () =>
+        Response.json(
+          {
+            error_type: "TRANSACTIONS_ERROR",
+            error_code: "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+            error_message: "raw provider message",
+          },
+          { status: 400 },
+        ),
+      secret: "s",
+    });
+    await expect(
+      plaid.syncTransactions({ accessToken: "token", cursor: "page-one" }),
+    ).rejects.toMatchObject({
+      category: "temporary",
+      code: "plaid_sync_mutated_during_pagination",
+      disposition: "retry",
+      message: "Plaid changed transactions while nohmi was reading them.",
+    });
+  });
 });

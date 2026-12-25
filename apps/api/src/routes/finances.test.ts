@@ -163,12 +163,8 @@ describe("finance routes", () => {
     let scopes = new Set<AccessScope>(["finances:read"]);
     const position = { revision: "position-1" };
     const readPosition = vi.fn(async () => position);
-    const getSafeToSpendBasis = vi
-      .fn()
-      .mockResolvedValueOnce({
-        left: { verdict: { state: "estimate", amountCents: 42_000, untilDate: "2026-09-30" } },
-      })
-      .mockResolvedValueOnce({ left: { verdict: { state: "unknown", reason: "no_payday" } } });
+    const leftToSpend = { amountCents: 42_000, untilDate: "2026-09-30", unavailableReason: null };
+    const getLeftToSpend = vi.fn(async () => leftToSpend);
     app.use("*", async (context, next) => {
       context.set("principal", {
         actorId: id,
@@ -187,7 +183,7 @@ describe("finance routes", () => {
         typeof createFinancePositionService
       >,
       financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
-      finances: { getSafeToSpendBasis } as unknown as ReturnType<typeof createFinanceService>,
+      finances: { getLeftToSpend } as unknown as ReturnType<typeof createFinanceService>,
       mutationContext: (context) => ({
         principal: context.get("principal"),
         requestId: context.get("requestId"),
@@ -202,19 +198,15 @@ describe("finance routes", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({
       position,
-      leftToSpend: { amountCents: 42_000, untilDate: "2026-09-30", unavailableReason: null },
+      leftToSpend,
     });
-    expect(getSafeToSpendBasis).toHaveBeenCalledWith(id);
+    expect(getLeftToSpend).toHaveBeenCalledWith(id);
     expect(readPosition).toHaveBeenCalledWith(id, {
       accountIds: [id],
       from: "2026-09-01",
       through: "2026-09-30",
     });
 
-    const unknown = await app.request("/v1/finances/position?from=2026-09-01&through=2026-09-30");
-    await expect(unknown.json()).resolves.toMatchObject({
-      leftToSpend: { amountCents: null, untilDate: null, unavailableReason: "no_payday" },
-    });
     readPosition.mockClear();
 
     const foreignTenant = await app.request(

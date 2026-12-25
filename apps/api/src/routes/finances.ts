@@ -19,7 +19,6 @@ import {
   designateFinanceBudgetBaselineSchema,
   disconnectFinanceAccountInputSchema,
   exchangePlaidTokenInputSchema,
-  type FinancePositionLeftToSpend,
   financeAccountQuerySchema,
   financeAnswerSchema,
   financeBalanceBasisSourcesQuerySchema,
@@ -333,16 +332,7 @@ export function registerFinanceRoutes({
     context.header("Cache-Control", "no-store");
     const { userId } = context.get("principal");
     const evidence = await position().readPosition(userId, scope);
-    const { verdict } = (await finances.getSafeToSpendBasis(userId)).left;
-    const leftToSpend: FinancePositionLeftToSpend =
-      verdict.state === "unknown"
-        ? { amountCents: null, untilDate: null, unavailableReason: verdict.reason }
-        : {
-            amountCents: verdict.amountCents,
-            untilDate: verdict.untilDate,
-            ...(verdict.waitingForPay ? { waitingForPay: true as const } : {}),
-            unavailableReason: null,
-          };
+    const leftToSpend = await finances.getLeftToSpend(userId);
     return context.json({ position: evidence, leftToSpend });
   });
   app.post(

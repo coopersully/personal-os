@@ -275,7 +275,7 @@ describe.sequential("Finance person facts", () => {
           )
       )[0],
     );
-    await database.db.insert(financeRecurringScheduleVersions).values({
+    const schedule = {
       userId,
       actorUserId: userId,
       obligationId: phone.id,
@@ -289,10 +289,35 @@ describe.sequential("Finance person facts", () => {
       amountCents: 6_000,
       amountBasis: "fixed",
       currencyCode: "USD",
-    });
+    };
+    const confirmed = required(
+      (await database.db.insert(financeRecurringScheduleVersions).values(schedule).returning())[0],
+    );
     await facts.inferMissing(userId);
     // Before the 18th: rent, and the phone on both the 12th and the 17th.
     expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 162_000 });
+
+    // The next date the bill had as a monthly one hides neither payment.
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ nextExpectedDate: "2026-12-22" })
+      .where(eq(financeRecurringObligations.id, phone.id));
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 162_000 });
+
+    // An amount confirmed in another currency is never added up as dollars.
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ revision: phone.revision + 1 })
+      .where(eq(financeRecurringObligations.id, phone.id));
+    await database.db.insert(financeRecurringScheduleVersions).values({
+      ...schedule,
+      sourceRevision: phone.revision + 1,
+      currencyCode: "EUR",
+      supersedesId: confirmed.id,
+    });
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]?.amountCents).toBeNull();
   });
 
   it("uses the known semimonthly calendar and USD account fallback without foreign or reserve paydays", async () => {

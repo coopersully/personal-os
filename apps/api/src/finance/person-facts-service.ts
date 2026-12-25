@@ -178,10 +178,13 @@ export function createFinancePersonFactsService({
     const normalizedObligations = obligations.map((row) => ({
       ...row,
       expectedAmountCents: row.expectedAmount,
+      datesBetween: row.confirmed?.datesBetween,
       anchorDate: row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null,
       currencyCode:
         (
-          row.currencyCode ?? (row.accountId ? accountsById.get(row.accountId)?.currencyCode : null)
+          row.confirmed?.currencyCode ??
+          row.currencyCode ??
+          (row.accountId ? accountsById.get(row.accountId)?.currencyCode : null)
         )?.toUpperCase() ?? null,
     }));
     const shareById = new Map(

@@ -85,7 +85,7 @@ export type FinancePositionLeftToSpend = {
   amountCents: number | null;
   untilDate: string | null;
   /** Payday came and the paycheck hasn't, so `untilDate` is only today. */
-  waitingForPay?: true;
+  waitingForPay?: true | undefined;
   /** Why there is no amount, or null when there is one. */
   unavailableReason: string | null;
 };

@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — The old web interface can no longer be built for release
+
+- The build switch that restored it, its Docker image output and its desktop overlay are gone. The website,
+  the Mac app and the Windows build all use the Expo interface.
+- Changing Calendar, Mail or other workspace preferences in a Settings page the shell loads from the web app
+  now refreshes the Expo pages at once.
+- No migration. Windows is compiled in CI but has not been opened. See the
+  [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
 ## 2026-12-25 — The website recovers when a script fails to download
 
 - If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi

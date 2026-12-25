@@ -1,10 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# The web image serves one of two outputs. `export` (the default) is what production serves: the
-# Expo web export built, stamped and checked by scripts/build-web-release.mjs. `vite` is the
-# retired interface, kept until it is removed. The Mac Mini passes an export it built itself, and
-# CI builds the image from the exact export browser acceptance tested, both by overriding the
-# `web-export` stage: `docker buildx build --target web --build-context web-export=<dir> .`
-ARG WEB_OUTPUT=export
+# The web image serves the Expo web export built, stamped and checked by
+# scripts/build-web-release.mjs. The Mac Mini passes an export it built itself, and CI builds the
+# image from the exact export browser acceptance tested, both by overriding the `web-export`
+# stage: `docker buildx build --target web --build-context web-export=<dir> .`
 
 FROM node:22.18.0-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm
@@ -31,11 +29,8 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 FROM dependencies AS build
 COPY . .
-ARG VITE_API_BASE_URL=http://localhost:8787
-ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN pnpm --filter @personal-os/api build \
  && pnpm --filter @personal-os/mcp build \
- && pnpm --filter @personal-os/web build \
  && pnpm --filter @personal-os/api deploy --prod --legacy /output/api \
  && pnpm --filter @personal-os/mcp deploy --prod --legacy /output/mcp
 
@@ -81,12 +76,7 @@ RUN NODE_OPTIONS=--max-old-space-size=6144 \
 FROM scratch AS web-export
 COPY --from=web-export-build /output/web /
 
-FROM scratch AS web-vite
-COPY --from=build /workspace/apps/web/dist /
-
-FROM web-${WEB_OUTPUT} AS web-output
-
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS web
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=web-output / /usr/share/nginx/html
+COPY --from=web-export / /usr/share/nginx/html
 EXPOSE 8080

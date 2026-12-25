@@ -32,14 +32,19 @@ happen after the merge.
 The job is `deploy/apps/`; it runs on the MacBook, which has Xcode, the signing identity, the paired
 iPhone and the installed Mac app.
 
-- [ ] Build and install the Mac app after each deployed merge.
+- [x] Build and install the Mac app after each deployed merge. The first build, `6d74431c`, took about
+  nine minutes on December 25.
 - [ ] Build and install the iPhone app after each deployed merge.
 - [ ] Prove both with a real merge.
 
 ## Remove the old interface
 
-- [ ] Delete the Vite app host, its build, CI matrix and compat mode, once the switch is live.
-  Pages the Expo shell still loads from `apps/web` stay.
+Pages the Expo shell still loads from `apps/web` stay.
+
+- [x] Delete the compat mode, the old website's Docker output and the Mac and Windows overlay that
+  could still build it. Windows now compiles the Expo renderer.
+- [ ] Delete the Vite app entry and its build, and run the browser matrix on the Expo export. The
+  matrix still runs on Vite, so its coverage has to move first.
 
 ## Accepted follow-ups
 

@@ -83,6 +83,7 @@ const h = vi.hoisted(() => ({
   owner: "owner-a",
   timezone: "America/New_York" as string | undefined,
   params: { id: "transaction-1" } as Record<string, string>,
+  replace: vi.fn(),
   push: vi.fn(),
   openURL: vi.fn().mockResolvedValue(undefined),
   navigate: vi.fn(),
@@ -2401,6 +2402,11 @@ it("holds a stale proposal and shows the canonical approval blocker when the ver
   h.params = { kind: "budget_plan", id: "plan-1", versionId: "version-8" };
   mount(<FinanceConversationReference />);
   await screen.findByText("Refresh your financial profile before approving.");
+  fireEvent.click(screen.getByRole("button", { name: "Change this budget" }));
+  expect(h.replace).toHaveBeenCalledWith({
+    pathname: "/finance-budget-plan",
+    params: { view: "edit", planId: "plan-1", versionId: "version-8" },
+  });
   expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
 });
 it("keeps goal and reserve amounts readable in a proposal and leaves Chat changes available", async () => {

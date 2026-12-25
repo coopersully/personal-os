@@ -28,8 +28,9 @@ the same data, and setup that repeats itself and stalls at the end.
       default and use one Finish setup button.
 - [x] **Setup blocks a waiting budget even when it changes nothing.** Do not save a new profile version
       when every answer is the same.
-- [ ] **Any real profile change still blocks a waiting budget.** Compare only the facts the budget used.
-- [ ] **A blocked budget offers no way forward.** Turn the API's recovery step into a button.
+- [x] **Any real profile change still blocked a waiting budget.** Notes, employment and insurance no longer
+      do. Income, household, savings, debts and planning still ask for a new look.
+- [x] **A blocked budget offered no way forward.** Its page now opens the budget for changes.
 - [ ] **Cash flow stays empty after setup confirms pay and bills.** Setup never writes the schedule.
       Write it, fill in items already confirmed, and leave interest and ended sources out of the count.
 - [ ] **Detail pages on the Mac have no Back or actions.**

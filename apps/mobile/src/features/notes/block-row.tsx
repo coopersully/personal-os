@@ -4,6 +4,7 @@ import {
   type NoteExample,
   type NoteRecord,
   noteRecordHref,
+  plainInline,
 } from "@personal-os/domain";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 import {
@@ -59,6 +60,9 @@ const styleOf = (block: NoteBlock): TextStyle =>
   block.type === "heading"
     ? (textStyles[`heading${block.level}`] as TextStyle)
     : (textStyles.body as TextStyle);
+/** A line as it is read aloud, without its Markdown marks. */
+const plainWords = (block: NoteBlock) =>
+  !hasBlockText(block) ? "" : block.type === "code" ? block.text : plainInline(block.text);
 const hints: Partial<Record<NoteBlock["type"], string>> = {
   heading: "Heading",
   todo: "To-do",
@@ -172,7 +176,7 @@ function Lead({
       return (
         <Pressable
           accessibilityRole="checkbox"
-          accessibilityLabel={block.text || "To-do"}
+          accessibilityLabel={plainWords(block) || "To-do"}
           accessibilityState={{ checked: block.checked, disabled }}
           aria-checked={block.checked}
           disabled={disabled}
@@ -202,7 +206,7 @@ function Lead({
       return (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${folded ? "Open" : "Fold"} ${block.text || "section"}`}
+          accessibilityLabel={`${folded ? "Open" : "Fold"} ${plainWords(block) || "section"}`}
           accessibilityState={{ expanded: !folded }}
           aria-expanded={!folded}
           onPress={() => host.fold(block.id)}
@@ -253,7 +257,7 @@ export const BlockRow = memo(function BlockRow({
   const t = useTheme();
   const lines = useRef<TextLayoutEvent["nativeEvent"]["lines"] | null>(null);
   const selecting = picked !== null;
-  const words = hasBlockText(block) ? block.text : "";
+  const words = plainWords(block);
   const name = words || hints[block.type] || "Line";
   const actions = readOnly || selecting ? undefined : host.menu(block);
   const { props: holding, menu, held } = useHoldMenu(name.slice(0, 60), actions);

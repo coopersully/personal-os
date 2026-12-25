@@ -160,12 +160,12 @@ export function Collection({
           </Text>
           {!readOnly && <Action label="Add a field" onPress={() => setEditing(true)} />}
         </View>
+      ) : layout.id === "board" && group ? (
+        <Board collection={id} pages={pages} field={group} readOnly={readOnly} />
       ) : !pages.length ? (
         <Text style={{ color: t.secondary, fontSize: 16, paddingVertical: 12 }}>
           No pages here yet.
         </Text>
-      ) : layout.id === "board" && group ? (
-        <Board collection={id} pages={pages} field={group} readOnly={readOnly} />
       ) : layout.id === "table" ? (
         <Table pages={pages} fields={fields} />
       ) : (

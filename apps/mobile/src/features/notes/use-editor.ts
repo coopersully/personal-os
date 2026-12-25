@@ -5,7 +5,9 @@ import {
   type NoteBlock,
   type NoteRecord,
   type NoteRecordTitle,
+  newBlockId,
   noteRecordHref,
+  plainInline,
 } from "@personal-os/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RowAction } from "../../components/row-action-button";
@@ -209,7 +211,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
     /** What a block's menu, its long press and its right-click offer. */
     const menu = (block: NoteBlock): RowAction[] => {
       const { id } = block;
-      const text = hasBlockText(block) ? block.text.trim() : "";
+      const text = hasBlockText(block) ? plainInline(block.text).trim() : "";
       return [
         ...(text && block.type !== "code"
           ? [
@@ -221,23 +223,32 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
                   void latest.current.onTask(text).then((task) => {
                     const now = blocks().find((one) => one.id === id);
                     if (!task || !now) return;
-                    session.change({
-                      blocks: blocks().map((one) =>
-                        one.id === id
-                          ? {
-                              id,
-                              indent: one.indent,
-                              type: "record",
-                              record: { kind: "task", id: task },
-                            }
-                          : one,
-                      ),
-                    });
+                    const made = {
+                      type: "record" as const,
+                      record: { kind: "task" as const, id: task },
+                    };
+                    session.change(
+                      // Words written since the tap stay, with the task under them.
+                      hasBlockText(now) && hasBlockText(block) && now.text !== block.text
+                        ? insertAfter(blocks(), id, [
+                            { ...made, id: newBlockId(), indent: now.indent },
+                          ])
+                        : {
+                            blocks: blocks().map((one) =>
+                              one.id === id ? { ...made, id, indent: one.indent } : one,
+                            ),
+                          },
+                    );
                   }),
               },
             ]
           : []),
-        { id: "copy", label: "Copy", icon: "copy", onPress: () => copyText(markdown(only(id))) },
+        {
+          id: "copy",
+          label: "Copy",
+          icon: "copy",
+          onPress: () => copyText(markdown(only(id)).trimEnd()),
+        },
         { id: "up", label: "Move up", icon: "arrowUp", onPress: () => move(new Set([id]), -1) },
         {
           id: "down",
@@ -509,7 +520,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       },
       picking: {
         copy: (ids: ReadonlySet<string>) =>
-          copyText(markdown(blocks().filter(({ id }) => ids.has(id)))),
+          copyText(markdown(blocks().filter(({ id }) => ids.has(id))).trimEnd()),
         move,
         remove: (ids: ReadonlySet<string>) => {
           remove(ids);

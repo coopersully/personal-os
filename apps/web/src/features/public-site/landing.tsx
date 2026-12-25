@@ -49,6 +49,17 @@ function HeroQuestion({ slot }: { slot: number }) {
   );
 }
 
+const stage = [
+  { screen: "calendar", alt: "Calendar, reading “Design critique in 52 minutes”." },
+  { screen: "mail", alt: "Mail, reading “One person needs you”." },
+  {
+    screen: "today",
+    alt: "Today, reading “Three meetings, then a free evening. Dana is waiting on the lease.”",
+  },
+  { screen: "tasks", alt: "Tasks, reading “3 left today”." },
+  { screen: "finances-spending", alt: "Finances, reading “$429 under your usual pace”." },
+] as const;
+
 const steps = [
   {
     title: "Connect once.",
@@ -60,7 +71,7 @@ const steps = [
   },
   {
     title: "You answer yes or no.",
-    body: "When something needs you, it arrives as one question with the recommended answer first.",
+    body: "When something needs you, it arrives as one question, with the answer nohmi would pick filled in.",
   },
 ];
 
@@ -84,92 +95,103 @@ export function ProductLanding({ playIntro = false }: { playIntro?: boolean } = 
           </Button>
         </section>
         <LandingGrid>
-          <section key="Product overview" className="site-tile site-stage">
+          <section
+            key="Product overview"
+            className="site-tile site-stage"
+            aria-labelledby="stage-heading"
+          >
             <div className="site-heading site-stage__copy">
-              <h2>Bring your own agent.</h2>
+              <h2 id="stage-heading">Every screen opens with the answer.</h2>
               <p>
-                Open nohmi on your phone, tablet, or computer. Connect your agent over MCP and
-                choose which workspaces it can access.
+                What’s next, who’s waiting on you, and whether you’re okay on money. One sentence at
+                the top, and the details under it.
               </p>
             </div>
             <div className="site-stage__devices">
+              {stage.map(({ screen, alt }) => (
+                <DeviceScreen
+                  key={screen}
+                  screen={screen}
+                  alt={alt}
+                  eager
+                  priority={screen === "today"}
+                />
+              ))}
+            </div>
+          </section>
+
+          <section
+            key="Bring your own agent"
+            className="site-tile site-split"
+            aria-labelledby="own-agent-heading"
+          >
+            <div className="site-split__object">
               <DeviceScreen
-                workspace="finances"
-                device="tablet"
-                alt=""
-                eager
-                className="site-stage__tablet"
-              />
-              <DeviceScreen
-                workspace="mail"
-                device="laptop"
-                alt="The Mail workspace on a laptop, with Finances on a tablet and Tasks on a phone."
-                eager
-                priority
-                className="site-stage__laptop"
-              />
-              <DeviceScreen
-                workspace="tasks"
-                device="phone"
-                alt=""
-                eager
-                className="site-stage__phone"
+                screen="agents"
+                alt="Agents, reading “Agents kept up all night” over a row of overnight runs for each workspace."
               />
             </div>
-            <ul className="site-stage__apps" aria-label="Apps and agents with MCP">
-              {[
-                "ChatGPT",
-                "Claude",
-                "Codex",
-                "Claude Code",
-                "Gemini CLI",
-                "Grok Build",
-                "Mistral",
-                "Perplexity",
-                "Qwen Code",
-                "Kimi Code",
-                "GitHub Copilot",
-                "Cursor",
-                "Windsurf",
-                "OpenCode",
-                "Cline",
-                "Kiro",
-                "Antigravity",
-                "Amp",
-                "Goose",
-                "LobeHub",
-                "n8n",
-              ].map((app) => (
-                <li key={app}>
-                  <BrandMark brand={app} decorative className="size-5" />
-                  {app}
+            <div className="site-split__copy">
+              <h2 id="own-agent-heading">Bring your own agent.</h2>
+              <p>
+                Connect the one you already use over MCP and choose which workspaces it can reach.
+                It works while you sleep, and you can read every change it made.
+              </p>
+              <ul className="site-stage__apps" aria-label="Apps and agents with MCP">
+                {[
+                  "ChatGPT",
+                  "Claude",
+                  "Codex",
+                  "Claude Code",
+                  "Gemini CLI",
+                  "Grok Build",
+                  "Mistral",
+                  "Perplexity",
+                  "Qwen Code",
+                  "Kimi Code",
+                  "GitHub Copilot",
+                  "Cursor",
+                  "Windsurf",
+                  "OpenCode",
+                  "Cline",
+                  "Kiro",
+                  "Antigravity",
+                  "Amp",
+                  "Goose",
+                  "LobeHub",
+                  "n8n",
+                ].map((app) => (
+                  <li key={app}>
+                    <BrandMark brand={app} decorative className="size-5" />
+                    {app}
+                  </li>
+                ))}
+                <li>
+                  <a
+                    className="site-link site-stage__external"
+                    rel="external"
+                    href="https://canimcp.dev/"
+                  >
+                    &amp; more MCP clients{" "}
+                    <ExternalLinkIcon aria-hidden="true" className="size-[1em]" />
+                  </a>
                 </li>
-              ))}
-              <li>
-                <a
-                  className="site-link site-stage__external"
-                  rel="external"
-                  href="https://canimcp.dev/"
-                >
-                  &amp; more MCP clients{" "}
-                  <ExternalLinkIcon aria-hidden="true" className="size-[1em]" />
-                </a>
-              </li>
-            </ul>
+              </ul>
+            </div>
           </section>
 
           <section
             key="One question at a time"
-            className="site-tile site-split"
+            className="site-tile site-split site-ask"
             aria-labelledby="ask-heading"
           >
             <div className="site-split__copy">
               <p className="site-label">the ask · example</p>
               <h2 id="ask-heading">One question at a time.</h2>
-              <p>Every ask is a yes or no, with the answer nohmi would pick listed first.</p>
+              <p>Every ask is a yes or no. The filled button is the one nohmi would pick.</p>
             </div>
             <div className="site-split__object">
-              <DeviceFrame device="phone" live>
+              <DeviceFrame>
                 <div className="device-screen__capture">
                   <AskDemo />
                 </div>
@@ -183,13 +205,13 @@ export function ProductLanding({ playIntro = false }: { playIntro?: boolean } = 
             aria-labelledby="glance-heading"
           >
             <div className="site-split__object">
-              <DeviceFrame device="phone">
+              <DeviceFrame>
                 <div
                   className="device-screen__capture lock-glance"
                   role="img"
                   aria-label="A lock screen at 2:10 with one nohmi notification: Nothing needs you. 14 emails sorted, 3 charges filed."
                 >
-                  <span className="lock-glance__date">Saturday, December 5</span>
+                  <span className="lock-glance__date">Tuesday, December 22</span>
                   <span className="lock-glance__time">2:10</span>
                   <span className="lock-glance__note">
                     <span>nohmi · now</span>

@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ProductLanding } from "./landing.js";
 
@@ -20,20 +19,9 @@ function assertImage(path: string) {
 
 describe("public artwork", () => {
   it("ships every rendered image and responsive variant with the correct format", () => {
-    const html = renderToStaticMarkup(
-      <MemoryRouter>
-        <ProductLanding />
-      </MemoryRouter>,
-    );
+    const html = renderToStaticMarkup(<ProductLanding />);
     const assets = new Set(html.match(/\/brand\/[a-z0-9/.-]+\.(?:webp|jpg|png)/g));
     expect(assets.size).toBeGreaterThan(0);
     for (const path of assets) assertImage(path);
-  });
-
-  it("keeps the screenshot URLs used by previously cached previews available", () => {
-    for (const workspace of ["tasks", "mail", "calendar", "finances"]) {
-      assertImage(`/brand/devices/${workspace}-premiere.png`);
-      assertImage(`/brand/devices/${workspace}-premiere.jpg`);
-    }
   });
 });

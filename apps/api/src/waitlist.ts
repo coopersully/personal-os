@@ -87,7 +87,7 @@ export function createWaitlist(deps: AppDependencies, email: EmailDelivery, now:
         tokenHash: hashToken(token),
         expiresAt: new Date(current.getTime() + 30 * 60_000),
       });
-      const url = new URL("/", deps.config.appBaseUrl);
+      const url = new URL("/welcome/", deps.config.appBaseUrl);
       url.hash = "waitlist-confirm=" + token;
       try {
         await email.send({

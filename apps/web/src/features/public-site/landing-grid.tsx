@@ -19,7 +19,7 @@ import {
 } from "../../components/ui/context-menu.js";
 
 const holdMs = 650;
-const controls = 'a,button,input,textarea,select,iframe,[role="tab"],[contenteditable="true"]';
+const controls = 'a,button,input,textarea,select,[role="tab"],[contenteditable="true"]';
 
 type Gesture = {
   tile: HTMLElement;

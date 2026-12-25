@@ -160,7 +160,7 @@ syncBuiltinESMExports();
   assert.equal(built.args[built.args.indexOf("--target") + 1], "production");
   assert.equal(built.args[built.args.indexOf("--revision") + 1], revision);
   assert.equal(built.env.EXPO_PUBLIC_API_BASE_URL, "https://api.nohmi.xyz");
-  assert.equal(built.env.EXPO_PUBLIC_APP_URL, "https://nohmi.xyz");
+  assert.equal(built.env.EXPO_PUBLIC_APP_URL, "https://app.nohmi.xyz");
 });
 
 test("builder refuses an implicit or shared Docker engine before running commands", async () => {

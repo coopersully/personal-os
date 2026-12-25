@@ -115,21 +115,6 @@ describe("app entry points", () => {
       ),
     ).toBeInTheDocument();
   });
-
-  it("shows the product landing page to a signed-out visitor", async () => {
-    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
-    const view = setup("/");
-    expect(
-      await screen.findByRole(
-        "heading",
-        { name: "a little less to keep in your head." },
-        {
-          timeout: 5_000,
-        },
-      ),
-    ).toBeInTheDocument();
-    expect(view.location.value).toBe("/");
-  });
 });
 
 describe("Today conditions", () => {

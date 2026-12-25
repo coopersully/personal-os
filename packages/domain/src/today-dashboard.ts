@@ -59,6 +59,32 @@ export const coordinatorRankingSchema = z
   })
   .strict();
 export type CoordinatorRanking = z.infer<typeof coordinatorRankingSchema>;
+/**
+ * The coordinator's one line about the day, Today's title. It says what it rests on and until when
+ * it holds, so Today can drop it the moment it stops being true instead of an hour later.
+ */
+export const coordinatorDaySchema = z
+  .object({
+    scheduleId: z.uuid(),
+    sentence: z
+      .string()
+      .trim()
+      .min(1)
+      .max(110)
+      .regex(/^[^\r\n]+$/)
+      .describe("The day in one or two short plain sentences"),
+    about: z
+      .array(z.string().min(1).max(160))
+      .max(8)
+      .describe(
+        "Every glance row id the sentence mentions, and event:<recordId> for each event it names",
+      ),
+    until: z.iso
+      .datetime({ offset: true })
+      .describe("When the sentence stops being true, such as the start of the next event it names"),
+  })
+  .strict();
+export type CoordinatorDay = z.infer<typeof coordinatorDaySchema>;
 export const todayPublicationSchema = z
   .object({
     ...version,
@@ -68,6 +94,7 @@ export const todayPublicationSchema = z
       .max(todayCards.length)
       .refine((ids) => new Set(ids).size === ids.length),
     ranking: coordinatorRankingSchema.optional(),
+    day: coordinatorDaySchema.optional(),
     summaries: z.partialRecord(todayCardSchema, z.string().trim().min(1).max(800)),
   })
   .strict();
@@ -83,7 +110,10 @@ export type TodayOverrides = Partial<
     }
   >
 >;
-export type TodayComposition = Pick<TodayPublication, "cards" | "summaries" | "reason" | "ranking">;
+export type TodayComposition = Pick<
+  TodayPublication,
+  "cards" | "summaries" | "reason" | "ranking" | "day"
+>;
 export type TodayDashboard = {
   morningHour: number;
   weeklyReviewEnabled: boolean;

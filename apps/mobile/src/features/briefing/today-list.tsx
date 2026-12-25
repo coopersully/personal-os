@@ -1,3 +1,4 @@
+import type { TodayGlanceWorkspace } from "@personal-os/domain";
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
@@ -7,6 +8,13 @@ import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
+
+export const workspaceIcon: Record<TodayGlanceWorkspace, IconName> = {
+  tasks: "tasks",
+  calendar: "calendar",
+  mail: "mail",
+  finances: "finances",
+};
 
 /** A section of Today. Render it only with something under it: a title never stands alone. */
 export function TodaySection({

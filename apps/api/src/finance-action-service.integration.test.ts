@@ -9523,6 +9523,26 @@ describe.sequential("finance action service", () => {
           reimbursementId: open.id,
         }),
       ).resolves.toBe("Choose a posted income credit to reconcile.");
+      // Older imports stored money from a person as a transfer waiting for its other side.
+      await database.db
+        .update(financeTransactions)
+        .set({
+          direction: "transfer",
+          providerDirection: "income",
+          reconciliationStatus: "candidate",
+        })
+        .where(eq(financeTransactions.id, wrongDirection.id));
+      await expect(
+        summary({
+          amount: 5,
+          creditTransactionId: wrongDirection.id,
+          evidence,
+          expectedRevision: 2,
+          operation: "match_credit",
+          rationale: "Riley paid the rest.",
+          reimbursementId: open.id,
+        }),
+      ).resolves.toBe("Match an observed credit to a reimbursement.");
       await expect(
         why({
           amount: 15,

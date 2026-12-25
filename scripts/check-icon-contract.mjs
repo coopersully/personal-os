@@ -40,6 +40,8 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/finances/budget-overview.tsx",
     // Sky gradient behind the Today hero.
     "apps/mobile/src/features/briefing/today-hero.tsx",
+    // The sun and the day's events at the foot of that sky.
+    "apps/mobile/src/features/briefing/today-arc.tsx",
     // The ritual's sun path, climbing path, sky gradient and countdown ring.
     "apps/mobile/src/features/briefing/ritual-arc.tsx",
     "apps/mobile/src/features/briefing/ritual-path.tsx",

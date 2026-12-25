@@ -1,5 +1,16 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Today opens on the day, not a count
+
+- Today's title is a sentence about the day. The coordinator writes it and says what it rests on; nohmi
+  drops it once that changes, and otherwise writes a plainer one from the calendar and tasks.
+- Mail that needs a reply is a row of letters. Tasks are Tasks' own short rows. On iPhone the day's
+  events are Calendar's own rows, and the sun and the day's events are drawn in the sky.
+- The iPhone app no longer starts on a blank screen: the nohmi mark shows at once. Today greets the
+  person while it loads and reopens on what it last showed that day.
+- No migration. The new start-up screen needs a new iPhone build. See the
+  [checklist](../issues/today-glance-redo.md). Not yet released.
+
 ## 2026-12-25 — The old web interface can no longer be built for release
 
 - The build switch that restored it, its Docker image output and its desktop overlay are gone. The website,

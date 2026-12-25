@@ -573,16 +573,19 @@ it("ends on what the day needs, and starts clean when another ritual comes due",
   expect(afterRitual(undefined, new Date())).toBeNull();
   const glance = {
     verdict: { kind: "needs_you", count: 3 },
+    needsYou: [],
+    more: [{ workspace: "tasks", count: 3 }],
     nextEvent: null,
     agentConnected: false,
     timeZone: "UTC",
   } as unknown as TodayGlance;
-  expect(afterRitual(glance, new Date())).toBe("3 things need you.");
+  expect(afterRitual(glance, new Date())).toBe("Three tasks are due.");
   expect(
     afterRitual(
       {
         ...glance,
         verdict: { ...glance.verdict, kind: "clear", count: 0 },
+        more: [],
         tomorrowEvent: {
           recordId: "e",
           title: "Standup",

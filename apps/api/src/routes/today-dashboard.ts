@@ -140,15 +140,18 @@ export function registerTodayDashboard(
           throw new AppError("conflict", "The morning dashboard is already published.");
         if (change.reason !== "morning" && !day)
           throw new AppError("conflict", "Publish the daily layout first.");
-        if (
-          change.ranking &&
-          (principal.actorType !== "agent" ||
-            !(await activeCoordinator(tx, principal, now(), change.ranking.scheduleId)))
-        )
-          throw new AppError("forbidden", "Use the registered coordinator connection.");
+        for (const part of [change.ranking, change.day])
+          if (
+            part &&
+            (principal.actorType !== "agent" ||
+              !(await activeCoordinator(tx, principal, now(), part.scheduleId)))
+          )
+            throw new AppError("forbidden", "Use the registered coordinator connection.");
+        const written = change.day ?? composition.day;
         composition = {
           ...(composition.ranking ? { ranking: composition.ranking } : {}),
           ...(change.ranking ? { ranking: change.ranking } : {}),
+          ...(written ? { day: written } : {}),
           reason: change.reason,
           cards: change.reason === "content_update" ? composition.cards : change.cards,
           summaries:

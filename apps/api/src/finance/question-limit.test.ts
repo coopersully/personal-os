@@ -9,8 +9,8 @@ const row = (id: string, merchant: string, impactAmount: number) => ({
 
 describe("nextUpkeepQuestions", () => {
   const rows = [
-    row("venmo-small", "Venmo", 100),
-    row("venmo-large", "Venmo", 900),
+    row("market-small", "Market", 100),
+    row("market-large", "Market", 900),
     row("rent", "Landlord", 500),
     row("coffee", "Cafe", 5),
   ];
@@ -18,8 +18,13 @@ describe("nextUpkeepQuestions", () => {
     nextUpkeepQuestions(rows, (item) => item.merchant, slots).map((item) => item.id);
 
   it("asks once per merchant before asking about the same merchant again", () => {
-    expect(pick(3)).toEqual(["venmo-small", "rent", "coffee"]);
-    expect(pick(4)).toEqual(["venmo-small", "rent", "coffee", "venmo-large"]);
+    expect(pick(3)).toEqual(["market-small", "rent", "coffee"]);
+    expect(pick(4)).toEqual(["market-small", "rent", "coffee", "market-large"]);
+  });
+
+  it("asks about a payment app only once, because its name says nothing about the person", () => {
+    const payments = [row("small", "Venmo", 100), row("large", "Venmo", 900)];
+    expect(nextUpkeepQuestions(payments, (item) => item.merchant, 5)).toEqual([payments[0]]);
   });
 
   it("asks nothing when no place is free", () => {

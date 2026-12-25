@@ -1,3 +1,0 @@
-== iPhone type-check
-== Mac widgets
-iPhone widgets and Siri intents type-check

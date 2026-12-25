@@ -1,5 +1,0 @@
-dev.preview.widgets: 5105
-done
-ios.png
-lock.png
-shared.png

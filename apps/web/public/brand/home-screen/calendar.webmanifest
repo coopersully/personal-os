@@ -1,0 +1,19 @@
+{
+  "background_color": "#18181b",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/brand/home-screen/calendar.png",
+      "type": "image/png"
+    }
+  ],
+  "id": "/open/calendar/",
+  "lang": "en",
+  "name": "Calendar",
+  "scope": "/open/calendar/",
+  "short_name": "Calendar",
+  "start_url": "/open/calendar/",
+  "theme_color": "#18181b"
+}

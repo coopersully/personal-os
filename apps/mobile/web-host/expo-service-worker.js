@@ -55,7 +55,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (
-    /^\/(v1|mcp|health|\.well-known|docs|about|manifesto|privacy|terms|data-use|sms|support)(\/|$)/.test(
+    /^\/(v1|mcp|health|\.well-known|docs|about|manifesto|privacy|terms|data-use|sms|support|home-screen|open)(\/|$)/.test(
       url.pathname,
     )
   )

@@ -816,11 +816,12 @@ export function createWorkspaceAgentHostService(
   };
 }
 
-function sameTrigger(saved: AutomationHostTrigger, incoming: AutomationHostTrigger) {
+export function sameTrigger(saved: AutomationHostTrigger, incoming: AutomationHostTrigger) {
   if (saved.type === "scheduled" && incoming.type === "scheduled")
     return (
       saved.timeZone === incoming.timeZone &&
       (saved.weekdays ?? []).join(",") === (incoming.weekdays ?? []).join(",") &&
+      saved.monthDay === incoming.monthDay &&
       saved.localTimes.join(",") === incoming.localTimes.join(",")
     );
   return (

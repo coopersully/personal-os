@@ -25,6 +25,15 @@
   didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
 - Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
 
+## 2026-12-25 — Make your own automations
+
+- The Agents page lists the person's own automations under **Yours**. They say what one should do, pick when
+  and what it may use, and Claude or Codex sets it up. One they already run can be added too.
+- Each shows its steps, its last run and when it runs next. It can be changed, paused or deleted.
+- Agents get the same through seven new tools.
+- Migration 0281. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/own-automations.md). Not yet released.
+
 ## 2026-12-25 — Turn on really turns an agent on
 
 - **Turn on** says what an agent does and never does, where it runs and how often. Claude opens with the

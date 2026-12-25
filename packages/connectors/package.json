@@ -16,9 +16,9 @@
   "dependencies": {
     "@personal-os/domain": "workspace:*",
     "ical.js": "^2.2.1",
-    "imapflow": "^2.12.2",
-    "mailparser": "^3.15.4",
-    "nodemailer": "10.6.6",
+    "imapflow": "^2.15.1",
+    "mailparser": "^3.15.7",
+    "nodemailer": "10.6.10",
     "tsdav": "^2.5.2",
     "twilio": "^6.4.0",
     "zod": "4.6.7"

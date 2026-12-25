@@ -352,6 +352,12 @@ describe("what an account says", () => {
         detail: "It didn’t answer. nohmi keeps trying.",
       },
     );
+    const old = said({
+      readAt: new Date(Date.now() - 9 * 86_400_000).toISOString(),
+      outlook: { state: "filling", fillsOn: dayFrom(-3) },
+    });
+    expect(old.title).toMatch(/^Last read /);
+    expect(old.detail).toBe("It had 1.9 TB free then.");
     expect(said({ status: "waiting" }).detail).toBe("This takes a minute.");
     expect(said({ status: "waiting" }, icloud).detail).toContain("Your Mac reads it");
     expect(said({ status: "reconnect" }).title).toBe("Sign in again");
@@ -373,6 +379,10 @@ describe("what an account says", () => {
     expect(folderOf("/w2.pdf")).toBe("The top folder");
     expect(changeLine(change({ askedBy: null }))).toBe("You: Sort loose files");
     expect(changeLine(change({ status: "failed" }))).toBe("Nothing happened to the files");
+    const stuck = change();
+    const [file] = stuck.files;
+    if (file) file.problem = "Another file has its name now.";
+    expect(changeLine(stuck)).toBe("Couldn’t undo it. Another file has its name now");
   });
 });
 

@@ -97,6 +97,12 @@ export function cloudSentence(account: CloudAccount, today: string, name: string
     return { title: "Sign in again", detail: "nohmi can’t see how full it is until you do." };
   if (usedBytes === null)
     return { title: `Couldn’t read ${name} yet`, detail: "It didn’t answer. nohmi keeps trying." };
+  const stale = cloudStaleSince(account, today);
+  if (stale)
+    return {
+      title: `Last read ${cloudDate(stale)}`,
+      detail: `It had ${formatStorage(freeBytes ?? usedBytes)} ${freeBytes === null ? "in it" : "free"} then.`,
+    };
   if (outlook.state === "full")
     return {
       title: `${name} is full`,
@@ -121,7 +127,7 @@ export function cloudSentence(account: CloudAccount, today: string, name: string
 
 /** Thirty days of what is stored against the plan, drawn the way Devices draws a disk. */
 export const cloudHill = (
-  { freeBytes, history, outlook, totalBytes, usedBytes }: CloudAccount,
+  { freeBytes, history, outlook, readAt, totalBytes, usedBytes }: CloudAccount,
   today: string,
   size: { width: number; height: number },
 ) =>
@@ -133,7 +139,7 @@ export const cloudHill = (
           usedBytes,
           totalBytes,
           freeBytes: freeBytes ?? 0,
-          fullOn: outlook.fillsOn,
+          fullOn: cloudStaleSince({ readAt }, today) ? null : outlook.fillsOn,
           low: false,
           lasting: outlook.state === "roomy",
           tightOn: null,
@@ -146,8 +152,11 @@ export const cloudHill = (
 export const cloudReachOf = ({ detail, grantedAccess }: CloudAccount): CloudReach =>
   grantedAccess === "off" ? detail : grantedAccess;
 
-/** Who asked for a change and why, or that nothing came of it. */
-export const changeLine = ({ askedBy, reason, status }: CloudChange) =>
-  status === "failed"
-    ? "Nothing happened to the files"
-    : `${askedBy ?? "You"}: ${reason.replace(/\.$/, "")}`;
+/** Who asked for a change and why, or that it or its Undo came to nothing. */
+export function changeLine({ askedBy, files, reason, status }: CloudChange) {
+  if (status === "failed") return "Nothing happened to the files";
+  // A file whose Undo fails goes back to done and says why.
+  const kept = status === "done" && files.find((file) => file.status === "done" && file.problem);
+  if (kept) return `Couldn’t undo it. ${kept.problem?.replace(/\.$/, "")}`;
+  return `${askedBy ?? "You"}: ${reason.replace(/\.$/, "")}`;
+}

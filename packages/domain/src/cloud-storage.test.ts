@@ -157,10 +157,20 @@ it("doesn't call it roomy on little room or an old reading", () => {
   expect(headline(fills("2027-03-01", tight)).detail).toBe("At this pace it fills up March 1.");
   const old = account({ provider: "icloud", readAt: "2026-12-20T10:00:00.000Z" });
   expect(headline(old)).toMatchObject({ title: "Last read December 20" });
-  expect(headline(old, account())).toMatchObject({ detail: "In Google, for at least a year." });
-  expect(headline(old, account(), account({ provider: "dropbox" }))).toMatchObject({
-    detail: "In Google and Dropbox, for at least a year.",
+  expect(headline(old, account())).toMatchObject({
+    detail: "In Google. nohmi has no recent reading of iCloud.",
   });
+  expect(headline(old, account(), account({ provider: "dropbox" }))).toMatchObject({
+    detail: "In Google and Dropbox. nohmi has no recent reading of iCloud.",
+  });
+  // Its day has passed, and nothing says whether it really filled up.
+  for (const outlook of [
+    { state: "filling", fillsOn: "2026-12-22" } as const,
+    { state: "full", fillsOn: null } as const,
+  ]) {
+    expect(cloudFillsSoon({ ...old, outlook }, today)).toBe(false);
+    expect(headline({ ...old, outlook })).toMatchObject({ title: "Last read December 20" });
+  }
   // Two at one provider go by their addresses.
   const work = account({ ...tight, id: "22222222-2222-4222-8222-222222222222", label: "a@b.test" });
   expect(headline(account(), work)).toMatchObject({ title: "a@b.test has 6 GB left" });

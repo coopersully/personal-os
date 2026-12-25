@@ -410,7 +410,13 @@ export function createCloudStorageService(options: {
   async function endAccess(tx: Transaction, row: CloudAccountRow): Promise<void> {
     if (!row.encryptedCredentials) return;
     const at = now();
-    const credentials = decryptJson<Credentials>(row.encryptedCredentials, encryptionKey);
+    let credentials: Credentials;
+    try {
+      credentials = decryptJson<Credentials>(row.encryptedCredentials, encryptionKey);
+    } catch {
+      // Access that can't be read can't be ended, and must not keep anyone from signing in again.
+      return;
+    }
     await tx.insert(credentialRevocations).values({
       provider: row.provider as Exclude<CloudProvider, "icloud">,
       encryptedCredentials: encryptJson(

@@ -372,10 +372,15 @@ export function cloudOutlook(
 
 /** How close a fill-up date has to be before nohmi raises it. */
 export const CLOUD_SOON_DAYS = 14;
-export function cloudFillsSoon({ outlook }: Pick<CloudAccount, "outlook">, today: string): boolean {
+/** Also true once it is full. A reading too old to trust says neither. */
+export function cloudFillsSoon(
+  { outlook, readAt }: Pick<CloudAccount, "outlook" | "readAt">,
+  today: string,
+): boolean {
   return (
-    outlook.state === "full" ||
-    (!!outlook.fillsOn && dayNumber(outlook.fillsOn) - dayNumber(today) <= CLOUD_SOON_DAYS)
+    !cloudStaleSince({ readAt }, today) &&
+    (outlook.state === "full" ||
+      (!!outlook.fillsOn && dayNumber(outlook.fillsOn) - dayNumber(today) <= CLOUD_SOON_DAYS))
   );
 }
 
@@ -424,7 +429,8 @@ export function cloudHeadline(
   today: string,
 ): { title: string; detail: string; trouble: boolean } {
   const named = (account: CloudAccount) => cloudName(account, accounts);
-  const full = accounts.find(({ outlook }) => outlook.state === "full");
+  const pressing = accounts.filter((account) => cloudFillsSoon(account, today));
+  const full = pressing.find(({ outlook }) => outlook.state === "full");
   if (full)
     return {
       title: `${named(full)} is full`,
@@ -433,11 +439,9 @@ export function cloudHeadline(
         .replace(/^./, (first) => first.toUpperCase()),
       trouble: true,
     };
-  const soon = accounts
-    .filter((account) => cloudFillsSoon(account, today))
-    .sort((left, right) =>
-      (left.outlook.fillsOn as string).localeCompare(right.outlook.fillsOn as string),
-    )[0];
+  const soon = pressing.sort((left, right) =>
+    (left.outlook.fillsOn as string).localeCompare(right.outlook.fillsOn as string),
+  )[0];
   if (soon)
     return {
       title: `${named(soon)} fills up ${cloudDate(soon.outlook.fillsOn as string)}`,
@@ -509,11 +513,14 @@ export function cloudHeadline(
       : fresh.length < accounts.length
         ? `In ${fresh.map(named).join(" and ")}`
         : `In ${counted[fresh.length] ?? "all of them"}`;
+  const unread = accounts.filter((account) => !fresh.includes(account));
   return {
     title: "Plenty of room",
-    detail: settled
-      ? `${where}, for at least a year.`
-      : "nohmi names a date after a week of readings.",
+    detail: unread.length
+      ? `${where}. nohmi has no recent reading of ${unread.map(named).join(" or ")}.`
+      : settled
+        ? `${where}, for at least a year.`
+        : "nohmi names a date after a week of readings.",
     trouble: false,
   };
 }

@@ -59,6 +59,20 @@ const sameFolder = (left: string, right: string) =>
   folderOf(left).toLowerCase() === folderOf(right).toLowerCase();
 const samePath = (left: string, right: string) =>
   sameFolder(left, right) && nameOf(left) === nameOf(right);
+/** The path nohmi asked for, or that path with the number Dropbox adds to a taken name. */
+function landedAt(path: string, asked: string): boolean {
+  if (samePath(path, asked)) return true;
+  if (!sameFolder(path, asked)) return false;
+  const name = nameOf(asked);
+  const dot = name.lastIndexOf(".");
+  const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  const got = nameOf(path);
+  return (
+    got.startsWith(stem) &&
+    got.endsWith(end) &&
+    /^ \(\d+\)$/.test(got.slice(stem.length, got.length - end.length))
+  );
+}
 const refusal = (message: string) =>
   new ConnectorError({
     category: "rejected",
@@ -425,7 +439,7 @@ export function createCloudStorageFilesService(options: {
       const at = await call((credentials) => dropbox.findFile(credentials, row.remoteId));
       if (!at) throw refusal("That file is no longer in Dropbox.");
       if (!samePath(at.path, from)) {
-        if (sameFolder(at.path, to)) return at;
+        if (landedAt(at.path, to)) return at;
         throw refusal("That file was moved in the meantime.");
       }
       return call((credentials) => dropbox.moveFile(credentials, row.remoteId, to));

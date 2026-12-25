@@ -466,6 +466,7 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     expect((await owner.all()).questions).toHaveLength(1);
     expect((await answer(true)).status).toBe(200);
     later(4 * DAY);
+    await pass();
     // Still there days after a yes, so it is asked again.
     expect((await owner.all()).questions).toHaveLength(1);
   });
@@ -830,7 +831,10 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     });
     await request({ id: "id:a", moveTo: "/Taxes/scan.pdf" });
     await retry();
-    expect(await latest()).toMatchObject({ status: "done", files: [{ to: "/taxes/scan (1).pdf" }] });
+    expect(await latest()).toMatchObject({
+      status: "done",
+      files: [{ to: "/taxes/scan (1).pdf" }],
+    });
     expect(dropbox.moveFile).toHaveBeenCalledTimes(1);
     dropbox.moveFile.mockImplementationOnce(async () => {
       settle("id:a", "/scan.pdf");
@@ -865,6 +869,13 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
       files: [{ problem: "Another file has its name now." }],
     });
     expect(dropbox.restoreFile).toHaveBeenCalledTimes(1);
+
+    // A name the person chose is theirs, also in the folder nohmi was asked to use.
+    settle("id:a", "/mine.pdf");
+    later(1000);
+    await request({ id: "id:a", moveTo: "/w2.pdf" });
+    await pass();
+    expect(await latest()).toMatchObject({ status: "failed" });
 
     settle("id:a", "/Elsewhere/scan.pdf");
     for (const problem of ["moved in the meantime", "no longer in Dropbox"]) {
@@ -926,6 +937,11 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     await connect(owner, "dropbox", "change");
     // Asking for more than before is the person turning it on.
     expect(await only(owner)).toMatchObject({ agentAccess: "change" });
+    // After nohmi's key changes, signing in again is the way back.
+    await database.db
+      .update(cloudStorageAccounts)
+      .set({ encryptedCredentials: encryptJson({}, Buffer.alloc(32, 9).toString("base64")) });
+    expect((await connect(owner, "dropbox", "change")).get("connected")).toBe(id);
   });
 
   it("keeps the numbers when only the file names can't be read", async () => {

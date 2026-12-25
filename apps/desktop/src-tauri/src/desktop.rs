@@ -10,6 +10,15 @@ use tokio::sync::{watch, Mutex, Notify};
 pub const HOSTED_SERVER: &str = "https://api.nohmi.xyz";
 /// The hosted address before December 2026. Its saved server and session carry over once.
 pub const LEGACY_HOSTED_SERVER: &str = "https://nohmi-api.coopersully.me";
+/// The server name used to key records on this Mac. The hosted service keeps its first name, so
+/// preferences and unsent ritual answers survive the move to a new address.
+pub fn record_server(server: &str) -> &str {
+    if server == HOSTED_SERVER {
+        LEGACY_HOSTED_SERVER
+    } else {
+        server
+    }
+}
 // Attest the discontinued hosted origin while preserving exact matching for direct version skips.
 const PREVIOUS_HOSTED_ORIGIN_SHA256: &str =
     "217899aefe97a8c6689a437dd0098be1b3d107bbe4d17f20684d30659b2a874f";

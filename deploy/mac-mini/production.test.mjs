@@ -122,6 +122,7 @@ test("configuration preserves provider values without interpolation or cross-ser
   assert.ok(files.mcp.includes("MCP_PUBLIC_URL=https://mcp.nohmi.xyz\n"));
   assert.equal(source.APP_BASE_URL, "https://nohmi.xyz");
   assert.ok(files.api.includes("LEGACY_API_BASE_URL=https://nohmi-api.coopersully.me\n"));
+  assert.ok(files.api.includes("LEGACY_APP_BASE_URL=https://nohmi.coopersully.me\n"));
   assert.ok(files.api.includes("LEGACY_MCP_RESOURCE_URL=https://nohmi-mcp.coopersully.me/mcp\n"));
   assert.ok(files.mcp.includes("LEGACY_MCP_PUBLIC_URL=https://nohmi-mcp.coopersully.me\n"));
   assert.ok(

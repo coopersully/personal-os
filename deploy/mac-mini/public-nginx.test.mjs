@@ -173,15 +173,9 @@ test("the gateway sends people to the current site and keeps connected clients w
   }
   assert.deepEqual(await ask("unknown.example.test", "/"), [404, undefined]);
   for (const [host, path, status, location] of [
-    ["nohmi.coopersully.me", "/", 308, "https://nohmi.xyz/"],
-    ["nohmi.coopersully.me", "/mail?thread=a%2Fb", 308, "https://nohmi.xyz/mail?thread=a%2Fb"],
-    ["www.nohmi.xyz", "/about/", 308, "https://nohmi.xyz/about/"],
-    [
-      "nohmi-api.coopersully.me",
-      "/v1/connectors/google/callback?code=a&state=b",
-      307,
-      "https://api.nohmi.xyz/v1/connectors/google/callback?code=a&state=b",
-    ],
+    ["nohmi.coopersully.me", "/", 302, "https://nohmi.xyz/"],
+    ["nohmi.coopersully.me", "/mail?thread=a%2Fb", 302, "https://nohmi.xyz/mail?thread=a%2Fb"],
+    ["www.nohmi.xyz", "/about/", 302, "https://nohmi.xyz/about/"],
     [
       "nohmi-api.coopersully.me",
       "/oauth/authorize?client_id=a",
@@ -197,6 +191,8 @@ test("the gateway sends people to the current site and keeps connected clients w
     ["nohmi.coopersully.me", "/.well-known/apple-app-site-association"],
     ["nohmi.coopersully.me", "/sw.js"],
     ["nohmi-api.coopersully.me", "/v1/me"],
+    ["nohmi-api.coopersully.me", "/v1/connectors/google/callback"],
+    ["nohmi-api.coopersully.me", "/v1/x-bookmarks/callback"],
     ["nohmi-api.coopersully.me", "/oauth/token"],
     ["nohmi-mcp.coopersully.me", "/mcp"],
   ])

@@ -114,13 +114,13 @@ pub async fn send(app: &tauri::AppHandle, request: ApiRequest) -> Result<ApiResp
             if let Some(account) = previous_account {
                 crate::native::call(
                     app,
-                    json!({"op":"ritual_store_delete","identity":format!("{origin}|{account}")}),
+                    json!({"op":"ritual_store_delete","identity":crate::ritual::identity_key(&origin, &account)}),
                 )
                 .await?;
             }
             crate::native::call(
                 app,
-                json!({"op":"ritual_store_delete","identity":format!("recovery|{origin}")}),
+                json!({"op":"ritual_store_delete","identity":crate::ritual::recovery_key(&origin)}),
             )
             .await?;
         }

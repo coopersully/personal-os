@@ -2300,7 +2300,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }),
   });
   registerNotificationRoutes({ app, notifications });
-  registerNativePushRoutes(app, nativePush);
+  const { legacyApiBaseUrl, legacyAppBaseUrl } = dependencies.config;
+  registerNativePushRoutes(
+    app,
+    nativePush,
+    legacyApiBaseUrl && legacyAppBaseUrl
+      ? { apiBaseUrl: legacyApiBaseUrl, appBaseUrl: legacyAppBaseUrl }
+      : undefined,
+  );
 
   app.get("/v1/audit/volume", async (context) => {
     const query = activityVolumeQuerySchema.parse(context.req.query());

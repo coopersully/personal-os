@@ -1,17 +1,25 @@
 import { resolve } from "node:path";
 import {
   calendarAccounts,
+  calendars,
   createDatabaseClient,
   type DatabaseClient,
+  domainProfiles,
   executionPolicySettings,
   financeBudgetVersions,
+  mailMessages,
   mailThreads,
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import { updateFinanceProfileInputSchema } from "@personal-os/domain";
+import {
+  addCalendarEventFromMailSchema,
+  updateFinanceProfileInputSchema,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { createCalendarAgentService } from "./calendar-agent-service.js";
+import { createCalendarService } from "./calendar-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { createSetupService } from "./finance/setup-service.js";
@@ -46,6 +54,27 @@ describe.sequential("dates in the person's own time zone", () => {
       .returning();
     if (!owner) throw new Error("Missing account");
     return owner.id;
+  }
+
+  async function ownCalendar(userId: string) {
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "local", label: "Personal" })
+      .returning();
+    if (!account) throw new Error("Missing account");
+    const [calendar] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: account.id,
+        isWritable: true,
+        name: "Personal",
+        provider: "local",
+        timezone: "America/New_York",
+        userId,
+      })
+      .returning();
+    if (!calendar) throw new Error("Missing calendar");
+    return calendar;
   }
 
   it("finds the receipt that arrives the evening of the purchase", async () => {
@@ -167,5 +196,156 @@ describe.sequential("dates in the person's own time zone", () => {
       .from(financeBudgetVersions)
       .where(eq(financeBudgetVersions.userId, userId));
     expect(plans).toEqual([{ effectiveFrom: "2026-12" }]);
+  });
+
+  it("keeps an all-day event on the dates an agent names as UTC midnight", async () => {
+    const userId = await person("America/New_York");
+    const calendar = await ownCalendar(userId);
+    const refuse = async (): Promise<never> => {
+      throw new Error("This calendar has no provider.");
+    };
+    const service = createCalendarService({
+      connectedEvents: { create: refuse, delete: refuse, update: refuse },
+      db: database.db,
+      now: () => new Date("2026-12-26T02:00:00Z"),
+    });
+    const context = {
+      principal: { actorId: userId, actorType: "user", scopes: new Set(), userId } as Principal,
+      requestId: "stay",
+    };
+    const stay = {
+      allDay: true,
+      calendarId: calendar.id,
+      timezone: "America/New_York",
+      title: "Hotel",
+    };
+    const nights = { startsAt: "2026-12-28T05:00:00.000Z", endsAt: "2026-12-30T05:00:00.000Z" };
+    const created = await service.createEvent(
+      { ...stay, startsAt: "2026-12-28T00:00:00Z", endsAt: "2026-12-30T00:00:00Z" },
+      context,
+    );
+    expect(created).toMatchObject(nights);
+    // The phone already sends midnight at home.
+    expect(await service.createEvent({ ...stay, ...nights }, context)).toMatchObject(nights);
+    expect(
+      await service.updateEvent(
+        created.id,
+        {
+          startsAt: "2026-12-29T00:00:00Z",
+          endsAt: "2026-12-31T00:00:00Z",
+          expectedUpdatedAt: created.updatedAt,
+          expectedBlockUpdatedAtById: {},
+        },
+        context,
+      ),
+    ).toMatchObject({
+      startsAt: "2026-12-29T05:00:00.000Z",
+      endsAt: "2026-12-31T05:00:00.000Z",
+    });
+  });
+
+  it("adds a stay from Mail once, however its dates are written, and undoes it", async () => {
+    const userId = await person("America/New_York");
+    const calendar = await ownCalendar(userId);
+    const now = () => new Date("2026-12-26T02:00:00Z");
+    const [mailbox] = await database.db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "google", mailEnabled: true, label: "Mail" })
+      .returning();
+    if (!mailbox) throw new Error("Missing mailbox");
+    await database.db.insert(domainProfiles).values({
+      userId,
+      domain: "calendar",
+      objective: "Track bookings",
+      summary: "Bookings",
+      instructions: [],
+      status: "active",
+      preferences: {
+        automaticEventCreation: true,
+        automaticEventEvidence: ["booking"],
+        defaultCalendarId: calendar.id,
+        defaultTimezone: "America/New_York",
+        busyBlockPrivacy: "busy",
+        afterBufferMinutes: 0,
+        beforeBufferMinutes: 0,
+      },
+      sourceContexts: [
+        { sourceId: calendar.id, sourceLabel: "Personal", purpose: "Bookings", notes: null },
+      ],
+    });
+    const content = {
+      bodyText: "Your stay is December 28 to 30.",
+      from: { address: "bookings@example.com", name: null },
+      receivedAt: now(),
+    };
+    const [thread] = await database.db
+      .insert(mailThreads)
+      .values({
+        ...content,
+        userId,
+        provider: "google",
+        accountId: mailbox.id,
+        remoteThreadId: "stay",
+        subject: "Your stay",
+        snippet: "Your stay",
+      })
+      .returning();
+    if (!thread) throw new Error("Missing thread");
+    const [booking, forward] = await database.db
+      .insert(mailMessages)
+      .values(
+        ["booking", "forward"].map((remoteMessageId) => ({
+          ...content,
+          remoteMessageId,
+          threadId: thread.id,
+        })),
+      )
+      .returning();
+    if (!booking || !forward) throw new Error("Missing messages");
+    const host = { id: null };
+    const agent = createCalendarAgentService({
+      db: database.db,
+      hosts: {
+        now,
+        bind: async () => host,
+        asHost: (
+          _principal: unknown,
+          _host: unknown,
+          work: (tx: unknown, row: unknown) => unknown,
+        ) => database.db.transaction(async (tx) => work(tx, host)),
+      } as never,
+      prepareProposal: vi.fn() as never,
+    });
+    const context = {
+      principal: { actorId: "agent", actorType: "agent", scopes: new Set(), userId } as Principal,
+      requestId: "stay",
+    };
+    const add = (mailMessageId: string, startsAt: string, endsAt: string) =>
+      agent.addFromMail(
+        context,
+        addCalendarEventFromMailSchema.parse({
+          host: { scheduleId: crypto.randomUUID(), expectedVersion: 1 },
+          mailMessageId,
+          evidence: { kind: "booking", summary: content.bodyText },
+          event: {
+            allDay: true,
+            calendarId: calendar.id,
+            endsAt,
+            startsAt,
+            timezone: "America/New_York",
+            title: "Hotel",
+          },
+        }),
+      );
+    const added = await add(booking.id, "2026-12-28T00:00:00Z", "2026-12-30T00:00:00Z");
+    expect(added).toMatchObject({
+      outcome: "added",
+      record: { startsAt: "2026-12-28T05:00:00.000Z", endsAt: "2026-12-30T05:00:00.000Z" },
+    });
+    expect(
+      await add(forward.id, "2026-12-28T00:00:00-05:00", "2026-12-30T00:00:00-05:00"),
+    ).toMatchObject({ outcome: "already_on_calendar", eventId: added.eventId });
+    if (!added.record) throw new Error("Missing record");
+    expect(await agent.undo(context, added.record.id)).toMatchObject({ status: "undone" });
   });
 });

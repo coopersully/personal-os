@@ -31,7 +31,16 @@ import type {
   UpdateLocalCalendarInput,
   UpsertCalendarAttentionItemInput,
 } from "@personal-os/domain";
-import { calendarProfilePreferencesSchema, idSchema } from "@personal-os/domain";
+import {
+  addLocalDays,
+  calendarProfilePreferencesSchema,
+  idSchema,
+  localDateRange,
+  localDateToIso,
+  parseLocalDate,
+  providerAllDayDate,
+  providerAllDayEndDate,
+} from "@personal-os/domain";
 import {
   and,
   asc,
@@ -150,6 +159,33 @@ function blockInput(
 function notesWithLink(event: CalendarEventRecord, conferenceUrl: string | null): string | null {
   if (!event.notes || !event.conferenceUrl) return event.notes;
   return event.notes.replaceAll(event.conferenceUrl, conferenceUrl ?? "").trim() || null;
+}
+
+/**
+ * nohmi's own all-day events start at midnight on the account's clock. An agent often names the
+ * dates as UTC midnight instead, the form a connected calendar's all-day events read back in.
+ */
+export async function ownAllDayTimes(
+  tx: Pick<Database, "select">,
+  userId: string,
+  event: Pick<CreateEventInput, "startsAt" | "endsAt" | "timezone">,
+) {
+  const { startsAt, endsAt, timezone } = event;
+  if (!new Date(startsAt).toISOString().endsWith("T00:00:00.000Z")) return { startsAt, endsAt };
+  const [owner] = await tx
+    .select({ timeZone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!owner) throw new AppError("not_found", "Account not found.");
+  const first = parseLocalDate(providerAllDayDate(startsAt, timezone));
+  const after = parseLocalDate(providerAllDayEndDate(endsAt, timezone));
+  const range = localDateRange(
+    first,
+    localDateToIso(after) > localDateToIso(first) ? after : addLocalDays(first, 1),
+    owner.timeZone,
+  );
+  return { startsAt: range.from, endsAt: range.to };
 }
 
 function connectedEventValues(remote: ConnectedEvent, timestamp: Date) {
@@ -1011,6 +1047,10 @@ export function createCalendarService({
         effect === null
           ? null
           : await ledger.run(effect, () => connectedEvents.create(calendar, input));
+      const times =
+        calendar.provider === "local" && input.allDay
+          ? await ownAllDayTimes(db, context.principal.userId, input)
+          : input;
       const record = await ledger.commit(() =>
         db.transaction(async (transaction) => {
           const created = requireDatabaseRecord(
@@ -1022,7 +1062,7 @@ export function createCalendarService({
                   attendees: normalizeAttendees(input.attendees),
                   calendarId: calendar.id,
                   conferenceUrl: remote?.conferenceUrl ?? input.conferenceUrl ?? null,
-                  endsAt: remote?.endsAt ?? new Date(input.endsAt),
+                  endsAt: remote?.endsAt ?? new Date(times.endsAt),
                   eventType: input.eventType ?? "default",
                   location: remote?.location ?? input.location,
                   notes: remote?.notes ?? input.notes,
@@ -1033,7 +1073,7 @@ export function createCalendarService({
                   reminders: input.reminders ?? [],
                   remoteEtag: remote?.etag,
                   remoteEventId: remote?.remoteEventId,
-                  startsAt: remote?.startsAt ?? new Date(input.startsAt),
+                  startsAt: remote?.startsAt ?? new Date(times.startsAt),
                   status: remote?.status ?? "confirmed",
                   syncedAt: remote ? now() : null,
                   timezone: remote?.timezone ?? input.timezone,
@@ -2003,10 +2043,24 @@ export function createCalendarService({
           before.recurrence.length)
       )
         throw new AppError("conflict", "Open this event in Calendar to review it.");
-      const startsAt = changes.startsAt ? new Date(changes.startsAt) : before.startsAt;
-      const endsAt = changes.endsAt ? new Date(changes.endsAt) : before.endsAt;
+      let startsAt = changes.startsAt ? new Date(changes.startsAt) : before.startsAt;
+      let endsAt = changes.endsAt ? new Date(changes.endsAt) : before.endsAt;
       if (endsAt <= startsAt) {
         throw new AppError("invalid_request", "Event end must be after its start.");
+      }
+      if (
+        calendar.provider === "local" &&
+        (changes.allDay ?? before.allDay) &&
+        changes.startsAt &&
+        changes.endsAt
+      ) {
+        const times = await ownAllDayTimes(db, context.principal.userId, {
+          startsAt: changes.startsAt,
+          endsAt: changes.endsAt,
+          timezone: changes.timezone ?? before.timezone,
+        });
+        startsAt = new Date(times.startsAt);
+        endsAt = new Date(times.endsAt);
       }
       const blocks = await findActiveBlocks(context.principal.userId, before.id);
       assertExpectedBlockUpdatedAt(blocks, expectedBlockUpdatedAtById);

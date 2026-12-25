@@ -37,7 +37,7 @@ import {
   repairCurrent,
   type StoredProposal,
 } from "./calendar-repair.js";
-import type { createCalendarService } from "./calendar-service.js";
+import { type createCalendarService, ownAllDayTimes } from "./calendar-service.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 import {
@@ -200,8 +200,11 @@ export function createCalendarAgentService({
         }
         // A forward has a new Mail ID. Serialize the exact-match check across registrations
         // using the same instants as the query, even when offsets differ between messages.
-        const startsAt = new Date(input.event.startsAt);
-        const endsAt = new Date(input.event.endsAt);
+        const times = input.event.allDay
+          ? await ownAllDayTimes(tx, userId, input.event)
+          : input.event;
+        const startsAt = new Date(times.startsAt);
+        const endsAt = new Date(times.endsAt);
         const eventKey = fingerprint([
           userId,
           input.event.calendarId.toLowerCase(),

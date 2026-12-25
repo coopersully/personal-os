@@ -84,7 +84,6 @@ function Page() {
   return account ? <AccountPreferences account={account as unknown as FinanceAccount} /> : null;
 }
 const exclude = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: /^Planning.*Included/ }));
   fireEvent.click(await screen.findByRole("radio", { name: "Excluded" }));
 };
 
@@ -94,7 +93,7 @@ it("saves on the second try after a bank update changed the account", async () =
       <Page />
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: /^Planning.*Included/ });
+  expect(await screen.findByRole("radio", { name: "Included" })).toBeChecked();
   saved = { ...saved, updatedAt: "2026-11-18T11:00:00.000Z" };
   await exclude();
   await waitFor(() =>
@@ -107,7 +106,7 @@ it("saves on the second try after a bank update changed the account", async () =
   );
   await waitFor(() => expect(h.api.listFinanceAccounts).toHaveBeenCalledTimes(2));
   await exclude();
-  expect(await screen.findByRole("button", { name: /^Planning.*Excluded/ })).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Excluded" })).toBeChecked());
   expect(h.toast.success).toHaveBeenCalledWith("Account updated", expect.anything());
   const keys = h.api.updateFinanceAccount.mock.calls.map(([, change]) => change.idempotencyKey);
   expect(new Set(keys).size).toBe(2);

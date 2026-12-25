@@ -673,9 +673,9 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenLastCalledWith("/today");
   fireEvent.click(screen.getByRole("link", { name: "All lists" }));
   expect(h.push).toHaveBeenLastCalledWith("/tasks/lists");
-  // Settings opens through the central dispatch, which canonicalizes the bare address.
+  // Bare Settings stays as it is: the list on a phone, and Profile beside it on a wide window.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
-  expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
+  expect(h.push).toHaveBeenLastCalledWith("/settings");
 });
 
 it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {

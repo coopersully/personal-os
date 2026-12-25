@@ -1069,8 +1069,9 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
   expect(screen.queryByRole("button", { name: "Move: Proposal 2" })).toBeNull();
 });
 
-it("asks about a computer in the same stack, so a quiet day never reads as all clear", async () => {
+it("asks about a computer in the same stack, and keeps the day's own title when there is one", async () => {
   const question = {
+    kind: "clear" as const,
     computerId: "mini",
     computerName: "Mac Mini",
     id: "room:mini",
@@ -1083,6 +1084,11 @@ it("asks about a computer in the same stack, so a quiet day never reads as all c
   const overview = { computers: [], question, lately: [], asOf: "2026-12-07T08:00:00Z" };
   h.api.listComputers = vi.fn(async () => overview);
   h.api.answerComputerQuestion = vi.fn(async () => ({ ...overview, question: null }));
+  h.data = data(glance({ day: { sentence: "A free day until dinner.", refs: [] } } as never));
+  mount();
+  expect(await screen.findByRole("button", { name: /Clear 23 GB: / })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "A free day until dinner." })).toBeVisible();
+  cleanup();
   h.data = data(glance());
   mount();
   expect(

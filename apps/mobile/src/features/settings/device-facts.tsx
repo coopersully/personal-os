@@ -110,7 +110,7 @@ export function DeviceFacts({ computer }: { computer: Computer }) {
 export const wakeNote = ({ can, wokenBy }: Computer) =>
   can.includes("wake") && wokenBy
     ? `${aboutComputer(wokenBy)} sends the wake-up over your home network. It works when this one is asleep, not when it’s shut down.`
-    : "nohmi can’t wake it yet. That needs another of your computers on at the same place.";
+    : "nohmi can’t wake it yet. That needs a computer that stays on at the same place, such as a Mac Mini.";
 
 export function DeviceWake({ computer }: { computer: Computer }) {
   return (
@@ -123,6 +123,9 @@ export function DeviceWake({ computer }: { computer: Computer }) {
   );
 }
 
+export const canWake = (computer: Computer) =>
+  computer.can.includes("wake") || !!openAction(computer, "wake");
+
 /** "Waking…" until the computer itself answers, or the wake-up runs out of time. */
 export function WakeButton({
   computer,
@@ -132,7 +135,7 @@ export function WakeButton({
   label?: string;
 }) {
   const change = useComputerChange();
-  if (!computer.can.includes("wake") && !openAction(computer, "wake")) return null;
+  if (!canWake(computer)) return null;
   const waking = !!openAction(computer, "wake");
   return (
     <PageButton

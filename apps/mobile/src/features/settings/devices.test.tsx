@@ -145,6 +145,7 @@ const mini: Computer = {
     low: false,
     fullOn: "2026-08-20",
     tightOn: "2026-08-10",
+    lasting: false,
   },
   storage: {
     measuredAt: ago(300),
@@ -188,6 +189,7 @@ const cleanupList = {
   files: [{ name: "one.tar", bytes: 12 * gb, changedAt: ago(5000) }],
 };
 const question = {
+  kind: "clear" as const,
   id: "clear:mini:a",
   computerId: "mini",
   computerName: "Mac Mini",
@@ -311,6 +313,37 @@ describe.each([true, false])("Every computer, with a drawing on iPhone: %s", (pi
   });
 });
 
+it("says so when it can no longer reach nohmi, and keeps the last numbers with their time", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <DevicesScreen />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("The Mac Mini is fine")).toBeInTheDocument();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  h.api.listComputers?.mockRejectedValue(new Error("No connection"));
+  await act(() => client.refetchQueries());
+  // No page is mounted around it here, so the alert falls back to a toast.
+  await waitFor(
+    () =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "Couldn’t reach nohmi",
+        expect.objectContaining({ description: "These numbers are from today at 1:10 PM." }),
+      ),
+    { timeout: 3_000 },
+  );
+  expect(screen.getByText("The Mac Mini is fine")).toBeInTheDocument();
+});
+
+it("never says that nothing needs the person right above a question", async () => {
+  only(mini, { question });
+  h.pictures = false;
+  show(<DevicesScreen />);
+  expect(await screen.findByText("One thing to decide.")).toBeInTheDocument();
+  expect(screen.queryByText("Nothing needs you.")).toBeNull();
+});
+
 it("opens a computer from its row, which says how old its numbers are", async () => {
   show(<DevicesScreen />);
   expect(await screen.findByText("Runs nohmi. Checked 2 min ago")).toBeInTheDocument();
@@ -382,6 +415,26 @@ describe("One computer", () => {
     expect(await screen.findByText("It didn’t wake up")).toBeInTheDocument();
     expect(screen.getByText("It’s shut down, not asleep")).toBeInTheDocument();
     expect(await button("Try again")).toBeEnabled();
+  });
+
+  it("doesn't blame an old try once the computer was on again since", async () => {
+    h.params = { id: "pc" };
+    only({ ...pc, actions: [action({ status: "failed", finishedAt: ago(8 * 1440) })] });
+    show(<DeviceScreen />);
+    expect(await screen.findByText("The Windows PC is off")).toBeInTheDocument();
+    expect(screen.queryByText("It’s shut down, not asleep")).toBeNull();
+  });
+
+  it("counts only apps that are still connected, and says when a restart failed", async () => {
+    const access = ["claude", "gone"].map((connectionId) => ({
+      connectionId,
+      level: "look" as const,
+    }));
+    const failed = action({ computerId: "mini", kind: "restart", status: "failed" });
+    only({ ...mini, access, actions: [failed] });
+    show(<DeviceScreen />);
+    expect(await screen.findByText("1 app")).toBeInTheDocument();
+    expect(screen.getByText("It didn’t restart last time")).toBeInTheDocument();
   });
 
   it("says so when nothing can wake it, and when it never reported", async () => {
@@ -462,6 +515,14 @@ describe("Who can use it", () => {
       level: "run",
     });
   });
+  it("claims nothing about who can use it before it knows", async () => {
+    only({ ...mini, access: [{ connectionId: "claude", level: "run" }] });
+    h.api.listConnectedApps?.mockRejectedValue(new Error("No connection"));
+    show(<DeviceAccessScreen />);
+    expect(await button("Try again")).toBeInTheDocument();
+    expect(screen.getByText("Who can use the Mac Mini")).toBeInTheDocument();
+    expect(screen.queryByText(/^Only you/)).toBeNull();
+  });
   it("puts the most an app can do in the title", () => {
     expect(whoCanUse("Atlas", [{ name: "Claude", level: "off" }])).toBe("Only you can use Atlas");
     expect(
@@ -474,15 +535,36 @@ describe("Who can use it", () => {
 });
 
 describe("Adding one", () => {
-  it("gives a line for each kind and moves on once the computer is in", async () => {
-    h.api.listComputers?.mockResolvedValueOnce(overview({ computers: [mini] }));
+  const added = (computerId: string, minutes: number) => ({
+    id: `added-${computerId}`,
+    computerId,
+    kind: "added" as const,
+    title: "Added",
+    detail: null,
+    at: ago(minutes),
+  });
+  it("gives a line for each kind and moves on once the computer is in, even without numbers", async () => {
+    // Added last week, so it isn't the one this page waits for.
+    const before = overview({ lately: [added("mini", 7 * 1440)] });
+    h.api.listComputers?.mockResolvedValueOnce(before);
+    h.api.listComputers?.mockResolvedValue({
+      ...before,
+      lately: [added("pc", -1), ...before.lately],
+    });
     show(<DeviceAddScreen />);
     expect(await screen.findByText("curl mac")).toBeInTheDocument();
     expect(h.api.startComputerPairing).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Windows PC is in", {}, { timeout: 6_000 })).toBeInTheDocument();
+    expect(screen.getByText("Waiting for its first numbers")).toBeInTheDocument();
     fireEvent.click(await button("See how it’s doing"));
     expect(h.router.replace).toHaveBeenLastCalledWith("/settings/devices/computer?id=pc");
   }, 10_000);
+  it("moves on for a computer that was already there and is set up again", async () => {
+    only(mini, { lately: [added("mini", -1)] });
+    show(<DeviceAddScreen />);
+    expect(await screen.findByText("Mac Mini is in")).toBeInTheDocument();
+    expect(screen.getByText("Its first numbers are here")).toBeInTheDocument();
+  });
 });
 
 describe("Words and drawings", () => {
@@ -535,15 +617,24 @@ describe("Words and drawings", () => {
     const battery = { percent: 64, onPower: false, healthPercent: null };
     expect(line({ reading: { ...reading, nohmi: null, battery } })).toBe("Awake, 64% battery");
   });
-  it("names what an answer did", () => {
-    const words = (yes: string) => answerWords({ ...question, yes }, "yes");
-    expect(["Clear 23 GB", "Restart", "Remove it", "Add a task"].map(words)).toEqual([
+  it("names what an answer did, by what was asked and not by its button", () => {
+    const words = (side: "yes" | "no") =>
+      (["clear", "restart", "restart_nohmi", "update", "quiet"] as const).map((kind) =>
+        answerWords({ ...question, kind }, side),
+      );
+    expect(words("yes")).toEqual([
       "Clearing on Mac Mini",
       "Restarting Mac Mini",
-      "Mac Mini removed",
+      "Restarting nohmi",
       "Added to your tasks",
+      "Mac Mini removed",
     ]);
-    expect(answerWords(question, "no")).toBe("Kept");
-    expect(answerWords({ ...question, no: "Not now" }, "no")).toBe("Okay, not now");
+    expect(words("no")).toEqual([
+      "Kept",
+      "Okay, not now",
+      "Okay, not now",
+      "Skipped this update",
+      "Kept Mac Mini",
+    ]);
   });
 });

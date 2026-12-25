@@ -114,15 +114,30 @@ function clearable(files, rule, now) {
     .filter(({ changed }) => now - changed > (rule.olderThanDays ?? 1) * DAY);
 }
 
-/** A rule may never touch a folder on the list of things to leave alone, or one around it. */
-function allowedRule(rule, never) {
+/** A folder as written in settings, ready to compare, or null when it isn't one plain whole path. */
+function plainFolder(path) {
+  const parts = String(path ?? "")
+    .replace(/\/+$/, "")
+    .split("/");
+  const plain =
+    parts.length > 1 &&
+    parts[0] === "" &&
+    parts.slice(1).every((part) => part && part !== "." && part !== "..");
+  // Two spellings that differ only in case are the same folder on most Macs.
+  return plain ? parts.join("/").toLowerCase() : null;
+}
+
+/**
+ * A rule may never touch a folder on the list of things to leave alone, or one around it. A list it
+ * can't read for certain stops every cleanup.
+ */
+function allowedRule(rule, never = []) {
   const inside = (a, b) => a === b || a.startsWith(`${b}/`);
-  const folder = String(rule.folder ?? "").replace(/\/+$/, "");
-  return (
-    /^\/[^/]+\/[^/]+/.test(folder) &&
-    !folder.includes("/../") &&
-    !(never ?? []).some((path) => inside(folder, path) || inside(path, folder))
-  );
+  const folder = plainFolder(rule.folder);
+  if (!folder || folder.split("/").length < 3 || !Array.isArray(never)) return false;
+  return never
+    .map(plainFolder)
+    .every((path) => path && !inside(folder, path) && !inside(path, folder));
 }
 
 /* ---------- This Mac. ---------- */
@@ -192,6 +207,13 @@ function heatNow() {
 }
 
 const asUser = (rule) => (rule.as ? `sudo -n -H -u ${quoted(rule.as)} ` : "");
+/** What went wrong last, for whoever looks at this Mac. One small file that is written over. */
+const note = ({ tried, folder }, now, message) =>
+  tried(
+    `printf '%s\\n' ${quoted(`${isoOf(now)} ${String(message).slice(0, 1000)}`)} > ${quoted(`${folder}/last-error.txt`)}`,
+  );
+/** A reason written here for the person. Anything else thrown is only noted on this Mac. */
+const told = (reason) => Object.assign(new Error(reason), { told: true });
 const canSudo = ({ tried }) => tried("sudo -n true && echo yes").trim() === "yes";
 
 /** Storage by kind and battery health take minutes, so they run by themselves once a day. */
@@ -252,21 +274,32 @@ function storageOf(measured, disk) {
   };
 }
 
+/** What one rule would clear right now, newest first. */
+const found = (host, settings, rule, now) =>
+  allowedRule(rule, settings.never)
+    ? clearable(
+        filesOf(
+          host.tried(
+            `${asUser(rule)}find ${quoted(rule.folder)} -maxdepth 1 -type f -exec stat -f '%z %m %N' {} + 2>/dev/null; true`,
+          ),
+        ),
+        rule,
+        now,
+      )
+    : [];
+
 /** The best cleanup on offer, with its exact list kept here under the list's own fingerprint. */
 function findCleanup(host, settings, now) {
   const { sh, tried, folder } = host;
   let best = null;
   for (const rule of settings.cleanups ?? []) {
-    if (!allowedRule(rule, settings.never)) continue;
-    const files = clearable(
-      filesOf(
-        tried(
-          `${asUser(rule)}find ${quoted(rule.folder)} -maxdepth 1 -type f -exec stat -f '%z %m %N' {} + 2>/dev/null; true`,
-        ),
-      ),
-      rule,
-      now,
-    );
+    let files = [];
+    try {
+      // The oldest few hundred at a time, so the list fits in one command.
+      files = found(host, settings, rule, now).slice(-500);
+    } catch (error) {
+      note(host, now, `The cleanup "${rule.label}" can't be read: ${error}`);
+    }
     const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
     if (bytes >= 1e9 && bytes > (best?.bytes ?? 0)) best = { rule, files, bytes };
   }
@@ -279,8 +312,8 @@ function findCleanup(host, settings, now) {
   tried(`find ${quoted(`${folder}/lists`)} -name '*.json' -mtime +30 -delete`);
   return {
     digest,
-    label: rule.label,
-    keeps: rule.keeps ?? null,
+    label: String(rule.label ?? "old files").slice(0, 60),
+    keeps: rule.keeps ? String(rule.keeps).slice(0, 120) : null,
     bytes,
     count: files.length,
     files: [...files]
@@ -299,9 +332,16 @@ function abilities(host, settings) {
   if (!settings.nohmi?.restart) wanted.delete("restart_nohmi");
   if (!(settings.cleanups ?? []).length) wanted.delete("clear");
   // With FileVault on, a restarted Mac waits for a password that nobody is there to type.
+  // Without automatic sign-in it waits too, and the reporter only runs once someone is signed in.
   if (
     wanted.has("restart") &&
-    !(canSudo(host) && host.tried("fdesetup status").includes("FileVault is Off"))
+    !(
+      canSudo(host) &&
+      host.tried("fdesetup status").includes("FileVault is Off") &&
+      host
+        .tried("defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null")
+        .trim()
+    )
   )
     wanted.delete("restart");
   return [...wanted].filter((kind) => ["wake", "restart_nohmi", "restart", "clear"].includes(kind));
@@ -312,13 +352,17 @@ function abilities(host, settings) {
 const doing = {
   wake(host, _settings, order) {
     const perl =
-      'use IO::Socket::INET; my ($m,$b)=@ARGV; $m=~s/://g; my $p=("\\xff" x 6).(pack("H12",$m) x 16); my $s=IO::Socket::INET->new(Proto=>"udp",Broadcast=>1) or die; for (1..3) { for my $to ($b,"255.255.255.255") { $s->send($p,0,sockaddr_in(9,inet_aton($to))) } select(undef,undef,undef,0.2) }';
+      'use IO::Socket::INET; my ($m,$b)=@ARGV; $m=~s/://g; my $p=("\\xff" x 6).(pack("H12",$m) x 16); my $s=IO::Socket::INET->new(Proto=>"udp",Broadcast=>1) or die; my $sent=0; for (1..3) { for my $to ($b,"255.255.255.255") { my $at=pack_sockaddr_in(9,inet_aton($to)); $sent++ if $s->send($p,0,$at) } select(undef,undef,undef,0.2) } exit($sent ? 0 : 1)';
     // macOS lets only root and Terminal talk to the home network without asking the person.
     const root = canSudo(host) ? "sudo -n " : "";
-    for (const { mac, broadcast } of order.wake ?? []) {
-      if (!/^[0-9a-f:]{17}$/.test(mac) || !/^[\d.]+$/.test(broadcast)) continue;
-      host.sh(`${root}/usr/bin/perl -e ${quoted(perl)} ${mac} ${broadcast}`);
-    }
+    const sent = (order.wake ?? [])
+      .filter(({ mac, broadcast }) => /^[0-9a-f:]{17}$/.test(mac) && /^[\d.]+$/.test(broadcast))
+      .filter(({ mac, broadcast }) =>
+        host
+          .tried(`${root}/usr/bin/perl -e ${quoted(perl)} ${mac} ${broadcast} && echo sent`)
+          .includes("sent"),
+      );
+    if (!sent.length) throw told("macOS didn’t let it reach the home network.");
     return {};
   },
   restart_nohmi(host, settings) {
@@ -328,40 +372,45 @@ const doing = {
         return {};
       host.sh("sleep 10");
     }
-    throw new Error("It didn’t come back after 5 minutes.");
+    throw told("It didn’t come back after 5 minutes.");
   },
   restart(host) {
     host.sh("sudo -n /sbin/shutdown -r now");
     return null;
   },
-  clear(host, settings, order) {
-    if (!/^[0-9a-f]{64}$/.test(order.digest ?? "")) throw new Error("There is no such list.");
+  clear(host, settings, order, now) {
+    if (!/^[0-9a-f]{64}$/.test(order.digest ?? "")) throw told("There is no such list.");
     const list = read(host)(`lists/${order.digest}.json`, null);
-    if (!list || !allowedRule(list, settings.never)) throw new Error("There is no such list.");
+    if (!list || !allowedRule(list, settings.never)) throw told("There is no such list.");
     const as = asUser(list);
+    // The settings may have changed since, and so may the files. Only what today's rules would still
+    // clear goes, and only a file that is exactly as it was on the list the person said yes to.
+    const same = ({ path, bytes, changed }) => `${bytes} ${changed} ${path}`;
+    const still = new Set(
+      (settings.cleanups ?? [])
+        .filter((rule) => rule.folder === list.folder && (rule.as ?? null) === list.as)
+        .flatMap((rule) => found(host, settings, rule, now).map(same)),
+    );
     let freedBytes = 0;
-    for (const { path, bytes, changed } of list.files) {
-      // A file that changed since the person saw the list is no longer the file they said yes to.
-      const [now] = filesOf(
-        host.tried(`${as}stat -f '%z %m %N' ${quoted(path)} 2>/dev/null; true`),
-      );
-      if (now?.bytes !== bytes || now.changed !== changed) continue;
-      host.sh(`${as}rm -f ${quoted(path)}`);
-      freedBytes += bytes;
+    for (const file of list.files) {
+      if (!still.has(same(file))) continue;
+      const gone = host.tried(`${as}rm -f ${quoted(file.path)} && echo gone`).includes("gone");
+      if (gone) freedBytes += file.bytes;
     }
-    if (!freedBytes) throw new Error("The files were already gone or had changed.");
+    if (!freedBytes) throw told("The files were already gone, had changed or couldn’t be cleared.");
     return { freedBytes };
   },
 };
 
-function perform(host, settings, able, order) {
+function perform(host, settings, able, order, now) {
   if (!able.includes(order.kind))
     return { id: order.id, ok: false, reason: "This Mac isn’t set up to do that." };
   try {
-    const done = doing[order.kind](host, settings, order);
+    const done = doing[order.kind](host, settings, order, now);
     return done && { id: order.id, ok: true, ...done };
   } catch (error) {
-    return { id: order.id, ok: false, reason: String(error?.message ?? error).slice(0, 200) };
+    note(host, now, `${order.kind}: ${error?.message ?? error}`);
+    return { id: order.id, ok: false, reason: error?.told ? error.message : "It didn’t work." };
   }
 }
 
@@ -370,6 +419,7 @@ function perform(host, settings, able, order) {
 function reading(host, settings, measured, now) {
   const { tried } = host;
   const version = tried("sw_vers -productVersion").trim();
+  const copies = tried("tmutil destinationinfo 2>&1; true");
   const backup = settings.nohmi?.backupAt ? Number(tried(settings.nohmi.backupAt).trim()) : 0;
   const plist = "/Library/Preferences/com.apple.SoftwareUpdate.plist";
   return {
@@ -393,7 +443,11 @@ function reading(host, settings, measured, now) {
       ),
       version,
     ),
-    copy: { set: tried("tmutil destinationinfo 2>/dev/null; true").includes("ID "), lastAt: null },
+    copy: /^ID\s/m.test(copies)
+      ? { set: true, lastAt: null }
+      : copies.includes("No destinations")
+        ? { set: false, lastAt: null }
+        : null,
     nohmi: settings.nohmi ? { backupAt: backup > 0 ? isoOf(backup) : null } : null,
   };
 }
@@ -424,13 +478,20 @@ function tick(host, now) {
     }
   }
   const able = abilities(host, settings);
-  let checked;
-  if (able.includes("clear") && (!state.cleanupAt || now - state.cleanupAt > HOUR)) {
-    checked = findCleanup(host, settings, now);
-    state.cleanupAt = now;
-  }
+  const look = () => {
+    try {
+      return findCleanup(host, settings, now);
+    } catch (error) {
+      note(host, now, `Looking for a cleanup: ${error?.message ?? error}`);
+      return null;
+    }
+  };
+  const looking = able.includes("clear") && (!state.cleanupAt || now - state.cleanupAt > HOUR);
+  if (looking) state.cleanupAt = now;
   state.results ??= [];
   write(host, "state.json", state);
+  // A Mac that may no longer clear anything takes back what it offered.
+  let checked = able.includes("clear") ? (looking ? look() : undefined) : null;
   // A second round only tells nohmi what came of the first.
   for (let round = 0; round < 3; round += 1) {
     const vitals = reading(host, settings, measured, now);
@@ -450,6 +511,7 @@ function tick(host, now) {
     if (status !== 200) {
       // Keep the results for next time, and look for a cleanup again since nohmi never heard of it.
       write(host, "state.json", { ...state, ...(checked !== undefined && { cleanupAt: 0 }) });
+      note(host, now, `nohmi answered ${status}: ${text}`);
       return `status ${status}`;
     }
     state.results = [];
@@ -458,12 +520,12 @@ function tick(host, now) {
     const { orders = [] } = JSON.parse(text);
     if (!orders.length) return "ok";
     for (const order of orders) {
-      const result = perform(host, settings, able, order);
+      const result = perform(host, settings, able, order, now);
       if (!result) return "restarting";
       state.results.push(result);
       // Saved before it is sent, so an answer isn't lost while nohmi itself restarts.
       write(host, "state.json", state);
-      if (order.kind === "clear") checked = findCleanup(host, settings, now);
+      if (order.kind === "clear") checked = look();
     }
   }
   return "ok";
@@ -476,5 +538,10 @@ function run(argv) {
   const host = { ...base, home, folder: `${home}/Library/Application Support/nohmi-reporter` };
   const now = Math.floor(Date.now() / 1000);
   if (argv[0] === "measure") return measure(host, now);
-  return tick(host, now);
+  try {
+    return tick(host, now);
+  } catch (error) {
+    note(host, now, error?.message ?? error);
+    throw error;
+  }
 }

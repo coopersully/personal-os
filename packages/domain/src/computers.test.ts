@@ -134,7 +134,10 @@ it("says how the room is going in one line", () => {
   expect(roomSentence(computer({ room: { ...lowRoom, tightOn: null } }), today)).toBe(
     "Too little for its next updates.",
   );
-  expect(roomSentence(computer(), today)).toBe("It isn’t filling up.");
+  // No history yet, so there is nothing to promise.
+  expect(roomSentence(computer(), today)).toBeNull();
+  const steady = computerRoom(disk(40), history([216, 216, 216]), today);
+  expect(roomSentence(computer({ room: steady }), today)).toBe("Room for at least half a year.");
   expect(
     roomSentence(computer({ room: { ...lowRoom, low: false, fullOn: "2026-05-10" } }), today),
   ).toBe("Room until about May 10.");
@@ -142,13 +145,17 @@ it("says how the room is going in one line", () => {
 });
 
 it("asks to clear an exact list when storage is low, and names what stays", () => {
-  expect(ask([computer({ room: lowRoom, cleanup })])).toMatchObject({
+  expect(ask([computer({ room: lowRoom, cleanup, can: ["clear"] })])).toMatchObject({
     title: "Clear 23 GB of old game backups?",
     detail:
       "12 GB is left and nohmi can’t update after Wednesday. Your world stays. These files can’t be brought back.",
     yes: "Clear 23 GB",
     no: "Keep them",
     files: true,
+  });
+  // A computer that may no longer clear anything can't be asked to.
+  expect(ask([computer({ room: lowRoom, cleanup, can: ["wake"] })])).toMatchObject({
+    kind: "room",
   });
 });
 
@@ -241,6 +248,17 @@ it("opens with what is fine, what isn't and what it can't know", () => {
   expect(computersSentence([pc], today)).toMatchObject({
     title: "The Windows PC is off",
     tone: "fog",
+  });
+  expect(computersSentence([mac], today, ask([computer({ room: lowRoom })])).detail).toBe(
+    "One thing to decide.",
+  );
+  const silent = { ...pc, lastSeenAt: null };
+  expect(computersSentence([mac, silent], today).detail).toBe(
+    "The Windows PC hasn’t reported yet.",
+  );
+  expect(computersSentence([silent], today)).toMatchObject({
+    title: "Waiting to hear from it",
+    detail: "The first numbers come as soon as the setup finishes.",
   });
   expect(computersSentence([pc, pc], today).title).toBe("They’re all off");
   expect(computersSentence([mac, pc, pc], today).detail).toBe(

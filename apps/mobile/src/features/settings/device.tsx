@@ -21,7 +21,7 @@ import { useAuth } from "../auth/context";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
 import { ComputerShape, StorageHillArt } from "./computers-art";
-import { openAction, useComputerChange, useComputers } from "./computers-data";
+import { openAction, useComputerChange, useComputers, useComputersAlert } from "./computers-data";
 import {
   computerPalettes,
   computerRoomLine,
@@ -30,8 +30,17 @@ import {
   longDay,
   storageHill,
 } from "./computers-look";
-import { FactRows, nowFacts, safetyFacts, storageFact, WakeButton, wakeNote } from "./device-facts";
+import {
+  canWake,
+  FactRows,
+  nowFacts,
+  safetyFacts,
+  storageFact,
+  WakeButton,
+  wakeNote,
+} from "./device-facts";
 import { Question } from "./devices";
+import { useConnectedApps } from "./overview-data";
 import { LoadState, PageBar, PageButton, PageFooter, PageNote, PhonePage } from "./phone-page";
 
 export const devicesBack = { label: "Devices", href: "/settings/devices" };
@@ -43,6 +52,7 @@ export function useOneComputer() {
   const { id = "" } = useLocalSearchParams<{ id?: string }>();
   const { state, session } = useAuth();
   const query = useComputers();
+  useComputersAlert(query);
   const computer = query.data?.computers.find((item) => item.id === id);
   const instead: ReactNode = !state.user ? null : !query.data ? (
     <PhonePage refreshScope={["settings"]}>
@@ -81,8 +91,13 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
   const { on, room, name, lastSeenAt } = computer;
   const today = localDay(new Date());
   const tone = computerTone(computer);
+  // It may have been turned on by hand since, and then an old try says nothing about now.
   const failedWake = computer.actions.find(
-    ({ kind, status }) => kind === "wake" && status === "failed",
+    ({ kind, status, finishedAt }) =>
+      kind === "wake" &&
+      status === "failed" &&
+      !!finishedAt &&
+      Date.parse(finishedAt) > Date.parse(lastSeenAt ?? finishedAt),
   );
   const missed = !on && !openAction(computer, "wake") && failedWake;
   const title = !lastSeenAt
@@ -193,7 +208,7 @@ function Device({ computer, overview }: { computer: Computer; overview: Computer
     </>
   );
   const footer =
-    !on && lastSeenAt ? (
+    !on && lastSeenAt && canWake(computer) ? (
       <WakeButton computer={computer} label={missed ? "Try again" : "Wake it up"} />
     ) : null;
   const palette = computerPalettes[tone];
@@ -296,6 +311,9 @@ function Uses({ computer }: { computer: Computer }) {
   );
 }
 
+const failedLately = (computer: Computer, kind: "restart" | "restart_nohmi") =>
+  computer.actions.some((action) => action.kind === kind && action.status === "failed");
+
 /** What can be done to it now, and who else may. */
 function Doing({ computer }: { computer: Computer }) {
   const change = useComputerChange();
@@ -318,12 +336,13 @@ function Doing({ computer }: { computer: Computer }) {
     message: string,
   ) => {
     const busy = !!openAction(computer, kind);
+    const failed = !busy && failedLately(computer, kind);
     return (
       (can.includes(kind) || busy) && (
         <PageRow
           leading={<RowTile icon={icon} color={rowTone.ink} />}
           title={title}
-          detail={detail}
+          detail={failed ? "It didn’t restart last time" : detail}
           value={busy ? "Restarting…" : undefined}
           disabled={busy || change.pending}
           onPress={() => restart(kind, `${title}?`, message)}
@@ -332,7 +351,11 @@ function Doing({ computer }: { computer: Computer }) {
     );
   };
   const clearing = !!openAction(computer, "clear");
-  const levels = computer.access.length;
+  // The same count as the page behind it: an app that is no longer connected isn't one.
+  const connected = useConnectedApps().data;
+  const levels = connected?.filter(
+    ({ id, live }) => live && computer.access.some(({ connectionId }) => connectionId === id),
+  ).length;
   return (
     <>
       {computer.on && <SectionTitle title="Do something" />}
@@ -365,7 +388,13 @@ function Doing({ computer }: { computer: Computer }) {
         <PageRow
           leading={<RowTile icon="showPassword" color={rowTone.ink} />}
           title="Who can use it"
-          value={levels ? `${levels} ${levels === 1 ? "app" : "apps"}` : "Only you"}
+          value={
+            levels === undefined
+              ? undefined
+              : levels
+                ? `${levels} ${levels === 1 ? "app" : "apps"}`
+                : "Only you"
+          }
           action
           onPress={() => router.push(`/settings/devices/access?id=${computer.id}` as Href)}
         />

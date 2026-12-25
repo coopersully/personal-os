@@ -25,7 +25,7 @@ function Files({ computer }: { computer: Computer }) {
       <PhonePage>
         <PageBar title="Files" back={back} />
         <PageTitle title={clearing ? "Clearing them now" : "Nothing to clear"} />
-        <PageNote text={`nohmi looks for old files on ${theComputer(name)} once a day.`} />
+        <PageNote text={`nohmi looks for old files on ${theComputer(name)} every hour.`} />
       </PhonePage>
     );
   const more = cleanup.count - cleanup.files.length;

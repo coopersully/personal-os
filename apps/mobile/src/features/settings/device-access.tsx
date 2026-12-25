@@ -57,10 +57,14 @@ function Access({ computer }: { computer: Computer }) {
         back={{ label: computer.name, href: devicePath(computer.id) as string }}
       />
       <PageTitle
-        title={whoCanUse(
-          computer.name,
-          apps.map((app) => ({ name: app.name, level: levelOf(app) })),
-        )}
+        title={
+          connected.data
+            ? whoCanUse(
+                computer.name,
+                apps.map((app) => ({ name: app.name, level: levelOf(app) })),
+              )
+            : `Who can use ${theComputer(computer.name)}`
+        }
       />
       {!connected.data ? (
         <LoadState query={connected} label="Loading apps" />
@@ -91,7 +95,7 @@ function Access({ computer }: { computer: Computer }) {
         <PageRow leading={<RowTile icon="trash" color={rowTone.ink} />} title="Delete anything" />
         <PageRow leading={<RowTile icon="refresh" color={rowTone.ink} />} title="Restart it" />
       </RowGroup>
-      <PageNote text="Upkeep that runs on its own never reaches it. No app gets a terminal through nohmi." />
+      <PageNote text="An app reaches it only when you turn it on here. No app gets a terminal through nohmi." />
     </PhonePage>
   );
 }

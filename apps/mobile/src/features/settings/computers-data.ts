@@ -1,13 +1,16 @@
 import type { Computer, ComputerAction, ComputerOverview } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
+import { actionToast, dismissToast } from "../../components/action-toast";
+import { dayAndTime } from "../../components/when";
 import { useWorkspaceAccess } from "../../navigation/access";
-import { useShownInterval } from "../../navigation/shown";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import type { DecisionSide } from "../decisions/decision-stack";
 import { answerWords } from "./computers-look";
 import { useSettingsAction } from "./data";
 
+const alertId = "computers-read";
 export const isOpen = ({ status }: Pick<ComputerAction, "status">) =>
   status === "waiting" || status === "running";
 /** The action of one kind that is still going. */
@@ -34,6 +37,30 @@ export function useComputers({ often = false }: { often?: boolean } = {}) {
       shown &&
       (often || data?.computers.some((computer) => computer.actions.some(isOpen)) ? 4_000 : shown),
   });
+}
+
+/**
+ * Says on the page that a refresh failed while older numbers are still up. The likeliest reason is
+ * that nohmi's own computer is off, and then nothing here is known to be true any more.
+ */
+export function useComputersAlert(query: ReturnType<typeof useComputers>) {
+  const { isError, data, refetch } = query;
+  const stale = isError && !!data;
+  const since = data && dayAndTime(data.asOf);
+  const again = useRef(refetch);
+  again.current = refetch;
+  const onScreen = useShown();
+  useEffect(() => {
+    if (!onScreen) return;
+    if (stale)
+      actionToast("Couldn’t reach nohmi").problem({
+        id: alertId,
+        description: `These numbers are from ${since?.replace(/^T/, "t").replace(/^Y/, "y")}.`,
+        action: { label: "Retry", onClick: () => void again.current() },
+      });
+    else dismissToast(alertId);
+  }, [onScreen, stale, since]);
+  useEffect(() => () => void dismissToast(alertId), []);
 }
 
 /** Changes to computers. Each one shows the list the server returned at once. */
@@ -66,7 +93,7 @@ export function useAnswerComputer() {
       if (live.current.owner !== owner || session.epoch() !== epoch)
         return { outcome: "abandoned" as const };
       client.setQueryData(queryKey, overview);
-      if (question.yes === "Add a task" && side === "yes")
+      if (["room", "update", "copy"].includes(question.kind) && side === "yes")
         for (const root of ["tasks", "today"]) void client.invalidateQueries({ queryKey: [root] });
       return { outcome: "applied" as const, title: answerWords(question, side) };
     } catch (error) {

@@ -2,13 +2,18 @@
 # nohmi, and does only what settings.json on this PC allows. nohmi can never send it a command: an
 # order names an action, and what it runs is written here. It never reads the contents of a file.
 $ErrorActionPreference = 'Stop'
+# What went wrong last, for whoever looks at this PC. One small file that is written over.
+trap {
+  [IO.File]::WriteAllText("$PSScriptRoot\last-error.txt", "$(Get-Date -Format o) $_")
+  break
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $version = '1'
 $api = '__NOHMI_API__'
 $folder = $PSScriptRoot
 
 function Read-Json($name) {
-  try { Get-Content "$folder\$name" -Raw | ConvertFrom-Json } catch { $null }
+  try { Get-Content "$folder\$name" -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
 }
 function Write-Json($name, $value) {
   [IO.File]::WriteAllText("$folder\$name.new", (ConvertTo-Json $value -Depth 8 -Compress))
@@ -32,11 +37,11 @@ function Get-WakeAddresses {
     }
     $found += @{ mac = $card.MacAddress.Replace('-', ':').ToLower(); broadcast = ($bytes -join '.') }
   }
-  , @($found | Select-Object -First 6)
+  $found | Select-Object -First 6
 }
 
 # Looking for updates takes a while, so it happens twice a day and is remembered.
-function Get-Updates($state) {
+function Update-Updates($state) {
   $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
   if (-not $state.updatesAt -or $now - $state.updatesAt -gt 43200) {
     $titles = Try-Get {
@@ -49,7 +54,6 @@ function Get-Updates($state) {
     $state.updatesAt = $now
     $state.updates = $titles
   }
-  $state.updates
 }
 
 function Get-Reading($state) {
@@ -59,7 +63,10 @@ function Get-Reading($state) {
   $load = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
   $total = [long]$os.TotalVisibleMemorySize * 1024
   $used = $total - [long]$os.FreePhysicalMemory * 1024
-  $updates = Get-Updates $state
+  Update-Updates $state
+  # An empty list means up to date, and nothing at all means it couldn't tell.
+  $updates = $null
+  if ($null -ne $state.updates) { $updates = @($state.updates) }
   @{
     osVersion = ('{0} {1}' -f ($os.Caption -replace '^Microsoft ', ''), $os.BuildNumber).Trim()
     uptimeSeconds = [long]((Get-Date) - $os.LastBootUpTime).TotalSeconds
@@ -70,7 +77,7 @@ function Get-Reading($state) {
     battery = $(if ($battery) {
         @{ percent = [math]::Min(100, [int]$battery.EstimatedChargeRemaining); onPower = ($battery.BatteryStatus -ne 1); healthPercent = $null }
       } else { $null })
-    updates = $(if ($null -eq $updates) { $null } else { , @($updates) })
+    updates = $updates
     copy = $null
     nohmi = $null
   }

@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { computerReportSchema } from "@personal-os/domain";
 
 // The reporter is one plain script for a Mac's own JavaScript, so the test loads it as text and
@@ -68,7 +70,10 @@ function mac(
     ],
     [/^pmset/, "Now drawing from 'AC Power'\n -InternalBattery-0 85%; charging"],
     [/RecommendedUpdates/, "[]"],
-    [/^tmutil/, ""],
+    [/^tmutil/, "tmutil: No destinations configured."],
+    [/autoLoginUser/, "sam"],
+    [/perl/, "sent"],
+    [/rm -f/, "gone"],
     [/^ifconfig/, ifconfig],
     [/sudo -n true/, "yes"],
     [/^fdesetup/, "FileVault is Off."],
@@ -103,7 +108,7 @@ function mac(
       return "";
     }
   };
-  return { host: { sh, tried, folder, home: "/Users/sam" }, commands, files, sent };
+  return { host: { sh, tried, folder, home: "/Users/sam" }, answers, commands, files, sent };
 }
 
 describe("the Mac reporter", () => {
@@ -189,14 +194,39 @@ describe("the Mac reporter", () => {
     reporter.tick(one.host, now);
     const packets = one.commands.filter((command) => command.includes("perl"));
     expect(packets).toHaveLength(1);
-    expect(packets[0]).toMatch(/^sudo -n \/usr\/bin\/perl .* 02:00:00:00:00:09 192\.0\.2\.255$/);
+    expect(packets[0]).toMatch(
+      /^sudo -n \/usr\/bin\/perl .* 02:00:00:00:00:09 192\.0\.2\.255 && echo sent$/,
+    );
     expect(one.sent[1]?.results).toEqual([{ id, ok: true }]);
+
+    const blocked = mac(
+      { can: ["wake"] },
+      [{ orders: [{ id, kind: "wake", wake }] }, {}],
+      [[/perl/, ""]],
+    );
+    reporter.tick(blocked.host, now);
+    expect(blocked.sent[1]?.results).toEqual([
+      { id, ok: false, reason: "macOS didn’t let it reach the home network." },
+    ]);
+  });
+
+  it("sends a wake-up packet for real, and says so when nothing could be sent", () => {
+    const wake = [{ mac: "02:00:00:00:00:09", broadcast: "127.255.255.255" }];
+    const one = mac({ can: ["wake"] }, [{ orders: [{ id, kind: "wake", wake }] }, {}]);
+    reporter.tick(one.host, now);
+    const command = one.commands.find((line) => line.includes("perl"))?.replace(/^sudo -n /, "");
+    expect(execFileSync("sh", ["-c", command ?? ""], { encoding: "utf8" })).toBe("sent\n");
+    const nowhere = command?.replaceAll(/127\.255\.255\.255|255\.255\.255\.255/g, "0.0.0.300");
+    expect(spawnSync("sh", ["-c", nowhere ?? ""]).status).not.toBe(0);
   });
 
   it("won't offer a restart that would wait for a FileVault password", () => {
     const locked = mac({ can: ["restart"] }, [{}], [[/^fdesetup/, "FileVault is On."]]);
     reporter.tick(locked.host, now);
     expect(locked.sent[0]?.can).toEqual([]);
+    const signedOut = mac({ can: ["restart"] }, [{}], [[/autoLoginUser/, ""]]);
+    reporter.tick(signedOut.host, now);
+    expect(signedOut.sent[0]?.can).toEqual([]);
     const open = mac({ can: ["restart"] }, [{ orders: [{ id, kind: "restart" }] }]);
     expect(reporter.tick(open.host, now)).toBe("restarting");
     expect(open.commands).toContain("sudo -n /sbin/shutdown -r now");
@@ -248,13 +278,16 @@ describe("the Mac reporter", () => {
         { label: "never", folder: "/srv/keep/inside", match: ".", keepNewest: 1 },
       ],
     };
+    let looks = 0;
     const one = mac(
       settings,
       [{ orders: [{ id, kind: "clear", digest }] }, {}],
       [
-        [/^find .*'\/srv\/copies'/, listed],
-        [/^stat .*it.*old\.tar/, `9000000000 ${at(20)} /srv/copies/it's old.tar`],
-        [/^stat .*older\.tar/, `8000000001 ${at(2)} /srv/copies/older.tar`],
+        // By the time the person says yes, one of the two has been written to again.
+        [
+          /^find .*'\/srv\/copies'/,
+          () => (looks++ ? listed.replace("8000000000", "8000000001") : listed),
+        ],
       ],
     );
     reporter.tick(one.host, now);
@@ -266,10 +299,57 @@ describe("the Mac reporter", () => {
       files: [{ name: "it's old.tar" }, { name: "older.tar" }],
     });
     expect(one.commands.filter((command) => command.startsWith("rm"))).toEqual([
-      "rm -f '/srv/copies/it'\\''s old.tar'",
+      "rm -f '/srv/copies/it'\\''s old.tar' && echo gone",
     ]);
     expect(one.commands.join("\n")).not.toContain("/srv/keep");
     expect(one.sent[1]?.results).toEqual([{ id, ok: true, freedBytes: 9_000_000_000 }]);
+  });
+
+  describe("clearing", () => {
+    const old = `9000000000 ${now - 20 * day} /srv/copies/a.tar`;
+    const older = `8000000000 ${now - 30 * day} /srv/copies/b.tar`;
+    const listed = [`1 ${now - day} /srv/copies/new.tar`, old, older].join("\n");
+    const rule = { label: "old copies", folder: "/srv/copies", match: "\\.tar$", olderThanDays: 7 };
+    const clear = (after: unknown, printed: [RegExp, string][] = []) => {
+      const one = mac(
+        { can: ["clear"], cleanups: [rule] },
+        [{}, {}, {}],
+        [...printed, [/^find .*copies/, listed]],
+      );
+      reporter.tick(one.host, now);
+      one.files.set("settings.json", JSON.stringify(after));
+      one.answers.unshift({ orders: [{ id, kind: "clear", digest }] });
+      reporter.tick(one.host, now + 60);
+      return one.sent.flatMap(({ results }) => results);
+    };
+
+    it("goes by today's settings, not those of the day the list was made", () => {
+      const other = { ...rule, folder: "/srv/other" };
+      const stricter = { ...rule, olderThanDays: 25 };
+      const nothing = [{ id, ok: false, reason: expect.stringContaining("already gone") }];
+      expect(clear({ can: ["clear"], cleanups: [other] })).toEqual(nothing);
+      expect(clear({ can: ["clear"], cleanups: [stricter] })).toEqual([
+        { id, ok: true, freedBytes: 8_000_000_000 },
+      ]);
+      expect(clear({ can: ["clear"], cleanups: [rule], never: ["/srv/Copies/"] })).toEqual([
+        { id, ok: false, reason: "There is no such list." },
+      ]);
+    });
+
+    it("says what it freed when one file couldn't be cleared", () => {
+      expect(clear({ can: ["clear"], cleanups: [rule] }, [[/rm -f .*a\.tar/, ""]])).toEqual([
+        { id, ok: true, freedBytes: 8_000_000_000 },
+      ]);
+    });
+
+    it("takes back its offer once it may no longer clear, and survives a rule it can't read", () => {
+      const off = mac({ can: ["wake"] }, [{}]);
+      reporter.tick(off.host, now);
+      expect(off.sent[0]?.cleanup).toBeNull();
+      const broken = mac({ can: ["clear"], cleanups: [{ ...rule, match: "(" }] }, [{}]);
+      expect(reporter.tick(broken.host, now)).toBe("ok");
+      expect(broken.commands.join("\n")).toContain("last-error.txt");
+    });
   });
 
   it("goes quiet for an hour after the person removes the computer", () => {
@@ -292,9 +372,94 @@ describe("the Mac reporter", () => {
       expect(reporter.allowedRule({ folder }), folder).toBe(false);
     expect(reporter.allowedRule({ folder: "/srv/a" }, ["/srv/a/world"])).toBe(false);
     expect(reporter.allowedRule({ folder: "/srv/ab" }, ["/srv/a"])).toBe(true);
+    for (const [folder, never] of [
+      ["/srv/keep/inside", "/srv/keep/"],
+      ["/srv/./keep/x", "/srv/keep"],
+      ["/srv//keep/x", "/srv/keep"],
+      ["/Srv/Keep/x", "/srv/keep"],
+      ["/srv/a/..", "/other/b"],
+      // A list it can't read for certain protects everything.
+      ["/Users/sam/Documents/x", "~/Documents"],
+    ] as const)
+      expect(reporter.allowedRule({ folder }, [never]), `${folder} ${never}`).toBe(false);
     // Even a rule that asks for nothing to stay keeps the newest.
     const files = [1, 2].map((n) => ({ path: `/a/${n}`, bytes: 1, changed: now - n * 9 * day }));
     const rule = { match: ".", keepNewest: 0, olderThanDays: 0 };
     expect(reporter.clearable(files, rule, now).map(({ path }) => path)).toEqual(["/a/2"]);
+  });
+});
+
+// The same script a PC runs, with Windows itself played by a few stand-in commands.
+const hasPowerShell = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0;
+describe.skipIf(!hasPowerShell)("the Windows reporter", () => {
+  const windows = (cards: number, titles: string[]) => {
+    const folder = mkdtempSync(join(tmpdir(), "nohmi-reporter-"));
+    const script = readFileSync(
+      resolve(process.cwd(), "apps/api/reporter/reporter-windows.ps1"),
+      "utf8",
+    );
+    // Only the way Windows writes a path is changed.
+    writeFileSync(
+      join(folder, "reporter.ps1"),
+      script.replaceAll(/(\$folder|\$PSScriptRoot)\\/g, "$1/"),
+    );
+    writeFileSync(join(folder, "token"), "secret");
+    writeFileSync(join(folder, "settings.json"), '{"can":["restart"]}');
+    writeFileSync(
+      join(folder, "run.ps1"),
+      `$env:SystemDrive = 'C:'
+function global:Get-NetAdapter { param([switch]$Physical) foreach ($n in 1..9) { if ($n -le ${cards}) { [pscustomobject]@{ Status = 'Up'; ifIndex = $n; MacAddress = "02-00-00-00-00-0$n" } } } }
+function global:Get-NetIPAddress { param($InterfaceIndex, $AddressFamily, $ErrorAction) [pscustomobject]@{ IPAddress = '192.0.2.10'; PrefixLength = 24 } }
+function global:Get-CimInstance { param($ClassName, $Filter, $ErrorAction)
+  switch ($ClassName) {
+    Win32_OperatingSystem { [pscustomobject]@{ TotalVisibleMemorySize = 16000000; FreePhysicalMemory = 8000000; Caption = 'Microsoft Windows 11 Pro'; BuildNumber = '26200'; LastBootUpTime = (Get-Date).AddHours(-3) } }
+    Win32_LogicalDisk { [pscustomobject]@{ Size = [uint64]500000000000; FreeSpace = [uint64]200000000000 } }
+    Win32_Processor { [pscustomobject]@{ LoadPercentage = [uint16]12 } } } }
+$global:titles = ConvertFrom-Json '${JSON.stringify(titles)}'
+function global:New-Object { param($TypeName, $ComObject)
+  if (-not $ComObject) { return Microsoft.PowerShell.UtilityNew-Object $TypeName }
+  $session = [pscustomobject]@{}
+  $session | Add-Member ScriptMethod CreateUpdateSearcher {
+    $searcher = [pscustomobject]@{}
+    $searcher | Add-Member ScriptMethod Search { param($query) [pscustomobject]@{ Updates = @($global:titles | ForEach-Object { [pscustomobject]@{ Title = $_ } }) } }
+    $searcher }
+  $session }
+function global:Invoke-RestMethod { param($Method, $TimeoutSec, $ContentType, $Body, $Headers, $Uri) [Console]::WriteLine([Text.Encoding]::UTF8.GetString($Body)); [pscustomobject]@{ orders = @() } }
+& "$PSScriptRoot/reporter.ps1"
+& "$PSScriptRoot/reporter.ps1"
+`,
+    );
+    const printed = execFileSync("pwsh", ["-NoProfile", "-File", join(folder, "run.ps1")], {
+      encoding: "utf8",
+    });
+    return printed
+      .trim()
+      .split("\n")
+      .map((line) => computerReportSchema.parse(JSON.parse(line)));
+  };
+
+  it("sends what nohmi accepts, whatever the number of network cards and updates", () => {
+    const one = windows(1, ["Mise à jour"]);
+    expect(one).toHaveLength(2);
+    for (const report of one)
+      expect(report).toMatchObject({
+        can: ["restart"],
+        wake: [{ mac: "02:00:00:00:00:01", broadcast: "192.0.2.255" }],
+        reading: { osVersion: "Windows 11 Pro 26200", updates: ["Mise à jour"] },
+      });
+    const [none] = windows(0, []);
+    expect(none).toMatchObject({ wake: [], reading: { updates: [] } });
+    expect(windows(2, ["a", "b"])[1]).toMatchObject({
+      wake: [{}, {}],
+      reading: { updates: ["a", "b"] },
+    });
+  }, 60_000);
+
+  it("reads what it saved the way it saved it, on the PowerShell Windows comes with", () => {
+    const script = readFileSync(
+      resolve(process.cwd(), "apps/api/reporter/reporter-windows.ps1"),
+      "utf8",
+    );
+    expect(script).toMatch(/Get-Content .* -Encoding UTF8 \| ConvertFrom-Json/);
   });
 });

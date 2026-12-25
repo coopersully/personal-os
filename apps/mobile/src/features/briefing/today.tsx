@@ -429,14 +429,11 @@ export default function TodayHome() {
       </Screen>
     );
   const headline = glance
-    ? {
-        ...todayHeadline(glance, new Date()),
-        // The day's sentence counts workspaces only, so it would call this an all-clear.
-        ...(computer &&
-          glance.verdict.count === 0 && {
-            title: `One question, about ${theComputer(computer.computerName)}.`,
-          }),
-      }
+    ? todayHeadline(
+        glance,
+        new Date(),
+        computer && `One question, about ${theComputer(computer.computerName)}.`,
+      )
     : {
         // The page is itself from the first frame; only what it says about the day is missing.
         title: todayGreeting(user?.displayName, new Date(), timezone),

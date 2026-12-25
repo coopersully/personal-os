@@ -311,7 +311,7 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
   expect(screen.getByLabelText("Search Today")).toBe(search);
   fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
+  expect(h.push).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
     ["Memory", "/memory"],
@@ -704,7 +704,7 @@ it("uses vertical workspace motion and horizontal page motion, honoring Reduce M
   const count = h.animations.length;
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Tasks" }));
   fireEvent.click(screen.getByRole("button", { name: "Today" }));
-  expect(h.replace).toHaveBeenLastCalledWith("/");
+  expect(h.push).toHaveBeenLastCalledWith("/");
   h.path = "/";
   rerender(<Shell />);
   expect(h.animations).toHaveLength(count);
@@ -1009,6 +1009,7 @@ function SwitchProbe() {
 }
 
 it("slides workspaces backward when moving left and ignores a switch to the current one", async () => {
+  h.platform.OS = "ios";
   h.path = "/calendar";
   const view = render(
     <WorkspaceMotion>
@@ -1034,7 +1035,23 @@ it("slides workspaces backward when moving left and ignores a switch to the curr
   expect(h.replace).not.toHaveBeenCalled();
 });
 
+it("adds a browser history entry per switch, so Back returns to the workspace you left", async () => {
+  h.path = "/mail";
+  h.platform.OS = "web";
+  render(
+    <WorkspaceMotion>
+      <SwitchProbe />
+    </WorkspaceMotion>,
+  );
+  await act(async () => {});
+  h.replace.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Switch to tasks" }));
+  expect(h.push).toHaveBeenCalledExactlyOnceWith("/tasks");
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
 it("finishes a pending workspace switch at once when reduced motion turns on", async () => {
+  h.platform.OS = "ios";
   h.path = "/mail";
   render(
     <WorkspaceMotion>

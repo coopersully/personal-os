@@ -153,8 +153,8 @@ Set `equivalenceVerified: true` after comparing commands/configuration, with `eq
 mapping `repository`, `lint`, `types-tests-coverage-builds`, and `browser` to the successful
 distinct current-head CI stage jobs. Each value is a job-name string or a nonempty list for a
 matrix stage. The Node row remains `Node quality`, which needs every `Node tests` shard and
-`Node types` and `Node build` and so cannot succeed without them; the browser row includes all six
-`Browser acceptance (<project>, <shard>/6)`
+`Node types` and `Node build` and so cannot succeed without them; the browser row includes both
+`Browser acceptance (<project>, <shard>/2)`
 jobs for each of `desktop-chromium` and `mobile-chromium`. Require every matrix member and never reuse a job across
 stages or fill multiple rows with a shared aggregate. These names must also appear in expected required/selected checks
 with their provider IDs. The evaluator independently requires the current canonical Node/repository/lint names, all eight

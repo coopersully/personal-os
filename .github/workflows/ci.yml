@@ -352,7 +352,7 @@ jobs:
           retention-days: 7
 
   browser:
-    name: Browser acceptance (${{ matrix.project }}, ${{ matrix.shard }}/6)
+    name: Browser acceptance (${{ matrix.project }}, ${{ matrix.shard }}/2)
     needs: [changes, web-release]
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'browser') }}
     runs-on: ubuntu-latest
@@ -369,7 +369,7 @@ jobs:
       fail-fast: false
       matrix:
         project: [desktop-chromium, mobile-chromium]
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -390,31 +390,22 @@ jobs:
           grep -rl "dl.google.com/linux/chrome" /etc/apt/sources.list.d 2>/dev/null \
             | xargs -r sudo rm -f
           pnpm exec playwright install --with-deps chromium
-      - id: browser_tests
-        run: pnpm test:e2e --project=${{ matrix.project }} --shard=${{ matrix.shard }}/6
-        timeout-minutes: 30
       - name: Download the web release candidate
-        if: matrix.shard == 1
         uses: actions/download-artifact@v8
         with:
           name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/web-release
       - name: Verify downloaded release identity and simulate old-tab rollback
-        if: matrix.shard == 1
         run: |
           node scripts/check-web-release.mjs "$RUNNER_TEMP/web-release" --ci-candidate
-          if [ "$BROWSER_PROJECT" = desktop-chromium ]; then pnpm test:pwa-upgrade; fi
-      # The release journeys run on the candidate behind the export host, which applies the
+          if [ "$BROWSER_PROJECT" = desktop-chromium ] && [ "$BROWSER_SHARD" = 1 ]; then pnpm test:pwa-upgrade; fi
+      # Every journey runs on the candidate itself, behind the export host, which applies the
       # same delivery contract nginx was checked against.
-      - id: export_tests
-        name: Browser acceptance on the web release candidate
-        if: matrix.shard == 1
+      - id: browser_tests
         env:
-          PERSONAL_OS_E2E_RENDERER: expo-export
-          PERSONAL_OS_E2E_CI_CANDIDATE: "1"
           PERSONAL_OS_E2E_EXPORT_DIR: ${{ runner.temp }}/web-release
-        run: pnpm exec playwright test e2e/release-host-journey.spec.ts e2e/public-documentation.spec.ts e2e/expo-account-journeys.spec.ts --project=${{ matrix.project }}
-        timeout-minutes: 15
+        run: pnpm test:e2e --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
+        timeout-minutes: 30
       - id: browser_diagnostics
         name: Collect bounded browser diagnostics
         if: always()
@@ -429,20 +420,6 @@ jobs:
         with:
           name: browser-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.project }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/browser-diagnostics/artifact/
-          if-no-files-found: error
-          include-hidden-files: false
-          retention-days: 7
-
-      - name: Retain synthetic duplicate review evidence
-        if: ${{ always() && hashFiles('test-results/**/duplicate-counts.png', 'test-results/**/duplicate-comparison.png', 'test-results/**/duplicate-layout.json') != '' }}
-        timeout-minutes: 2
-        uses: actions/upload-artifact@v7
-        with:
-          name: duplicate-review-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.project }}-${{ matrix.shard }}
-          path: |
-            test-results/**/duplicate-counts.png
-            test-results/**/duplicate-comparison.png
-            test-results/**/duplicate-layout.json
           if-no-files-found: error
           include-hidden-files: false
           retention-days: 7

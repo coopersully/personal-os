@@ -34,8 +34,10 @@ iPhone and the installed Mac app.
 
 - [x] Build and install the Mac app after each deployed merge. The first build, `6d74431c`, took about
   nine minutes on December 25.
-- [ ] Build and install the iPhone app after each deployed merge.
-- [ ] Prove both with a real merge.
+- [x] Build and install the iPhone app after each deployed merge. Build `24.20261225.424` installed on
+  December 25; two earlier tries lost the phone or Apple's signing service, and both are now retried.
+- [x] Prove both with a real merge: `ab3d3d61` reached both apps with nobody touching them. Neither
+  installed app was opened and looked at.
 
 ## Remove the old interface
 
@@ -43,8 +45,32 @@ Pages the Expo shell still loads from `apps/web` stay.
 
 - [x] Delete the compat mode, the old website's Docker output and the Mac and Windows overlay that
   could still build it. Windows now compiles the Expo renderer.
-- [ ] Delete the Vite app entry and its build, and run the browser matrix on the Expo export. The
-  matrix still runs on Vite, so its coverage has to move first.
+- [x] Run the browser matrix on the Expo export (details below).
+- [ ] Delete the Vite app entry and its build.
+- [ ] Fix **Detailed view** in Finances, which opens Today instead of the detailed page.
+
+### What the browser tests cover now
+
+The old specs asserted the deleted screens; run on the export, nearly all failed on missing old
+labels. They were replaced by journeys through the new screens on desktop and phone sizes.
+
+| Kept or new | Covers |
+| --- | --- |
+| `workspaces.spec.ts` | Navigation, Back and reload, no sideways scroll, tasks, mail, transactions, events, hand-kept accounts, settings recovery, memory, profile, another account's records |
+| `rituals.spec.ts` | A due ritual on Today, and the desktop ritual card |
+| `desktop-settings.spec.ts` | Server connection and notification settings in the desktop app |
+| `finance-setup-modes`, `workspace-feedback-recovery`, `expo-*`, `installed-task-journey`, `release-host-journey`, `public-documentation`, `desktop-downloads` | As before, on the new screens |
+
+No browser test covers these on the new screens any more; the Expo app's unit tests still do.
+
+- Texting conversations, managed mail lists, attachments, and duplicate account review.
+- Memory search history, Trash and restore; reminder defaults; ritual editing and history.
+- Conflicts between two open settings pages, and a partly confirmed change to several tasks.
+- Weather failure on Today.
+- The desktop title bar and sidebar shortcuts.
+
+Moving to the new screens found two bugs, both fixed: a phone browser's Back left nohmi after switching
+workspaces, and the calendar's keyboard shortcuts stopped after paging once.
 
 ## Accepted follow-ups
 

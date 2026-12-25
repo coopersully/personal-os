@@ -265,18 +265,16 @@ The full demo also includes five recent fictional Finance Activity records: acco
 
 ### Browser recovery acceptance isolation
 
-Unrelated ritual and settings recovery acceptance uses `e2e/recovery-fixtures.ts` to
+Ritual acceptance uses `e2e/recovery-fixtures.ts` to
 serve the canonical weather fixture before navigation. Additional browser pages must
-install `fixtureWeather` before their first navigation. The dedicated weather recovery
-test keeps its explicit failure/retry behavior and does not use this successful fixture.
+install `fixtureWeather` before their first navigation.
 
 Register restoration before mutating shared fixture state. The `cleanup` fixture runs
 restorers in reverse order during Playwright teardown, with its separate timeout budget,
 and reports restoration errors after attempting all registered restorers. Capture an
 authenticated standalone API context while the page is available; do not depend on
 `page.request` in a timed-out test body's `finally`. Ritual restoration also removes
-created optional reminders. `cleanup-recovery.spec.ts` intentionally expires one body
-and verifies that the next fresh settings login cannot see its temporary ritual.
+created optional reminders.
 
 The polished demo includes an evening reading/planning block, starting no earlier
 than 9 p.m. or 15 minutes after the fixture run, plus workshop, running and money

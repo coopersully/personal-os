@@ -3,7 +3,14 @@ import type { CalendarDestination } from "@personal-os/client-features/navigatio
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
 import { localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
-import { type CSSProperties, type KeyboardEvent, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Chevron } from "../../components/chevron";
 import { useTheme, workspaceColor } from "../../theme";
 import {
@@ -42,6 +49,12 @@ const viewKeys: Record<string, (typeof views)[number]> = {
   w: "Week",
   m: "Month",
 };
+
+/**
+ * Each address is a new screen, so paging replaces the grid and the control that had focus. The
+ * next grid takes focus instead, which keeps the page keys working and the reading position here.
+ */
+let focusNextGrid = false;
 
 /**
  * The browser week and month grids (inventory I-4). The address is the state: view, date,
@@ -85,7 +98,10 @@ export function BrowserCalendarGrid({
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
   );
-  const go = (change: BrowserCalendarChange) => navigate(browserCalendarHref(destination, change));
+  const go = (change: BrowserCalendarChange) => {
+    focusNextGrid = change.view !== "day" && change.view !== "agenda";
+    navigate(browserCalendarHref(destination, change));
+  };
   if (!timeZone)
     return (
       <Frame t={t}>
@@ -338,12 +354,22 @@ function Frame({
   children: React.ReactNode;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const ready = Boolean(onKeyDown);
+  useEffect(() => {
+    if (!ready || !focusNextGrid) return;
+    focusNextGrid = false;
+    root.current?.focus({ preventScroll: true });
+  }, [ready]);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: page-level shortcuts bubble from the grid's own controls
     <div
+      ref={root}
+      tabIndex={-1}
       data-calendar-grid=""
       onKeyDown={onKeyDown}
       style={{
+        outline: "none",
         display: "flex",
         flexDirection: "column",
         gap: 12,

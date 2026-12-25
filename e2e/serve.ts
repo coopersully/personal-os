@@ -95,7 +95,7 @@ try {
     X_REDIRECT_URI: `${apiUrl}/v1/x-bookmarks/callback`,
     MIGRATIONS_DIR: resolve(root, "packages/database/migrations"),
     NODE_ENV: "test",
-    ...(renderer !== "vite" ? { QA_FIXTURE_CLOCK: "true" } : {}),
+    QA_FIXTURE_CLOCK: "true",
     PORT: apiPort,
     REGISTRATION_MODE: "open",
     OWNER_EMAILS: "qa+onboarding-ready@nohmi.test",
@@ -122,25 +122,26 @@ try {
     process.stdout.write(`PERSONAL_OS_E2E_API_READY ${apiUrl}\n`);
   } else if (renderer === "expo-export") {
     // PERSONAL_OS_E2E_EXPORT_DIR reuses an existing export; it must have been built for webUrl.
+    const built = resolve(root, "node_modules/.cache/nohmi/e2e-web-release");
     const prebuilt = process.env.PERSONAL_OS_E2E_EXPORT_DIR;
     if (!prebuilt) {
+      // The same build CI tests: the export plus the public site, stamped and checked.
       await promisify(execFile)(
         "pnpm",
-        ["--filter", "@personal-os/mobile", "export:web", "--clear"],
+        [
+          "build:web-release",
+          "--target",
+          "e2e",
+          "--output",
+          built,
+          "--revision",
+          "local",
+          "--max-workers",
+          "2",
+        ],
         {
           cwd: root,
-          env: {
-            ...process.env,
-            CI: "1",
-            EXPO_NO_DOTENV: "1",
-            EXPO_NO_TELEMETRY: "1",
-            EXPO_OFFLINE: "1",
-            // Same-origin browser API (window.location.origin), as in the Vite suite.
-            EXPO_PUBLIC_API_BASE_URL: "",
-            EXPO_PUBLIC_API_URL: webUrl,
-            EXPO_PUBLIC_APP_URL: webUrl,
-            NODE_ENV: "production",
-          },
+          env: { ...process.env, EXPO_PUBLIC_API_URL: webUrl, EXPO_PUBLIC_APP_URL: webUrl },
           maxBuffer: 64 * 1024 * 1024,
         },
       );
@@ -149,9 +150,9 @@ try {
       apiTarget: apiUrl,
       host: "127.0.0.1",
       port: Number(webPort),
-      root: prebuilt ? resolve(prebuilt) : resolve(root, "apps/mobile/dist"),
+      root: prebuilt ? resolve(prebuilt) : built,
     });
-  } else if (renderer === "expo") {
+  } else {
     web = start(
       "pnpm",
       [
@@ -174,27 +175,6 @@ try {
         EXPO_PUBLIC_APP_URL: webUrl,
         PERSONAL_OS_WEB_API_PROXY_TARGET: apiUrl,
       },
-    );
-  } else {
-    // Build once per server so layout regressions can use the shipped, optimized CSS.
-    // The build also generates the public HTML needed by a clean browser checkout.
-    await promisify(execFile)("pnpm", ["--filter", "@personal-os/web", "build"], {
-      cwd: root,
-    });
-    web = start(
-      "pnpm",
-      [
-        "--filter",
-        "@personal-os/web",
-        "exec",
-        "vite",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        webPort,
-        "--strictPort",
-      ],
-      { VITE_API_BASE_URL: "/", VITE_PROXY_API_TARGET: apiUrl },
     );
   }
   if (!apiOnly) await waitFor(webUrl);

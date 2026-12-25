@@ -28,7 +28,7 @@ test.describe("durable Finance manual setup", () => {
       await page.goto("/login");
       await page.getByLabel("Email", { exact: true }).fill(account.email);
       await page.getByLabel("Password", { exact: true }).fill(account.password);
-      await page.getByRole("button", { name: "Log in", exact: true }).click();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).not.toHaveURL(/\/login(?:[/?#]|$)/);
       return browserFinanceHuman(page, runtimeURL);
     }
@@ -57,7 +57,7 @@ test.describe("durable Finance manual setup", () => {
     await expect(page.getByRole("region", { name: "Setup review", exact: true })).toHaveCount(0);
     await page.reload();
     await expect(page).toHaveURL(/\/finances\/transactions\?view=table$/);
-    await page.goto("/finances/accounts");
+    await page.goto("/finances/accounts?layout=expanded");
     await page.getByRole("button", { name: "Edit Legacy checking", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Edit account", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -147,10 +147,13 @@ test.describe("durable Finance manual setup", () => {
       expect(completed.completedAt).not.toBeNull();
       expect(completed.automation.canSendChat).toBe(false);
       await page.goto("/finances/chat");
-      const chat = page.getByRole("region", { name: "Finance chat", exact: true });
-      await chat.getByLabel("Message", { exact: true }).fill("Pending fixture draft");
+      const chat = page.getByRole("main");
+      const invitation = chat.getByRole("button", { name: "Connect your Finance assistant" });
+      await chat
+        .getByRole("textbox", { name: "Message nohmi", exact: true })
+        .fill("Pending fixture draft");
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();
-      await expect(chat.getByText(/Chat sending is locked\./)).toBeVisible();
+      await expect(invitation).toBeVisible();
       expect((await human.getFinanceConversationHistory()).messages).toHaveLength(0);
       await verifyFinanceChatThroughOriginalAgent(human, host.client, host.scheduleId);
       const verified = await human.getFinanceOnboarding();
@@ -161,15 +164,11 @@ test.describe("durable Finance manual setup", () => {
       expect(verified.completedAt).toBe(completed.completedAt);
       await page.reload();
       const message = `Disposable original host browser message ${randomUUID()}`;
-      await chat.getByLabel("Message", { exact: true }).fill(message);
+      await chat.getByRole("textbox", { name: "Message nohmi", exact: true }).fill(message);
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
       await chat.getByRole("button", { name: "Send message", exact: true }).click();
       // The composer still contains the text until the server confirms persistence.
-      await expect(
-        chat
-          .getByRole("article", { name: "Your message", exact: true })
-          .getByText(message, { exact: true }),
-      ).toBeVisible();
+      await expect(chat.getByText(message, { exact: true })).toBeVisible();
       await expect
         .poll(async () =>
           (await human.getFinanceConversationHistory()).messages.map((item) => item.text),
@@ -181,9 +180,11 @@ test.describe("durable Finance manual setup", () => {
       await host.revokeOriginalToken();
       expect(await human.getFinanceConversationReadiness()).toMatchObject({ canSend: false });
       await page.reload();
-      await chat.getByLabel("Message", { exact: true }).fill("Revoked fixture draft");
+      await chat
+        .getByRole("textbox", { name: "Message nohmi", exact: true })
+        .fill("Revoked fixture draft");
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();
-      await expect(chat.getByText(/Chat sending is locked\./)).toBeVisible();
+      await expect(invitation).toBeVisible();
       await expect(chat.getByText(message, { exact: true })).toBeVisible();
       expect((await human.getFinanceConversationHistory()).messages.map((item) => item.id)).toEqual(
         history.messages.map((item) => item.id),
@@ -225,7 +226,7 @@ test.describe("durable Finance manual setup", () => {
     const review = page.getByRole("region", { name: "Setup review", exact: true });
     await expect(review).toBeVisible();
     await expect(review.getByRole("button", { name: "Finish setup", exact: true })).toBeDisabled();
-    await page.goto("/finances/accounts");
+    await page.goto("/finances/accounts?layout=expanded");
     await expect(page).toHaveURL(/\/finances\/accounts(?:[/?#]|$)/);
     expect((await human.getFinanceOnboarding()).completedAt).toBeNull();
   });
@@ -242,7 +243,7 @@ test.describe("durable Finance manual setup", () => {
       idempotencyKey: randomUUID(),
       includeInPlanning: false,
     });
-    await page.goto("/finances/accounts");
+    await page.goto("/finances/accounts?layout=expanded");
     for (const visibility of ["auto", "show", "hide"] as const) {
       const settings = await human.getWorkspaceSettings("finances");
       await human.updateWorkspaceSettings("finances", {
@@ -377,7 +378,7 @@ test.describe("durable Finance manual setup", () => {
     await expect(page).toHaveURL(
       (url) => `${url.pathname}${url.search}${url.hash}` === intendedRoute,
     );
-    await page.goto("/finances/accounts");
+    await page.goto("/finances/accounts?layout=expanded");
     await expect(page.getByText("Setup checking", { exact: true })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),

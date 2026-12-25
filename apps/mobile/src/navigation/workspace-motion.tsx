@@ -1,4 +1,4 @@
-import { router, usePathname } from "expo-router";
+import { type Href, router, usePathname } from "expo-router";
 import {
   createContext,
   type PropsWithChildren,
@@ -35,6 +35,12 @@ const animate = (
   }).start(({ finished }) => {
     if (finished) done?.();
   });
+};
+const hrefOf = (id: string): Href => (id === "index" ? "/" : (`/${id}` as Href));
+/** A browser's Back returns to the workspace you left; on iPhone switching never stacks up. */
+const openWorkspace = (id: string) => {
+  if (Platform.OS === "web") router.push(hrefOf(id));
+  else router.replace(hrefOf(id));
 };
 const MotionContext = createContext<{
   switchWorkspace: (id: string) => void;
@@ -73,7 +79,7 @@ export function WorkspaceMotion({ children }: PropsWithChildren) {
     workspaceProgress.setValue(0);
     pageProgress.setValue(0);
     pending.current = null;
-    if (target) router.replace(target === "index" ? "/" : `/${target}`);
+    if (target) router.replace(hrefOf(target));
   }, [reduceMotion, workspaceProgress, pageProgress]);
   useLayoutEffect(() => {
     const from = previous.current;
@@ -114,9 +120,8 @@ export function WorkspaceMotion({ children }: PropsWithChildren) {
   const switchWorkspace = (id: string) => {
     const current = ownerOf(path);
     if (id === current) return;
-    const navigate = () => router.replace(id === "index" ? "/" : `/${id}`);
     if (reduceMotion) {
-      navigate();
+      openWorkspace(id);
       return;
     }
     const direction =
@@ -128,7 +133,7 @@ export function WorkspaceMotion({ children }: PropsWithChildren) {
     pageProgress.stopAnimation();
     pageProgress.setValue(0);
     workspaceProgress.stopAnimation();
-    navigate();
+    openWorkspace(id);
   };
   return (
     <MotionContext.Provider value={{ switchWorkspace, workspaceProgress, pageProgress }}>

@@ -1,11 +1,10 @@
 import { createApiClient } from "@personal-os/api-client";
 import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
-import { apiPort, renderer } from "./renderer.js";
+import { apiPort } from "./renderer.js";
 
 // Registration, account setup and sign-in in the interface production serves: the Expo web
 // export with its native shell. The Vite versions of these journeys live in product.spec.ts.
-test.skip(renderer === "vite", "The Expo shell draws these screens.");
 
 const password = "LocalTestOnly123!";
 

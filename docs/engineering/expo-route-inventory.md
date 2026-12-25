@@ -1,5 +1,9 @@
 # Expo migration route and artifact inventory
 
+> Written before the switch. The browser tests it cites under `e2e/` for the old web pages were deleted
+> with the old interface; the [cutover checklist](../issues/expo-cutover-and-auto-ship.md) records what
+> replaced them.
+
 Inventory for NOH-141 (work package 01) of the Expo platform migration (NOH-140). It extends the
 [browser route and release matrix](expo-web-migration.md#browser-route-and-release-matrix) with exact
 path, query and fragment shapes, reverse links, build consumers and open migration work. The

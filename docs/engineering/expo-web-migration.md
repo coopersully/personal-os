@@ -381,34 +381,20 @@ desktop and phone Chromium. The harness creates its own PostgreSQL container and
 seeds demo and QA accounts. Each viewport signs into its assigned account through two
 independent browser sessions, pins a
 dashboard card, opens a task from Today and returns, and records a decision deferral
-through the real API. The test has no Claude dependency. `pnpm test:e2e` continues
-to use the shipping web renderer.
+through the real API. The test has no Claude dependency. `pnpm test:e2e` runs every
+journey on the export that ships.
 
 ### Export host for browser acceptance
 
-`PERSONAL_OS_E2E_RENDERER=expo-export` runs Playwright against the static Expo web export
-instead of Vite or Metro. `e2e/serve.ts` starts the same PostgreSQL container, migrated
-archive, API and seeded QA accounts as the Vite suite, runs `export:web --clear` into
-`apps/mobile/dist`, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184`
-(API on 8807). Docker is required. The renderer-neutral journey is
-`e2e/release-host-journey.spec.ts`: sign in, open Today, load and reload
-`/settings?page=security` directly (Expo's Security screen on the export, web Security on Vite),
-then sign out and confirm the session is gone.
-
-```sh
-pnpm exec playwright test e2e/release-host-journey.spec.ts             # Vite
-PERSONAL_OS_E2E_RENDERER=expo-export \
-  pnpm exec playwright test e2e/release-host-journey.spec.ts           # Expo export
-```
+`pnpm test:e2e` runs Playwright against the static Expo web export. `e2e/serve.ts` starts a
+PostgreSQL container, the migrated archive, the API and the seeded QA accounts, builds the `e2e` web
+release, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184` (API on 8807). Docker is
+required. `PERSONAL_OS_E2E_RENDERER=expo` uses the Metro dev server instead. CI runs both projects on
+the run's own release candidate.
 
 Set `PERSONAL_OS_E2E_EXPORT_DIR=<dir>` to serve an existing export without rebuilding.
 That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` set
-to the harness origin. For an unstamped local `export:web`, set the shell flag as it was
-at build time. Only a local 404 for `/release.json` allows that fallback. A present stamp
-must be valid and identifies the shell even when the local flag differs. CI sets
-`PERSONAL_OS_E2E_CI_CANDIDATE=1` to require the stamp.
-Any other spec can run with the same variable. Specs that branch on
-`renderer !== "vite"` treat the export like Metro.
+to the harness origin; CI checks that with `scripts/check-web-release.mjs --ci-candidate`.
 
 The host answers static requests by the delivery contract in
 `apps/web/src/features/public-site/static-output.ts`, which models `deploy/nginx.conf` behind

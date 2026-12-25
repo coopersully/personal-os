@@ -72,7 +72,7 @@ async function signIn(page: Page, account: QaFixtureAccount) {
   expect(new URL(page.url()).origin).toBe(webUrl);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const step = onboarding.get(account.key);
   await expect(page).toHaveURL(webUrl + (step ? "/setup" : "/today"));
   const { user } = await read(page, "/v1/me");

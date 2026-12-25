@@ -58,6 +58,8 @@ const h = vi.hoisted(() => ({
   undoHabitSuggestion: vi.fn(),
   push: vi.fn(),
   back: vi.fn(),
+  replace: vi.fn(),
+  history: true,
   success: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
@@ -73,7 +75,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("../../components/header-page", () => ({ useWorkspaceHeader: () => {} }));
 vi.mock("expo-router", () => ({
-  router: { push: h.push, back: h.back },
+  router: { push: h.push, back: h.back, replace: h.replace, canGoBack: () => h.history },
   useLocalSearchParams: () => h.params,
   Stack: {
     Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => (
@@ -121,6 +123,7 @@ function habit(overrides: Partial<TrackedHabit> = {}, logged: string[] = []): Tr
 const show = (node: ReactNode) => render(<MobileDataProvider>{node}</MobileDataProvider>);
 beforeEach(() => {
   vi.clearAllMocks();
+  h.history = true;
   h.params = {};
   h.data = { habits: [habit()], suggestions: [] };
   h.listHabits.mockImplementation(async () => h.data);
@@ -482,6 +485,16 @@ it("asks for a unit only where one is needed, and explains an empty or missing h
   const draft = { ...habitDraft(), name: "Run" };
   expect(newHabit(walk, { ...draft, kind: "quantity", unit: " miles " }).unit).toBe("miles");
   expect(newHabit(walk, { ...draft, kind: "count", unit: "" }).unit).toBeNull();
+});
+
+it("opens the habit list after a save when the form was the tab's first page", async () => {
+  h.history = false;
+  h.createHabit.mockResolvedValue(habit());
+  show(<HabitEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Habit"), { target: { value: "Walk" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks/habits"));
+  expect(h.back).not.toHaveBeenCalled();
 });
 
 it("creates a habit from its name and target, and says when a new target starts", async () => {

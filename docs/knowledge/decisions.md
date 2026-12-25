@@ -213,4 +213,4 @@ for all six epics. Keep implementation and release evidence separate.
   deleted once the switch is verified live. Three gaps are accepted as follow-ups.
 - Never test or review an old build. Every merge to main builds and installs the Mac and iPhone
   apps by itself. See the
-  [checklist](../engineering/issues/2026-12-24-expo-cutover-and-auto-ship.md).
+  [checklist](../issues/expo-cutover-and-auto-ship.md).

@@ -686,7 +686,7 @@ Building with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=0` restores the compatibility 
 #### The shell is the default (December 24, 2026)
 
 Cooper approved the switch with three known gaps, tracked in the
-[checklist](issues/2026-12-24-expo-cutover-and-auto-ship.md):
+[checklist](../issues/expo-cutover-and-auto-ship.md):
 
 - **Mail reader layout in the header** (NOH-237): the web Mail page switches between the list and
   the reader (`mail-workspace--reader`), but `shell-frame.tsx` draws the same app bar for both.
@@ -782,7 +782,7 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
    web build, including production style checks, and compare bundle size and load time with Vite.
 5. **Cutover.** Point the Docker web image, deploy workflow, desktop release workflows and CI at the
    Expo export, then remove Vite and its plugins. Cooper approved both on December 24, 2026; see the
-   [checklist](issues/2026-12-24-expo-cutover-and-auto-ship.md).
+   [checklist](../issues/expo-cutover-and-auto-ship.md).
 
 ## Known differences in phase 1
 

@@ -2,8 +2,8 @@
 
 On December 24 Cooper approved switching the website and signed Mac releases to the Expo interface,
 deleting the old one afterwards, and building and installing the Mac and iPhone apps after every
-merge. See the [migration record](../expo-web-migration.md) and
-[production controller](../../../deploy/mac-mini/continuous.md).
+merge. See the [migration record](../engineering/expo-web-migration.md) and
+[production controller](../../deploy/mac-mini/continuous.md).
 
 ## Switch to Expo
 

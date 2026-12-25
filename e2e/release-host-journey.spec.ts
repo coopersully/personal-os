@@ -3,7 +3,6 @@ import type { CreateMailDraftInput, MailDraft } from "@personal-os/domain";
 import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { immutableCacheControl } from "./export-host.js";
-import { exportUsesNativeShell } from "./release-shell.mjs";
 import { renderer } from "./renderer.js";
 
 // Runs under every renderer: PERSONAL_OS_E2E_RENDERER=vite (default) or expo-export.
@@ -15,18 +14,6 @@ const directLink = "/settings?page=security";
 // (NOH-158), whose sign-out asks with the browser's own confirmation.
 const expoSettings = renderer !== "vite";
 const signOutLabel = expoSettings ? "Sign out" : "Log out";
-// A downloaded release was built in another job. Its shell need not match this runner's env.
-async function usesNativeShell(page: Page): Promise<boolean> {
-  if (renderer === "vite") return false;
-  const localNative = process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL !== "0";
-  if (renderer === "expo") return localNative;
-  const response = await page.request.get("/release.json");
-  return exportUsesNativeShell(response.status(), await response.text(), {
-    ciCandidate: process.env.PERSONAL_OS_E2E_CI_CANDIDATE === "1",
-    localNative,
-  });
-}
-
 async function signedIn(page: Page): Promise<boolean> {
   return (await page.request.get("/v1/me")).ok();
 }
@@ -63,10 +50,9 @@ test("opens signup on the candidate without submitting an invitation", async ({ 
 
 test("signs in, opens Today, reloads a direct link and signs out", async ({ page }) => {
   test.setTimeout(120_000);
-  const nativeShell = await usesNativeShell(page);
   await page.goto("/login");
   await expect(
-    page.getByRole("button", { name: nativeShell ? "Sign in" : "Log in", exact: true }),
+    page.getByRole("button", { name: expoSettings ? "Sign in" : "Log in", exact: true }),
   ).toBeVisible({ timeout: 60_000 });
   await signIn(page);
   await expectToday(page);
@@ -82,7 +68,7 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
 
   // With the Expo-native shell, Settings hands back to another Expo route in the same document,
   // and history moves between the two. The rail it clicks exists from 768 px wide.
-  if (nativeShell && (page.viewportSize()?.width ?? 0) >= 768) {
+  if (expoSettings && (page.viewportSize()?.width ?? 0) >= 768) {
     await page
       .getByRole("navigation", { name: "Workspace navigation" })
       .getByRole("link", { name: /^today/i })

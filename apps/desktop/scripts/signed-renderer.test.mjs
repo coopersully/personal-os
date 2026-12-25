@@ -8,7 +8,6 @@ import { signedArtifact, signedRenderer } from "./signed-renderer.mjs";
 const desktop = resolve(import.meta.dirname, "..");
 const read = (path) => readFileSync(join(desktop, path), "utf8");
 const base = JSON.parse(read("src-tauri/tauri.conf.json"));
-const vite = JSON.parse(read("src-tauri/tauri.vite.conf.json"));
 
 test("signed Mac releases and production web ship the Expo renderer", () => {
   const workflow = read("../../.github/workflows/release.yml");
@@ -19,8 +18,8 @@ test("signed Mac releases and production web ship the Expo renderer", () => {
   assert.match(script, /pnpm exec tauri build --bundles app --ci$/m);
   assert.match(script, /signed-renderer\.mjs"$/m);
   assert.match(script, /signed-renderer\.mjs" "\$image" "\$archive"/);
-  assert.doesNotMatch(read("../../deploy/mac-mini/build.mjs"), /WEB_OUTPUT=vite/);
-  assert.throws(() => signedRenderer({ ...base, ...vite }, "local"), /Expo renderer/);
+  const other = { ...base, build: { ...base.build, frontendDist: "../../web/dist" } };
+  assert.throws(() => signedRenderer(other, "local"), /Expo renderer/);
 });
 
 test("receipts distinguish a changed config from different final package bytes", (t) => {

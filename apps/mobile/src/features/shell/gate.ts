@@ -41,10 +41,10 @@ export function authToken(
 }
 
 /**
- * Web pages that need no account check from the shell: the public landing page, desktop
- * downloads and the error preview. The web host renders them, signed in or not.
+ * Web pages that need no account check from the shell: desktop downloads and the error preview.
+ * The web host renders them, signed in or not. The landing is a static page outside the app.
  */
-const publicWebPaths: ReadonlySet<string> = new Set(["/", "/downloads", "/dev/errors"]);
+const publicWebPaths: ReadonlySet<string> = new Set(["/downloads", "/dev/errors"]);
 
 export type ShellGate =
   | { kind: "checking" }

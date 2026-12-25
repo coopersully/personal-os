@@ -473,7 +473,7 @@ function retiringHarness({ cacheNames, fail }) {
   return { events, lifecycle, listeners, stores, warnings };
 }
 
-test("retirement waits for all clients and cleans only Workbox caches on activation", async () => {
+test("retirement waits for all clients and cleans only app shell caches on activation", async () => {
   const harness = retiringHarness({
     cacheNames: [
       "workbox-precache-v2-https://nohmi.test/",
@@ -488,9 +488,10 @@ test("retirement waits for all clients and cleans only Workbox caches on activat
   assert.deepEqual(harness.events, [
     "delete workbox-precache-v2-https://nohmi.test/",
     "delete workbox-runtime-https://nohmi.test/",
+    "delete nohmi-expo-shell-current",
     "unregister",
   ]);
-  assert.deepEqual([...harness.stores], ["nohmi-expo-shell-current", "nohmi-mail-outbox"]);
+  assert.deepEqual([...harness.stores], ["nohmi-mail-outbox"]);
 });
 
 test("a storage failure reports no cache details and still retires the Vite registration", async () => {
@@ -498,9 +499,7 @@ test("a storage failure reports no cache details and still retires the Vite regi
     const harness = retiringHarness({ cacheNames: ["workbox-private-name"], fail });
     await harness.lifecycle("activate");
     assert.deepEqual(harness.events, ["unregister"]);
-    assert.deepEqual(harness.warnings, [
-      ["nohmi Workbox cache cleanup failed. Continuing retirement."],
-    ]);
+    assert.deepEqual(harness.warnings, [["nohmi cache cleanup failed. Continuing retirement."]]);
   }
 });
 

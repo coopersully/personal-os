@@ -54,7 +54,7 @@ try {
     COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
     EXPO_PUBLIC_API_BASE_URL: apiOrigin,
     EXPO_PUBLIC_API_URL: apiOrigin,
-    EXPO_PUBLIC_APP_URL: "https://nohmi.xyz",
+    EXPO_PUBLIC_APP_URL: "https://app.nohmi.xyz",
     NODE_OPTIONS: "--max-old-space-size=4096",
     TMPDIR: cache,
   };

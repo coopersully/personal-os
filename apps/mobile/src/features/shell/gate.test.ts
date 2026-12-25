@@ -45,8 +45,12 @@ describe("shellGate", () => {
   });
   it("opens public web pages without waiting for the session", () => {
     for (const state of [signedOut, { status: "checking", user: null } as const])
-      for (const location of ["/", "/downloads", "/dev/errors"])
+      for (const location of ["/downloads", "/dev/errors"])
         expect(shellGate(state, at(location)), location).toEqual({ kind: "web" });
+  });
+  it("opens sign-in at the app's own address, with nothing to return to", () => {
+    expect(shellGate({ status: "checking", user: null }, at("/"))).toEqual({ kind: "checking" });
+    expect(shellGate(signedOut, at("/"))).toEqual({ kind: "redirect", href: "/login" });
   });
   it("sends a signed-out visit to sign-in with its return target", () => {
     expect(shellGate(signedOut, at("/tasks?view=all#next"))).toEqual({

@@ -378,22 +378,37 @@
   font-size: inherit;
   text-decoration-line: underline;
 }
+/* Five phones stepped down from Today, cut off by the tile's bottom edge. */
 .site-stage__devices {
+  --phone: 18.5%;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
+  height: clamp(17rem, 36vw, 29rem);
   min-width: 0;
 }
-.site-stage__devices {
-  overflow: clip;
+.site-stage__devices .device-screen {
+  flex: none;
+  width: var(--phone);
+  margin-inline: 0.15%;
+}
+.site-stage__devices .device-screen:nth-child(3) {
+  z-index: 3;
+  width: calc(var(--phone) * 1.16);
+}
+.site-stage__devices .device-screen:is(:nth-child(2), :nth-child(4)) {
+  z-index: 2;
+  margin-top: clamp(1.5rem, 4vw, 3.25rem);
+}
+.site-stage__devices .device-screen:is(:nth-child(1), :nth-child(5)) {
+  z-index: 1;
+  margin-top: clamp(3rem, 8vw, 6.5rem);
 }
 .site-stage__apps {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.75rem 1.5rem;
-  margin-top: calc(-0.5 * var(--site-pad));
-  padding-bottom: calc(0.5 * var(--site-pad));
+  gap: 0.75rem 1.25rem;
+  margin-top: 0.75rem;
   color: var(--muted-foreground);
   font-size: 0.875rem;
 }
@@ -401,24 +416,6 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-}
-.site-stage .device-screen {
-  flex: none;
-}
-.site-stage .site-stage__laptop {
-  z-index: 2;
-  width: 62%;
-  margin-bottom: clamp(1.25rem, 4vw, 3.5rem);
-}
-.site-stage .site-stage__tablet {
-  z-index: 1;
-  width: 31%;
-  margin: 0 -5.5% -3% 0;
-}
-.site-stage .site-stage__phone {
-  z-index: 3;
-  width: 16.5%;
-  margin: 0 0 -4.5% -7%;
 }
 .site-waitlist {
   display: grid;
@@ -514,19 +511,20 @@
 .site-preview__copy h3 {
   font-size: clamp(1.625rem, 3vw, 2.5rem);
 }
-.site-preview__screen {
-  display: grid;
-  place-items: center;
-  --preview-height: clamp(19rem, 34vw, 27rem);
-  /* A live phone needs its entire viewport, including the bottom save action. */
-  min-block-size: var(--preview-height);
+/* The second screen stands beside the first, smaller, on the same ground. */
+.site-preview__screens {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2%;
 }
-.site-preview__screen .device-screen--tablet {
-  max-width: calc(var(--preview-height) * 1.16);
+.site-preview__screens .device-screen {
+  flex: none;
+  width: min(52%, 17rem);
+  margin: 0;
 }
-.site-preview__screen .device-screen--phone {
-  align-self: start;
-  width: min(100%, 13rem);
+.site-preview__screens .device-screen + .device-screen {
+  width: min(44%, 14.5rem);
 }
 .site-steps ol,
 .site-pair {
@@ -575,47 +573,26 @@
   color: var(--muted-foreground);
   font-size: 0.8125rem;
 }
-/* Devices are drawn, not photographed: flat graphite, thin bezels, no reflections. */
+/* Phones are drawn, not photographed: flat graphite, a thin bezel, no reflections. */
 .device-screen {
   position: relative;
-  width: min(100%, 38rem);
+  width: min(100%, 13rem);
   margin-inline: auto;
 }
 .device-screen__body {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  aspect-ratio: 390 / 820;
+  padding: 3%;
+  border-radius: 16% / 7.6%;
   overflow: hidden;
   background: #1c1a17;
   box-shadow:
     0 0 0 1px #3a3632,
     0 2.5rem 5rem rgb(28 26 23 / 16%);
 }
-.device-screen__capture {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  max-width: none;
-  object-fit: cover;
-  object-position: top left;
-  overflow: hidden;
-  background: #e8e8e8;
-}
-.device-screen--phone {
-  width: min(100%, 9rem);
-}
-.device-screen--phone .device-screen__body {
-  aspect-ratio: 390 / 820;
-  padding: 3%;
-  border-radius: 16% / 7.6%;
-}
-.device-screen--phone .device-screen__capture {
-  border-radius: 13.8% / 6.4%;
-  object-position: top;
-}
-.device-screen--phone .device-screen__body::after {
+.device-screen__body::after {
   content: "";
   position: absolute;
   top: 2.6%;
@@ -625,41 +602,18 @@
   border-radius: 999px;
   background: #0e0d0b;
 }
-.device-screen--laptop .device-screen__body {
-  width: 86%;
-  margin-inline: auto;
-  padding: 1.5% 1.5% 1.9%;
-  border-radius: 2.4% 2.4% 0 0 / 3.8% 3.8% 0 0;
-}
-.device-screen--laptop .device-screen__capture {
-  aspect-ratio: 16 / 10;
-  border-radius: 0.9% / 1.4%;
-}
-.device-screen__base {
+.device-screen__capture {
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 54;
-  border-radius: 0.125rem 0.125rem 0.875rem 0.875rem;
-  background: #d8d2c6;
-}
-.device-screen__base::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 43%;
-  width: 14%;
-  height: 36%;
-  border-radius: 0 0 0.5rem 0.5rem;
-  background: #bdb6a8;
-}
-.device-screen--tablet .device-screen__body {
-  padding: 3%;
-  border-radius: 6% / 7.7%;
-}
-.device-screen--tablet .device-screen__capture {
-  aspect-ratio: 4 / 3;
-  border-radius: 3% / 4%;
+  height: 100%;
+  min-height: 0;
+  max-width: none;
+  border-radius: 13.8% / 6.4%;
+  object-fit: cover;
+  object-position: top;
+  overflow: hidden;
+  background: #e8e8e8;
 }
 /* Drawn phone screens use the platform face, as the product does. */
 .ask-demo,
@@ -670,52 +624,88 @@
   text-align: left;
 }
 .ask-demo {
+  position: relative;
   height: 100%;
-  gap: 0.75rem;
-  padding: 23% 4.5% 6%;
-  background: #f4f3f0;
+  background: #fbfaf8;
   color: #1c1a17;
+  container-type: inline-size;
+}
+.ask-demo > img {
+  width: 100%;
+  height: auto;
+}
+.ask-demo__sheet {
+  position: relative;
+  flex: 1;
+  margin-top: -8cqw;
+  padding: 4.5cqw;
+  border-radius: 8cqw 8cqw 0 0;
+  background: #fbfaf8;
+}
+/* The rest of the stack shows as two edges under the card, as it does in the app. */
+.ask-demo__stack {
+  position: relative;
+  padding-bottom: 3.6cqw;
+}
+.ask-demo__stack::before,
+.ask-demo__stack::after {
+  content: "";
+  position: absolute;
+  inset: auto 3.5cqw 1.8cqw;
+  height: 12cqw;
+  border-radius: 0 0 6cqw 6cqw;
+  background: #dddbd7;
+}
+.ask-demo__stack::after {
+  z-index: -1;
+  inset: auto 7cqw 0;
+  background: #cfccc6;
+}
+.ask-demo__sheet {
+  isolation: isolate;
+}
+.ask-demo__card {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  align-content: start;
+  gap: 1.6cqw;
+  min-height: 45cqw;
+  padding: 4.5cqw;
+  border-radius: 6cqw;
+  background: #eeedeb;
 }
 .public-landing .ask-demo p {
   max-width: none;
+  color: #5e5b56;
+  font-size: max(0.75rem, 4.1cqw);
+  line-height: 1.35;
+}
+.public-landing .ask-demo .ask-demo__question {
   color: inherit;
-  font-size: 0.9375rem;
-  line-height: 1.45;
-}
-.public-landing .ask-demo .ask-demo__title {
-  padding-bottom: 0.625rem;
-  border-bottom: 1px solid #e2ded5;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  text-align: center;
-}
-.public-landing .ask-demo .ask-demo__run {
-  padding-inline: 0.375rem;
-  color: #5e584f;
-  font-size: 0.75rem;
-}
-.ask-demo__card {
-  display: grid;
-  gap: 0.75rem;
-  padding: 0.875rem;
-  border-radius: 1.25rem;
-  background: #fff;
+  font-size: max(1rem, 6cqw);
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 .ask-demo__choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: 2.5cqw;
 }
 .ask-demo__button {
   min-height: 2.75rem;
-  border-radius: 0.75rem;
-  background: #1c1a17;
+  margin-top: auto;
+  border-radius: 999px;
+  background: #00803d;
   color: #fff;
-  font-size: 0.9375rem;
+  font-size: max(0.875rem, 4.3cqw);
   font-weight: 600;
 }
+.ask-demo__choices {
+  margin-top: 1.5cqw;
+}
 .ask-demo__button--quiet {
-  background: #e8e5de;
+  background: #fbfaf8;
   color: #1c1a17;
 }
 .ask-demo__button:focus-visible {
@@ -774,18 +764,14 @@
     order: 2;
     max-height: 24rem;
   }
-  .site-stage .site-stage__tablet {
-    display: none;
+  /* The card sits low on the phone, so this one shows more of the screen. */
+  .site-ask .site-split__object {
+    max-height: 35rem;
   }
-  .site-stage .site-stage__laptop {
-    width: 88%;
-  }
-  .site-stage .site-stage__phone {
-    width: 24%;
-    margin-left: -16%;
-  }
-  .site-preview__screen {
-    --preview-height: 17rem;
+  .site-stage__devices {
+    --phone: 36%;
+    height: 72vw;
+    margin-inline: calc(-1 * var(--site-pad));
   }
 }
 .public-footer a.text-muted-foreground {
@@ -1392,7 +1378,8 @@
 .public-research-prose strong {
   font-weight: 600;
 }
-.public-research-prose code {
+.public-research-prose code,
+.public-guide .public-prose code {
   padding: 0.1em 0.3em;
   border-radius: 0.25rem;
   background: var(--secondary);
@@ -1510,10 +1497,7 @@
   background: var(--card);
 }
 .public-guide-screenshot .device-screen {
-  width: min(100%, 36rem);
-}
-.public-guide-screenshot .device-screen--phone {
-  width: min(100%, 13rem);
+  width: min(100%, 15rem);
 }
 .public-guide-screenshot figcaption {
   color: var(--muted-foreground);
@@ -1557,40 +1541,6 @@
 .public-guide-example [data-slot="item-description"] {
   -webkit-line-clamp: unset;
   overflow: visible;
-}
-
-/* Live examples keep a readable control size inside the drawn frame. */
-.device-screen--live.device-screen--phone {
-  width: min(100%, 21rem);
-}
-.device-screen--live.device-screen--phone .device-screen__body::after {
-  display: none;
-}
-.device-screen__live {
-  overflow: auto;
-  overscroll-behavior: contain;
-  color: var(--foreground);
-  background: white;
-  scrollbar-width: thin;
-}
-.premiere-records h4 {
-  font-size: 1.25rem;
-  font-weight: 650;
-  margin-bottom: 0.75rem;
-  letter-spacing: -0.035em;
-}
-.premiere-records {
-  padding: clamp(0.5rem, 1.5vw, 1.25rem);
-  font-size: 0.875rem;
-  line-height: 1.4;
-}
-.premiere-records > * + *,
-.premiere-records form > * + * {
-  margin-top: 0.5rem;
-}
-
-.device-screen--phone .device-screen__live {
-  overflow: hidden;
 }
 
 /* Header and footer sit on the same edges as the page's tiles. */
@@ -1820,6 +1770,9 @@
   font-size: 0.75rem;
   font-weight: 500;
 }
+.public-guide .public-prose code {
+  overflow-wrap: anywhere;
+}
 .guide-facts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1968,9 +1921,6 @@ img.device-screen__capture {
   transform: translate(var(--drag-x, 0px), var(--drag-y, 0px)) scale(0.985);
   filter: drop-shadow(0 0.6rem 0.8rem #1c1a1720);
   opacity: 0.9;
-  pointer-events: none;
-}
-.landing-grid[data-dragging] iframe {
   pointer-events: none;
 }
 @property --hold-angle {

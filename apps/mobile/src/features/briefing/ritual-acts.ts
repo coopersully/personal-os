@@ -1,11 +1,15 @@
 import {
   createTaskInputSchema,
+  type KnowledgeMutationInput,
+  localClockAt,
+  localDateTimeToUtc,
+  parseLocalDate,
   type TaskWorkspaceItem,
   type TodayGlanceTomorrowItem,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAuth } from "../auth/context";
 import { sentenceTitle } from "../knowledge/presentation";
 import {
@@ -13,6 +17,7 @@ import {
   allPages,
   itemKey,
   planWithUndo,
+  refreshTaskReads,
   uniqueItems,
   useTaskAction,
   useTaskApi,
@@ -28,8 +33,11 @@ export type SortChoice = "done" | "drop";
 
 type Undo = () => Promise<unknown>;
 const undoAll = async (undos: readonly Undo[]) => {
-  // Last first, so a change made on top of another comes off before it.
-  for (const undo of [...undos].reverse()) await undo();
+  let refused: unknown;
+  // Last first, so a change made on top of another comes off before it. One that is refused, because
+  // the item changed since, doesn't keep the others from going back.
+  for (const undo of [...undos].reverse()) await undo().catch((error) => (refused ??= error));
+  if (refused) throw refused;
 };
 
 /** "3 done, 1 moved": what sorting the day did, as its saved answer. */
@@ -49,9 +57,13 @@ export function sortedLine(count: { done: number; moved: number; dropped: number
 export function tomorrowPlan(item: TaskWorkspaceItem, day: LocalDay) {
   const target = dayAhead(day, 1);
   const reserved = item.kind === "task" ? item.record.scheduledAt : null;
-  const from = Date.parse(dayAhead(day, 0).at);
-  const kept = (at: string) =>
-    new Date(Date.parse(target.at) + Date.parse(at) - from).toISOString();
+  // The same time on the clock, also when the clocks change overnight.
+  const kept = (at: string) => {
+    const clock = localClockAt(new Date(at), day.timeZone);
+    return clock
+      ? localDateTimeToUtc(parseLocalDate(target.date), clock.minute, day.timeZone).toISOString()
+      : target.at;
+  };
   const today = (at: string | null) => !!at && at >= day.from && at < day.to;
   const { dueAt } = item.record;
   return {
@@ -119,16 +131,28 @@ export function useRitualActs() {
     await undo();
     void reread();
   };
-  const newTask = (title: string, extra: object = {}) =>
-    api.createTask(
-      createTaskInputSchema.parse({
-        title: title.slice(0, 240),
-        // A long thought keeps every word in the task's notes.
-        ...(title.length > 240 && { notes: title }),
-        idempotencyKey: randomUUID(),
-        ...extra,
-      }),
+  // A try whose answer got lost may still have been saved. Trying the same thing again reuses its
+  // key, so it can't be added twice; once it is confirmed, the same words are something new.
+  const keys = useRef(new Map<string, string>());
+  async function once<T>(body: object, save: (key: string) => Promise<T>) {
+    const words = JSON.stringify(body);
+    const key = keys.current.get(words) ?? randomUUID();
+    keys.current.set(words, key);
+    const saved = await save(key);
+    keys.current.delete(words);
+    return saved;
+  }
+  const newTask = (title: string, extra: object = {}) => {
+    const body = {
+      title: title.slice(0, 240),
+      // A long thought keeps every word in the task's notes.
+      ...(title.length > 240 && { notes: title }),
+      ...extra,
+    };
+    return once(body, (idempotencyKey) =>
+      api.createTask(createTaskInputSchema.parse({ ...body, idempotencyKey })),
     );
+  };
 
   async function put(items: readonly TaskWorkspaceItem[], added: string) {
     const undos: Undo[] = [];
@@ -147,6 +171,8 @@ export function useRitualActs() {
         } catch (error) {
           // All or none: what was already moved up goes back before the step says it failed.
           await undoAll(undos).catch(() => {});
+          // Those items have new revisions now, which the next try needs.
+          await refreshTaskReads(client);
           throw error;
         }
       },
@@ -220,8 +246,8 @@ export function useRitualActs() {
       );
     return run(
       "Saving to memory…",
-      () =>
-        api.saveKnowledge({
+      () => {
+        const memory: Omit<KnowledgeMutationInput, "mutationKey"> = {
           content: {
             kind: "fact",
             value: {
@@ -233,11 +259,21 @@ export function useRitualActs() {
           scope: { workspace: null },
           tags: ["personal"],
           evidence: [{ type: "statement", wording: text }],
-          mutationKey: randomUUID(),
-        }),
+        };
+        return once(memory, (mutationKey) => api.saveKnowledge({ ...memory, mutationKey }));
+      },
       undefined,
       undefined,
       () => ({ message: "Remembered" }),
+      async (saved) => {
+        if (saved.outcome === "readable")
+          await api.updateKnowledge({
+            action: "trash",
+            recordId: saved.recordId,
+            expectedRevision: saved.record.revision,
+            mutationKey: randomUUID(),
+          });
+      },
     );
   }
 
@@ -264,28 +300,29 @@ export function useRitualActs() {
       },
     );
   /** Moves a planned task an hour later. */
-  const pushBack = (item: TodayGlanceTomorrowItem, clock: (at: string) => string) => {
-    const at = new Date(Date.parse(item.at) + 60 * 60_000).toISOString();
-    return run(
+  const pushBack = (item: TodayGlanceTomorrowItem, clock: (at: string) => string) =>
+    run(
       "Moving it later…",
       async () => {
         const { id, revision, scheduledAt } = await api.getTask(item.recordId);
+        // An hour after when it is planned now, which can be newer than what the step shows.
+        const at = new Date(Date.parse(scheduledAt ?? item.at) + 60 * 60_000).toISOString();
         const saved = await api.updateTask(id, { scheduledAt: at, expectedRevision: revision });
-        return () => api.updateTask(id, { scheduledAt, expectedRevision: saved.revision });
+        const undo = () => api.updateTask(id, { scheduledAt, expectedRevision: saved.revision });
+        return { at, undo };
       },
-      () => {
+      ({ at }) => {
         mark(item.recordId, `Now ${clock(at)}`);
         void reread();
       },
       undefined,
-      () => ({ message: `Moved to ${clock(at)}` }),
-      async (undo) => {
+      ({ at }) => ({ message: `Moved to ${clock(at)}` }),
+      async ({ undo }) => {
         await undo();
         mark(item.recordId);
         void reread();
       },
     );
-  };
   return { pending, put, sort, send, remind, pushBack, set };
 }
 export type RitualActs = ReturnType<typeof useRitualActs>;

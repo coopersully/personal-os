@@ -4,7 +4,7 @@ import type { RitualStep, TodayGlanceTomorrowItem } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useRitualActs } from "./ritual-acts";
+import { tomorrowPlan, useRitualActs } from "./ritual-acts";
 import { RitualStepSheet } from "./ritual-steps";
 
 vi.mock("react", async () => {
@@ -27,7 +27,10 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
-vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
+let made = 0;
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => `00000000-0000-4000-8000-${String(++made).padStart(12, "0")}`,
+}));
 vi.mock("expo-haptics", () => ({}));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
@@ -133,7 +136,12 @@ beforeEach(() => {
     getTask: vi.fn(
       async (id: string) => task(id, id, { scheduledAt: "2026-12-08T11:00:00Z" }).record,
     ),
-    saveKnowledge: vi.fn(async () => ({})),
+    saveKnowledge: vi.fn(async () => ({
+      outcome: "readable",
+      recordId: "m",
+      record: { revision: 1 },
+    })),
+    updateKnowledge: vi.fn(async () => ({})),
     getTodayGlance: vi.fn(async () => ({ timeZone: "UTC", tomorrow: [] })),
   };
 });
@@ -198,9 +206,10 @@ it("starts from the saved pick, and leaves nothing half done when it fails", asy
   type("Something new", "Milk");
   press("Put 2 first");
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
-  // The task that had moved up goes back, and the step stays open.
+  // The task that had moved up goes back, and the step stays open on what To-do says now.
   expect(h.api.updateTask).toHaveBeenCalledTimes(2);
   expect(answer).not.toHaveBeenCalled();
+  await waitFor(() => expect(h.api.listTaskWorkspace?.mock.calls.length).toBeGreaterThan(2));
   fireEvent.click(deck);
   expect(deck).toHaveAttribute("aria-checked", "false");
   type("Something new", "");
@@ -393,4 +402,84 @@ it("keeps a written line, adds it to To-do, or remembers it", async () => {
   press("Remember it");
   await waitFor(() => expect(answer).toHaveBeenCalledWith(long));
   expect(h.toast.success).toHaveBeenCalledWith("Remembered", expect.anything());
+  // The second try carries the first one's key, so a lost reply can't leave two memories.
+  const [first, second] = h.api.saveKnowledge?.mock.calls.map(([input]) => input.mutationKey) ?? [];
+  expect(second).toBe(first);
+  await undo();
+  expect(h.api.updateKnowledge).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "trash", recordId: "m", expectedRevision: 1 }),
+  );
+});
+
+it("adds a line once however often it is tried, and again when it is written again", async () => {
+  h.api.createTask?.mockRejectedValueOnce(new Error("offline"));
+  open({ label: "On your mind" });
+  type("On your mind", "Fix the bike");
+  fireEvent.click(screen.getByRole("radio", { name: "Add to To‑do" }));
+  for (const tries of [1, 2, 3]) {
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add to To‑do" })).toBeEnabled());
+    press("Add to To‑do");
+    await waitFor(() => expect(h.api.createTask).toHaveBeenCalledTimes(tries));
+  }
+  const keys = h.api.createTask?.mock.calls.map(([input]) => input.idempotencyKey) ?? [];
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+});
+
+it("puts back everything it can when one item changed since", async () => {
+  h.api.listTaskWorkspace?.mockResolvedValue(page([task("a", "Deck"), task("b", "Gym")]));
+  open(sort);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Deck" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Gym" }));
+  press("Done");
+  await waitFor(() => expect(answer).toHaveBeenCalledWith("2 done"));
+  h.api.reopenTask?.mockRejectedValueOnce(new Error("Changed elsewhere"));
+  await undo();
+  expect(h.api.reopenTask?.mock.calls.map(([id]) => id)).toEqual(["b", "a"]);
+  // It still says that not all of it went back.
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+});
+
+it("moves a plan an hour after where it is now, not where the step last saw it", async () => {
+  h.api.getTodayGlance?.mockResolvedValue({
+    timeZone: "UTC",
+    tomorrow: [tomorrow("planned", "Write", "2026-12-08T09:00:00Z")],
+  });
+  open(ahead);
+  press((await screen.findByRole("button", { name: /^Move later/ })).getAttribute("aria-label")!);
+  expect(await screen.findByText(/^Now 12:00\sPM$/)).toBeVisible();
+});
+
+it("keeps the time on the clock when the clocks change overnight", () => {
+  const day = {
+    date: "2026-03-07",
+    from: "2026-03-07T05:00:00.000Z",
+    to: "2026-03-08T05:00:00.000Z",
+    timeZone: "America/New_York",
+  };
+  // 1:30 AM before the change, and 1:30 AM the next day, which is still before it.
+  const early = task("a", "Early", { scheduledAt: "2026-03-07T06:30:00.000Z" });
+  expect(tomorrowPlan(early as never, day as never).task.scheduledAt).toBe(
+    "2026-03-08T06:30:00.000Z",
+  );
+  const evening = reminder("b", "Call", "2026-03-07T23:00:00.000Z");
+  expect(tomorrowPlan(evening as never, day as never).reminder.dueAt).toBe(
+    "2026-03-08T22:00:00.000Z",
+  );
+});
+
+it("changes nothing from a step that is only looked at once the ritual is over", async () => {
+  h.api.listTaskWorkspace?.mockResolvedValue(page([task("a", "Deck")]));
+  for (const step of [pick, sort]) {
+    open(step, { over: true });
+    expect(await screen.findByRole("checkbox", { name: /^Deck/ })).toBeDisabled();
+    press("Done");
+    cleanup();
+  }
+  open({ label: "On your mind" }, { value: "Fix the bike", over: true });
+  expect(screen.queryByRole("radio")).toBeNull();
+  press("Done");
+  expect(back).toHaveBeenCalledTimes(3);
+  expect(answer).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
 });

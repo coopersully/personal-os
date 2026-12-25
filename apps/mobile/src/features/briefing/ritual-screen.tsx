@@ -65,8 +65,10 @@ export function RitualScreen(props: RitualScreenProps) {
   const left = progress.steps.length - doneCount;
   const back = () => setOpenId(null);
   const press = (step: RitualStep, done: boolean) => {
-    if (ritualStepWay(step) === "check") onAnswer(step, !done);
-    else setOpenId(step.id);
+    if (ritualStepWay(step) === "check") {
+      // The last tick is finishing the ritual, so it can't be taken back while that saves.
+      if (left) onAnswer(step, !done);
+    } else setOpenId(step.id);
   };
   const [title, line] = over
     ? [`${name} done`, props.after]
@@ -135,7 +137,8 @@ export function RitualScreen(props: RitualScreenProps) {
               over={over}
               onAnswer={(value) => {
                 onAnswer(open, value);
-                back();
+                // A slow step can finish after another one was opened; that one stays.
+                setOpenId((now) => (now === open.id ? null : now));
               }}
               onBack={back}
               onLeave={onClose}

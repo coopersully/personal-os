@@ -443,6 +443,31 @@ describe.sequential("ritual account lifecycle", () => {
     );
     expect(saved.current?.status).toBe(status);
   });
+  it("counts a step as read only once its tick was submitted", async () => {
+    await clear();
+    clock = new Date("2026-10-07T12:00:00Z");
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning check-in",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [
+        { id: "look", label: "Look", kind: "checkbox", type: "show", source: "today.glance" },
+        { id: "water", label: "Water", kind: "checkbox" },
+      ],
+    });
+    let current = (await service.current(context())).current!;
+    for (const [stepId, submitted, status] of [
+      ["look", false, "pending"],
+      ["water", true, "pending"],
+      ["look", true, "completed"],
+    ] as const) {
+      const input = { ...mutation(current.revision), value: true, submitted, tracksReading: true };
+      current = (await service.saveResponse(current.id, stepId, input, context())).current!;
+      expect(current.status).toBe(status);
+    }
+  });
   it("finishes a ritual made only of reading once all of it was read", async () => {
     await clear();
     clock = new Date("2026-10-07T12:00:00Z");

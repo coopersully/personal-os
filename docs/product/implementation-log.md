@@ -8,8 +8,10 @@
   line to To-do or memory. Each change is one toast with Undo.
 - Today's ritual card is a small landscape. The ritual editor asks one question per step: how do you want to
   do it? Optional is gone from it, because every step can be left out.
-- The API accepts a tick for a step that is only read, and completes a ritual once any one step is done.
-- Migration 0282 gives the untouched default steps their new behavior. Deploy the API before the iPhone build.
+- The API accepts a tick for a step that is only read, and lets a person finish
+  a ritual early once any one step is done. It still finishes by itself when every step is.
+- Migration 0282 gives steps that still carry a default's name their new behavior, keeps their days, and
+  raises the definition's revision. Deploy the API before the iPhone build.
   See the [checklist](../issues/rituals-any-order.md). Not yet released.
 
 ## 2026-12-24 — A tap never leaves an iPhone page half faded

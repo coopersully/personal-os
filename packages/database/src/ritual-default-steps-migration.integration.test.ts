@@ -23,7 +23,7 @@ describe.sequential("default ritual steps across migration 0282", () => {
     await container?.stop();
   });
 
-  it("makes untouched default steps act and leaves every other step alone", async () => {
+  it("makes steps with a default name act, as a new revision, and leaves every other step alone", async () => {
     const truncated = join(scratch, "before-0282");
     await cp(current, truncated, { recursive: true });
     const journalPath = join(truncated, "meta/_journal.json");
@@ -56,8 +56,8 @@ describe.sequential("default ritual steps across migration 0282", () => {
         checkbox("timed", "Glance at tomorrow", { timerMinutes: 2 }),
         { id: "text", label: "Check off what got done", kind: "short_text" },
       ];
-      const data = { title: "Morning", steps } as never;
-      const typed = { title: "Evening", steps: [steps[6]] } as never;
+      const data = { title: "Morning", revision: 3, steps } as never;
+      const typed = { title: "Evening", revision: 1, steps: [steps[6]] } as never;
       await database.db.insert(ritualDefinitions).values([
         { userId: user.id, template: "morning", data },
         { userId: user.id, template: "evening", data: typed },
@@ -68,24 +68,28 @@ describe.sequential("default ritual steps across migration 0282", () => {
       const rows = await database.db.execute<{ template: string; data: unknown }>(
         sql`SELECT template, data FROM ritual_definitions ORDER BY template DESC`,
       );
+      const upgraded = {
+        title: "Morning",
+        revision: 4,
+        steps: [
+          steps[0],
+          { ...steps[1], type: "show", source: "today.glance" },
+          { ...steps[2], kind: "short_text", suggest: "today.tasks" },
+          { ...steps[3], kind: "short_text", suggest: "today.sort" },
+          { ...steps[4], suggest: "tomorrow" },
+          steps[5],
+          steps[6],
+        ],
+      };
       expect(rows.rows).toEqual([
-        {
-          template: "morning",
-          data: {
-            title: "Morning",
-            steps: [
-              steps[0],
-              { ...steps[1], type: "show", source: "today.glance" },
-              { ...steps[2], kind: "short_text", suggest: "today.tasks" },
-              { ...steps[3], kind: "short_text", suggest: "today.sort" },
-              { ...steps[4], suggest: "tomorrow" },
-              steps[5],
-              steps[6],
-            ],
-          },
-        },
+        { template: "morning", data: upgraded },
         { template: "evening", data: typed },
       ]);
+      // Settings opened before the change now conflict instead of saving the old steps back.
+      const history = await database.db.execute<{ revision: number; data: unknown }>(
+        sql`SELECT revision, data FROM ritual_definition_revisions`,
+      );
+      expect(history.rows).toEqual([{ revision: 4, data: upgraded }]);
     } finally {
       await database.close();
     }

@@ -13,7 +13,7 @@ import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { errorMessage } from "../tasks/data";
-import { afterRitual, ritualLiveActivity, TodayRitualCard } from "./ritual-card";
+import { afterRitual, marksThatFit, ritualLiveActivity, TodayRitualCard } from "./ritual-card";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -266,6 +266,11 @@ it("keeps a one-day streak quiet, and counts the marks that don't fit", async ()
   expect(screen.getByText("+3")).toBeVisible();
 });
 
+it("shows only as many marks as fit across the card", () => {
+  // The card on a 320, 390 and 1100 point wide page, and before it has been measured.
+  expect([284, 354, 620, 0].map(marksThatFit)).toEqual([6, 7, 7, 7]);
+});
+
 it("says so when a ritual has only one step", async () => {
   serve(occurrence([checkbox("water", "Drink water")]));
   mount();
@@ -313,6 +318,58 @@ it("takes a tick back with a second tap", async () => {
   expect(tile(sheet, "Drink water")).toHaveAttribute("aria-checked", "false");
   await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(2));
   expect(saved(1)[2]).toEqual(expect.objectContaining({ value: false }));
+});
+
+it("doesn't take back the last tick while it is finishing the ritual", async () => {
+  serve(occurrence([checkbox("water", "Drink water")]));
+  mount();
+  const sheet = await openSheet();
+  tap(sheet, "Drink water");
+  tap(sheet, "Drink water");
+  expect(tile(sheet, "Drink water")).toHaveAttribute("aria-checked", "true");
+  expect(await sheet.findByText("Morning done")).toBeVisible();
+  expect(h.api.saveRitualResponse).toHaveBeenCalledOnce();
+});
+
+it("leaves another step open when a slow one finishes behind it", async () => {
+  const step = (id: string, label: string, extra: object = {}): RitualStep => ({
+    ...checkbox(id, label),
+    kind: "short_text",
+    ...extra,
+  });
+  serve(
+    occurrence([step("sort", "Sort", { suggest: "today.sort" }), step("mind", "On your mind")]),
+  );
+  let finish = () => {};
+  const item = {
+    kind: "task",
+    record: { id: "a", title: "Deck", lifecycle: "open", revision: 1, dueAt: null },
+  };
+  Object.assign(h.api, {
+    listTaskWorkspace: vi.fn(async () => ({
+      items: [{ ...item, record: { ...item.record, workDay: "2026-12-07", scheduledAt: null } }],
+      nextCursor: null,
+    })),
+    completeTask: vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...item.record, revision: 2 });
+        }),
+    ),
+  });
+  mount();
+  const sheet = await openSheet();
+  tap(sheet, "Sort");
+  fireEvent.click(await sheet.findByRole("checkbox", { name: "Deck" }));
+  press(sheet, "Done");
+  press(sheet, "Back");
+  tap(sheet, "On your mind");
+  const words = sheet.getByRole("textbox", { name: "On your mind" });
+  fireEvent.change(words, { target: { value: "Half a thought" } });
+  finish();
+  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledOnce());
+  expect(saved(0)[1]).toBe("sort");
+  expect(sheet.getByDisplayValue("Half a thought")).toBeVisible();
 });
 
 it("finishes early without a toast, leaving the rest undone", async () => {

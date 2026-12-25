@@ -59,10 +59,11 @@ function Sheet({
   why,
   aside = [],
   main,
+  over,
   onBack,
   children,
 }: PropsWithChildren<
-  Pick<RitualStepProps, "step" | "onBack"> & {
+  Pick<RitualStepProps, "step" | "over" | "onBack"> & {
     why?: string | null | undefined;
     aside?: RitualButton[];
     main: RitualButton;
@@ -109,7 +110,11 @@ function Sheet({
         {children}
       </ScrollView>
       <View style={{ paddingHorizontal: 16 }}>
-        <RitualButtons quiet={[{ label: "Back", onPress: onBack }, ...aside]} main={main} />
+        {/* Once the ritual is over a step is only there to look at, so its button just closes it. */}
+        <RitualButtons
+          quiet={over ? [] : [{ label: "Back", onPress: onBack }, ...aside]}
+          main={over ? { label: "Done", onPress: onBack } : main}
+        />
       </View>
     </Arrived>
   );
@@ -233,12 +238,13 @@ function RowButton({
 
 const Waiting = () => <ActivityIndicator accessibilityLabel="Loading" color={c.ink} />;
 
-function TimerStep({ step, onAnswer, onBack }: RitualStepProps) {
+function TimerStep({ step, over, onAnswer, onBack }: RitualStepProps) {
   const minutes = step.timerMinutes ?? 1;
   const timer = useRitualTimer(minutes);
   return (
     <Sheet
       step={step}
+      over={over}
       why={`${minutes === 1 ? "One minute" : `${minutes} minutes`}. Stop whenever.`}
       onBack={onBack}
       aside={[{ label: timer.label, onPress: timer.toggle }]}
@@ -254,7 +260,7 @@ function TimerStep({ step, onAnswer, onBack }: RitualStepProps) {
   );
 }
 
-function PickStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
+function PickStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProps) {
   const { items, failed, day } = useRitualTasks("pick");
   const before = typeof value === "string" ? ritualPicks(value) : [];
   // Null until the person changes it, so the saved picks show as soon as the tasks have loaded.
@@ -280,6 +286,7 @@ function PickStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
   return (
     <Sheet
       step={step}
+      over={over}
       why="Pick up to three. They go to the top of To‑do."
       onBack={onBack}
       main={{
@@ -298,7 +305,7 @@ function PickStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
             const key = itemKey(item);
             const at = chosen.indexOf(key);
             const on = at >= 0;
-            const full = !on && count >= ritualPickLimit;
+            const full = over || (!on && count >= ritualPickLimit);
             const detail = itemLine(item, day);
             return (
               <Pressable
@@ -310,7 +317,11 @@ function PickStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
                 onPress={() =>
                   setChanged(on ? chosen.filter((other) => other !== key) : [...chosen, key])
                 }
-                style={{ ...row, backgroundColor: on ? c.ink : c.field, opacity: full ? 0.5 : 1 }}
+                style={{
+                  ...row,
+                  backgroundColor: on ? c.ink : c.field,
+                  opacity: full && !over ? 0.5 : 1,
+                }}
               >
                 <Mark fill={on ? c.accent : undefined}>
                   {on && (
@@ -335,7 +346,7 @@ function PickStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
           onChangeText={setAdded}
           maxLength={240}
           returnKeyType="done"
-          editable={!!added || chosen.length < ritualPickLimit}
+          editable={!over && (!!added || chosen.length < ritualPickLimit)}
           style={field}
         />
       </View>
@@ -345,7 +356,7 @@ function PickStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-function SortStep({ step, acts, onAnswer, onBack }: RitualStepProps) {
+function SortStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) {
   const { items, failed } = useRitualTasks("sort");
   const [choices, setChoices] = useState<Record<string, SortChoice>>({});
   const choose = (key: string, choice: SortChoice) =>
@@ -361,6 +372,7 @@ function SortStep({ step, acts, onAnswer, onBack }: RitualStepProps) {
   return (
     <Sheet
       step={step}
+      over={over}
       why={
         items?.length
           ? `${of("done")} done. ${plural(of(), "moves", "move")} to tomorrow${of("drop") ? `, ${of("drop")} dropped` : ""}.`
@@ -387,7 +399,8 @@ function SortStep({ step, acts, onAnswer, onBack }: RitualStepProps) {
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityLabel={title}
-                  accessibilityState={{ checked: done }}
+                  accessibilityState={{ checked: done, disabled: over }}
+                  disabled={over}
                   onPress={() => choose(key, "done")}
                   style={{ ...row, flex: 1, backgroundColor: c.field }}
                 >
@@ -405,6 +418,7 @@ function SortStep({ step, acts, onAnswer, onBack }: RitualStepProps) {
                     }
                     words={drop ? "Dropped" : "Tomorrow"}
                     on={drop}
+                    disabled={over}
                     onPress={() => choose(key, "drop")}
                   />
                 )}
@@ -437,9 +451,10 @@ function LookAheadStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) 
   return (
     <Sheet
       step={step}
+      over={over}
       why={first && `Your first thing is at ${clock(first.at)}.`}
       onBack={onBack}
-      main={{ label: "Done", onPress: () => (over ? onBack() : onAnswer(true)) }}
+      main={{ label: "Done", onPress: () => onAnswer(true) }}
     >
       {items.length ? (
         <View style={{ gap: 8 }}>
@@ -457,7 +472,7 @@ function LookAheadStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) 
                     label={`${set ?? does}: ${item.title}`}
                     words={set ?? does}
                     on={!!set}
-                    disabled={!!set || acts.pending}
+                    disabled={over || !!set || acts.pending}
                     onPress={() => void (event ? acts.remind(item) : acts.pushBack(item, clock))}
                   />
                 )}
@@ -480,11 +495,12 @@ function LookAheadStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) 
   );
 }
 
-function RateStep({ step, value, onAnswer, onBack }: RitualStepProps) {
+function RateStep({ step, value, over, onAnswer, onBack }: RitualStepProps) {
   const [chosen, setChosen] = useState(typeof value === "string" ? value : null);
   return (
     <Sheet
       step={step}
+      over={over}
       why={step.trackerId ? "Goes on your habit." : null}
       onBack={onBack}
       main={{
@@ -531,11 +547,12 @@ function RateStep({ step, value, onAnswer, onBack }: RitualStepProps) {
   );
 }
 
-function ChooseStep({ step, value, onAnswer, onBack }: RitualStepProps) {
+function ChooseStep({ step, value, over, onAnswer, onBack }: RitualStepProps) {
   const [chosen, setChosen] = useState(typeof value === "string" ? value : null);
   return (
     <Sheet
       step={step}
+      over={over}
       onBack={onBack}
       main={{
         label: "Done",
@@ -575,13 +592,13 @@ const destinations: Record<WriteTo, string> = {
   memory: "Remember it",
 };
 
-function WriteStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
+function WriteStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProps) {
   const [draft, setDraft] = useState(typeof value === "string" ? value : "");
   const [to, setTo] = useState<WriteTo>("keep");
   const free = step.kind === "short_text";
   // "7:30" is how people write it; answers are stored as "07:30".
   const answer = step.kind === "time" ? draft.trim().replace(/^(\d):/, "0$1:") : draft.trim();
-  const valid = ritualAnswerIsValid(step, answer) && !acts.pending;
+  const valid = !over && ritualAnswerIsValid(step, answer) && !acts.pending;
   const save = async () => {
     if (!valid) return;
     if (to === "keep" || (await acts.send(answer, to))) onAnswer(answer);
@@ -589,6 +606,7 @@ function WriteStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
   return (
     <Sheet
       step={step}
+      over={over}
       why={free ? "One line is plenty." : null}
       onBack={onBack}
       main={{
@@ -600,6 +618,7 @@ function WriteStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
       <TextInput
         accessibilityLabel={step.label}
         value={draft}
+        editable={!over}
         onChangeText={setDraft}
         multiline={free}
         maxLength={5000}
@@ -611,7 +630,7 @@ function WriteStep({ step, value, acts, onAnswer, onBack }: RitualStepProps) {
         placeholderTextColor={c.secondary}
         style={{ ...field, ...(free && { minHeight: 116, textAlignVertical: "top" as const }) }}
       />
-      {free && (
+      {free && !over && (
         <View accessibilityRole="radiogroup" accessibilityLabel="Then what?" style={{ gap: 8 }}>
           <Text style={{ color: c.ink, fontSize: 15, fontWeight: "600", paddingHorizontal: 6 }}>
             Then what?
@@ -663,8 +682,9 @@ function SourceStep({ step, template, over, onAnswer, onBack, onLeave }: RitualS
   return (
     <Sheet
       step={step}
+      over={over}
       onBack={onBack}
-      main={{ label: "Done", onPress: () => (over ? onBack() : onAnswer(true)) }}
+      main={{ label: "Done", onPress: () => onAnswer(true) }}
     >
       <RitualSourceItems source={source} onOpen={(path) => source.open(path, onLeave)} />
     </Sheet>

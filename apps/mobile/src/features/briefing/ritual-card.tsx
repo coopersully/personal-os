@@ -48,9 +48,13 @@ const ritualName = (occurrence: RitualOccurrence) => occurrence.definition.title
 
 type Draft = { value: string | boolean; token: number };
 
-/** How many step marks fit across the card before the rest become a number. */
-const cardMarks = 7;
 const cardHeight = 178;
+const cardPadding = 18;
+const markSize = 34;
+const markGap = 8;
+/** How many step marks fit across the card, seven at most, before the rest become a number. */
+export const marksThatFit = (width: number) =>
+  width ? Math.min(7, Math.floor((width - 2 * cardPadding + markGap) / (markSize + markGap))) : 7;
 
 /**
  * The due ritual as a small landscape at the foot of Today's header. The whole card opens it; it never
@@ -332,7 +336,8 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   const palette = ritualPalette(phase);
   const streak = snapshot.state.streakCount ?? 0;
   const left = ritualLeft(progress);
-  const marks = progress.steps.slice(0, total > cardMarks ? cardMarks - 1 : total);
+  const fit = marksThatFit(width);
+  const marks = progress.steps.slice(0, total > fit ? fit - 1 : total);
   return (
     <>
       {due && progress.current && (
@@ -350,7 +355,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
               overflow: "hidden",
               justifyContent: "space-between",
               gap: 12,
-              paddingHorizontal: 18,
+              paddingHorizontal: cardPadding,
               paddingTop: 16,
               paddingBottom: 14,
               backgroundColor: palette.hills[2],
@@ -390,7 +395,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
               {left}
             </Text>
           </View>
-          <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flexDirection: "row", gap: markGap }}>
             {marks.map(({ step, done }) => (
               <CardMark key={step.id} fill={done ? palette.tick : ritualSheet.paper}>
                 <Icon name={done ? "save" : stepLook(step).icon} size={18} color={palette.onTick} />
@@ -451,9 +456,9 @@ function CardMark({ fill, children }: PropsWithChildren<{ fill: string }>) {
   return (
     <View
       style={{
-        width: 34,
-        height: 34,
-        borderRadius: 17,
+        width: markSize,
+        height: markSize,
+        borderRadius: markSize / 2,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: fill,

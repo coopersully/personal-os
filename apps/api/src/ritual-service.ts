@@ -747,7 +747,9 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           occurrence.definition.steps.some(
             (other) =>
               ritualStepType(other) === "show" &&
-              !occurrence.responses.some((row) => row.stepId === other.id && row.value === true),
+              !occurrence.responses.some(
+                (row) => row.stepId === other.id && row.submitted && row.value === true,
+              ),
           );
         const finished = input.submitted && !unread && ritualIsFullyAnswered(occurrence);
         if (finished) {

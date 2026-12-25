@@ -75,3 +75,28 @@ describe("iCloud calendar sync position", () => {
     );
   });
 });
+
+describe("iCloud calendar writes", () => {
+  it.each([
+    [403, "create"],
+    [412, "update"],
+    [423, "delete"],
+  ] as const)("reports a %i refusal of a %s as iCloud's answer", async (status, action) => {
+    const { connector } = icloud(timed, {
+      createCalendarObject: vi.fn(async () => reply(status)),
+      deleteCalendarObject: vi.fn(async () => reply(status)),
+      updateCalendarObject: vi.fn(async () => reply(status)),
+    });
+    const write = {
+      create: () => connector.createEvent(credentials, calendarId, newEvent),
+      delete: () => connector.deleteEvent(credentials, eventId, "etag-1"),
+      update: () =>
+        connector.updateEvent(credentials, calendarId, eventId, "etag-1", { title: "Changed" }),
+    }[action];
+
+    await expect(write()).rejects.toMatchObject({
+      code: `icloud_calendar_${action}_rejected`,
+      status,
+    });
+  });
+});

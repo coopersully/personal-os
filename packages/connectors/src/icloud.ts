@@ -435,7 +435,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           code: "icloud_calendar_create_rejected",
           disposition: "operator",
           message: "iCloud rejected the new calendar event.",
-          status: 502,
+          status: response.status,
         });
       }
       const remoteEventId = new URL(filename, calendar.url).toString();
@@ -457,7 +457,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           code: "icloud_calendar_delete_rejected",
           disposition: "operator",
           message: "iCloud rejected the calendar event deletion.",
-          status: 502,
+          status: response.status,
         });
       }
     },
@@ -1259,7 +1259,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           code: "icloud_calendar_update_rejected",
           disposition: "operator",
           message: "iCloud rejected the calendar event update.",
-          status: 502,
+          status: response.status,
         });
       }
       const updatedEtag = response.headers.get("etag") ?? existing.etag;

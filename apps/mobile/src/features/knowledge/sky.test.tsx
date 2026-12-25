@@ -559,7 +559,8 @@ it("settings_and_evidence_stay_on_their_own_page_through_a_change", async () => 
   await screen.findByRole("heading", { name: "Sam is your roommate" });
   press("Dispute memory");
   await told("success", "Memory disputed.");
-  press("Correct it");
+  // The page reads the changed memory again before it offers anything.
+  fireEvent.click(await screen.findByRole("button", { name: "Correct it" }));
   await screen.findByRole("textbox", { name: "What should nohmi remember?" });
   act(() => h.back?.());
   // Opened from search, so Back leaves for search.

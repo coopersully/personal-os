@@ -1468,9 +1468,7 @@ function normalizeCalendarObject(
   };
   const timezone =
     eventTimezone === "floating" ? (namedZone("dtstart") ?? fallbackTimezone) : eventTimezone;
-  const allDayRange = event.startDate.isDate
-    ? normalizeProviderAllDayRange(event.startDate.toString(), event.endDate.toString())
-    : null;
+  const allDayRange = event.startDate.isDate ? allDayDates(event) : null;
   // A time with no zone is the person's own clock, not the server's.
   const instant = (time: ICAL.Time, name: "dtstart" | "dtend") =>
     time.zone?.tzid === "floating"
@@ -1530,6 +1528,16 @@ function normalizeCalendarObject(
     timezone,
     title: event.summary || "Untitled event",
   };
+}
+
+/** Some apps end an all-day event on the day it starts, although the end names the day after. */
+function allDayDates(event: ICAL.Event) {
+  const start = event.startDate.toString();
+  const end = event.endDate.toString().slice(0, 10);
+  if (end > start) return normalizeProviderAllDayRange(start, end);
+  const next = event.startDate.clone();
+  next.adjust(1, 0, 0, 0);
+  return normalizeProviderAllDayRange(start, next.toString());
 }
 
 function eventDocument(uid: string, input: CreateEventInput): string {

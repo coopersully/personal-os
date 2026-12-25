@@ -213,3 +213,25 @@ describe("iCloud repeating events", () => {
     expect(saved()).toContain("DTSTART;TZID=America/New_York:20260107T090000");
   });
 });
+
+describe("iCloud all-day events", () => {
+  it("reads an event that ends on the day it starts as that one day", async () => {
+    const { connector } = icloud(
+      ics(
+        ...vevent("DTSTART;VALUE=DATE:20260716", "DTEND;VALUE=DATE:20260716", "SUMMARY:Birthday"),
+      ),
+    );
+
+    const { changes } = await connector.syncCalendar(credentials, calendarId, null);
+
+    expect(changes).toMatchObject([
+      {
+        event: {
+          allDay: true,
+          endsAt: new Date("2026-07-17T00:00:00.000Z"),
+          startsAt: new Date("2026-07-16T00:00:00.000Z"),
+        },
+      },
+    ]);
+  });
+});

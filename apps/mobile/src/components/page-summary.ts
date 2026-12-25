@@ -41,7 +41,8 @@ export function usePageSummary({
     void getItemAsync(key)
       .catch(() => null)
       .then((saved) => {
-        if (current) setDismissed({ key, id: saved });
+        // Someone can show and dismiss it before the device answers.
+        if (current) setDismissed((now) => (now?.key === key ? now : { key, id: saved }));
       });
     return () => {
       current = false;

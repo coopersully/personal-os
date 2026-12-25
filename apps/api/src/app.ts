@@ -80,6 +80,7 @@ import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
 import { createCalendarTodayService } from "./calendar-today-service.js";
+import { createComputerService } from "./computer-service.js";
 import { officialAgentSkill } from "./config.js";
 import {
   createConnectionAccessService,
@@ -202,6 +203,7 @@ import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
+import { registerComputerReportRoutes, registerComputerRoutes } from "./routes/computers.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerCustomAutomationRoutes } from "./routes/custom-automations.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
@@ -449,6 +451,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     maxRequests: 20 * (dependencies.config.authRateLimitMaxRequests ?? 20),
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
+  });
+  // A computer reports twice a minute, and all of one home's computers share an address.
+  const computerReportRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 400,
+    now: () => now().getTime(),
+    windowMs: 300_000,
   });
   // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
   const mailServerRateLimiter = createFixedWindowRateLimiter({
@@ -1317,6 +1325,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const rateLimitAuth = rateLimitBy(authRateLimiter);
   app.use("/oauth/register", rateLimitAuth, bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/oauth/token", rateLimitBy(tokenRateLimiter), bodyLimit({ maxSize: 32 * 1024 }));
+  app.use("/v1/computer-reports/pair", rateLimitAuth);
+  app.use("/v1/computer-reports", rateLimitBy(computerReportRateLimiter));
   app.use("/v1/waitlist", rateLimitAuth);
   app.use("/v1/waitlist/confirm", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);
@@ -1625,6 +1635,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       token_endpoint: `${apiBaseUrl}/oauth/token`,
     });
   });
+  const computers = createComputerService({
+    apiBaseUrl: dependencies.config.apiBaseUrl,
+    db: dependencies.db,
+    now,
+    tasks,
+  });
+  registerComputerReportRoutes({
+    app,
+    apiBaseUrl: dependencies.config.apiBaseUrl,
+    computers,
+    // Beside both src and the bundled dist.
+    scriptFolder: new URL("../reporter/", import.meta.url),
+  });
   app.post("/oauth/register", async (context) => {
     const input = await parseBody(context, oauthRegisterSchema);
     return context.json(await oauth.registerClient(input.client_name, input.redirect_uris), 201);
@@ -1744,6 +1767,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     "/v1/project-invites/*",
     "/v1/friends",
     "/v1/friends/*",
+    "/v1/computers",
+    "/v1/computers/*",
     "/v1/appearances",
     "/v1/appearances/*",
     "/v1/habits",
@@ -2346,6 +2371,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     habits: createHabitService({ db: dependencies.db, now, tasks }),
     mutationContext,
   });
+  registerComputerRoutes({ app, computers, mutationContext });
   registerAppearanceRoutes({
     app,
     appearances: createAppearanceService({ db: dependencies.db, now }),

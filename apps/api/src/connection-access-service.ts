@@ -4,6 +4,7 @@ import {
   agentAccounts,
   auditEvents,
   automationHostSchedules,
+  computerAccess,
   type Database,
   oauthClients,
   oauthRefreshTokens,
@@ -284,6 +285,8 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
           .limit(1);
         if (!known) throw new AppError("not_found", "This app is no longer connected.");
         await retireConnection(tx, userId, connectionId, now());
+        // Connecting the app again must not bring back what it could do on the person's computers.
+        await tx.delete(computerAccess).where(eq(computerAccess.connectionId, connectionId));
         // Also recorded for one that had already lapsed: the person is done with it.
         await tx.insert(auditEvents).values({
           ...auditValues({

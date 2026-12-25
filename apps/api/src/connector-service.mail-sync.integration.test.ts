@@ -507,6 +507,42 @@ describe.sequential("connector service Mail synchronization", () => {
         removeMailboxIds: [],
       });
     });
+
+    it("drops mail that was moved or deleted in another app from its folder", async () => {
+      const owned = await fixture("icloud");
+      await imapSync(owned, [
+        imapThread("INBOX", 1, "<archived@example.com>"),
+        imapThread("INBOX", 2, "<kept@example.com>"),
+        imapThread("trash", 1, "<purged@example.com>"),
+      ]);
+      const listed = async (scope: Record<string, string>) =>
+        (await mail.listThreads(owned.user.id, mailListQuerySchema.parse(scope)))
+          .map((thread) => thread.remoteThreadId)
+          .sort();
+      expect(await listed({ mailboxRole: "inbox" })).toEqual(["INBOX:1:1", "INBOX:1:2"]);
+      const [archived] = await database.db
+        .select({ id: mailThreads.id })
+        .from(mailThreads)
+        .where(eq(mailThreads.remoteThreadId, "INBOX:1:1"));
+      if (!archived) throw new Error("The archived conversation was not stored.");
+
+      await imapSync(owned, [imapThread("archive", 7, "<archived@example.com>")], {
+        remainingMessages: [
+          { mailboxId: "INBOX", providerRevision: "1", uids: [2] },
+          { mailboxId: "trash", providerRevision: "1", uids: [] },
+        ],
+      });
+      expect(await listed({ mailboxRole: "inbox" })).toEqual(["INBOX:1:2"]);
+      expect(await listed({ mailboxRole: "archive" })).toEqual(["archive:1:7"]);
+      expect(await listed({ mailboxRole: "trash" })).toEqual([]);
+      expect(await listed({ unread: "true" })).toEqual(["INBOX:1:2", "archive:1:7"]);
+      // A task that points at the archived message still opens it.
+      await expect(mail.getThread(owned.user.id, archived.id)).resolves.toMatchObject({
+        mailboxIds: [],
+        subject: "Routine digest",
+        unread: false,
+      });
+    });
   });
 
   it("keeps a conversation's revision when a sync changes nothing", async () => {

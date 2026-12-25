@@ -39,6 +39,7 @@ import type {
   MailScanPage,
   MailSearchHeader,
   MailSearchMessage,
+  MailSyncResult,
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
   ProviderOperationOptions,
@@ -814,6 +815,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         });
         const selectable = listed.filter((mailbox) => !mailbox.flags.has("\\Noselect"));
         const mailboxes: RemoteMailbox[] = [];
+        const remainingMessages: NonNullable<MailSyncResult["value"]["remainingMessages"]> = [];
         const threads: NormalizedRemoteMailThread[] = [];
         for (const mailbox of selectable) {
           throwIfProviderOperationCancelled(operation);
@@ -839,7 +841,16 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               totalCount: total,
               unreadCount: mailbox.status?.unseen ?? 0,
             });
+            const prior = previousMailboxes?.get(mailbox.path);
+            const progress = prior?.epoch === mailboxRevision ? prior : undefined;
+            const remaining = (uids: number[]) =>
+              remainingMessages.push({
+                mailboxId: mailbox.path,
+                providerRevision: mailboxRevision,
+                uids,
+              });
             if (total === 0) {
+              if (!progress?.compared || progress.total > 0) remaining([]);
               // Keep the epoch even when the folder is empty. Its first delivery
               // belongs to live sync, including a burst larger than one window.
               nextMailboxes.set(mailbox.path, {
@@ -851,6 +862,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 backfillEnd: null,
                 uidNext: selectedMailbox.uidNext ?? 1,
                 total: 0,
+                compared: true,
               });
               continue;
             }
@@ -862,8 +874,6 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const fingerprint = sameEpoch
               ? mailboxFingerprint(mailbox.status, mailboxRevision, total)
               : null;
-            const prior = previousMailboxes?.get(mailbox.path);
-            const progress = prior?.epoch === mailboxRevision ? prior : undefined;
             if (
               fingerprint &&
               progress?.fingerprint === fingerprint &&
@@ -1024,6 +1034,27 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             }
             const refresh = !historical && !progress?.nextEnd;
             const high = refresh ? Math.max(...uids, progress?.high ?? 0) : (progress?.high ?? 0);
+            // A message moved or deleted elsewhere leaves no trace in the fetched page. When the
+            // folder holds fewer messages than its arrivals explain, read every UID it still has.
+            const next = uidNext ?? high + 1;
+            let compared = progress?.compared;
+            if (
+              refresh &&
+              !(
+                compared &&
+                progress &&
+                total >= progress.total + Math.max(0, next - progress.uidNext)
+              )
+            ) {
+              const uidsLeft =
+                start === 1 && end === total
+                  ? [...uids]
+                  : await client.search?.({ all: true }, { uid: true });
+              // A failed or short list proves nothing, so a later pass compares again.
+              const complete = uidsLeft && uidsLeft.length >= total;
+              if (complete) remaining(uidsLeft);
+              compared = complete ? true : undefined;
+            }
             const through = progress?.through ?? 0;
             const more = start > 1 && Math.min(...uids) > through;
             const nextEnd = progress && !historical && more ? start - 1 : null;
@@ -1045,7 +1076,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               // Under constant traffic give history a turn once a live burst drains.
               resumeBackfill: Boolean(backfillEnd && progress && !historical && !nextEnd),
               ...(refreshHead ? { refreshHead: true as const } : {}),
-              uidNext: refresh ? (uidNext ?? high + 1) : (progress?.uidNext ?? high + 1),
+              ...(compared ? { compared } : {}),
+              uidNext: refresh ? next : (progress?.uidNext ?? high + 1),
               total: refresh ? total : (progress?.total ?? total),
             });
           } finally {
@@ -1055,6 +1087,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         return {
           deletedThreadIds: [],
           mailboxes,
+          ...(remainingMessages.length ? { remainingMessages } : {}),
           nextSyncToken: JSON.stringify({ mailboxes: [...nextMailboxes], version: 2 }),
           ...(pending
             ? {
@@ -1696,6 +1729,8 @@ const mailboxProgress = z.object({
   total: z.int().nonnegative(),
   resumeBackfill: z.boolean().optional(),
   refreshHead: z.literal(true).optional(),
+  /** The stored messages of this folder were compared with the ones it still holds. */
+  compared: z.literal(true).optional(),
   uidNext: z.int().nonnegative(),
 });
 type MailboxProgress = z.infer<typeof mailboxProgress>;

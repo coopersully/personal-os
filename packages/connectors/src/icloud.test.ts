@@ -2148,6 +2148,55 @@ describe("iCloud incremental Mail sync", () => {
     expect((await sync(token)).threads.every((thread) => thread.historical)).toBe(true);
   });
 
+  it("reports what an IMAP folder still holds once messages left it elsewhere", async () => {
+    let uids = Array.from({ length: 30 }, (_, index) => index + 1);
+    const base = changingImap();
+    base.state.uidNext = 31;
+    const imap = {
+      ...base.imap,
+      get mailbox() {
+        return { exists: uids.length, path: "INBOX", uidValidity: 100n };
+      },
+      fetch: vi.fn(async function* (range: string) {
+        const [first = 1, last] = range.split(":").map(Number);
+        for (const uid of uids.slice(first - 1, last))
+          yield { source: Buffer.from("Subject: Hello\r\n\r\nBody"), uid };
+      }),
+      search: vi.fn(async () => uids as number[] | false),
+    };
+    const { value } = connector(davClient(), imap);
+    let token: string | null = null;
+    const pass = async () => {
+      const result = await value.syncMail(credentials, token);
+      token = result.nextSyncToken;
+      base.state.modseq += 1n;
+      return result;
+    };
+    const held = (list: number[]) => [{ mailboxId: "INBOX", providerRevision: "100", uids: list }];
+    // The first read compares once, and older history does not ask again.
+    expect((await pass()).remainingMessages).toEqual(held(uids));
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect(imap.search).toHaveBeenCalledExactlyOnceWith({ all: true }, { uid: true });
+
+    uids = uids.filter((uid) => uid !== 3 && uid !== 28);
+    // A server that cannot answer proves nothing, so the next pass asks again.
+    imap.search.mockResolvedValueOnce(false);
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect((await pass()).remainingMessages).toEqual(held(uids));
+    imap.search.mockClear();
+
+    // An arrival or a read message is not a removal.
+    uids = [...uids, 31];
+    base.state.uidNext = 32;
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect((await pass()).remainingMessages).toBeUndefined();
+    expect(imap.search).not.toHaveBeenCalled();
+
+    uids = [];
+    expect((await pass()).remainingMessages).toEqual(held([]));
+    expect((await pass()).remainingMessages).toBeUndefined();
+  });
+
   it("treats the first arrival in an empty IMAP mailbox as live mail", async () => {
     const { imap } = changingImap();
     const { value } = connector(davClient(), imap);

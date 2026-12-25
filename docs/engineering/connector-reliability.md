@@ -197,6 +197,12 @@ An IMAP message gets a new UID when it moves. A flag change or a move back, such
 archive, finds the message by its Message-ID in the folder it went to. A message that is nowhere
 fails as not found.
 
+A folder that holds fewer messages than its arrivals explain lists every UID it still has, and a
+folder that was never compared does so once. The projection takes a stored conversation whose UID is
+gone out of its folder and clears its star and unread mark. One that left Trash, Spam or Drafts is
+deleted. Other copies stay readable, because tasks can point at them. A failed or short list proves
+nothing, so the folder is compared again after its next change.
+
 Historical pages project searchable threads, messages and attachment locators in the same
 transaction as the checkpoint. They reconcile existing Calendar evidence when attachments
 change or disappear. Only a complete conversation can establish a missing source message.

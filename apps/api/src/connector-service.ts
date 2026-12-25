@@ -2478,8 +2478,8 @@ export function createConnectorService({
         excluded.snippet, excluded.subject, excluded.to_addresses, ${mailboxState.remoteMailboxIds},
         ${mailboxState.starred}, ${mailboxState.unread}))`;
     const mailboxIds = value.mailboxes.map((mailbox) => mailbox.id);
-    // Threads removed because a mailbox was rebuilt are a real change even when the provider
-    // reports no thread changes, so they keep the sync's activity entry.
+    // Threads removed because a mailbox was rebuilt or lost their message are a real change even
+    // when the provider reports no thread changes, so they keep the sync's activity entry.
     let revisionDeletedThreads = 0;
     const desktopThreads: MailSyncResult["value"]["threads"] = [];
     const ruleThreads: MailSyncResult["value"]["threads"] = [];
@@ -2590,6 +2590,46 @@ export function createConnectorService({
               isNull(mailThreads.deletedAt),
             ),
           );
+      }
+
+      for (const folder of value.remainingMessages ?? []) {
+        // An IMAP conversation is one message at one folder and UID. When the UID is gone, the
+        // message was moved or deleted, and its copy in another folder syncs on its own.
+        const prefix = `${folder.mailboxId}:${folder.providerRevision}:`;
+        const uids = new Set(folder.uids);
+        const stored = await transaction
+          .select({
+            id: mailThreads.id,
+            remoteMailboxIds: mailThreads.remoteMailboxIds,
+            remoteThreadId: mailThreads.remoteThreadId,
+          })
+          .from(mailThreads)
+          .where(
+            and(
+              eq(mailThreads.accountId, account.id),
+              isNull(mailThreads.deletedAt),
+              sql<boolean>`starts_with(${mailThreads.remoteThreadId}, ${prefix})`,
+              sql<boolean>`(${mailThreads.remoteMailboxIds} <> '[]'::jsonb or ${mailThreads.starred} or ${mailThreads.unread})`,
+            ),
+          );
+        const gone = stored.filter(
+          ({ remoteThreadId }) => !uids.has(Number(remoteThreadId.slice(prefix.length))),
+        );
+        const role = value.mailboxes.find((mailbox) => mailbox.id === folder.mailboxId)?.role;
+        const discarded = role === "trash" || role === "spam" || role === "drafts";
+        for (const thread of gone) {
+          await transaction
+            .update(mailThreads)
+            .set(
+              discarded && thread.remoteMailboxIds.includes(folder.mailboxId)
+                ? { deletedAt: now(), updatedAt: now() }
+                : // Tasks and notes can point at this copy, so it stays readable outside every
+                  // folder, as it does after an archive in nohmi.
+                  { remoteMailboxIds: [], starred: false, unread: false, updatedAt: now() },
+            )
+            .where(eq(mailThreads.id, thread.id));
+        }
+        revisionDeletedThreads += gone.length;
       }
 
       const mailboxRoles = new Map(

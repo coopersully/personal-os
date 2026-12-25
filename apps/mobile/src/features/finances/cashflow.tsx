@@ -2,6 +2,7 @@ import type { FinanceRecurringOccurrence } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { editorActionsOptions } from "../../components/editor-header";
+import { MoreOptions } from "../../components/forms/more-options";
 import type { IconName } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
 import { useTheme } from "../../theme";
@@ -23,6 +24,7 @@ import {
   recurringStatusLabel,
   recurringSummary,
   shiftDate,
+  splitItems,
 } from "./cashflow-rules";
 import { useCategoryIcon } from "./category-look";
 import { MoneyCreateWaiting } from "./create-page";
@@ -88,7 +90,8 @@ export function FinanceCashflow() {
         <FinanceRow
           key={`${kind}:${item.id}`}
           title={item.displayName}
-          subtitle={recurringSummary(item)}
+          // This list holds only dates still to come.
+          subtitle={recurringSummary(item, null)}
           value={`${kind === "income" ? "" : "−"}${recurringAmount(item, accounts.data?.accounts)}`}
           icon={itemIcon(item)}
           onPress={() => page("item", { kind, id: item.id })}
@@ -172,6 +175,8 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
   const accounts = useCashflowAccounts();
   const icon = useItemIcon();
   const hold = useRecurringHold();
+  const { timezone } = useFinance();
+  const today = timezone ? localToday(timezone) : null;
   return (
     <Card rows>
       {accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
@@ -179,7 +184,7 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
         <FinanceRow
           key={item.id}
           title={item.displayName}
-          subtitle={`${recurringStatusLabel(item.status)} · ${recurringSummary(item)}`}
+          subtitle={`${recurringStatusLabel(item.status)} · ${recurringSummary(item, today)}`}
           value={recurringAmount(item, accounts.data?.accounts)}
           valueTone={item.status === "needs_review" ? "attention" : undefined}
           icon={icon(item)}
@@ -191,9 +196,31 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
   );
 }
 
+/** Paused and cancelled items, one tap away, or in sight when there is nothing else to show. */
+function ClosedItems({
+  items,
+  kind,
+  alone,
+}: {
+  items: readonly RecurringItem[];
+  kind: RecurringKind;
+  alone: boolean;
+}) {
+  if (!items.length) return null;
+  const title = kind === "income" ? "Paused" : "Paused and cancelled";
+  return (
+    <MoreOptions label={`${title} (${items.length})`} open={alone}>
+      <Section title={title}>
+        <ItemRows items={items} kind={kind} />
+      </Section>
+    </MoreOptions>
+  );
+}
+
 function IncomePage() {
   const query = useRecurringItems();
   const income = query.data?.data.income ?? [];
+  const { open, closed } = splitItems(income);
   return (
     <FinanceScreen title="Income">
       <Copy secondary>
@@ -202,7 +229,10 @@ function IncomePage() {
       </Copy>
       <ReadState query={query}>
         {income.length ? (
-          <ItemRows items={income} kind="income" />
+          <>
+            {!!open.length && <ItemRows items={open} kind="income" />}
+            <ClosedItems items={closed} kind="income" alone={!open.length} />
+          </>
         ) : (
           <Card>
             <Copy>No income patterns yet</Copy>
@@ -223,6 +253,7 @@ function BillsPage() {
   const query = useRecurringItems();
   const t = useTheme();
   const obligations = query.data?.data.obligations ?? [];
+  const { open, closed } = splitItems(obligations);
   const add = () => page("add-bill");
   return (
     <FinanceScreen title="Bills & subscriptions">
@@ -239,14 +270,17 @@ function BillsPage() {
       </Copy>
       <ReadState query={query}>
         {obligations.length ? (
-          billGroups.map((group) => {
-            const items = obligations.filter((item) => item.kind === group.kind);
-            return items.length ? (
-              <Section key={group.kind} title={group.title}>
-                <ItemRows items={items} kind="obligation" />
-              </Section>
-            ) : null;
-          })
+          <>
+            {billGroups.map((group) => {
+              const items = open.filter((item) => item.kind === group.kind);
+              return items.length ? (
+                <Section key={group.kind} title={group.title}>
+                  <ItemRows items={items} kind="obligation" />
+                </Section>
+              ) : null;
+            })}
+            <ClosedItems items={closed} kind="obligation" alone={!open.length} />
+          </>
         ) : (
           <Card>
             <Copy>No bills or subscriptions yet</Copy>

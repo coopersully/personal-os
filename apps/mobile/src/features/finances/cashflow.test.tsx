@@ -744,6 +744,26 @@ it("lists income streams with their status and opens one", async () => {
   });
 });
 
+it("leads with active income and never calls a past date next", async () => {
+  const late = { ...payroll, id: "inc-2", displayName: "Late pay", status: "active" };
+  h.api.listFinanceRecurringItems.mockResolvedValue(
+    items([payroll, { ...late, nextExpectedDate: shiftDate(today, -3) }]),
+  );
+  const view = open("income");
+  const first = await screen.findByRole("button", { name: /Late pay/ });
+  expect(first.compareDocumentPosition(button(/Acme payroll/))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(first.textContent).toContain("· Expected ");
+  expect(first.textContent).not.toContain("Next");
+  expect(screen.queryByRole("button", { name: /^Paused/ })).toBeNull();
+  view.unmount();
+  // With nothing else to show, a paused source is in sight.
+  h.api.listFinanceRecurringItems.mockResolvedValue(items([{ ...late, status: "paused" }]));
+  open("income");
+  expect(await screen.findByRole("button", { name: /Late pay/ })).toBeTruthy();
+});
+
 it("says so when there is no income or no bill pattern yet", async () => {
   h.api.listFinanceRecurringItems.mockResolvedValue(items([], []));
   const view = open("income");
@@ -757,9 +777,13 @@ it("groups bills, subscriptions and savings and states what a change does not do
   open("bills");
   expect(await screen.findByRole("button", { name: /Rent/ })).toBeTruthy();
   expect(screen.getByText("Bills")).toBeTruthy();
-  expect(screen.getByText("Subscriptions")).toBeTruthy();
   expect(screen.getByText("Savings")).toBeTruthy();
-  expect(button(/Streaming/).textContent).toContain("Paused · Monthly · Date not established");
+  // The only subscription is paused, so it waits behind its own row.
+  expect(screen.queryByText("Subscriptions")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Streaming/ })).toBeNull();
+  press("Paused and cancelled (1)");
+  expect(button(/Streaming/).textContent).toContain("Paused · Monthly");
+  expect(button(/Streaming/).textContent).not.toContain("Date not established");
   expect(screen.getByText(/does not cancel a subscription/)).toBeTruthy();
   expect(button(/^Rent/).querySelector('[data-icon="home"]')).not.toBeNull();
   expect(button(/Vault/).querySelector('[data-icon="finances"]')).not.toBeNull();
@@ -2371,5 +2395,6 @@ it("changes a bill from its row in the same words as its page", async () => {
       expect.objectContaining({ operation: "cancel" }),
     ),
   );
+  press("Paused and cancelled (1)");
   expect(held(button(/Streaming/))).toContain("Resume");
 });

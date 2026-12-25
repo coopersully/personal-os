@@ -228,7 +228,7 @@ export function htmlToBlocks(source: string): NoteBlock[] {
     }
     const { name, closing: ends, rest } = piece;
     if (!ends && (skipped.has(name) || name === "pre" || name === "table")) {
-      // `<svg/>` holds nothing.
+      // An element that closes itself holds nothing.
       if (rest.endsWith("/") && name !== "pre") continue;
       const end = matchingEnd(source, reader.at, name);
       const inner = source.slice(reader.at, end.start);

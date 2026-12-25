@@ -31,6 +31,7 @@ import { activeAllocations, isSplit } from "./splits";
 import { TransactionActions } from "./transaction-actions";
 import { TransactionCategory } from "./transaction-category";
 import { TransactionNotes } from "./transaction-notes";
+import { RefundSuggestion } from "./transaction-refund";
 import {
   Card,
   Copy,
@@ -415,6 +416,7 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
               )}
             </Card>
             <Card rows>
+              <RefundSuggestion record={item} />
               <FinanceRow
                 title="Message nohmi"
                 subtitle="Discuss this transaction"

@@ -8,7 +8,9 @@ export const sunriseHeight = 286;
  * comes up from below.
  */
 export function SunrisePicture({ arrived }: { arrived: boolean }) {
-  const y = (arrived ? 156 : 232) + (1 - step(useDrawing(), 0, 1)) * 110;
+  const y =
+    (arrived ? 156 : 232) +
+    (1 - step(useDrawing(arrived ? "payday" : "before payday"), 0, 1)) * 110;
   return (
     <>
       <Circle cx={195} cy={y} r={150} fill="#ffffff" opacity={0.18} />

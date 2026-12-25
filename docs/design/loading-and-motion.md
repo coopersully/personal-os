@@ -56,11 +56,13 @@ reveal and the rule against staging above. Everything else on this page still ap
 - **A tap skips it.** `MotionRoot` wraps the app, and any touch finishes everything that is playing.
   The touch still reaches what is under it, so nobody waits for motion or taps twice. Start an
   animation with `playMotion`, and give it a `finish` that puts the final state in place. After a
-  native-driven animation, `finish` must also take the value off the view, because iOS reports the
-  stopped position late and would move it back. The page slide, a sixth of a second long, is the one
+  native-driven animation, `finish` must set the value to its end and then take it off the view. iOS
+  ignores the opacity and position React gives a view that a native animation has moved, and it
+  reports the stopped position late. The page slide, a sixth of a second long, is the one
   motion a tap doesn't cut short.
 - **It plays once, for something that happened.** Content arrives when it takes the place of its
-  placeholder. Cached content, a refresh and a return to a page don't move.
+  placeholder. Cached content, a refresh and a return to a page don't move. `useDrawing` takes the drawing's name and plays once after the app
+  opens. Name an empty drawing that shows while loading differently from the full one.
 - **It never holds back data or a control.** Content is mounted and works from its first frame. The
   last block starts within a quarter of a second of the first.
 - **Reduce Motion shows the final state at once.**
@@ -71,7 +73,7 @@ reveal and the rule against staging above. Everything else on this page still ap
 | A drawing appears | `useDrawing` with `step` and `popStep`. The plain sky changes color as the words arrive | 1 second |
 | A decision is answered | `DecisionStack`: the card leaves to the side of the answer and the next one comes forward | 180 and 320 ms |
 | Something is checked off | `Pop` around its mark | 260 ms |
-| A progress bar appears or changes | `MeterFill` | 600 ms |
+| A progress bar replaces a `Placeholder` or changes | `MeterFill` | 600 ms |
 
 The pieces are in `components/motion.tsx`, `components/drawing.ts` and `components/drawing-steps.ts`,
 and the times are `motion` in `theme.ts`. Amounts never count up, because that would show wrong

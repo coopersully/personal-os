@@ -37,7 +37,7 @@ export function AgentsNight({ overview }: { overview: AgentOverview }) {
   const rows = nightRows(overview);
   const dots = nightDots(overview);
   const labels = nightLabels(overview);
-  const progress = useDrawing();
+  const progress = useDrawing("agents");
   // The night passes from left to right, and each run lights up at its time.
   const lit = (x: number) => {
     const along = (x - nightSpan.left) / (nightSpan.right - nightSpan.left);

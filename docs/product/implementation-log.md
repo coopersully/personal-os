@@ -12,6 +12,14 @@
 - Migration 0280. Deploy the API and MCP before the iPhone build. See the
   [checklist](../issues/agents-turn-on.md). Not yet released.
 
+## 2026-12-24 — A tap never leaves an iPhone page half faded
+
+- Tapping while a page's content was fading in could leave parts of it faint or invisible. Now a tap shows
+  all of it.
+- Drawings draw themselves once after the app opens, and progress bars fill when they replace a placeholder.
+  Coming back to a page plays neither again.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-motion.md). Not yet released.
+
 ## 2026-12-24 — One interface on the website and in the Mac app
 
 - The website and signed Mac releases build from the Expo interface, with its own sign-in,

@@ -2766,11 +2766,34 @@ export function createConnectorService({
             mailboxRoles,
             message,
           });
+          // An IMAP message moved back into a folder, as Undo does, arrives there under a new UID.
+          // It is not new mail, so nothing announces it or suggests its event a second time.
+          const [returned] =
+            provider !== "google" &&
+            !thread.historical &&
+            storedMessage.inserted &&
+            message.messageId
+              ? await transaction
+                  .select({ id: mailMessages.id })
+                  .from(mailMessages)
+                  .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+                  .where(
+                    and(
+                      eq(mailThreads.accountId, account.id),
+                      eq(mailMessages.messageId, message.messageId),
+                      ne(mailMessages.id, storedMessage.id),
+                      sql<boolean>`${mailMessages.providerMailboxIds} = ${JSON.stringify(message.mailboxIds ?? [])}::jsonb`,
+                      sql<boolean>`(${mailThreads.deletedAt} is not null or ${mailThreads.remoteMailboxIds} = '[]'::jsonb)`,
+                    ),
+                  )
+                  .limit(1)
+              : [];
           // Historical observations still invalidate stale Calendar evidence,
           // but cannot create an intake or initiate any delivery effect.
           const delivery =
             !thread.historical &&
             !discarded &&
+            !returned &&
             (!additions || (additions.has(message.remoteMessageId) && inbound));
           if (delivery) deliveries.push(message);
           if (delivery && inbound && (storedMessage.inserted || additions)) {

@@ -10,6 +10,7 @@ import {
   calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
+  desktopMailActivity,
   domainProfiles,
   mailMessages,
   mailRules,
@@ -525,6 +526,35 @@ describe.sequential("connector service Mail synchronization", () => {
         messageId: "<hello@example.com>",
         removeMailboxIds: [],
       });
+    });
+
+    it("does not announce a message again after its archive is undone", async () => {
+      const owned = await fixture("icloud");
+      const announced = async () =>
+        (
+          await database.db
+            .select({ id: desktopMailActivity.remoteMessageId })
+            .from(desktopMailActivity)
+            .where(eq(desktopMailActivity.accountId, owned.account.id))
+            .orderBy(desktopMailActivity.sequence)
+        ).map(({ id }) => id);
+      const inboxHolds = (uids: number[]) => ({
+        remainingMessages: [{ mailboxId: "INBOX", providerRevision: "1", uids }],
+      });
+      await imapSync(owned, [imapThread("INBOX", 42, "<hello@example.com>")]);
+      expect(await announced()).toEqual(["INBOX:1:42"]);
+
+      // Archive and Undo gave the message a new UID. It is the same message, not new mail.
+      await imapSync(owned, [imapThread("INBOX", 43, "<hello@example.com>")], inboxHolds([43]));
+      expect(await announced()).toEqual(["INBOX:1:42"]);
+      const listed = await mail.listThreads(
+        owned.user.id,
+        mailListQuerySchema.parse({ mailboxRole: "inbox" }),
+      );
+      expect(listed.map((thread) => thread.remoteThreadId)).toEqual(["INBOX:1:43"]);
+
+      await imapSync(owned, [imapThread("INBOX", 44, "<next@example.com>")], inboxHolds([43, 44]));
+      expect(await announced()).toEqual(["INBOX:1:42", "INBOX:1:44"]);
     });
 
     it("drops mail that was moved or deleted in another app from its folder", async () => {

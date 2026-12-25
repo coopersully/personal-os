@@ -19,7 +19,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFormKeyboardOffset } from "../../components/forms/form-save";
 import { useAuth } from "../auth/context";
-import { useSharedProject } from "../sharing/data";
 import { BigInput, ChipStrip, CreateButton, CreateHeader } from "./create-page";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
@@ -38,7 +37,6 @@ export function NewTaskSheet() {
   const api = useTaskApi();
   const action = useTaskAction();
   const { lists, settings } = useTaskResources();
-  const shared = useSharedProject(params.projectId);
   const [idempotencyKey] = useState(randomUUID);
   const [typed, setTyped] = useState("");
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
@@ -78,7 +76,8 @@ export function NewTaskSheet() {
     active.find((row) => row.id === (listId ?? read.listId)) ??
     active.find((row) => row.id === preferred) ??
     active.find((row) => row.kind === "inbox");
-  const targetList = shared?.access === "member" ? params.listId : list?.id;
+  // The server knows a project's list, and refuses a task sent to any other.
+  const targetList = params.projectId ? params.listId : list?.id;
   const ignore = (key: string | undefined) => {
     if (key) setIgnored((keys) => new Set([...keys, key]));
   };
@@ -289,7 +288,7 @@ export function NewTaskSheet() {
       <View style={{ paddingHorizontal: 18 }}>
         <CreateButton
           label={unsure ? "Try again" : "Add task"}
-          disabled={!typed.trim() || !targetList || action.pending}
+          disabled={!typed.trim() || !(targetList || params.projectId) || action.pending}
           onPress={save}
         />
       </View>

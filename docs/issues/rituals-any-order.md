@@ -12,7 +12,7 @@ the person do something, and picked the tiles from the
 - [x] Steps pick from To-do, sort today, look at tomorrow, rate, write, time, choose, read and decide.
 - [x] A step counts only after its change worked. Every change has one toast with Undo.
 - [x] Today's card, the ritual editor and the default steps match.
-- [x] Migration 0282 upgrades steps that still carry a default's name, keeping their days, as a new revision.
+- [x] Migration 0282 upgrades steps that still carry a default's name, keeping their days; 0283 records it as a new revision.
 
 ## Acceptance
 

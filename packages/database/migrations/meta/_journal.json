@@ -484,6 +484,13 @@
       "when": 1798174000000,
       "tag": "0282_ritual_default_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798174060000,
+      "tag": "0283_ritual_default_steps_revision",
+      "breakpoints": true
     }
   ]
 }

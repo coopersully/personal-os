@@ -10,8 +10,8 @@
   do it? Optional is gone from it, because every step can be left out.
 - The API accepts a tick for a step that is only read, and lets a person finish
   a ritual early once any one step is done. It still finishes by itself when every step is.
-- Migration 0282 gives steps that still carry a default's name their new behavior, keeps their days, and
-  raises the definition's revision. Deploy the API before the iPhone build.
+- Migration 0282 gives steps that still carry a default's name their new behavior and keeps their days.
+  Migration 0283 records that as a new revision. Deploy the API before the iPhone build.
   See the [checklist](../issues/rituals-any-order.md). Not yet released.
 
 ## 2026-12-24 — A tap never leaves an iPhone page half faded

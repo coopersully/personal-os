@@ -2,12 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  ConnectionAccountScreen,
-  ConnectionsSettingsScreen,
-  openAuthorization,
-} from "./connections";
+import { ConnectionAccountScreen, ConnectionsSettingsScreen } from "./connections";
 import { GlobalNotificationPolicyScreen, NotificationsSettingsScreen } from "./notifications";
+import { openOutside } from "./open-outside";
 import { TextingSettingsScreen } from "./texting";
 
 vi.mock("react", async () => {
@@ -383,8 +380,8 @@ it("hands Google authorization to the browser only after explicit confirmation a
   expect(h.refetch).toHaveBeenCalled();
 });
 it("rejects non-HTTPS authorization handoffs", async () => {
-  await expect(openAuthorization("file:///etc/passwd")).rejects.toThrow();
-  await expect(openAuthorization("https://user:password@example.com")).rejects.toThrow();
+  await expect(openOutside("file:///etc/passwd")).rejects.toThrow();
+  await expect(openOutside("https://user:password@example.com")).rejects.toThrow();
   expect(h.open).not.toHaveBeenCalled();
 });
 it("uses remote bookmark folder identity", async () => {

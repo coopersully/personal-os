@@ -1,4 +1,4 @@
-import type { ConnectedApp } from "@personal-os/domain";
+import type { CloudProvider, ConnectedApp } from "@personal-os/domain";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { radius, useTheme } from "../../theme";
@@ -27,7 +27,7 @@ export function MarkTile({
   name,
   size = 40,
 }: {
-  brand?: AppBrand | undefined;
+  brand?: AppBrand | CloudProvider | undefined;
   name?: string;
   size?: number;
 }) {

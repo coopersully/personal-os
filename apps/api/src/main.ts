@@ -80,6 +80,12 @@ const scheduler = setInterval(() => {
       throw new Error("Scheduled connector sync failed.");
     });
   });
+  runtimeLifecycle.startBackgroundTask("scheduled-cloud-storage", async () => {
+    await app.runCloudStorage().catch((error: unknown) => {
+      process.stderr.write(jobFailureLine("Cloud storage pass", error));
+      throw error;
+    });
+  });
   runtimeLifecycle.startBackgroundTask("scheduled-mail-rule-dispatch", async () => {
     await app.dispatchDueMailRuleWork().catch((error: unknown) => {
       process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));

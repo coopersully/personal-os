@@ -52,6 +52,34 @@ const tokenResponseSchema = z.object({
   token_type: z.string().default("Bearer"),
 });
 
+/** Google's lightest Drive permission. It shows no files nohmi did not make, only the totals. */
+export const driveTotalsScope = "https://www.googleapis.com/auth/drive.file";
+export const driveNamesScope = "https://www.googleapis.com/auth/drive.metadata.readonly";
+// Google writes byte counts as text.
+const bytesSchema = z.coerce.number().int().nonnegative();
+const storageSchema = z.object({
+  storageQuota: z.object({
+    limit: bytesSchema.optional(),
+    usage: bytesSchema.default(0),
+    usageInDrive: bytesSchema.default(0),
+    usageInDriveTrash: bytesSchema.default(0),
+  }),
+});
+const driveFilesSchema = z.object({
+  nextPageToken: z.string().optional(),
+  files: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      mimeType: z.string().default(""),
+      parents: z.array(z.string()).default([]),
+      quotaBytesUsed: bytesSchema.default(0),
+      modifiedTime: z.iso.datetime(),
+      viewedByMeTime: z.iso.datetime().optional(),
+    }),
+  ),
+});
+
 const profileSchema = z.object({
   email: z.email(),
   id: z.string(),
@@ -991,6 +1019,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           "https://www.googleapis.com/auth/gmail.send",
         );
       }
+      if (services.includes("storage")) scopes.push(driveTotalsScope);
+      if (services.includes("storage_files")) scopes.push(driveNamesScope);
       const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       url.search = new URLSearchParams({
         access_type: "offline",
@@ -1117,6 +1147,51 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         channel,
         operation,
       );
+    },
+
+    async getStorage(credentials) {
+      const url = new URL("https://www.googleapis.com/drive/v3/about");
+      url.searchParams.set("fields", "storageQuota");
+      const result = await authenticatedRequest(credentials, url.toString());
+      const { storageQuota } = storageSchema.parse(await parseResponse(result.response));
+      return {
+        credentials: result.credentials,
+        value: {
+          totalBytes: storageQuota.limit ?? null,
+          usedBytes: storageQuota.usage,
+          driveBytes: storageQuota.usageInDrive,
+          trashBytes: storageQuota.usageInDriveTrash,
+        },
+      };
+    },
+
+    async listDriveFiles(credentials, pageToken) {
+      const url = new URL("https://www.googleapis.com/drive/v3/files");
+      url.search = new URLSearchParams({
+        corpora: "user",
+        fields:
+          "nextPageToken,files(id,name,mimeType,parents,quotaBytesUsed,modifiedTime,viewedByMeTime)",
+        pageSize: "1000",
+        q: "'me' in owners and trashed = false",
+        ...(pageToken ? { pageToken } : {}),
+      }).toString();
+      const result = await authenticatedRequest(credentials, url.toString());
+      const page = driveFilesSchema.parse(await parseResponse(result.response));
+      return {
+        credentials: result.credentials,
+        value: {
+          files: page.files.map((file) => ({
+            id: file.id,
+            name: file.name,
+            isFolder: file.mimeType === "application/vnd.google-apps.folder",
+            parentId: file.parents[0] ?? null,
+            size: file.quotaBytesUsed,
+            modifiedAt: file.modifiedTime,
+            openedAt: file.viewedByMeTime ?? null,
+          })),
+          nextPageToken: page.nextPageToken ?? null,
+        },
+      };
     },
 
     async revokeAccess(credentials) {

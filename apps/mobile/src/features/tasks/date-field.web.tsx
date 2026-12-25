@@ -35,8 +35,9 @@ export function DateField({ label, value, onChange, dateOnly = false }: DateFiel
           timezone,
         ).toISOString();
   return (
-    <View style={formRow}>
-      <SettingLabel>{label}</SettingLabel>
+    // On a narrow phone the date goes under its label instead of squeezing it.
+    <View style={[formRow, { flexWrap: "wrap" }]}>
+      <SettingLabel style={{ flex: 0, flexGrow: 1, flexBasis: "auto" }}>{label}</SettingLabel>
       <input
         key={attempt}
         aria-label={label}
@@ -61,6 +62,7 @@ export function DateField({ label, value, onChange, dateOnly = false }: DateFiel
           colorScheme: t.dark ? "dark" : "light",
           fontFamily: "inherit",
           fontSize: 17,
+          marginLeft: "auto",
           minHeight: 32,
           minWidth: 0,
           textAlign: "right",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  repeatDetails,
   repeatDraftFrom,
   repeatIntervalInvalid,
   repeatRuleFrom,
@@ -74,6 +75,14 @@ describe("repeat drafts", () => {
     expect(sameRepeat(rule, reordered as typeof rule)).toBe(true);
     expect(sameRepeat(rule, null)).toBe(false);
     expect(sameRepeat(null, undefined)).toBe(true);
+  });
+
+  it("says what each repeat means for the day it starts", () => {
+    expect(repeatDetails("2027-01-31")).toEqual({
+      weekly: "Sundays",
+      monthly: "Day 31",
+      yearly: "January 31",
+    });
   });
 
   it("summarizes the next dates, or says there are none", () => {

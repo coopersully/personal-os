@@ -91,7 +91,6 @@ function AppRoutes() {
           </Stack.Protected>
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "Today" }} />
-            <Stack.Screen name="go-to" options={{ headerShown: false, animation: "fade" }} />
             <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
             <Stack.Screen name="reviews" options={{ title: "Decisions" }} />
             <Stack.Screen

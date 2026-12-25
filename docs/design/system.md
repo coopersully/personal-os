@@ -1671,16 +1671,23 @@ value and accessory vertically, including entity association fields.
 Cooper, December 24, 2026: menus and arrowheads in the iPhone app are the app's own, the same
 color, size and alignment everywhere.
 
+[Menus and choices](menus.md) says when to use a menu and what goes in it. Read it before adding one.
+
 Every menu is `components/dropdown.tsx`, usually through `RowActions`, `EnumChoice` or the Tasks
 options menu. `DropdownMenu` opens one where a finger rests. What a held row offers, and what a
 swipe does, is in [press and hold](press-and-hold.md). Do not use Apple's SwiftUI Menu or
 Picker, or a context-menu library. Date and time pickers stay Apple's, and confirmations stay dialogs.
 
 - The surface is opaque: canvas in light and surface in dark, with a 20-point radius, a hairline
-  border and one soft shadow.
-- Rows are at least 48 points with 17-point text and 20-point registry icons in ink. The selected
-  value has a trailing check. Disabled rows are dimmed. A hairline parts groups, and destructive
-  rows are last, in the destructive color.
+  border and a soft shadow. It is as wide as its longest row, and at least 160 points.
+- Rows are at least 40 points with 16-point text and 18-point registry icons in ink. In a browser or
+  Mac window 768 points or wider, where there is a pointer, they are 32, 14 and 16. Rows touch, so
+  there is no dead space between them.
+- A pressed or pointed-at row has a rounded tint. The selected value has the tint, semibold text and a
+  trailing check. Disabled rows are dimmed. A hairline parts groups, and destructive rows are last, in
+  the destructive color.
+- An item with a `tile` shows its icon in white on its own color. A group with `buttons` is a row of
+  58-point buttons, an icon over one word. Above 1.3 times the text size they become rows again.
 - It opens under its control and lines up with the nearer side. It opens above when only there it
   fits, stays inside the safe area and scrolls when it is tall.
 - Words wrap and stop growing at twice their size.

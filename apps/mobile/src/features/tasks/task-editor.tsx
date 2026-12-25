@@ -54,6 +54,7 @@ import {
   repeatDraftFrom,
   repeatIntervalInvalid,
   repeatRuleFrom,
+  repeatStart,
   sameRepeat,
 } from "./repeat-draft";
 import { RepeatField, RepeatScopeField } from "./repeat-field";
@@ -227,16 +228,11 @@ function TaskEditor({
     markEdited,
   );
   const [applyTo, setApplyTo] = useState<TaskEditScope>("occurrence");
-  const repeatRule =
+  const repeatContext =
     kind === "task" && timezone
-      ? repeatRuleFrom(repeat, {
-          dueAt,
-          existing: task?.recurrence,
-          now: new Date(),
-          timeZone: timezone,
-          workDay,
-        })
+      ? { dueAt, existing: task?.recurrence, now: new Date(), timeZone: timezone, workDay }
       : null;
+  const repeatRule = repeatContext && repeatRuleFrom(repeat, repeatContext);
   const [listId, setListId, initializeListId] = useDraftField(
     task?.listId ?? params.listId ?? "",
     markEdited,
@@ -793,6 +789,7 @@ function TaskEditor({
                 <RepeatField
                   draft={repeat}
                   rule={repeatRule}
+                  startsOn={repeatContext && repeatStart(repeatContext)}
                   onChange={setRepeat}
                   disabled={busy || readOnly}
                 />
@@ -829,6 +826,7 @@ function TaskEditor({
               <Section>
                 <Choice
                   label="Item type"
+                  pair
                   value={kind}
                   options={[
                     { value: "task", label: "Task" },

@@ -8,12 +8,16 @@ export function Dropdown({
   hint,
   disabled,
   groups,
+  onOpen,
+  onClosed,
   children,
 }: PropsWithChildren<{
   label: string;
   hint?: string;
   disabled?: boolean;
   groups: readonly DropdownGroup[];
+  onOpen?: () => void;
+  onClosed?: () => void;
 }>) {
   const [open, setOpen] = useState(false);
   return (
@@ -24,27 +28,43 @@ export function Dropdown({
         accessibilityHint={hint}
         accessibilityState={{ disabled: !!disabled, expanded: open }}
         disabled={!!disabled}
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          onOpen?.();
+          setOpen(true);
+        }}
       >
         {children}
       </Pressable>
-      <Items open={open} groups={groups} close={() => setOpen(false)} />
+      <Items
+        open={open}
+        groups={groups}
+        close={() => {
+          setOpen(false);
+          onClosed?.();
+        }}
+      />
     </>
   );
 }
 
-/** The menu that a held row opens, wherever the finger is. */
+/** The menu a held row opens at the finger, or a header at its own anchor. */
 export const touchAnchor = (): Anchor => ({ x: 0, y: 0, width: 0, height: 0 }) as Anchor;
 export function DropdownMenu({
   anchor,
-  groups,
-  onClose,
-}: {
-  anchor: Anchor | null;
-  groups: readonly DropdownGroup[];
-  onClose: () => void;
-}) {
-  return <Items open={anchor !== null} groups={groups} close={onClose} />;
+  groups = [],
+  onClose = () => {},
+  children,
+}: PropsWithChildren<{
+  anchor?: Anchor | null;
+  groups?: readonly DropdownGroup[];
+  onClose?: () => void;
+}>) {
+  return (
+    <>
+      {children}
+      <Items open={!!anchor} groups={groups} close={onClose} />
+    </>
+  );
 }
 
 function Items({
@@ -63,7 +83,7 @@ function Items({
           <Pressable
             key={item.id}
             accessibilityRole={item.choice ?? "button"}
-            accessibilityLabel={item.label}
+            accessibilityLabel={item.spoken ?? [item.label, item.detail].filter(Boolean).join(", ")}
             accessibilityState={{ checked: !!item.selected, disabled: !!item.disabled }}
             disabled={!!item.disabled}
             onPress={() => {

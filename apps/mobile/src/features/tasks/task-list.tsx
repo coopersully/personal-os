@@ -167,6 +167,8 @@ export function TaskListScreen({
           ? ("all" as const)
           : viewStatus(scope, preferences?.showCompletedTasks)),
     ...filters,
+    // The field keeps the space someone has just typed. A tag never ends with one.
+    ...(filters.tag ? { tag: filters.tag.trim() } : {}),
     // Lists and projects only hold tasks; narrowing by one never returns reminders.
     ...(filters.listId || filters.projectId ? { kind: "task" as const } : {}),
     ...(debounced ? { query: debounced } : {}),
@@ -852,7 +854,7 @@ export function TaskListScreen({
                 label="Tag"
                 placeholder="errands"
                 value={filters.tag ?? ""}
-                onChangeText={(value) => updateFilter("tag", value.trim())}
+                onChangeText={(value) => updateFilter("tag", value.trimStart())}
                 autoCapitalize="none"
               />
               <Choice

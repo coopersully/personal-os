@@ -169,6 +169,26 @@ it("leaves Inbox capture to the compatibility host's web shell so one add button
   expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
 });
 
+it("lets a tag filter hold a space, and asks for the tag without one at its end", async () => {
+  go("?view=all");
+  const view = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Task view options" }));
+  fireEvent.click(screen.getByRole("button", { name: "Filters…" }));
+  fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "home " } });
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks?view=all&tag=home+", { replace: true });
+  go("?view=all&tag=home+");
+  view.rerender(
+    <MobileDataProvider>
+      <BrowserTaskWorkspace />
+    </MobileDataProvider>,
+  );
+  // The next letter lands after the space, so "home office" can be typed.
+  expect(screen.getByLabelText("Tag")).toHaveValue("home ");
+  await waitFor(() =>
+    expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "home" })),
+  );
+});
+
 it("recovers an archive link to a container that is not archived to the archive directory", async () => {
   h.lists = [list("inbox", "Inbox", { kind: "inbox" }), list(archivedId, "Old trips")];
   go(`?archive=list&list=${archivedId}`);

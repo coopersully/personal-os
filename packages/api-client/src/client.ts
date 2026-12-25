@@ -84,6 +84,7 @@ import { createMailApiClient } from "./features/mail.js";
 import { createManagedMailApiClient } from "./features/mail-managed.js";
 import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
+import { createNotesApiClient } from "./features/notes.js";
 import { createObservationsApiClient } from "./features/observations.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
@@ -282,6 +283,7 @@ export function createApiClient(options: ClientOptions) {
     ...createTasksAgentApiClient(request),
     ...createWeekPlanApi(request),
     ...createGoalsApiClient(request),
+    ...createNotesApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
     ...createAppearancesApiClient(request),

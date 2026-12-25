@@ -15,6 +15,7 @@ export const featureIds = [
   "finances",
   "goals",
   "mail",
+  "notes",
   "pinterest",
   "reminders",
   "settings",
@@ -142,6 +143,11 @@ export const featureAccessPolicies = {
     readScope: "mail:read",
     mutationPolicy: "approved_rule",
     writeScope: "mail:write",
+  },
+  notes: {
+    readScope: "notes:read",
+    mutationPolicy: "approved_rule",
+    writeScope: "notes:write",
   },
   reminders: {
     readScope: "reminders:read",

@@ -1,0 +1,65 @@
+import type {
+  CreateNoteInput,
+  EditNoteInput,
+  Note,
+  NoteList,
+  NoteListQuery,
+  NoteRecord,
+  NoteRecordKind,
+  NoteRecordRef,
+  NoteSummary,
+  NoteVersion,
+  NoteVersionPage,
+  SaveNoteInput,
+  UpdateNoteInput,
+} from "@personal-os/domain";
+
+export type NotesApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
+
+const search = (values: Record<string, string | number | undefined>) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values))
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  return params.size ? `?${params}` : "";
+};
+
+/** Typed Notes operations sharing the authenticated client transport. */
+export function createNotesApiClient(request: NotesApiRequest) {
+  const pages = "/v1/notes/pages";
+  const send = (method: string, body?: unknown): RequestInit => ({
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const page = async (path: string, init?: RequestInit) =>
+    (await request<{ page: Note }>(path, init)).page;
+  return {
+    listNotes: (query: NoteListQuery = {}) =>
+      request<NoteList>(`${pages}${search(query as Record<string, string | number | undefined>)}`),
+    getNote: (id: string) => page(`${pages}/${id}`),
+    createNote: (input: CreateNoteInput) => page(pages, send("POST", input)),
+    /** Fails with `conflict` when the page changed since `baseRevision`. */
+    saveNote: (id: string, input: SaveNoteInput) =>
+      page(`${pages}/${id}/content`, send("PUT", input)),
+    editNote: (id: string, input: EditNoteInput) =>
+      page(`${pages}/${id}/edits`, send("POST", input)),
+    updateNote: (id: string, input: UpdateNoteInput) =>
+      page(`${pages}/${id}`, send("PATCH", input)),
+    trashNote: (id: string) => page(`${pages}/${id}/trash`, send("POST")),
+    restoreNote: (id: string) => page(`${pages}/${id}/restore`, send("POST")),
+    deleteNoteForever: (id: string) => request<void>(`${pages}/${id}`, send("DELETE")),
+    listNoteVersions: async (id: string): Promise<NoteVersion[]> =>
+      (await request<{ versions: NoteVersion[] }>(`${pages}/${id}/versions`)).versions,
+    getNoteVersion: async (id: string, versionId: string): Promise<NoteVersionPage> =>
+      (await request<{ version: NoteVersionPage }>(`${pages}/${id}/versions/${versionId}`)).version,
+    restoreNoteVersion: (id: string, versionId: string) =>
+      page(`${pages}/${id}/versions/${versionId}/restore`, send("POST")),
+    /** The pages that point at a record. */
+    listNotesAbout: async ({ kind, id }: NoteRecordRef): Promise<NoteSummary[]> =>
+      (await request<{ pages: NoteSummary[] }>(`/v1/notes/about/${kind}/${id}`)).pages,
+    resolveNoteRecords: async (records: readonly NoteRecordRef[]): Promise<NoteRecord[]> =>
+      (await request<{ records: NoteRecord[] }>("/v1/notes/records", send("POST", { records })))
+        .records,
+    searchNoteRecords: async (q: string, kind?: NoteRecordKind): Promise<NoteRecord[]> =>
+      (await request<{ records: NoteRecord[] }>(`/v1/notes/records${search({ q, kind })}`)).records,
+  };
+}

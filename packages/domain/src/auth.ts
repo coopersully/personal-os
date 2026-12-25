@@ -295,6 +295,8 @@ export const accessScopeSchema = z.enum([
   "mail:execute",
   "goals:read",
   "goals:write",
+  "notes:read",
+  "notes:write",
   "tracking:read",
   "tracking:write",
   "today:read",

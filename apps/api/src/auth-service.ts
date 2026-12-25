@@ -78,6 +78,8 @@ const allScopes = new Set<AccessScope>([
   "mail:write",
   "goals:read",
   "goals:write",
+  "notes:read",
+  "notes:write",
   "tracking:read",
   "tracking:write",
   "finances:read",

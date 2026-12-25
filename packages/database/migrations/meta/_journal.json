@@ -526,6 +526,13 @@
       "when": 1798205028107,
       "tag": "0287_account_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798217742828,
+      "tag": "0289_notes",
+      "breakpoints": true
     }
   ]
 }

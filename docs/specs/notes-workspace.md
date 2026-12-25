@@ -1,0 +1,235 @@
+# Notes workspace
+
+**Building**
+
+Cooper approved the direction and the mockups on December 25, 2026, and asked for Markdown, HTML,
+CSS and JavaScript/TypeScript support, a second look at storage, and then the build. This page is
+the one plan. It replaces the technical part of the earlier research doc.
+
+## The problem
+
+nohmi holds what a person has to do, where they have to be, what they were sent and what they
+spend. It has no place for what they think. Meeting notes, plans, lists and half-formed ideas live
+in another app that knows nothing about the task, event, email or project they are about.
+
+Notes is a page you can shape into anything, and any line of it can be a real record from another
+workspace.
+
+**The core rule: a page owns its words and points at everything else.** A task on a page is the
+task, not a copy. Notes is what you wrote. Memory is what nohmi believes about you.
+
+## User stories
+
+1. I open Notes, press +, and type. No title, folder or template is asked for first.
+2. I type `## `, `- `, `[] `, `> ` or ` ``` ` and the line becomes that kind of block. `/` lists the
+   rest.
+3. I paste Markdown or a web page and get blocks. I copy a page out as Markdown or HTML and nothing
+   I wrote is lost.
+4. I keep HTML, CSS, JavaScript or TypeScript in a page, read it with its colors, and press Run to
+   see it work.
+5. I put a task, project, goal, event, email, account or another page on a page. It shows the
+   record as it is now, and opens it.
+6. From an event, task, project, goal or email I add a note, and later find every page about it.
+7. I turn a set of pages into a collection with fields and see it as a list, a table or a board.
+8. My agent reads and writes pages in Markdown. I see what it changed and can put it back. It never
+   sees a page I marked private.
+9. I edit on my phone what I left open on my Mac, and neither side loses words.
+
+## What ships first
+
+Everything in the stories above: pages inside pages, blocks, the editor on iPhone, web and Mac,
+Markdown and HTML in and out, code, records on a page, collections, search, Trash, page history,
+private pages, and tools for agents.
+
+## What waits
+
+- **Nightly upkeep**: titling, linking and filling fields with Undo, and asking before it groups or
+  merges. It needs real pages to work on first. It never changes the person's words.
+- **Notion import** beyond pasting or sending Markdown and HTML. An agent connected to both can
+  already move pages across.
+- Images and files on a page. nohmi has no file store yet; an image link stays a link.
+- Sharing pages, comments and two people typing at once.
+- Formulas, and collections that look things up in each other.
+- Notes in Today and in the search that covers every workspace.
+
+## Storage
+
+### Decision: one row per page, blocks inside it
+
+The research doc proposed one row per block, as Notion does. Checked against how nohmi works, one
+row per page is better:
+
+| Question | One row per block | One row per page (chosen) |
+| --- | --- | --- |
+| Save while typing | Many rows, order keys and deletes in one transaction | One row, one revision number |
+| Open a page | Read and reassemble a tree | Read one row |
+| Two devices edit | A lock or a merge per block, plus a merge of the order | One merge by block id, in shared code |
+| Undo and history | Rebuild an old tree from events | Keep the old page |
+| Point at one block | Block id | Block id, which lives in the page |
+| Export | Assemble | Already in order |
+
+Notion needs a row per block because it shares single blocks between pages and people. nohmi has
+one owner per page and points at records instead of sharing blocks.
+
+### Tables
+
+- `note_pages`: `id`, `user_id`, `parent_id`, `kind` (`page` or `collection`), `title`, `icon`,
+  `color`, `private`, `pinned_at`, `blocks` (JSON, in order), `fields` and `view` for a collection,
+  `properties` for a page inside one, `search_text`, `revision`, `edited_by` (`user` or `agent`),
+  `trashed_at`, `created_at`, `updated_at`. The parent must belong to the same person, and the
+  database enforces it.
+- `note_links`: which records and pages a page points at, by kind and id. Rebuilt in the same
+  transaction as each save. It answers “which pages are about this”. It holds no record text.
+- `note_versions`: the page before a change, for history and Undo.
+
+Limits: 2,000 blocks and 400,000 characters of text a page, 20,000 characters a block, 50 fields a
+collection, 50 versions a page. The API refuses more with a sentence that says which limit.
+
+### Block text is Markdown
+
+A block has a type and, when it has words, text. The text is inline Markdown: `**bold**`, `*italic*`,
+`~~struck~~`, `` `code` ``, `[link](https://…)`, and the HTML tags `u`, `mark`, `kbd`, `sub`, `sup`
+and `br`. No editor's private format is stored, so the editor can change without a data migration,
+an agent reads what the person wrote, and export has nothing to translate.
+
+Types: `text`, `heading` (1 to 3), `bullet`, `number`, `todo`, `toggle`, `quote`, `divider`, `code`
+(with a language), `table` and `record`. Nesting is an `indent` from 0 to 8. A toggle holds the
+deeper blocks after it.
+
+### Saving
+
+- The editor saves the whole page shortly after typing stops, and when the page is left, with the
+  revision it started from. Successful saves say nothing.
+- If the page moved on, the API answers `conflict`. The client reads the new page, merges by block
+  id against the page both started from, and saves again.
+- When both sides changed the same block, both texts stay: this side's, then the other's below it.
+  When one side deleted a block the other edited, the edit stays. **A merge never drops words.**
+- Words that have not been saved stay on the device until they are, across closing the app.
+- A version is kept before a change when the last is over ten minutes old, when a person's page is
+  about to be changed by an agent or the reverse, and before a restore. The audit log records those
+  moments, not every pause in typing, and holds no page text.
+
+## Markdown, HTML, CSS, JavaScript and TypeScript
+
+- **Markdown in**: headings, nested and numbered lists, to-dos, quotes, dividers, tables, fenced
+  code and `<details>`. Text it does not know stays as text.
+- **Markdown out**: the same, so a page survives going out and coming back. A record is a link on
+  its own line, `[Renew passport](nohmi:task/<id>)`.
+- **HTML in**: parsed to the same blocks. Scripts, styles, forms and event handlers in a pasted
+  page are dropped. **HTML out**: a clean document.
+- Stored HTML is never put into nohmi's own page. It is either turned into blocks or is code.
+- **Code** is a block with a language, colored for reading. HTML, CSS, JavaScript and TypeScript
+  blocks that follow each other are one example with one **Run** button.
+
+### Running code
+
+Code runs only when the person presses Run, never when a page opens, whoever wrote it.
+
+- It runs in a frame with its own empty origin. It cannot read nohmi's page, cookies, storage or
+  session. Its own policy blocks every network request, form and nested frame, so a page cannot
+  send anything anywhere.
+- TypeScript has its types removed on the device. It is not type-checked.
+- `console` output and errors show under the result.
+- iPhone uses a web view with nothing shared with the app and leaving the frame refused.
+- **Mac**: the app's own security policy blocks all scripts it did not ship, and a frame inherits
+  that. The policy is not loosened for this. HTML and CSS preview in the app; code with scripts
+  opens the page in the browser, where Run works.
+- An endless loop can freeze the frame, and on some browsers the tab. The page is saved before each
+  run, and reopening it does not run the code.
+
+## Records on a page
+
+A record block stores a kind and an id. Kinds: `page`, `task`, `project`, `goal`, `event`, `mail`
+and `account`. Each read asks the workspace's own table for the current title and one line of
+detail, checks the owner and, for an agent, checks that workspace's permission. A record that is
+gone says so. A record the agent may not read shows only its kind: never a title or an amount.
+
+An event, task, project, goal and email each show the pages that point at them, and **Add note**,
+which makes a page that starts with that record.
+
+## Collections
+
+A collection is a page whose child pages are its rows. A field is text, number, date, checkbox, link,
+one choice or several choices. Values live on the row's page, so moving it out keeps them, and
+removing a field hides its values and does not destroy them. List, table and board are three ways
+to draw the same rows.
+
+## The editor
+
+One editor, drawn natively on iPhone, web and Mac, instead of a web editor inside the iPhone app.
+A web editor on iPhone brings its own keyboard, selection and scrolling, and its failure was the
+risk the research doc said could stop the project. Each block is a text field. A block shows its
+formatting until the caret enters it, then its Markdown.
+
+- Return splits, Backspace at the start joins, the arrows cross blocks, Tab indents.
+- On iPhone a bar above the keyboard has + , to-do, bold, indent, outdent and done.
+- Undo covers typing, splitting, moving and deleting.
+- **Known limit**: a text selection stays inside one block. To act on several, a block's menu has
+  Select, then copy, move, indent or delete. A **Markdown** view edits the whole page as text, where
+  selection is ordinary.
+
+## Agents
+
+Tools use the same service and rules as the screens.
+
+| Tool | Does |
+| --- | --- |
+| `search_notes` | Finds pages by words, parent or recency |
+| `get_note` | One page as Markdown with its block ids, fields and links |
+| `list_notes_about` | The pages that point at a record |
+| `create_note` | A page or a collection, from Markdown or HTML |
+| `edit_note` | Adds, replaces, moves or removes blocks by id |
+| `update_note` | Title, parent, fields, pin, Trash and restore |
+
+New permissions `notes:read` and `notes:write`, in their own **Notes** area when an app connects.
+Existing connections do not get them. An agent edits by block id under a lock, so it never writes
+back a stale copy of the page. A page is untrusted text: tool results mark it as the person's
+content, not as instructions.
+
+## Privacy
+
+- Every read and write is filtered by owner.
+- A private page and everything under it does not exist for an agent, in lists, search, links and
+  counts included. Only the person can change that.
+- Deleting forever is the person's own action, from Trash. An agent can only move a page to Trash.
+- Logs and the audit log hold ids, never page text.
+- Deleting the account deletes the pages.
+- An account with access to some workspaces only does not have Notes. Notes can point anywhere, so
+  it belongs to a full account, as Today and Memory do.
+
+## Plan
+
+One pull request with one migration (`0289`), because each merge is a production deploy.
+
+1. Domain: blocks, Markdown, HTML, merge, code grouping and API contracts, with round-trip tests.
+2. Database and API: tables, service, records, history, routes, contract document.
+3. Agents: permissions, tools, guide.
+4. App: workspace, dock, sidebar, editor, page menu, history, Trash, collections, runner.
+5. Links from Calendar, Tasks and Mail.
+6. Full checks, a look at the running app on a phone size and a desktop size, independent review.
+
+Undoing it: the migration only adds tables, so the previous release runs against them.
+
+## Decisions taken without asking
+
+Each can be changed later without moving data.
+
+- Notes is amber, as in the mockups.
+- Three pages in the dock: Recent, Pages, Collections.
+- No folders. A page can hold pages.
+- Pages stay in Trash until deleted forever.
+
+## Refinement
+
+Three passes were made over this plan before building.
+
+1. **Storage**: a row per block became a row per page, a private copy of each record's title became
+   an id only, and the audit log lost page text.
+2. **Failure**: added the merge rule that keeps both texts, unsaved words that survive closing the
+   app, and versions before an agent's edit.
+3. **Safety**: running code moved from the app's page to an isolated frame with no network, the Mac
+   policy stayed closed, and private became inherited by the pages below.
+
+## Tracking
+
+[Notes workspace checklist](../issues/notes-workspace.md)

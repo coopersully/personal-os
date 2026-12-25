@@ -133,6 +133,7 @@ import {
 } from "@personal-os/domain";
 import { z } from "zod";
 import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import { notesOpenApiPaths } from "./notes/openapi.js";
 import {
   eraseObservationInputSchema,
   observationInputSchema,
@@ -1918,6 +1919,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/weather": {
         get: { security, responses: { 200: { description: "Current weather for Today" } } },
       },
+      ...notesOpenApiPaths(security),
       "/v1/goals": {
         get: { security, responses: { 200: { description: "Goals" } } },
         post: { security, responses: { 201: { description: "Goal created" } } },

@@ -31,6 +31,8 @@ export const scopeLabels: Record<AccessScope, string> = {
     "Maintain Finances: sync providers, reconcile and categorize under approved rules, create durable runs; questions and approvals stay pending",
   "goals:read": "Read goals & motives",
   "goals:write": "Manage goals & motives",
+  "notes:read": "Read notes, except private pages",
+  "notes:write": "Write notes, except private pages",
   "tracking:read": "Read private ritual responses",
   "tracking:write": "Manage rituals and responses",
   "mail:read": "Read mail",

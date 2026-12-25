@@ -354,17 +354,22 @@ function FinancialProfileEditor({ initial }: { initial: FinanceProfileVersion | 
     confirm(
       "Save financial profile?",
       "Save the reviewed household and planning information. This records stated facts; it does not approve a budget or move money.",
-      () =>
+      () => {
+        const signature = signatureFor(draft);
+        let input: UpdateFinancialProfileInput;
+        try {
+          input = attempt.current?.input ?? financialProfileInput(baseline, draft, randomUUID());
+        } catch {
+          // Nothing was sent, so the draft stays open to correct.
+          actionToast("Nothing was saved. Check the names, numbers and dates you entered.").error();
+          return;
+        }
         void action.run(async (api) => {
-          const signature = signatureFor(draft);
           if (attempt.current && attempt.current.signature !== signature)
             throw new Error(
               "Reload and review the saved profile before changing an uncertain submission.",
             );
-          attempt.current ??= {
-            signature,
-            input: financialProfileInput(baseline, draft, randomUUID()),
-          };
+          attempt.current ??= { signature, input };
           try {
             const next = requireCompletedFinanceResult(
               await api.updateFinancialProfile(attempt.current.input),
@@ -380,7 +385,8 @@ function FinancialProfileEditor({ initial }: { initial: FinanceProfileVersion | 
             setBlocked(true);
             throw error;
           }
-        }, "Financial profile saved"),
+        }, "Financial profile saved");
+      },
     );
   return (
     <View style={{ flex: 1 }}>

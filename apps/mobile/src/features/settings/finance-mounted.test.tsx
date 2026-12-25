@@ -1084,6 +1084,19 @@ it("creates a partial payroll statement with unknown optional values and an acco
   });
 });
 
+it("says the financial profile needs correcting when a number can't be read", async () => {
+  loadPopulatedProfile();
+  render(<FinancialProfileSettingsScreen />);
+  change("Expected monthly take-home", "4,000");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await accept();
+  expect(h.toast).toHaveBeenLastCalledWith(
+    "Nothing was saved. Check the names, numbers and dates you entered.",
+  );
+  expect(h.save).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+});
+
 it("keeps a mistyped payroll amount open to correct and says when a change waits for review", async () => {
   h.resources["finance-configuration"] = {
     income: { state: "loaded", value: payrollFixture() },

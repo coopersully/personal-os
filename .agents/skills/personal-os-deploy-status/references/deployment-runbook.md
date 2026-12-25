@@ -42,9 +42,9 @@ endpoints and GitHub cannot prove the private deployed SHA.
 ## Public health
 
 ```bash
-curl --fail --location https://nohmi.coopersully.me
-curl --fail https://nohmi-api.coopersully.me/health/ready
-curl --fail https://nohmi-mcp.coopersully.me/health/live
+curl --fail --location https://nohmi.xyz
+curl --fail https://api.nohmi.xyz/health/ready
+curl --fail https://mcp.nohmi.xyz/health/live
 ```
 
 API readiness includes PostgreSQL connectivity. MCP liveness proves the process responds; protocol

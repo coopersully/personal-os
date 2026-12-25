@@ -108,7 +108,7 @@ aligned with the release tag.
 
 The official `/downloads` page and Settings → Desktop app read the same public
 `GET /v1/desktop-release` projection of GitHub's latest stable release. The official
-API enables this only when `API_BASE_URL` is `https://nohmi-api.coopersully.me`;
+API enables this only when `API_BASE_URL` is `https://api.nohmi.xyz`;
 self-hosted APIs return `disabled` instead of advertising production installers.
 Missing releases and transport failures remain distinct. Metadata reads use a
 five-second timeout, a 1 MiB body cap, coalescing, and a five-minute cache (30 seconds
@@ -144,7 +144,7 @@ generate` in a secure operator environment. Upload private material directly to
 GitHub secrets; never paste it into issues, logs, chat or repository files. The
 public key is embedded at compile time. Development builds and builds without a
 key do not check or install updates. Release packaging fails without the key.
-The production connection remains `https://nohmi-api.coopersully.me`, independently
+The production connection remains `https://api.nohmi.xyz`, independently
 of the updater's fixed GitHub HTTPS endpoint.
 
 A release build checks at startup before mounting interactive forms. Check timeout

@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — The website recovers when a script fails to download
+
+- If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi
+  didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
+- Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
 ## 2026-12-25 — Turn on really turns an agent on
 
 - **Turn on** says what an agent does and never does, where it runs and how often. Claude opens with the

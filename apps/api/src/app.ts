@@ -439,19 +439,38 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     sessionTtlDays: dependencies.config.sessionTtlDays,
   });
   const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
-  // Preserve the exact stored audience of existing grants. Canonicalize the new URL for MCP discovery.
-  const textingResource = new URL(`${resource.replace(/\/$/, "")}/texting`).href;
-  const oauth = createOAuthService({ db: dependencies.db, now, resource });
-  const textingOAuth = createOAuthService({
-    db: dependencies.db,
-    now,
-    resource: textingResource,
-    supportedScopes: textingAgentScopes,
-    tokenName: "nohmi Texting",
-  });
+  // Preserve the exact stored audience of existing grants. Canonicalize the texting URL for discovery.
+  const createResourceGrants = (general: string) => {
+    const texting = new URL(`${general.replace(/\/$/, "")}/texting`).href;
+    return {
+      general: createOAuthService({ db: dependencies.db, now, resource: general }),
+      generalResource: general,
+      texting: createOAuthService({
+        db: dependencies.db,
+        now,
+        resource: texting,
+        supportedScopes: textingAgentScopes,
+        tokenName: "nohmi Texting",
+      }),
+      textingResource: texting,
+    };
+  };
+  const currentGrants = createResourceGrants(resource);
+  const { general: oauth, texting: textingOAuth, textingResource } = currentGrants;
+  // A grant belongs to the exact resource it was issued for, so clients connected before a domain
+  // move keep working against their own resource until they reconnect at the current one.
+  const { legacyMcpResourceUrl } = dependencies.config;
+  const resourceGrants =
+    legacyMcpResourceUrl && legacyMcpResourceUrl !== resource
+      ? [currentGrants, createResourceGrants(legacyMcpResourceUrl)]
+      : [currentGrants];
+  const isTextingResource = (value: string | undefined) =>
+    resourceGrants.some((grants) => grants.textingResource === value);
   function oauthForResource(requested: unknown) {
-    if (requested === resource) return oauth;
-    if (requested === textingResource) return textingOAuth;
+    for (const grants of resourceGrants) {
+      if (requested === grants.generalResource) return grants.general;
+      if (requested === grants.textingResource) return grants.texting;
+    }
     throw new AppError(
       "invalid_request",
       "This authorization server only issues tokens for the nohmi MCP resource.",
@@ -1454,21 +1473,31 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const scopes = grant.parseScopes(requested);
     const granted = workspaceScopes(scopes, principal.entitlements.workspaces);
     // The texting connector works only with its exact scope set.
-    if (!granted.length || (grant === textingOAuth && granted.length !== scopes.length))
+    if (
+      !granted.length ||
+      (resourceGrants.some((grants) => grants.texting === grant) &&
+        granted.length !== scopes.length)
+    )
       throw new AppError("forbidden", "This account cannot grant the requested access.");
     return granted;
   };
-  app.get("/.well-known/oauth-authorization-server", (context) =>
-    context.json({
-      authorization_endpoint: `${dependencies.config.apiBaseUrl}/oauth/authorize`,
+  app.get("/.well-known/oauth-authorization-server", (context) => {
+    // Discovery requires the issuer to match the origin it was read from. The endpoints are the
+    // current ones, where the person's browser session lives.
+    const { apiBaseUrl, legacyApiBaseUrl } = dependencies.config;
+    const legacy =
+      legacyApiBaseUrl !== undefined &&
+      new URL(context.req.url).host === new URL(legacyApiBaseUrl).host;
+    return context.json({
+      authorization_endpoint: `${apiBaseUrl}/oauth/authorize`,
       code_challenge_methods_supported: ["S256"],
       grant_types_supported: ["authorization_code", "refresh_token"],
-      issuer: dependencies.config.apiBaseUrl,
-      registration_endpoint: `${dependencies.config.apiBaseUrl}/oauth/register`,
+      issuer: legacy ? legacyApiBaseUrl : apiBaseUrl,
+      registration_endpoint: `${apiBaseUrl}/oauth/register`,
       response_types_supported: ["code"],
-      token_endpoint: `${dependencies.config.apiBaseUrl}/oauth/token`,
-    }),
-  );
+      token_endpoint: `${apiBaseUrl}/oauth/token`,
+    });
+  });
   app.post("/oauth/register", async (context) => {
     const input = await parseBody(context, oauthRegisterSchema);
     return context.json(await oauth.registerClient(input.client_name, input.redirect_uris), 201);
@@ -1528,7 +1557,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       const audience = context.req.header("x-personal-os-mcp-resource");
       const internalKey = context.req.header("x-personal-os-mcp-key");
       if (
-        audience === textingResource &&
+        isTextingResource(audience) &&
         (!internalKey || internalKey !== dependencies.config.mcpInternalSecret)
       ) {
         throw new AppError("unauthorized", "The texting connector could not be authenticated.");
@@ -1539,7 +1568,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           ? audience
           : undefined,
         context.get("requestId"),
-        audience === textingResource,
+        isTextingResource(audience),
       );
     } else if (authorization?.startsWith("Session ")) {
       principal = await auth.authenticateSession(authorization.slice(8));
@@ -1828,8 +1857,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/oauth/clients", async (context) => {
     const owner = context.get("principal").userId;
     const [general, texting] = await Promise.all([
-      oauth.listAuthorizedClients(owner),
-      textingOAuth.listAuthorizedClients(owner),
+      oauth.listAuthorizedClients(
+        owner,
+        resourceGrants.map((grants) => grants.generalResource),
+      ),
+      textingOAuth.listAuthorizedClients(
+        owner,
+        resourceGrants.map((grants) => grants.textingResource),
+      ),
     ]);
     return context.json({
       clients: [
@@ -1845,10 +1880,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.delete("/v1/oauth/clients/:id", async (context) => {
     const id = context.req.param("id");
     const dedicated = id.startsWith("texting:");
-    await (dedicated ? textingOAuth : oauth).revokeAuthorizedClient(
-      context.get("principal").userId,
-      dedicated ? id.slice("texting:".length) : id,
-    );
+    for (const grants of resourceGrants) {
+      await (dedicated ? grants.texting : grants.general).revokeAuthorizedClient(
+        context.get("principal").userId,
+        dedicated ? id.slice("texting:".length) : id,
+      );
+    }
     return context.body(null, 204);
   });
 
@@ -2240,7 +2277,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerTextingRoutes({
     app,
-    apiBaseUrl: dependencies.config.apiBaseUrl,
+    // Twilio signs the exact address it was given, which may predate a domain move.
+    webhookOrigins: [dependencies.config.apiBaseUrl, dependencies.config.legacyApiBaseUrl].flatMap(
+      (url) => (url ? [new URL(url).origin] : []),
+    ),
     texting,
     ...(twilio ? { validateWebhook: twilio.validateWebhook } : {}),
   });
@@ -2279,7 +2319,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }),
   });
   registerNotificationRoutes({ app, notifications });
-  registerNativePushRoutes(app, nativePush);
+  const { legacyApiBaseUrl, legacyAppBaseUrl } = dependencies.config;
+  registerNativePushRoutes(
+    app,
+    nativePush,
+    legacyApiBaseUrl && legacyAppBaseUrl
+      ? { apiBaseUrl: legacyApiBaseUrl, appBaseUrl: legacyAppBaseUrl }
+      : undefined,
+  );
 
   app.get("/v1/audit/volume", async (context) => {
     const query = activityVolumeQuerySchema.parse(context.req.query());

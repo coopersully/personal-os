@@ -51,6 +51,17 @@ const verdictFor = (
   });
 
 describe("Finances glance verdict", () => {
+  it("says it is waiting once payday comes", () => {
+    const waiting = (amountCents: number, extra = {}) =>
+      verdictFor({ ...estimate(amountCents), waitingForPay: true, ...extra } as FinanceSetupVerdict)
+        .reason;
+    expect(waiting(31_060)).toBe("$310 left until your paycheck arrives");
+    expect(waiting(-8_000)).toBe("Bills due now leave you $80 short until your paycheck arrives");
+    expect(waiting(-8_000, { protectedFloorCents: 10_000 })).toBe(
+      "You’re $80 below your protected minimum until your paycheck arrives",
+    );
+  });
+
   it("is okay with the amount left until payday in words", () => {
     expect(verdictFor(estimate(31_060))).toEqual({
       state: "okay",

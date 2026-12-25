@@ -138,7 +138,14 @@ describe("projectFinanceSetupDraft", () => {
     expect(confirmed.verdict).toMatchObject({ state: "estimate", untilDate: "2026-12-11" });
     expect(confirmed.plan.incomeMonthlyCents).toBe(433_333);
 
-    expect(projectFinanceSetupDraft(base({ asOf: "2026-12-12" })).verdict).toEqual({
+    // The paycheck is still expected for three days, and is never counted meanwhile.
+    for (const asOf of ["2026-12-11", "2026-12-14"])
+      expect(projectFinanceSetupDraft(base({ asOf })).verdict).toMatchObject({
+        state: "estimate",
+        untilDate: asOf,
+        waitingForPay: true,
+      });
+    expect(projectFinanceSetupDraft(base({ asOf: "2026-12-15" })).verdict).toEqual({
       state: "unknown",
       reason: "no_payday",
     });

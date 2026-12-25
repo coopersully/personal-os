@@ -197,9 +197,9 @@ it("recognizes the Mac app's Quick access and ritual windows only inside the hos
 });
 
 it("opens addresses in the system browser through the native opener", async () => {
-  await openDesktopUrl("https://nohmi.coopersully.me/terms/");
+  await openDesktopUrl("https://nohmi.xyz/terms/");
   expect(invoke).toHaveBeenLastCalledWith("plugin:opener|open_url", {
-    url: "https://nohmi.coopersully.me/terms/",
+    url: "https://nohmi.xyz/terms/",
   });
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   await expect(openDesktopUrl("https://example.test")).rejects.toThrow("not available");

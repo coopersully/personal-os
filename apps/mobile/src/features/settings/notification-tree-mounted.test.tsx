@@ -247,7 +247,7 @@ it("unavailable deployment offers honest read-only status, legal links and refre
   expect(screen.queryByText("Send verification code")).toBeNull();
   expect(screen.queryByText("Disconnect texting")).toBeNull();
   fireEvent.click(screen.getByText("Privacy policy"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/privacy/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/privacy/"));
   fireEvent.click(screen.getByText("Refresh texting status"));
   await waitFor(() => expect(h.api.getTextingConnection).toHaveBeenCalledTimes(2));
   expect(h.api.startTextingVerification).not.toHaveBeenCalled();
@@ -420,9 +420,9 @@ it("opens Terms and SMS legal disclosures from an unavailable Texting deployment
   h.api.getTextingConnection.mockResolvedValue({ ...disconnected, providerReady: false });
   render(wrap(<TextingSettingsScreen />));
   fireEvent.click(await screen.findByText("Terms of use"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/terms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/terms/"));
   fireEvent.click(screen.getByText("SMS terms"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/sms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/sms/"));
   expect(h.api.startTextingVerification).not.toHaveBeenCalled();
 });
 it("gives a Finances-only account its iPhone alerts and reads no cross-workspace policy", () => {

@@ -425,7 +425,7 @@ relative 301 (`/privacy` → `/privacy/`). MIME types come from the nginx 1.29 i
 Deliberate differences from production, for the performance and public delivery work:
 
 - `/v1` and `/health` are proxied on the same origin, as in the Vite suite. Production
-  calls the API on its own origin (`VITE_API_BASE_URL=https://nohmi-api.coopersully.me`).
+  calls the API on its own origin (`VITE_API_BASE_URL=https://api.nohmi.xyz`).
 - The host applies the same contract as production nginx. The release wiring (NOH-164) closed
   the four former `productionGaps` (no `/_expo/` immutable location, a shell fallback for
   missing extensioned files, security headers lost to per-location `add_header`, the stock

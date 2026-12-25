@@ -500,8 +500,8 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
     {
       annotations: { openWorldHint: false },
       description:
-        "Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine.",
-      inputSchema: createGoalInputSchema.omit({ id: true }),
+        "Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine. Choose an id and send the same one on a retry, so the goal is never created twice.",
+      inputSchema: createGoalInputSchema,
       title: "Create goal",
     },
     async (input) => result(await api.createGoal(input)),

@@ -5046,7 +5046,7 @@ Create an evidence-bound contextual question for an owned transaction. Requires 
 
 ## create_goal
 
-Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine.
+Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine. Choose an id and send the same one on a retry, so the goal is never created twice.
 
 - Domain: goals; stage: commit; policy: approve_each.
 - Grants (all): goals:write.
@@ -5085,6 +5085,11 @@ Create a goal from what the person wants to change, not a task list. Add a measu
           "type": "null"
         }
       ]
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     },
     "measure": {
       "anyOf": [

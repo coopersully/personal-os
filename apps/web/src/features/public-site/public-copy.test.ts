@@ -11,4 +11,11 @@ describe("what the public pages say people can do", () => {
     expect(chapter).not.toMatch(/from Settings/);
     expect(page("support")).toContain("account deletion");
   });
+
+  it("describes the texting enrollment that Settings shows: one switch, and no profile controls", () => {
+    const [, steps = ""] = page("sms").split("<h2>How to enroll</h2>");
+    const enrollment = steps.split("</ol>")[0];
+    expect(enrollment).toContain("turn on “Allow agent text messages.” It is off until");
+    expect(enrollment).not.toMatch(/checkbox|profile/);
+  });
 });

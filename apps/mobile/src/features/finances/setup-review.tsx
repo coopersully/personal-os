@@ -92,7 +92,9 @@ export function SetupReview({
   const readiness = deriveFinanceOnboardingReadiness({
     ...snapshot,
     automationChoice: choice,
-    contextReview: snapshot.contextReview === "unavailable" ? "unavailable" : "reviewed",
+    // Saving reviews these answers. With nothing to save, the server's own verdict stands.
+    contextReview:
+      dirty && snapshot.contextReview === "needs_review" ? "reviewed" : snapshot.contextReview,
     displayPreferences: { ...snapshot.displayPreferences, reviewed: displayReviewed },
     questions: snapshot.questions.map((question) => ({
       ...question,

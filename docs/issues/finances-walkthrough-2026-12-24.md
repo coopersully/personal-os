@@ -79,6 +79,11 @@ These change production records, so they are his to confirm in the app.
 - [ ] End old employers, and dismiss refund and card rows listed as income.
 - [ ] Make a new budget after pay and rent are right.
 
+## Evidence
+
+First batch: [PR 755](https://github.com/coopersully/personal-os/pull/755). Ticked items are written and
+tested there. The widget link and the packaged Mac confirmations still need a try on a device.
+
 ## Second audit
 
 Covers dates, pending charges, refunds, goals, budgets and month close, then transaction editing, bank
@@ -109,6 +114,9 @@ disconnected bank end to end, and duplicate accounts.
 - [ ] A net refund in a category with no limit does not cover an overrun.
 - [ ] Twice-monthly bills count once a month.
 - [ ] Monthly pay due on the 1st but paid early can be learned as the 30th.
+- [ ] A month-end bill paid a day or two late can settle on the 28th after February. Keep the original
+      due day.
+- [ ] Budget groups leave out spending with no category without saying so.
 - [ ] The agent reads an unknown goal balance as zero.
 
 ### Blocked or dead ends

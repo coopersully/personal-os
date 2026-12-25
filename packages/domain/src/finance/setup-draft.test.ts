@@ -102,6 +102,11 @@ describe("projectFinanceSetupDraft", () => {
       billsBeforePaydayCount: 0,
       cardBalancesExcluded: true,
     });
+    // A card added by hand has no provider type. What was left out is still named.
+    const byHand = projectFinanceSetupDraft(
+      base({ accounts: [checking, { ...card, providerType: null }], obligations: [onCard] }),
+    );
+    expect(byHand.verdict).toMatchObject({ cardBalancesExcluded: true });
     // It is still a bill, and still part of the monthly plan.
     expect(draft.bills).toHaveLength(1);
     expect(draft.plan.billsMonthlyCents).toBe(120_000);

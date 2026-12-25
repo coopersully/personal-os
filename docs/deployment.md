@@ -119,9 +119,9 @@ The production API configuration lives in the private Mac runtime files. Set bot
 API requires both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` at startup.
 
 Production requires invite-only sign-up and refuses to start in open mode or
-without at least one `OWNER_EMAILS` address. An owner signs in, opens Settings →
-Invitations, creates a one-time code (optionally bound to a friend's email), and
-shares the code privately. **Can open** limits the new account to Finances; it cannot
+without at least one `OWNER_EMAILS` address. An owner signs in, confirms their email,
+opens Settings → Invitations, creates a one-time code (optionally bound to a friend's
+email), and shares the code privately. **Can open** limits the new account to Finances; it cannot
 be changed after sign-up. Codes are hashed at rest, expire after 14 days by
 default, and cannot be reused.
 

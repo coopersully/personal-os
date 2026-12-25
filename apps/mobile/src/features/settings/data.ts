@@ -1,7 +1,7 @@
 import type { createApiClient } from "@personal-os/api-client";
 import type { UpdateUserInput } from "@personal-os/domain";
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
@@ -137,6 +137,10 @@ export function useSettingsRefresh(
     );
   return { refresh, pending: action.pending };
 }
+/** What the server counts days, due dates and free time in. */
+const dayFields = ["planningTimezone", "workdayStartMinute", "workdayEndMinute"] as const;
+/** The reads those answers reach. Their pages stay mounted behind Settings. */
+const dayReads = ["calendar", "tasks", "finances", "mail", "today", "personal-rituals"];
 const userQueues = new WeakMap<object, Promise<unknown>>();
 export function useUserSettings() {
   const { state, session } = useAuth();
@@ -151,6 +155,8 @@ export function useUserSettings() {
         .then(async () => {
           const user = await api.updateUser(input);
           if (!session.acceptUserUpdate(user, epoch)) throw new Error("Your session changed.");
+          if (dayFields.some((field) => field in input))
+            for (const root of dayReads) void query.invalidateQueries({ queryKey: [root] });
           await query.invalidateQueries({ queryKey: ["settings", user.id] });
           return user;
         });
@@ -158,4 +164,41 @@ export function useUserSettings() {
       return operation;
     }, success);
   return { user: state.user, save, pending: action.pending };
+}
+
+/** Reads the Connections page owns and rereads itself. */
+const connectionReads = ["connectors", "x-account", "x-folders"];
+/** Shared, because an account's page opens over the list and only one of them should reread. */
+const knownAccounts = new WeakMap<object, string>();
+/**
+ * Rereads what Mail and Calendar accounts feed when one of `accounts` comes or goes, and on
+ * demand after a sync. Those pages stay mounted behind Settings and read again only when the app
+ * is reopened, so a disconnected account's calendars, events and mail would stay on them.
+ */
+export function useAccountsChanged(accounts: readonly { id: string }[] | undefined) {
+  const { state } = useAuth();
+  const client = useQueryClient();
+  const owner = state.user?.id;
+  const reread = () => {
+    for (const root of ["settings", "calendar", "mail", "decisions", "today"])
+      void client.invalidateQueries({
+        queryKey: [root, owner],
+        predicate: ({ queryKey }) =>
+          root !== "settings" || !connectionReads.includes(String(queryKey[3])),
+      });
+  };
+  const latest = useRef(reread);
+  latest.current = reread;
+  const connected = accounts
+    ?.map(({ id }) => id)
+    .sort()
+    .join();
+  const started = useRef(false);
+  useEffect(() => {
+    if (connected === undefined) return;
+    if (started.current && knownAccounts.get(client) !== connected) latest.current();
+    started.current = true;
+    knownAccounts.set(client, connected);
+  }, [connected, client]);
+  return reread;
 }

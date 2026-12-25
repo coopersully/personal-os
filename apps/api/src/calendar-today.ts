@@ -204,7 +204,14 @@ export function eventOccurrences<T extends Series>(
         ? allDayInstant(event, date, timeZone)
         : localDateTimeToUtc(date, next.hour * 60 + next.minute, eventZone);
       if (start.getTime() >= range.to) return result;
-      const end = start.getTime() + duration;
+      // An all-day event covers whole days, and the day the clocks change is not 24 hours long.
+      const end = event.allDay
+        ? allDayInstant(
+            event,
+            addLocalDays(date, Math.round(duration / 86_400_000)),
+            timeZone,
+          ).getTime()
+        : start.getTime() + duration;
       if (excluded.dates.has(localDateToIso(date)) || excluded.instants.has(start.getTime()))
         continue;
       if (overlaps(start.getTime(), end))

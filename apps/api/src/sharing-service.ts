@@ -864,6 +864,9 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
           .values({ ...pair(userId, otherUserId), blockedByUserId: userId, state: "blocked" })
           .onConflictDoUpdate({
             set: { blockedByUserId: userId, state: "blocked", updatedAt: changedAt },
+            // A block belongs to whoever set it first. Taking it over would let the person who
+            // was blocked lift it.
+            setWhere: eq(friendships.state, "active"),
             target: [friendships.userLowId, friendships.userHighId],
           });
         const shared = await tx

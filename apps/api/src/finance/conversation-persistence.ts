@@ -44,6 +44,7 @@ import {
   decodeConversationBatchCursor,
   encodeConversationBatchCursor,
   postgresConversationBatchStore,
+  releaseFailedRunMessages,
   requireConversationCausality,
   requireDeliveredConversationAcknowledgment,
 } from "./conversation-service.js";
@@ -542,6 +543,7 @@ export function createFinanceConversationService({
           .limit(1)
           .for("update");
         if (!turn) {
+          await releaseFailedRunMessages(tx, principal.userId);
           const pending = await tx
             .select()
             .from(financeChatMessages)

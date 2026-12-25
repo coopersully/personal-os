@@ -10,31 +10,31 @@ import {
   type HostedAgentKey,
   hostedAgentKeys,
 } from "@personal-os/domain";
-import {
-  type Href,
-  Redirect,
-  router,
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-} from "expo-router";
+import { type Href, Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useCallback, useState } from "react";
 import { Linking, Platform, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
-import { PictureScreen } from "../../components/picture-screen";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { CheckCircle, PageChip, PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
+import {
+  CheckCircle,
+  PageChip,
+  PageRow,
+  PageTitle,
+  RowGroup,
+  SectionTitle,
+} from "../tasks/page-parts";
 import { Choice } from "../tasks/ui";
 import { agentNames, clockTime, runBroke, runEnded, surfaceNames } from "./agent-activity";
 import { cadenceLine, cadenceNames, cadenceOf } from "./agent-cadence";
 import { nightPalette, RunDay } from "./agents-night";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useAgentOverview } from "./overview-data";
-import { LoadState, PageButton, PageFooter, PageNote, PhonePage } from "./phone-page";
+import { LoadState, PageBar, PageButton, PageFooter, PageNote, PhonePage } from "./phone-page";
 import { turnOnPath } from "./turn-on-path";
 
 export const isHosted = (key: string): key is HostedAgentKey =>
@@ -120,7 +120,7 @@ function TurnOn({ agents }: { agents: HostedAgentKey[] }) {
   if (!overview.data)
     return (
       <PhonePage refreshScope={["settings"]}>
-        <Stack.Screen options={{ title: "Turn on" }} />
+        <PageBar title="Turn on" />
         <LoadState query={overview} label="Loading agents" />
       </PhonePage>
     );
@@ -154,9 +154,19 @@ function TurnOnPage({
   footer: ReactNode;
 }>) {
   const t = useTheme();
+  // Large drawings are the phone's (docs/design/pictures.md); the browser says the same in words.
+  if (!hasPictures)
+    return (
+      <PhonePage refreshScope={["settings"]} footer={footer}>
+        <PageBar title={header} />
+        <PageTitle title={title} />
+        {detail && <PageNote text={detail} />}
+        {children}
+      </PhonePage>
+    );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
-      <Stack.Screen options={{ title: header }} />
+      <PageBar title={header} />
       <PictureScreen
         tabBar={false}
         refreshScope={["settings"]}

@@ -5,7 +5,7 @@ import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { actionToast } from "../../components/action-toast";
 import { useFinance, useFinanceRead } from "./data";
-import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
+import { financeLabel, formatLocalDate, formatMoney, formatRecordedDay } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 const openTransaction = (id: string) =>
@@ -183,7 +183,7 @@ function BacklogRecords({
 
 /** Reviews that were resolved or set aside, newest first. */
 export function ReviewHistory() {
-  const { api, owner } = useFinance();
+  const { api, owner, timezone } = useFinance();
   const queryKey = ["finances", owner, "review-history"];
   const query = useInfiniteQuery({
     meta: { scopedReadFeedback: true },
@@ -208,7 +208,7 @@ export function ReviewHistory() {
                 title={item.context?.merchant ?? financeLabel(item.reason)}
                 subtitle={[
                   financeLabel(item.reason),
-                  formatLocalDate((item.resolvedAt ?? item.firstSeenAt).slice(0, 10)),
+                  formatRecordedDay(item.resolvedAt ?? item.firstSeenAt, timezone),
                   item.archived ? "Source removed" : null,
                 ]
                   .filter(Boolean)

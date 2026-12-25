@@ -340,7 +340,8 @@ describe.sequential("Mail follow-up and correction", () => {
         body: JSON.stringify({ expectedVersion, action: "resolve" }),
       });
     expect((await resolve(reader(owner), sent.version)).status).toBe(403);
-    expect((await resolve({ ...owner, actorType: "agent" }, sent.version)).status).toBe(403);
+    // An agent the owner directs gets as far as the owner does, and no further.
+    expect((await resolve({ ...owner, actorType: "agent" }, sent.version)).status).toBe(409);
     expect((await resolve(other, sent.version)).status).toBe(404);
     expect((await resolve(owner, card.version)).status).toBe(409);
     expect((await resolve(owner, followUp.version)).status).toBe(409);

@@ -46,21 +46,23 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
+  const environment = () => ({
+    NODE_ENV: "test",
+    APP_BASE_URL: "http://localhost:8081",
+    API_BASE_URL: "http://localhost:8787",
+    DATABASE_URL: container.getConnectionUri(),
+    APP_ENCRYPTION_KEY: key,
+    MCP_INTERNAL_SECRET: mcpSecret,
+    GOOGLE_REDIRECT_URI: "http://localhost:8787/v1/connectors/google/callback",
+    X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
+    OWNER_EMAILS: "owner@example.com",
+  });
+
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, resolve("packages/database/migrations"));
-    const config = loadConfig({
-      NODE_ENV: "test",
-      APP_BASE_URL: "http://localhost:8081",
-      API_BASE_URL: "http://localhost:8787",
-      DATABASE_URL: container.getConnectionUri(),
-      APP_ENCRYPTION_KEY: key,
-      MCP_INTERNAL_SECRET: mcpSecret,
-      GOOGLE_REDIRECT_URI: "http://localhost:8787/v1/connectors/google/callback",
-      X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
-      OWNER_EMAILS: "owner@example.com",
-    });
+    const config = loadConfig(environment());
     app = createApp({
       config,
       db: database.db,
@@ -87,6 +89,83 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
   afterAll(async () => {
     await database?.close();
     await container?.stop();
+  });
+
+  it("limits how many confirmation emails one account can send", async () => {
+    const { code } = await auth.createInvitation(ownerId, { expiresInDays: 1 });
+    const created = await auth.register(
+      { ...account, email: "sender@example.com", inviteCode: code },
+      metadata,
+    );
+    const session = `Session ${created.token}`;
+    const change = (email: string) => request(session, "/v1/me", "PATCH", { email });
+    const resend = () => request(session, "/v1/auth/email-verification", "POST");
+    expect((await resend()).status).toBe(204);
+    for (let sent = 1; sent < 5; sent += 1)
+      expect((await change(`stranger-${sent}@example.com`)).status).toBe(200);
+
+    const refused = await change("stranger-5@example.com");
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    // The refused change saved nothing, so nobody waits on an email that was never sent.
+    expect((await auth.getUser(created.user.id)).email).toBe("stranger-4@example.com");
+    expect((await resend()).status).toBe(429);
+    expect((await request(session, "/v1/me", "PATCH", { displayName: "Renamed" })).status).toBe(
+      200,
+    );
+  });
+
+  it("limits how many password reset emails one address can be sent", async () => {
+    const sent = vi.fn(async () => {});
+    const config = loadConfig({ ...environment(), TRUST_PROXY: "true" });
+    const recovery = createApp({
+      config,
+      db: database.db,
+      now,
+      log: () => {},
+      email: { send: sent },
+    });
+    // A new network each time, so only the address typed can be what is counted.
+    const ask = (email: string, network: number) =>
+      recovery.request("/v1/auth/recovery", {
+        body: JSON.stringify({ email }),
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": `2001:db8:0:${network}::1`,
+        },
+        method: "POST",
+      });
+    for (let network = 1; network <= 5; network += 1)
+      expect((await ask("owner@example.com", network)).status).toBe(204);
+    const refused = await ask("OWNER@example.com", 6);
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(sent).toHaveBeenCalledTimes(5);
+
+    // An address with no account is refused at the same point, so the limit gives nothing away.
+    for (let network = 7; network <= 11; network += 1)
+      expect((await ask("nobody@example.com", network)).status).toBe(204);
+    expect((await ask("nobody@example.com", 12)).status).toBe(429);
+    expect(sent).toHaveBeenCalledTimes(5);
+  });
+
+  it("counts every address in one IPv6 network as the same sign-in source", async () => {
+    const config = loadConfig({
+      ...environment(),
+      AUTH_RATE_LIMIT_MAX_REQUESTS: "2",
+      TRUST_PROXY: "true",
+    });
+    const limited = createApp({ config, db: database.db, now, log: () => {} });
+    const signIn = (address: string) =>
+      limited.request("/v1/auth/login", {
+        body: JSON.stringify({ email: "owner@example.com", password: "WrongPassword123!" }),
+        headers: { "content-type": "application/json", "x-forwarded-for": address },
+        method: "POST",
+      });
+    expect((await signIn("2001:db8:0:1::1")).status).toBe(401);
+    expect((await signIn("2001:db8:0:1::2")).status).toBe(401);
+    expect((await signIn("2001:db8:0:1:ffff::3")).status).toBe(429);
+    expect((await signIn("2001:db8:0:2::1")).status).toBe(401);
   });
 
   it("preserves an existing session, pending invitations, push charges and Finance facts across 0241", async () => {
@@ -173,6 +252,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       expect(await rows(ledger)).toEqual(after);
       expect(await retained()).toEqual(records);
 
+      await pool.query("UPDATE users SET email_verified_at = $2 WHERE id = $1", [owner, now()]);
       const service = createAuthService({
         db,
         now,

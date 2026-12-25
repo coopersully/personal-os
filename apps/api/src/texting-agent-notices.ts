@@ -5,7 +5,7 @@ import {
   textingAgentSettings,
   textMessages,
 } from "@personal-os/database";
-import { and, asc, eq, gt, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { textingHostBindingFingerprint } from "./texting-agent-authority.js";
 import { runChannel } from "./texting-agent-channel.js";
@@ -117,6 +117,40 @@ export function createTextingAgentNotices(options: {
             textingHostBindingFingerprint(schedule) !== run.hostBindingFingerprint
           )
             return null;
+          if (run.reason === "rate_limited" && run.inputMessageIds.length) {
+            // The dispatcher retries a limited text every hour, each time as a new run. Texts told
+            // about separately can be retried together, so each one is looked up by itself.
+            const told = await tx
+              .select({
+                inputMessageIds: textingAgentRuns.inputMessageIds,
+                messageId: textingAgentRuns.failureNoticeMessageId,
+              })
+              .from(textingAgentRuns)
+              .where(
+                and(
+                  eq(textingAgentRuns.userId, run.userId),
+                  eq(textingAgentRuns.connectionId, run.connectionId),
+                  eq(textingAgentRuns.reason, "rate_limited"),
+                  isNotNull(textingAgentRuns.failureNoticeMessageId),
+                  or(
+                    ...run.inputMessageIds.map(
+                      (id) =>
+                        sql`${textingAgentRuns.inputMessageIds} @> ${JSON.stringify([id])}::jsonb`,
+                    ),
+                  ),
+                ),
+              );
+            const covered = new Set(told.flatMap((earlier) => earlier.inputMessageIds));
+            if (told[0] && run.inputMessageIds.every((id) => covered.has(id))) {
+              await tx
+                .update(textingAgentRuns)
+                .set({ failureNoticeMessageId: told[0].messageId })
+                .where(
+                  and(eq(textingAgentRuns.id, run.id), eq(textingAgentRuns.userId, run.userId)),
+                );
+              return null;
+            }
+          }
           const [recent] = await tx
             .select({ id: textMessages.id })
             .from(textMessages)

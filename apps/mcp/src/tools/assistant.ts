@@ -85,7 +85,7 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
         readOnlyHint: false,
       },
       description:
-        "Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. A saved draft is not approval. Activating Finance guidance requires finances:write, finances:execute and enabled review bypass; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.",
+        "Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. An update keeps the saved categories, instructions, preferences and sourceContexts you leave out; send an empty value to clear one. status defaults to draft, also on an update, and a saved draft is not approval. Activating Finance guidance requires finances:write, finances:execute and enabled review bypass; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.",
       inputSchema: z.object({
         categories: z
           .array(
@@ -97,12 +97,12 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
             }),
           )
           .max(50)
-          .default([]),
+          .optional(),
         domain: assistantDomain,
         expectedVersion: z.number().int().positive().optional(),
-        instructions: z.array(z.string().min(1).max(1_000)).max(100).default([]),
+        instructions: z.array(z.string().min(1).max(1_000)).max(100).optional(),
         objective: z.string().min(1).max(1_000),
-        preferences: z.record(z.string().min(1).max(100), preferenceValue).default({}),
+        preferences: z.record(z.string().min(1).max(100), preferenceValue).optional(),
         sourceContexts: z
           .array(
             z.object({
@@ -113,13 +113,25 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
             }),
           )
           .max(50)
-          .default([]),
+          .optional(),
         status: z.enum(["draft", "active"]).default("draft"),
         summary: z.string().min(1).max(4_000),
       }),
       title: "Save nohmi domain profile",
     },
-    async (input) => apiResult(() => api.upsertDomainProfile(input)),
+    async (input) =>
+      apiResult(async () => {
+        // The API replaces the whole profile, so an update carries over the parts left out.
+        const saved =
+          input.expectedVersion === undefined ? null : await api.getDomainProfile(input.domain);
+        return api.upsertDomainProfile({
+          ...input,
+          categories: input.categories ?? saved?.categories ?? [],
+          instructions: input.instructions ?? saved?.instructions ?? [],
+          preferences: input.preferences ?? saved?.preferences ?? {},
+          sourceContexts: input.sourceContexts ?? saved?.sourceContexts ?? [],
+        });
+      }),
   );
 
   server.registerTool(

@@ -259,6 +259,8 @@ async function releaseDraft(tx: Tx, row: Stored) {
     .where(eq(managedMailDecisions.threadId, row.threadId));
   await tx.delete(mailDrafts).where(eq(mailDrafts.id, row.draftId));
 }
+type MutationContext = { principal: Principal; requestId: string };
+
 export function createManagedMailService(
   db: Database,
   now: () => Date,
@@ -367,6 +369,21 @@ export function createManagedMailService(
     await notify(tx, row.userId, card);
     return card;
   }
+  /** Who changed what, without any message content. Lets the person see what an agent did. */
+  async function record(
+    tx: Tx,
+    by: MutationContext | undefined,
+    action: string,
+    entity: [type: string, id: string],
+    after: Record<string, unknown> | null,
+  ) {
+    if (!by) return;
+    const [entityType, entityId] = entity;
+    await tx
+      .insert(auditEvents)
+      .values(auditValues({ ...by, action, after, before: null, entityId, entityType }));
+  }
+
   async function owned<T>(
     userId: string,
     run: (tx: Tx, profile: typeof managedMailProfiles.$inferSelect) => Promise<T>,
@@ -1075,7 +1092,11 @@ export function createManagedMailService(
         { accessMode: "read only" },
       );
     },
-    updateProfile(userId: string, input: z.infer<typeof updateManagedMailProfileSchema>) {
+    updateProfile(
+      userId: string,
+      input: z.infer<typeof updateManagedMailProfileSchema>,
+      by?: MutationContext,
+    ) {
       return owned(userId, async (tx, row) => {
         const { enabledListIds, ...changes } = input;
         if (enabledListIds) {
@@ -1102,6 +1123,9 @@ export function createManagedMailService(
             profile: sql`${managedMailProfiles.profile} || ${JSON.stringify(profile)}::jsonb`,
           })
           .where(eq(managedMailProfiles.userId, userId));
+        await record(tx, by, "mail.preferences_updated", ["mail_profile", userId], {
+          changed: Object.keys(input),
+        });
         return profile;
       });
     },
@@ -1172,9 +1196,12 @@ export function createManagedMailService(
         principal,
       );
     },
-    deleteList(userId: string, id: string) {
+    deleteList(userId: string, id: string, by?: MutationContext) {
       return owned(userId, async (tx) => {
         const list = await getList(tx, userId, id);
+        if (by?.principal.actorType === "agent" && !(list.kind === "custom" && list.agentManaged))
+          throw new AppError("forbidden", "The owner manages this list manually.");
+        await record(tx, by, "mail.list_removed", ["mail_list", id], null);
         if (list.kind === "custom")
           await tx.delete(managedMailLists).where(eq(managedMailLists.id, id));
         else
@@ -1382,7 +1409,12 @@ export function createManagedMailService(
         principal,
       );
     },
-    change(userId: string, id: string, input: z.infer<typeof updateManagedMailDecisionSchema>) {
+    change(
+      userId: string,
+      id: string,
+      input: z.infer<typeof updateManagedMailDecisionSchema>,
+      by?: MutationContext,
+    ) {
       return owned(userId, async (tx) => {
         const row = await decisionForAction(tx, userId, id, input.expectedVersion);
         if (
@@ -1394,6 +1426,9 @@ export function createManagedMailService(
           return save(tx, row, { expectedReplyAt: null, snoozedUntil: null });
         if (!["open", "snoozed"].includes(row.card.state)) stale();
         await releaseDraft(tx, row);
+        await record(tx, by, "mail.decision_answered", ["mail_decision", id], {
+          action: input.action,
+        });
         if (input.action === "edit") {
           const editedCandidates = input.candidates
             .filter(
@@ -1474,7 +1509,7 @@ export function createManagedMailService(
         );
       });
     },
-    adopt(userId: string, id: string) {
+    adopt(userId: string, id: string, by?: MutationContext) {
       return owned(userId, async (tx, row) => {
         const pattern = (await patterns(tx, userId)).find((p) => p.id === id) ?? missing();
         if (row.mutedCategories.includes(pattern.key)) return row.profile;
@@ -1482,17 +1517,20 @@ export function createManagedMailService(
           .update(managedMailProfiles)
           .set({ mutedCategories: [...row.mutedCategories, pattern.key] })
           .where(eq(managedMailProfiles.userId, userId));
+        await record(tx, by, "mail.preference_added", ["mail_preference", id], null);
         return row.profile;
       });
     },
-    removePreference(userId: string, id: string) {
+    removePreference(userId: string, id: string, by?: MutationContext) {
       return owned(userId, async (tx, row) => {
         const next = row.mutedCategories.filter((key) => suggestionId(key) !== id);
-        if (next.length !== row.mutedCategories.length)
+        if (next.length !== row.mutedCategories.length) {
           await tx
             .update(managedMailProfiles)
             .set({ mutedCategories: next })
             .where(eq(managedMailProfiles.userId, userId));
+          await record(tx, by, "mail.preference_removed", ["mail_preference", id], null);
+        }
         return row.profile;
       });
     },

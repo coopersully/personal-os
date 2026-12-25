@@ -258,6 +258,7 @@ describe.sequential("Personal OS API", () => {
       const { sessionToken } = await (
         await post("/v1/auth/register", { ...account, email: owner })
       ).json();
+      await database.db.update(users).set({ emailVerifiedAt: now() }).where(eq(users.email, owner));
       await database.db.insert(waitlistEntries).values({
         firstName: "Avery",
         lastName: "Lee",
@@ -437,6 +438,10 @@ describe.sequential("Personal OS API", () => {
       const bootstrap = await post("/v1/auth/register", { ...account, email: owner });
       expect(bootstrap.status).toBe(201);
       const { sessionToken } = await bootstrap.json();
+      await database.db
+        .update(users)
+        .set({ emailVerifiedAt: new Date() })
+        .where(eq(users.email, owner));
 
       const issued = await post("/v1/invitations", { email: manual }, sessionToken);
       expect(issued.status).toBe(201);
@@ -6051,6 +6056,10 @@ describe.sequential("Personal OS API", () => {
     const ownerRegistration = await signUp("beta-owner@example.com");
     expect(ownerRegistration.status).toBe(201);
     const ownerSession = (await ownerRegistration.json()).sessionToken as string;
+    await database.db
+      .update(users)
+      .set({ emailVerifiedAt: new Date("2026-07-13T12:00:00.000Z") })
+      .where(eq(users.email, "beta-owner@example.com"));
     const invitationResponse = await betaApp.request("/v1/invitations", {
       body: JSON.stringify({ email: "beta-friend@example.com", expiresInDays: 14 }),
       headers: { authorization: `Session ${ownerSession}`, "content-type": "application/json" },
@@ -9770,9 +9779,10 @@ describe.sequential("Personal OS API", () => {
       request: Record<string, string>,
       access: Record<string, string>,
       account = oauthUser.id,
+      sameAs?: string,
     ) =>
       app.request("/v1/oauth/approval", {
-        body: JSON.stringify({ request, access, account }),
+        body: JSON.stringify({ request, access, account, sameAs }),
         headers: { ...consentHeaders, "content-type": "application/json" },
         method: "POST",
       });
@@ -9787,6 +9797,7 @@ describe.sequential("Personal OS API", () => {
         { area: "finances", levels: ["off", "change"] },
       ],
       allOrNothing: false,
+      earlier: null,
     });
     expect((await (await askedFor({ scope: null })).json()).approval.options).toContainEqual({
       area: "memory",
@@ -9805,6 +9816,8 @@ describe.sequential("Personal OS API", () => {
     expect((await approve(signIn, { mail: "change" })).status).toBe(400);
     // Reading alone must not carry the maintenance permission the app also asked for.
     expect((await approve(signIn, { finances: "read" })).status).toBe(400);
+    const strange = await approve(signIn, { tasks: "read" }, oauthUser.id, crypto.randomUUID());
+    expect(strange.status).toBe(400);
     // The page showed one account while another tab signed in as this one.
     expect((await approve(signIn, { tasks: "read" }, crypto.randomUUID())).status).toBe(403);
     const answer = await codeFrom(await approve(signIn, { tasks: "read", finances: "change" }));

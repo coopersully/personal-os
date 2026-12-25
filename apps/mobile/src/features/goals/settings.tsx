@@ -19,14 +19,13 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
-import { plainReason } from "../../lib/plain-reason";
 import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsViewSwitcher } from "../settings/view-switcher";
 import { Action, confirmDelete, Field, ReadState, Section, ToggleRow } from "./controls";
-import { goalChanges, motiveChanges, personalDraft } from "./logic";
+import { goalChanges, motiveChanges, personalDraft, saveFailureReason } from "./logic";
 export function GoalsSettingsScreen() {
   return <GoalsSettings />;
 }
@@ -177,7 +176,12 @@ export function GoalEditorScreen() {
       kind={kind}
       record={record}
       close={() => leaveTo("/settings/goals")}
-      refresh={() => client.invalidateQueries({ queryKey: key })}
+      refresh={async () => {
+        // Tasks keeps its own copy of the same goals and motives.
+        for (const list of ["goals", "motives"])
+          void client.invalidateQueries({ queryKey: ["tasks", list] });
+        await client.invalidateQueries({ queryKey: key });
+      }}
     />
   );
 }
@@ -237,7 +241,7 @@ function PersonalEditor({
     } catch (error) {
       actionToast(remove ? "Couldn’t delete this" : "Couldn’t save your changes").error({
         id,
-        description: plainReason(error),
+        description: saveFailureReason(error),
       });
     } finally {
       lock.current = false;

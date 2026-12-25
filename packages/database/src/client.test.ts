@@ -154,6 +154,53 @@ describe("database client", () => {
     await close;
   });
 
+  it("reports a lost connection instead of stopping a process that listens for it", async () => {
+    const onConnectionLost = vi.fn();
+    const pool = controlledPool();
+    const database = createDatabaseClientFromPool(pool, { onConnectionLost });
+    const error = new Error("terminating connection due to administrator command");
+    const idle = await connection(pool);
+    idle.release();
+    expect(() => idle.emit("error", error)).not.toThrow();
+    expect(onConnectionLost).toHaveBeenCalledTimes(1);
+    expect(pool.totalCount).toBe(0);
+    // A transaction holds its connection outside the pool when PostgreSQL ends it.
+    const held = await connection(pool);
+    expect(held).not.toBe(idle);
+    expect(() => held.emit("error", error)).not.toThrow();
+    expect(onConnectionLost).toHaveBeenCalledTimes(2);
+    held.release(error);
+    const close = database.close();
+    idle.finishEnd();
+    held.finishEnd();
+    await close;
+  });
+
+  it("gives back the place of a connection that ends before its transaction starts", async () => {
+    const pool = controlledPool();
+    const database = createDatabaseClientFromPool(pool, { onConnectionLost: () => undefined });
+    const error = new Error("Connection terminated unexpectedly");
+    const lost: HeldEndClient[] = [];
+    pool.on("acquire", (client) => {
+      const held = client as PoolClient & HeldEndClient;
+      lost.push(held);
+      Object.assign(held, {
+        query: async () => {
+          held.emit("error", error);
+          throw error;
+        },
+      });
+    });
+    // More failures than the pool has places: each one must leave room for the next.
+    for (let attempt = 0; attempt < 3; attempt++)
+      await expect(database.db.transaction(async () => undefined)).rejects.toThrow();
+    expect(lost).toHaveLength(3);
+    expect(pool.totalCount).toBe(0);
+    const close = database.close();
+    for (const client of lost) client.finishEnd();
+    await close;
+  });
+
   it("preserves a rejected pool close and never starts another close attempt", async () => {
     const pool = controlledPool();
     const database = createDatabaseClientFromPool(pool);

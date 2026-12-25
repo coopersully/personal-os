@@ -159,7 +159,8 @@ function attachPersonalOsMetadata(
     ...value,
     structuredContent: {
       ...value.structuredContent,
-      _nohmi: {
+      // A result that came through another tool keeps that tool's own description.
+      _nohmi: value.structuredContent?._nohmi ?? {
         domain: definition.domain,
         links: createPersonalOsAppLinks(appBaseUrl, definition.domain),
         policy: definition.policy,

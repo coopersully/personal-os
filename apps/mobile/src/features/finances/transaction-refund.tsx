@@ -1,13 +1,13 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceTransaction, FinanceTransactionQuery } from "@personal-os/domain";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
 import { editorDismissOptions } from "../../components/editor-header";
-import { useFinance } from "./data";
+import { useFinance, useRefreshTransactions } from "./data";
 import { confirmedRejection } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { shopName } from "./shops";
@@ -94,7 +94,7 @@ export function RefundSuggestion({ record }: { record: FinanceTransaction }) {
 /** Picks the purchase a deposit refunds. Linking the two takes it out of income. */
 export function TransactionRefund({ record }: { record: FinanceTransaction }) {
   const { api, owner } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshTransactions();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const attempt = useRef<{ identity: string; key: string } | null>(null);
@@ -157,7 +157,7 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
       busy.current = false;
       if (active.current === owner) setPending(false);
       // Closing the page does not undo a link the server saved.
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      void refresh();
     }
   }
 

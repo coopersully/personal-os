@@ -20,6 +20,7 @@ import {
   desktopHostFetch,
   desktopOverlayWindow,
   desktopServerOrigin,
+  followDesktopChanges,
   followDesktopSession,
   isDesktopHost,
   openDesktopUrl,
@@ -138,6 +139,25 @@ it("follows nothing outside the Mac app", () => {
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   const stop = followDesktopSession({ reread: vi.fn(), failed: vi.fn() });
   expect(stop()).toBeUndefined();
+});
+
+it("follows records the Mac app changed itself, until it stops", async () => {
+  tauriEvents.handlers.clear();
+  tauriEvents.stops.length = 0;
+  const changed = vi.fn();
+  const stop = followDesktopChanges(changed);
+  await vi.waitFor(() => expect(tauriEvents.handlers.has("desktop-material-changed")).toBe(true));
+  tauriEvents.handlers.get("desktop-material-changed")?.({ payload: null });
+  expect(changed).toHaveBeenCalledTimes(1);
+  stop();
+  await vi.waitFor(() => expect(tauriEvents.stops).toContain("desktop-material-changed"));
+  tauriEvents.handlers.get("desktop-material-changed")?.({ payload: null });
+  expect(changed).toHaveBeenCalledTimes(1);
+
+  tauriEvents.handlers.clear();
+  delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  followDesktopChanges(changed)();
+  expect(tauriEvents.handlers.size).toBe(0);
 });
 
 it("drains queued quick actions on start and on each desktop-action event", async () => {

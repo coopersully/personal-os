@@ -183,6 +183,18 @@ final class FinanceGlanceSessionTests: XCTestCase {
       "As of 3:00 PM. Yes. That leaves $230 until Friday.")
   }
 
+  func testLatePaycheckIsNeverCalledToday() {
+    var waiting = glance(reason: "$310 left until your paycheck arrives")
+    waiting.leftToSpend?.untilDate = "2026-12-07"
+    XCTAssertEqual(
+      FinanceGlanceText.leftToSpendLine(waiting, now: now, timeZone: utc, locale: us),
+      "$310 left until your paycheck arrives")
+    XCTAssertEqual(
+      spoken(waiting).afford(cents: 8_000, currencyCode: "USD"),
+      "Yes. That leaves $230 until your paycheck arrives.")
+    XCTAssertEqual(spoken(waiting).payday, "Your paycheck is due but hasn’t shown up yet.")
+  }
+
   func testOtherAnswers() {
     let answers = spoken(glance())
     XCTAssertEqual(answers.okay, "You’re okay. $310 left until Friday.")

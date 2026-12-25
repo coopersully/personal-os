@@ -22,7 +22,12 @@ import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
 import { Action, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { AccountAvatar } from "./account-avatar";
-import { useSettingsAction, useSettingsRefresh, useSettingsResource } from "./data";
+import {
+  useAccountsChanged,
+  useSettingsAction,
+  useSettingsRefresh,
+  useSettingsResource,
+} from "./data";
 import { ImapConnectForm } from "./imap-connect-form";
 import { ProviderMark } from "./provider-mark";
 import { SettingsActionRow, SettingsDetailRow, SettingsIdentity } from "./settings-row";
@@ -54,6 +59,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const accounts = useSettingsResource("connectors", (api) => api.listConnectors());
   const x = useSettingsResource("x-account", (api) => api.getXBookmarkAccount());
   const folders = useSettingsResource("x-folders", (api) => api.listXBookmarkFolders(), !!x.data);
+  const accountsChanged = useAccountsChanged(accounts.data);
   const [googleSetup, setGoogleSetup] = useState(false);
   const [icloud, setIcloud] = useState(false);
   /** The address to prefill, or null while the mailbox sheet is closed. */
@@ -253,6 +259,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     void action.run(
                       async (api) => {
                         const result = await api.syncConnector(account.id);
+                        accountsChanged();
                         await accounts.refetch();
                         return result;
                       },

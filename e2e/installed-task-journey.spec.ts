@@ -74,25 +74,9 @@ test("Today → task → complete → return records one completion seen by a se
   await expect(workspace.getByLabel("Title", { exact: true })).toHaveValue(title, {
     timeout: 30_000,
   });
-  // The iPhone editor completes from its header "Record actions" menu. The Expo web workspace
-  // shell renders no editor header, so when that control is absent the browser journey
-  // returns to Today and completes from the same row (recorded as an annotation).
-  const actions = page.getByRole("button", { name: "Record actions", exact: true });
-  if (await actions.count()) {
-    await actions.click();
-    await page.getByRole("menuitem", { name: "Complete", exact: true }).click();
-    await expect(page).toHaveURL(/\/today$/);
-  } else {
-    test.info().annotations.push({
-      type: "expo-web-editor-gap",
-      description: "Task editor exposes no Complete control on Expo web; completed from Today.",
-    });
-    await page.goBack();
-    await expect(page).toHaveURL(/\/today$/);
-    await needsYou(page)
-      .getByRole("checkbox", { name: `Complete ${title}`, exact: true })
-      .click();
-  }
+  await page.getByRole("button", { name: "Record actions", exact: true }).click();
+  await page.getByRole("button", { name: "Complete", exact: true }).click();
+  await expect(page).toHaveURL(/\/today$/);
   // One Sonner toast reports the confirmed outcome.
   await expect(page.getByText("Task completed", { exact: true })).toBeVisible();
   await expect(todayRow(page, title)).toHaveCount(0);

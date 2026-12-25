@@ -233,9 +233,12 @@ export function MailThreadList({
   const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
-  const triage = useMailTriage();
-  const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  // The open conversation may be in no loaded page, so it follows each confirmed change itself.
+  const triage = useMailTriage((after) =>
+    setNativeOpen((current) => (current?.id === after.id ? after : current)),
+  );
+  const cache = useQueryClient();
   /** A reply a deep link asked for on the opened conversation, with its saved draft if any. */
   const [nativeReplying, setNativeReplying] = useState<{
     draft?: MailDraft;
@@ -351,6 +354,15 @@ export function MailThreadList({
   // The reader follows the listed conversation, so its actions act on the current state.
   const open =
     emptyFilter || !opened ? null : (rows.find((thread) => thread.id === opened.id) ?? opened);
+  // Reading a conversation can take it off the list it was opened from, such as Unread. Its place
+  // is kept, so next and previous still mean the conversations that were beside it.
+  const listing = rows.map((thread) => thread.id);
+  const placed = useRef(listing);
+  if (open && listing.includes(open.id)) placed.current = listing;
+  const around = (id: string | undefined) =>
+    !id || listing.includes(id) || !placed.current.includes(id)
+      ? listing
+      : placed.current.filter((other) => other === id || listing.includes(other));
   const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
   const split = !!browser?.split;
   // A new message takes the reader's place, beside the list or over it.
@@ -380,8 +392,7 @@ export function MailThreadList({
       setOpen(null);
       return true;
     }
-    const ids = rows.map((thread) => thread.id);
-    const next = adjacentThread(ids, open?.id, command === "next" ? 1 : -1);
+    const next = adjacentThread(around(open?.id), open?.id, command === "next" ? 1 : -1);
     if (!next || next === open?.id) return false;
     if (open && browser.step) browser.step(next);
     else browser.open(next);
@@ -554,7 +565,7 @@ export function MailThreadList({
     const groups = [grouped?.needsReply, grouped?.waitingOn].map(
       (group) => group?.map(({ threadId }) => threadId) ?? [],
     );
-    const ids = groups.find((group) => group.includes(id)) ?? rows.map((thread) => thread.id);
+    const ids = groups.find((group) => group.includes(id)) ?? around(id);
     const next = ids[ids.indexOf(id) + 1];
     if (!next || !ids.includes(id)) return setOpen(null);
     if (browser) return browser.step ? browser.step(next) : browser.open(next);
@@ -1215,12 +1226,7 @@ export function MailThreadList({
       {open && !composing && (
         <MailReader
           thread={open}
-          onViewed={async (thread) => {
-            const read = await triage.markViewed(thread);
-            if (read && !browser) {
-              setNativeOpen((current) => (current?.id === read.id ? read : current));
-            }
-          }}
+          onViewed={(thread) => void triage.markViewed(thread)}
           actions={actions(open, () => leaveFor(open.id))}
           leave={() => leaveFor(open.id)}
           compose

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ConnectorError,
+  PLAID_PAGINATION_MUTATED_CODE,
   type PlaidAccountSnapshot,
   type PlaidConnector,
   type PlaidTransactionSnapshot,
@@ -1248,6 +1249,8 @@ export function createFinanceProviderItemSyncService(options: Options) {
     currentAccountIds?: string[];
     error: unknown;
     itemId: string;
+    /** The Item cursor when this pass claimed it, before any page moved it. */
+    startCursor: string | null;
   }): Promise<{
     failure: ReturnType<typeof classifyConnectorSyncFailure>;
     nextSyncAt: Date | null;
@@ -1287,6 +1290,13 @@ export function createFinanceProviderItemSyncService(options: Options) {
           recovery: "operator",
         };
       }
+      // Plaid refuses to continue a multi-page update after its data changed: only the cursor
+      // before page one works again. When no page moved the cursor in this pass, the stored one is
+      // itself a checkpoint inside an interrupted update, so only a full replay is safe.
+      const restartedCursor =
+        input.error instanceof ConnectorError && input.error.code === PLAID_PAGINATION_MUTATED_CODE
+          ? { syncCursor: item.syncCursor === input.startCursor ? null : input.startCursor }
+          : {};
       const failureCount = item.syncFailureCount + 1;
       nextSyncAt = replayFailed
         ? null
@@ -1337,6 +1347,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
         .update(financeProviderItems)
         .set({
           ...itemValues,
+          ...restartedCursor,
           syncClaimExpiresAt: null,
           syncClaimGeneration: null,
           syncClaimId: null,
@@ -1349,7 +1360,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
         await tx
           .update(financeAccounts)
           .set({
-            ...(replayScheduled ? { syncCursor: null } : {}),
+            ...(replayScheduled ? { syncCursor: null } : restartedCursor),
             ...(failure.recovery === "reconnect" && !replayScheduled
               ? { status: "needs_reauth" as const }
               : {}),
@@ -1590,6 +1601,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
           ...(currentAccountIds === undefined ? {} : { currentAccountIds }),
           error,
           itemId,
+          startCursor: claimed.item.syncCursor,
         });
       } catch (settlementError) {
         if (isClaimConflict(settlementError)) {

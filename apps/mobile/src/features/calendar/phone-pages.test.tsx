@@ -2,11 +2,12 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import CalendarEventBlocksRoute from "../../app/calendar-event-blocks";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { useHeaderPage } from "../../components/header-page";
 import { CalendarCreateScreen } from "../settings/calendar-create";
@@ -531,6 +532,46 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
 });
 
+it("keeps a nohmi all-day event on its own dates while the phone keeps another time", async () => {
+  h.deviceZone = "America/Los_Angeles";
+  const trip = event("trip", "Conference", "15:00", "15:00", {
+    provider: "local",
+    calendarId: "local",
+    allDay: true,
+    // Thursday, between New York midnights.
+    startsAt: "2026-12-10T05:00:00.000Z",
+    endsAt: "2026-12-11T05:00:00.000Z",
+  });
+  h.api.listCalendars = vi.fn().mockResolvedValue([personal, local]);
+  h.api.listEvents = vi.fn().mockResolvedValue([trip]);
+  mount(<CalendarRoute />);
+  await press("Agenda");
+  expect(await screen.findAllByRole("button", { name: /^Conference/ })).toHaveLength(1);
+  cleanup();
+
+  await openEvent(trip);
+  expect(screen.getByText(/^Thursday, December 10 · All day/)).toBeVisible();
+  cleanup();
+
+  h.params = { id: "trip" };
+  mount(<CalendarEventEditRoute />);
+  expect(await screen.findByLabelText("Starts")).toHaveValue("2026-12-10");
+  const ends = screen.getByLabelText("Ends");
+  expect(ends).toHaveValue("2026-12-10");
+  fireEvent.change(ends, { target: { value: "2026-12-11" } });
+  await press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateEvent).toHaveBeenCalledWith(
+      "trip",
+      expect.objectContaining({
+        startsAt: "2026-12-10T05:00:00.000Z",
+        endsAt: "2026-12-12T05:00:00.000Z",
+        timezone: zone,
+      }),
+    ),
+  );
+});
+
 it("counts home events in the headline until the person hides them", async () => {
   h.deviceZone = "America/Chicago";
   vi.setSystemTime(new Date(today("22:30")));
@@ -992,6 +1033,30 @@ it("adds an event from one short page, naming a clash while it can still be chan
   );
 });
 
+it("closes, and leaves once the event is added, when the form is the first page", async () => {
+  h.history = false;
+  h.params = { day: "2026-12-12", time: "18:00" };
+  mount(<CalendarEventEditRoute />);
+  const title = await screen.findByRole("textbox", { name: "Event title" });
+  await press("Close");
+  expect(h.replace).toHaveBeenLastCalledWith("/calendar");
+  fireEvent.change(title, { target: { value: "Drinks" } });
+  await press("Add event");
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenLastCalledWith({
+      pathname: "/calendar",
+      params: { date: "2026-12-12" },
+    }),
+  );
+  cleanup();
+  h.params = {};
+  h.replace.mockClear();
+  mount(<CalendarEventBlocksRoute />);
+  await press("Close");
+  expect(h.replace).toHaveBeenCalledWith("/calendar");
+  expect(h.back).not.toHaveBeenCalled();
+});
+
 it.each([
   [
     "a flight",
@@ -1135,6 +1200,19 @@ it("saves a normal day, with the check-ins that are on beside it", async () => {
   expect(h.back).toHaveBeenCalledTimes(1);
   await press("Skip");
   expect(h.back).toHaveBeenCalledTimes(2);
+});
+
+it("shows a check-in's new time after it is moved on the Rituals page", async () => {
+  const morning = { id: "m", template: "morning", title: "Morning check-in", enabled: true };
+  h.api.listRituals = vi
+    .fn()
+    .mockResolvedValueOnce({ rituals: [{ ...morning, time: "07:00" }] })
+    .mockResolvedValue({ rituals: [{ ...morning, time: "06:15" }] });
+  mount(<YourDayScreen />);
+  expect(await button(/^Morning check-in/)).toHaveTextContent("7:00 AM");
+  // What a save on that page refreshes, while this one stays open behind it.
+  await act(() => client.invalidateQueries({ queryKey: ["personal-rituals", "owner-a"] }));
+  expect(await button(/^Morning check-in/)).toHaveTextContent("6:15 AM");
 });
 
 /* What a page says when something is missing, refused or unusual. */

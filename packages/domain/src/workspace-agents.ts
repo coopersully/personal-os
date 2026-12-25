@@ -171,6 +171,19 @@ export function isManagedMailHostScopeSet(scopes: readonly string[]) {
   return matchesScopes(mailScopeRule, scopes);
 }
 
+/**
+ * An exact grant nohmi hands one scheduled agent for its own tools. Such an agent works through
+ * those, so it never gets the wider changes an agent the person is directing can make. The Mail
+ * agent's grant is left out: it is the same as any app the person gave Mail to.
+ */
+export function isScheduledAgentScopeSet(scopes: readonly string[]) {
+  return (
+    isCoordinatorHostScopeSet(scopes) ||
+    isCalendarHostScopeSet(scopes) ||
+    isTasksHostScopeSet(scopes)
+  );
+}
+
 export function isTextingRoutineScopeSet(scopes: readonly string[]) {
   return matchesScopes(textingRoutineHost.scopes, scopes);
 }

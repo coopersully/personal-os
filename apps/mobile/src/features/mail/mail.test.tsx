@@ -1277,7 +1277,7 @@ it("explains that message text needs a connection when a conversation cannot be 
   expect(await reader.findByText("This conversation isn’t available")).toBeTruthy();
   expect(
     reader.getByText(
-      "Message text is never stored on this iPhone, so reading it needs a connection.",
+      "Message text is never stored on this device, so reading it needs a connection.",
     ),
   ).toBeTruthy();
   expect(h.update).not.toHaveBeenCalled();

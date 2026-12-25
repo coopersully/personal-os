@@ -177,6 +177,23 @@ it("retains failed draft, sends only edited fields, delivers Sonner and retries"
   expect(h.update).toHaveBeenLastCalledWith("goal", { title: "Swim daily" });
   expect(h.back).toHaveBeenCalledOnce();
 });
+it.each([
+  ["Title", " ", "Enter a title."],
+  ["Progress (%)", "most of it", "Progress is a whole number from 0 to 100."],
+  ["Progress (%)", "150", "Progress is a whole number from 0 to 100."],
+])("names what to correct when %s is %s", async (field, value, description) => {
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText(field), { target: { value } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save your changes", {
+      id: "toast",
+      description,
+    }),
+  );
+  expect(h.update).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
+});
 it("requires permanent delete confirmation", async () => {
   render(<GoalEditorScreen />);
   fireEvent.click(screen.getByText("Delete goal"));

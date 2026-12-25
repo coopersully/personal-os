@@ -34,6 +34,20 @@ const writeAnnotations = {
   readOnlyHint: false,
 } as const;
 
+const profileFields = updateFinanceProfileInputSchema.shape;
+/** The profile input without defaults, so a field the agent left out is not read as cleared. */
+const financeProfileChangesSchema = updateFinanceProfileInputSchema.extend({
+  effectiveDate: z.iso.date().optional(),
+  employer: profileFields.employer.unwrap().optional(),
+  employmentType: profileFields.employmentType.unwrap().optional(),
+  expectedNetPay: profileFields.expectedNetPay.unwrap().optional(),
+  grossAnnualIncome: profileFields.grossAnnualIncome.unwrap().optional(),
+  nextPayday: profileFields.nextPayday.unwrap().optional(),
+  payAccountId: profileFields.payAccountId.unwrap().optional(),
+  payFrequency: profileFields.payFrequency.unwrap().optional(),
+  role: profileFields.role.unwrap().optional(),
+});
+
 /** Advanced Finance stewardship tools added on main without duplicating the canonical ledger surface. */
 export function registerFinanceStewardshipTools(server: McpServer, api: PersonalOsApiClient) {
   const expectedQuestionRevision = z.string().regex(/^[0-9a-f]{64}$/);
@@ -85,7 +99,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: readAnnotations,
       description:
-        "Preferred complete-workspace Finance status operation. Read readiness, freshness, outstanding work, active or recoverable maintenance, and open questions for the selected scope. With no arguments, inspect all outstanding work; questions and approvals remain pending rather than guessed.",
+        "Preferred complete-workspace Finance status operation. Read readiness, freshness, outstanding work, active or recoverable maintenance, and open questions for the selected scope. With no arguments, inspect all outstanding work; questions and approvals remain pending rather than guessed. recommendedNextOperation names a step in nohmi, which is not always a tool; explain_finance_upkeep_blocker lists every blocker and the tool, if any, that clears it.",
       inputSchema: z
         .object({ scope: maintenanceScopeSchema.default({ type: "all_outstanding" }) })
         .strict(),
@@ -360,11 +374,27 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: writeAnnotations,
       description:
-        "Update the financial planning baseline; nohmi returns its apply-or-review disposition.",
-      inputSchema: updateFinanceProfileInputSchema,
+        "Update the financial planning baseline: pay, household, housing, reserve and risk answers. Fields you leave out keep their saved value; send null to clear one. effectiveDate is the day the change starts, today when left out. nohmi returns its apply-or-review disposition.",
+      inputSchema: financeProfileChangesSchema,
       title: "Update finance profile",
     },
-    async (input) => apiResult(() => api.updateFinanceProfile(input)),
+    async (input) =>
+      apiResult(async () => {
+        const saved = await api.getFinanceProfile();
+        const { effectiveDate: savedFrom = "", updatedAt = null, ...kept } = saved ?? {};
+        const from = input.effectiveDate;
+        // The API replaces the whole profile, so carry over the rest as the app does. Naming the
+        // revision read (null for none) makes the API refuse when it changed since, or when the
+        // person already saved a later change for that day, and keeps other income records as is.
+        // Only a day before the saved profile goes without: the API refuses a revision there.
+        return api.updateFinanceProfile(
+          updateFinanceProfileInputSchema.parse({
+            ...kept,
+            ...(from === undefined || from >= savedFrom ? { expectedUpdatedAt: updatedAt } : {}),
+            ...input,
+          }),
+        );
+      }),
   );
 
   server.registerTool(
@@ -384,7 +414,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: readAnnotations,
       description:
-        "Read finance accounts, budgets, recent transactions, spending, and the uncategorized review queue.",
+        "Read one month's finance accounts, budgets, spending totals, count of transactions needing review, and its 200 most recent transactions. The totals and the count cover the whole month; page list_finance_transactions for a busier month instead of adding up this list.",
       inputSchema: z
         .object({
           month: z

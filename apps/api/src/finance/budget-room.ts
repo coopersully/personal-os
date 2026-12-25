@@ -27,6 +27,8 @@ export type BudgetRoomSources = {
   /** Plain sentences for guesses about which accounts fund the room. */
   fundingAssumptions?: string[];
   readUnavailableReasons?: string[];
+  /** The pay that sets the payday, when the pay the budget was made with has ended. */
+  selectedPayday?: string | null;
   /** Money each category's lines carried over by the rollover settings. */
   carriedInByCategory?: ReadonlyMap<string, number>;
   /** True when the rollover couldn't be read, so carried money is left out of what's left. */
@@ -186,7 +188,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
     !position.spendable.sources.length
   )
     reasons.add("funding_unqualified");
-  const selectedPayday = selectedBudgetPayday(budget.resources);
+  const selectedPayday = input.selectedPayday ?? selectedBudgetPayday(budget.resources);
   const forecast = cashflow?.projection;
   if (!forecast || forecast.status === "unavailable") {
     reasons.add("payday_unavailable");

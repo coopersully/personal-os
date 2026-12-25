@@ -147,9 +147,16 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
           api.getMailThread(input.id),
           api.listMailMessages(input.id),
           // The conversation is still worth reading when its brief cannot be made.
-          api.getMailBrief(input.id).catch(() => null),
+          api.getMailBrief(input.id).then(
+            (value) => ({ brief: value }),
+            () => ({
+              brief: null,
+              briefError:
+                "The brief could not be made just now. The mail may still hold an event or need a reply.",
+            }),
+          ),
         ]);
-        return { ...thread, messages, brief };
+        return { ...thread, messages, ...brief };
       }),
   );
   server.registerTool(
@@ -518,6 +525,17 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       title: "Preview mail rule",
     },
     async (input) => apiResult(() => api.previewMailRule({ ...input, confidenceThreshold: null })),
+  );
+  server.registerTool(
+    "decline_mail_rule",
+    {
+      description:
+        "Turn down one proposed Mail rule for the person, using the version you read. It stays off and is not proposed again as is. Decline only what the person said no to.",
+      inputSchema: z.object({ id, expectedVersion: z.int().positive() }),
+      title: "Decline a Mail rule",
+    },
+    async ({ id: ruleId, expectedVersion }) =>
+      apiResult(() => api.declineMailRule(ruleId, expectedVersion)),
   );
   server.registerTool(
     "review_mail_rule",

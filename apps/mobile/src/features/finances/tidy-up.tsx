@@ -106,6 +106,7 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["today", owner] }),
       client.invalidateQueries({ queryKey: ["finances", owner] }),
     ]);
   };

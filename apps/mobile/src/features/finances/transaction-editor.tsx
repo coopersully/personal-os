@@ -18,7 +18,7 @@ import { CategoryCreate } from "./category-create";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
 import { CurrentTransaction } from "./current-transaction";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { ManualCreationGate } from "./manual-creation";
 import { appliedTransaction, confirmedRejection, financeUndo } from "./mutations";
 import { activeAllocations } from "./splits";
@@ -43,6 +43,7 @@ function TransactionForm({
   const categoryIcon = useCategoryIcon();
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
+  const refresh = useRefreshTransactions();
   const t = useTheme();
   const keyboardOffset = useFormKeyboardOffset();
   // Keep the original revision with the draft; background refresh never overwrites edits.
@@ -113,7 +114,7 @@ function TransactionForm({
         ).info({ id, description: "Your changes have not been applied." });
         return;
       }
-      await client.invalidateQueries({ queryKey: ["finances", owner] });
+      await refresh();
       if (!currentSession() || !active.current || currentOwner.current !== owner) {
         dismissToast(id);
         return;
@@ -146,7 +147,7 @@ function TransactionForm({
                   }),
                 );
                 if (!currentSession()) return false;
-                void client.invalidateQueries({ queryKey: ["finances", owner] });
+                void refresh();
                 return (
                   back?.id === snapshot.id &&
                   (!changedNotes || back.notes === snapshot.notes) &&

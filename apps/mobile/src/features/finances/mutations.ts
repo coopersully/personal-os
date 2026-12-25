@@ -30,9 +30,12 @@ export function rejectionReason(error: { message?: string }): string {
 
 /** Blank means the balance is unavailable; `undefined` means the text is not an exact amount. */
 export function parseBalance(text: string): number | null | undefined {
-  const value = text.trim().replaceAll(",", "");
+  const value = text.trim();
   if (!value) return null;
-  return /^-?\d+(\.\d{1,2})?$/.test(value) ? Number(value) : undefined;
+  // A comma is only ever thousands grouping, as in `parseAmount`.
+  return /^-?(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(value)
+    ? Number(value.replaceAll(",", ""))
+    : undefined;
 }
 
 export const disconnectedCodes = [

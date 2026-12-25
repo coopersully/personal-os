@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +11,7 @@ import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { isCalendarDate, parseProgressCents } from "./goal-progress";
 import { confirmedRejection, localToday } from "./mutations";
@@ -20,7 +19,7 @@ import { Card, Copy, FinanceScreen, ReadState } from "./ui";
 
 function ProgressForm({ goal }: { goal: FinanceGoal }) {
   const { api, owner, timezone } = useFinance();
-  const client = useQueryClient();
+  const refresh = useRefreshFinanceGoals();
   const keyboardOffset = useFormKeyboardOffset();
   // The statement applies to the version that was open; a refresh never moves it.
   const [snapshot] = useState(goal);
@@ -72,7 +71,6 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
           onAccept: () => router.back(),
         })
       : router.back();
-  const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
 
   async function save() {
     if (lock.current || !edited || invalid || cents === undefined || !asOf) return;

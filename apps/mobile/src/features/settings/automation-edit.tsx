@@ -1,7 +1,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { CustomAutomation, CustomAutomationStep } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { Field } from "../../components/forms/form-rows";
@@ -17,7 +17,7 @@ import { sendRequest } from "./agent-turn-on";
 import { automationPath, triggerOf, useAutomations, whenOf } from "./automation-look";
 import { AutomationSchedule } from "./automation-schedule";
 import { useSettingsAction } from "./data";
-import { LoadState, PageButton, PageNote, PhonePage } from "./phone-page";
+import { LoadState, PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 
 const maxSteps = 12;
 
@@ -29,7 +29,7 @@ export function EditAutomationScreen() {
   if (!list.data)
     return (
       <PhonePage refreshScope={["settings"]}>
-        <Stack.Screen options={{ title: "Change" }} />
+        <PageBar title="Change" />
         <LoadState query={list} label="Loading automation" />
       </PhonePage>
     );
@@ -152,7 +152,7 @@ function Edit({ saved, refetch }: { saved: CustomAutomation; refetch: () => Prom
         </>
       }
     >
-      <Stack.Screen options={{ title: "Change" }} />
+      <PageBar title="Change" />
       <RowGroup>
         <Field
           label="Name"

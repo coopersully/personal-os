@@ -36,8 +36,10 @@ import { AccountSetupScreen } from "./account-setup";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
 import { ConnectAppScreen } from "./connect-app";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
+import { DesktopChanges } from "./desktop-window";
 import { useDocumentTheme } from "./document-theme";
 import { shellDraws, shellGate, type WrittenLocation } from "./gate";
+import { discardInvitationLink, endsInvitation } from "./invitation-link";
 import { ManagerPaneProvider } from "./manager-pane";
 import { shellNavigate } from "./navigate";
 import { RegisterScreen } from "./registration";
@@ -220,6 +222,7 @@ function ShellAccount({
           )}
         </ManagerPaneProvider>
         {blocked ? <AccountRecovery retry={retry} /> : null}
+        <DesktopChanges />
       </AccountIdentity>
     </MobileDataProvider>
   );
@@ -252,6 +255,10 @@ function ShellGateView({
   useEffect(() => {
     if (target) router.replace(target as Href);
   }, [target]);
+  const invitationOver = endsInvitation(state.status, gate);
+  useEffect(() => {
+    if (invitationOver) discardInvitationLink();
+  }, [invitationOver]);
   // The web host decided the account ended (its own 401, or its sign-out): learn it here too.
   const signedOut = useCallback(() => void session.restore().catch(() => {}), [session]);
   const signedOutOnWeb = useRef(false);
@@ -336,16 +343,17 @@ export function ExpoBrowserShell({
         // the web host's cache, so another account never sees the previous one's web reads.
         const owner = next.status === "signedIn" ? next.user.id : null;
         if (next.status === "signedOut" || (owner !== null && owner !== account.current)) {
-          if (next.status === "signedOut") {
-            resetManagerDraft();
-            setBlocked(false);
-          }
+          if (next.status === "signedOut") resetManagerDraft();
           if (account.current !== null || next.status === "signedOut") {
             cache.current?.clear();
             cache.current = null;
           }
         }
-        if (next.status === "signedIn" || next.status === "signedOut") account.current = owner;
+        if (next.status === "signedIn" || next.status === "signedOut") {
+          account.current = owner;
+          // Any answer about the account ends the block an unanswered check left behind.
+          setBlocked(false);
+        }
         setState(next);
       },
     }),
@@ -391,9 +399,12 @@ export function ExpoBrowserShell({
       void session.revalidate().catch(() => setBlocked(true));
     };
     window.addEventListener("focus", check);
+    // A computer waking up checks before its network is back.
+    window.addEventListener("online", check);
     document.addEventListener("visibilitychange", check);
     return () => {
       window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
       document.removeEventListener("visibilitychange", check);
     };
   }, [session]);

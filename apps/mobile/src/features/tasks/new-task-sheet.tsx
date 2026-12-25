@@ -19,13 +19,13 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFormKeyboardOffset } from "../../components/forms/form-save";
 import { useAuth } from "../auth/context";
-import { useSharedProject } from "../sharing/data";
 import { BigInput, ChipStrip, CreateButton, CreateHeader } from "./create-page";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { chipWrap, PageChip } from "./page-parts";
 import { formatEstimate } from "./presentation";
 import { readQuickTask } from "./quick-task";
+import { endsItsDay } from "./today-items";
 
 /**
  * New task on iPhone: a small sheet over the page. Type, tap a day, done. "dentist friday 2pm"
@@ -38,7 +38,6 @@ export function NewTaskSheet() {
   const api = useTaskApi();
   const action = useTaskAction();
   const { lists, settings } = useTaskResources();
-  const shared = useSharedProject(params.projectId);
   const [idempotencyKey] = useState(randomUUID);
   const [typed, setTyped] = useState("");
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
@@ -78,7 +77,8 @@ export function NewTaskSheet() {
     active.find((row) => row.id === (listId ?? read.listId)) ??
     active.find((row) => row.id === preferred) ??
     active.find((row) => row.kind === "inbox");
-  const targetList = shared?.access === "member" ? params.listId : list?.id;
+  // The server knows a project's list, and refuses a task sent to any other.
+  const targetList = params.projectId ? params.listId : list?.id;
   const ignore = (key: string | undefined) => {
     if (key) setIgnored((keys) => new Set([...keys, key]));
   };
@@ -104,7 +104,7 @@ export function NewTaskSheet() {
     const date = localDateToIso(localDateAt(new Date(value), timeZone));
     const clock = words(value, { hour: "numeric", minute: "2-digit", timeZone });
     // A deadline without a time ends its day, and the day chip already names its own.
-    if (clock.endsWith("11:59 PM")) return `Due ${dayWords(date)}`;
+    if (endsItsDay(value, timeZone)) return `Due ${dayWords(date)}`;
     return date === workDay ? clock : `${dayWords(date)}, ${clock}`;
   };
   const other = !!workDay && workDay !== near.today && workDay !== near.tomorrow;
@@ -289,7 +289,7 @@ export function NewTaskSheet() {
       <View style={{ paddingHorizontal: 18 }}>
         <CreateButton
           label={unsure ? "Try again" : "Add task"}
-          disabled={!typed.trim() || !targetList || action.pending}
+          disabled={!typed.trim() || !(targetList || params.projectId) || action.pending}
           onPress={save}
         />
       </View>

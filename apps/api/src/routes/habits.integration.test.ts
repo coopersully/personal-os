@@ -9,6 +9,7 @@ import {
   habitAdjustments,
   migrateDatabase,
   reminders,
+  taskLists,
   users,
 } from "@personal-os/database";
 import type { AccessScope, HabitList, TrackedHabit } from "@personal-os/domain";
@@ -23,6 +24,7 @@ import { registerHabitRoutes } from "./habits.js";
 import { registerObservationRoutes } from "./observations.js";
 
 const NY = "America/New_York";
+const agentId = "a9e00000-0000-4000-8000-000000000001";
 const all: AccessScope[] = ["tracking:read", "tracking:write", "tasks:write", "calendar:read"];
 
 describe.sequential("habits", { timeout: 30_000 }, () => {
@@ -49,7 +51,8 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     scopes: AccessScope[] = all,
   ) {
     const app = new Hono<AppEnv>();
-    const principal: Principal = { userId, actorId: userId, actorType, scopes: new Set(scopes) };
+    const actorId = actorType === "agent" ? agentId : userId;
+    const principal: Principal = { userId, actorId, actorType, scopes: new Set(scopes) };
     app.use("*", async (c, next) => {
       c.set("principal", principal);
       await next();
@@ -306,6 +309,49 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     expect((await session(userId, "agent", ["tracking:read"]).list()).suggestions).toEqual([]);
   });
 
+  it("keeps a suggestion clear of the person's own open plans and nobody else's", async () => {
+    const userId = await person("planner");
+    const guest = await person("guest");
+    const own = session(userId);
+    await localCalendar(userId);
+    clock = new Date("2026-12-08T15:00:00.000Z");
+    await own.create();
+    clock = new Date("2026-12-17T15:00:00.000Z");
+    const sixPm = "2026-12-17T23:00:00.000Z"; // The usual time, in New York.
+    const offered = async () => (await own.list()).suggestions[0]?.startsAt;
+    const plan = async (holder: string, values: Partial<typeof reminders.$inferInsert> = {}) => {
+      const name = randomUUID();
+      const [list] = await database.db
+        .insert(taskLists)
+        .values({ userId: holder, name, normalizedName: name })
+        .returning();
+      const [task] = await database.db
+        .insert(reminders)
+        .values({
+          kind: "task",
+          scheduledAt: new Date(sixPm),
+          taskLifecycle: "open",
+          taskListId: list?.id,
+          taskRevision: 1,
+          title: "Dinner",
+          userId: holder,
+          ...values,
+        })
+        .returning();
+      return task?.id as string;
+    };
+    await plan(userId, { status: "cancelled", taskCancelledAt: clock, taskLifecycle: "cancelled" });
+    // The time a guest set aside for a Task handed to them in this person's shared Project.
+    await plan(userId, { assigneeUserId: guest });
+    expect(await offered()).toBe(sixPm);
+    // A Task handed to this person lives in the other account, but the time is theirs.
+    const handed = await plan(guest, { assigneeUserId: userId });
+    expect(await offered()).not.toBe(sixPm);
+    await database.db.delete(reminders).where(eq(reminders.id, handed));
+    await plan(userId);
+    expect(await offered()).not.toBe(sixPm);
+  });
+
   it("refuses a suggestion once its week is over, and has nothing to undo", async () => {
     const own = session(await person("late-answer"));
     clock = new Date("2026-12-08T15:00:00.000Z");
@@ -365,7 +411,46 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     expect(await edit({ paused: false }, 4)).toMatchObject({ paused: false });
   });
 
-  it("keeps private habits and all changes away from agents and other people", async () => {
+  it("lets an agent the person directs add, log, change and undo, under its own name", async () => {
+    const userId = await person("directed");
+    clock = new Date("2026-12-15T15:00:00.000Z");
+    const agent = session(userId, "agent");
+    const habit = await agent.create({ name: "Stretch" });
+    const logged = await agent.log(habit.id, "2026-12-15");
+    expect(logged.body.habit.week.completed).toBe(1);
+    const [entry] = logged.body.habit.week.days[1].entries;
+    const changed = await agent.send("PATCH", `/v1/habits/${habit.id}`, {
+      expectedRevision: habit.revision,
+      name: "Stretch and breathe",
+    });
+    expect(changed.body.habit.name).toBe("Stretch and breathe");
+    const move = (kind: string, expectedRevision: number) =>
+      agent.send("POST", `/v1/observations/${kind}`, {
+        id: entry.id,
+        requestId: randomUUID(),
+        expectedRevision,
+      });
+    // Trash can be put back, so an agent may use it. Erasing cannot.
+    expect((await move("erase", entry.revision)).status).toBe(403);
+    expect((await move("trash", entry.revision)).status).toBe(200);
+    expect((await session(userId).list()).habits[0]?.week.completed).toBe(0);
+    const events = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, userId));
+    expect(events.map((event) => event.action)).toEqual(
+      expect.arrayContaining(["habit.created", "habit.logged", "habit.updated"]),
+    );
+    expect(events.every((event) => event.actorId === agentId)).toBe(true);
+    // Yes to a suggestion plans a task, which needs Tasks.
+    const answer = { weekStart: "2026-12-14", evidence: "x", startsAt: clock.toISOString() };
+    const narrow = session(userId, "agent", ["tracking:read", "tracking:write"]);
+    const path = `/v1/habits/${habit.id}/suggestion`;
+    expect((await narrow.send("POST", path, { ...answer, answer: "accepted" })).status).toBe(403);
+    expect((await narrow.send("POST", path, { ...answer, answer: "dismissed" })).status).toBe(200);
+  });
+
+  it("keeps private habits away from agents, and everything away from other people", async () => {
     const userId = await person("private");
     const own = session(userId);
     clock = new Date("2026-12-15T15:00:00.000Z");
@@ -373,11 +458,23 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     const hidden = await own.create({ name: "Take meds", sensitive: true });
     const agent = session(userId, "agent");
     expect((await agent.list()).habits.map((habit) => habit.id)).toEqual([shown.id]);
-    expect((await agent.log(shown.id, "2026-12-15")).status).toBe(403);
+    expect((await agent.log(hidden.id, "2026-12-15")).status).toBe(404);
     expect(
-      (await agent.send("PATCH", `/v1/habits/${shown.id}`, { expectedRevision: 1, daysPerWeek: 7 }))
+      (await agent.send("PATCH", `/v1/habits/${hidden.id}`, { expectedRevision: 1, name: "Meds" }))
         .status,
+    ).toBe(404);
+    expect(
+      (
+        await agent.send("POST", "/v1/habits", {
+          id: randomUUID(),
+          name: "Secret",
+          daysPerWeek: 1,
+          sensitive: true,
+        })
+      ).status,
     ).toBe(403);
+    const reader = session(userId, "agent", ["tracking:read"]);
+    expect((await reader.log(shown.id, "2026-12-15")).status).toBe(403);
     const other = session(await person("stranger"));
     expect((await other.list()).habits).toEqual([]);
     expect((await other.log(shown.id, "2026-12-15")).status).toBe(404);

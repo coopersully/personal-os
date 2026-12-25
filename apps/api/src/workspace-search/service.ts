@@ -40,7 +40,8 @@ export function createWorkspaceSearchService(db: Database) {
         SELECT t.id::text AS id, ${source.kindSql ? sql.raw(source.kindSql) : sql`${source.kind}::text`} AS kind,
           ${sql.raw(source.title)} AS title, left(${sql.raw(source.preview)}, 240) AS preview,
           ${sql.raw(source.text)} AS document, ${sql.raw(source.href)} AS href,
-          ${sql.raw(source.state)} AS state, ${sql.raw(source.startsAt ?? "NULL::text")} AS starts_at
+          ${sql.raw(source.state)} AS state, ${sql.raw(source.startsAt ?? "NULL::text")} AS starts_at,
+          ${sql.raw(source.at ?? "NULL::timestamptz")} AS at
         FROM ${sql.raw(source.from)} WHERE t.user_id = ${userId}::uuid AND (${sql.raw(source.where)})
           AND (${matches(sql.raw(source.text), source.deep)})
       `,
@@ -60,7 +61,7 @@ export function createWorkspaceSearchService(db: Database) {
           state: null,
         }));
         projections.push(
-          sql`SELECT r.*, NULL::text AS starts_at FROM jsonb_to_recordset(${JSON.stringify(projected)}::jsonb) AS r(id text, kind text, title text, preview text, document text, href text, state text)
+          sql`SELECT r.*, NULL::text AS starts_at, NULL::timestamptz AS at FROM jsonb_to_recordset(${JSON.stringify(projected)}::jsonb) AS r(id text, kind text, title text, preview text, document text, href text, state text)
             WHERE ${matches(sql`document`)}`,
         );
       }
@@ -78,7 +79,7 @@ export function createWorkspaceSearchService(db: Database) {
           AND (${query.includeArchived} OR state IS NULL OR state IN ('Pending', 'Hidden calendar'))
         ORDER BY CASE WHEN lower(title) = lower(${query.q}) THEN 0 WHEN title ILIKE ${`${literal}%`} THEN 1 ELSE 2 END,
           ts_rank_cd(to_tsvector('simple', document), plainto_tsquery('simple', ${query.q})) DESC,
-          lower(title), kind, id
+          abs(extract(epoch FROM at - date_trunc('hour', now()))) NULLS FIRST, lower(title), kind, id
         LIMIT ${query.limit + 1} OFFSET ${query.offset}
       `);
       });

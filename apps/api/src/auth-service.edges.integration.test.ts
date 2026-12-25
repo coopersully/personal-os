@@ -40,14 +40,60 @@ describe.sequential("auth service edges", { timeout: 30_000 }, () => {
     await container?.stop();
   });
 
+  it("makes an owner of an owner address once it is confirmed", async () => {
+    expect(await auth.isOwner(ownerId)).toBe(false);
+    expect((await auth.getUser(ownerId)).canManageInvitations).toBe(false);
+    const confirmed = await auth.verifyEmail(await auth.createEmailVerificationToken(ownerId));
+    expect(confirmed.canManageInvitations).toBe(true);
+    expect(await auth.isOwner(ownerId)).toBe(true);
+
+    // Moving away and back asks for a new confirmation.
+    await auth.updateUser(ownerId, { email: "owner-elsewhere@example.com" });
+    const returned = await auth.updateUser(ownerId, { email: "owner@example.com" });
+    expect(returned.canManageInvitations).toBe(false);
+    expect(await auth.isOwner(ownerId)).toBe(false);
+  });
+
   it("treats an unknown account as neither an owner nor recoverable", async () => {
     const missing = crypto.randomUUID();
     expect(await auth.isOwner(missing)).toBe(false);
-    expect(await auth.isOwner(ownerId)).toBe(true);
     expect(await auth.createPasswordResetToken("nobody@example.com")).toBeNull();
     await expect(auth.createEmailVerificationToken(missing)).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+
+  it("stops links sent to the old address when the email changes", async () => {
+    const invitation = await auth.createInvitation(ownerId, { expiresInDays: 3 });
+    const { user } = await auth.register(
+      {
+        displayName: "Mover",
+        email: "old-address@example.com",
+        inviteCode: invitation.code,
+        password: "FixtureOnly123!",
+        planningTimezone: "UTC",
+      },
+      { ipAddress: null, userAgent: "test" },
+    );
+    const verification = await auth.createEmailVerificationToken(user.id);
+    const reset = await auth.createPasswordResetToken("old-address@example.com");
+    // Saving the same address again keeps the links that were sent to it.
+    await auth.updateUser(user.id, { email: "old-address@example.com", displayName: "Moved" });
+    expect((await auth.verifyEmail(verification)).emailVerified).toBe(true);
+
+    const sentToOld = await auth.createEmailVerificationToken(user.id);
+    await auth.updateUser(user.id, { email: "someone-else@example.com" });
+    await expect(auth.verifyEmail(sentToOld)).rejects.toMatchObject({ code: "invalid_request" });
+    expect((await auth.getUser(user.id)).emailVerified).toBe(false);
+    await expect(auth.resetPassword(reset?.token ?? "", "AnotherOnly123!")).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    // A link requested just before the change can't be stored for the new address.
+    await expect(
+      auth.createEmailVerificationToken(user.id, "old-address@example.com"),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const sentToNew = await auth.createEmailVerificationToken(user.id, "someone-else@example.com");
+    expect((await auth.verifyEmail(sentToNew)).emailVerified).toBe(true);
   });
 
   it("creates an open invitation and only accepts live codes in invite mode", async () => {

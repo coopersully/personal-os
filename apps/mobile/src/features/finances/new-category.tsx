@@ -159,9 +159,10 @@ export function NewCategory({
       client.setQueryData<FinanceCategory[]>(["finances", owner, "categories"], (rows) =>
         rows && !rows.some((item) => item.id === category.id) ? [...rows, category] : rows,
       );
-      void client.invalidateQueries({ queryKey: ["finances", owner, "categories"] });
-      if (bucket)
-        void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
+      // Joining a bucket changes that bucket's totals in Spending as well.
+      void client.invalidateQueries({
+        queryKey: ["finances", owner, ...(bucket ? [] : ["categories"])],
+      });
       if (filed) actionToast(`${categoryLabel(category.name)} added`).success({ id });
       else
         actionToast(`${categoryLabel(category.name)} added, but not to ${bucket?.name}.`).error({

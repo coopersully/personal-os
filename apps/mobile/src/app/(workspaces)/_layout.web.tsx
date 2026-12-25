@@ -1,10 +1,14 @@
 import { Navigator } from "expo-router";
-import { WebWorkspaceSlot } from "../../navigation/web-workspace-slot";
+import { useContext } from "react";
+import { WorkspaceAddButton } from "../../components/workspace-add-button";
+import { WebWorkspaceActive, WebWorkspaceSlot } from "../../navigation/web-workspace-slot";
 
 export default function BrowserWorkspaces() {
+  const active = useContext(WebWorkspaceActive);
   return (
     <Navigator>
       <WebWorkspaceSlot groups={["finances", "mail", "tasks"]} />
+      {active && <WorkspaceAddButton browserOwnsTaskCapture />}
     </Navigator>
   );
 }

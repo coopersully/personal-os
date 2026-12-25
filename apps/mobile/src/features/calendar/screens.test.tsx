@@ -42,6 +42,7 @@ const h = vi.hoisted(() => ({
     setCalendarSelected: vi.fn(),
     applyCalendarSelection: vi.fn(),
     searchWorkspace: vi.fn(),
+    listTaskWorkspace: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -196,6 +197,7 @@ beforeEach(() => {
   h.api.setCalendarSelected.mockReset();
   h.api.applyCalendarSelection.mockReset();
   h.api.searchWorkspace.mockReset().mockResolvedValue({ items: [], nextOffset: null });
+  h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], nextCursor: null, total: 0 });
   h.openURL.mockReset().mockResolvedValue(undefined);
   h.replaceTab.mockReset();
   h.closeTab.mockReset();
@@ -385,6 +387,17 @@ it("follows the account's day when the app returns to the foreground", async () 
   act(() => h.foreground?.("background"));
   expect(shownDay()).toBe("Fri, Nov 13");
   act(() => h.foreground?.("active"));
+  expect(shownDay()).toBe("Sat, Nov 14");
+});
+
+it("follows the account's day past midnight while Calendar stays open", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-11-14T04:58:30.000Z")); // 11:58 PM in New York
+  mount(<CalendarRoute />);
+  await screen.findByText("All day");
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(shownDay()).toBe("Fri, Nov 13");
+  act(() => void vi.advanceTimersByTime(60_000));
   expect(shownDay()).toBe("Sat, Nov 14");
 });
 
@@ -662,6 +675,23 @@ it("opens from the list's copy, and recovers from a missing or failed event", as
   expect(await screen.findByText("This event is no longer available.")).toBeVisible();
   expect(screen.queryByText("Retry loading")).toBeNull();
   expect(h.api.getEvent).toHaveBeenCalledTimes(1);
+});
+
+it("says an event that was open is gone once it is deleted elsewhere", async () => {
+  h.params = { id: "Standup" };
+  mount(<CalendarEventRoute />);
+  expect(await screen.findByRole("heading", { name: "Standup" })).toBeVisible();
+  // Losing the connection says nothing about the event, so it stays.
+  h.api.getEvent.mockRejectedValue(new TypeError("Network request failed"));
+  await act(() => client.refetchQueries({ queryKey: ["calendar", "owner-a", 1, "event"] }));
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+
+  h.api.getEvent.mockRejectedValue(
+    new ApiClientError({ code: "not_found", message: "Event not found.", status: 404 }),
+  );
+  await act(() => client.refetchQueries({ queryKey: ["calendar", "owner-a", 1, "event"] }));
+  expect(await screen.findByText("This event is no longer available.")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Standup" })).toBeNull();
 });
 
 it("keeps hybrid event detail available when directions cannot open", async () => {

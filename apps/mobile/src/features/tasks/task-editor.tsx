@@ -219,7 +219,10 @@ function TaskEditor({
     task?.estimateMinutes?.toString() ?? params.estimate ?? "",
     markEdited,
   );
-  const [tags, setTags] = useDraftField<string[]>(task?.tags ?? [], markEdited);
+  const [addedTags, setTags] = useDraftField<string[]>(task?.tags ?? [], markEdited);
+  // A tag still in its field when the task is saved is one the person meant to add.
+  const [typedTag, setTypedTag] = useDraftField("", markEdited);
+  const tags = typedTag && !addedTags.includes(typedTag) ? [...addedTags, typedTag] : addedTags;
   const { state: authState } = useAuth();
   const timezone = authState.user?.planningTimezone;
   const [repeat, setRepeat] = useDraftField<RepeatDraft>(
@@ -840,7 +843,7 @@ function TaskEditor({
             )}
             {kind === "task" && (
               <Section title="Details">
-                <TagsField value={tags} onChange={setTags} />
+                <TagsField value={addedTags} onChange={setTags} onDraft={setTypedTag} />
                 <Field
                   label="Why it matters"
                   placeholder="Make weeknight dinners less stressful"

@@ -377,3 +377,30 @@ it("completes an unedited project without asking", async () => {
   await waitFor(() => expect(h.api.completeTaskProject).toHaveBeenCalledOnce());
   expect(window.confirm).not.toHaveBeenCalled();
 });
+
+it("saves a tag that was typed but not added yet", async () => {
+  h.params = { kind: "task" };
+  h.record = undefined;
+  const view = render(<TaskEditorScreen />);
+  type("Title", "Water plants");
+  press("More options");
+  press("Add tag");
+  type("New tag", " balcony ");
+  press("Add task");
+  await waitFor(() => expect(h.api.createTask).toHaveBeenCalledOnce());
+  expect(h.api.createTask.mock.calls[0]?.[0].tags).toEqual(["balcony"]);
+  view.unmount();
+  // On a saved task it is an edit like any other, so it can be saved on its own.
+  h.params = { kind: "task", id: task.id };
+  h.record = { ...task, tags: ["home"] };
+  render(<TaskEditorScreen />);
+  press("Add tag");
+  type("New tag", "balcony");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateTask).toHaveBeenCalledWith(
+      task.id,
+      expect.objectContaining({ tags: ["home", "balcony"] }),
+    ),
+  );
+});

@@ -653,7 +653,6 @@ function ProfileEditor({
 function HostSetup() {
   const { api } = useMail();
   const q = useMailUpkeep(true);
-  const theme = useTheme();
   return (
     <Section title="Your agent">
       {q.data ? (

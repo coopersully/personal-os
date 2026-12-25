@@ -20,7 +20,6 @@ import {
 } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useCallback, useState } from "react";
 import { Linking, Platform, Share, Text, View } from "react-native";
-import { Circle, G, Line, Text as SvgText } from "react-native-svg";
 import { actionToast } from "../../components/action-toast";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
@@ -32,7 +31,7 @@ import { CheckCircle, PageChip, PageRow, RowGroup, SectionTitle } from "../tasks
 import { Choice } from "../tasks/ui";
 import { agentNames, clockTime, surfaceNames } from "./agent-activity";
 import { cadenceLine, cadenceNames, cadenceOf } from "./agent-cadence";
-import { glow, nightPalette } from "./agents-night";
+import { nightPalette, RunDay } from "./agents-night";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useAgentOverview } from "./overview-data";
 import { LoadState, PageButton, PageFooter, PageNote, PhonePage } from "./phone-page";
@@ -167,59 +166,6 @@ function TurnOnPage({
       </PictureScreen>
       <PageFooter>{footer}</PageFooter>
     </View>
-  );
-}
-
-/** A day from midnight to midnight, with a dot wherever a run falls. */
-function RunDay({
-  agents,
-  trigger,
-  waiting,
-}: {
-  agents: readonly HostedAgentKey[];
-  trigger: AgentOverviewAgent["trigger"];
-  waiting: boolean;
-}) {
-  if (trigger?.type !== "scheduled") return null;
-  const color = agents.length === 1 && agents[0] ? glow[agents[0]] : glow.coordinator;
-  const at = (hour: number) => 24 + (hour / 24) * 342;
-  return (
-    <G>
-      <Line
-        x1={24}
-        y1={18}
-        x2={366}
-        y2={18}
-        stroke="#ffffff"
-        strokeOpacity={0.18}
-        strokeWidth={2}
-      />
-      {trigger.localTimes.map((time) => {
-        const [hour = 0, minute = 0] = time.split(":").map(Number);
-        return (
-          <Circle
-            key={time}
-            cx={at(hour + minute / 60)}
-            cy={18}
-            r={trigger.localTimes.length > 8 ? 4.5 : 8}
-            fill={waiting ? nightPalette.top : color}
-            stroke={color}
-            strokeWidth={2}
-          />
-        );
-      })}
-      {(
-        [
-          [6, "6 AM"],
-          [12, "Noon"],
-          [18, "6 PM"],
-        ] as const
-      ).map(([hour, label]) => (
-        <SvgText key={hour} x={at(hour)} y={46} fill="#ffffff" fontSize={12} textAnchor="middle">
-          {label}
-        </SvgText>
-      ))}
-    </G>
   );
 }
 

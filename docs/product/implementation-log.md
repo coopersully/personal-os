@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Turn on really turns an agent on
+
+- **Turn on** says what an agent does and never does, where it runs and how often. Claude opens with the
+  request typed in. The page waits, says what to tap there, shows the first run's result, and says what
+  to check after ten minutes. Several agents turn on together.
+- One connection to nohmi now serves Mail, Tasks, Calendar and the coordinator. Before, a normal
+  connection was refused for all but Mail.
+- Each run reads from the last one that finished, so a missed or failed run is covered by the next.
+- Agents can put a question in their own channel, and Mail's inbox line no longer waits for Mail setup.
+- Migration 0280. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/agents-turn-on.md). Not yet released.
+
 ## 2026-12-24 — One interface on the website and in the Mac app
 
 - The website and signed Mac releases build from the Expo interface, with its own sign-in,

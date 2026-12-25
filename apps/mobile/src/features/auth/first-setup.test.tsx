@@ -149,7 +149,7 @@ it("saves what to look after, then connects, then adds an agent and finishes", a
   await press("Use Codex");
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/today-set-up"));
   expect(h.share).toHaveBeenCalledWith({
-    message: expect.stringMatching(/https:\/\/nohmi\.example\.test\/mcp[^]*Set up nohmi\./),
+    message: expect.stringMatching(/https:\/\/nohmi\.example\.test\/mcp[\s\S]*Set up nohmi\./),
   });
   await waitFor(() => expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("completed"));
   expect(h.api.updateAccountSetup.mock.calls.map(([input]) => input.action)).toEqual([

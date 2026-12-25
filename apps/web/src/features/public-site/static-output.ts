@@ -42,11 +42,13 @@ export const associationPath = "/.well-known/apple-app-site-association";
 
 /**
  * Headers every response carries. Production nginx sets them at server level, but each
- * location's own `add_header` replaces that list; the gateway restores only the first two.
+ * location's own `add_header` replaces that list; the gateway restores only `Referrer-Policy` and
+ * `X-Content-Type-Options`.
  */
 export const securityHeaders = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 } as const;
 

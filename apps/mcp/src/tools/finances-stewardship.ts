@@ -381,17 +381,16 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     async (input) =>
       apiResult(async () => {
         const saved = await api.getFinanceProfile();
-        const { effectiveDate: savedFrom = "", updatedAt, ...kept } = saved ?? {};
+        const { effectiveDate: savedFrom = "", updatedAt = null, ...kept } = saved ?? {};
         const from = input.effectiveDate;
-        // The API replaces the whole profile, so carry over the rest as the app does. A change to
-        // the current profile also names its revision, which keeps other income records untouched.
-        const current =
-          from === undefined ||
-          (from >= savedFrom && from <= new Date().toISOString().slice(0, 10));
+        // The API replaces the whole profile, so carry over the rest as the app does. Naming the
+        // revision read (null for none) makes the API refuse when it changed since, or when the
+        // person already saved a later change for that day, and keeps other income records as is.
+        // Only a day before the saved profile goes without: the API refuses a revision there.
         return api.updateFinanceProfile(
           updateFinanceProfileInputSchema.parse({
             ...kept,
-            ...(saved && current ? { expectedUpdatedAt: updatedAt } : {}),
+            ...(from === undefined || from >= savedFrom ? { expectedUpdatedAt: updatedAt } : {}),
             ...input,
           }),
         );

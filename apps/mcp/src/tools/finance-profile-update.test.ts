@@ -62,20 +62,28 @@ describe("update_finance_profile", () => {
     });
   });
 
-  it("carries the rest into a later change without claiming to edit today's profile", async () => {
-    const sent = await update(saved, { effectiveDate: "9999-01-01", expectedNetPay: 2600 });
-    expect(sent).toMatchObject({
+  it("names what it read for a later day, so a change already saved there is not replaced", async () => {
+    expect(
+      await update(saved, { effectiveDate: "9999-01-01", expectedNetPay: 2600 }),
+    ).toMatchObject({
       effectiveDate: "9999-01-01",
       employer: "Example Studio",
       expectedNetPay: 2600,
+      // The API takes this only while nothing is saved for that day yet.
+      expectedUpdatedAt: saved.updatedAt,
       payFrequency: "semimonthly",
     });
+  });
+
+  it("adds an earlier period without naming the current profile's revision", async () => {
+    const sent = await update(saved, { effectiveDate: "2026-02-01" });
+    expect(sent).toMatchObject({ effectiveDate: "2026-02-01", employer: "Example Studio" });
     expect(sent).not.toHaveProperty("expectedUpdatedAt");
   });
 
-  it("saves a first profile from the fields given", async () => {
-    const sent = await update(null, { expectedNetPay: 2400, payFrequency: "semimonthly" });
-    expect(sent).toMatchObject({ employer: null, expectedNetPay: 2400, role: null });
-    expect(sent).not.toHaveProperty("expectedUpdatedAt");
+  it("saves a first profile from the fields given, saying it saw none", async () => {
+    expect(await update(null, { expectedNetPay: 2400, payFrequency: "semimonthly" })).toMatchObject(
+      { employer: null, expectedNetPay: 2400, expectedUpdatedAt: null, role: null },
+    );
   });
 });

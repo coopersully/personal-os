@@ -234,4 +234,35 @@ describe.sequential("events on a connected calendar", () => {
     changes = { trips: [{ kind: "delete", remoteEventId: "flight" }] };
     await sync();
   });
+
+  it("leaves a block the person removed out of a restored event", async () => {
+    await sync();
+    const event = await service.createEvent(eventInput({}), context());
+    const home = await calendarId("home");
+    const work = await calendarId("work");
+    const first = await service.createEventBlock(
+      event.id,
+      { calendarId: home, mode: "busy" },
+      context(),
+    );
+    await service.createEventBlock(event.id, { calendarId: work, mode: "busy" }, context());
+    const removed = first.blocks.find((block) => block.calendarId === home);
+    if (!removed) throw new Error("The home block is missing.");
+    clock += 1_000;
+    await service.deleteEventBlock(event.id, removed.eventId, context());
+
+    clock += 1_000;
+    const deleted = await service.deleteEvent(event.id, context());
+    clock += 1_000;
+    createEvent.mockClear();
+    const restored = await service.restoreEvent(event.id, context("agent"), {
+      expectedBlockUpdatedAtById: deleted.blockUpdatedAtById,
+      expectedUpdatedAt: deleted.updatedAt,
+    });
+
+    expect(restored.blocks.map((block) => block.calendarId)).toEqual([work]);
+    expect(createEvent).toHaveBeenCalledOnce();
+    clock += 1_000;
+    await service.deleteEvent(event.id, context());
+  });
 });

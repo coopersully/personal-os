@@ -1674,7 +1674,8 @@ export function createCalendarService({
           and(
             eq(calendarEvents.userId, context.principal.userId),
             eq(calendarEvents.blockSourceEventId, before.id),
-            isNotNull(calendarEvents.deletedAt),
+            // Blocks trashed with the event share its time. One removed earlier stays removed.
+            eq(calendarEvents.deletedAt, before.deletedAt as Date),
           ),
         )
         .orderBy(asc(calendarEvents.createdAt), asc(calendarEvents.id));

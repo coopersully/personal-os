@@ -247,3 +247,34 @@ it.each([
   expect(h.page?.detail).toBeUndefined();
   expect(h.toast.error).not.toHaveBeenCalled();
 });
+
+it("reads Spending once after a save, not again because its open list was refused", async () => {
+  const client = mount();
+  await openGroceries();
+  expect(await screen.findByText("Good Bread")).toBeTruthy();
+  change([market, { ...bakery, group: "fun" }, cinema]);
+  h.api.getFinanceSpending?.mockClear();
+  // The list's refusal arrives while the total that was asked for with it is still on its way.
+  h.api.getFinanceSpending?.mockImplementation(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return dashboard(server.charges, server.revision);
+  });
+  await saved(client);
+  await waitFor(() => expect(screen.queryByText("Good Bread")).toBeNull());
+  expect(await screen.findByText("Corner Market")).toBeTruthy();
+  expect(h.api.getFinanceSpending).toHaveBeenCalledTimes(1);
+});
+
+it("offers Retry when Spending could not be read again for a refused list", async () => {
+  mount();
+  await screen.findByRole("button", { name: /^Groceries/ });
+  change([market, cinema]);
+  h.api.getFinanceSpending?.mockRejectedValue(new Error("Offline"));
+  await openGroceries();
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  h.api.getFinanceSpending?.mockImplementation(async () =>
+    dashboard(server.charges, server.revision),
+  );
+  fireEvent.click(retry);
+  expect(await screen.findByText("Corner Market")).toBeTruthy();
+});

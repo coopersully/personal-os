@@ -42,7 +42,12 @@ import {
   Words,
 } from "./sheet";
 import { SpendingChart } from "./spending-chart";
-import { readSpendingOrigin, spendingBasisLine, useSpendingPreferences } from "./spending-data";
+import {
+  readSpendingOrigin,
+  spendingBasisLine,
+  useSpendingAgain,
+  useSpendingPreferences,
+} from "./spending-data";
 import {
   customRangeProblem,
   earlierMonthScopes,
@@ -250,15 +255,12 @@ export function Transactions({
     async (api) => (await api.listFinanceAccounts()).accounts,
     !reference && !accountId && (filtering || view.accountIds.length > 0),
   );
-  // The spending behind this list changed, so the server refuses its revision and asking again can
-  // never work. Reading Spending again gives the list a new one.
+  // The spending behind this list changed since it was opened.
   const refused =
     reference && query.error instanceof ApiClientError && query.error.status === 409
       ? query.error
       : null;
-  useEffect(() => {
-    if (refused) void client.invalidateQueries({ queryKey: ["finances", owner, "spending"] });
-  }, [refused, client, owner]);
+  const readingAgain = useSpendingAgain(refused);
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const firstPage = query.data?.pages[0];
   const contribution = firstPage && "netCents" in firstPage ? (firstPage.netCents as number) : null;
@@ -522,7 +524,7 @@ export function Transactions({
         notifyErrors={!refused}
         query={{
           ...query,
-          isPending: query.isPending || (!!refused && !query.data),
+          isPending: query.isPending || (readingAgain && !query.data),
           feedbackKey: JSON.stringify([
             "finances",
             owner,

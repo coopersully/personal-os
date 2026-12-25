@@ -174,6 +174,22 @@ describe("the Mac reporter", () => {
     });
   });
 
+  it("leaves out the guarded folders of another account's home as well", () => {
+    const one = mac(
+      { measure: [{ name: "nohmi", path: "/Users/keeper/", as: "keeper" }] },
+      [],
+      [
+        [/ls -1A '\/Users\/keeper'/, "Desktop\nDocuments\nLibrary\n.Trash\n.colima\nnohmi\n"],
+        [/keeper\/nohmi'/, "36000000\ttotal"],
+      ],
+    );
+    reporter.measure(one.host, now);
+    const [listed, sized] = one.commands.filter((command) => command.includes("/Users/keeper"));
+    expect(listed).toBe("sudo -n -H -u 'keeper' ls -1A '/Users/keeper'");
+    expect(sized).toContain("'/Users/keeper/.colima' '/Users/keeper/nohmi'");
+    expect(sized).not.toMatch(/Desktop|Documents|Library|Trash/);
+  });
+
   it("refuses anything its own settings don't allow", () => {
     const orders = [
       { id, kind: "restart" },

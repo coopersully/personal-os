@@ -244,19 +244,25 @@ function measure(host, now) {
           .split(/\s/)
           .map(Number)[0] * 1024 || 0
       : 0;
-  const own = tried(`ls -1A ${quoted(home)}`)
-    .split("\n")
-    .filter((name) => name && !guarded.includes(name) && !name.startsWith(".Trash"))
-    .map((name) => `${home}/${name}`);
+  const partsOf = (place, rule = {}) =>
+    tried(`${asUser(rule)}ls -1A ${quoted(place)}`)
+      .split("\n")
+      .filter((name) => name && !guarded.includes(name) && !name.startsWith(".Trash"))
+      .map((name) => `${place}/${name}`);
+  // Another account's home has the same guarded folders, so it is measured part by part too.
+  const placesOf = (rule) =>
+    /^\/Users\/[^/]+\/*$/.test(rule.path)
+      ? partsOf(rule.path.replace(/\/+$/, ""), rule)
+      : [rule.path];
   const items = [
     ...(settings.measure ?? []).map((rule) => ({
       name: rule.name,
-      bytes: size([rule.path], rule),
+      bytes: size(placesOf(rule), rule),
     })),
     { name: "Apps", bytes: size(["/Applications"]) },
     {
       name: "Projects and tools",
-      bytes: size([...own, `${home}/Library/Developer`, "/opt", "/usr/local"]),
+      bytes: size([...partsOf(home), `${home}/Library/Developer`, "/opt", "/usr/local"]),
     },
     {
       name: "macOS",

@@ -11,6 +11,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const motion = vi.hoisted(() => ({ platform: { OS: "web" } }));
+vi.mock("../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", () => ({
   Platform: motion.platform,
 }));

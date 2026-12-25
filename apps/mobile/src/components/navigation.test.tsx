@@ -131,8 +131,20 @@ vi.mock("./dropdown", () => import("../../test/dropdown"));
 vi.mock("./workspace-picker", () => ({ WorkspacePicker: () => null }));
 vi.mock("./row-actions", () => ({ RowActions: () => <span>menu</span> }));
 vi.mock("./page-bar-backdrop", () => ({
-  PageBarBackdrop: ({ color, overlap }: { color: string; overlap: number }) => (
-    <div data-testid="page-bar-backdrop" data-color={color} data-overlap={overlap} />
+  PageBarBackdrop: ({
+    color,
+    overlap,
+    edge = "bottom",
+  }: {
+    color: string;
+    overlap: number;
+    edge?: "top" | "bottom";
+  }) => (
+    <div
+      data-testid={edge === "top" ? "header-backdrop" : "page-bar-backdrop"}
+      data-color={color}
+      data-overlap={overlap}
+    />
   ),
 }));
 vi.mock("../features/finances/conversation-unread", () => ({
@@ -785,7 +797,10 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
   expect(screen.getByTestId("page-stack")).toBeVisible();
   // iPhone uses the same dock as the browser now: no Liquid Glass tab bar and no capsule.
   expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible();
-  expect(screen.getByTestId("page-bar-backdrop")).toBeInTheDocument();
+  // The header blurs the page in the same color as the bar.
+  expect(screen.getByTestId("page-bar-backdrop").dataset.color).toBe(
+    screen.getByTestId("header-backdrop").dataset.color,
+  );
   // Pages scroll under the dock, whose row rests just clear of the home indicator.
   expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(56 + 34 - 12));
   expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();

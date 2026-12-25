@@ -24,6 +24,7 @@ vi.mock("../components/launch-mark", () => ({
     ),
   LaunchMarkStill: () => null,
 }));
+vi.mock("../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => ({
   ...(await import("../../test/native")),
   Platform: { OS: "ios" },

@@ -1,4 +1,3 @@
-import { LinearGradient } from "expo-linear-gradient";
 import { Stack, useIsFocused, usePathname } from "expo-router";
 import { type PropsWithChildren, type RefObject, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
@@ -6,6 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTodaySky } from "../features/briefing/sky-context";
 import { useTheme } from "../theme";
 import type { HeaderPlace } from "./header-places";
+import { PageBarBackdrop } from "./page-bar-backdrop";
+import { headerFade } from "./page-bar-fade";
 import { DetailBar, type DetailBarProps, WorkspaceBar } from "./workspace-bar";
 import {
   type HeroTone,
@@ -30,7 +31,7 @@ export function WorkspaceChrome({
 }: PropsWithChildren<{ place?: HeaderPlace; detail?: DetailBarProps }>) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const report = useRef<(visible: boolean) => void>(() => {});
+  const report = useRef<(visible: boolean, scrolled?: boolean) => void>(() => {});
   const reportTone = useRef<ReportTone>(() => {});
   return (
     <View style={{ flex: 1, backgroundColor: theme.canvas }}>
@@ -66,7 +67,7 @@ function Header({
 }: {
   place: HeaderPlace | undefined;
   detail: DetailBarProps | undefined;
-  report: RefObject<(visible: boolean) => void>;
+  report: RefObject<(visible: boolean, scrolled?: boolean) => void>;
   reportTone: RefObject<ReportTone>;
 }) {
   const { sky } = useTodaySky();
@@ -74,6 +75,7 @@ function Header({
   const theme = useTheme();
   const today = usePathname() === "/" && !place && !detail;
   const [visible, setVisible] = useState(true);
+  const [scrolled, setScrolled] = useState(false);
   const [picture, setPicture] = useState<{
     owner: string;
     dark: boolean;
@@ -90,7 +92,10 @@ function Header({
     };
   }, [reportTone]);
   useEffect(() => {
-    report.current = setVisible;
+    report.current = (shown, moved = false) => {
+      setVisible(shown);
+      setScrolled(moved);
+    };
     return () => {
       report.current = () => {};
     };
@@ -103,9 +108,11 @@ function Header({
     if (focused) hold(current);
   }, [focused, current]);
   const dark = focused ? current : held;
-  // Nothing that passes under the header can be read through the clock or between its buttons.
+  // What passes under the header is blurred, in the color of the page or of the sky behind it.
   const behind = dark === null ? null : dark ? "dark" : "light";
-  const backdrop = dark === null ? theme.canvas : picture?.backdrop;
+  const color =
+    dark === null ? theme.canvas : today && visible ? scrolled && sky.topColor : picture?.backdrop;
+  const height = insets.top + workspaceHeaderHeight;
   return (
     <>
       {/* Under a sheet, iOS asks this screen for the status bar instead of the page inside it. */}
@@ -115,19 +122,18 @@ function Header({
           ...((place || detail) && { headerShown: false }),
         }}
       />
-      {!!backdrop && (
-        <LinearGradient
+      {!!color && (
+        <View
           pointerEvents="none"
-          colors={[backdrop, backdrop, `${backdrop}00`]}
-          locations={[0, 0.88, 1]}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: insets.top + workspaceHeaderHeight,
-          }}
-        />
+          style={{ position: "absolute", top: 0, left: 0, right: 0, height }}
+        >
+          <PageBarBackdrop
+            edge="top"
+            color={color}
+            dark={dark ?? theme.dark}
+            solidFrom={headerFade / height}
+          />
+        </View>
       )}
       {detail ? (
         <DetailBar sky={behind} {...detail} />

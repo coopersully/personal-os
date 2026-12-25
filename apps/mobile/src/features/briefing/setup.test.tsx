@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
     dismiss: vi.fn(),
   },
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return {

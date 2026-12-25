@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { type ModalProps, Modal as NativeModal } from "react-native";
+import { HeaderRoom } from "./header-room";
 import { trackModal } from "./open-modals";
 
 /**
@@ -9,5 +10,10 @@ import { trackModal } from "./open-modals";
 export function Modal(props: ModalProps) {
   const open = props.visible !== false;
   useEffect(() => (open ? trackModal() : undefined), [open]);
-  return <NativeModal {...props} />;
+  return (
+    // The header of the page behind is not above a modal.
+    <HeaderRoom value={0}>
+      <NativeModal {...props} />
+    </HeaderRoom>
+  );
 }

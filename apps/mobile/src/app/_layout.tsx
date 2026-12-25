@@ -5,6 +5,8 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { actionToast } from "../components/action-toast";
 import { AppToaster } from "../components/app-toaster";
 import { stackChromeOptions } from "../components/editor-header";
+import { systemHeaderBackground } from "../components/header-backdrop";
+import { belowSystemHeader } from "../components/header-room";
 import { LaunchMark, LaunchMarkStill } from "../components/launch-mark";
 import { MotionRoot } from "../components/motion";
 import { AuthProvider, useAuth } from "../features/auth/context";
@@ -26,7 +28,7 @@ import { useTheme } from "../theme";
 
 export { ErrorScreen as ErrorBoundary } from "../features/shell/error-screen";
 
-const screenLayout = grantedScreens();
+const screenLayout = belowSystemHeader(grantedScreens());
 
 export default function RootLayout() {
   return (
@@ -87,7 +89,10 @@ function AppRoutes() {
   return (
     <MobileDataProvider key={state.user?.id ?? "signed-out"}>
       <PreviewProvider>
-        <Stack screenLayout={screenLayout} screenOptions={stackChromeOptions(t)}>
+        <Stack
+          screenLayout={screenLayout}
+          screenOptions={{ ...stackChromeOptions(t), ...systemHeaderBackground }}
+        >
           <Stack.Protected guard={state.status === "signedOut"}>
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           </Stack.Protected>

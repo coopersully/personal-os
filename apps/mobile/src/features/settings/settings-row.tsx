@@ -14,10 +14,13 @@ export function SettingsRow({
   icon,
   leading,
   workspace,
+  selected = false,
   onPress,
 }: {
   label: string;
   value?: string;
+  /** The page open beside a list of rows. */
+  selected?: boolean;
   icon?: IconName;
   workspace?: SettingsWorkspace;
   leading?: ReactNode;
@@ -35,7 +38,7 @@ export function SettingsRow({
       {leading ??
         (icon &&
           (tiles ? (
-            <RowIcon name={icon} {...(workspace && { color: t[workspace] })} />
+            <RowIcon name={icon} filled={selected} {...(workspace && { color: t[workspace] })} />
           ) : workspace ? (
             <View
               style={{
@@ -48,10 +51,10 @@ export function SettingsRow({
                 backgroundColor: `${workspaceColor(t, workspace)}18`,
               }}
             >
-              <Icon name={icon} color={workspaceColor(t, workspace)} size={22} />
+              <Icon name={icon} filled={selected} color={workspaceColor(t, workspace)} size={22} />
             </View>
           ) : (
-            <Icon name={icon} color={t.secondary} size={22} />
+            <Icon name={icon} filled={selected} color={t.secondary} size={22} />
           )))}
       <SettingsRowText label={label} value={value} />
       {!tiles && (

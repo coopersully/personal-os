@@ -269,7 +269,12 @@ function IconChoice({
         backgroundColor: selected ? t.canvas : "transparent",
       }}
     >
-      <Icon name={lookIcons[icon]} size={26} color={selected ? tint : t.secondary} />
+      <Icon
+        name={lookIcons[icon]}
+        size={26}
+        filled={selected}
+        color={selected ? tint : t.secondary}
+      />
     </Pressable>
   );
 }

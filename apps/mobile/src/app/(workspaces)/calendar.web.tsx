@@ -1,6 +1,7 @@
 import { calendarDefaultView, compactCalendarWidth } from "@personal-os/client-features/calendar";
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { HeaderRoom } from "../../components/header-room";
 import {
   browserCalendarDay,
   browserCalendarDestination,
@@ -60,7 +61,9 @@ export default function BrowserCalendar() {
           >
             <Text style={{ color: theme.ink }}>Close event</Text>
           </Pressable>
-          <CalendarEventRecord key={eventId} id={eventId} close={close} />
+          <HeaderRoom value={0}>
+            <CalendarEventRecord key={eventId} id={eventId} close={close} />
+          </HeaderRoom>
         </View>
       ) : waiting || !layout ? (
         <ActivityIndicator

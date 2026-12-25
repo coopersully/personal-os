@@ -3,6 +3,7 @@ import { Platform, type ScrollViewProps, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
 import { PageProblems } from "./feedback-places";
+import { useHeaderRoom } from "./header-room";
 import { KeyboardScrollView } from "./keyboard-scroll-view";
 import { PageRefreshIndicator, PageRefreshMark, usePageRefresh } from "./page-refresh";
 import { WorkspaceClearance } from "./workspace-clearance";
@@ -47,6 +48,9 @@ export function Screen({
     : styles.content;
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
+  // A page that opens on a drawing starts below a system bar in the drawing's own color.
+  const under = scroll && !(edgeToEdge && Platform.OS === "ios");
   const clearance = useContext(WorkspaceClearance);
   const bottom = Math.max(
     insets.bottom,
@@ -59,6 +63,7 @@ export function Screen({
         flex: 1,
         backgroundColor: backgroundColor ?? theme.canvas,
         paddingTop: 0,
+        ...(under && room.up),
       }}
     >
       <View style={{ flex: 1, overflow: "hidden" }}>
@@ -68,16 +73,16 @@ export function Screen({
             {...(Platform.OS === "web" && fadingScrollbar ? { dataSet: { fadingScroll: "" } } : {})}
             refreshControl={
               refresh.enabled ? (
-                <PageRefreshIndicator refresh={refresh} offset={headerInset} />
+                <PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />
               ) : undefined
             }
             onScroll={onScroll}
-            scrollIndicatorInsets={{ top: headerInset }}
+            scrollIndicatorInsets={{ top: headerInset + room.top }}
             contentInsetAdjustmentBehavior={headerInset > 0 ? "never" : "automatic"}
             contentContainerStyle={[
               edgeToEdge ? styles.edgeContent : content,
               {
-                paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
+                paddingTop: room.top + (edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16)),
                 paddingBottom: Math.max(bottom, 20),
               },
             ]}

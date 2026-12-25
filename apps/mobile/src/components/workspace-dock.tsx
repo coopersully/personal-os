@@ -182,8 +182,7 @@ export function Dock({
                   <Icon
                     name={page.icon}
                     size={24}
-                    // On iPhone color alone marks the page; the browser keeps its filled icon.
-                    filled={on && Platform.OS === "web"}
+                    filled={on}
                     color={on ? workspaceColor(theme, owner) : theme.secondary}
                   />
                   {badge && (

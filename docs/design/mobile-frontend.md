@@ -20,7 +20,22 @@ out going up over a blur of whatever scrolls underneath, so the bar reads as par
 still reacts to the content passing behind it. Each icon has its name under it (Cooper, December 23,
 2026). The active page shows its filled glyph in the
 workspace color; the rest are neutral outlines. The same `WorkspaceDock` renders on iOS, Android and
-web; Android draws the fade without the blur. Menus are the shared app-drawn `Dropdown`; see [Expo menus and
+web; Android draws the fade without the blur.
+
+The header at the top and the bar at the bottom blur what passes behind them in the same way
+(Cooper, December 25, 2026). Both draw `PageBarBackdrop`, one with `edge="top"` and one with
+`edge="bottom"`: the same blur, the same page color and the same fade. This covers the workspace
+header, the iPhone's system headers and the web and Mac app bar. Never give a header its own gradient,
+an opaque strip or a system material. A page that scrolls calls `useHeaderRoom()` so its content
+starts below the header and scrolls up behind it; a page that doesn't call it sits below the header.
+Controls that sit under a header, such as a back link or Mail's filters, set the room to 0 for the
+page beneath them.
+
+An icon is solid when its choice is selected, everywhere: the bar, sidebars, menus, pickers and
+settings. Pass `filled` to `Icon`; add new solid glyphs to `selectedIcons` in
+`components/icons.tsx`. Glyphs that are only lines borrow a solid neighbor (tasks, lists, history).
+
+Menus are the shared app-drawn `Dropdown`; see [Expo menus and
 arrowheads](system.md#expo-menus-and-arrowheads). Use real platform glass rendering for other approved glass controls, with
 an honest fallback on unsupported platforms/web. The vertical workspace selector is an explicitly
 accepted custom interaction using native glass. Avoid fake glass shaders or custom tab indicator physics.
@@ -1400,14 +1415,15 @@ Sending takes two deliberate steps. Review (Review and send in the browser) save
 ### Transparent sticky workspace search
 
 The workspace search header floats above page content without an opaque full-width backing strip.
+Its backing is the same blur and fade as the workspace dock.
 Keep its native Liquid Glass capsule and reserve its safe-area-plus-header height inside page content
 so initial headings never sit under the controls. Shared Screen and virtualized Tasks lists use the
 same header inset; scrolling content and decorative backgrounds can pass behind the fixed header.
 Native pages scroll under the workspace dock. The page inset includes the icon row and the
 physical safe area once. At the end of a list, the last row must clear the fade and any round
 button. Keep that extra space in the list so it does not move the controls.
-When Reduce Transparency is on, the iPhone dock uses the opaque page color behind the
-icon row and bottom inset. Leave the fade area above the icons clear. Apply changes live
+When Reduce Transparency is on, the iPhone header and dock use the opaque page color behind their
+controls and safe area. Leave the fade area next to the page clear. Apply changes live
 and stay opaque until the setting is known. In both themes, use the solid workspace fill
 behind white badge counts and the navigation tint for the selected icon.
 The five Finances pages reserve at least 100 points on iPhone.

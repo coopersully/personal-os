@@ -438,11 +438,13 @@ export function DropdownButtonFace({ item, lit }: { item: DropdownItem; lit: boo
 
 function RowPicture({ item, color }: { item: DropdownItem; color: string }) {
   const size = useDropdownSize();
+  const filled = !!item.here || !!item.selected;
   if (item.tile && item.icon)
-    return <ColorTile icon={item.icon} tile={item.tile} size={size.tile} />;
+    return <ColorTile icon={item.icon} tile={item.tile} size={size.tile} filled={filled} />;
   return (
     <View style={{ width: size.icon + 2, alignItems: "center" }}>
-      {item.leading ?? (item.icon && <Icon name={item.icon} size={size.icon} color={color} />)}
+      {item.leading ??
+        (item.icon && <Icon name={item.icon} size={size.icon} filled={filled} color={color} />)}
     </View>
   );
 }

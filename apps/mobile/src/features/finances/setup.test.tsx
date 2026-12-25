@@ -254,11 +254,13 @@ async function loaded() {
   mount();
   await screen.findByRole("button", { name: /Start initial maintenance|Check maintenance/ });
 }
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 
 beforeEach(() => {
@@ -294,7 +296,7 @@ it("prepares a budget draft and reads the plan again", async () => {
   );
   expect(h.api.setupFinances).toHaveBeenCalledExactlyOnceWith({ operation: "prepare_budget" });
   await waitFor(() => expect(h.api.getFinanceBudget).toHaveBeenCalledTimes(2));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers the saved budget instead of preparing another", async () => {
@@ -329,7 +331,7 @@ it("reports a budget that was not prepared or not confirmed", async () => {
     ),
   );
   expect(h.api.setupFinances).toHaveBeenCalledTimes(3);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Maintenance
@@ -366,7 +368,7 @@ it("starts maintenance and shows its stage, headline and next action", async () 
   await screen.findByText("Maintenance complete with questions");
   press(/Answer in Review/);
   expect(h.navigate).toHaveBeenCalledWith("/finances/assistant?view=For+you");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows a run that closed unchecked without asking for answers", async () => {
@@ -440,7 +442,7 @@ it("reports maintenance that failed, was refused or was not confirmed", async ()
   await waitFor(() =>
     expect(h.api.getFinanceMaintenanceHistory.mock.calls.length).toBeGreaterThan(1),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("re-reads the run after an unconfirmed start and resumes the one that landed", async () => {
@@ -462,7 +464,7 @@ it("re-reads the run after an unconfirmed start and resumes the one that landed"
   await screen.findByText("Processing transaction evidence");
   expect(button("Check maintenance progress").disabled).toBe(false);
   expect(h.api.maintainFinances).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps Start closed while the run cannot be read after an unconfirmed start", async () => {
@@ -491,7 +493,7 @@ it("keeps Start closed while the run cannot be read after an unconfirmed start",
   expect(button("Start initial maintenance").disabled).toBe(false);
   expect(screen.queryByRole("button", { name: /Check the latest run/ })).toBeNull();
   expect(h.api.maintainFinances).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows whichever of the last response and the run read is newer", async () => {

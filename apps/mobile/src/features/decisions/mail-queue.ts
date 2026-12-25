@@ -4,6 +4,7 @@ import {
   workspaceDecisionKey,
 } from "@personal-os/api-client/decisions";
 import { useQuery } from "@tanstack/react-query";
+import { useShownInterval } from "../../navigation/shown";
 import type { useMail } from "../mail/data";
 import { managedMailKey } from "../mail/data";
 
@@ -15,7 +16,7 @@ export function useMailQueue(
 ) {
   const settings = {
     enabled: Boolean(owner),
-    refetchInterval: 15_000,
+    refetchInterval: useShownInterval(15_000),
     staleTime: 15_000,
     meta: { scopedReadFeedback: true },
   };

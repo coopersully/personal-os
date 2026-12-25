@@ -1,27 +1,42 @@
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { usePathname } from "expo-router";
-import { isValidElement, type PropsWithChildren, useEffect } from "react";
-import { Platform, useWindowDimensions } from "react-native";
+import {
+  cloneElement,
+  isValidElement,
+  type PropsWithChildren,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Platform,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
+import Svg, { Circle, Path } from "react-native-svg";
 import { Toaster } from "sonner-native";
-import { radius, spacing, touchTarget, useTheme } from "../theme";
+import { spacing, touchTarget, useTheme } from "../theme";
 import { dismissToast, type ToastId, useNoticesKept } from "./action-toast";
-import { useFormKeyboardOffset } from "./forms/form-save";
-import { Icon } from "./icons";
-import { captureGap, captureSize, hasWorkspaceDock } from "./workspace-clearance";
+import { Announcements } from "./feedback-places";
+import { formSaveGap, useFormKeyboardOffset } from "./forms/form-save";
+import { captureGap, captureSize } from "./workspace-clearance";
 
 /** Notices stop growing here, so the largest text still leaves room for the page. */
 const maxNoticeText = 1.6;
-/** How long a plain outcome stays on a phone, where it lies over the page. */
-export const briefToastMs = 3000;
-/** The icon row at the bottom of a workspace. */
-const dockRow = 56;
-/**
- * The round button or a form's Save, with the space around it. A notice on a phone rests above it,
- * where it covers no title, menu, Back or Close.
- */
-const buttonRow = captureGap + captureSize + spacing.sm;
+/** How long a notice stays: a plain one, and one with something to press or a failure to read. */
+export const noticeMs = { plain: 2500, action: 6000 } as const;
+const noticeHeight = 48;
+/** The icon row at the bottom of a workspace, on an iPhone and in a browser. */
+const dockRow = { native: 56, web: 64 } as const;
+/** From this width a browser shows the sidebar layout, where a notice rests in the middle. */
+const wideWidth = 768;
+/** Centers the notice on the round button, which is 56 points high and rests `captureGap` up. */
+const buttonRow = captureGap + (captureSize - noticeHeight) / 2;
 
 /**
  * The layer above every sheet. The library's own overlay tells VoiceOver that nothing else is on
@@ -35,25 +50,140 @@ export function ToastOverlay({ children }: PropsWithChildren) {
   );
 }
 
-type Shown = { variant?: string; action?: unknown; cancel?: unknown; duration?: number };
+function useScreenReader() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    // React Native Web can't tell, and always answers that one is on.
+    if (Platform.OS === "web") return;
+    let live = true;
+    void AccessibilityInfo.isScreenReaderEnabled?.().then((value) => {
+      if (live) setOn(value);
+    });
+    const listener = AccessibilityInfo.addEventListener?.("screenReaderChanged", setOn);
+    return () => {
+      live = false;
+      listener?.remove();
+    };
+  }, []);
+  return on;
+}
+
+type Shown = {
+  variant?: string;
+  action?: unknown;
+  duration?: number;
+  icon?: ReactNode;
+  title?: string;
+  description?: string;
+  styles?: { textContainer?: object };
+  actionButtonStyle?: object;
+};
+
+/** A notice with more than one line of words puts its button below them, at the bottom right. */
+const stacked = {
+  styles: {
+    textContainer: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" },
+  },
+  actionButtonStyle: { borderLeftWidth: 0, paddingLeft: spacing.lg, marginLeft: "auto" },
+} satisfies Partial<Shown>;
+/** About as many letters as fit on one line beside a button. */
+const lineLetters = 26;
 
 /**
- * Ends a plain outcome after three seconds. An error, a notice with a button, work in progress and
- * a notice with its own time keep theirs.
+ * Ends each notice by itself and draws its mark. A notice given its own time keeps it. One with a
+ * button waits for a screen reader, and any notice waits under a pointer or keyboard focus.
  */
-export function BriefToast({ toastId, children }: PropsWithChildren<{ toastId: ToastId }>) {
+export function TimedToast({ toastId, children }: PropsWithChildren<{ toastId: ToastId }>) {
   const shown: Shown = isValidElement<Shown>(children) ? children.props : {};
-  const plain =
-    (shown.variant === "success" || shown.variant === "info") &&
-    !shown.action &&
-    !shown.cancel &&
-    shown.duration === undefined;
+  const { variant, action, title, description, duration = Number.POSITIVE_INFINITY } = shown;
+  const own = Number.isFinite(duration);
+  const screenReader = useScreenReader();
+  const [held, setHeld] = useState(false);
+  const time = own ? duration : action || variant === "error" ? noticeMs.action : noticeMs.plain;
+  // Work that is still going stays until its result replaces it.
+  const waits = variant === "loading" || held || (screenReader && !!action);
+  // An update under the same id is a new notice and gets its whole time.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the words and the button are the update.
   useEffect(() => {
-    if (!plain) return;
-    const timer = setTimeout(() => dismissToast(toastId), briefToastMs);
+    if (own || waits) return;
+    const timer = setTimeout(() => dismissToast(toastId), time);
     return () => clearTimeout(timer);
-  }, [plain, toastId]);
-  return children;
+  }, [own, waits, time, toastId, variant, title, description, action]);
+  if (!isValidElement<Shown>(children)) return children;
+  const icon =
+    variant === "success" || variant === "error" ? (
+      <NoticeMark
+        good={variant === "success"}
+        {...(variant === "success" && action && !waits ? { ring: time } : {})}
+      />
+    ) : undefined;
+  const tall = !!action && (!!description || (title?.length ?? 0) > lineLetters);
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{ width: "100%" }}
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+    >
+      {cloneElement(children, { ...(icon && { icon }), ...(tall && stacked) })}
+    </View>
+  );
+}
+
+const ringLength = 2 * Math.PI * 13;
+
+/** An outline that empties while Undo is still possible. */
+function Ring({ time, color }: { time: number; color: string }) {
+  const [AnimatedCircle] = useState(() => Animated.createAnimatedComponent(Circle));
+  const [spent] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    spent.setValue(0);
+    const run = Animated.timing(spent, {
+      toValue: ringLength,
+      duration: time,
+      easing: Easing.linear,
+      useNativeDriver: false,
+    });
+    run.start();
+    return () => run.stop();
+  }, [time, spent]);
+  return (
+    <AnimatedCircle
+      cx={15}
+      cy={15}
+      r={13}
+      fill="none"
+      stroke={color}
+      strokeWidth={2}
+      strokeDasharray={ringLength}
+      strokeDashoffset={spent}
+      rotation={-90}
+      origin="15, 15"
+    />
+  );
+}
+
+/** A tick or an exclamation mark on a disc, with a ring around it for as long as `ring` says. */
+function NoticeMark({ good, ring }: { good: boolean; ring?: number }) {
+  const t = useTheme();
+  const inverse = colorRoles[t.dark ? "light" : "dark"];
+  const color = good ? inverse.success : inverse.destructive;
+  return (
+    <Svg width={30} height={30} viewBox="0 0 30 30">
+      {ring !== undefined && <Ring time={ring} color={color} />}
+      <Circle cx={15} cy={15} r={ring === undefined ? 12 : 9.5} fill={color} />
+      <Path
+        d={good ? "M10.8 15.3l3 3 5.6-6.2" : "M15 10v6M15 19.6v.1"}
+        fill="none"
+        stroke={inverse.canvas}
+        strokeWidth={2.3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
 }
 
 /** One active default-channel host, including above native record editor sheets. */
@@ -62,10 +192,10 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const keyboard = useFormKeyboardOffset(Platform.OS !== "web");
-  const { height, fontScale } = useWindowDimensions();
+  const { height, width, fontScale } = useWindowDimensions();
   // A notice reports; it never takes over the page. Its words keep to a third of the screen.
   const line = 20 * Math.min(maxNoticeText, Math.max(1, fontScale));
-  const lines = Math.max(2, Math.floor((height / 3 - spacing.sm * 2 - touchTarget) / line));
+  const lines = Math.max(2, Math.floor((height / 3 - spacing.sm * 2) / line));
   const kept = useNoticesKept();
   const inEditor =
     pathname === "/task-editor" ||
@@ -73,110 +203,119 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
     pathname === "/finance-transaction-edit" ||
     pathname === "/finance-budget-edit";
   if (editor !== inEditor) return null;
-  // The toast is drawn in the opposite theme so it stands apart from the screen beneath it.
+  // The notice is drawn in the opposite theme so it stands apart from the screen beneath it.
   const inverse = colorRoles[t.dark ? "light" : "dark"];
-  const background = inverse.canvas;
-  const foreground = inverse.foreground;
+  const accent = t.dark ? colorRoles.light.workspaceTasks : colorRoles.dark.workspaceTasks;
   const overlay =
     !editor || pathname === "/finance-transaction-edit" || pathname === "/finance-budget-edit";
   const web = Platform.OS === "web";
+  // Beside the round button on a phone; no wider than its words across a window.
+  const wide = web && width >= wideWidth;
+  const side = spacing.lg;
+  const maxWidth = wide
+    ? Math.min(480, width - side * 2)
+    : width - side * 2 - captureSize - spacing.md;
   return (
-    <Toaster
-      fullWindowOverlay={overlay}
-      {...(Platform.OS === "ios" && overlay ? { ToasterOverlayWrapper: ToastOverlay } : {})}
-      {...(web ? {} : { ToastWrapper: BriefToast })}
-      theme={t.dark ? "light" : "dark"}
-      position={web ? "top-center" : "bottom-center"}
-      // Across a desktop window a notice stays the width of its words, clear of the page title.
-      style={Platform.OS === "web" ? { maxWidth: 480, marginHorizontal: "auto" } : undefined}
-      // In a browser, notices stay above the account recovery screen, whose only feedback they are.
-      // Their layer is no wider than a notice, so the title row beside one still takes clicks.
-      positionerStyle={
-        Platform.OS === "web"
-          ? { zIndex: 200, maxWidth: 480, left: 0, right: 0, marginHorizontal: "auto" }
-          : undefined
-      }
-      offset={
-        web
-          ? insets.top + spacing.md
-          : buttonRow +
-            // An open keyboard covers the dock and the home indicator.
-            (keyboard ||
-              Math.max(insets.bottom, spacing.lg) + (hasWorkspaceDock(pathname) ? dockRow : 0))
-      }
-      // One notice at a time: a newer outcome replaces the last instead of piling up.
-      // A message waiting to send keeps its Undo, so others show beside it for those seconds.
-      visibleToasts={kept ? 20 : 1}
-      gap={spacing.sm}
-      duration={5000}
-      maxFontSizeMultiplier={maxNoticeText}
-      closeButton
-      autoWiggleOnUpdate="never"
-      icons={{
-        success: <Icon name="save" size={22} color={foreground} />,
-        error: <Icon name="attention" size={22} color={inverse.destructive} />,
-        warning: <Icon name="attention" size={22} color={foreground} />,
+    <>
+      {!editor && <Announcements />}
+      <Toaster
+        fullWindowOverlay={overlay}
+        {...(Platform.OS === "ios" && overlay ? { ToasterOverlayWrapper: ToastOverlay } : {})}
+        ToastWrapper={TimedToast}
+        theme={t.dark ? "light" : "dark"}
+        position="bottom-center"
+        swipeDirections={["bottom"]}
+        // In a browser, notices stay above the account recovery screen, whose only feedback they are.
+        positionerStyle={web ? { zIndex: 200 } : undefined}
+        // The same height on every page, with or without a dock. Only an open keyboard moves it, and
+        // then it clears the form's button, which rides on the keyboard too.
+        offset={
+          keyboard
+            ? keyboard + formSaveGap + captureSize + spacing.sm
+            : (web
+                ? insets.bottom + dockRow.web
+                : Math.max(insets.bottom, spacing.lg) + dockRow.native) + buttonRow
+        }
+        // One notice at a time: a newer outcome replaces the last instead of piling up.
+        // A message waiting to send keeps its Undo, so others show beside it for those seconds.
+        visibleToasts={kept ? 20 : 1}
+        gap={spacing.sm}
+        // `TimedToast` ends them.
+        duration={Number.POSITIVE_INFINITY}
+        maxFontSizeMultiplier={maxNoticeText}
+        closeButton={false}
+        autoWiggleOnUpdate="never"
         // Plain news is not a problem, so its words stand alone. The library shows both plain and
         // info notices with this one.
-        info: null,
-      }}
-      toastOptions={{
-        style: {
-          backgroundColor: background,
-          borderRadius: radius.panel,
-          paddingVertical: spacing.sm,
-          paddingLeft: spacing.md,
-          paddingRight: spacing.sm,
-          shadowColor: "#000000",
-          shadowOpacity: 0.2,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 4 },
-        },
-        // A short title and its action share one line; a description takes the full width below.
-        toastContentStyle: { gap: spacing.md, alignItems: "center" },
-        textContainerStyle: {
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          alignContent: "center",
-          columnGap: spacing.md,
-          rowGap: 2,
-          minHeight: 44,
-        },
-        titleStyle: {
-          color: foreground,
-          fontSize: 15,
-          lineHeight: 20,
-          maxHeight: lines * line,
-          fontWeight: "600",
-          flexGrow: 1,
-          flexShrink: 1,
-        },
-        descriptionStyle: {
-          color: foreground,
-          fontSize: 14,
-          lineHeight: 20,
-          maxHeight: Math.max(2, lines - 2) * line,
-          width: "100%",
-        },
-        buttonsStyle: { marginTop: 0, flexDirection: "row", gap: spacing.sm },
-        actionButtonStyle: {
-          minHeight: 44,
-          minWidth: 64,
-          alignItems: "center",
-          justifyContent: "center",
-          borderWidth: 0,
-          paddingHorizontal: spacing.md,
-          backgroundColor: foreground,
-          borderRadius: radius.control,
-        },
-        actionButtonTextStyle: {
-          color: background,
-          fontWeight: "600",
-          alignSelf: "center",
-          textAlign: "center",
-        },
-      }}
-    />
+        icons={{ info: null }}
+        toastOptions={{
+          style: {
+            alignSelf: wide ? "center" : "flex-start",
+            maxWidth,
+            minHeight: noticeHeight,
+            marginHorizontal: side,
+            backgroundColor: inverse.canvas,
+            borderRadius: noticeHeight / 2,
+            paddingVertical: spacing.xs,
+            paddingLeft: 9,
+            paddingRight: 18,
+            shadowColor: "#000000",
+            shadowOpacity: 0.18,
+            shadowRadius: 16,
+            shadowOffset: { width: 0, height: 6 },
+          },
+          info: { paddingLeft: 18 },
+          toastContentStyle: { gap: 10, alignItems: "center" },
+          // The title and its button share one line; a description takes the full width below.
+          textContainerStyle: {
+            // Each part by name: in a browser `flex: 0` would also take the width of its words away.
+            flexGrow: 0,
+            flexShrink: 1,
+            flexBasis: "auto",
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            columnGap: spacing.md,
+          },
+          titleStyle: {
+            color: inverse.foreground,
+            fontSize: 15,
+            lineHeight: 20,
+            maxHeight: lines * line,
+            fontWeight: "600",
+            flexShrink: 1,
+          },
+          descriptionStyle: {
+            color: inverse.foregroundSecondary,
+            fontSize: 14,
+            lineHeight: 20,
+            marginTop: 0,
+            maxHeight: Math.max(2, lines - 2) * line,
+          },
+          buttonsStyle: { marginTop: 0, flexDirection: "row" },
+          actionButtonStyle: {
+            minHeight: 40,
+            minWidth: touchTarget,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 0,
+            borderRadius: 0,
+            borderLeftWidth: 1,
+            borderLeftColor: inverse.separator,
+            paddingVertical: 0,
+            paddingLeft: spacing.md,
+            paddingRight: 0,
+            backgroundColor: "transparent",
+          },
+          actionButtonTextStyle: {
+            color: accent,
+            fontSize: 15,
+            fontWeight: "600",
+            alignSelf: "center",
+            textAlign: "center",
+          },
+        }}
+      />
+    </>
   );
 }

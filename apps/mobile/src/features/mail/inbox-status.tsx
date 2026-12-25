@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
+import { PageProblems } from "../../components/feedback-places";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { separatorWidth } from "../../components/separator";
@@ -110,7 +111,7 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
   });
   useEffect(() => {
     if (history.isError)
-      actionToast("Couldn’t load summary history.").error({
+      actionToast("Couldn’t load summary history.").problem({
         id: "mail-status-history",
         action: {
           label: "Retry",
@@ -125,6 +126,7 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
       <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
         <SheetHeader title="Summary history" onClose={close} />
         <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 32 }}>
+          <PageProblems />
           {statuses.map((s) => (
             <View
               key={s.writtenAt}

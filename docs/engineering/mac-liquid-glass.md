@@ -174,7 +174,7 @@ All data is synthetic. Screenshots stay local.
 `apps/desktop/scripts/expo-renderer.mjs` with `PERSONAL_OS_EXPO_DESKTOP=1`;
 the Expo-native shell is the default. `tauri dev` starts Expo's development server on port 5173, the
 debug origin `GlassOrigin` already accepts. Signed releases (`release.yml`) use the same
-renderer. `src-tauri/tauri.vite.conf.json` restores the Vite renderer for `release-windows.yml` only.
+renderer.
 
 The bridge contract is unchanged. The shell frame (`apps/mobile/src/features/shell/shell-frame.tsx`
 with `mac-window.ts`) posts `{ controls }` to `nohmiGlass` (rail, sidebar, chat, Find, Compose and

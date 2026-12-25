@@ -7,6 +7,33 @@
 - nohmi then ends its own access at Plaid, Google and X, and keeps trying for 30 days if one is down.
 - Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
 
+## 2026-12-25 — Messages show where you are looking
+
+- Most results no longer show a toast. A pressed button says “Saving…”, a form's problem shows in the
+  form, and a problem that lasts shows on its page with the fix.
+- The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
+
+## 2026-12-25 — Today opens on the day, not a count
+
+- Today's title is a sentence about the day. The coordinator writes it and says what it rests on; nohmi
+  drops it once that changes, and otherwise writes a plainer one from the calendar and tasks.
+- Mail that needs a reply is a row of letters. Tasks are Tasks' own short rows. On iPhone the day's
+  events are Calendar's own rows, and the sun and the day's events are drawn in the sky.
+- The iPhone app no longer starts on a blank screen: the nohmi mark shows at once. Today greets the
+  person while it loads and reopens on what it last showed that day.
+- No migration. The new start-up screen needs a new iPhone build. See the
+  [checklist](../issues/today-glance-redo.md). Not yet released.
+
+## 2026-12-25 — The old web interface can no longer be built for release
+
+- The build switch that restored it, its Docker image output and its desktop overlay are gone. The website,
+  the Mac app and the Windows build all use the Expo interface.
+- Changing Calendar, Mail or other workspace preferences in a Settings page the shell loads from the web app
+  now refreshes the Expo pages at once.
+- No migration. Windows is compiled in CI but has not been opened. See the
+  [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
 ## 2026-12-25 — Compact menus, and a menu for switching workspaces
 
 - The workspace's name opens a menu under it instead of the Go to page. Each workspace has its color and one
@@ -22,6 +49,41 @@
 - If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi
   didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
 - Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
+## 2026-12-25 — Make your own automations
+
+- The Agents page lists the person's own automations under **Yours**. They say what one should do, pick when
+  and what it may use, and Claude or Codex sets it up. One they already run can be added too.
+- Each shows its steps, its last run and when it runs next. It can be changed, paused or deleted.
+- Agents get the same through seven new tools.
+- Migration 0281. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/own-automations.md). Not yet released.
+
+## 2026-12-25 — Turn on really turns an agent on
+
+- **Turn on** says what an agent does and never does, where it runs and how often. Claude opens with the
+  request typed in. The page waits, says what to tap there, shows the first run's result, and says what
+  to check after ten minutes. Several agents turn on together.
+- One connection to nohmi now serves Mail, Tasks, Calendar and the coordinator. Before, a normal
+  connection was refused for all but Mail.
+- Each run reads from the last one that finished, so a missed or failed run is covered by the next.
+- Agents can put a question in their own channel, and Mail's inbox line no longer waits for Mail setup.
+- Migration 0280. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/agents-turn-on.md). Not yet released.
+
+## 2026-12-24 — Rituals in any order, with steps that do the work
+
+- An opened ritual shows every step as a tile on a dawn or night landscape. Any step can be done next, and
+  Finish here ends the ritual early as done. The sun rises, or stars light, with how much is done.
+- Steps can pick from To-do, sort what is left of today, set reminders for tomorrow, rate, and send a written
+  line to To-do or memory. Each change is one toast with Undo.
+- Today's ritual card is a small landscape. The ritual editor asks one question per step: how do you want to
+  do it? Optional is gone from it, because every step can be left out.
+- The API accepts a tick for a step that is only read, and lets a person finish a ritual early once any
+  one step is done. It still finishes by itself when every step is.
+- Migration 0282 gives steps that still carry a default's name their new behavior and keeps their days.
+  Migration 0283 records that as a new revision. Deploy the API before the iPhone build.
+  See the [checklist](../issues/rituals-any-order.md). Not yet released.
 
 ## 2026-12-24 — A tap never leaves an iPhone page half faded
 

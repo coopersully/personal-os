@@ -29,9 +29,11 @@ import { SessionContext } from "../auth/context";
 import type { SessionState } from "../auth/session";
 import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
+import { followWorkspaceSettingsChanges } from "../settings/settings-changes.web";
 import { MobileDataProvider } from "../tasks/data";
 import { AccountSetupScreen } from "./account-setup";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
+import { ConnectAppScreen } from "./connect-app";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { DesktopChanges } from "./desktop-window";
 import { useDocumentTheme } from "./document-theme";
@@ -122,15 +124,9 @@ export function WebFallback({
   signedOut: () => void;
 }) {
   const location = useShellLocation();
-  const pathname = location.pathname.replace(/\/+$/, "") || "/";
   const mobileClient = useOptionalQueryClient();
   const workspace = useMemo(
     () => ({
-      // Expo routes render in the shell, never inside the web host.
-      owns: () => false,
-      pathname,
-      wrap: (_user: User, content: ReactNode) => content,
-      render: () => null,
       manager: () =>
         mobileClient ? (
           <QueryClientProvider client={mobileClient}>
@@ -138,9 +134,8 @@ export function WebFallback({
           </QueryClientProvider>
         ) : null,
       onSignedOut: signedOut,
-      enter: (href: string) => shellNavigate(href, { replace: true }),
     }),
-    [pathname, mobileClient, signedOut],
+    [mobileClient, signedOut],
   );
   return (
     <WebHost
@@ -168,6 +163,8 @@ function ShellRenderer({ children }: PropsWithChildren) {
 function AccountIdentity({ user, children }: PropsWithChildren<{ user: User }>) {
   const client = useQueryClient();
   useState(() => nameAccount(client, user));
+  // Settings pages in the web host save through its own cache; re-read Expo's copy.
+  useEffect(() => followWorkspaceSettingsChanges(client), [client]);
   return children;
 }
 
@@ -188,7 +185,7 @@ function ShellAccount({
   children,
 }: PropsWithChildren<{
   user: User;
-  mode: "app" | "web" | "setup";
+  mode: "app" | "web" | "setup" | "connect";
   search: string;
   blocked: boolean;
   retry: () => Promise<void>;
@@ -208,6 +205,8 @@ function ShellAccount({
         <ManagerPaneProvider>
           {mode === "setup" ? (
             <AccountSetupScreen user={user} search={search} />
+          ) : mode === "connect" ? (
+            <ConnectAppScreen key={search} user={user} search={search} />
           ) : mode === "app" ? (
             <WorkspaceMotion>
               <ShellFrame>
@@ -292,6 +291,7 @@ function ShellGateView({
     case "web":
     case "app":
     case "setup":
+    case "connect":
       if (state.status !== "signedIn") return <WebFallback cache={cache} signedOut={signedOut} />;
       return (
         <ShellAccount

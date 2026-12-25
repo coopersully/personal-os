@@ -171,11 +171,11 @@ function synced(at: string | null = "2026-11-13T15:05:00.000Z") {
   h.api.listCalendars.mockResolvedValue([work, { ...personal, lastSyncedAt: at }, holidays]);
 }
 const free = "No busy time was found in the latest check.";
-/** No toast text may also be rendered on the page. */
-function expectNoInlineResult() {
+/** What is reported is written at most once: in the form or in the page’s alert. */
+function expectResultSaidOnce() {
   const calls = [...h.error.mock.calls, ...h.success.mock.calls, ...h.loading.mock.calls];
   expect(calls.length).toBeGreaterThan(0);
-  for (const call of calls) expect(screen.queryByText(call[0] as string)).toBeNull();
+  for (const call of calls) expect(screen.queryAllByText(call[0] as string).length).toBeLessThan(2);
 }
 async function openBlocks() {
   h.params = { id: "Standup" };
@@ -305,7 +305,7 @@ it("blocks the event's time on another calendar with the saved privacy once the 
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Time blocked on Personal", { id: "toast-1" });
   expect(h.error).not.toHaveBeenCalled();
   expect(button("Personal shows, Busy")).toBeEnabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("starts from Details when that is the saved busy-block privacy, and takes another choice", async () => {
@@ -354,7 +354,7 @@ it("removes a block with the revisions the person saw", async () => {
     id: "toast-1",
   });
   expect(h.api.createEventBlock).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("changes what a block shows on its calendar", async () => {
@@ -374,7 +374,7 @@ it("changes what a block shows on its calendar", async () => {
     id: "toast-1",
   });
   expect(toggle("Block on Personal").checked).toBe(true);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a refused block through Sonner and leaves the time unblocked", async () => {
@@ -388,7 +388,7 @@ it("reports a refused block through Sonner and leaves the time unblocked", async
     { id: "toast-1" },
   );
   expect(toggle("Block on Personal").checked).toBe(false);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   // A refusal changed nothing, so the next attempt is sent without a check first.
   h.api.getEvent.mockClear();
@@ -412,7 +412,7 @@ it("reports a block that lost a race with another change, and shows the latest",
     { id: "toast-1" },
   );
   await waitFor(() => expect(h.api.getEvent).toHaveBeenCalled());
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reads the event before repeating an unconfirmed block and sends nothing when it is there", async () => {
@@ -424,7 +424,7 @@ it("reads the event before repeating an unconfirmed block and sends nothing when
     { id: "toast-1" },
   );
   expect(toggle("Block on Personal").checked).toBe(false);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   // The first attempt did work, which only the next read of the record shows.
   serve(blocked());
@@ -451,7 +451,7 @@ it("repeats an unconfirmed block only after the calendar has synced and shows no
   );
   expect(h.api.createEventBlock).toHaveBeenCalledOnce();
   expect(calendarChecks()).toEqual([]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   synced();
   await blockOnPersonal(3);
@@ -561,7 +561,7 @@ it("sends nothing when an unlinked copy of the earlier attempt is on the calenda
     "Personal already has this time from the earlier attempt, but it isn’t linked to the event. Remove it in your calendar app before blocking again.",
     { id: "toast-1" },
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   // The copy is what the earlier attempt sent: choosing Busy now does not make it go away.
   press("New blocks show, Details");
@@ -677,7 +677,7 @@ it("sends nothing when a read fails before a repeat block", async () => {
   await blockOnPersonal(4);
   expect(h.error).toHaveBeenLastCalledWith(unread, { id: "toast-1" });
   expect(h.api.createEventBlock).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers no repeat block on a hidden calendar, which nohmi cannot check", async () => {
@@ -735,7 +735,7 @@ it("waits for a sync when the provider took the block but nohmi could not link i
     "Personal has this time, but nohmi couldn’t link it to the event. Check Personal after it next syncs.",
     { id: "toast-1" },
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   // The copy has not synced yet: creating again would write it twice.
   await blockOnPersonal(2);

@@ -854,8 +854,8 @@ profile-only fallback, and hosts must not infer executable behavior from a
 different domain's support level.
 
 Remote MCP OAuth is the recommended connection. The host dynamically registers,
-the user signs in to nohmi, and the consent page lists the requested permissions
-before issuing audience-bound access and rotating refresh tokens. Provider
+the user signs in to nohmi, picks Off, Read or Change per workspace on /connect
+and returns with audience-bound access and rotating refresh tokens. Provider
 credentials remain inside nohmi. Local or manual hosts that cannot complete OAuth
 can use an explicitly scoped personal access token from the advanced section.
 
@@ -1168,3 +1168,21 @@ Publishing a policy's own card must not invalidate that exact preview; policy ap
 excludes only that self-reference from the financial-impact comparison.
 
 The Claude reply connector uses `/mcp/texting` and publishes its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/texting`. Its OAuth audience is the complete texting URL. Its default and maximum permissions are `texting:read`, `texting:write` and `texting:execute`. Setup clients can read the dedicated URL from `textingMcpUrl` in the owner connection guide.
+
+## Turning agents on and running them
+
+`get_agent_setup` lists the agents the person asked to turn on, each with the scheduled task to create.
+`finish_agent_setup` says the task exists and turns the agent on. `start_agent_run` opens every run with
+the current instructions and the moment to read from; `finish_agent_run` closes it with one sentence for
+the person. `post_agent_message` puts a question in the Mail, Tasks or Calendar channel, once per key, at
+most ten a day and without a push. All five work on one connection that holds the agent's permissions,
+and none can add a permission or turn on an agent of a workspace the account can't open. The flow and its
+limits are in [turning an agent on](product/automation-hosts.md#turning-an-agent-on).
+
+## The person's own automations
+
+`list_automations` lists them with their steps, schedule, access, last run and any setup waiting on this
+app. `create_automation`, `update_automation` and `remove_automation` change them;
+`finish_automation_setup` says the scheduled task exists. `start_automation_run` and
+`finish_automation_run` open and close every run. An agent can't raise what an automation may use. The
+rules are in [the person's own automations](product/automation-hosts.md#the-persons-own-automations).

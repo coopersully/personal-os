@@ -64,7 +64,11 @@ function DeleteAccount({ email }: { email: string }) {
           onPress={() => {
             if (!input.success) return;
             void action
-              .run((api) => api.deleteAccount(input.data), "Account deleted", "Deleting account…")
+              .run(
+                (api) => api.deleteAccount(input.data),
+                { unseen: "Account deleted" },
+                "Deleting account…",
+              )
               .then(async (result) => {
                 if (!result.ok) return;
                 allowLeaving();

@@ -5,8 +5,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { type PropsWithChildren, useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import WebRootLayout from "../app/_layout.web";
-import { WebShellOwnsCapture } from "./web-shell-capture";
-import { WebWorkspaceSlot } from "./web-workspace-slot";
+import { WebRootSlot, WebWorkspaceActive, WebWorkspaceSlot } from "./web-workspace-slot";
 
 vi.mock("react", async () => createRequire(`${process.cwd()}/package.json`)("react"));
 vi.mock("react-native", () => import("../../test/native"));
@@ -85,14 +84,17 @@ vi.mock("./dispatch", () => ({
 }));
 vi.mock("./web-host-loader", () => ({ loadWebHost: vi.fn() }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.unmounted.mockClear();
+});
 
 it("keeps the workspace page to return to while an editor covers it", () => {
-  const view = render(<WebRootLayout nativeShell />);
+  const view = render(<WebRootLayout />);
   expect(screen.getByText("task list")).toBeVisible();
 
   h.open = "task-editor-1";
-  view.rerender(<WebRootLayout nativeShell />);
+  view.rerender(<WebRootLayout />);
   expect(screen.getByText("task editor")).toBeVisible();
   // Only the navigator stays: its page, and any other covered screen, unmount.
   expect(screen.queryByText("task list")).toBeNull();
@@ -100,7 +102,7 @@ it("keeps the workspace page to return to while an editor covers it", () => {
   expect(h.unmounted).not.toHaveBeenCalled();
 
   h.open = "workspaces-1";
-  view.rerender(<WebRootLayout nativeShell />);
+  view.rerender(<WebRootLayout />);
   expect(screen.getByText("task list")).toBeVisible();
   expect(screen.queryByText("task editor")).toBeNull();
   expect(h.unmounted).not.toHaveBeenCalled();
@@ -109,27 +111,34 @@ it("keeps the workspace page to return to while an editor covers it", () => {
 it("draws the header controls only the open page declares", () => {
   const names = () => screen.queryAllByRole("button").map((button) => button.textContent);
   h.open = "workspaces-1";
-  const view = render(<WebRootLayout nativeShell />);
+  const view = render(<WebRootLayout />);
   expect(names()).toEqual(["List actions"]);
 
   h.open = "task-editor-1";
-  view.rerender(<WebRootLayout nativeShell />);
+  view.rerender(<WebRootLayout />);
   expect(names()).toEqual(["Cancel", "Record actions"]);
 
   // A page that hides its header draws its own controls.
   h.open = "calendar-event-1";
-  view.rerender(<WebRootLayout nativeShell />);
+  view.rerender(<WebRootLayout />);
   expect(screen.getByText("covered event")).toBeVisible();
   expect(names()).toEqual([]);
 });
 
-it("leaves the compatibility host's own chrome alone", () => {
+it("draws no page while the web host is showing one, and keeps the workspace to return to", async () => {
+  const { Navigator } = await import("expo-router");
   h.open = "task-editor-1";
-  render(
-    <WebShellOwnsCapture.Provider value>
-      <WebRootLayout nativeShell />
-    </WebShellOwnsCapture.Provider>,
+  const page = (active: boolean) => (
+    <Navigator>
+      <WebWorkspaceActive.Provider value={active}>
+        <WebRootSlot />
+      </WebWorkspaceActive.Provider>
+    </Navigator>
   );
+  const view = render(page(true));
   expect(screen.getByText("task editor")).toBeVisible();
+  view.rerender(page(false));
+  expect(screen.queryByText("task editor")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
+  expect(h.unmounted).not.toHaveBeenCalled();
 });

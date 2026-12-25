@@ -401,21 +401,134 @@ describe.sequential("ritual account lifecycle", () => {
       ],
     });
     const current = (await service.current(context())).current!;
-    await expect(
-      service.saveResponse(
-        current.id,
-        "glance",
-        { ...mutation(current.revision), value: true, submitted: true },
-        context(),
-      ),
-    ).rejects.toThrow(/Show step takes no answer/);
-    const done = await service.saveResponse(
+    // Reading a Show step is saved as a tick, and never settles the choice still waiting.
+    const read = await service.saveResponse(
       current.id,
-      "needs",
+      "glance",
       { ...mutation(current.revision), value: true, submitted: true },
       context(),
     );
+    expect(read.current?.status).toBe("pending");
+    const done = await service.saveResponse(
+      current.id,
+      "needs",
+      { ...mutation(read.current!.revision), value: true, submitted: true },
+      context(),
+    );
     expect(done.current?.status).toBe("completed");
+  });
+  it.each([
+    [true, "pending"],
+    [undefined, "completed"],
+  ])("waits for unread steps only when the client ticks them (%s)", async (tracks, status) => {
+    await clear();
+    clock = new Date("2026-10-07T12:00:00Z");
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning check-in",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [
+        { id: "look", label: "Look", kind: "checkbox", type: "show", source: "today.glance" },
+        { id: "water", label: "Water", kind: "checkbox" },
+      ],
+    });
+    const { current } = await service.current(context());
+    const saved = await service.saveResponse(
+      current!.id,
+      "water",
+      { ...mutation(current!.revision), value: true, submitted: true, tracksReading: tracks },
+      context(),
+    );
+    expect(saved.current?.status).toBe(status);
+  });
+  it("counts a step as read only once its tick was submitted", async () => {
+    await clear();
+    clock = new Date("2026-10-07T12:00:00Z");
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning check-in",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [
+        { id: "look", label: "Look", kind: "checkbox", type: "show", source: "today.glance" },
+        { id: "water", label: "Water", kind: "checkbox" },
+      ],
+    });
+    let current = (await service.current(context())).current!;
+    for (const [stepId, submitted, status] of [
+      ["look", false, "pending"],
+      ["water", true, "pending"],
+      ["look", true, "completed"],
+    ] as const) {
+      const input = { ...mutation(current.revision), value: true, submitted, tracksReading: true };
+      current = (await service.saveResponse(current.id, stepId, input, context())).current!;
+      expect(current.status).toBe(status);
+    }
+  });
+  it("finishes a ritual made only of reading once all of it was read", async () => {
+    await clear();
+    clock = new Date("2026-10-07T12:00:00Z");
+    const show = (id: string) => ({
+      id,
+      label: id,
+      kind: "checkbox" as const,
+      type: "show" as const,
+      source: "today.glance" as const,
+    });
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning check-in",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [show("one"), show("two")],
+    });
+    let current = (await service.current(context())).current!;
+    for (const [stepId, status] of [
+      ["two", "pending"],
+      ["one", "completed"],
+    ] as const) {
+      current = (
+        await service.saveResponse(
+          current.id,
+          stepId,
+          { ...mutation(current.revision), value: true, submitted: true },
+          context(),
+        )
+      ).current!;
+      expect(current.status).toBe(status);
+    }
+  });
+  it("ends early as done once one step is done, in any order", async () => {
+    await clear();
+    clock = new Date("2026-10-07T12:00:00Z");
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning check-in",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: ["one", "two", "three"].map((id) => ({ id, label: id, kind: "checkbox" as const })),
+    });
+    let { current } = await service.current(context());
+    ({ current } = await service.saveResponse(
+      current!.id,
+      "three",
+      { ...mutation(current!.revision), value: true, submitted: true },
+      context(),
+    ));
+    const result = await service.act(
+      current!.id,
+      { ...mutation(current!.revision), kind: "complete" },
+      context(),
+    );
+    expect(result).toMatchObject({
+      outcome: "applied",
+      state: { current: { status: "completed" }, streakCount: 1 },
+    });
   });
   it("rejects incompatible settings and invalid responses without changing the snapshot", async () => {
     await clear();

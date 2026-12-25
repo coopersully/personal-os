@@ -315,7 +315,7 @@ function ConversationReader({
     if (!marksFailed) return;
     const retry = () =>
       void retryMailRead(async () => ({ isError: !(await retryMarks.current()) }));
-    actionToast("Couldn’t load mail.").error({
+    actionToast("Couldn’t load mail.").problem({
       id: "mail-read-retry",
       action: { label: "Retry", onClick: retry },
     });

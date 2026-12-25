@@ -18,6 +18,7 @@ import {
 import { and, desc, eq, gte, inArray, max, sql } from "drizzle-orm";
 import { getAccountEntitlements } from "./account-entitlements.js";
 import { summarizeAgentRuns, visibleAgents } from "./agent-overview.js";
+import { readAgentProgress } from "./agent-setup-service.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { calendarAgentSteps } from "./calendar-agent-instructions.js";
 import { readFinanceAgentStepOverlay } from "./finance/agent-steps-service.js";
@@ -51,6 +52,7 @@ export const agentStepTitles = {
     "Leave each workspace to its own agent",
     "Read every workspace first",
     "Put Today in order",
+    "Say what your day is in a sentence",
     "Keep one stack of decisions",
     "Prepare your week on Sunday",
     "Pass requests to the right agent",
@@ -84,84 +86,86 @@ export function createAgentOverviewService(db: Database, now: () => Date) {
       const since = new Date(
         Math.max(asOf.getTime() - maxWindowMs, new Date(requestedSince).getTime()),
       );
-      const [hosts, receipts, lastReceipts, activity, maintenance, overlay] = await Promise.all([
-        db
-          .select({
-            id: automationHostSchedules.id,
-            connectionId: automationHostSchedules.authorizationConnectionId,
-            schedule: automationHostSchedules.schedule,
-            authorized: sql<boolean>`EXISTS (${db
-              .select({ id: accessTokens.id })
-              .from(accessTokens)
-              .where(
-                and(
-                  eq(accessTokens.userId, automationHostSchedules.userId),
-                  eq(
-                    accessTokens.authorizationConnectionId,
-                    automationHostSchedules.authorizationConnectionId,
+      const [hosts, receipts, lastReceipts, activity, maintenance, overlay, progress] =
+        await Promise.all([
+          db
+            .select({
+              id: automationHostSchedules.id,
+              connectionId: automationHostSchedules.authorizationConnectionId,
+              schedule: automationHostSchedules.schedule,
+              authorized: sql<boolean>`EXISTS (${db
+                .select({ id: accessTokens.id })
+                .from(accessTokens)
+                .where(
+                  and(
+                    eq(accessTokens.userId, automationHostSchedules.userId),
+                    eq(
+                      accessTokens.authorizationConnectionId,
+                      automationHostSchedules.authorizationConnectionId,
+                    ),
+                    activeHostConnectionGrant(asOf),
                   ),
-                  activeHostConnectionGrant(asOf),
-                ),
-              )})`,
-          })
-          .from(automationHostSchedules)
-          .where(eq(automationHostSchedules.userId, userId))
-          .orderBy(desc(automationHostSchedules.createdAt)),
-        db
-          .select({
-            id: financeHostInstructionReceipts.id,
-            at: financeHostInstructionReceipts.servedAt,
-          })
-          .from(financeHostInstructionReceipts)
-          .where(
-            and(
-              eq(financeHostInstructionReceipts.userId, userId),
-              gte(financeHostInstructionReceipts.servedAt, since),
+                )})`,
+            })
+            .from(automationHostSchedules)
+            .where(eq(automationHostSchedules.userId, userId))
+            .orderBy(desc(automationHostSchedules.createdAt)),
+          db
+            .select({
+              id: financeHostInstructionReceipts.id,
+              at: financeHostInstructionReceipts.servedAt,
+            })
+            .from(financeHostInstructionReceipts)
+            .where(
+              and(
+                eq(financeHostInstructionReceipts.userId, userId),
+                gte(financeHostInstructionReceipts.servedAt, since),
+              ),
             ),
-          ),
-        db
-          .select({
-            scheduleId: financeHostInstructionReceipts.scheduleId,
-            at: max(financeHostInstructionReceipts.servedAt),
-          })
-          .from(financeHostInstructionReceipts)
-          .where(eq(financeHostInstructionReceipts.userId, userId))
-          .groupBy(financeHostInstructionReceipts.scheduleId),
-        db
-          .select({
-            id: auditEvents.id,
-            action: auditEvents.action,
-            entityType: auditEvents.entityType,
-            actorId: auditEvents.actorId,
-            at: auditEvents.createdAt,
-          })
-          .from(auditEvents)
-          .where(
-            and(
-              eq(auditEvents.userId, userId),
-              eq(auditEvents.actorType, "agent"),
-              gte(auditEvents.createdAt, since),
-              sql`(${auditEvents.action} LIKE '%.host.instructions_loaded' OR ${auditEvents.action} !~ ${routineActivityPattern})`,
+          db
+            .select({
+              scheduleId: financeHostInstructionReceipts.scheduleId,
+              at: max(financeHostInstructionReceipts.servedAt),
+            })
+            .from(financeHostInstructionReceipts)
+            .where(eq(financeHostInstructionReceipts.userId, userId))
+            .groupBy(financeHostInstructionReceipts.scheduleId),
+          db
+            .select({
+              id: auditEvents.id,
+              action: auditEvents.action,
+              entityType: auditEvents.entityType,
+              actorId: auditEvents.actorId,
+              at: auditEvents.createdAt,
+            })
+            .from(auditEvents)
+            .where(
+              and(
+                eq(auditEvents.userId, userId),
+                eq(auditEvents.actorType, "agent"),
+                gte(auditEvents.createdAt, since),
+                sql`(${auditEvents.action} LIKE '%.host.instructions_loaded' OR ${auditEvents.action} !~ ${routineActivityPattern})`,
+              ),
+            )
+            .orderBy(desc(auditEvents.createdAt))
+            .limit(activityLimit),
+          db
+            .select({
+              id: workspaceMaintenanceRuns.id,
+              scheduleId: workspaceMaintenanceRuns.automationScheduleId,
+              status: workspaceMaintenanceRuns.status,
+              at: workspaceMaintenanceRuns.createdAt,
+            })
+            .from(workspaceMaintenanceRuns)
+            .where(
+              and(
+                eq(workspaceMaintenanceRuns.userId, userId),
+                gte(workspaceMaintenanceRuns.createdAt, since),
+              ),
             ),
-          )
-          .orderBy(desc(auditEvents.createdAt))
-          .limit(activityLimit),
-        db
-          .select({
-            id: workspaceMaintenanceRuns.id,
-            scheduleId: workspaceMaintenanceRuns.automationScheduleId,
-            status: workspaceMaintenanceRuns.status,
-            at: workspaceMaintenanceRuns.createdAt,
-          })
-          .from(workspaceMaintenanceRuns)
-          .where(
-            and(
-              eq(workspaceMaintenanceRuns.userId, userId),
-              gte(workspaceMaintenanceRuns.createdAt, since),
-            ),
-          ),
-        readFinanceAgentStepOverlay(db, userId),
-      ]);
+          readFinanceAgentStepOverlay(db, userId),
+          readAgentProgress(db, userId, asOf, visible),
+        ]);
 
       const owned = hosts.flatMap((host) => {
         const agent = automationHostOwner(host.schedule);
@@ -262,9 +266,26 @@ export function createAgentOverviewService(db: Database, now: () => Date) {
             .concat(runs.filter((run) => run.agent === agent).map((run) => run.at))
             .sort()
             .at(-1);
+          const setup = progress.pending.find((row) => row.agent === agent);
+          const run = progress.lastRuns.find((row) => row.agent === agent);
           return {
             agent,
             state,
+            pending: setup
+              ? {
+                  surface: setup.hostSurface,
+                  trigger: setup.trigger,
+                  requestedAt: setup.requestedAt.toISOString(),
+                }
+              : null,
+            lastRun: run
+              ? {
+                  startedAt: run.startedAt.toISOString(),
+                  finishedAt: run.finishedAt?.toISOString() ?? null,
+                  outcome: run.outcome,
+                  summary: run.summary,
+                }
+              : null,
             surface: state === "off" ? null : (host?.schedule.hostSurface ?? null),
             trigger: state === "off" ? null : (host?.schedule.trigger ?? null),
             lastRunAt: last || null,

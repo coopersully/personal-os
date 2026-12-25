@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
@@ -163,8 +164,12 @@ export function useToday(timeZone: string | undefined): LocalDate | null {
 }
 
 /** Calendar sources share the Settings cache, so a change in either place is seen by both. */
-export function useCalendars() {
-  return useSettingsResource("calendar-sources", (api) => api.listCalendars());
+export function useCalendars(
+  /** False on a row, which uses what its screen read: a row that mounts must not read again. */
+  read = true,
+  quiet = false,
+) {
+  return useSettingsResource("calendar-sources", (api) => api.listCalendars(), read, quiet);
 }
 
 /**
@@ -373,8 +378,8 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
  * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
  * free time, computed by the API from every shown calendar with repeating events expanded.
  */
-function useDisplaySelectionRevision() {
-  const calendars = useCalendars();
+function useDisplaySelectionRevision(enabled = true, quiet = false) {
+  const calendars = useCalendars(enabled, quiet);
   return {
     selection:
       calendars.data
@@ -385,18 +390,24 @@ function useDisplaySelectionRevision() {
   };
 }
 
-export function useCalendarToday(enabled = true) {
-  const { selection, sources } = useDisplaySelectionRevision();
+export function useCalendarToday(
+  enabled = true,
+  /** The page tells a failed read in its own way. */
+  quiet = false,
+) {
+  const { selection, sources } = useDisplaySelectionRevision(enabled, quiet);
   const { api, epoch, owner } = useCalendarScope();
   const read = useQuery({
     queryKey: ["calendar", owner, epoch, "today", selection],
     queryFn: () => api.getCalendarToday(),
     enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
-    refetchInterval: 5 * 60_000,
+    refetchInterval: useShownInterval(5 * 60_000),
+    meta: { scopedReadFeedback: quiet },
   });
   return {
     ...read,
+    calendars: sources.data,
     data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,
     isError: read.isError || sources.isError,
@@ -412,18 +423,20 @@ export function useCalendarToday(enabled = true) {
 
 /**
  * Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. With
- * `rest`, the clock stops while the app is in the background and catches up on return.
+ * `rest`, the clock stops while the app is in the background. On a page nobody is looking at it always
+ * does. It catches up on return.
  */
 export function useNow(intervalMs = 30_000, rest = false) {
   const [now, setNow] = useState(() => new Date());
   const [resting, setResting] = useState(false);
+  const shown = useShown();
   useEffect(() => {
-    if (resting) return;
+    if (resting || !shown) return;
     const tick = () => setNow(new Date());
     const nextTick = now.getTime() + intervalMs - (now.getTime() % intervalMs);
     const timer = setTimeout(tick, Math.max(0, nextTick - Date.now()));
     return () => clearTimeout(timer);
-  }, [intervalMs, now, resting]);
+  }, [intervalMs, now, resting, shown]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (rest) setResting(state === "background");
@@ -705,7 +718,6 @@ export function useEventWrites() {
         id,
         ...(undo &&
           (!canUndo || canUndo(value)) && {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {

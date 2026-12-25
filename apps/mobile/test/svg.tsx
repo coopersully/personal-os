@@ -10,6 +10,7 @@ export {
   Shape as G,
   Shape as Line,
   Shape as LinearGradient,
+  Shape as Mask,
   Shape as Path,
   Shape as RadialGradient,
   Shape as Rect,

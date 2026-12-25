@@ -1,7 +1,6 @@
 import { Navigator, Slot } from "expo-router";
 import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
-import { WebShellOwnsCapture } from "./web-shell-capture";
 
 export const WebWorkspaceActive = createContext(true);
 
@@ -17,8 +16,7 @@ type HeaderOptions = {
  * page offers its Close, Edit and Delete only there.
  */
 function WebPageHeader({ options }: { options: HeaderOptions | undefined }) {
-  const hosted = useContext(WebShellOwnsCapture);
-  if (hosted || !options || options.headerShown === false) return null;
+  if (!options || options.headerShown === false) return null;
   const leading = options.headerLeft?.({});
   const trailing = options.headerRight?.({});
   if (!leading && !trailing) return null;
@@ -52,8 +50,10 @@ const nestedRoutes: ReadonlySet<string> = new Set(["(workspaces)", "settings"]);
  * unmounts to its first page, so closing an editor opened over a list would return to Today.
  */
 export function WebRootSlot() {
+  // Nothing is open here while the web host draws the page.
+  const shown = useContext(WebWorkspaceActive);
   const { state, descriptors } = Navigator.useContext();
-  const open = state.routes[state.index]?.key;
+  const open = shown ? state.routes[state.index]?.key : undefined;
   return state.routes.map((route) =>
     route.key === open || nestedRoutes.has(route.name) ? (
       <WebWorkspaceActive.Provider key={route.key} value={route.key === open}>
@@ -64,6 +64,7 @@ export function WebRootSlot() {
   );
 }
 
+/** Keeps a nested navigator registered while the shell draws the frame around it. */
 export function WebLeafLayout() {
   return (
     <Navigator>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { usePressFeedback } from "../../components/feedback-places";
 import { GuidedSetupPage } from "../../components/guided-setup-page";
 import { SetupAvatarMotion } from "../../components/setup-avatar";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -158,13 +159,20 @@ export function Choice({
 }
 export function TextButton({ label, onPress }: { label: string; onPress: () => void }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={onPress}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={feedback.busy}
+      onPress={feedback.press(onPress)}
       style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
     >
-      <Text style={{ color: financeSetupInk(t), fontSize: 15, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color: financeSetupInk(t), fontSize: 15, fontWeight: "600" }}>
+        {feedback.label}
+      </Text>
     </Pressable>
   );
 }

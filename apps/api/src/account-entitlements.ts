@@ -129,12 +129,10 @@ export function entitledPrincipal(principal: Principal, row: AuthorityRow): Auth
 
 /** The person's own account, whichever workspaces it can open. */
 const accountRoutes: readonly [method: string, path: RegExp][] = [
-  ["GET", /^\/v1\/(?:me|sessions|access-tokens|oauth\/clients)$/],
+  ["GET", /^\/v1\/(?:me|sessions|access-tokens|oauth\/clients|oauth\/approval)$/],
   ["PATCH", /^\/v1\/(?:me|setup)$/],
-  ["POST", /^\/v1\/(?:access-tokens|me\/delete|auth\/logout|auth\/email-verification)$/],
+  ["POST", /^\/v1\/(?:access-tokens|me\/delete|oauth\/approval|auth\/logout|auth\/email-verification)$/],
   ["DELETE", /^\/v1\/(?:sessions|access-tokens|oauth\/clients)\/[^/]+$/],
-  ["GET", /^\/oauth\/authorize$/],
-  ["POST", /^\/oauth\/authorize$/],
 ];
 
 /**

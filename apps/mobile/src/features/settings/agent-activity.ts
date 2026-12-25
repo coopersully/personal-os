@@ -94,32 +94,49 @@ export function clockTime(value: string, now: Date) {
 
 /** An hourly agent that has missed its next run by more than this is late, not just slow. */
 const lateMs = 90 * 60_000;
-export const isLate = (agent: AgentOverviewAgent, now: Date) =>
+export const isLate = (agent: { state: string; nextRunAt: string | null }, now: Date) =>
   agent.state === "on" &&
   !!agent.nextRunAt &&
   now.getTime() - new Date(agent.nextRunAt).getTime() > lateMs;
 
+/** A run that never reported back. The longest first runs take well under this. */
+const runLimitMs = 60 * 60_000;
+export const runEnded = (run: { startedAt: string; finishedAt: string | null }, now: Date) =>
+  !!run.finishedAt || now.getTime() - new Date(run.startedAt).getTime() > runLimitMs;
+/** It failed, or it stopped without a word. */
+export const runBroke = (run: NonNullable<AgentOverviewAgent["lastRun"]>, now: Date) =>
+  run.outcome === "failed" || (!run.finishedAt && runEnded(run, now));
+
 const runsOf = (overview: AgentOverview, agent: WorkspaceAgentKey) =>
   overview.runs.filter((run) => run.agent === agent);
 
+/** nohmi saw the last run fail, or the run said it couldn't finish. */
+const lastFailed = (overview: AgentOverview, agent: AgentOverviewAgent, now: Date) =>
+  runsOf(overview, agent.agent).at(-1)?.failed || (!!agent.lastRun && runBroke(agent.lastRun, now));
+
 /** One line under an agent's name: trouble first, then what it did. */
 export function agentLine(overview: AgentOverview, agent: AgentOverviewAgent, now: Date) {
+  if (agent.pending && agent.state === "off")
+    return `Waiting for ${surfaceNames[agent.pending.surface]}`;
   if (agent.state === "off") return "Not turned on";
   if (agent.state === "setup") return "Waiting for its first run";
   if (agent.state === "paused") return "Paused";
   const runs = runsOf(overview, agent.agent);
-  if (runs.at(-1)?.failed) return "The last run didn’t finish";
+  if (lastFailed(overview, agent, now)) return "The last run didn’t finish";
+  if (agent.lastRun && !agent.lastRun.finishedAt) return "Running now";
   if (isLate(agent, now)) return "Hasn’t run on time";
   if (runs.at(-2)?.failed) return "Retried once, fine now";
   return (
-    changesLine(agent.changes) || (agent.lastRunAt ? "Nothing needed changing" : "No runs yet")
+    changesLine(agent.changes) ||
+    agent.lastRun?.summary ||
+    (agent.lastRunAt ? "Nothing needed changing" : "No runs yet")
   );
 }
 
 export function nightTitle(overview: AgentOverview, now: Date) {
   const on = overview.agents.filter((agent) => agent.state !== "off");
   if (!on.length) return "Your agents can take it from here";
-  const stuck = on.find((agent) => runsOf(overview, agent.agent).at(-1)?.failed);
+  const stuck = on.find((agent) => lastFailed(overview, agent, now));
   if (stuck) return `${agentNames[stuck.agent]} didn’t finish its last run`;
   const late = on.find((agent) => isLate(agent, now));
   if (late) return `${agentNames[late.agent]} is running late`;

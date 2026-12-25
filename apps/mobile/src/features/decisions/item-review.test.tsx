@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react";
 import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { lastAnnouncement } from "../../components/feedback-store";
 import { ItemReview, MailQuestionsReview, readWorkItems, reviewExit } from "./item-review";
 
 vi.mock("react", async () => {
@@ -178,7 +179,7 @@ it("focuses an attention item, resolves it with Undo and closes to the page it o
       status: "open",
     }),
   );
-  await waitFor(() => expect(h.toast.success).toHaveBeenLastCalledWith("Undo", expect.anything()));
+  await waitFor(() => expect(lastAnnouncement().text).toBe("Change undone"));
   expectNoInlineResult();
 });
 
@@ -357,10 +358,9 @@ it("reports an Undo that lost to a newer change and a failed update", async () =
   expect(title).toBe("Dismissed");
   options.action.onClick();
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Undo", {
+    expect(h.toast.error).toHaveBeenCalledWith("It changed again since. Nothing was undone.", {
       id: "toast",
       action: undefined,
-      description: "It changed again since. Nothing was undone.",
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Mark resolved" }));

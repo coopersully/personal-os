@@ -290,15 +290,12 @@ Drawer overscroll background extensions must not add scrollable blank space.
 Nested combobox popups mount within the containing dialog focus scope; Escape
 dismisses an open picker before dismissing its editor.
 
-### Mandatory settings action feedback
+### Action feedback
 
-Settings errors and discrete action feedback MUST use Sonner. Never render notification-test
-results, connection-test results, refresh results, or native-action progress/results as inline
-paragraphs, status rows, Alerts, banners, or cards. Update one loading toast to its actual outcome;
-keep diagnostic next steps in its description. Cached status must not replay action results.
-Actual permission/configuration state and field correction/retry controls may remain inline,
-but never substitute for a Sonner error. Silent autosave success remains silent.
-This requirement overrides the generic contextual-alert guidance below. See [feedback.md](feedback.md).
+Ask the [five questions](feedback.md#five-questions) before showing any result, in settings and everywhere else. Most
+successes show nothing because the page already changed. Pressed buttons show their own work, form
+problems stay in the form, lasting problems are alerts on the page, and toasts are for what can be
+undone or happened out of sight.
 
 ### Honest capability and feedback states
 
@@ -309,8 +306,8 @@ This requirement overrides the generic contextual-alert guidance below. See [fee
   it does not expose controls that cannot take effect there.
 - Persistent blockers use a semantic inline `Alert` with clear visual severity
   and an action only when that action works in the current environment.
-- Transient results—saved, refreshed, copied, or safely retryable failed
-  actions—prefer Sonner. Field validation stays beside the input; unresolved
+- Results the page cannot show, such as a copied link, and changes that can be undone use a
+  toast. Field validation stays beside the input; unresolved
   blockers and essential recovery stay visible beside the affected work.
   Follow the [feedback and validation rubric](feedback.md) to classify the
   cause, choose the surface, and check timing and accessibility.
@@ -498,8 +495,8 @@ Copy earns its space by changing a decision. Apply these rules mechanically:
   secondary surface/text tokens. See [Settings](pages/settings.md) for the full layout contract.
 - Settings forms compose shared `FieldGroup`, `Field`, and `FieldLabel`
   primitives. Consent uses a horizontal checkbox field with a separate label
-  and description; actual availability stays beside its control, while settings
-  errors and discrete action results use Sonner.
+  and description; actual availability stays beside its control, while action
+  results follow the [five questions](feedback.md#five-questions).
 - Connected providers use their recognizable service mark when one exists. Do
   not substitute a raw provider identifier; any necessary fallback name uses
   the provider's correct capitalization.
@@ -1232,8 +1229,8 @@ not evidence that every existing data page has been migrated.
 | No matches | Name the query scope; never imply the whole account is empty | Keep editable search/filters and an explicit clear/broaden action |
 | Empty period | Name the date-range scope; earlier records may exist | Keep period navigation and an all-time/broaden action |
 | Confirmed empty collection | Quiet Empty title plus at most one useful sentence | Offer create/connect/setup only when that is the actual next step and permitted; do not invent an action for read-only history |
-| Initial load unavailable | Distinct availability/retry region, never an empty result or a success-zero count | Keep criteria/navigation; safe Retry with pending/disabled feedback; announce the error via Sonner in settings |
-| Refresh failed with cached data | Keep last available rows; announce failed refresh in Sonner without inserting layout | Keep inspection and scope controls, with Retry in the toast; withhold operations that require confirmed current state |
+| Initial load unavailable | Distinct availability/retry region, never an empty result or a success-zero count | Keep criteria/navigation; safe Retry that shows its own progress |
+| Refresh failed with cached data | Keep last available rows; one alert at the top of the page | Keep inspection and scope controls, with Retry in the alert; withhold operations that require confirmed current state |
 | Access denied / expired session | Follow authoritative permission/session recovery; remove denied cached material | Sign in or request the correct access when supported; do not claim Retry alone repairs permissions |
 | Empty later cursor page | Do not infer a globally empty collection | Retain Previous Page or another bounded recovery path |
 
@@ -1674,7 +1671,8 @@ color, size and alignment everywhere.
 [Menus and choices](menus.md) says when to use a menu and what goes in it. Read it before adding one.
 
 Every menu is `components/dropdown.tsx`, usually through `RowActions`, `EnumChoice` or the Tasks
-options menu. `DropdownMenu` opens one where a finger rests. Do not use Apple's SwiftUI Menu or
+options menu. `DropdownMenu` opens one where a finger rests. What a held row offers, and what a
+swipe does, is in [press and hold](press-and-hold.md). Do not use Apple's SwiftUI Menu or
 Picker, or a context-menu library. Date and time pickers stay Apple's, and confirmations stay dialogs.
 
 - The surface is opaque: canvas in light and surface in dark, with a 20-point radius, a hairline

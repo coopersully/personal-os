@@ -229,6 +229,12 @@ const filters = () => {
   openOptions();
   fireEvent.click(screen.getByRole("button", { name: "Filters…" }));
 };
+/** Selecting starts from the menu that holding a row opens. */
+const select = (row: HTMLElement) => {
+  fireEvent.contextMenu(row);
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
+};
+
 it("requests today's automatic view, paginates, opens records and keeps add context", async () => {
   h.items = [task("one", { dueAt: "2020-01-01T12:00:00Z" })];
   h.listTaskWorkspace.mockImplementation(async (query) => ({
@@ -319,7 +325,7 @@ it("keeps one selected task pending until the toolbar completion settles", async
     }),
   );
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   const button = screen.getByRole("button", { name: "Complete" });
   fireEvent.click(button);
   await waitFor(() => expect(h.completeTask).toHaveBeenCalledOnce());
@@ -332,7 +338,6 @@ it("keeps one selected task pending until the toolbar completion settles", async
       "Task completed",
       expect.objectContaining({
         id: "task-toast",
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
@@ -350,7 +355,6 @@ it("completes one task through the shared contract and reverses only its confirm
       "Task completed",
       expect.objectContaining({
         id: "task-toast",
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
@@ -410,7 +414,7 @@ it("reopens a bookmarked filtered list after completing a recurring reminder", a
   const row = await screen.findByRole("button", { name: "Open reminder: Pay rent" });
   expect(within(row).getByText(/Dec 1/)).toBeVisible();
   // Selected from the bookmarked list, then completed with the selection's action.
-  fireEvent.contextMenu(row);
+  select(row);
   expect(screen.getByText("1 selected")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Complete" }));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("1 completed", expect.anything()));
@@ -437,7 +441,7 @@ it("keeps failed bulk items selected and offers Undo only for confirmed changes"
     .mockRejectedValueOnce(new Error("conflict"))
     .mockResolvedValueOnce({ id: "two", revision: 7 });
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("checkbox", { name: "Select Task two" }));
   fireEvent.click(screen.getByRole("button", { name: "Complete" }));
   await waitFor(() =>
@@ -453,7 +457,7 @@ it("keeps failed bulk items selected and offers Undo only for confirmed changes"
 it("does not report success if every selected mutation fails", async () => {
   h.completeTask.mockRejectedValue(new Error("offline"));
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Complete" }));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.success).not.toHaveBeenCalled();
@@ -463,7 +467,7 @@ it("does not report success if every selected mutation fails", async () => {
 });
 it("confirms trash and exposes a guarded restore through Undo", async () => {
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   vi.mocked(globalThis.confirm).mockReturnValueOnce(false);
   fireEvent.click(screen.getByRole("button", { name: "Trash" }));
   expect(h.trashTask).not.toHaveBeenCalled();
@@ -483,13 +487,13 @@ it("disables direct changes to read-only records while keeping details accessibl
   expect(h.push).toHaveBeenLastCalledWith(
     expect.objectContaining({ params: expect.objectContaining({ readOnly: "1" }) }),
   );
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
 });
 it("restores trashed selections and never adds new items from Trash", async () => {
   h.items = [{ ...task("one"), deletedAt: "2026-11-01T12:00:00Z" }];
   show({ standalone: true, scope: { view: "trash" } });
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Restore" }));
   await waitFor(() => expect(h.restoreTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
   expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
@@ -501,7 +505,7 @@ it("reopens completed selections and uses check glyphs inside the existing circl
   expect(
     screen.getByRole("checkbox", { name: "Reopen Task one" }).querySelector('[data-icon="save"]'),
   ).not.toBeNull();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
   await waitFor(() => expect(h.reopenTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
 });
@@ -923,7 +927,7 @@ it("shows clear empty states and includes completed work only when preferences r
 it("reopens a completed selection and reports a rejected Undo without claiming success", async () => {
   h.items = [task("one", { lifecycle: "completed", completedAt: "2026-11-06T12:00:00Z" })];
   show({ scope: { view: "history" } });
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
   await waitFor(() => expect(h.reopenTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
   await waitFor(() => expect(h.success).toHaveBeenCalled());
@@ -936,7 +940,7 @@ it("reopens a completed selection and reports a rejected Undo without claiming s
 it("limits batch controls to compatible selections and supports deselecting individual items", async () => {
   h.items = [task("one"), { ...task("two"), readOnly: true }];
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Open task: Task two" }));
   expect(screen.getByText("2 selected")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
@@ -1418,7 +1422,7 @@ function RefreshDirectoryFixture() {
     </button>
   );
 }
-it("keeps cached lists and projects usable when a refresh fails, reports it through Sonner and offers a retry", async () => {
+it("keeps cached lists and projects usable when a refresh fails, says so on the page and offers a retry", async () => {
   h.lists.push(list("home", "Home"));
   render(
     <MobileDataProvider>
@@ -1433,9 +1437,9 @@ it("keeps cached lists and projects usable when a refresh fails, reports it thro
   h.listTaskLists.mockRejectedValue(new Error("offline"));
   fireEvent.click(screen.getByRole("button", { name: "Background directory refresh" }));
   fireEvent.click(await screen.findByRole("button", { name: "Retry loading lists and projects" }));
-  // The failure is one Sonner error, never copy in the sheet, and the choices already read stay.
+  // The failure is said once, on the page, and the choices already read stay.
   expect(h.error).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText(/offline|could not|couldn/i)).toBeNull();
+  expect(screen.queryAllByText(/offline|could not|couldn/i)).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Project, Any project" })).toBeEnabled();
   // A retry that fails again is said again, once.
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
@@ -1859,7 +1863,7 @@ it("keeps Load more for ordinary matches when the archived read fails", async ()
 it("selects every visible item that can change from a mixed selection, then acts on all of them", async () => {
   h.items = [task("one"), task("two"), { ...task("three"), readOnly: true }, task("four")];
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Open task: Task three" }));
   expect(screen.getByText("2 selected")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
@@ -1887,13 +1891,13 @@ it("selects every visible item that can change from a mixed selection, then acts
 it("offers no Select all when nothing visible can change, and trashes a full selection after confirming", async () => {
   h.items = [{ ...task("one"), readOnly: true }];
   const view = show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   expect(screen.getByText("1 selected")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
   view.unmount();
   h.items = [task("one"), task("two")];
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   fireEvent.click(screen.getByRole("button", { name: "Trash" }));
   await waitFor(() => expect(h.trashTask).toHaveBeenCalledTimes(2));
@@ -2165,7 +2169,7 @@ it("shows list rows without counts when their totals fail, with one Sonner error
 it("selects at most 100 items with Select all", async () => {
   h.items = Array.from({ length: 103 }, (_, index) => task(`t${index}`));
   show();
-  fireEvent.contextMenu(await screen.findByRole("button", { name: "Open task: Task t102" }));
+  select(await screen.findByRole("button", { name: "Open task: Task t102" }));
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   expect(screen.getByText("100 selected")).toBeVisible();
   expect(screen.getByRole("checkbox", { name: "Select Task t102" })).not.toBeChecked();
@@ -2199,7 +2203,7 @@ it("leaves items that have not been loaded out of Select all", async () => {
     nextCursor: query.cursor ? null : "page-two",
   }));
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   expect(screen.getByText("2 selected")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
@@ -2213,7 +2217,7 @@ it("leaves items that have not been loaded out of Select all", async () => {
 it("counts and acts on only the selected items still listed after a refresh drops one", async () => {
   h.items = [task("one"), task("two")];
   show();
-  fireEvent.contextMenu(await loaded());
+  select(await loaded());
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   expect(screen.getByText("2 selected")).toBeVisible();
   h.items = [task("one")];
@@ -2255,14 +2259,14 @@ it("does not read the counts a second time on the first focus", async () => {
 it("lets a new selection start after a refresh removes every selected item", async () => {
   h.items = Array.from({ length: 100 }, (_, index) => task(`t${index}`));
   show();
-  fireEvent.contextMenu(await screen.findByRole("button", { name: "Open task: Task t0" }));
+  select(await screen.findByRole("button", { name: "Open task: Task t0" }));
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   expect(screen.getByText("100 selected")).toBeVisible();
   h.items = [task("one"), task("two")];
   fireEvent.click(screen.getByRole("button", { name: "Refresh list" }));
   const row = await loaded();
   expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
-  fireEvent.contextMenu(row);
+  select(row);
   expect(screen.getByText("1 selected")).toBeVisible();
   expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
 });
@@ -2305,4 +2309,30 @@ it("re-reads the lists and projects behind the Archive count on return to Browse
   act(() => h.focus());
   await within(archive).findByText("1");
   expect(h.listTaskProjects).toHaveBeenCalledTimes(2);
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("plans, skips, selects and trashes a task from its row", async () => {
+  h.items = [task("one", { recurrence: "FREQ=DAILY", dueAt: "2026-11-06T12:00:00Z" })];
+  show();
+  expect(held(await loaded())).toEqual([
+    "Do today",
+    "Move to tomorrow",
+    "Move to next week",
+    "Skip this one",
+    "Select",
+    "Move to Trash",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Move to Trash" }));
+  await waitFor(() => expect(h.trashTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Moved to Trash", expect.anything()));
 });

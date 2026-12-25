@@ -96,11 +96,11 @@ operational ledger.
 | `ICLOUD_MAIL_IDLE_ENABLED` | Independent bounded IMAP IDLE signal gate; defaults off |
 | `ICLOUD_MAIL_IDLE_CONCURRENCY` | Per-task IDLE concurrency, from 1 through 25 (default: 5) |
 | `RESEND_API_KEY` | Resend API key used only for account verification and password recovery email |
-| `AUTH_RATE_LIMIT_MAX_REQUESTS` | Maximum register/login/recovery attempts per source and endpoint window (default: `20`) |
+| `AUTH_RATE_LIMIT_MAX_REQUESTS` | Maximum register/login/recovery and app registration attempts per source and endpoint window (default: `20`). App token renewals get 20 times as many. An IPv6 `/64` counts as one source |
 | `AUTH_RATE_LIMIT_WINDOW_SECONDS` | Auth request rate-limit window in seconds (default: `300`) |
 | `TRUST_PROXY` | Set only behind a trusted reverse proxy so forwarded client IPs can be used safely |
 | `MCP_ALLOWED_ORIGINS` | Optional comma-separated browser origins for the public MCP endpoint; leave blank for native/agent clients |
-| `MCP_RATE_LIMIT_MAX_REQUESTS` | Maximum MCP requests per bearer token and source window (default: `120`) |
+| `MCP_RATE_LIMIT_MAX_REQUESTS` | Maximum MCP requests per bearer token and source window (default: `120`). One source may also try at most this many tokens that nohmi has not accepted yet |
 | `MCP_RATE_LIMIT_WINDOW_SECONDS` | MCP request rate-limit window in seconds (default: `60`) |
 | `MCP_TRUST_PROXY` | Set only when the MCP endpoint sits behind your trusted reverse proxy |
 | `MCP_PUBLIC_URL` | Canonical public MCP origin, for example `https://mcp.example.com` |

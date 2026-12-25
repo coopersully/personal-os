@@ -37,7 +37,7 @@ import {
   upcomingScope,
 } from "./presentation";
 import { FinanceRecurringCost } from "./recurring-cost-editor";
-import { FinanceRecurringItemScreen } from "./recurring-item";
+import { FinanceRecurringItemScreen, useRecurringHold } from "./recurring-item";
 import { FinanceRecurringScheduleEditor } from "./recurring-schedule-editor";
 import { FinanceScenarios } from "./scenarios";
 import { AddBillStep } from "./setup-add-bill";
@@ -60,6 +60,7 @@ export function FinanceCashflow() {
     !!query.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
   const occurrences = openOccurrences(query.data?.occurrences);
+  const hold = useRecurringHold();
   return (
     <>
       <ReadState query={query}>
@@ -79,6 +80,7 @@ export function FinanceCashflow() {
                 valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
                 icon={upcomingCategory(item, categories.data).icon}
                 onPress={range ? () => openOccurrence(item, range) : undefined}
+                hold={hold(item.source.kind, item.source.id)}
               />
             ))
           ) : (
@@ -141,6 +143,7 @@ function useItemIcon() {
 function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: RecurringKind }) {
   const accounts = useCashflowAccounts();
   const icon = useItemIcon();
+  const hold = useRecurringHold();
   return (
     <Card rows>
       {accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
@@ -153,6 +156,7 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
           valueTone={item.status === "needs_review" ? "attention" : undefined}
           icon={icon(item)}
           onPress={() => page("item", { kind, id: item.id })}
+          hold={hold(kind, item.id)}
         />
       ))}
     </Card>

@@ -12,14 +12,21 @@ the exception to the rules against gradients and illustration in [foundations](f
 - Every shape stands for something real. No invented points, trends or progress. When a value is
   missing, leave its shape out and say so in words.
 - The title is a sentence that states the answer. The drawing never says more than the words do.
-- Green is okay, amber is tight, gray is "can't tell yet". Never red.
+- Green is okay, amber is tight, gray is "can't tell". Never red.
+- Colors are deep and saturated, never washed out. A bucket fills with its own color, so a page of
+  them isn't one color, and only an amber note means it is almost gone or over.
+- A drawing has no hard edge against its sky. Calendar's day fades out evenly at the top, every hour at
+  the same height, and Mail's letter sits on soft rings of light, not on scattered icons.
+- Shapes keep clear of the sheet below, unless they stand on it, like the hill and the envelope.
 - Words stay outside the drawing where they can. Text inside it is short and never required.
 - Text on the sky meets 4.5:1 contrast. The drawing is one image to assistive technology, or is
   hidden when the title and detail already say everything.
 - The drawing draws itself once, when it first appears, and then holds still. It never loops, a tap
   finishes it, and its end state is exactly the still drawing. See [motion](loading-and-motion.md#motion-in-the-expo-app).
-- The page's loading, empty and failed states keep the ordinary page or a plain gray sky. They never
-  show a sample drawing.
+- While it loads, a page keeps its own sky with bars where the words go (`waiting: true`). Finances
+  waits in gray-green, because its green is an answer. Empty and failed states keep the ordinary page
+  or a plain gray sky. None of them shows a sample drawing.
+- The sentence and the drawing pop into place each time the page opens. `Picture` does this.
 
 ## Building one
 

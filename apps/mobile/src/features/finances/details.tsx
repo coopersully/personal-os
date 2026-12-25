@@ -69,6 +69,7 @@ export function accountPicture(
   if (!account)
     return {
       ...plain,
+      ...(state === "loading" && { palette: picturePalette.checking, waiting: true }),
       title: {
         loading: "Opening your account",
         failed: "I couldn’t load this account",

@@ -19,6 +19,7 @@ import {
   phoneHours,
   placeEvents,
 } from "./day-timeline";
+import { EventPressable } from "./held-event";
 import {
   agendaDayCount,
   agendaSections,
@@ -336,8 +337,9 @@ function Timeline({
               others && `also on ${others}`,
             ];
             return (
-              <Pressable
+              <EventPressable
                 key={event.id}
+                event={event}
                 testID="calendar-timeline-event"
                 accessibilityRole="button"
                 accessibilityLabel={[
@@ -352,15 +354,15 @@ function Timeline({
                 accessibilityHint="Opens event details"
                 hitSlop={{ top: 8, bottom: 8 }}
                 onPress={() => openEvent(event)}
-                style={{
+                style={({ pressed }) => ({
                   position: "absolute",
                   top: from,
                   left: `${(column / columns) * 100}%`,
                   width: `${100 / columns}%`,
                   height,
                   paddingRight: columns > 1 ? 3 : 0,
-                  opacity: event.status === "cancelled" ? 0.6 : 1,
-                }}
+                  opacity: pressed || event.status === "cancelled" ? 0.6 : 1,
+                })}
               >
                 {/* An opaque base keeps the hour lines from showing through the event. */}
                 <View style={{ flex: 1, borderRadius: 13, backgroundColor: t.canvas }}>
@@ -394,7 +396,7 @@ function Timeline({
                     )}
                   </View>
                 </View>
-              </Pressable>
+              </EventPressable>
             );
           })}
           {minuteNow !== null && (

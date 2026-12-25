@@ -2,7 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { PictureProps } from "../../components/picture";
@@ -78,8 +78,9 @@ export function FinanceGoals() {
             {goals.map((goal) => {
               const progress = confirmedProgress(goal, owner, today);
               return (
-                <FinanceRow
+                <HeldGoalRow
                   key={goal.id}
+                  goal={goal}
                   title={goal.name}
                   subtitle={goalSummary(goal, progress)}
                   value={progress?.percent == null ? undefined : `${progress.percent}%`}
@@ -131,8 +132,9 @@ export function GoalsSheet({ action }: { action: { label: string; onPress: () =>
                 : namedIcon(goal.name, "target");
               const target = wholeMoney(goal.targetAmount, progress?.currency);
               return (
-                <SheetRow
+                <HeldGoalSheetRow
                   key={goal.id}
+                  goal={goal}
                   title={goalTitle(goal, today)}
                   detail={[
                     progress
@@ -309,6 +311,21 @@ function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
   });
   return actions;
 }
+const rowActions = ["progress", "pause", "resume", "edit"];
+/** What holding a goal in a list does. Finishing and removing one stay on its own page. */
+function useGoalHold(goal: FinanceGoal): RowAction[] {
+  const actions = useGoalActions(goal);
+  return rowActions.flatMap((id) => actions.find((action) => action.id === id) ?? []);
+}
+function HeldGoalRow({ goal, ...row }: { goal: FinanceGoal } & ComponentProps<typeof FinanceRow>) {
+  return <FinanceRow {...row} hold={useGoalHold(goal)} />;
+}
+function HeldGoalSheetRow({
+  goal,
+  ...row
+}: { goal: FinanceGoal } & ComponentProps<typeof SheetRow>) {
+  return <SheetRow {...row} hold={useGoalHold(goal)} />;
+}
 function GoalActions({ goal }: { goal: FinanceGoal }) {
   const t = useTheme();
   const actions = useGoalActions(goal);
@@ -326,6 +343,7 @@ export function goalPicture(
   if (!goal)
     return {
       ...plain,
+      ...(state === "loading" && { palette: picturePalette.checking, waiting: true }),
       title: {
         loading: "Finding your goal",
         failed: "I couldn’t load this goal",

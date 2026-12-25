@@ -131,6 +131,14 @@ describe("reviewed payroll calendar", () => {
       state: "advanced",
     });
   });
+  it("takes a monthly paycheck up to a week off, and other pay only within three days", () => {
+    const monthly = { ...source, cadence: "monthly", payCalendarDays: [16] };
+    expect(observedPayAdvance(monthly, [pay("2026-01-22")])).toMatchObject({
+      values: { nextExpectedDate: "2026-02-16", lastObservedDate: "2026-01-22" },
+    });
+    expect(observedPayAdvance(monthly, [pay("2026-01-24")])).toBeNull();
+    expect(observedPayAdvance(source, [pay("2026-01-22")])).toBeNull();
+  });
   it("checks split pay against the corrected frequency", () => {
     const leg = (id: string, payrollTransition: object | null) => ({
       ...source,

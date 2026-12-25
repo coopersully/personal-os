@@ -25,6 +25,7 @@ import {
   useWeekStart,
 } from "./data";
 import { leastEventMinutes } from "./day-timeline";
+import { EventPressable } from "./held-event";
 import {
   agendaDayCount,
   agendaSections,
@@ -566,8 +567,9 @@ function Timeline({
           // Block width less its 2pt gap, 3pt calendar stripe and horizontal padding.
           const textWidth = eventsWidth / columns - 2 - 3 - padding * 2;
           return (
-            <Pressable
+            <EventPressable
               key={event.id}
+              event={event}
               testID="calendar-timeline-event"
               accessibilityRole="button"
               accessibilityLabel={[
@@ -581,14 +583,15 @@ function Timeline({
               accessibilityHint="Opens event details"
               hitSlop={{ top: 8, bottom: 8 }}
               onPress={() => openEvent(event)}
-              style={{
+              style={({ pressed }) => ({
                 position: "absolute",
                 top: (startMinute / 60 - startHour) * hourHeight,
                 left: `${(column / columns) * 100}%`,
                 width: `${100 / columns}%`,
                 height,
                 paddingRight: 2,
-              }}
+                opacity: pressed ? 0.6 : 1,
+              })}
             >
               <View
                 style={{
@@ -619,7 +622,7 @@ function Timeline({
                   </Text>
                 )}
               </View>
-            </Pressable>
+            </EventPressable>
           );
         })}
         {nowTop !== null && (

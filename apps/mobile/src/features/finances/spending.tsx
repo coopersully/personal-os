@@ -12,7 +12,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -66,6 +66,7 @@ import {
 } from "./spending-views";
 import { StatementCoverage } from "./statement-coverage";
 import { TidyUp } from "./tidy-up";
+import { useTransactionHold } from "./transaction-actions";
 import { selectionLimit, useBulkCategorize } from "./transaction-bulk";
 import { useTransactionExport } from "./transaction-export";
 import {
@@ -89,12 +90,29 @@ import {
   useFinancePageRefresh,
 } from "./ui";
 
+type Held = { item: FinanceTransaction; onSelect: (() => void) | undefined; held: boolean };
+/** A row in a list of transactions. While several are being chosen, a hold does nothing. */
+function HeldSheetRow({ item, onSelect, held, ...row }: Held & ComponentProps<typeof SheetRow>) {
+  const hold = useTransactionHold(item, onSelect);
+  return <SheetRow {...row} hold={held ? hold : undefined} />;
+}
+function HeldFinanceRow({
+  item,
+  onSelect,
+  held,
+  ...row
+}: Held & ComponentProps<typeof FinanceRow>) {
+  const hold = useTransactionHold(item, onSelect);
+  return <FinanceRow {...row} hold={held ? hold : undefined} />;
+}
+
 /** The list on an iPhone page whose "…" has its commands. */
 function TransactionRows({
   rows,
   selection,
   busy,
   onToggle,
+  onSelect,
   more,
 }: {
   rows: readonly FinanceTransaction[];
@@ -102,6 +120,8 @@ function TransactionRows({
   /** A selection being saved, or rows about to be replaced. */
   busy: boolean;
   onToggle: (id: string) => void;
+  /** Starts a selection with this row, when the list can be selected. */
+  onSelect: ((id: string) => void) | undefined;
   more: { loading: boolean; load: () => void } | null;
 }) {
   const categoryIcon = useCategoryIcon();
@@ -114,8 +134,11 @@ function TransactionRows({
           const icon = categoryIcon(item.category ?? "Uncategorized");
           const income = item.direction === "income";
           return (
-            <SheetRow
+            <HeldSheetRow
               key={item.id}
+              item={item}
+              held={!selection && !busy}
+              onSelect={onSelect && (() => onSelect(item.id))}
               title={item.merchant}
               detail={[
                 // State is written out, so it is not carried by the glyph or color alone.
@@ -307,6 +330,7 @@ export function Transactions({
       }
       return [...current, id];
     });
+  const startWith = selectable && !bulk.pending ? (id: string) => setSelection([id]) : undefined;
   const chips = activeFilters(
     view,
     {
@@ -541,6 +565,7 @@ export function Transactions({
             selection={selection}
             busy={bulk.pending || query.isPlaceholderData}
             onToggle={toggle}
+            onSelect={startWith}
             more={
               query.hasNextPage && !query.isPlaceholderData
                 ? {
@@ -576,8 +601,11 @@ export function Transactions({
               : rows.map((item) => {
                   const chosen = !!selection && selection.includes(item.id);
                   return (
-                    <FinanceRow
+                    <HeldFinanceRow
                       key={item.id}
+                      item={item}
+                      held={!selection}
+                      onSelect={startWith && (() => startWith(item.id))}
                       title={item.merchant}
                       icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
                       subtitle={[
@@ -645,7 +673,6 @@ export function FinanceSpendingScreen() {
   return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
 }
 function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
-  const t = useTheme();
   // The ordinary page's frame does this for itself.
   useFinancePageRefresh(hasPictures ? "Spending" : "");
   const { timezone: ownerTimezone } = useFinance();
@@ -1039,7 +1066,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           : (waiting ?? whole).isError
             ? "failed"
             : "loading",
-      dark: t.dark,
     });
     return (
       <PictureScreen

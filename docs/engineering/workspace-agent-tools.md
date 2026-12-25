@@ -3252,6 +3252,177 @@ Record an intentionally unlinked generic note in one domain. For Mail conversati
 }
 ```
 
+## create_automation
+
+Saves something the person wants done on a schedule: their request in their words, one to twelve steps, its local times, and what it may use in nohmi (every workspace is off unless you say read or write; ask for no more than it needs). Use it for a scheduled task they already have too. Then follow the returned steps to create or update the scheduled task; nohmi doesn't run it by itself.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `createCustomAutomation`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "icon": {
+      "default": "bolt",
+      "type": "string",
+      "enum": [
+        "bolt",
+        "calendar",
+        "cart",
+        "gift",
+        "mail",
+        "note",
+        "people",
+        "receipt",
+        "star",
+        "tasks",
+        "today",
+        "wallet"
+      ]
+    },
+    "request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "steps": {
+      "default": [],
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "scheduled"
+        },
+        "localTimes": {
+          "minItems": 1,
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          }
+        },
+        "weekdays": {
+          "minItems": 1,
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "monthDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 28
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "type",
+        "localTimes",
+        "timeZone"
+      ],
+      "additionalProperties": false
+    },
+    "access": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "calendar": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "mail": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "finances": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "request",
+    "hostSurface",
+    "trigger"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## create_automation_host_schedule
 
 Choose a fresh UUID registrationId per intent and reuse it only for identical retries. Register metadata for an externally managed schedule using this caller's existing connection and a subset of its scopes. Does not schedule the external host. Requires finances:read and finances:maintain. Agent mutations also require finances:write, finances:execute and enabled review bypass.
@@ -3471,12 +3642,27 @@ Choose a fresh UUID registrationId per intent and reuse it only for identical re
                 },
                 "localTimes": {
                   "minItems": 1,
-                  "maxItems": 8,
+                  "maxItems": 24,
                   "type": "array",
                   "items": {
                     "type": "string",
                     "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
                   }
+                },
+                "weekdays": {
+                  "minItems": 1,
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  }
+                },
+                "monthDay": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 28
                 },
                 "timeZone": {
                   "type": "string",
@@ -7262,6 +7448,180 @@ List balances still counted in planning whose account is disconnected, never syn
 }
 ```
 
+## finish_agent_run
+
+Call last in every run with the runId, its outcome (changed, nothing or failed) and one plain sentence for the person. Only a finished run moves the next one's since forward, so report failed when something couldn't be read or completed. The person sees the sentence on the agent's page; it sends no notification.
+
+- Domain: assistant; stage: commit; policy: approved_rule.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `finishAgentRun`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "changed",
+        "nothing",
+        "failed"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280
+    }
+  },
+  "required": [
+    "runId",
+    "outcome",
+    "summary"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## finish_agent_setup
+
+Turns the agent on in nohmi. Call it only after this app has really created or updated the scheduled task from get_agent_setup. Pass the task's own ID if this app shows one. Repeating it is safe. It adds no permission.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `finishAgentSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "enum": [
+        "coordinator",
+        "mail",
+        "tasks",
+        "calendar"
+      ]
+    },
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "hostAutomationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    }
+  },
+  "required": [
+    "agent",
+    "hostSurface"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## finish_automation_run
+
+Call last in every run with the runId, its outcome (changed, nothing or failed) and one plain sentence for the person. Report failed when something couldn't be read or completed, so the next run covers it. The person sees the sentence on the automation's page; it sends no notification.
+
+- Domain: assistant; stage: commit; policy: approved_rule.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `finishCustomAutomationRun`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "changed",
+        "nothing",
+        "failed"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280
+    }
+  },
+  "required": [
+    "runId",
+    "outcome",
+    "summary"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## finish_automation_setup
+
+Turns the automation on, or confirms its new times. Call it only after this app has really created or updated the scheduled task. Repeating it is safe.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `finishCustomAutomationSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "hostAutomationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "expectedVersion",
+    "hostSurface",
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_activity_volume
 
 Count recent activity by action, record type and actor over the last `days` (default 7), with a per-day rate and share, and flag actions noisy enough to drown out real changes. Read only. Requires audit:read.
@@ -7299,6 +7659,34 @@ Read the shared agent account identity for your own authenticated connection, or
 {
   "type": "object",
   "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## get_agent_setup
+
+Start here when the person asks to turn on, move or reschedule nohmi's Mail, Tasks, Calendar or Coordinator agent. Returns a plan for each agent they turned on in nohmi (or the one you name): the scheduled task's name, times, time zone and entire prompt, any scheduled task to update instead of adding another, and the steps to follow. Reading it changes nothing.
+
+- Domain: assistant; stage: inspect; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `getAgentSetupPlans`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "enum": [
+        "coordinator",
+        "mail",
+        "tasks",
+        "calendar"
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
 }
@@ -7639,7 +8027,7 @@ Fetch bounded memory for the current intent; an optional purpose ranks matching 
 
 ## get_daily_brief
 
-Get a time-aware daily brief: events happening now, the next event, later-today commitments, overdue reminders, and tomorrow's outlook.
+Get a time-aware daily brief: events happening now, the next event, later-today commitments, overdue reminders, and tomorrow's outlook. `withheld` names the parts this connection may not read: their lists are empty for that reason, not because nothing is there, and free time is then unknown.
 
 - Domain: today; stage: context; policy: read_only.
 - Grants (all): automations:read.
@@ -8439,7 +8827,7 @@ Read the timestamped refresh receipt, pending work or exact recovery reason. A c
 
 ## get_finance_glance
 
-Read the one-line answer to "Am I okay?": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.
+Read the one-line answer to "Am I okay?": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Every read works the answer out again from current records, so an edit shows at once. computedAt is when the oldest spending balance was read from the bank, not when the answer was worked out, so an edit does not move it. openQuestions counts only what the person has been asked; get_finance_review_backlog counts everything still to sort. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -10587,6 +10975,24 @@ List schedule metadata bound to this original host connection, including health 
 }
 ```
 
+## list_automations
+
+Start here when the person asks to set up, change or look at an automation of their own in nohmi. Returns every automation with its steps, schedule, what it may use and its last run. Anything waiting to be set up in this app also has a setup: the scheduled task's name, times and entire prompt, with the steps to follow. nohmi's own Mail, Tasks, Calendar and Coordinator agents are in get_agent_setup instead.
+
+- Domain: assistant; stage: inspect; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `listCustomAutomations`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## list_calendar_agent_events
 
 Read the events the Calendar agent added from Mail, newest first, with where each time came from and whether it was undone. The same list the app shows with Undo.
@@ -12623,7 +13029,7 @@ At each actual invocation load the current workflow on the original connection. 
 
 ## load_workspace_instructions
 
-At each actual invocation load the agent's current instructions on the original connection. Records the invocation and the observed or projected next scheduled time.
+For an agent registered with register_workspace_agent: at each actual invocation load its current instructions on the original connection. Records the invocation and the observed or projected next scheduled time. Agents set up with get_agent_setup use start_agent_run instead.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
@@ -12659,7 +13065,12 @@ At each actual invocation load the agent's current instructions on the original 
     },
     "workspace": {
       "type": "string",
-      "const": "mail"
+      "enum": [
+        "coordinator",
+        "mail",
+        "tasks",
+        "calendar"
+      ]
     }
   },
   "required": [
@@ -14062,6 +14473,48 @@ Tasks agent only. Replace the picks for weekOf with up to 15 open tasks in prior
     "host",
     "weekOf",
     "picks"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## post_agent_message
+
+Post as the Mail, Tasks or Calendar agent in its own channel, such as a yes/no question its instructions tell it to ask. Use a stable key for what it is about; the same key never posts twice. Quiet: it sends no notification. The person's answer arrives through process_workspace_chat. At most ten a day.
+
+- Domain: assistant; stage: commit; policy: approved_rule.
+- Grants (any): mail:write, tasks:write, calendar:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `postAgentMessage`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "enum": [
+        "mail",
+        "tasks",
+        "calendar"
+      ]
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 190
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600
+    }
+  },
+  "required": [
+    "agent",
+    "key",
+    "text"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
@@ -15719,7 +16172,7 @@ Alias of process_workspace_chat with workspace mail, kept for existing Mail host
 
 ## process_workspace_chat
 
-Read waiting messages in your workspace's channel using its registered host, optionally waiting up to 10 seconds in an active subscription listener. Pass your own workspace (mail); a host answers only its own channel. To reply, pass the returned deliveryId, exact message ID and answer before the two-minute delivery expires. The reply speaks as the workspace's agent and is labelled with the run that answered. Repeating an identical reply is safe.
+Read waiting messages in your workspace's channel using its registered host, optionally waiting up to 10 seconds in an active subscription listener. Pass the workspace whose agent you are running (mail, tasks, calendar); a host answers only its own channel. To reply, pass the returned deliveryId, exact message ID and answer before the two-minute delivery expires. The reply speaks as the workspace's agent and is labelled with the run that answered. Repeating an identical reply is safe.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
@@ -16064,7 +16517,7 @@ Write the owner a short inbox-wide update from the current review. At most once 
 
 ## publish_today_dashboard
 
-Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order.
+Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order, and day with one plain sentence about the day, the ids it rests on and when it stops being true.
 
 - Domain: today; stage: commit; policy: approved_rule.
 - Grants (all): today:read, today:publish.
@@ -16150,6 +16603,46 @@ Publish the morning card order or refresh existing cards. Read the current dashb
       "required": [
         "scheduleId",
         "rows"
+      ],
+      "additionalProperties": false
+    },
+    "day": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "sentence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 110,
+          "pattern": "^[^\\r\\n]+$",
+          "description": "The day in one or two short plain sentences"
+        },
+        "about": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "description": "Every glance row id the sentence mentions, and event:<recordId> for each event it names"
+        },
+        "until": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+          "description": "When the sentence stops being true, such as the start of the next event it names"
+        }
+      },
+      "required": [
+        "scheduleId",
+        "sentence",
+        "about",
+        "until"
       ],
       "additionalProperties": false
     },
@@ -18064,12 +18557,27 @@ Register the calling Mail connection's actual external automation ID and existin
             },
             "localTimes": {
               "minItems": 1,
-              "maxItems": 8,
+              "maxItems": 24,
               "type": "array",
               "items": {
                 "type": "string",
                 "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
               }
+            },
+            "weekdays": {
+              "minItems": 1,
+              "maxItems": 7,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              }
+            },
+            "monthDay": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 28
             },
             "timeZone": {
               "type": "string",
@@ -18098,7 +18606,7 @@ Register the calling Mail connection's actual external automation ID and existin
 
 ## register_workspace_agent
 
-Register an existing Mail automation on the calling connection. Pass workspace mail, the actual external automation ID and its cadence. Returns the bootstrap without granting execution or sending authority.
+Prefer get_agent_setup, which needs no IDs. This registers an external automation you already created, with its actual ID and cadence (Codex: an interval; Claude: its local times and time zone), and returns the bootstrap to save as its prompt. Registration grants no new authority.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
@@ -18176,7 +18684,12 @@ Register an existing Mail automation on the calling connection. Pass workspace m
         },
         "workspace": {
           "type": "string",
-          "const": "mail"
+          "enum": [
+            "coordinator",
+            "mail",
+            "tasks",
+            "calendar"
+          ]
         }
       },
       "required": [
@@ -18209,12 +18722,27 @@ Register an existing Mail automation on the calling connection. Pass workspace m
             },
             "localTimes": {
               "minItems": 1,
-              "maxItems": 8,
+              "maxItems": 24,
               "type": "array",
               "items": {
                 "type": "string",
                 "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
               }
+            },
+            "weekdays": {
+              "minItems": 1,
+              "maxItems": 7,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              }
+            },
+            "monthDay": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 28
             },
             "timeZone": {
               "type": "string",
@@ -18231,7 +18759,12 @@ Register an existing Mail automation on the calling connection. Pass workspace m
         },
         "workspace": {
           "type": "string",
-          "const": "mail"
+          "enum": [
+            "coordinator",
+            "mail",
+            "tasks",
+            "calendar"
+          ]
         }
       },
       "required": [
@@ -18243,6 +18776,33 @@ Register an existing Mail automation on the calling connection. Pass workspace m
       "additionalProperties": false
     }
   ]
+}
+```
+
+## remove_automation
+
+Deletes the automation and its run history from nohmi. Only when the person asks; pausing keeps it. Delete its scheduled task in this app too, if you can.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `removeCustomAutomation`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -22899,6 +23459,72 @@ Split one posted transaction across multiple budget categories while preserving 
 }
 ```
 
+## start_agent_run
+
+Call first in every run of nohmi's Mail, Tasks, Calendar or Coordinator agent. Returns the current instructions to follow, the runId, the host values its tools ask for, and since: the moment to read from so nothing is missed. If state is off, follow the instructions and stop.
+
+- Domain: assistant; stage: commit; policy: approved_rule.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `startAgentRun`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "enum": [
+        "coordinator",
+        "mail",
+        "tasks",
+        "calendar"
+      ]
+    }
+  },
+  "required": [
+    "agent"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## start_automation_run
+
+Call first in every run. Returns the current steps to follow, the runId and since: the moment to read from so nothing is missed. If state is off, follow the instructions and stop.
+
+- Domain: assistant; stage: commit; policy: approved_rule.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `startCustomAutomationRun`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "hostSurface",
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## start_finance_account_connection
 
 Start a secure external bank connection when the user asks to connect an account. Return the hosted HTTPS provider authorization URL directly in chat, then call complete_finance_account_connection after consent; never send the user to the nohmi web application. The external provider may still require the user to authenticate and consent. Requires finances:write, finances:execute and enabled review bypass for agents.
@@ -24134,6 +24760,191 @@ Resolve, dismiss, or reopen one nohmi attention item using the version returned 
     "status"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## update_automation
+
+Changes only the fields you pass: name, icon, request, all of its steps, times, app, or paused. Pass the version you read. New times or another app return what to change in the scheduled task; pass setUpAgain when that task is gone, and it returns how to make it again. You can narrow what it uses but not widen it; the person does that in nohmi.
+
+- Domain: assistant; stage: commit; policy: approve_each.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/custom-automations.ts); typed API methods: `updateCustomAutomation`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "icon": {
+      "type": "string",
+      "enum": [
+        "bolt",
+        "calendar",
+        "cart",
+        "gift",
+        "mail",
+        "note",
+        "people",
+        "receipt",
+        "star",
+        "tasks",
+        "today",
+        "wallet"
+      ]
+    },
+    "request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "steps": {
+      "minItems": 1,
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "hostSurface": {
+      "type": "string",
+      "enum": [
+        "codex_desktop",
+        "claude_code_routine"
+      ]
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "scheduled"
+        },
+        "localTimes": {
+          "minItems": 1,
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          }
+        },
+        "weekdays": {
+          "minItems": 1,
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "monthDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 28
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "type",
+        "localTimes",
+        "timeZone"
+      ],
+      "additionalProperties": false
+    },
+    "access": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "calendar": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "mail": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        },
+        "finances": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "read",
+            "write"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "paused": {
+      "type": "boolean"
+    },
+    "setUpAgain": {
+      "type": "boolean",
+      "const": true
+    },
+    "automationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "expectedVersion",
+    "automationId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -28489,7 +29300,7 @@ Withdraw the exact observed proposal revision. Requires finances:write. Agents a
 
 ## load_workspace_instructions (coordinator)
 
-At each actual invocation load the agent's current instructions on the original connection. Records the invocation and the observed or projected next scheduled time.
+For an agent registered with register_workspace_agent: at each actual invocation load its current instructions on the original connection. Records the invocation and the observed or projected next scheduled time. Agents set up with get_agent_setup use start_agent_run instead.
 
 - Domain: today; stage: commit; policy: approve_each.
 - Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
@@ -28525,7 +29336,9 @@ At each actual invocation load the agent's current instructions on the original 
     },
     "workspace": {
       "type": "string",
-      "const": "coordinator"
+      "enum": [
+        "coordinator"
+      ]
     }
   },
   "required": [
@@ -28540,7 +29353,7 @@ At each actual invocation load the agent's current instructions on the original 
 
 ## register_workspace_agent (coordinator)
 
-Register the hourly coordinator on this exact connection. Pass workspace coordinator and the actual automation ID and cadence. Save the returned bootstrap as its prompt. Registration grants no new authority.
+Prefer get_agent_setup, which needs no IDs. This registers an external automation you already created, with its actual ID and cadence (Codex: an interval; Claude: its local times and time zone), and returns the bootstrap to save as its prompt. Registration grants no new authority.
 
 - Domain: today; stage: commit; policy: approve_each.
 - Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
@@ -28580,8 +29393,8 @@ Register the hourly coordinator on this exact connection. Pass workspace coordin
                 },
                 "everyMinutes": {
                   "type": "integer",
-                  "minimum": 60,
-                  "maximum": 60
+                  "minimum": 1,
+                  "maximum": 10080
                 },
                 "timeZone": {
                   "type": "string",
@@ -28618,7 +29431,9 @@ Register the hourly coordinator on this exact connection. Pass workspace coordin
         },
         "workspace": {
           "type": "string",
-          "const": "coordinator"
+          "enum": [
+            "coordinator"
+          ]
         }
       },
       "required": [
@@ -28650,13 +29465,28 @@ Register the hourly coordinator on this exact connection. Pass workspace coordin
               "const": "scheduled"
             },
             "localTimes": {
-              "minItems": 24,
+              "minItems": 1,
               "maxItems": 24,
               "type": "array",
               "items": {
                 "type": "string",
                 "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
               }
+            },
+            "weekdays": {
+              "minItems": 1,
+              "maxItems": 7,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              }
+            },
+            "monthDay": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 28
             },
             "timeZone": {
               "type": "string",
@@ -28673,7 +29503,9 @@ Register the hourly coordinator on this exact connection. Pass workspace coordin
         },
         "workspace": {
           "type": "string",
-          "const": "coordinator"
+          "enum": [
+            "coordinator"
+          ]
         }
       },
       "required": [

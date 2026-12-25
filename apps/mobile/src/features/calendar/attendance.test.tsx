@@ -17,6 +17,9 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Linking: { openURL: h.openURL },
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
 vi.mock("sonner-native", () => ({ toast: { error: h.error, dismiss: vi.fn() } }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("./data", () => ({ useCalendarScope: () => ({ api: { getEvent: h.getEvent } }) }));

@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { View } from "react-native";
 import { useTheme } from "../theme";
+import { PageProblems } from "./feedback-places";
 import { Picture, type PictureProps, pictureOverlap } from "./picture";
 import { PictureTone, usePictureScroll } from "./picture-chrome";
 import { Screen } from "./screen";
@@ -64,6 +65,7 @@ export function PictureScreen({
           gap: 16,
         }}
       >
+        <PageProblems />
         {children}
       </View>
     </Screen>

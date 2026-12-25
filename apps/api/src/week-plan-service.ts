@@ -447,6 +447,7 @@ export function createWeekPlanService({
       return work(tx);
     });
 
+  /** A connection that is only the coordinator's. A broader one can also carry the person's chat. */
   const isCoordinator = (principal: Principal) =>
     principal.actorType === "agent" && isCoordinatorHostScopeSet([...principal.scopes]);
 
@@ -495,8 +496,11 @@ export function createWeekPlanService({
     async prepare(context: MutationContext, input: PrepareWeekPlanInput): Promise<WeekPlan> {
       const { principal } = context;
       const { userId } = principal;
-      const coordinator = isCoordinator(principal);
-      if (coordinator !== (input.scheduleId !== undefined))
+      // On a connection that hosts every agent, naming its schedule is what makes this the
+      // coordinator's run. A connection that is only the coordinator's must always name it.
+      const coordinator = input.scheduleId !== undefined;
+      const agent = principal.actorType === "agent";
+      if (coordinator ? !agent : isCoordinator(principal))
         throw new AppError(
           "forbidden",
           "Only the registered coordinator prepares a plan with a schedule.",

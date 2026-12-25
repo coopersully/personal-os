@@ -13,10 +13,12 @@ import {
 import { Icon } from "../../components/icons";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
+import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme, workspaceColor } from "../../theme";
+import { confirm } from "../tasks/ui";
 import { MailComposer } from "./composer";
 import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
@@ -27,7 +29,12 @@ import {
   useMailRevalidation,
 } from "./data";
 import { type ComposeStart, draftRecipients, draftStage, draftStart } from "./draft-logic";
-import { sendUnconfirmed, useMailDrafts, useUnconfirmedSendsRestored } from "./drafts";
+import {
+  sendUnconfirmed,
+  useDraftWrites,
+  useMailDrafts,
+  useUnconfirmedSendsRestored,
+} from "./drafts";
 import { useHeldSends } from "./held-send";
 import {
   inboxScope,
@@ -60,6 +67,27 @@ export function MailboxesScreen({
   useMailRevalidation();
   const [scope, setScope] = useState<MailScope | null>(null);
   const drafts = useMailDrafts();
+  const writes = useDraftWrites();
+  // A draft that may already have been sent is settled on its own page.
+  const hold = (draft: MailDraft): RowAction[] | undefined =>
+    draftStage(draft) === "editable" && !sendUnconfirmed(owner, draft.id)
+      ? [
+          {
+            id: "discard",
+            label: "Discard draft",
+            icon: "trash",
+            destructive: true,
+            disabled: writes.pending,
+            onPress: () =>
+              confirm(
+                "Discard this draft?",
+                "The draft is deleted. This can’t be undone.",
+                () => void writes.discard(draft),
+                true,
+              ),
+          },
+        ]
+      : undefined;
   const held = useHeldSends();
   const { owner } = useMail();
   // A draft is not opened until the device's record of unsettled sends is back.
@@ -140,6 +168,7 @@ export function MailboxesScreen({
               leading={<Icon name="edit" color={accent} />}
               accessibilityHint="Opens this draft."
               onPress={() => openDraft(draft)}
+              hold={hold(draft)}
             />
           </SectionItem>
         ))

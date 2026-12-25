@@ -1252,6 +1252,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       if (query.dueAfter) conditions.push(gte(reminders.dueAt, new Date(query.dueAfter)));
       if (query.dueBefore) conditions.push(lte(reminders.dueAt, new Date(query.dueBefore)));
       const scheduled = visibleTaskSchedule(userId);
+      const workDay = visibleTaskWorkDay(userId);
       if (query.scheduledAfter) {
         conditions.push(gte(scheduled, new Date(query.scheduledAfter)));
       }
@@ -1311,7 +1312,6 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         const planningTo = new Date(range.to);
         // As in the task workspace, a Task is on Today from its work day on and Upcoming before it.
         const today = localDateToIso(localDateAt(now(), zone));
-        const workDay = visibleTaskWorkDay(userId);
         const workingToday = sql`${workDay} <= ${today}::date`;
         const workingLater = sql`${workDay} > ${today}::date`;
         const timing =
@@ -1399,6 +1399,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         viewOrderedAt: (ordering?.orderedAt ?? sql<Date | null>`NULL::timestamptz`).mapWith(
           reminders.createdAt,
         ),
+        taskWorkDay: workDay,
       };
       const rows = ordering
         ? await db

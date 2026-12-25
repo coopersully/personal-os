@@ -42,8 +42,13 @@ export const ritualStepSchema = z
     trackerId: z.uuid().optional(),
     /** A checkbox step that runs a countdown. Clients without one show the checkbox. */
     timerMinutes: z.number().int().min(1).max(180).optional(),
-    /** A short-text step answered by picking one of today's tasks. Others show the text field. */
-    suggest: z.enum(["today.tasks"]).optional(),
+    /**
+     * What an Ask step offers instead of its plain field. Clients without one show the field.
+     * `today.tasks` (short text) picks up to three things from To-do. `today.sort` (short text)
+     * settles what is left of today. `tomorrow` (checkbox) looks at the next day. `rating`
+     * (number) is five moons, from 1 to 5.
+     */
+    suggest: z.enum(["today.tasks", "today.sort", "tomorrow", "rating"]).optional(),
   })
   .refine(
     (step) =>
@@ -264,6 +269,8 @@ export const ritualResponseInputSchema = z.object({
   ...mutation,
   value: z.union([z.boolean(), z.string().max(5000)]),
   submitted: z.boolean(),
+  /** Sent by clients that tick Show steps, so the ritual waits for the unread ones. */
+  tracksReading: z.boolean().optional(),
 });
 export type RitualResponseInput = z.infer<typeof ritualResponseInputSchema>;
 export const ritualActionInputSchema = z.object({
@@ -274,7 +281,7 @@ export const ritualActionInputSchema = z.object({
 });
 export type RitualActionInput = z.infer<typeof ritualActionInputSchema>;
 export type RitualActionResult = { outcome: "applied" | "conflict"; state: RitualState };
-/** Skip can be undone for this long, matching the Sonner Undo window. */
+/** Skip can be undone for this long, as the server measures it. The app’s notice leaves sooner. */
 export const ritualSkipUndoMs = 10_000;
 
 function boundary(definition: RitualDefinition, date: ReturnType<typeof localDateAt>): string {
@@ -357,6 +364,7 @@ export function ritualAnswerIsValid(step: RitualStep, value: string | boolean): 
       Number.isFinite(Date.parse(value)) &&
       new Date(value).toISOString().slice(0, 10) === value
     );
+  if (ritualStepWay(step) === "rate") return /^[1-5]$/.test(value);
   if (step.kind === "number")
     return (
       /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) &&
@@ -370,29 +378,78 @@ export function ritualStepType(step: Pick<RitualStep, "type">): RitualStepType {
 }
 /** The countdown an Ask checkbox runs, or null. Other answer kinds ignore a leftover setting. */
 export function ritualStepTimer(step: RitualStep): number | null {
-  return ritualStepType(step) === "ask" && step.kind === "checkbox"
-    ? (step.timerMinutes ?? null)
-    : null;
+  return ritualStepWay(step) === "time" ? (step.timerMinutes ?? null) : null;
 }
-/** Whether an Ask step offers today's tasks as its answers. */
-export function ritualStepPicksTask(step: RitualStep): boolean {
-  return (
-    ritualStepType(step) === "ask" && step.kind === "short_text" && step.suggest === "today.tasks"
-  );
+/** The one thing a step lets the person do. Settings that don't fit its answer kind are ignored. */
+export type RitualStepWay =
+  | "check"
+  | "time"
+  | "look_ahead"
+  | "pick"
+  | "sort"
+  | "write"
+  | "rate"
+  | "choose"
+  | "enter"
+  | "show"
+  | "decide";
+export function ritualStepWay(step: RitualStep): RitualStepWay {
+  const type = ritualStepType(step);
+  if (type !== "ask") return type;
+  if (step.kind === "checkbox") {
+    if (step.suggest === "tomorrow") return "look_ahead";
+    return step.timerMinutes ? "time" : "check";
+  }
+  if (step.kind === "short_text") {
+    if (step.suggest === "today.tasks") return "pick";
+    return step.suggest === "today.sort" ? "sort" : "write";
+  }
+  if (step.kind === "number" && step.suggest === "rating") return "rate";
+  return step.kind === "multiple_choice" ? "choose" : "enter";
+}
+/** What each rating is called, from 1 to 5. */
+export const ritualRatings = ["Awful", "Poor", "Okay", "Good", "Great"] as const;
+/** Several picked things are saved as one answer, a line for each. */
+export const ritualPickLimit = 3;
+export const ritualPicks = (value: string): string[] => value.split("\n").filter(Boolean);
+/** A finished step's answer in a few words, or null when being done says it all. */
+export function ritualAnswerLine(step: RitualStep, value: string | boolean): string | null {
+  const way = ritualStepWay(step);
+  if (way === "time") return `${step.timerMinutes} min`;
+  if (typeof value !== "string") return null;
+  if (way === "rate") return ritualRatings[Number(value) - 1] ?? value;
+  if (way !== "pick") return value;
+  const [first = value, ...more] = ritualPicks(value);
+  return more.length ? `${first} and ${more.length} more` : first;
 }
 /** A Show step is always answered; Ask and Decide steps need a submitted, valid answer. */
 export function ritualStepAnswered(
   step: RitualStep,
   response: Pick<RitualResponse, "submitted" | "value"> | undefined,
 ): boolean {
-  if (ritualStepType(step) === "show") return true;
-  return response?.submitted === true && ritualAnswerIsValid(step, response.value);
+  return ritualStepType(step) === "show" || ritualStepDone(step, response);
 }
 export function ritualIsAnswered(occurrence: RitualOccurrence): boolean {
   const values = latestRitualResponses(occurrence);
   return occurrence.definition.steps.every(
     (step) => step.optional || ritualStepAnswered(step, values[step.id]),
   );
+}
+
+/** The person may end a ritual early once anything in it is done; that counts as done. */
+export function ritualCanFinish(occurrence: RitualOccurrence): boolean {
+  const values = latestRitualResponses(occurrence);
+  return (
+    ritualIsAnswered(occurrence) ||
+    occurrence.definition.steps.some((step) => ritualStepDone(step, values[step.id]))
+  );
+}
+/** Whether the person did a step. Reading a Show step is saved as a tick. */
+export function ritualStepDone(
+  step: RitualStep,
+  response: Pick<RitualResponse, "submitted" | "value"> | undefined,
+): boolean {
+  return response?.submitted === true && ritualAnswerIsValid(step, response.value);
 }
 
 /** Every step, optional ones included, has a submitted answer: the ritual finishes by itself. */

@@ -56,7 +56,13 @@ describe("automation host schedule contract", () => {
           type: "event";
           expectedMaximumLatencyMinutes: number;
         }
-      | { type: "scheduled"; localTimes: string[]; timeZone: string }
+      | {
+          type: "scheduled";
+          localTimes: string[];
+          weekdays?: number[] | undefined;
+          monthDay?: number | undefined;
+          timeZone: string;
+        }
     >();
     expectTypeOf<
       Extract<
@@ -626,6 +632,31 @@ describe("Claude daily wall-clock slots", () => {
       ),
     ).toBe("2026-11-02T06:30:00.000Z");
   });
+  it("keeps to the chosen weekdays, in the schedule's own time zone", () => {
+    const friday = { ...trigger, localTimes: ["22:30"], weekdays: [5] };
+    // 02:30Z on Saturday is still Friday evening in New York.
+    expect(nextScheduledAutomationHostSlot(friday, new Date("2026-10-12T12:00:00Z"))).toBe(
+      "2026-10-17T02:30:00.000Z",
+    );
+    expect(nextScheduledAutomationHostSlot(friday, new Date("2026-10-17T02:30:00Z"))).toBe(
+      "2026-10-24T02:30:00.000Z",
+    );
+    for (const weekdays of [[], [7], [1, 1]])
+      expect(scheduledAutomationHostTriggerSchema.safeParse({ ...trigger, weekdays }).success).toBe(
+        false,
+      );
+  });
+  it("keeps to one day of the month, in the schedule's own time zone", () => {
+    const first = { ...trigger, localTimes: ["22:30"], monthDay: 1 };
+    // 02:30Z on the 2nd is still the evening of the 1st in New York.
+    expect(nextScheduledAutomationHostSlot(first, new Date("2026-10-02T02:30:00Z"))).toBe(
+      "2026-11-02T03:30:00.000Z",
+    );
+    for (const change of [{ monthDay: 29 }, { monthDay: 1, weekdays: [1] }])
+      expect(
+        scheduledAutomationHostTriggerSchema.safeParse({ ...trigger, ...change }).success,
+      ).toBe(false);
+  });
   it("rejects an invalid observation clock before projecting a slot", () => {
     expect(() => nextScheduledAutomationHostSlot(trigger, new Date(Number.NaN))).toThrow(
       "Invalid schedule observation time.",
@@ -642,7 +673,7 @@ describe("Claude daily wall-clock slots", () => {
       ["8:00"],
       ["08:00", "08:00"],
       ["08:60"],
-      Array(9).fill("08:00"),
+      Array(25).fill("08:00"),
     ]) {
       expect(
         scheduledAutomationHostTriggerSchema.safeParse({ ...trigger, localTimes }).success,

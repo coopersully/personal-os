@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { CalendarEvent } from "@personal-os/domain";
 import { cleanup, render, screen } from "@testing-library/react";
-import type { CSSProperties, PropsWithChildren } from "react";
+import type { ComponentProps, CSSProperties, PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CalendarScreen } from "./workspace";
 
@@ -45,6 +45,18 @@ vi.mock("../../components/picture-screen", () => ({ hasPictures: false }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
+vi.mock("./held-event", async () => {
+  const { Pressable } = await import("react-native");
+  return {
+    EventRecordRow: () => null,
+    EventPressable: ({
+      style,
+      ...props
+    }: ComponentProps<typeof Pressable> & { style: (state: { pressed: boolean }) => object }) => (
+      <Pressable {...props} style={style({ pressed: false })} />
+    ),
+  };
+});
 vi.mock("./calendar-picker", () => ({ CalendarPicker: () => null }));
 vi.mock("./month-picker", () => ({ MonthPicker: () => null }));
 vi.mock("./phone-calendar", () => ({ PhoneCalendar: () => null }));

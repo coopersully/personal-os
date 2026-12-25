@@ -84,6 +84,27 @@ test("the web alias and .js specifiers resolve to TypeScript sources", () => {
   assert.equal(rewriteSpecifier(mobile, "./theme.js"), null);
 });
 
+test("Windows paths resolve like every other path", () => {
+  const windows = (path) => path.replaceAll("/", "\\");
+  const origin = windows(web("src/features/settings/settings-layout.tsx"));
+  assert.equal(rewriteSpecifier(origin, "@/web-root.js"), web("src/web-root.tsx"));
+  assert.equal(
+    webBuildFor("../locales/index.js", "C:\\r\\node_modules\\zod\\v4\\locales\\index.js"),
+    join(import.meta.dirname, "zod-locales.js"),
+  );
+  assert.ok(webBuildFor("d3-format", "C:\\r\\node_modules\\d3-format\\src\\index.js"));
+  const origins = [];
+  const context = {
+    originModulePath: windows(join(workspace, "apps/mobile/src/theme.ts")),
+    resolveRequest: (next) => {
+      origins.push(next.originModulePath);
+      return { type: "sourceFile", filePath: "react" };
+    },
+  };
+  createResolveRequest()(context, "react", "ios");
+  assert.deepEqual(origins, [context.originModulePath]);
+});
+
 test("React resolves once from the Expo project", () => {
   assert.ok(isSingleton("react") && isSingleton("react/jsx-runtime"));
   assert.ok(isSingleton("react-dom") && isSingleton("react-dom/client"));

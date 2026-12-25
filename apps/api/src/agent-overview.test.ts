@@ -48,7 +48,8 @@ describe("agent runs", () => {
       ],
     });
     expect(changes.tasks).toEqual([{ action: "task.completed", count: 1 }]);
-    expect(changes.finances).toEqual([{ action: "mail.thread.updated", count: 1 }]);
+    // Neither of them owns Mail, so neither is credited.
+    expect(changes.finances).toEqual([]);
   });
 
   it("tells an account with one workspace nothing about the others", () => {

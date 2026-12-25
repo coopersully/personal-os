@@ -84,6 +84,18 @@ export const financePaydaySchema = z.object({
       landsInSavings: z.literal(true).optional(),
     })
     .nullish(),
+  /** Money from a confirmed employer on payday, at an amount the schedule doesn't expect. */
+  changedPaycheck: z
+    .object({
+      incomeStreamId: idSchema,
+      revision: z.number().int().positive(),
+      name: z.string(),
+      transactionId: idSchema,
+      expectedCents: centsSchema.positive(),
+      amountCents: centsSchema.positive(),
+      receivedDate: isoDateSchema,
+    })
+    .nullish(),
   billsBeforePaydayCents: centsSchema.nullable(),
   billsBeforePaydayCount: z.number().int().nonnegative().nullable(),
   /** After bills, the protected minimum and everything already held. Negative when short. */

@@ -162,11 +162,10 @@ describe("Calendar agent", () => {
         })
       ).schedule.id,
     ).toBe(schedule.id);
-    // Mail cadence rules do not apply: Calendar is hourly.
+    // A schedule keeps the cadence it was registered with.
     await agent.refuse("register_workspace_agent", {
       workspace: "calendar",
       ...hourly,
-      hostAutomationId: "other",
       trigger: {
         type: "recurring",
         recurrence: { type: "interval", everyMinutes: 30, timeZone: "UTC" },
@@ -186,7 +185,7 @@ describe("Calendar agent", () => {
         nextExpectedAt: "2026-10-11T17:00:00Z",
       },
     );
-    expect(loaded.version).toBe(3);
+    expect(loaded.version).toBe(4);
     expect(loaded.instructions).toContain(
       JSON.stringify({ scheduleId: schedule.id, expectedVersion: schedule.version }),
     );
@@ -195,9 +194,15 @@ describe("Calendar agent", () => {
     expect(loaded.instructions).toContain("surface_calendar_conflict");
     expect(loaded.instructions).toContain("Never send, accept, decline or answer an invitation");
 
-    // A broader grant is not the Calendar agent, and neither is a Mail or coordinator grant.
+    // Another connection never loads this schedule, whatever else it holds.
     const broader = await f.connectAgent([...calendarHostScopes, "mail:write"]);
-    await expect(broader.api.registerCalendarAgent(hourly)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      broader.api.loadCalendarAgentInstructions({
+        scheduleId: schedule.id,
+        expectedVersion: schedule.version,
+        nextExpectedAt: "2026-10-11T17:00:00Z",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
     const coordinator = await f.connectAgent([...coordinatorHostScopes]);
     await expect(
       coordinator.api.loadCalendarAgentInstructions({

@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FormFeedback, PageProblems, usePressFeedback } from "../../components/feedback-places";
 import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
 import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
@@ -14,30 +15,36 @@ export function PhonePage({
   refreshScope,
 }: PropsWithChildren<{ footer?: ReactNode; refreshScope?: readonly string[] }>) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingPage style={{ flex: 1, backgroundColor: t.canvas }}>
       <Screen edgeToEdge refreshScope={refreshScope}>
         <View style={{ paddingHorizontal: pageSide, paddingVertical: spacing.sm, gap: spacing.md }}>
+          <PageProblems />
           {children}
         </View>
       </Screen>
-      {footer && (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            justifyContent: "flex-end",
-            gap: 10,
-            paddingHorizontal: pageSide,
-            paddingTop: spacing.sm,
-            paddingBottom: Math.max(insets.bottom, spacing.lg),
-          }}
-        >
-          {footer}
-        </View>
-      )}
+      {footer && <PageFooter>{footer}</PageFooter>}
     </KeyboardAvoidingPage>
+  );
+}
+
+/** The buttons under a page, clear of the home indicator. */
+export function PageFooter({ children }: PropsWithChildren) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        justifyContent: "flex-end",
+        gap: 10,
+        paddingHorizontal: pageSide,
+        paddingTop: spacing.sm,
+        paddingBottom: Math.max(insets.bottom, spacing.lg),
+      }}
+    >
+      <FormFeedback>{children}</FormFeedback>
+    </View>
   );
 }
 
@@ -54,12 +61,15 @@ export function PageButton({
   onPress: () => void;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={disabled || feedback.busy}
+      onPress={feedback.press(onPress)}
       style={({ pressed }) => ({
         minHeight: 52,
         borderRadius: 26,
@@ -67,14 +77,14 @@ export function PageButton({
         paddingVertical: spacing.sm,
         justifyContent: "center",
         backgroundColor: primary ? t.primary : t.surface,
-        opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+        opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.7 : 1,
       })}
     >
       <Text
         maxFontSizeMultiplier={1.6}
         style={{ color: primary ? t.onPrimary : t.ink, fontSize: 17, fontWeight: "600" }}
       >
-        {label}
+        {feedback.label}
       </Text>
     </Pressable>
   );

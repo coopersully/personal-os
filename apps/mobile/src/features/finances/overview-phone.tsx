@@ -13,6 +13,7 @@ import { ownedBalance } from "./net-worth";
 import { FogPicture, fogHeight, RunwayPicture } from "./overview-picture";
 import { PaycheckQuestion, PaydayRow, usePayday } from "./payday";
 import { upcomingScope } from "./presentation";
+import { useRecurringHold } from "./recurring-item";
 import {
   buildRunway,
   incomeBeforePayday,
@@ -61,9 +62,11 @@ function useOverviewPicture(cash: string | null) {
     return {
       glance,
       picture: {
-        palette: picturePalette.fog,
+        palette: glance.isError ? picturePalette.fog : picturePalette.checking,
+        waiting: !glance.isError,
+        titleSize: glance.isError ? undefined : ("small" as const),
         title: glance.isError ? "Can’t check your money right now" : "Checking your money",
-        art: <FogPicture known={false} />,
+        art: glance.isError && <FogPicture known={false} />,
         artHeight: fogHeight,
       },
     };
@@ -122,6 +125,7 @@ const dueWords = (date: string, today: string) => {
 /** The next bills and paycheck. "See all" has the whole month. */
 function Next({ today, tight }: { today: string; tight: boolean }) {
   const upcoming = useUpcoming();
+  const hold = useRecurringHold();
   const waiting = (upcoming.data?.occurrences ?? [])
     .filter(
       (item) =>
@@ -169,6 +173,7 @@ function Next({ today, tight }: { today: string; tight: boolean }) {
                   )
                 }
                 onPress={() => cashflowPage("item", { kind: item.source.kind, id: item.source.id })}
+                hold={hold(item.source.kind, item.source.id)}
               />
             );
           })}

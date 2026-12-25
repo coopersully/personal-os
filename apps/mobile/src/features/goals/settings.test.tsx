@@ -159,12 +159,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 it("retains failed draft, sends only edited fields, delivers Sonner and retries", async () => {
-  h.update.mockRejectedValueOnce(new Error("Connection lost"));
+  h.update.mockRejectedValueOnce(new TypeError("Network request failed"));
   render(<GoalEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Swim daily" } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t save this goal", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save your changes", {
       id: "toast",
       description: "Check your connection and try again.",
     }),
@@ -186,7 +186,10 @@ it.each([
   fireEvent.change(screen.getByLabelText(field), { target: { value } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t save this goal", { id: "toast", description }),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save your changes", {
+      id: "toast",
+      description,
+    }),
   );
   expect(h.update).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
@@ -292,9 +295,9 @@ for (const kind of ["goal", "motive"]) {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Retain me" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
-      expect(h.error).toHaveBeenCalledWith(`Couldn’t save this ${kind}`, {
+      expect(h.error).toHaveBeenCalledWith("Couldn’t save your changes", {
         id: "toast",
-        description: "Check your connection and try again.",
+        description: "Try again in a moment.",
       }),
     );
     expect(h.back).not.toHaveBeenCalled();
@@ -311,9 +314,9 @@ it("motive deletion failure retains editor for retry and confirms only server su
   fireEvent.click(screen.getByText("Delete motive"));
   await act(async () => h.buttons.find((b) => b.text === "Delete")?.onPress?.());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t delete this motive", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t delete this", {
       id: "toast",
-      description: "Check your connection and try again.",
+      description: "Try again in a moment.",
     }),
   );
   expect(h.success).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, type PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { lastAnnouncement } from "../../components/feedback-store";
 import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import {
@@ -628,7 +629,6 @@ it("swipes Jo's prefilled suggestion into a private, reversible reply without se
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Draft saved", {
       id: "toast",
-      duration: 10_000,
       action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
@@ -654,9 +654,7 @@ it("swipes Jo's prefilled suggestion into a private, reversible reply without se
     undo();
     undo();
   });
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Undo", expect.objectContaining({ id: "toast" })),
-  );
+  await waitFor(() => expect(lastAnnouncement().text).toBe("Change undone"));
   expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(2);
   expect(h.updateManagedMailDecision).toHaveBeenLastCalledWith("thread", {
     action: "edit",
@@ -724,12 +722,7 @@ it.each([
     fail();
     if (action === "undo") {
       await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
-      await waitFor(() =>
-        expect(h.success).toHaveBeenCalledWith(
-          "Undo",
-          expect.objectContaining({ description: "Change undone." }),
-        ),
-      );
+      await waitFor(() => expect(lastAnnouncement().text).toBe("Change undone"));
     } else {
       h.sendManagedMailDecision.mockResolvedValueOnce({
         ...markedReply,
@@ -1197,11 +1190,8 @@ it("refuses stale Undo and withdraws send confirmation when another device chang
   await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
-      "Undo",
-      expect.objectContaining({
-        id: "toast",
-        description: expect.stringContaining("changed again"),
-      }),
+      expect.stringContaining("changed again"),
+      expect.objectContaining({ id: "toast" }),
     ),
   );
   expect(h.updateManagedMailDecision).toHaveBeenLastCalledWith("thread", {

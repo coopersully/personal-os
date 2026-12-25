@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useTheme } from "../theme";
@@ -9,6 +9,10 @@ const tile = 88;
 // The mark zooms into the exact center of the tile, which falls in the open counter of the n:
 // about 7% of the tile from the nearest stroke. 150 times covers any phone or tablet screen.
 const coverScale = 150;
+
+/** iOS shows this same mark on the same color while the app starts (`app.json`), so the first one
+ * is already there. */
+let appeared = false;
 
 /**
  * The launch mark. While the session is checked it pulses slowly. Once `ready`, it dips and then
@@ -21,13 +25,15 @@ export function LaunchMark({ ready, onDone }: { ready: boolean; onDone: () => vo
   const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
   const opacity = useRef(new Animated.Value(1)).current;
-  const backdrop = useRef(new Animated.Value(0)).current;
+  const [first] = useState(() => !appeared);
+  const backdrop = useRef(new Animated.Value(first ? 1 : 0)).current;
   const done = useRef(onDone);
   done.current = onDone;
 
-  // The system launch screen is the canvas color; ease into the ink screen instead of flashing.
+  // When the session is checked again the page is on screen; ease into ink instead of flashing.
   useEffect(() => {
-    if (t.dark) return;
+    appeared = true;
+    if (t.dark || first) return;
     if (reduced) return void backdrop.setValue(1);
     const appear = Animated.timing(backdrop, {
       toValue: 1,
@@ -37,7 +43,7 @@ export function LaunchMark({ ready, onDone }: { ready: boolean; onDone: () => vo
     });
     appear.start();
     return () => appear.stop();
-  }, [reduced, backdrop, t.dark]);
+  }, [first, reduced, backdrop, t.dark]);
 
   useEffect(() => {
     if (ready || reduced) return;

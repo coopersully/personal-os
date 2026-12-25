@@ -11,21 +11,32 @@ import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/databas
 import {
   type AgentConnectionGuide,
   activityVolumeQuerySchema,
+  agentAccessOptions,
   assistantDomains,
+  calendarHostScopes,
+  chosenAccessScopes,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
   connectImapInputSchema,
+  coordinatorHostScopes,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   deleteAccountInputSchema,
   desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
+  managedMailHostScopes,
+  type OAuthApproval,
+  type OAuthAuthorizeRequest,
+  oauthApprovalInputSchema,
+  oauthAuthorizeRequestSchema,
+  packAuthorizeRequest,
   pinterestPinsQuerySchema,
   registerInputSchema,
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
   startGoogleAuthorizationInputSchema,
+  tasksHostScopes,
   textingAgentScopes,
   updateAccountSetupInputSchema,
   updatePinterestWallpaperSettingsInputSchema,
@@ -44,11 +55,16 @@ import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { createAccountDeletionService } from "./account-deletion-service.js";
-import { type AuthenticatedPrincipal, requireEntitledRoute } from "./account-entitlements.js";
+import {
+  type AuthenticatedPrincipal,
+  getAccountEntitlements,
+  requireEntitledRoute,
+} from "./account-entitlements.js";
 import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAgentOverviewService } from "./agent-overview-service.js";
+import { createAgentSetupService, workspaceAgentHost } from "./agent-setup-service.js";
 import { createAppearanceService } from "./appearance-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
@@ -65,6 +81,7 @@ import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
 import { createCoordinatorHostService } from "./coordinator-host-service.js";
+import { createCustomAutomationService } from "./custom-automation-service.js";
 import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
 import { createDesktopActivityService } from "./desktop-activity-service.js";
 import { createDesktopReleaseService } from "./desktop-release-service.js";
@@ -173,12 +190,14 @@ import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
 
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAgentOverviewRoutes } from "./routes/agent-overview.js";
+import { registerAgentSetupRoutes } from "./routes/agent-setup.js";
 import { registerAppearanceRoutes } from "./routes/appearances.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
+import { registerCustomAutomationRoutes } from "./routes/custom-automations.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
@@ -366,18 +385,9 @@ const calendarNotificationHeadersSchema = z.object({
 });
 const GMAIL_PUSH_BODY_LIMIT_BYTES = 32_768;
 
-const oauthAuthorizeSchema = z.object({
-  client_id: z.string().min(1),
-  code_challenge: z.string().min(43).max(128),
-  code_challenge_method: z.literal("S256"),
-  redirect_uri: z.url(),
-  resource: z.url(),
-  scope: z.string().optional(),
-  state: z.string().max(1024).optional(),
-});
 const oauthRegisterSchema = z.object({
   client_name: z.string().trim().min(1).max(120),
-  redirect_uris: z.array(z.url()).min(1).max(20),
+  redirect_uris: z.array(z.url().max(2_048)).min(1).max(20),
 });
 const xCallbackSchema = googleCallbackSchema;
 const xBookmarkListQuerySchema = z.object({
@@ -427,6 +437,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
   });
+  // Every connected app renews hourly, often from a few shared addresses, so this has more room.
+  const tokenRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 20 * (dependencies.config.authRateLimitMaxRequests ?? 20),
+    now: () => now().getTime(),
+    windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
+  });
   // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
   const mailServerRateLimiter = createFixedWindowRateLimiter({
     maxRequests: 10,
@@ -454,15 +470,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     sessionTtlDays: dependencies.config.sessionTtlDays,
   });
   const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
+  const oauthConnectionEnded = () =>
+    dependencies.log?.({
+      durationMs: 0,
+      event: "oauth_connection_ended_on_reuse",
+      method: "POST",
+      path: "/oauth/token",
+      requestId: randomUUID(),
+      status: 400,
+    });
   // Preserve the exact stored audience of existing grants. Canonicalize the texting URL for discovery.
   const createResourceGrants = (general: string) => {
     const texting = new URL(`${general.replace(/\/$/, "")}/texting`).href;
     return {
-      general: createOAuthService({ db: dependencies.db, now, resource: general }),
+      general: createOAuthService({
+        db: dependencies.db,
+        now,
+        onConnectionEnded: oauthConnectionEnded,
+        resource: general,
+      }),
       generalResource: general,
       texting: createOAuthService({
         db: dependencies.db,
         now,
+        onConnectionEnded: oauthConnectionEnded,
         resource: texting,
         supportedScopes: textingAgentScopes,
         tokenName: "nohmi Texting",
@@ -1245,15 +1276,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   const waitlist = createWaitlist(dependencies, email, now);
-  const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
-    const source = requestSource(context, dependencies.config.trustProxy);
-    const result = authRateLimiter.check(`${context.req.path}:${source}`);
-    if (!result.allowed) {
-      context.header("retry-after", String(result.retryAfterSeconds));
-      throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
-    }
-    await next();
-  };
+  const rateLimitBy =
+    (limiter: ReturnType<typeof createFixedWindowRateLimiter>): MiddlewareHandler<AppEnv> =>
+    async (context, next) => {
+      const source = requestSource(context, dependencies.config.trustProxy);
+      const result = limiter.check(`${context.req.path}:${source}`);
+      if (!result.allowed) {
+        context.header("retry-after", String(result.retryAfterSeconds));
+        throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
+      }
+      await next();
+    };
+  const rateLimitAuth = rateLimitBy(authRateLimiter);
+  app.use("/oauth/register", rateLimitAuth, bodyLimit({ maxSize: 32 * 1024 }));
+  app.use("/oauth/token", rateLimitBy(tokenRateLimiter), bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/v1/waitlist", rateLimitAuth);
   app.use("/v1/waitlist/confirm", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);
@@ -1498,35 +1534,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     );
   });
 
-  const oauthSession = async (context: Context<AppEnv>) => {
-    const authorization = context.req.header("authorization");
-    const token = authorization?.startsWith("Session ")
-      ? authorization.slice(8)
-      : getCookie(context, dependencies.config.sessionCookieName);
-    if (!token)
-      throw new AppError("unauthorized", "Sign in to nohmi before authorizing an MCP client.");
-    const principal = await auth.authenticateSession(token);
-    requireEntitledRoute(principal, context.req.method, context.req.path);
-    if (!(await auth.getUser(principal.userId)).emailVerified)
-      throw new AppError("forbidden", "Verify your email before authorizing an MCP client.");
-    return principal;
-  };
-  /** What this account can grant of what the client asked for; the consent page shows the same. */
-  const grantableScopes = (
+  const isTextingGrant = (grant: ReturnType<typeof oauthForResource>) =>
+    resourceGrants.some((grants) => grants.texting === grant);
+  /** What this account can grant of what the client asked for; the approval page shows the same. */
+  const grantableScopes = async (
     grant: ReturnType<typeof oauthForResource>,
-    principal: AuthenticatedPrincipal,
+    userId: string,
     requested: string | undefined,
   ) => {
     const scopes = grant.parseScopes(requested);
-    const granted = workspaceScopes(scopes, principal.entitlements.workspaces);
+    const granted = workspaceScopes(
+      scopes,
+      (await getAccountEntitlements(dependencies.db, userId))?.workspaces ?? [],
+    );
     // The texting connector works only with its exact scope set.
-    if (
-      !granted.length ||
-      (resourceGrants.some((grants) => grants.texting === grant) &&
-        granted.length !== scopes.length)
-    )
-      throw new AppError("forbidden", "This account cannot grant the requested access.");
-    return granted;
+    return isTextingGrant(grant) && granted.length !== scopes.length ? [] : granted;
   };
   app.get("/.well-known/oauth-authorization-server", (context) => {
     // Discovery requires the issuer to match the origin it was read from. The endpoints are the
@@ -1549,29 +1571,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const input = await parseBody(context, oauthRegisterSchema);
     return context.json(await oauth.registerClient(input.client_name, input.redirect_uris), 201);
   });
+  // The app's own page asks for approval, so its sign-in works for a person who is signed out.
   app.get("/oauth/authorize", async (context) => {
-    const query = oauthAuthorizeSchema.parse(context.req.query());
+    const query = oauthAuthorizeRequestSchema.parse(context.req.query());
     const grant = oauthForResource(query.resource);
-    const principal = await oauthSession(context);
-    const client = await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
-    const scopes = grantableScopes(grant, principal, query.scope);
-    return context.html(oauthConsentPage({ clientName: client.name, query, scopes }));
-  });
-  app.post("/oauth/authorize", async (context) => {
-    const input = oauthAuthorizeSchema.parse(await context.req.parseBody());
-    const grant = oauthForResource(input.resource);
-    const principal = await oauthSession(context);
-    const code = await grant.authorize({
-      clientId: input.client_id,
-      codeChallenge: input.code_challenge,
-      redirectUri: input.redirect_uri,
-      scopes: grantableScopes(grant, principal, input.scope),
-      userId: principal.userId,
-    });
-    const redirect = new URL(input.redirect_uri);
-    redirect.searchParams.set("code", code);
-    if (input.state) redirect.searchParams.set("state", input.state);
-    return context.redirect(redirect.toString());
+    await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
+    try {
+      grant.parseScopes(query.scope);
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return context.redirect(oauthReturnUrl(query, "error", "invalid_scope"));
+    }
+    const approval = new URL("/connect", dependencies.config.appBaseUrl);
+    approval.searchParams.set("request", packAuthorizeRequest(query));
+    return context.redirect(approval.href);
   });
   app.post("/oauth/token", async (context) => {
     context.header("Cache-Control", "no-store");
@@ -1776,6 +1789,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       await next();
     } else await requireHuman(context, next);
   });
+  app.use("/v1/oauth/approval", authenticate, requireHuman, requireVerifiedEmail);
   app.use("/v1/connectors/google/start", requireVerifiedEmail);
   app.use("/v1/connectors/icloud", requireVerifiedEmail);
   const rateLimitMailServer: MiddlewareHandler<AppEnv> = async (context, next) => {
@@ -1933,6 +1947,46 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.delete("/v1/access-tokens/:id", async (context) => {
     await auth.revokeAccessToken(context.get("principal").userId, context.req.param("id"));
     return context.body(null, 204);
+  });
+  app.get("/v1/oauth/approval", async (context) => {
+    const request = oauthAuthorizeRequestSchema.parse(context.req.query());
+    const { userId } = context.get("principal");
+    const grant = oauthForResource(request.resource);
+    const client = await grant.getAuthorizationClient(request.client_id, request.redirect_uri);
+    const scopes = await grantableScopes(grant, userId, request.scope);
+    return context.json({
+      approval: {
+        clientName: client.name,
+        returnsTo: new URL(request.redirect_uri).host,
+        cancelUrl: oauthReturnUrl(request, "error", "access_denied"),
+        options: agentAccessOptions(scopes),
+        allOrNothing: isTextingGrant(grant),
+      } satisfies OAuthApproval,
+    });
+  });
+  app.post("/v1/oauth/approval", async (context) => {
+    const { request, access, account } = await parseBody(context, oauthApprovalInputSchema);
+    const { userId } = context.get("principal");
+    // Another tab can sign in as someone else while this page still shows the first account.
+    if (account !== userId)
+      throw new AppError("forbidden", "Your account changed. Reload this page and try again.");
+    const grant = oauthForResource(request.resource);
+    const requested = await grantableScopes(grant, userId, request.scope);
+    if (!requested.length)
+      throw new AppError("forbidden", "This account cannot grant the requested access.");
+    const scopes = chosenAccessScopes(requested, access);
+    if (!scopes.length)
+      throw new AppError("invalid_request", "Choose at least one thing this app can read.");
+    if (isTextingGrant(grant) && scopes.length !== requested.length)
+      throw new AppError("invalid_request", "Texting needs all of its access to work.");
+    const code = await grant.authorize({
+      clientId: request.client_id,
+      codeChallenge: request.code_challenge,
+      redirectUri: request.redirect_uri,
+      scopes,
+      userId,
+    });
+    return context.json({ redirectTo: oauthReturnUrl(request, "code", code) });
   });
   app.get("/v1/oauth/clients", async (context) => {
     const owner = context.get("principal").userId;
@@ -2376,6 +2430,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     accounts: agentAccounts,
   });
+  registerAgentSetupRoutes(
+    app,
+    createAgentSetupService({
+      db: dependencies.db,
+      now,
+      hosts: {
+        coordinator: workspaceAgentHost(coordinatorHosts, coordinatorHostScopes, now),
+        mail: workspaceAgentHost(managedMailHosts, managedMailHostScopes, now),
+        tasks: workspaceAgentHost(tasksAgentHosts, tasksHostScopes, now),
+        calendar: workspaceAgentHost(calendarAgentHosts, calendarHostScopes, now),
+      },
+    }),
+  );
+  registerCustomAutomationRoutes(app, createCustomAutomationService({ db: dependencies.db, now }));
   registerAgentOverviewRoutes(app, createAgentOverviewService(dependencies.db, now));
   registerAutomationHostRoutes({
     app,
@@ -2700,307 +2768,10 @@ function setSessionCookie(
   });
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>'"]/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character] ??
-      character,
-  );
-}
-
-const oauthScopeLabels: Record<string, string> = {
-  "knowledge:read": "Read memory",
-  "knowledge:write": "Save memory",
-  "mail:execute":
-    "With review bypass enabled, send exact saved drafts, activate reviewed rules, reconcile delivery, and manage Mail stewardship and preferences. Combined Mail, Calendar, and Tasks execution grants also permit source sync and disconnection. Sending cannot be undone.",
-  "finances:execute":
-    "With review bypass enabled, activate inspected budgets and guidance, manage policies, accounts, reviews, bank sync, host recovery and Finance preferences.",
-  "calendar:execute":
-    "With review bypass enabled, manage Calendar workspace preferences and, with Mail and Tasks execution grants, sync or disconnect shared sources.",
-  "tasks:execute":
-    "With review bypass enabled, manage Tasks workspace preferences and, with Mail and Calendar execution grants, sync or disconnect shared sources.",
-  "texting:read": "Read Texting and notification status",
-  "texting:write": "Manage Texting messages",
-  "texting:execute":
-    "With review bypass enabled, manage notification preferences and disconnect the verified Texting destination, without widening the global disclosure ceiling.",
-  "audit:read": "Read nohmi activity history",
-  "today:read": "Read your daily dashboard and manager summaries",
-  "today:delegate": "Exchange prompts and replies with workspace specialists",
-  "today:publish": "Publish your daily dashboard and manager summaries",
-  "automations:read": "Read the generated daily brief",
-  "automations:write": "Legacy automation access (inactive)",
-  "bookmarks:read": "Read synchronized bookmarks",
-  "calendar:read": "Read calendars and events",
-  "calendar:write": "Create and manage events",
-  "finances:read": "Read sensitive financial accounts, balances, and activity",
-  "finances:write": "Update Finance ledger records, financial profile, and monthly budget plans",
-  "finances:maintain":
-    "Maintain Finances: create a durable Finance maintenance run that can use provider synchronization and rule-approved categorization and reconciliation; questions and approvals stay pending rather than guessed.",
-  "goals:read": "Read goals and motives",
-  "goals:write": "Manage goals and motives",
-  "tracking:read": "Read private ritual responses",
-  "tracking:write": "Manage rituals and responses",
-  "mail:read": "Read connected mail",
-  "mail:write": "Manage mail and approved Mail rules",
-  "reminders:read": "Read reminders",
-  "reminders:write": "Create and manage reminders",
-  "tasks:read": "Read tasks",
-  "tasks:write": "Create and manage tasks",
-};
-
-/** One consent line per scope, except that both memory scopes share one line. */
-function oauthConsentLines(scopes: string[]): string[] {
-  const bothMemory = scopes.includes("knowledge:read") && scopes.includes("knowledge:write");
-  return scopes.flatMap((scope) => {
-    if (bothMemory && scope === "knowledge:write") return [];
-    if (bothMemory && scope === "knowledge:read")
-      return ["Memory: read and save what nohmi knows about you"];
-    return [oauthScopeLabels[scope] ?? scope];
-  });
-}
-
-function oauthConsentPage({
-  clientName,
-  query,
-  scopes,
-}: {
-  clientName: string;
-  query: z.infer<typeof oauthAuthorizeSchema>;
-  scopes: string[];
-}): string {
-  const cancel = new URL(query.redirect_uri);
-  cancel.searchParams.set("error", "access_denied");
-  if (query.state) cancel.searchParams.set("state", query.state);
-  const fields = {
-    client_id: query.client_id,
-    code_challenge: query.code_challenge,
-    code_challenge_method: "S256",
-    redirect_uri: query.redirect_uri,
-    resource: query.resource,
-    scope: scopes.join(" "),
-    state: query.state ?? "",
-  };
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Authorize ${escapeHtml(clientName)} · nohmi</title>
-  <style>
-    :root {
-      color: #252524;
-      background: #f0f0ef;
-      font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-
-    * { box-sizing: border-box; }
-
-    body {
-      align-items: center;
-      background: linear-gradient(180deg, #f7f7f6 0%, #f0f0ef 68%);
-      display: flex;
-      justify-content: center;
-      margin: 0;
-      min-height: 100vh;
-      padding: 1.5rem;
-    }
-
-    .oauth-page { width: min(100%, 30rem); }
-
-    .oauth-brand {
-      align-items: center;
-      display: flex;
-      font-size: 0.9375rem;
-      font-weight: 700;
-      gap: 0.625rem;
-      letter-spacing: -0.02em;
-      margin: 0 0 1.5rem;
-    }
-
-    .oauth-brand__mark {
-      align-items: center;
-      background: #fbfbfa;
-      border: 2px solid currentColor;
-      border-radius: 0.5625rem;
-      display: inline-flex;
-      height: 1.875rem;
-      justify-content: center;
-      width: 1.875rem;
-    }
-
-    .oauth-brand__mark::before {
-      border: 1px solid currentColor;
-      border-radius: 50%;
-      content: "";
-      height: 0.6875rem;
-      width: 0.6875rem;
-    }
-
-    .oauth-card {
-      background: #fbfbfa;
-      border: 1px solid #d7d7d4;
-      border-radius: 0.875rem;
-      box-shadow: 0 0.75rem 2.5rem #25252412;
-      overflow: hidden;
-    }
-
-    .oauth-header { padding: 1.75rem 1.75rem 1.5rem; }
-
-    .oauth-eyebrow {
-      color: #686865;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.6875rem;
-      font-weight: 600;
-      letter-spacing: 0.12em;
-      margin: 0 0 0.625rem;
-      text-transform: uppercase;
-    }
-
-    h1 {
-      font-size: clamp(1.75rem, 6vw, 2.25rem);
-      letter-spacing: -0.045em;
-      line-height: 1.1;
-      margin: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .oauth-intro {
-      color: #686865;
-      font-size: 0.9375rem;
-      line-height: 1.6;
-      margin: 0.875rem 0 0;
-    }
-
-    .oauth-permissions {
-      border-block: 1px solid #d7d7d4;
-      padding: 1.25rem 1.75rem;
-    }
-
-    h2 {
-      font-size: 0.8125rem;
-      letter-spacing: -0.01em;
-      margin: 0 0 0.75rem;
-    }
-
-    .oauth-permissions ul {
-      display: grid;
-      gap: 0.625rem;
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-
-    .oauth-permissions li {
-      align-items: flex-start;
-      display: flex;
-      font-size: 0.875rem;
-      gap: 0.625rem;
-      line-height: 1.45;
-    }
-
-    .oauth-permissions li::before {
-      background: #252524;
-      border-radius: 50%;
-      content: "";
-      flex: 0 0 auto;
-      height: 0.375rem;
-      margin-top: 0.4375rem;
-      width: 0.375rem;
-    }
-
-    .oauth-actions {
-      align-items: center;
-      display: flex;
-      gap: 0.75rem;
-      justify-content: flex-end;
-      padding: 1.25rem 1.75rem;
-    }
-
-    .oauth-button,
-    .oauth-cancel {
-      border-radius: 0.5rem;
-      font-size: 0.875rem;
-      font-weight: 650;
-      min-height: 2.5rem;
-      padding: 0.625rem 0.875rem;
-    }
-
-    .oauth-button {
-      background: #252524;
-      border: 1px solid #252524;
-      color: #f3f3f1;
-      cursor: pointer;
-    }
-
-    .oauth-button:hover { background: #3b3b39; border-color: #3b3b39; }
-
-    .oauth-cancel {
-      color: #686865;
-      text-decoration: none;
-    }
-
-    .oauth-cancel:hover { color: #252524; text-decoration: underline; text-underline-offset: 0.25rem; }
-
-    .oauth-button:focus-visible {
-      background: #3b3b39;
-      border-color: #a2a29e;
-    }
-
-    .oauth-cancel:focus-visible {
-      background: #e8e8e6;
-      color: #252524;
-    }
-
-    .oauth-security-note {
-      color: #686865;
-      font-size: 0.75rem;
-      line-height: 1.55;
-      margin: 1rem 0 0;
-      text-align: center;
-    }
-
-    @media (max-width: 32rem) {
-      body { align-items: flex-start; padding: 1rem; }
-      .oauth-brand { margin-bottom: 1rem; }
-      .oauth-header, .oauth-permissions, .oauth-actions { padding-inline: 1.25rem; }
-      .oauth-actions { align-items: stretch; flex-direction: column; }
-      .oauth-button, .oauth-cancel { text-align: center; width: 100%; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { scroll-behavior: auto; transition-duration: 0.01ms; }
-    }
-  </style>
-</head>
-<body>
-  <main class="oauth-page">
-    <p class="oauth-brand"><span aria-hidden="true" class="oauth-brand__mark"></span>nohmi</p>
-    <section aria-labelledby="consent-title" class="oauth-card">
-      <header class="oauth-header">
-        <p class="oauth-eyebrow">Agent access</p>
-        <h1 id="consent-title">Connect ${escapeHtml(clientName)}</h1>
-        <p class="oauth-intro">This agent host is requesting access to your nohmi account. Connected provider credentials remain inside nohmi.</p>
-      </header>
-      <section aria-labelledby="permissions-title" class="oauth-permissions">
-        <h2 id="permissions-title">Requested access</h2>
-        <ul>${oauthConsentLines(scopes)
-          .map((line) => `<li>${escapeHtml(line)}</li>`)
-          .join("")}</ul>
-      </section>
-      <form class="oauth-actions" method="post">
-        ${Object.entries(fields)
-          .map(
-            ([name, value]) =>
-              `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
-          )
-          .join("")}
-        <a class="oauth-cancel" href="${escapeHtml(cancel.toString())}">Cancel</a>
-        <button class="oauth-button" type="submit">Authorize ${escapeHtml(clientName)}</button>
-      </form>
-    </section>
-    <p class="oauth-security-note">You can revoke this connection at any time from Settings &rarr; Agent access.</p>
-  </main>
-</body>
-</html>`;
+/** The app's own return address, with the answer to its sign-in request. */
+function oauthReturnUrl(request: OAuthAuthorizeRequest, key: "code" | "error", value: string) {
+  const url = new URL(request.redirect_uri);
+  url.searchParams.set(key, value);
+  if (request.state) url.searchParams.set("state", request.state);
+  return url.href;
 }

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { fieldProblem, mountField, showInField } from "../feedback-store";
 import { EnumChoice } from "./enum-choice";
 
 vi.mock("react-native-safe-area-context", () => ({
@@ -88,4 +89,21 @@ it("shows both of two fixed values in the row, and one tap changes it", () => {
   expect(changed).toHaveBeenCalledExactlyOnceWith("comfortable");
   rerender(<EnumChoice {...pair} label="Density" disabled />);
   expect(screen.getByRole("radio", { name: "Comfortable" })).toBeDisabled();
+});
+
+it("takes back what the form said was wrong when one of a pair is chosen", () => {
+  const unmount = mountField("Amount");
+  showInField("Amount", "Enter an amount.");
+  render(
+    <EnumChoice
+      label="Order"
+      value={options[0]?.value ?? ""}
+      options={options}
+      onChange={() => {}}
+      pair
+    />,
+  );
+  fireEvent.click(screen.getByRole("radio", { checked: false }));
+  expect(fieldProblem("Amount")).toBeUndefined();
+  unmount();
 });

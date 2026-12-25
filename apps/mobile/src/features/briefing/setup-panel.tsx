@@ -2,12 +2,14 @@ import { formatMorningMinute, type TodayGlance, type TodaySetup } from "@persona
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Share, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { plainReason } from "../../lib/plain-reason";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ProfileTime } from "../settings/profile-time";
+import { turnOnPath } from "../settings/turn-on-path";
 import {
   currentRitualKey,
   defaultRitualSteps,
@@ -86,9 +88,7 @@ export function TodaySetupPanel({
         } catch (error) {
           actionToast(
             `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
-          ).error(
-            error instanceof Error && error.message ? error.message : "Try again in a moment.",
-          );
+          ).error(plainReason(error));
           onStep(ritual === "morning" ? "morning" : "evening");
           return;
         }
@@ -110,28 +110,20 @@ export function TodaySetupPanel({
     );
 
   if (step === "agent") {
-    const share = async () => {
-      if (busy) return;
-      setBusy(true);
-      try {
-        const { bootstrap } = await session.api().getCoordinatorHostSetup();
-        const result = await Share.share({ message: bootstrap });
-        if (result.action !== Share.dismissedAction) onStep("briefing");
-      } catch (error) {
-        actionToast("Couldn’t share the message").error(
-          error instanceof Error && error.message ? error.message : "Try again in a moment.",
-        );
-      } finally {
-        setBusy(false);
-      }
-    };
     return (
       <TodayAlert
         label="Today setup"
-        title="Add nohmi to your Claude or Codex?"
-        detail="Paste one message into a new chat. Every hour nohmi puts what needs you first and brings you yes or no questions. It never changes mail, tasks, events or money itself."
+        title="Let Claude or Codex keep Today in order?"
+        detail="It runs in your own account. It puts what needs you first and brings you yes or no questions. It never changes mail, tasks, events or money itself."
         secondary={{ label: "Not now", disabled: busy, onPress: () => void onStep("briefing") }}
-        primary={{ label: "Share message", disabled: busy, onPress: () => void share() }}
+        primary={{
+          label: "Turn on",
+          disabled: busy,
+          onPress: () => {
+            router.push(turnOnPath(["coordinator"]));
+            void onStep("briefing");
+          },
+        }}
       />
     );
   }
@@ -179,7 +171,7 @@ export function TodaySetupPanel({
       }
     >
       <View accessibilityLabel={`${kind === "morning" ? "Morning" : "Evening"} check-in steps`}>
-        {defaultRitualSteps[kind].map((label) => (
+        {defaultRitualSteps[kind].map(({ label }) => (
           <View
             key={label}
             style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 28 }}

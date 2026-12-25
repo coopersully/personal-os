@@ -46,26 +46,15 @@ test("the release CSP lets Mail show the sender icons it asks for", () => {
   assert.ok(images.includes(origin), `${origin} is missing from img-src`);
 });
 
-test("the Vite overlay restores only the previous renderer build", () => {
-  const vite = config("src-tauri/tauri.vite.conf.json");
-  assert.deepEqual(Object.keys(vite).sort(), ["$schema", "build"]);
-  assert.equal(vite.build.frontendDist, "../../web/dist");
-  assert.match(vite.build.beforeBuildCommand, /--filter @personal-os\/web build/);
-  assert.match(vite.build.beforeDevCommand, /--filter @personal-os\/web dev/);
-  assert.equal(vite.build.devUrl, `http://localhost:${rendererDevPort}`);
-});
-
-test("the export is kept apart from the browser export and built with the shell on", () => {
+test("the export is kept apart from the browser export", () => {
   assert.notEqual(rendererOutput, "dist");
   assert.equal(rendererExportArgs[rendererExportArgs.indexOf("--output-dir") + 1], rendererOutput);
   assert.deepEqual(rendererExportArgs.slice(1, 3), ["--platform", "web"]);
   const env = rendererEnvironment({
     PATH: "/bin",
     EXPO_PUBLIC_API_BASE_URL: "https://elsewhere.test",
-    EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "0",
   });
   assert.equal(env.PERSONAL_OS_EXPO_DESKTOP, "1");
-  assert.equal(env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL, "1");
   assert.equal(env.EXPO_PUBLIC_API_BASE_URL, "");
   assert.equal(env.EXPO_NO_DOTENV, "1");
   assert.equal(env.PATH, "/bin");

@@ -283,7 +283,7 @@ describe.sequential("Finance setup draft", () => {
           merchant: "Receipt",
           accountId: f.vault.id,
           direction: "income",
-          transactionDate: "2026-11-29T05:01:00Z",
+          transactionDate: "2026-11-30T05:01:00Z",
         },
       ]);
       await db.insert(financeTransactionCoverage).values(

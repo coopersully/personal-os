@@ -27,6 +27,11 @@ const marks: Record<
     light: require("../../../assets/providers/x-light.png"),
     dark: require("../../../assets/providers/x-dark.png"),
   },
+  claude: {
+    title: "Claude",
+    light: require("../../../assets/providers/claude-light.png"),
+    dark: require("../../../assets/providers/claude-dark.png"),
+  },
 };
 export function ProviderMark({
   brand,

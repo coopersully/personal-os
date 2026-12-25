@@ -245,7 +245,6 @@ function withUndo(
   let used = false;
   actionToast(title).success({
     id,
-    duration: 10_000,
     action: {
       label: "Undo",
       onClick: () => {

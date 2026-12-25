@@ -3,6 +3,11 @@ import { router } from "expo-router";
 import type { RowAction } from "../../components/row-action-button";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 
+/** The same actions on a list's or project's row, with the one used most first. */
+export function containerHold(actions: readonly RowAction[]): RowAction[] {
+  return [...actions].sort((a, b) => Number(b.id === "pin") - Number(a.id === "pin"));
+}
+
 /** Edit and pin, for the "…" menu of an opened list or project. */
 export function useContainerActions(
   kind: "list" | "project",

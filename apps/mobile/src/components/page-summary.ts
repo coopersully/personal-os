@@ -52,7 +52,7 @@ export function usePageSummary({
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolling back up opens nothing.
   useEffect(() => {
     if (shown && ready && isNew && atTop()) setOpen(true);
-  }, [shown, ready, isNew]);
+  }, [shown, ready, isNew, id]);
   return {
     open,
     show: () => setOpen(true),

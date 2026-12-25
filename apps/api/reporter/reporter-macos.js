@@ -250,16 +250,17 @@ function measure(host, now) {
       .filter((name) => name && !guarded.includes(name) && !name.startsWith(".Trash"))
       .map((name) => `${place}/${name}`);
   // Another account's home has the same guarded folders, so it is measured part by part too.
+  const measurable = ({ path }) => /^\/./.test(path ?? "") && !/^\/Users\/*$/.test(path);
   const placesOf = (rule) =>
     /^\/Users\/[^/]+\/*$/.test(rule.path)
       ? partsOf(rule.path.replace(/\/+$/, ""), rule)
       : [rule.path];
-  const named = (settings.measure ?? []).map((rule) => ({
+  const named = (settings.measure ?? []).filter(measurable).map((rule) => ({
     name: rule.name,
     path: rule.path,
     bytes: size(placesOf(rule), rule),
   }));
-  const mine = partsOf(home);
+  const mine = [...partsOf(home), `${home}/Library/Developer`, "/opt", "/usr/local"];
   // A folder with a name of its own isn't counted a second time with the rest of the home it is in.
   const counted = named
     .filter(({ path }) => mine.some((part) => path === part || path.startsWith(`${part}/`)))
@@ -269,7 +270,7 @@ function measure(host, now) {
     { name: "Apps", bytes: size(["/Applications"]) },
     {
       name: "Projects and tools",
-      bytes: size([...mine, `${home}/Library/Developer`, "/opt", "/usr/local"]) - counted,
+      bytes: size(mine) - counted,
     },
     {
       name: "macOS",
@@ -602,8 +603,8 @@ function run(argv) {
   const home = base.sh('printf %s "$HOME"');
   const host = { ...base, home, folder: `${home}/Library/Application Support/nohmi-reporter` };
   const now = Math.floor(Date.now() / 1000);
-  if (argv[0] === "measure") return measure(host, now);
   try {
+    if (argv[0] === "measure") return measure(host, now);
     return tick(host, now);
   } catch (error) {
     note(host, now, error?.message ?? error);

@@ -134,8 +134,8 @@ disconnected bank end to end, and duplicate accounts.
 - [x] Twice-monthly bills count once a month. Monthly totals, the cash reserve and money set aside before
       payday now follow the schedule the person confirmed.
 - [x] Monthly pay due on the 1st but paid early on weekends is now learned as the 1st, not the 30th.
-- [ ] A month-end bill paid a day or two late can settle on the 28th after February. Keep the original
-      due day.
+- [x] A month-end bill paid a day or two late settled on the 28th after February. nohmi now keeps the
+      day the bill was due on.
 - [x] Budget groups left out spending with no category without saying so. It now has its own row.
 - [x] The agent read an unknown goal balance as zero. It is now empty until someone confirms it.
 - [x] The Finances summary and Mac widget showed $0 saved for a goal nobody had confirmed. They now show

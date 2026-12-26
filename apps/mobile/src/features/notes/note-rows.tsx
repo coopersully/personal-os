@@ -1,0 +1,121 @@
+import type { NoteSummary } from "@personal-os/domain";
+import { useState } from "react";
+import { Text } from "react-native";
+import type { RowAction } from "../../components/row-action-button";
+import { relativeTime } from "../../components/when";
+import { useTheme } from "../../theme";
+import { PageRow } from "../tasks/page-parts";
+import { confirm } from "../tasks/ui";
+import { useNoteChanges } from "./data";
+import { NoteIcon } from "./look";
+import { MoveSheet } from "./move-sheet";
+import { openNote } from "./open";
+import { noteTitle } from "./queries";
+
+/** One page in a list. Holding it offers what the page's own menu does most. */
+export function NoteRow({ page, detail }: { page: NoteSummary; detail?: string }) {
+  const changes = useNoteChanges();
+  const [moving, setMoving] = useState(false);
+  const title = noteTitle(page);
+  const pin: RowAction = {
+    id: "pin",
+    label: page.pinnedAt ? "Unpin" : "Pin",
+    icon: "pin",
+    onPress: () => void changes.update(page.id, { pinned: !page.pinnedAt }),
+  };
+  const trash: RowAction = {
+    id: "trash",
+    label: "Move to Trash",
+    icon: "trash",
+    destructive: true,
+    onPress: () => void changes.trash(page.id),
+  };
+  const line =
+    detail ??
+    [
+      page.editedBy === "agent" ? "Edited by your agent" : null,
+      relativeTime(page.updatedAt),
+      page.preview,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  return (
+    <>
+      <PageRow
+        title={title}
+        accessibilityLabel={`Open ${title}`}
+        accessibilityValue={line}
+        detail={<Preview line={line} hidden={page.private} />}
+        leading={<NoteIcon page={page} />}
+        onPress={() => openNote(page.id)}
+        hold={[
+          pin,
+          {
+            id: "move",
+            label: "Move",
+            icon: "project",
+            onPress: () => setMoving(true),
+          },
+          trash,
+        ]}
+      />
+      {moving && (
+        <MoveSheet
+          page={page}
+          onMove={(parentId) =>
+            void changes.update(page.id, { parentId }, "Couldn’t move this page")
+          }
+          onClose={() => setMoving(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function Preview({ line, hidden }: { line: string; hidden: boolean }) {
+  const t = useTheme();
+  return (
+    <Text
+      numberOfLines={1}
+      maxFontSizeMultiplier={1.6}
+      style={{ color: t.secondary, fontSize: 13, marginTop: 1 }}
+    >
+      {hidden ? "Hidden from agents · " : ""}
+      {line}
+    </Text>
+  );
+}
+
+/** A page in Trash: put it back, or delete it for good. */
+export function TrashedRow({ page }: { page: NoteSummary }) {
+  const changes = useNoteChanges();
+  const title = noteTitle(page);
+  const restore: RowAction = {
+    id: "restore",
+    label: "Put back",
+    icon: "undo",
+    onPress: () => void changes.restore(page.id),
+  };
+  return (
+    <PageRow
+      title={title}
+      detail={page.trashedAt ? `Deleted ${relativeTime(page.trashedAt)}` : ""}
+      leading={<NoteIcon page={page} />}
+      onPress={() => openNote(page.id)}
+      hold={[restore, deleteForever(title, () => changes.remove(page.id))]}
+    />
+  );
+}
+export const deleteForever = (title: string, remove: () => unknown): RowAction => ({
+  id: "delete",
+  label: "Delete forever",
+  icon: "trash",
+  destructive: true,
+  onPress: () =>
+    confirm(
+      `Delete “${title}” forever?`,
+      "The page, the pages inside it and their history are deleted. This can’t be undone.",
+      () => void remove(),
+      true,
+    ),
+});

@@ -1,0 +1,96 @@
+import { workspaceAccess } from "@personal-os/client-features/navigation";
+import {
+  type NoteBlock,
+  type NoteListQuery,
+  type NoteRecord,
+  type NoteRecordKind,
+  type NoteRecordRef,
+  type NoteSummary,
+  noteRecordHref,
+  noteRecords,
+} from "@personal-os/domain";
+import { keepPreviousData, type QueryClient, useQuery } from "@tanstack/react-query";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useRef } from "react";
+import { useAuth } from "../auth/context";
+
+export const pageKey = (id: string) => ["notes", "page", id] as const;
+export const refreshLists = (client: QueryClient) =>
+  client.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === "notes" && queryKey[1] !== "page",
+  });
+
+/** Reads a list, and reads it again when the person comes back to it. */
+export function useNotes(query: NoteListQuery, enabled = true) {
+  const api = useAuth().session.api();
+  const list = useQuery({
+    queryKey: ["notes", "list", query],
+    queryFn: () => api.listNotes(query),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+  const { refetch, isStale } = list;
+  const stale = useRef(isStale);
+  stale.current = isStale;
+  useFocusEffect(
+    useCallback(() => {
+      if (stale.current && enabled) void refetch();
+    }, [refetch, enabled]),
+  );
+  return list;
+}
+
+/** The fields a collection asks its pages for. */
+export function useNoteFields(collection: string | null) {
+  const api = useAuth().session.api();
+  return useQuery({
+    queryKey: pageKey(collection ?? ""),
+    queryFn: () => api.getNote(collection as string),
+    enabled: collection !== null,
+  });
+}
+
+/** The pages that point at a record in another workspace. */
+export function useNotesAbout(record: NoteRecordRef) {
+  const { session, state } = useAuth();
+  return useQuery({
+    queryKey: ["notes", "about", record.kind, record.id],
+    queryFn: () => session.api().listNotesAbout(record),
+    enabled: workspaceAccess(state.user).full,
+    // The record's own page stands without them.
+    meta: { scopedReadFeedback: true },
+  });
+}
+
+/** What the records on a page say now, by their address. */
+export function useNoteRecords(blocks: readonly NoteBlock[]) {
+  const api = useAuth().session.api();
+  const refs = noteRecords(blocks);
+  const wanted = refs.map(noteRecordHref).sort();
+  const { data } = useQuery({
+    queryKey: ["notes", "records", wanted],
+    queryFn: async () =>
+      new Map<string, NoteRecord>(
+        (await api.resolveNoteRecords(refs)).map((record) => [noteRecordHref(record), record]),
+      ),
+    enabled: wanted.length > 0,
+    placeholderData: keepPreviousData,
+    // A record that can't be read yet shows its kind.
+    meta: { scopedReadFeedback: true },
+  });
+  return data;
+}
+
+/** Records of one kind whose title has these words, newest first. */
+export function useRecordSearch(kind: NoteRecordKind, term: string) {
+  const api = useAuth().session.api();
+  return useQuery({
+    queryKey: ["notes", "search-records", kind, term],
+    queryFn: () => api.searchNoteRecords(term, kind),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+}
+
+export const noteTitle = ({ title, kind }: Pick<NoteSummary, "title" | "kind">) =>
+  title.trim() || (kind === "collection" ? "Untitled collection" : "Untitled");

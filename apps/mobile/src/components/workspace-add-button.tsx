@@ -1,5 +1,6 @@
 import { router, usePathname } from "expo-router";
 import { Platform } from "react-native";
+import { newNote } from "../features/notes/open";
 import { RoundButton } from "./round-button";
 
 const container = (kind: "list" | "project") => () =>
@@ -23,7 +24,10 @@ const kinds = [
   { id: "goal", label: "Goal", icon: "flag" },
 ] as const;
 
-/** Contextual capture for Tasks. Mail owns its own Compose action. */
+const addPage = () => newNote();
+const addCollection = () => newNote({ kind: "collection" });
+
+/** Contextual capture for Tasks and Notes. Mail owns its own Compose action. */
 export function WorkspaceAddButton({
   browserOwnsTaskCapture = false,
 }: {
@@ -47,6 +51,20 @@ export function WorkspaceAddButton({
   if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
   // An opened project adds to itself, and only when it takes new work.
   if (owner === "tasks" && (page === "views" || page === "project")) return null;
+  if (owner === "notes" && page !== "page" && page !== "trash")
+    return (
+      <RoundButton
+        icon="add"
+        workspace="notes"
+        label={page === "collections" ? "New collection" : "New page"}
+        hint="Opens it ready to write"
+        onPress={page === "collections" ? addCollection : addPage}
+        hold={[
+          { id: "page", label: "Page", icon: "note", onPress: addPage },
+          { id: "collection", label: "Collection", icon: "grid", onPress: addCollection },
+        ]}
+      />
+    );
   if (owner !== "tasks") return null;
   return (
     <RoundButton

@@ -96,7 +96,7 @@ vi.mock("./workspace-picker", () => ({
         onPlace(id, { x: 24, y: 106 + at * 46, width: 292, height: 46 });
       });
       buttons?.items.forEach(({ id }, at) => {
-        onPlace(id, { x: 24 + at * 98, y: 346, width: 92, height: 58 });
+        onPlace(id, { x: 24 + at * 98, y: 392, width: 92, height: 58 });
       });
     });
     return <span data-testid="picker" data-hovered={String(hovered)} />;
@@ -233,7 +233,7 @@ it("jumps to the workspace a hold slides to", () => {
   // The places under the workspaces are beside each other.
   act(() => h.pan.onPanResponderGrant?.(event, at(0, 0)));
   act(() => h.pan.onPanResponderMove?.(event, at(20, 80, 20)));
-  act(() => h.pan.onPanResponderRelease?.(event, at(140, 360)));
+  act(() => h.pan.onPanResponderRelease?.(event, at(140, 406)));
   expect(h.router.navigate).toHaveBeenCalledExactlyOnceWith("/settings/agents");
 });
 

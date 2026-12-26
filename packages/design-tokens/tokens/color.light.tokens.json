@@ -56,14 +56,16 @@
       "tasks": { "$value": "{palette.violet.600}" },
       "mail": { "$value": "{palette.pink.700}" },
       "calendar": { "$value": "{palette.blue.600}" },
-      "finances": { "$value": "{palette.emerald.700}" }
+      "finances": { "$value": "{palette.emerald.700}" },
+      "notes": { "$value": "{palette.amber.700}" }
     },
     "workspace-fill": {
       "$description": "Solid workspace icon tiles. The same in both themes.",
       "tasks": { "$value": "{palette.violet.600}" },
       "mail": { "$value": "{palette.pink.700}" },
       "calendar": { "$value": "{palette.blue.600}" },
-      "finances": { "$value": "{palette.emerald.700}" }
+      "finances": { "$value": "{palette.emerald.700}" },
+      "notes": { "$value": "{palette.amber.700}" }
     }
   }
 }

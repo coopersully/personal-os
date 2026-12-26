@@ -328,8 +328,8 @@ export const icloudNamesSchema = z.strictObject({
         id: icloudIdSchema,
         path: icloudPathSchema,
         size: bytesSchema,
-        /** Seconds since 1970, as the Mac's disk has it. */
-        changed: z.int().nonnegative(),
+        /** Seconds since 1970, as the Mac's disk has it. Below zero for an older date. */
+        changed: z.int(),
       }),
     )
     .max(1_000),
@@ -350,7 +350,7 @@ export const icloudOrderSchema = z.strictObject({
   /** Null for the trash. */
   to: icloudPathSchema.nullable(),
   size: bytesSchema,
-  changed: z.int().nonnegative(),
+  changed: z.int(),
   undo: z.boolean(),
 });
 export type ICloudOrder = z.infer<typeof icloudOrderSchema>;

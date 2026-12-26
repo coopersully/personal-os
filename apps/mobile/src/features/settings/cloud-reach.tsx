@@ -53,7 +53,8 @@ function Reach({
           label={
             provider !== "icloud" ? `Continue to ${name}` : change.pending ? "Saving…" : "Save"
           }
-          disabled={change.pending || reach === now}
+          // Until the account is here, what it has now is a guess, and saving a guess could turn names off.
+          disabled={change.pending || reach === now || (provider === "icloud" && !account)}
           onPress={() =>
             provider === "icloud"
               ? void change

@@ -249,6 +249,8 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
         lines: [
           "You decide for each account whether agents may read files or change them. They start switched off.",
           "Moving and renaming happen right away. Putting files in the trash waits for your yes. Both can be undone for 30 days.",
+          "In iCloud your Mac makes the changes, so they wait until it’s awake. After a week nohmi gives up on them.",
+          "If another Mac takes over iCloud, agents are off until you let them in again.",
           "Agents can’t use Google files in nohmi yet.",
         ],
       },

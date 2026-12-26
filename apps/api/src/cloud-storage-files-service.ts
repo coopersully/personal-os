@@ -381,7 +381,11 @@ export function createCloudStorageFilesService(options: {
       canUndo:
         recent &&
         account.grantedAccess === "change" &&
-        rows.some(({ status }) => status === "done"),
+        // The Mac that made an iCloud change is the only one that can take it back.
+        rows.some(
+          ({ revision, status }) =>
+            status === "done" && (account.provider !== "icloud" || revision !== ""),
+        ),
       bytes: rows.reduce((sum, { size, status }) => sum + (status === "failed" ? 0 : size), 0),
       createdAt: first.createdAt.toISOString(),
       files: rows.map(({ fromPath, problem, size, status, toPath }) => ({

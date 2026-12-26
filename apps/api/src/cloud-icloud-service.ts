@@ -5,7 +5,7 @@ import {
   type Database,
 } from "@personal-os/database";
 import type { ICloudNames, ICloudOrder, ICloudResult, ICloudWork } from "@personal-os/domain";
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 
 type AccountRow = typeof cloudStorageAccounts.$inferSelect;
@@ -59,7 +59,10 @@ export function createICloudService({ db, now }: { db: Database; now: () => Date
       : account;
   }
 
-  /** A file's id only means something on its own Mac, so a new one starts from nothing. */
+  /**
+   * A file's id only means something on its own Mac, so a new one starts from nothing. It could be
+   * signed in to another Apple account too, so the person lets agents in again themselves.
+   */
   async function takeOver(tx: Transaction, account: AccountRow, mac: Mac): Promise<AccountRow> {
     await tx.delete(cloudStorageFiles).where(eq(cloudStorageFiles.accountId, account.id));
     await tx
@@ -71,9 +74,19 @@ export function createICloudService({ db, now }: { db: Database; now: () => Date
           inArray(cloudStorageChanges.status, ["asked", "waiting"]),
         ),
       );
+    // Without its revision a change can't be undone: the new Mac doesn't know that file.
+    await tx
+      .update(cloudStorageChanges)
+      .set({
+        revision: "",
+        problem: sql`case when ${cloudStorageChanges.status} = 'undoing' then 'Another Mac reads iCloud now.' else ${cloudStorageChanges.problem} end`,
+        status: sql`case when ${cloudStorageChanges.status} = 'undoing' then 'done' else ${cloudStorageChanges.status} end`,
+      })
+      .where(eq(cloudStorageChanges.accountId, account.id));
     const [taken] = await tx
       .update(cloudStorageAccounts)
       .set({
+        ...(account.filesHeldAt ? { agentAccess: "off" as const } : {}),
         filesBlocked: false,
         filesComputerId: mac.id,
         filesCursor: null,
@@ -95,12 +108,22 @@ export function createICloudService({ db, now }: { db: Database; now: () => Date
         and(
           eq(cloudStorageChanges.id, result.id),
           eq(cloudStorageChanges.accountId, account.id),
-          inArray(cloudStorageChanges.status, ["waiting", "undoing"]),
+          // What the Mac did counts, also when nohmi had already given up waiting to hear it.
+          or(
+            eq(cloudStorageChanges.status, result.undo ? "undoing" : "waiting"),
+            result.ok
+              ? and(
+                  eq(cloudStorageChanges.status, result.undo ? "done" : "failed"),
+                  isNotNull(cloudStorageChanges.triedAt),
+                  ne(cloudStorageChanges.revision, ""),
+                )
+              : undefined,
+          ),
         ),
       )
       .for("update");
-    const undoing = row?.status === "undoing";
-    if (!row || undoing !== result.undo) return;
+    if (!row) return;
+    const undoing = result.undo;
     if (!result.ok) {
       await tx
         .update(cloudStorageChanges)
@@ -297,7 +320,24 @@ export function createICloudService({ db, now }: { db: Database; now: () => Date
           await update({ filesBlocked: true, filesCursor: null });
           return;
         }
-        const files = [...new Map(page.files.map((file) => [file.id, file])).values()];
+        // A list being made can still hold what went to the trash in the meantime.
+        const trashed = await tx
+          .select({ id: cloudStorageChanges.remoteId })
+          .from(cloudStorageChanges)
+          .where(
+            and(
+              eq(cloudStorageChanges.accountId, account.id),
+              eq(cloudStorageChanges.kind, "trash"),
+              eq(cloudStorageChanges.status, "done"),
+              gte(cloudStorageChanges.finishedAt, startedAt),
+            ),
+          );
+        const gone = new Set(trashed.map(({ id }) => id));
+        const files = [
+          ...new Map(
+            page.files.filter(({ id }) => !gone.has(id)).map((file) => [file.id, file]),
+          ).values(),
+        ];
         if (files.length)
           await tx
             .insert(cloudStorageFiles)

@@ -8,6 +8,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -134,6 +135,40 @@ describe("listing iCloud Drive", () => {
 });
 
 describe("changing iCloud files", () => {
+  it("says a file moved even when it couldn't keep a note of it", () => {
+    put("a.txt");
+    const one = host();
+    const asked = order("move", "/a.txt", "/b.txt");
+    // A folder in the note's place, so writing it fails.
+    mkdirSync(join(one.folder, `icloud/${id}.done.json/taken`), { recursive: true });
+    expect(change(one, asked)).toEqual({ id, undo: false, ok: true, path: "/b.txt" });
+    expect(existsSync(join(root, "b.txt"))).toBe(true);
+  });
+
+  it("puts back a file that took the asked one's place at the last moment", () => {
+    put("a.txt", "mine");
+    put("other.txt", "else");
+    const one = host();
+    const asked = order("move", "/a.txt", "/Taxes/a.txt");
+    // Swaps the two right after the check, where the new folder is about to be made.
+    const swap = `rename "$root/a.txt", "$root/kept.txt"; rename "$root/other.txt", "$root/a.txt";`;
+    const sh = (command: string) =>
+      one.sh(command.replace("my $at = $base;", `${swap} my $at = $base;`));
+    expect(change({ ...one, sh }, asked).reason).toBe("The file changed since nohmi last looked.");
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("else");
+    expect(existsSync(join(root, "Taxes/a.txt"))).toBe(false);
+  });
+
+  it("lists and moves a file dated before 1970", () => {
+    put("old.txt");
+    const long = new Date(-1_000_000);
+    utimesSync(join(root, "old.txt"), long, long);
+    const one = host();
+    reporter.sendNames(one, list, now);
+    expect(names(one)).toMatchObject([{ changed: -1000 }]);
+    expect(change(one, order("move", "/old.txt", "/Old/old.txt")).ok).toBe(true);
+  });
+
   it("moves a file into a new folder, never over another one", () => {
     put("scan.pdf", "mine");
     put("Taxes/w2.pdf", "theirs");

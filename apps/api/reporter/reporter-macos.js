@@ -478,6 +478,8 @@ my $json = JSON::PP->new->utf8->canonical;
 my $whole = qr/\.(app|band|bundle|fcpbundle|key|logicx|musiclibrary|numbers|pages|photoslibrary|playground|rtfd|xcodeproj|xcworkspace)$/i;
 sub names { my ($at) = @_;
   opendir(my $folder, $at) or return ($!{EPERM} || $!{EACCES} || $!{ENOENT}) ? () : die "unread\n";
+  # A link that took the folder's place a moment ago leads somewhere else.
+  return () if -l $at;
   return grep { $_ ne "." && $_ ne ".." } readdir $folder }
 sub weigh { my ($at) = @_; my @is = lstat $at or return; my ($size, $changed) = (0, $is[9]);
   if (-d _) { for (names($at)) { my ($more, $when) = weigh("$at/$_") or next; $size += $more; $changed = $when if $when > $changed } }
@@ -499,7 +501,7 @@ while (defined(my $in = pop @left)) {
     my ($size, $changed, $id) = weigh("$root$path") or next;
     my $text = eval { decode("UTF-8", $path, 1 | 8) } or next;
     next if length($text) > 1000;
-    push @files, { id => "$id", path => $text, size => $size + 0, changed => $changed > 0 ? $changed + 0 : 0 };
+    push @files, { id => "$id", path => $text, size => $size + 0, changed => $changed + 0 };
     part(0) if @files > 1000 } }
 part(1); print $parts;
 `;
@@ -535,7 +537,10 @@ say_no("That name can’t be used.") if !defined $name || $name eq "" || $name =
 my ($call, $here, $never) = $^O eq "darwin" ? (488, -2, 4) : (316, -100, 1);
 for my $number (1 .. 50) {
   my $free = $numbered->($number); my $goal = "$at/$free";
-  $answer->($free) if syscall($call, $here, $from, $here, $goal, $never) == 0;
+  if (syscall($call, $here, $from, $here, $goal, $never) == 0) {
+    $answer->($free) if ((lstat $goal)[1] // "") eq $id;
+    # Another file took its place since the check above, so that one goes back where it was.
+    say_no(syscall($call, $here, $goal, $here, $from, $never) == 0 ? "The file changed since nohmi last looked." : "Another file was moved in its place.") }
   $!{EEXIST} or say_no("macOS didn’t let nohmi move it.") }
 say_no("Every name like that is taken.");
 `;
@@ -621,7 +626,12 @@ function changeICloud(host, order, now) {
       if (/no longer there/.test(answer.reason)) answer.reason = "It is no longer in the trash.";
     } else answer = move(`${root}${from}`, to);
     if (answer.reason) throw told(answer.reason);
-    save({ ...answer, done: true });
+    try {
+      save({ ...answer, done: true });
+    } catch (error) {
+      // The file did move, so that is still the answer.
+      note(host, now, `iCloud ${kind}: ${error?.message ?? error}`);
+    }
     return { id, undo, ok: true, path: answer.path };
   } catch (error) {
     note(host, now, `iCloud ${kind}: ${error?.message ?? error}`);

@@ -46,12 +46,20 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 - [ ] Deferred by Cooper on December 25: register nohmi with Dropbox and set `DROPBOX_CLIENT_ID`
       and `DROPBOX_CLIENT_SECRET` in production. Until then Dropbox is not offered.
 - [x] (Dec 25) Turn on the Drive API in nohmi's Google project and declare the two Drive permissions.
+- [x] (Dec 26) Fix what the review of PR 810 found, before any Mac gets the new reporter: saving before
+      the account loaded could turn names off, a Mac's late answer was dropped, a second Mac could be
+      sent the first one's undo or inherit its agent access, a list in progress could bring back a
+      trashed file, and a move counted as failed when only its note couldn't be written.
 - [ ] Set the reporter up again on the Macs, so they read iCloud.
 - [ ] Link each real account once and compare its numbers with the provider's own page.
 - [ ] See the pages in a new iPhone build.
 
 ## Not in this change
 
+- Calling back a move a Mac already picked up. Turning agents down stops what still waits; a move the
+  Mac did in that moment is shown as done and can be undone.
+- Rolling the server back below PR 810 once a Mac has reporter version 2. The older server refuses its
+  reports, so the Macs would need the older reporter too.
 - Opening what is inside an iCloud file. An agent can find, move and trash it.
 - Agents in Google files. That waits for an answer on Google's
   [AI agent rule](google-agent-access.md) of February 1, 2027.

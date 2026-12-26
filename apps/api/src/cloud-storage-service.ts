@@ -285,7 +285,7 @@ export function createCloudStorageService(options: {
           ? null
           : row.filesBlocked
             ? "blocked"
-            : row.filesComputerId
+            : row.filesReadAt
               ? "ready"
               : "waiting",
       totalBytes,
@@ -691,6 +691,12 @@ export function createCloudStorageService(options: {
       context: MutationContext,
     ): Promise<void> {
       await db.transaction(async (tx) => {
+        // Held until the end, so a list that is coming in can't bring back names this turns off.
+        await tx
+          .select({ id: cloudStorageAccounts.id })
+          .from(cloudStorageAccounts)
+          .where(eq(cloudStorageAccounts.id, id))
+          .for("update");
         const row = await ownedAccount(context.principal.userId, id, tx);
         const order = cloudAgentAccessSchema.options;
         if (
@@ -719,7 +725,7 @@ export function createCloudStorageService(options: {
         await tx
           .update(cloudStorageAccounts)
           .set({
-            ...(input.agentAccess ? { agentAccess: input.agentAccess } : {}),
+            ...(input.agentAccess && names !== "totals" ? { agentAccess: input.agentAccess } : {}),
             ...(names === "files" ? { detail: names, grantedAccess: "change" as const } : {}),
             ...(totalBytes === null
               ? {}

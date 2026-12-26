@@ -778,6 +778,12 @@ describe("adding storage", () => {
     );
     expect(h.api.connectCloud).not.toHaveBeenCalled();
   });
+  it("doesn’t save iCloud’s reach before it knows what it is now", async () => {
+    h.params = { provider: "icloud", id: "icloud-1" };
+    show(<CloudReachScreen />, storage({ accounts: [] }));
+    await press("Only how full it is", "radio");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  });
   it("refuses a provider it doesn’t know", () => {
     h.params = { provider: "icloud" };
     show(<CloudReachScreen />);

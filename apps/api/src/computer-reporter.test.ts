@@ -187,6 +187,19 @@ describe("the Mac reporter", () => {
     expect([off, signedOut].map(({ sent }) => sent[0]?.icloudFiles)).toEqual([false, false]);
   });
 
+  it("gives up on iCloud after a while, and never measures twice at once", () => {
+    const one = mac({ can: [] }, [{}]);
+    reporter.tick(one.host, now);
+    const quota = one.commands.find((command) => command.includes("brctl quota")) ?? "";
+    // The same command with a program that takes its time, and a shorter wait.
+    const slow = quota.replace("alarm 20", "alarm 1").replace("/usr/bin/brctl quota", "sleep 30");
+    // Stopped by its own alarm, not by this test's limit.
+    expect(spawnSync("sh", ["-c", slow], { timeout: 10_000 }).status).toBe(142);
+    expect(one.commands.find((command) => command.includes("measure >"))).toMatch(
+      /^pgrep -f 'reporter\.js measur\[e\]' >\/dev\/null \|\| nohup /,
+    );
+  });
+
   it("says what came of an iCloud change in the same visit", () => {
     const change = {
       id,
@@ -268,7 +281,7 @@ describe("the Mac reporter", () => {
     ];
     const one = mac({ can: ["wake"] }, [{ orders: [{ id, kind: "wake", wake }] }, {}]);
     reporter.tick(one.host, now);
-    const packets = one.commands.filter((command) => command.includes("perl"));
+    const packets = one.commands.filter((command) => command.includes("echo sent"));
     expect(packets).toHaveLength(1);
     expect(packets[0]).toMatch(
       /^sudo -n \/usr\/bin\/perl .* 02:00:00:00:00:09 192\.0\.2\.255 && echo sent$/,
@@ -279,7 +292,7 @@ describe("the Mac reporter", () => {
     const elsewhere = [{ mac: "02:00:00:00:00:09", broadcast: "198.51.100.7" }];
     const away = mac({ can: ["wake"] }, [{ orders: [{ id, kind: "wake", wake: elsewhere }] }, {}]);
     reporter.tick(away.host, now);
-    const packet = away.commands.find((command) => command.includes("perl"));
+    const packet = away.commands.find((command) => command.includes("echo sent"));
     expect(packet).toContain("02:00:00:00:00:09 255.255.255.255 && echo sent");
     expect(packet).not.toContain("198.51.100.7");
 
@@ -303,7 +316,9 @@ describe("the Mac reporter", () => {
       [[/^ifconfig/, loop]],
     );
     reporter.tick(one.host, now);
-    const command = one.commands.find((line) => line.includes("perl"))?.replace(/^sudo -n /, "");
+    const command = one.commands
+      .find((line) => line.includes("echo sent"))
+      ?.replace(/^sudo -n /, "");
     expect(execFileSync("sh", ["-c", command ?? ""], { encoding: "utf8" })).toBe("sent\n");
     const nowhere = command?.replaceAll(/127\.255\.255\.255|255\.255\.255\.255/g, "0.0.0.300");
     expect(spawnSync("sh", ["-c", nowhere ?? ""]).status).not.toBe(0);

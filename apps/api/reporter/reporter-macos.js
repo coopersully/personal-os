@@ -712,14 +712,18 @@ function tick(host, now) {
     if (!state.measuringAt || now - state.measuringAt > 6 * HOUR) {
       state.measuringAt = now;
       host.tried(
-        `nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} measure >/dev/null 2>&1 &`,
+        // One at a time: on a busy Mac with millions of files, the last one may still be going.
+        `pgrep -f 'reporter.js measur[e]' >/dev/null || nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} measure >/dev/null 2>&1 &`,
       );
     }
   }
   const able = abilities(host, settings);
   let icloud = null;
   if (!state.icloudAt || now - state.icloudAt > HOUR) {
-    icloud = icloudOf(host.tried("/usr/bin/brctl quota 2>/dev/null"));
+    // Some Macs never answer this, and macOS starts no other report while one is waiting.
+    icloud = icloudOf(
+      host.tried(`/usr/bin/perl -e 'alarm 20; exec @ARGV' /usr/bin/brctl quota 2>/dev/null`),
+    );
     state.icloudAt = now;
     state.icloud = icloud !== null;
   }

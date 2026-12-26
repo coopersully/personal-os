@@ -102,4 +102,9 @@ from a direct link stays open after saving.
 
 - [x] Two iPhone builds were thrown away on Dec 25 because the MacBook was offline, then closed, while
   Apple's servers were needed to sign them. The compiled app is now kept and signed on a later pass.
-- [ ] Copy the new `ship.mjs` and `plan.mjs` to the MacBook after merging.
+- [x] Copy the new `ship.mjs` and `plan.mjs` to the MacBook after merging.
+
+## Calendar browser test failed late at night
+
+- [x] Main failed at a4be3c56 around 11:45 PM New York time. The sample evening event then ends at midnight,
+  and the test moved it 15 minutes later, which draws it once per day. It now moves the event earlier.

@@ -1838,6 +1838,14 @@ export const cloudStorageAccounts = pgTable(
     /** When the full listing in progress began. Files not seen since then are gone. */
     filesStartedAt: timestamp("files_started_at", { withTimezone: true }),
     filesReadAt: timestamp("files_read_at", { withTimezone: true }),
+    /** iCloud only: the Mac whose file ids these are. Another one starts the names over. */
+    filesComputerId: uuid("files_computer_id").references(() => computers.id, {
+      onDelete: "set null",
+    }),
+    /** When that Mac last said it can still look after them. Another may once this is days ago. */
+    filesHeldAt: timestamp("files_held_at", { withTimezone: true }),
+    /** macOS doesn't let that Mac open iCloud Drive. */
+    filesBlocked: boolean("files_blocked").notNull().default(false),
     ...timestamps,
   },
   (table) => [
@@ -1955,6 +1963,7 @@ export const cloudStorageChanges = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     /** When it was last sent to the provider, so two passes never send it at once. */
     triedAt: timestamp("tried_at", { withTimezone: true }),
+    /** When it ended. While it waits, when the person said yes or asked to undo it. */
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
   (table) => [

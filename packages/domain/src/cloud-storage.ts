@@ -68,6 +68,13 @@ export const cloudAccountSchema = z.object({
   readAt: isoDateTimeSchema.nullable(),
   /** The Mac that read it, for iCloud. */
   readBy: z.string().nullable(),
+  /**
+   * How a Mac gets on with iCloud's file names, and null everywhere else.
+   * - `waiting`: they are on, and no Mac has started. An older reporter can't.
+   * - `blocked`: macOS doesn't let that Mac open iCloud Drive.
+   * - `ready`: a Mac looks after them.
+   */
+  names: z.enum(["waiting", "blocked", "ready"]).nullable(),
   /** Null when the plan has no limit, or none is known. */
   totalBytes: bytesSchema.nullable(),
   /** True when nohmi worked the plan out from the space left and the person hasn't confirmed it. */
@@ -289,6 +296,8 @@ export type AnswerCloudQuestionInput = z.infer<typeof answerCloudQuestionInputSc
 export const updateCloudAccountInputSchema = z
   .strictObject({
     agentAccess: cloudAgentAccessSchema.optional(),
+    /** iCloud only: with nothing to sign in to, a Mac may read file names once the person says so. */
+    detail: cloudDetailSchema.optional(),
     /** iCloud only: Apple does not say which plan someone has. */
     totalBytes: z.int().positive().optional(),
   })
@@ -303,6 +312,64 @@ export const icloudReadingSchema = z.strictObject({
   driveFiles: z.int().nonnegative().nullable(),
 });
 export type ICloudReading = z.infer<typeof icloudReadingSchema>;
+
+const icloudIdSchema = z.string().regex(/^\d{1,20}$/);
+/** A path inside iCloud Drive, as the Mac writes it. */
+const icloudPathSchema = z.string().min(2).max(1_024).startsWith("/");
+
+/** One part of a full list of iCloud Drive, or word that macOS wouldn't open it. */
+export const icloudNamesSchema = z.strictObject({
+  /** The list nohmi asked for. Parts of an older one are refused. */
+  list: idSchema,
+  blocked: z.boolean().default(false),
+  files: z
+    .array(
+      z.strictObject({
+        id: icloudIdSchema,
+        path: icloudPathSchema,
+        size: bytesSchema,
+        /** Seconds since 1970, as the Mac's disk has it. Below zero for an older date. */
+        changed: z.int(),
+      }),
+    )
+    .max(1_000),
+  done: z.boolean(),
+});
+export type ICloudNames = z.infer<typeof icloudNamesSchema>;
+
+/** Whether a new path would hide a file or stop iCloud from keeping it, such as in its own trash. */
+export const icloudHides = (path: string) =>
+  path.split("/").some((part) => /^\.|\.(icloud|nosync|tmp)$/i.test(part));
+
+/** One file for the Mac to move. The Mac checks it is still the same file, and never replaces one. */
+export const icloudOrderSchema = z.strictObject({
+  id: idSchema,
+  kind: z.enum(["move", "trash", "restore"]),
+  file: icloudIdSchema,
+  from: icloudPathSchema,
+  /** Null for the trash. */
+  to: icloudPathSchema.nullable(),
+  size: bytesSchema,
+  changed: z.int(),
+  undo: z.boolean(),
+});
+export type ICloudOrder = z.infer<typeof icloudOrderSchema>;
+export const icloudResultSchema = z.strictObject({
+  id: idSchema,
+  /** As the order had it, so a late answer to a change never counts as the answer to its undo. */
+  undo: z.boolean(),
+  ok: z.boolean(),
+  /** Where the file is now. Null in the trash. */
+  path: icloudPathSchema.nullable().optional(),
+  reason: z.string().trim().max(200).optional(),
+});
+export type ICloudResult = z.infer<typeof icloudResultSchema>;
+/** What a Mac is asked to do for iCloud: list the names again, and make these changes. */
+export const icloudWorkSchema = z.strictObject({
+  list: idSchema.nullable(),
+  changes: z.array(icloudOrderSchema),
+});
+export type ICloudWork = z.infer<typeof icloudWorkSchema>;
 
 const GB = 1024 ** 3;
 const TB = 1024 ** 4;

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import {
   answerComputerQuestionSchema,
   computerReportSchema,
+  icloudNamesSchema,
   idSchema,
   pairComputerSchema,
   runComputerActionSchema,
@@ -96,16 +97,24 @@ export function registerComputerReportRoutes({
 }: {
   app: Hono<AppEnv>;
   apiBaseUrl: string;
-  computers: Pick<Computers, "pair" | "report">;
+  computers: Pick<Computers, "icloudNames" | "pair" | "report">;
   scriptFolder: URL;
 }) {
   const base = "/v1/computer-reports";
-  const limit = bodyLimit({
-    maxSize: 128 * 1024,
-    onError: () => {
-      throw new HTTPException(413, { message: "This report is too large." });
-    },
-  });
+  const upTo = (maxSize: number) =>
+    bodyLimit({
+      maxSize,
+      onError: () => {
+        throw new HTTPException(413, { message: "This report is too large." });
+      },
+    });
+  const limit = upTo(128 * 1024);
+  const tokenOf = (c: Context<AppEnv>) => {
+    const authorization = c.req.header("authorization");
+    if (!authorization?.startsWith("Computer "))
+      throw new AppError("unauthorized", "This computer is no longer in nohmi.");
+    return authorization.slice("Computer ".length).trim();
+  };
   for (const [path, file] of Object.entries(scripts))
     app.get(`${base}/${path}`, async (c) => {
       const text = await readFile(new URL(file, scriptFolder), "utf8");
@@ -116,15 +125,12 @@ export function registerComputerReportRoutes({
   app.post(`${base}/pair`, limit, async (c) =>
     c.json(await computers.pair(await parseBody(c, pairComputerSchema), c.get("requestId")), 201),
   );
-  app.post(base, limit, async (c) => {
-    const authorization = c.req.header("authorization");
-    if (!authorization?.startsWith("Computer "))
-      throw new AppError("unauthorized", "This computer is no longer in nohmi.");
-    return c.json(
-      await computers.report(
-        authorization.slice("Computer ".length).trim(),
-        await parseBody(c, computerReportSchema),
-      ),
-    );
+  app.post(base, limit, async (c) =>
+    c.json(await computers.report(tokenOf(c), await parseBody(c, computerReportSchema))),
+  );
+  // A thousand names at a time, each up to a kilobyte and twice that once written as JSON.
+  app.post(`${base}/icloud-names`, upTo(4 * 1024 * 1024), async (c) => {
+    await computers.icloudNames(tokenOf(c), await parseBody(c, icloudNamesSchema));
+    return c.body(null, 204);
   });
 }

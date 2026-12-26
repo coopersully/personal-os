@@ -1,16 +1,17 @@
 import { cloudProviderNames } from "@personal-os/domain";
-import { type Href, Redirect, useLocalSearchParams } from "expo-router";
+import { type Href, Redirect, router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { PageTitle, RowGroup } from "../tasks/page-parts";
 import { ChoiceRow } from "./choice-row";
 import { useCloudChange, useCloudStorage } from "./cloud-data";
-import { cloudBack } from "./cloud-storage";
+import { cloudAccountPath, cloudBack } from "./cloud-storage";
 import { PageBar, PageButton, PageNote, PhonePage } from "./phone-page";
 
 const home = "/settings/cloud-storage" as Href;
 const seen = {
   google: "The total, Drive and the trash. Enough to warn you before Gmail stops getting mail.",
   dropbox: "The total and your plan. Enough to warn you before files stop syncing.",
+  icloud: "The total. Enough to warn you before backups and photos stop.",
 };
 
 /** What nohmi may see, asked before the provider asks. */
@@ -20,7 +21,8 @@ export function CloudReachScreen() {
     address?: string;
     id?: string;
   }>();
-  return provider === "google" || provider === "dropbox" ? (
+  // iCloud has no sign-in, so there is only an account to change.
+  return provider === "google" || provider === "dropbox" || (provider === "icloud" && id) ? (
     <Reach provider={provider} address={address} id={id} />
   ) : (
     <Redirect href={home} />
@@ -32,7 +34,7 @@ function Reach({
   address,
   id,
 }: {
-  provider: "google" | "dropbox";
+  provider: "google" | "dropbox" | "icloud";
   address: string | undefined;
   id: string | undefined;
 }) {
@@ -48,14 +50,27 @@ function Reach({
       footer={
         <PageButton
           primary
-          label={`Continue to ${name}`}
-          disabled={change.pending || reach === now}
+          label={
+            provider !== "icloud" ? `Continue to ${name}` : change.pending ? "Saving…" : "Save"
+          }
+          // Until the account is here, what it has now is a guess, and saving a guess could turn names off.
+          disabled={change.pending || reach === now || (provider === "icloud" && !account)}
           onPress={() =>
-            change.signIn({
-              provider,
-              reach,
-              ...(provider === "google" && address ? { address } : {}),
-            })
+            provider === "icloud"
+              ? void change
+                  .save((api) => api.updateCloudAccount(id ?? "", { detail: reach }))
+                  .then(
+                    ({ ok }) =>
+                      ok &&
+                      (router.canGoBack()
+                        ? router.back()
+                        : router.replace(cloudAccountPath(id ?? ""))),
+                  )
+              : change.signIn({
+                  provider,
+                  reach,
+                  ...(provider === "google" && address ? { address } : {}),
+                })
           }
         />
       }
@@ -78,9 +93,13 @@ function Reach({
       </RowGroup>
       <PageNote
         text={
-          account && account.agentAccess !== "off"
-            ? "Changing this turns agents off for this account until you allow them again."
-            : `${name} asks you to sign in and confirm. Agents get nothing until you turn them on.`
+          provider === "icloud"
+            ? reach === "files"
+              ? "One of your Macs reads the names. macOS asks you there, one time, whether that’s okay. Agents get nothing until you turn them on."
+              : "nohmi forgets the file names it had, and agents lose access."
+            : account && account.agentAccess !== "off"
+              ? "Changing this turns agents off for this account until you allow them again."
+              : `${name} asks you to sign in and confirm. Agents get nothing until you turn them on.`
         }
       />
     </PhonePage>

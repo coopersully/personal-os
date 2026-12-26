@@ -618,7 +618,7 @@ export function TaskListScreen({
     </>
   );
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
+    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       {inHeader && (
         <Stack.Screen
           options={{

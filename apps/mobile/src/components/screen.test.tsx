@@ -23,13 +23,17 @@ vi.mock("react-native", async () => {
     ...native,
     Platform: h.platform,
     Animated: { View: native.View },
-    View: ({ children, style }: PropsWithChildren<{ style?: unknown }>) => {
+    View: ({
+      children,
+      style,
+      collapsable,
+    }: PropsWithChildren<{ style?: unknown; collapsable?: boolean }>) => {
       const bottom = [style]
         .flat(3)
         .map((entry) => (entry as { paddingBottom?: number } | undefined)?.paddingBottom)
         .findLast((value) => value !== undefined);
       if (bottom !== undefined) h.fixed = bottom;
-      return <div>{children}</div>;
+      return <div data-collapsable={collapsable}>{children}</div>;
     },
     ScrollView: ({ children, ...props }: PropsWithChildren<Record<string, unknown>>) => {
       h.scroll = props;
@@ -86,6 +90,10 @@ it.each([true, false])(
           Account
         </Screen>
       </HeaderRoom>,
+    );
+    // iOS finds the scroll view, and drops its own header line, only through a view it can see.
+    expect(document.querySelector('[data-collapsable="false"]')).toContainElement(
+      screen.getByTestId("scroll"),
     );
     expect(h.scroll).toMatchObject({
       contentInsetAdjustmentBehavior: "never",

@@ -46,7 +46,7 @@ utun4: flags=8051<UP> mtu 1280
 
 function mac(
   settings: unknown,
-  answers: { status?: number; orders?: Order[] }[],
+  answers: { status?: number; orders?: Order[]; icloud?: unknown }[],
   printed: [RegExp, string | (() => string)][] = [],
 ) {
   const files = new Map<string, string>([["settings.json", JSON.stringify(settings)]]);
@@ -95,8 +95,8 @@ function mac(
     }
     if (command.startsWith("curl")) {
       sent.push(computerReportSchema.parse(JSON.parse(files.get("report.json") ?? "")));
-      const { status = 200, orders = [] } = answers.shift() ?? {};
-      return `${JSON.stringify({ orders })}\n${status}`;
+      const { status = 200, orders = [], icloud } = answers.shift() ?? {};
+      return `${JSON.stringify({ orders, icloud })}\n${status}`;
     }
     const found = [...printed, ...plain].find(([pattern]) => pattern.test(command));
     if (!found) return "";
@@ -172,6 +172,37 @@ describe("the Mac reporter", () => {
       },
       reading: { battery: { healthPercent: 88 } },
     });
+  });
+
+  it("offers iCloud files only with iCloud and its settings behind it, and lists when asked", () => {
+    const quota: [RegExp, string][] = [[/brctl quota/, "9 bytes of quota remaining"]];
+    const one = mac({ can: [] }, [{ icloud: { list: id, changes: [] } }], quota);
+    reporter.tick(one.host, now);
+    expect(one.sent).toMatchObject([{ reporter: "2", icloudFiles: true, icloudResults: [] }]);
+    expect(one.commands.at(-1)).toMatch(new RegExp(`reporter.js' names ${id} >/dev/null 2>&1 &$`));
+    const off = mac({ can: [], icloud: false }, [{}], quota);
+    reporter.tick(off.host, now);
+    const signedOut = mac({ can: [] }, [{}]);
+    reporter.tick(signedOut.host, now);
+    expect([off, signedOut].map(({ sent }) => sent[0]?.icloudFiles)).toEqual([false, false]);
+  });
+
+  it("says what came of an iCloud change in the same visit", () => {
+    const change = {
+      id,
+      kind: "move",
+      from: "/a",
+      to: "/../b",
+      file: "1",
+      size: 1,
+      changed: 1,
+      undo: false,
+    };
+    const one = mac({ can: [] }, [{ icloud: { list: null, changes: [change] } }, {}]);
+    reporter.tick(one.host, now);
+    expect(one.sent[1]?.icloudResults).toEqual([
+      { id, undo: false, ok: false, reason: "That path can’t be used." },
+    ]);
   });
 
   it("leaves out the guarded folders of another account's home as well", () => {

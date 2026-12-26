@@ -21,11 +21,26 @@ import {
   type CloudChangeStatus,
   type CloudFile,
   type CloudFiles,
+  icloudHides,
   type OpenedCloudFile,
   type SearchCloudFilesInput,
   searchCloudFilesInputSchema,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { actingApp } from "./acting-app.js";
 import { auditValues } from "./audit.js";
@@ -94,6 +109,8 @@ const addressOf = (
     if (label) url.searchParams.set("authuser", label);
     return url.href;
   }
+  // Apple has no address for one file.
+  if (provider === "icloud") return "https://www.icloud.com/iclouddrive/";
   const folder = (file.folder ?? "").split("/").map(encodeURIComponent).join("/");
   return `https://www.dropbox.com/home${folder}?preview=${encodeURIComponent(file.name)}`;
 };
@@ -364,7 +381,11 @@ export function createCloudStorageFilesService(options: {
       canUndo:
         recent &&
         account.grantedAccess === "change" &&
-        rows.some(({ status }) => status === "done"),
+        // The Mac that made an iCloud change is the only one that can take it back.
+        rows.some(
+          ({ revision, status }) =>
+            status === "done" && (account.provider !== "icloud" || revision !== ""),
+        ),
       bytes: rows.reduce((sum, { size, status }) => sum + (status === "failed" ? 0 : size), 0),
       createdAt: first.createdAt.toISOString(),
       files: rows.map(({ fromPath, problem, size, status, toPath }) => ({
@@ -564,6 +585,11 @@ export function createCloudStorageFilesService(options: {
 
     async open(context: MutationContext, accountId: string, id: string): Promise<OpenedCloudFile> {
       const account = await reachable(db, context.principal, accountId, "read");
+      if (account.provider === "icloud")
+        throw new AppError(
+          "conflict",
+          "nohmi can’t open iCloud files yet. It can find, move and trash them.",
+        );
       const [found] = await files().where(
         and(
           eq(cloudStorageFiles.accountId, accountId),
@@ -590,6 +616,14 @@ export function createCloudStorageFilesService(options: {
       const batchId = crypto.randomUUID();
       await db.transaction(async (tx) => {
         const account = await reachable(tx, principal, input.accountId, "change");
+        if (
+          account.provider === "icloud" &&
+          input.files.some((file) => "moveTo" in file && icloudHides(file.moveTo))
+        )
+          throw new AppError(
+            "invalid_request",
+            "iCloud would hide a file there. Leave out names that start with a dot or end in .nosync, .icloud or .tmp.",
+          );
         const ids = input.files.map((file) => file.id);
         const known = await tx
           .select()
@@ -657,7 +691,7 @@ export function createCloudStorageFilesService(options: {
       await db.transaction(async (tx) => {
         const answered = await tx
           .update(cloudStorageChanges)
-          .set(yes ? { status: "waiting" } : { status: "declined", finishedAt: now() })
+          .set({ status: yes ? "waiting" : "declined", finishedAt: now() })
           .where(
             and(eq(cloudStorageChanges.batchId, batchId), eq(cloudStorageChanges.status, "asked")),
           )
@@ -714,6 +748,14 @@ export function createCloudStorageFilesService(options: {
               .where(
                 and(
                   inArray(cloudStorageChanges.status, ["waiting", "undoing"]),
+                  // iCloud's changes wait for the person's Mac to come and get them.
+                  notInArray(
+                    cloudStorageChanges.accountId,
+                    db
+                      .select({ id: cloudStorageAccounts.id })
+                      .from(cloudStorageAccounts)
+                      .where(eq(cloudStorageAccounts.provider, "icloud")),
+                  ),
                   or(
                     isNull(cloudStorageChanges.triedAt),
                     lt(cloudStorageChanges.triedAt, new Date(at.getTime() - RETRY_MS)),
@@ -756,8 +798,7 @@ export function createCloudStorageFilesService(options: {
               const later =
                 !(error instanceof ConnectorError) ||
                 (error.disposition === "retry" && error.category !== "rejected");
-              const waited =
-                at.getTime() - ((undoing && row.finishedAt) || row.createdAt).getTime();
+              const waited = at.getTime() - (row.finishedAt ?? row.createdAt).getTime();
               // The provider is out of reach, so the rest of this account would fail too.
               if (later && waited < DAY) return;
               count.failed += 1;

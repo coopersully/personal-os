@@ -25,6 +25,7 @@ vi.mock("@tanstack/react-query", async () => {
 const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   params: {} as Record<string, string>,
+  path: "/mail",
   push: vi.fn(),
   navigate: vi.fn(),
   whole: vi.fn(),
@@ -106,7 +107,7 @@ vi.mock("../../components/icons", () => ({
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {
-    usePathname: () => "/mail",
+    usePathname: () => h.path,
     Stack: {
       Screen: ({ options }: { options: { statusBarStyle: string } }) => (
         <i data-testid="status-bar">{options.statusBarStyle}</i>
@@ -174,6 +175,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.fills = [];
   h.params = {};
+  h.path = "/mail";
   h.saved.clear();
   h.toast.loading.mockReturnValue("toast-1");
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -329,6 +331,30 @@ it("opens a kind of filed mail from Sorted on the Inbox page", async () => {
     ),
   );
   expect(h.whole).toHaveBeenCalled();
+});
+
+it("shows the whole Inbox again after a visit from Sorted, and keeps a list picked there", async () => {
+  h.params = { mailView: "receipt" };
+  const { rerender } = render(inbox());
+  const go = async (path: string) => {
+    h.path = path;
+    rerender(inbox());
+    await act(async () => {});
+  };
+  expect(await heading("Receipts")).toBeTruthy();
+  h.params = {};
+  // Writing a message is part of the visit.
+  await go("/mail/compose");
+  await go("/mail");
+  expect(await heading("Receipts")).toBeTruthy();
+  await go("/mail/sorted");
+  await go("/mail");
+  expect(await heading("Inbox")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Filed" }));
+  expect(await heading("Filed")).toBeTruthy();
+  await go("/mail/sorted");
+  await go("/mail");
+  expect(await heading("Filed")).toBeTruthy();
 });
 
 it("reads a conversation outside the loaded pages, and only the latest tap opens", async () => {

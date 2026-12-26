@@ -3,7 +3,7 @@
 ## Start here
 
 nohmi helps each person maintain commitments, communication, time, priorities, and money through
-four complete workspaces: Mail, Tasks, Calendar, and Finances. People and authorized agents act on
+five complete workspaces: Mail, Tasks, Calendar, Finances, and Notes. People and authorized agents act on
 the same domain-owned material. nohmi is the account's persistent brain, storage, workflows, and
 tools; it will never contain a built-in agent. Deterministic automation reduces entropy for external
 agents, which reason, triage, converse, and manage shared knowledge across agents and previous runs.

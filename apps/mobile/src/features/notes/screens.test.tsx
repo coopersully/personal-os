@@ -1,0 +1,962 @@
+// @vitest-environment jsdom
+import type { Note, NoteBlock, NoteField } from "@personal-os/domain";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PropsWithChildren, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MobileDataProvider } from "../tasks/data";
+import { NotesAbout } from "./about";
+import { CollectionsPage, PagesPage, RecentPage, TrashPage } from "./list-pages";
+import { MarkdownSheet } from "./markdown-sheet";
+import { line, notePage, notesServer, record, refused, uuid } from "./notes.test-support";
+import { NotePage } from "./page-screen";
+import { setNoteSearch } from "./search";
+
+const h = vi.hoisted(() => ({
+  server: undefined as unknown as ReturnType<typeof import("./notes.test-support").notesServer>,
+  auth: {} as object,
+  user: {},
+  params: {} as Record<string, string>,
+  header: {} as { menu?: { id: string; onPress: () => void }[]; detail?: { onBack: () => void } },
+  color: "#007f3d" as string | null,
+  push: vi.fn(),
+  replace: vi.fn(),
+  setParams: vi.fn(),
+  leave: vi.fn(),
+  copy: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  loading: vi.fn(() => "toast"),
+  dismiss: vi.fn(),
+}));
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  useSafeAreaInsets: () => ({ bottom: 20, top: 0 }),
+}));
+vi.mock("expo-glass-effect", () => ({
+  isLiquidGlassAvailable: () => false,
+  GlassView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("react-native-webview", () => ({ WebView: () => <div data-testid="result" /> }));
+vi.mock("../../components/dropdown", async () => ({
+  ...(await import("../../../test/dropdown")),
+  DropdownSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  DropdownRowFace: ({ item }: { item: { label: string } }) => <span>{item.label}</span>,
+}));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
+}));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../components/app-toaster", () => ({ AppToaster: () => null }));
+vi.mock("../../components/keyboard-scroll-view", () => ({
+  KeyboardScrollView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  KeyboardSheetBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("../../components/workspace-header-inset", () => ({ useWorkspaceHeaderInset: () => 0 }));
+vi.mock("../../components/header-page", () => ({
+  useWorkspaceHeader: (header: typeof h.header) => {
+    h.header = header;
+  },
+}));
+vi.mock("../appearance/look-editor", () => ({
+  LookSheet: ({
+    record,
+    onClose,
+  }: {
+    record: { change: (look: object) => Promise<boolean> };
+    onClose: () => void;
+  }) => (
+    <button
+      type="button"
+      onClick={async () => {
+        if (await record.change({ icon: "travel", color: h.color })) onClose();
+      }}
+    >
+      Pick a look
+    </button>
+  ),
+}));
+vi.mock("../tasks/date-field", () => ({
+  DateField: ({
+    label,
+    onChange,
+    onClose,
+  }: {
+    label: string;
+    onChange: (value: string) => void;
+    onClose: () => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onChange("2026-12-25");
+        onClose();
+      }}
+    >
+      Pick {label}
+    </button>
+  ),
+}));
+vi.mock("../auth/context", () => {
+  const session = { api: () => h.server.api, epoch: () => 1 };
+  const auth = { state: { status: "signedIn", user: h.user }, session };
+  return { useOptionalAuth: () => null, useAuth: () => ({ ...auth, state: h.auth }) };
+});
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return {
+    router: { push: h.push, back: vi.fn(), replace: h.replace },
+    useNavigation: () => ({ setParams: h.setParams }),
+    useLocalSearchParams: () => h.params,
+    useFocusEffect: (effect: () => undefined) => useEffect(effect, [effect]),
+  };
+});
+vi.mock("../../navigation/leave-to", () => ({ leaveTo: h.leave }));
+vi.mock("sonner-native", () => ({ toast: h }));
+vi.mock("./copy-text", () => ({ copyText: h.copy }));
+
+let owner = 0;
+const show = (node: ReactNode) => render(<MobileDataProvider>{node}</MobileDataProvider>);
+const open = (id: string, more: Record<string, string> = {}) => {
+  h.params = { id, ...more };
+  return show(<NotePage />);
+};
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = async (name: string | RegExp) => {
+  await act(async () => void fireEvent.click(button(name)));
+};
+const choose = async (menu: string | RegExp, item: string, role = "button") => {
+  await press(menu);
+  await act(async () => void fireEvent.click(screen.getByRole(role, { name: item })));
+};
+const type = (label: string | RegExp, value: string) =>
+  act(async () => void fireEvent.change(screen.getByLabelText(label), { target: { value } }));
+const title = () => screen.findByLabelText("Title");
+const page = (n: number) => h.server.pages.get(uuid(n)) as Note;
+/** Leaving a page sends what is unsaved. */
+const leave = async (view: ReturnType<typeof render>) => {
+  view.unmount();
+  await act(async () => {});
+  await act(async () => {});
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  owner += 1;
+  h.auth = { status: "signedIn", user: { id: `user-${owner}`, planningTimezone: "UTC" } };
+  h.server = notesServer();
+  h.params = {};
+  h.color = "#007f3d";
+  setNoteSearch("");
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => true),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("a page", () => {
+  it("opens, takes new words and saves them when it is left", async () => {
+    h.server.add(notePage(1, { title: "Trip", blocks: [line("a", "Pack **light**")] }));
+    const view = open(uuid(1));
+    expect(await title()).toHaveValue("Trip");
+    await type("Title", "Trip to Lisbon");
+    await press("Pack light");
+    const field = screen.getByDisplayValue("Pack **light**");
+    await act(async () => void fireEvent.change(field, { target: { value: "Pack less" } }));
+    await leave(view);
+    expect(page(1)).toMatchObject({ title: "Trip to Lisbon", revision: 2 });
+    expect(page(1).blocks[0]).toMatchObject({ text: "Pack less" });
+  });
+
+  it("makes a new page only once something is written, and keeps what it is about", async () => {
+    const params = {
+      new: "1",
+      parent: uuid(9),
+      value: "f:todo",
+      about: `event:${uuid(5)}`,
+    };
+    h.server.records.push(record("event", uuid(5), "Dentist"));
+    const empty = open(uuid(1), params);
+    expect(await screen.findByText("Dentist")).toBeVisible();
+    await leave(empty);
+    expect(h.server.pages.size).toBe(0);
+
+    const view = open(uuid(2), params);
+    await title();
+    await type("Title", "Ask about");
+    await waitFor(() => expect(h.server.pages.size).toBe(1), { timeout: 3000 });
+    expect(h.server.api.createNote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: uuid(2),
+        parentId: uuid(9),
+        properties: { f: "todo" },
+        title: "Ask about",
+      }),
+    );
+    expect(h.setParams).toHaveBeenCalledWith(expect.objectContaining({ new: undefined }));
+    await leave(view);
+  });
+
+  it("shows what was saved when a new page's address is loaded again", async () => {
+    h.server.add(notePage(1, { title: "Written a moment ago" }));
+    open(uuid(1), { new: "1" });
+    expect(await title()).toHaveValue("Written a moment ago");
+    expect(h.setParams).toHaveBeenCalledWith(expect.objectContaining({ new: undefined }));
+  });
+
+  it("starts writing from the title and the empty space", async () => {
+    h.server.add(notePage(1, { blocks: [] }));
+    const view = open(uuid(1));
+    fireEvent.keyDown(await title(), { key: "Enter" });
+    expect(await screen.findByLabelText("Start writing, or type / to add something")).toBeVisible();
+    await press("Write at the end of the page");
+    await leave(view);
+  });
+
+  it("says when a link leads nowhere, and loads again after a failure", async () => {
+    h.params = {};
+    const none = show(<NotePage />);
+    expect(screen.getByText("This link has no page in it.")).toBeVisible();
+    none.unmount();
+    const gone = open(uuid(1));
+    expect(await screen.findByText("This page was deleted.")).toBeVisible();
+    act(() => h.header.detail?.onBack());
+    expect(h.leave).toHaveBeenCalledWith("/notes");
+    gone.unmount();
+    h.server.add(notePage(2, { title: "Found" }));
+    h.server.api.getNote.mockRejectedValueOnce(refused(429));
+    open(uuid(2));
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole("button", { name: /again|retry/i }));
+    expect(await title()).toHaveValue("Found");
+  });
+
+  it("pins, hides, colors and moves the page from its menu", async () => {
+    h.server.add(notePage(1, { title: "Trip" }), notePage(2, { title: "Travel" }));
+    open(uuid(1));
+    await title();
+    await choose("Page actions", "Pin");
+    expect(page(1).pinnedAt).not.toBeNull();
+    await choose("Page actions", "Unpin");
+    expect(page(1).pinnedAt).toBeNull();
+    await choose("Page actions", "Hide from agents");
+    expect(screen.getByText("Hidden from agents")).toBeVisible();
+    await choose("Page actions", "Show to agents");
+    expect(page(1).private).toBe(false);
+    await choose("Page actions", "Icon and color");
+    await press("Pick a look");
+    expect(page(1)).toMatchObject({ icon: "travel", color: "green" });
+    h.color = null;
+    await press("Change icon and color");
+    await press("Pick a look");
+    expect(page(1).color).toBeNull();
+    await choose("Page actions", "Move");
+    await act(async () => void fireEvent.click(await screen.findByLabelText(/^Travel/)));
+    expect(page(1).parentId).toBe(uuid(2));
+    await press("Page actions");
+    h.server.api.updateNote.mockRejectedValueOnce(refused(500));
+    await press("Pin");
+    expect(h.error).toHaveBeenCalledWith("Couldn’t change this page", expect.anything());
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Open Travel" })));
+    expect(h.push).toHaveBeenCalledWith({ pathname: "/notes/page", params: { id: uuid(2) } });
+  });
+
+  it("copies the page as Markdown and as HTML", async () => {
+    h.server.add(notePage(1, { title: "A < B", blocks: [line("a", "**Bold**")] }));
+    open(uuid(1));
+    await title();
+    await choose("Page actions", "Copy Markdown");
+    expect(h.copy).toHaveBeenLastCalledWith("# A < B\n\n**Bold**\n");
+    await choose("Page actions", "Copy HTML");
+    expect(h.copy.mock.lastCall?.[0]).toContain("<h1>A &lt; B</h1>");
+    expect(h.copy.mock.lastCall?.[0]).toContain("<strong>Bold</strong>");
+  });
+
+  it("takes the whole page as Markdown, and asks before dropping it", async () => {
+    h.server.add(notePage(1, { blocks: [line("a", "one")] }));
+    const view = open(uuid(1));
+    await title();
+    await choose("Page actions", "Edit as Markdown");
+    await press(/^(Cancel|Close)/);
+    expect(globalThis.confirm).not.toHaveBeenCalled();
+    await choose("Page actions", "Edit as Markdown");
+    await type("Page as Markdown", "one - [x] two");
+    await press(/^(Cancel|Close)/);
+    expect(globalThis.confirm).toHaveBeenCalled();
+    await choose("Page actions", "Edit as Markdown");
+    await type("Page as Markdown", "# one");
+    await press("Done");
+    await leave(view);
+    expect(page(1).blocks).toMatchObject([{ type: "heading", text: "one" }]);
+  });
+
+  it("keeps what another device wrote while the page was open as Markdown", async () => {
+    const blocks = [line("a", "one"), line("b", "two")];
+    const onDone = vi.fn();
+    show(
+      <MarkdownSheet
+        source={"one\n\ntwo"}
+        blocks={blocks}
+        now={() => [...blocks, line("c", "theirs")]}
+        onDone={onDone}
+        onClose={vi.fn()}
+      />,
+    );
+    // The stand-in for a field drops new lines, so the second paragraph goes.
+    await type("Page as Markdown", "one mine");
+    await press("Done");
+    const words = onDone.mock.lastCall?.[0].map((block: { text: string }) => block.text);
+    expect(words).toContain("one mine");
+    expect(words).toContain("theirs");
+  });
+
+  it("moves to Trash with Undo, and offers to put it back or delete it there", async () => {
+    h.server.add(notePage(1, { title: "Old" }));
+    const view = open(uuid(1));
+    await title();
+    await choose("Page actions", "Move to Trash");
+    expect(page(1).trashedAt).not.toBeNull();
+    expect(h.leave).toHaveBeenCalledWith("/notes");
+    const [, undo] = h.success.mock.lastCall as [string, { action: { onClick: () => void } }];
+    await act(async () => undo.action.onClick());
+    expect(page(1).trashedAt).toBeNull();
+    await choose("Page actions", "Move to Trash");
+    expect(screen.getByText("This page is in Trash.")).toBeVisible();
+    expect(screen.getByLabelText("Title")).toBeDisabled();
+    await press("Put back");
+    expect(page(1).trashedAt).toBeNull();
+    h.server.api.trashNote.mockRejectedValueOnce(refused(500));
+    await choose("Page actions", "Move to Trash");
+    expect(h.error).toHaveBeenCalledWith("Couldn’t move this page to Trash", expect.anything());
+    await choose("Page actions", "Move to Trash");
+    h.server.api.restoreNote.mockRejectedValueOnce(refused(500));
+    await press("Put back");
+    expect(h.error).toHaveBeenCalledWith("Couldn’t put this page back", expect.anything());
+    h.server.api.deleteNoteForever.mockRejectedValueOnce(refused(500));
+    await choose("Page actions", "Delete forever");
+    expect(h.error).toHaveBeenCalledWith("Couldn’t delete this page", expect.anything());
+    await choose("Page actions", "Delete forever");
+    expect(h.server.pages.size).toBe(0);
+    expect(h.leave).toHaveBeenLastCalledWith("/notes/trash");
+    await leave(view);
+  });
+
+  it("leaves an empty new page without a trace", async () => {
+    open(uuid(1), { new: "1" });
+    await title();
+    await choose("Page actions", "Move to Trash");
+    expect(h.leave).toHaveBeenCalledWith("/notes");
+    expect(h.server.api.trashNote).not.toHaveBeenCalled();
+  });
+
+  it("keeps words on the device while nohmi can't be reached, and sends them later", async () => {
+    h.server.add(notePage(1, { title: "Trip" }));
+    const down = new Error("offline");
+    h.server.api.saveNote.mockRejectedValue(down);
+    const view = open(uuid(1));
+    await title();
+    await type("Title", "Trip, changed");
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText("Saved on this device. It is sent once nohmi can be reached."),
+        ).toBeVisible(),
+      { timeout: 3000 },
+    );
+    await choose("Page actions", "Pin");
+    expect(h.error).toHaveBeenCalledWith("Couldn’t change this page", expect.anything());
+    await leave(view);
+    expect(localStorage.length).toBe(1);
+    // Another person signs in, and the first comes back with a working connection.
+    const first = h.auth;
+    h.auth = { status: "signedIn", user: { id: "someone-else" } };
+    show(<RecentPage />).unmount();
+    h.auth = first;
+    const { api, pages } = h.server;
+    api.saveNote.mockImplementation(async (id, { baseRevision, ...words }) => {
+      const saved = { ...page(1), ...words, revision: baseRevision + 1 } as Note;
+      pages.set(id, saved);
+      return saved;
+    });
+    show(<RecentPage />);
+    await waitFor(() => expect(page(1).title).toBe("Trip, changed"));
+    await waitFor(() => expect(localStorage.length).toBe(0));
+  });
+
+  it("says when the page went away somewhere else", async () => {
+    h.server.add(notePage(1, { title: "Trip" }));
+    open(uuid(1));
+    await title();
+    h.server.api.saveNote.mockRejectedValueOnce(refused(404));
+    await type("Title", "Trip, changed");
+    expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(
+      "This page is in Trash or was deleted on another device.",
+    );
+  });
+
+  it("shows the pages inside, the pages that lead here and who edited it", async () => {
+    h.server.add(
+      notePage(1, {
+        title: "Home",
+        editedBy: "agent",
+        blocks: [
+          {
+            id: "r",
+            type: "record",
+            indent: 0,
+            record: { kind: "page", id: uuid(2) },
+          } as NoteBlock,
+        ],
+      }),
+      notePage(2, { title: "Named", parentId: uuid(1) }),
+      notePage(3, { title: "Loose", parentId: uuid(1) }),
+      notePage(4, { title: "Elsewhere" }),
+    );
+    h.server.about.set(`page:${uuid(1)}`, [uuid(4)]);
+    open(uuid(1));
+    expect(await screen.findByText("Pages inside")).toBeVisible();
+    expect(button("Open Loose")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open Named" })).toBeNull();
+    expect(await screen.findByText("Linked from")).toBeVisible();
+    expect(screen.getByText(/Edited by your agent/)).toBeVisible();
+  });
+});
+
+describe("blocks", () => {
+  const blocks = [
+    line("h", "Plan", { type: "heading", level: 2 }),
+    line("t", "Buy milk", { type: "todo", checked: false }),
+    line("b", "Bullet", { type: "bullet" }),
+    line("n", "First", { type: "number" }),
+    line("s", "Section", { type: "toggle" }),
+    line("i", "Inside", { indent: 1 }),
+    line("q", "Said", { type: "quote" }),
+    { id: "d", type: "divider", indent: 0 },
+    {
+      id: "x",
+      type: "table",
+      indent: 0,
+      rows: [
+        ["Name", "Cost"],
+        ["Bag", ""],
+      ],
+    },
+    { id: "r", type: "record", indent: 0, record: { kind: "task", id: uuid(5) } },
+    { id: "m", type: "record", indent: 0, record: { kind: "event", id: uuid(6) } },
+  ] as NoteBlock[];
+  beforeEach(() => {
+    h.server.add(notePage(1, { title: "All", blocks }));
+    h.server.records.push(record("task", uuid(5), "Call Ana", { done: true }));
+  });
+  const find = (id: string) => page(1).blocks.find((block) => block.id === id);
+
+  it("checks, folds, writes in a table and opens records", async () => {
+    const view = open(uuid(1));
+    await title();
+    await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Buy milk" })));
+    expect(screen.getByText("Inside")).toBeVisible();
+    await press("Fold Section");
+    expect(screen.queryByText("Inside")).toBeNull();
+    await press("Open Section");
+    expect(screen.getByText("Event not found")).toBeVisible();
+    await press("Open Call Ana");
+    expect(h.push).toHaveBeenLastCalledWith({
+      pathname: "/task-editor",
+      params: { id: uuid(5), kind: "task" },
+    });
+    await press("Row 2, column 2, empty");
+    await type("Row 2, column 2", "20");
+    fireEvent.keyDown(screen.getByLabelText("Row 2, column 2"), { key: "Enter" });
+    await press("Row 1, column 1, Name");
+    fireEvent.keyDown(screen.getByLabelText("Row 1, column 1"), { key: "Enter" });
+    fireEvent.blur(screen.getByLabelText("Row 2, column 1"));
+    await choose("Table actions", "Add row");
+    await choose("Table actions", "Add column");
+    await choose("Table actions", "Delete last row");
+    await choose("Table actions", "Delete last column");
+    await leave(view);
+    expect(find("t")).toMatchObject({ checked: true });
+    expect(find("x")).toMatchObject({
+      rows: [
+        ["Name", "Cost"],
+        ["Bag", "20"],
+      ],
+    });
+  });
+
+  it("offers the line's actions when it is held, and selects several", async () => {
+    const view = open(uuid(1));
+    await title();
+    await act(async () => void fireEvent.contextMenu(button("Buy milk")));
+    await press("Make a task");
+    await act(async () => {});
+    expect(h.server.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Buy milk" }),
+    );
+    h.server.api.createTask.mockRejectedValueOnce(refused(500));
+    await act(async () => void fireEvent.contextMenu(button("Bullet")));
+    await press("Make a task");
+    expect(h.error).toHaveBeenCalledWith("Couldn’t make a task", expect.anything());
+    await act(async () => void fireEvent.contextMenu(button("Bullet")));
+    await press("Select");
+    await act(
+      async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Select Said" })),
+    );
+    await press("Copy selected");
+    expect(h.copy).toHaveBeenLastCalledWith("- Bullet\n\n> Said");
+    await press("Move selected up");
+    await press("Move selected down");
+    await press("Delete selected");
+    await leave(view);
+    expect(find("b")).toBeUndefined();
+    expect(find("q")).toBeUndefined();
+  });
+
+  it("adds from the bar: a kind of line, a record and a page inside", async () => {
+    const view = open(uuid(1));
+    await title();
+    await press("Said");
+    await choose("Add", "Heading");
+    for (const name of ["To-do", "Bold", "Italic", "Link", "Move right", "Move left"])
+      await press(name);
+    await press("Undo");
+    await press("Redo");
+    h.server.records.push(record("goal", uuid(7), "Run a 10K", { detail: "Active" }));
+    await choose("Add", "Goal");
+    expect(await screen.findByText("Goal · Active")).toBeVisible();
+    await type("Search for a goal", "zzz");
+    expect(await screen.findByText("Nothing matches.")).toBeVisible();
+    await type("Search for a goal", "");
+    await act(async () => void fireEvent.click(await screen.findByLabelText("Run a 10K")));
+    expect(await screen.findByRole("button", { name: "Open Run a 10K" })).toBeVisible();
+    h.server.api.createNote.mockRejectedValueOnce(refused(500));
+    await press("Add");
+    await press("New page");
+    await act(async () => {});
+    expect(h.error).toHaveBeenCalledWith("Couldn’t make a page here", expect.anything());
+    await press("Add");
+    await press("New page");
+    await act(async () => {});
+    expect([...h.server.pages.values()].some(({ parentId }) => parentId === uuid(1))).toBe(true);
+    await leave(view);
+  });
+
+  it("shows what / offers under the line, and adds the one pressed", async () => {
+    open(uuid(1));
+    await title();
+    await press("Said");
+    const field = screen.getByDisplayValue("Said");
+    await act(async () => void fireEvent.change(field, { target: { value: "Said /div" } }));
+    await act(async () => void fireEvent.click(screen.getByText("Divider")));
+    expect(screen.getAllByLabelText("Divider").length).toBeGreaterThan(1);
+  });
+});
+
+describe("code", () => {
+  const code = (id: string, language: string, text: string) =>
+    line(id, text, { type: "code", language });
+
+  it("runs only when asked, saves first and closes the result", async () => {
+    h.server.add(notePage(1, { blocks: [code("a", "html", "<h1>Hi</h1>")] }));
+    open(uuid(1));
+    await title();
+    expect(screen.queryByTestId("result")).toBeNull();
+    await press("Run");
+    expect(await screen.findByTestId("result")).toBeVisible();
+    await press("Run again");
+    await press("Close result");
+    expect(screen.queryByTestId("result")).toBeNull();
+    await press("Copy");
+    expect(h.copy).toHaveBeenLastCalledWith("<h1>Hi</h1>");
+    await choose(/^Language/, "CSS", "radio");
+    expect(screen.getByRole("button", { name: "Language, CSS" })).toBeVisible();
+  });
+
+  it("says what is wrong with TypeScript that can't be read", async () => {
+    h.server.add(notePage(1, { blocks: [code("a", "ts", "const = ;")] }));
+    open(uuid(1));
+    await title();
+    await press("Run");
+    expect(await screen.findByLabelText("Console")).toBeVisible();
+    expect(screen.queryByTestId("result")).toBeNull();
+  });
+});
+
+describe("a collection", () => {
+  const fields: NoteField[] = [
+    {
+      id: "s",
+      name: "Status",
+      type: "select",
+      options: [
+        { id: "todo", name: "To read" },
+        { id: "done", name: "Finished" },
+      ],
+    },
+    { id: "o", name: "Owned", type: "checkbox" },
+    { id: "p", name: "Pages", type: "number" },
+  ];
+  beforeEach(() => {
+    h.server.add(
+      notePage(1, { title: "Books", kind: "collection", fields }),
+      notePage(2, { title: "Dune", parentId: uuid(1), properties: { s: "todo", o: true, p: 412 } }),
+      notePage(3, { title: "Emma", parentId: uuid(1) }),
+    );
+  });
+
+  it("shows its pages as a list, a table and a board", async () => {
+    open(uuid(1));
+    expect(await screen.findByText("To read · Owned · 412")).toBeVisible();
+    await choose("Show as, List", "Table", "radio");
+    expect(page(1).view.layout).toBe("table");
+    await press("Open Dune");
+    expect(h.push).toHaveBeenLastCalledWith({ pathname: "/notes/page", params: { id: uuid(2) } });
+    await choose("Show as, Table", "Board", "radio");
+    expect(within(screen.getByRole("group", { name: "To read" })).getByText("Dune")).toBeVisible();
+    await press("New page in To read");
+    expect(h.push).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ parent: uuid(1), value: "s:todo" }),
+      }),
+    );
+    await press("Open Emma");
+    await choose("Move Dune", "Finished", "radio");
+    expect(page(2).properties.s).toBe("done");
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("group", { name: "Finished" })).getByText("Dune"),
+      ).toBeVisible(),
+    );
+    await choose("Move Dune", "No status", "radio");
+    expect(page(2).properties.s).toBeUndefined();
+  });
+
+  it("sorts, reverses and adds a page", async () => {
+    open(uuid(1));
+    await screen.findByText("Dune");
+    await choose("Sort by, Last edited", "Name", "radio");
+    expect(page(1).view).toMatchObject({ sortBy: "title", descending: false });
+    await choose("Sort by, Name", "Reversed", "checkbox");
+    expect(page(1).view.descending).toBe(true);
+    await press("New page in this collection");
+    expect(h.push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ parent: uuid(1) }) }),
+    );
+  });
+
+  it("changes its fields, and says what a board needs", async () => {
+    h.server.add(notePage(4, { title: "Trips", kind: "collection" }));
+    open(uuid(4));
+    expect(await screen.findByText("No pages here yet.")).toBeVisible();
+    await choose("Show as, List", "Board", "radio");
+    expect(screen.getByText(/one column for each choice/)).toBeVisible();
+    await press("Add a field");
+    await press("Add field");
+    await choose("Type, Words", "One choice", "radio");
+    await press("Add choice");
+    await type("Choice", "Booked");
+    await press("Add choice");
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Remove choice" })[0] as HTMLElement);
+    });
+    await press("Add field");
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /^Remove field/ })[1] as HTMLElement);
+    });
+    h.server.api.updateNote.mockRejectedValueOnce(refused(500));
+    await press("Done");
+    expect(screen.getByLabelText("Choice")).toHaveValue("Booked");
+    await press("Done");
+    expect(page(4).fields).toMatchObject([
+      { name: "One choice", type: "select", options: [{ name: "Booked" }] },
+    ]);
+    expect(await screen.findByRole("group", { name: "Booked" })).toBeVisible();
+  });
+
+  it("offers every kind of field to sort by, and which choice makes the columns", async () => {
+    const rating: NoteField = { ...(fields[0] as NoteField), id: "r", name: "Rating" };
+    h.server.pages.set(uuid(1), {
+      ...page(1),
+      fields: [...fields, rating],
+      view: { layout: "board", groupBy: "s", sortBy: "p", descending: false },
+    });
+    open(uuid(1));
+    await screen.findByText("Dune");
+    expect(button("Sort by, Pages")).toBeVisible();
+    await choose("Show as, Board", "Rating", "radio");
+    expect(page(1).view.groupBy).toBe("r");
+    expect(await screen.findByRole("group", { name: "No rating" })).toBeVisible();
+  });
+
+  it("loads its pages again after a failure, and says when there are more", async () => {
+    h.server.api.listNotes.mockRejectedValueOnce(refused(429));
+    open(uuid(1));
+    h.server.api.listNotes.mockResolvedValueOnce({
+      pages: [notePage(2, { title: "Dune" })],
+      nextOffset: 500,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+    expect(await screen.findByText(/Showing the first 500 pages/)).toBeVisible();
+  });
+
+  it("is made before a page can be put in it", async () => {
+    open(uuid(8), { new: "1", kind: "collection" });
+    await title();
+    await press("New page in this collection");
+    expect(h.server.pages.get(uuid(8))).toMatchObject({ kind: "collection" });
+    expect(h.push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ parent: uuid(8) }) }),
+    );
+  });
+
+  it("asks each page in it for its fields", async () => {
+    const all: NoteField[] = [
+      ...fields,
+      { id: "d", name: "Read on", type: "date" },
+      { id: "u", name: "Review", type: "url" },
+      {
+        id: "g",
+        name: "Genres",
+        type: "multi_select",
+        options: [
+          { id: "sf", name: "Sci-fi" },
+          { id: "cl", name: "Classic" },
+        ],
+      },
+    ];
+    h.server.pages.set(uuid(1), { ...page(1), fields: all });
+    open(uuid(2));
+    await title();
+    await choose(
+      await screen.findByRole("button", { name: "Status, To read" }).then(() => /^Status/),
+      "Finished",
+      "radio",
+    );
+    await waitFor(() => expect(page(2).properties.s).toBe("done"));
+    await act(async () => void fireEvent.click(screen.getByRole("switch", { name: "Owned" })));
+    expect(page(2).properties.o).toBe(false);
+    await press("Read on, empty");
+    await press("Pick Read on");
+    expect(page(2).properties.d).toBe("2026-12-25");
+    await choose("Genres, empty", "Sci-fi", "checkbox");
+    expect(page(2).properties.g).toEqual(["sf"]);
+    await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Sci-fi" })));
+    expect(page(2).properties.g).toBeUndefined();
+    // Two choices tapped before the first is saved are both kept.
+    const both = ["Sci-fi", "Classic"].map((name) => screen.getByRole("checkbox", { name }));
+    await act(async () => {
+      for (const one of both) fireEvent.click(one);
+    });
+    expect(page(2).properties.g).toEqual(["sf", "cl"]);
+    const set = async (label: string, value: string) => {
+      await type(label, value);
+      await act(async () => void fireEvent.blur(screen.getByLabelText(label)));
+    };
+    await set("Pages", "many");
+    expect(screen.getByText("Pages needs a number.")).toBeVisible();
+    await set("Pages", "1,200");
+    expect(page(2).properties.p).toBe(1200);
+    await set("Pages", "");
+    expect(page(2).properties.p).toBeUndefined();
+    await set("Review", "example.com/dune");
+    expect(page(2).properties.u).toBe("https://example.com/dune");
+    expect(await screen.findByRole("link", { name: "Open Review" })).toBeVisible();
+    // What was typed stays when it can't be saved.
+    h.server.api.updateNote.mockRejectedValueOnce(refused(503));
+    await set("Pages", "300");
+    expect(screen.getByLabelText("Pages")).toHaveValue("300");
+    await act(async () => void fireEvent.blur(screen.getByLabelText("Pages")));
+    expect(page(2).properties.p).toBe(300);
+    await set("Review", " https://example.com/dune ");
+    expect(screen.getByLabelText("Review")).toHaveValue("https://example.com/dune");
+  });
+
+  it("turns into a page and back", async () => {
+    open(uuid(1));
+    await title();
+    await choose("Page actions", "Turn into page");
+    expect(page(1).kind).toBe("page");
+    await choose("Page actions", "Turn into collection");
+    expect(page(1).kind).toBe("collection");
+  });
+});
+
+describe("history", () => {
+  const version = {
+    id: uuid(50),
+    revision: 1,
+    title: "Before",
+    preview: "old words",
+    editedBy: "agent" as const,
+    createdAt: "2026-12-20T12:00:00.000Z",
+    blocks: [line("a", "old words")],
+  };
+  it("shows an earlier version and goes back to it", async () => {
+    h.server.add(notePage(1, { title: "Now", blocks: [line("a", "new words")] }));
+    h.server.versions.set(uuid(1), [version]);
+    open(uuid(1));
+    await title();
+    await choose("Page actions", "History");
+    const row = await screen.findByText("old words");
+    expect(screen.getByText("Agent")).toBeVisible();
+    fireEvent.click(row);
+    expect(await screen.findByRole("heading", { name: "Before" })).toBeVisible();
+    await press("All versions");
+    fireEvent.click(await screen.findByText("old words"));
+    await screen.findByRole("heading", { name: "Before" });
+    h.server.api.restoreNoteVersion.mockRejectedValueOnce(refused(500));
+    await press("Use this version");
+    expect(h.error).toHaveBeenCalledWith("Couldn’t go back to this version", expect.anything());
+    await press("Use this version");
+    expect(await title()).toHaveValue("Before");
+  });
+
+  it("says when there is none, and loads again after a failure", async () => {
+    h.server.add(notePage(1));
+    h.server.api.listNoteVersions.mockRejectedValueOnce(refused(429));
+    open(uuid(1));
+    await title();
+    await choose("Page actions", "History");
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+    expect(
+      await screen.findByText("Earlier versions show here once this page changes."),
+    ).toBeVisible();
+  });
+});
+
+describe("the lists", () => {
+  it("shows pinned pages first, and what is searched for", async () => {
+    h.server.add(
+      notePage(1, { title: "Groceries", pinnedAt: "2026-12-01T00:00:00.000Z", private: true }),
+      notePage(2, { title: "Lisbon", icon: "🧳", color: "green", editedBy: "agent" }),
+    );
+    show(<RecentPage />);
+    expect(await screen.findByText("Pinned")).toBeVisible();
+    expect(screen.getByText("🧳")).toBeVisible();
+    expect(screen.getByText(/^Hidden from agents/)).toBeVisible();
+    act(() => setNoteSearch("lis"));
+    await waitFor(() => expect(screen.queryByText("Groceries")).toBeNull());
+    expect(screen.getByText("Search")).toBeVisible();
+    act(() => setNoteSearch("nothing"));
+    expect(await screen.findByText("No notes match")).toBeVisible();
+    h.header.menu?.find(({ id }) => id === "collection")?.onPress();
+    expect(h.push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ kind: "collection" }) }),
+    );
+    h.header.menu?.find(({ id }) => id === "trash")?.onPress();
+    expect(h.push).toHaveBeenLastCalledWith("/notes/trash");
+  });
+
+  it("offers a page's own actions when its row is held", async () => {
+    h.server.add(notePage(1, { title: "Groceries" }), notePage(2, { title: "Home" }));
+    show(<RecentPage />);
+    await screen.findByText("Groceries");
+    const hold = () => act(async () => void fireEvent.contextMenu(button("Open Groceries")));
+    await hold();
+    await press("Pin");
+    expect(await screen.findByText("Pinned")).toBeVisible();
+    await hold();
+    await press("Move");
+    await act(async () => void fireEvent.click(await screen.findByLabelText(/^Home/)));
+    await waitFor(() => expect(page(1).parentId).toBe(uuid(2)));
+    await act(async () => {});
+    await hold();
+    await press("Move to Trash");
+    expect(page(1).trashedAt).not.toBeNull();
+  });
+
+  it("lists the pages that are not inside another, with how many they hold", async () => {
+    h.server.add(
+      notePage(1, { title: "Home" }),
+      notePage(2, { title: "Kitchen", parentId: uuid(1) }),
+      notePage(3, { title: "Empty" }),
+      notePage(4, { title: "Books", kind: "collection" }),
+    );
+    const view = show(<PagesPage />);
+    expect(await screen.findByText("1 page inside")).toBeVisible();
+    expect(screen.queryByText("Kitchen")).toBeNull();
+    expect(screen.getByText("Empty page")).toBeVisible();
+    expect(screen.getByText("Empty collection")).toBeVisible();
+    view.unmount();
+    show(<CollectionsPage />);
+    expect(await screen.findByText("Books")).toBeVisible();
+    expect(screen.queryByText("Home")).toBeNull();
+  });
+
+  it("says what to do when there is nothing, and shows more when there is", async () => {
+    const none = show(<CollectionsPage />);
+    expect(await screen.findByText("No collections yet")).toBeVisible();
+    await press("New collection");
+    expect(h.push).toHaveBeenCalled();
+    none.unmount();
+    h.server.add(...Array.from({ length: 101 }, (_, n) => notePage(n + 1)));
+    show(<RecentPage />);
+    await screen.findByText("Page 1");
+    expect(screen.queryByText("Page 101")).toBeNull();
+    await press("Show more");
+    expect(await screen.findByText("Page 101")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  it("loads again after a failure", async () => {
+    h.server.api.listNotes.mockRejectedValueOnce(refused(429));
+    show(<RecentPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+    expect(await screen.findByText("No notes yet")).toBeVisible();
+  });
+
+  it("puts pages back from Trash or deletes them for good", async () => {
+    const trashedAt = "2026-12-23T00:00:00.000Z";
+    h.server.add(notePage(1, { trashedAt }), notePage(2, { trashedAt }));
+    show(<TrashPage />);
+    await screen.findByText("Page 1");
+    await act(async () => void fireEvent.contextMenu(button(/Page 1/)));
+    await press("Put back");
+    expect(page(1).trashedAt).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Page 1")).toBeNull());
+    await act(async () => void fireEvent.contextMenu(button(/Page 2/)));
+    await press("Delete forever");
+    expect(h.server.pages.has(uuid(2))).toBe(false);
+    expect(await screen.findByText("Trash is empty")).toBeVisible();
+  });
+});
+
+describe("notes about a record", () => {
+  it("lists them on the record and starts a new one", async () => {
+    h.server.add(notePage(1, { title: "Questions" }));
+    h.server.about.set(`event:${uuid(5)}`, [uuid(1)]);
+    show(<NotesAbout record={{ kind: "event", id: uuid(5) }} />);
+    expect(await screen.findByText("Your notes")).toBeVisible();
+    expect(button("Open Questions")).toBeVisible();
+    await press("Add note");
+    expect(h.push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ about: `event:${uuid(5)}` }) }),
+    );
+  });
+
+  it("stays out of an account that shares only a part", () => {
+    h.auth = {
+      status: "signedIn",
+      user: { id: "guest", workspaces: ["finances"] },
+    };
+    show(<NotesAbout record={{ kind: "event", id: uuid(5) }} />);
+    expect(screen.queryByText("Add note")).toBeNull();
+  });
+});

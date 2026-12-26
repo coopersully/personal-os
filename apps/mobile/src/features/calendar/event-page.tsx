@@ -10,6 +10,7 @@ import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
 import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
+import { NotesAbout } from "../notes/about";
 import { useAttendance } from "./attendance";
 import { allDayThere } from "./away";
 import {
@@ -231,6 +232,7 @@ export function EventPage({
           )}
         </RowGroup>
       </MoreOptions>
+      <NotesAbout record={{ kind: "event", id: event.id }} />
     </PictureScreen>
   );
 }

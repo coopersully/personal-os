@@ -18,10 +18,12 @@ export const roleCssVariables = {
   workspaceFillCalendar: "--role-workspace-fill-calendar",
   workspaceFillFinances: "--role-workspace-fill-finances",
   workspaceFillMail: "--role-workspace-fill-mail",
+  workspaceFillNotes: "--role-workspace-fill-notes",
   workspaceFillTasks: "--role-workspace-fill-tasks",
   workspaceCalendar: "--role-workspace-calendar",
   workspaceFinances: "--role-workspace-finances",
   workspaceMail: "--role-workspace-mail",
+  workspaceNotes: "--role-workspace-notes",
   workspaceTasks: "--role-workspace-tasks",
   workspaceToday: "--role-workspace-today",
 } as const;

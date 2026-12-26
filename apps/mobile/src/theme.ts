@@ -13,6 +13,7 @@ const common = {
   tasks: fill.workspaceFillTasks,
   calendar: fill.workspaceFillCalendar,
   finances: fill.workspaceFillFinances,
+  notes: fill.workspaceFillNotes,
   // Text on a solid workspace fill. Native-only: the web theme forbids pure white.
   white: "#ffffff",
 };
@@ -120,6 +121,7 @@ export const workspaces = [
   { id: "tasks", label: "Tasks", icon: "tasks" },
   { id: "calendar", label: "Calendar", icon: "calendar" },
   { id: "finances", label: "Finances", icon: "finances" },
+  { id: "notes", label: "Notes", icon: "note" },
 ] as const;
 
 /** Shared workspace tint for navigation, with legible variants on dark material. */

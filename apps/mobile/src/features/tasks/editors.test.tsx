@@ -14,6 +14,7 @@ vi.mock("react", async () => {
 });
 // The goal line reads its own data; goals.test.tsx covers it.
 vi.mock("./goal-line", () => ({ TaskGoalLine: () => null }));
+vi.mock("../notes/about", () => ({ NotesAbout: () => null }));
 const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,

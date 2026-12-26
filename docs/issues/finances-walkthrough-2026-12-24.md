@@ -60,7 +60,7 @@ the same data, and setup that repeats itself and stalls at the end.
 
 - [ ] Overview leads with what is left until payday, then the next bills and what needs an answer.
 - [ ] Card debt sits directly under the amount left to spend.
-- [ ] Income and Bills lead with active items, collapse the rest, and never call a past date "Next".
+- [x] Income and Bills lead with active items, collapse the rest, and never call a past date "Next".
 - [ ] Budget groups say "no limit set" instead of a zero limit.
 - [ ] Replace category codes, internal line names and agent notes with plain words.
 - [ ] Page titles match the sidebar.
@@ -207,7 +207,7 @@ Found while cleaning up a real account with a year of history.
 - [x] Add "Not a bill" and "Not income". They show on a pattern nohmi guessed, on its page and when
       its row is held. nohmi stops expecting it and never guesses it again; Resume brings it back.
       Deposits already received still count as income until their category changes.
-- [ ] "Change cost" must let the cost change.
+- [x] "Change cost" lets the cost change.
 - [x] Editing, pausing or resuming a goal keeps its confirmed progress.
 - [ ] Confirm goal progress and match payments in plain words, prefilled, with no required reasons.
 - [ ] Add Undo to goals, account edits, notes, dates, limits and paused bills.

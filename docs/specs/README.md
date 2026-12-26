@@ -33,3 +33,4 @@ Put one of these on the second line of each spec:
 | Spec | Status |
 | --- | --- |
 | [Friends and shared projects](friends-and-shared-projects.md) | Approved |
+| [Notes workspace](notes-workspace.md) | Building |

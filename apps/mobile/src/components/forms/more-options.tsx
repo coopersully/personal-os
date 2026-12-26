@@ -6,10 +6,14 @@ import { SettingLabel } from "../settings-row-content";
 import { formRow, Group } from "./form-rows";
 
 /**
- * The settings most people leave alone, one tap away. A create screen opens with these closed;
+ * The settings most people leave alone, or the part of a list they rarely need, one tap away. A create screen opens with these closed;
  * pass `open` when one of them already holds a value the person should see.
  */
-export function MoreOptions({ open = false, children }: PropsWithChildren<{ open?: boolean }>) {
+export function MoreOptions({
+  open = false,
+  label = "More options",
+  children,
+}: PropsWithChildren<{ open?: boolean; label?: string }>) {
   const [shown, setShown] = useState(open);
   // A value set from elsewhere, such as a date read from the title, is never left hidden.
   if (open && !shown) setShown(true);
@@ -19,12 +23,12 @@ export function MoreOptions({ open = false, children }: PropsWithChildren<{ open
       <Group>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="More options"
+          accessibilityLabel={label}
           accessibilityState={{ expanded: false }}
           onPress={() => setShown(true)}
           style={formRow}
         >
-          <SettingLabel>More options</SettingLabel>
+          <SettingLabel>{label}</SettingLabel>
           <Chevron direction="down" />
         </Pressable>
       </Group>

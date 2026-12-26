@@ -41,6 +41,7 @@ const everydayTools = [
   "list_task_projects",
   "list_goals",
   "update_goal",
+  "search_notes",
   "list_reminders",
   "create_reminder",
   "update_reminder",

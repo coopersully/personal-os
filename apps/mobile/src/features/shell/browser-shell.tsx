@@ -30,6 +30,7 @@ import { SessionContext } from "../auth/context";
 import type { SessionState } from "../auth/session";
 import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
+import { stopNoteSessions } from "../notes/open-sessions";
 import { followWorkspaceSettingsChanges } from "../settings/settings-changes.web";
 import { MobileDataProvider } from "../tasks/data";
 import { AccountSetupScreen } from "./account-setup";
@@ -344,6 +345,7 @@ export function ExpoBrowserShell({
         const owner = next.status === "signedIn" ? next.user.id : null;
         if (next.status === "signedOut" || (owner !== null && owner !== account.current)) {
           if (next.status === "signedOut") resetManagerDraft();
+          stopNoteSessions();
           if (account.current !== null || next.status === "signedOut") {
             cache.current?.clear();
             cache.current = null;

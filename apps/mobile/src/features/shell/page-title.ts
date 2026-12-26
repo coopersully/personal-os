@@ -31,6 +31,7 @@ const pageNames: Record<string, Record<string, string>> = {
     manage: "Manage",
     chat: "Chat",
   },
+  notes: { index: "Recent", pages: "Pages", collections: "Collections", trash: "Trash" },
 };
 
 const macNames: Record<string, Record<string, string>> = {
@@ -61,6 +62,12 @@ const macNames: Record<string, Record<string, string>> = {
     manage: "Manage Finances",
     chat: "Finances Chat",
   },
+  notes: {
+    index: "Recent Notes",
+    pages: "Note Pages",
+    collections: "Note Collections",
+    trash: "Notes Trash",
+  },
 };
 
 const workspaceNames: Record<string, string> = {
@@ -69,6 +76,7 @@ const workspaceNames: Record<string, string> = {
   tasks: "Tasks",
   mail: "Mail",
   finances: "Finances",
+  notes: "Notes",
   messages: "Messages",
   settings: "Settings",
   "agent-chat": "Agent Chat",

@@ -1,13 +1,15 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceAnswer, FinanceContextualQuestion } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { TextInput } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -40,7 +42,7 @@ function ContextAnswer({
   reload: () => void;
 }) {
   const t = useTheme();
-  const { api, owner } = useFinance();
+  const { api } = useFinance();
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   // The server refused this revision of the question; a reload may still report it open.
@@ -53,16 +55,8 @@ function ContextAnswer({
   // One answer is one operation: the same text is always resent under the same id.
   const command = useRef<FinanceAnswer | null>(null);
   const busy = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const answer = text.trim();
 
   async function save() {
@@ -108,11 +102,7 @@ function ContextAnswer({
       if (!current()) return void dismissToast(id);
       // A rejected retry says nothing about the earlier send, which may have been recorded.
       // Only the server retiring that operation as failed settles it.
-      const settled =
-        !retrying ||
-        (error instanceof ApiClientError &&
-          error.status === 409 &&
-          /previously failed/i.test(error.message));
+      const settled = !retrying || (isConflict(error) && /previously failed/i.test(error.message));
       if (settled && confirmedRejection(error)) {
         // A rejected operation id cannot be reused; the next send is a new operation.
         command.current = null;

@@ -10,6 +10,7 @@ import type {
   MaterialSourceReference,
 } from "@personal-os/domain";
 import { CALENDAR_PLAYBOOK } from "./calendar-playbook.js";
+import { sha256 } from "./digest.js";
 
 type AssessmentEvent = {
   allDay: boolean;
@@ -120,10 +121,6 @@ function canonicalJson(value: unknown): string {
     return candidate;
   };
   return JSON.stringify(canonicalize(value));
-}
-
-function sha256(value: unknown): string {
-  return sha256(canonicalJson(value));
 }
 
 function projectedOpenFindingIdentities(
@@ -286,13 +283,15 @@ function makeFinding(input: {
   return {
     evidence: input.evidence,
     evidenceCutoff: "",
-    fingerprint: sha256({
-      evidence: input.evidence,
-      kind: input.kind,
-      playbookVersion: CALENDAR_PLAYBOOK.version,
-      rulebookVersion: input.rulebook,
-      sourceReferences: input.sourceReferences,
-    }),
+    fingerprint: sha256(
+      canonicalJson({
+        evidence: input.evidence,
+        kind: input.kind,
+        playbookVersion: CALENDAR_PLAYBOOK.version,
+        rulebookVersion: input.rulebook,
+        sourceReferences: input.sourceReferences,
+      }),
+    ),
     kind: input.kind,
     playbookVersion: CALENDAR_PLAYBOOK.version,
     rulebookVersion: input.rulebook,
@@ -346,85 +345,87 @@ export function calendarLedgerFingerprint(
     assessment.findings,
     assessment.evidenceLimited,
   );
-  return sha256({
-    activeProfile: snapshot.activeProfile
-      ? {
-          afterBufferMinutes: snapshot.activeProfile.afterBufferMinutes,
-          beforeBufferMinutes: snapshot.activeProfile.beforeBufferMinutes,
-          id: snapshot.activeProfile.id,
-          version: snapshot.activeProfile.version,
-        }
-      : null,
-    events: [...snapshot.events]
-      .sort(compareById)
-      .map(
-        ({
-          allDay,
-          blockSourceEventId,
-          calendarId,
-          endsAt,
-          id,
-          provider,
-          recurrence,
-          remoteEventId,
-          revision,
-          startsAt,
-          status,
-          transparency,
-          updatedAt,
-        }) => ({
-          allDay,
-          blockSourceEventId,
-          calendarId,
-          endsAt,
-          id,
-          provider,
-          recurrence,
-          remoteEventId,
-          revision,
-          startsAt,
-          status,
-          transparency,
-          updatedAt,
-        }),
-      ),
-    evidenceLimits: snapshot.evidenceLimits,
-    openFindingLedger: snapshot.evidenceLimits.openFindingBudgetExceeded
-      ? snapshot.openFindingLedger
-      : projectedOpenFindings,
-    playbookVersion: CALENDAR_PLAYBOOK.version,
-    rulebookVersion: rulebook,
-    scope: snapshot.scope,
-    sources: [...snapshot.sources]
-      .sort(compareSources)
-      .map(
-        ({
-          accountId,
-          calendarId,
-          calendarRevision,
-          isWritable,
-          lastSyncedAt,
-          provider,
-          recurrencePresent,
-          remoteCalendarId,
-          syncGeneration,
-          syncRecovery,
-          syncStatus,
-        }) => ({
-          accountId,
-          calendarId,
-          calendarRevision,
-          isWritable,
-          lastSyncedAt,
-          provider,
-          recurrencePresent,
-          remoteCalendarId,
-          syncGeneration,
-          syncRecovery,
-          syncStatus,
-        }),
-      ),
-  });
+  return sha256(
+    canonicalJson({
+      activeProfile: snapshot.activeProfile
+        ? {
+            afterBufferMinutes: snapshot.activeProfile.afterBufferMinutes,
+            beforeBufferMinutes: snapshot.activeProfile.beforeBufferMinutes,
+            id: snapshot.activeProfile.id,
+            version: snapshot.activeProfile.version,
+          }
+        : null,
+      events: [...snapshot.events]
+        .sort(compareById)
+        .map(
+          ({
+            allDay,
+            blockSourceEventId,
+            calendarId,
+            endsAt,
+            id,
+            provider,
+            recurrence,
+            remoteEventId,
+            revision,
+            startsAt,
+            status,
+            transparency,
+            updatedAt,
+          }) => ({
+            allDay,
+            blockSourceEventId,
+            calendarId,
+            endsAt,
+            id,
+            provider,
+            recurrence,
+            remoteEventId,
+            revision,
+            startsAt,
+            status,
+            transparency,
+            updatedAt,
+          }),
+        ),
+      evidenceLimits: snapshot.evidenceLimits,
+      openFindingLedger: snapshot.evidenceLimits.openFindingBudgetExceeded
+        ? snapshot.openFindingLedger
+        : projectedOpenFindings,
+      playbookVersion: CALENDAR_PLAYBOOK.version,
+      rulebookVersion: rulebook,
+      scope: snapshot.scope,
+      sources: [...snapshot.sources]
+        .sort(compareSources)
+        .map(
+          ({
+            accountId,
+            calendarId,
+            calendarRevision,
+            isWritable,
+            lastSyncedAt,
+            provider,
+            recurrencePresent,
+            remoteCalendarId,
+            syncGeneration,
+            syncRecovery,
+            syncStatus,
+          }) => ({
+            accountId,
+            calendarId,
+            calendarRevision,
+            isWritable,
+            lastSyncedAt,
+            provider,
+            recurrencePresent,
+            remoteCalendarId,
+            syncGeneration,
+            syncRecovery,
+            syncStatus,
+          }),
+        ),
+    }),
+  );
 }
 
 /** Evaluate one immutable Calendar evidence snapshot without database or provider access. */

@@ -2,7 +2,7 @@ import type { FinanceCategory } from "@personal-os/domain";
 import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -13,6 +13,7 @@ import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
@@ -56,13 +57,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
   const { submitted, uncertain: unconfirmed } = creation;
   const lock = useRef(false);
   const latestSave = useRef<(choice: CreationChoice) => void>(() => {});
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);

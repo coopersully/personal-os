@@ -15,13 +15,19 @@ import {
   upsertCalendarAttentionItemInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import { type ZodType, z } from "zod";
+import { z } from "zod";
 import type { createCalendarService } from "../calendar-service.js";
 import type { createCalendarStewardshipService } from "../calendar-stewardship-service.js";
 import type { createCalendarTodayService } from "../calendar-today-service.js";
 import { AppError } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
+import {
+  parseBody,
+  parseOptionalBody,
+  requireFeatureAccess,
+  requireHuman,
+  requireScope,
+} from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 
@@ -285,15 +291,3 @@ export function registerCalendarRoutes({
 }
 
 const createSelectedInputSchema = z.object({ selected: z.boolean() });
-
-async function parseOptionalBody<T>(context: Context<AppEnv>, schema: ZodType<T>): Promise<T> {
-  const raw = await context.req.text();
-  if (!raw.trim()) return schema.parse({});
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw new AppError("invalid_request", "The request body must be valid JSON.");
-  }
-  return schema.parse(value);
-}

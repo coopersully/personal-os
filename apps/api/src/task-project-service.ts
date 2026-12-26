@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -25,6 +24,7 @@ import { sha256Json } from "./digest.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTaskProject, taskTimingForViewer } from "./serialization.js";
+import { lockLists, moveToken, moveTokenMatches } from "./task-move.js";
 import { detachTaskAssignment } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
@@ -64,6 +64,18 @@ const completionResolutions = [
   "move_open_tasks",
   "keep_project_open",
 ] as const;
+
+/** Everything a move preview showed and its token signs. */
+type SignedProjectMove = {
+  affectedTaskCount: number;
+  affectedTasks: MoveTaskTokenState[];
+  destinationListId: string;
+  destinationListRevision: number;
+  sourceListId: string;
+  sourceListRevision: number;
+  taskProjectId: string;
+  taskProjectRevision: number;
+};
 
 export function createTaskProjectService({
   db,
@@ -107,25 +119,6 @@ export function createTaskProjectService({
     });
   }
 
-  function moveToken(input: {
-    affectedTaskCount: number;
-    affectedTasks: MoveTaskTokenState[];
-    destinationListId: string;
-    destinationListRevision: number;
-    sourceListId: string;
-    sourceListRevision: number;
-    taskProjectId: string;
-    taskProjectRevision: number;
-  }): string {
-    return createHmac("sha256", movePreviewSecret).update(JSON.stringify(input)).digest("hex");
-  }
-
-  function moveTokenMatches(input: Parameters<typeof moveToken>[0], candidate: string): boolean {
-    const expected = Buffer.from(moveToken(input));
-    const received = Buffer.from(candidate);
-    return expected.length === received.length && timingSafeEqual(expected, received);
-  }
-
   function moveTaskTokenState(rows: TaskRow[]): MoveTaskTokenState[] {
     return rows
       .map((row) => ({
@@ -137,25 +130,6 @@ export function createTaskProjectService({
         revision: row.taskRevision,
       }))
       .sort((left, right) => left.id.localeCompare(right.id));
-  }
-
-  async function lockLists(
-    transaction: DbTransaction,
-    userId: string,
-    ids: string[],
-  ): Promise<ListRow[]> {
-    return transaction
-      .select()
-      .from(taskLists)
-      .where(
-        and(
-          inArray(taskLists.id, [...new Set(ids)].sort()),
-          eq(taskLists.userId, userId),
-          isNull(taskLists.deletedAt),
-        ),
-      )
-      .orderBy(taskLists.id)
-      .for("update");
   }
 
   async function lockProjects(
@@ -785,7 +759,7 @@ export function createTaskProjectService({
             )
             .orderBy(reminders.id)
             .for("update");
-          const previewValues = {
+          const previewValues: SignedProjectMove = {
             affectedTaskCount: beforeTasks.length,
             affectedTasks: moveTaskTokenState(beforeTasks),
             destinationListId: destination.id,
@@ -795,7 +769,7 @@ export function createTaskProjectService({
             taskProjectId: before.id,
             taskProjectRevision: before.revision,
           };
-          if (!moveTokenMatches(previewValues, input.previewToken)) {
+          if (!moveTokenMatches(movePreviewSecret, previewValues, input.previewToken)) {
             throw new AppError("conflict", "The task Project move preview is stale.", {
               code: "task_project_move_preview_stale",
               currentRevision: before.revision,
@@ -909,7 +883,7 @@ export function createTaskProjectService({
           ),
         )
         .orderBy(reminders.id);
-      const tokenValues = {
+      const tokenValues: SignedProjectMove = {
         affectedTaskCount: affectedTasks.length,
         affectedTasks: moveTaskTokenState(affectedTasks),
         destinationListId: destination.id,
@@ -920,7 +894,7 @@ export function createTaskProjectService({
         taskProjectRevision: project.revision,
       };
       const { affectedTasks: _, ...preview } = tokenValues;
-      return { ...preview, previewToken: moveToken(tokenValues) };
+      return { ...preview, previewToken: moveToken(movePreviewSecret, tokenValues) };
     },
 
     async update(

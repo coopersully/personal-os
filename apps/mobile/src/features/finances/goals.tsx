@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
 import { dateIn } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
@@ -232,7 +232,7 @@ function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
       await refresh();
       if (active.current !== owner) return void dismissToast(id);
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This goal changed elsewhere. Review the latest version before trying again."
           : confirmedRejection(error)
             ? `Couldn’t ${copy.verb} this goal. Nothing was changed.`

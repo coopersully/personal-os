@@ -12,7 +12,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useBankLink } from "./bank-link";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { canLinkBank } from "./plaid-link";

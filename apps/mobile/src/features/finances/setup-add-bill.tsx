@@ -13,7 +13,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";

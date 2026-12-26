@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import { normalizedPath } from "@personal-os/client-features/navigation";
 import type { AgentAccessWorkItem, MailStewardshipQuestion } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -354,7 +354,7 @@ function Button({
 }
 
 function undoOutcome(error: unknown) {
-  if (error instanceof ApiClientError && error.status === 409) return "changed" as const;
+  if (isConflict(error)) return "changed" as const;
   if (error instanceof ApiClientError && error.status === 404) return "refused" as const;
   return "failed" as const;
 }

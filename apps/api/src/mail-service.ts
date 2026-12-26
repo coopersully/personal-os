@@ -131,6 +131,7 @@ import {
   auditAttentionItemMetadata,
   auditMailRuleMetadata,
   mailRuleChangedFields,
+  serializeAttentionItem,
   serializeMailbox,
   serializeMailThread,
 } from "./serialization.js";
@@ -2598,7 +2599,7 @@ export function createMailService({
         );
         return item;
       });
-      return serializeMailAttentionItem(saved);
+      return serializeAttentionItem(saved);
     },
 
     async listSetupContext(userId: string): Promise<MailSetupContext> {
@@ -3959,26 +3960,6 @@ function serializeMailRule(row: typeof mailRules.$inferSelect): MailRule {
     policy: resolved.policy,
     profileId: row.profileId,
     sourceIds: row.sourceAccountIds,
-    updatedAt: row.updatedAt.toISOString(),
-    version: row.version,
-  };
-}
-
-function serializeMailAttentionItem(row: typeof attentionItems.$inferSelect): AttentionItem {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    domain: row.domain,
-    expiresAt: row.expiresAt?.toISOString() ?? null,
-    id: row.id,
-    importance: row.importance,
-    kind: row.kind,
-    occursAt: row.occursAt?.toISOString() ?? null,
-    relatedEntityId: row.relatedEntityId,
-    relatedEntityType: row.relatedEntityType,
-    source: row.source,
-    status: row.status,
-    summary: row.summary,
-    title: row.title,
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
   };

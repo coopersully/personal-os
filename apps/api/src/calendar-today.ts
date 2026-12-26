@@ -28,6 +28,7 @@ import {
   localDateToIso,
   marksWorkHours,
   sameLocalDate,
+  secureLink,
 } from "@personal-os/domain";
 import ICAL from "ical.js";
 import type { CalendarAvailability } from "./calendar-availability.js";
@@ -452,20 +453,6 @@ export type CalendarTodayInput = {
  */
 export function joinUrl(event: Pick<CalendarEvent, "conferenceUrl" | "location">): string | null {
   return secureLink(event.conferenceUrl) ?? secureLink(event.location);
-}
-
-/** An https address with a host and no credentials; every client opens only these. */
-function secureLink(raw: string | null | undefined): string | null {
-  const value = raw?.trim();
-  if (!value || /\s/.test(value)) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname && !url.username && !url.password
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 function isPrivate(occurrence: CalendarOccurrence) {

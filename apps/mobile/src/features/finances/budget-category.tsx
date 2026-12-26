@@ -2,7 +2,7 @@ import type { FinanceBudget } from "@personal-os/domain";
 import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -16,11 +16,13 @@ import { Icon } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel } from "../../components/settings-row-content";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme, workspaceColor } from "../../theme";
 import { budgetNotes, roomUnknown } from "./budget-overview";
 import { categoryPicture } from "./budget-picture";
 import { CategoryLookRow, useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import { Transactions } from "./spending";
@@ -157,15 +159,8 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
+  const current = useCurrentSession();
   const close = () =>
     edited && !submitted
       ? Alert.alert("Discard changes?", "Your unsaved limit will be lost.", [
@@ -191,7 +186,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
     try {
       // Recheck before submitting so a stale editor does not silently replace a newer limit.
       const status = await api.getFinanceBudgetStatus(snapshot.month);
-      if (!active.current || currentOwner.current !== owner) {
+      if (!current()) {
         dismissToast(id);
         return;
       }
@@ -211,7 +206,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
         limit: Number(limit),
         ...(snapshot.bucketId ? { bucketId: snapshot.bucketId } : {}),
       });
-      if (!active.current || currentOwner.current !== owner) {
+      if (!current()) {
         dismissToast(id);
         return;
       }
@@ -227,14 +222,14 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
       setSubmitted(true);
       // The month's pace and the buckets add up these limits too.
       await client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!active.current || currentOwner.current !== owner) {
+      if (!current()) {
         dismissToast(id);
         return;
       }
       actionToast("Budget limit updated").success({ id });
       finish();
     } catch {
-      if (active.current && currentOwner.current === owner)
+      if (current())
         actionToast("Couldn’t confirm the save. Check the current limit before retrying.").error({
           id,
         });

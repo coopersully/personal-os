@@ -16,7 +16,8 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { accountStructure } from "./account-kind";
-import { amountCents, useCurrentSession } from "./budget-write";
+import { amountCents } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import {

@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import { type FinanceAccount, financeAccountReference } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -120,7 +120,7 @@ function Resolution({
       const rejected = confirmedRejection(error);
       if (rejected) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "These accounts changed, so nothing was stopped. Review the refreshed comparison."
           : rejected
             ? "Couldn’t stop tracking this duplicate. Nothing was stopped."

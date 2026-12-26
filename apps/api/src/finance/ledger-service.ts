@@ -14,7 +14,6 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import type {
-  FinanceToolResult,
   FinanceTransaction,
   FinanceTransactionRelationship,
   LinkFinanceTransactionsInput,
@@ -37,6 +36,7 @@ import {
   settleLinkedTransferReviews,
 } from "./ledger-relationships.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { completedResult } from "./tool-result.js";
 import {
   checkEditRevision,
   hasManualEntryReceipt,
@@ -61,21 +61,6 @@ type Classification = {
   rationale: string;
   transactionId: string;
 };
-
-function result<T>(
-  data: T,
-  headline: string,
-  changes: FinanceToolResult<T>["changes"] = [],
-): FinanceToolResult<T> {
-  return {
-    changes,
-    communication: { headline, optionalDetails: [], requiredDisclosures: [] },
-    data,
-    outcome: "completed",
-    remainingWork: { categories: [], count: 0 },
-    schemaVersion: 1,
-  };
-}
 
 /** Reimbursements, bill matches and starting balances keep a permanent reference to the
  * transactions they used, including cancelled and reversed ones. */
@@ -341,7 +326,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
         .orderBy(financeTransactionAllocations.allocationOrder);
       const row = rows[0]?.parent;
       if (!row) throw new AppError("not_found", "The transaction was not found.");
-      return result(
+      return completedResult(
         {
           ...transaction(
             row,
@@ -414,7 +399,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             requestId: context.requestId,
             userId: context.userId,
           });
-          return result({ id, removed: true }, "Manual transaction removed.", [
+          return completedResult({ id, removed: true }, "Manual transaction removed.", [
             {
               affectedEntityId: id,
               description: "Removed an erroneous manual transaction.",
@@ -458,7 +443,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
               await classifyOwnedTransaction(tx, before, category, context, classification, now),
             );
           }
-          return result(
+          return completedResult(
             changed,
             `Classified ${changed.length} transactions.`,
             changed.map((item) => ({
@@ -489,7 +474,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
           });
           const ids = linked.transactionIds;
           await settleLinkedTransferReviews(tx, context.userId, ids, now());
-          return result(
+          return completedResult(
             relationship(linked),
             `Linked ${ids.length} transactions as ${input.relationship}.`,
             ids.map((id) => ({
@@ -590,14 +575,18 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             categoryId: portion.categoryId,
             notes: input.parts[portion.allocationOrder]?.notes ?? null,
           }));
-          return result(parts, `Split the transaction into ${parts.length} balanced parts.`, [
-            {
-              affectedEntityId: original.id,
-              description: "Split the original transaction without losing its lineage.",
-              reversible: true,
-              type: "transaction_split",
-            },
-          ]);
+          return completedResult(
+            parts,
+            `Split the transaction into ${parts.length} balanced parts.`,
+            [
+              {
+                affectedEntityId: original.id,
+                description: "Split the original transaction without losing its lineage.",
+                reversible: true,
+                type: "transaction_split",
+              },
+            ],
+          );
         },
       );
     },

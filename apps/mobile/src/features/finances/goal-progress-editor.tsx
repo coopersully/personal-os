@@ -1,17 +1,19 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
 import { dateIn } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { isCalendarDate, parseProgressCents } from "./goal-progress";
@@ -19,7 +21,7 @@ import { confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceScreen, ReadState } from "./ui";
 
 function ProgressForm({ goal }: { goal: FinanceGoal }) {
-  const { api, owner, timezone } = useFinance();
+  const { api, timezone } = useFinance();
   const refresh = useRefreshFinanceGoals();
   const keyboardOffset = useFormKeyboardOffset();
   // The statement applies to the version that was open; a refresh never moves it.
@@ -33,16 +35,8 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -109,7 +103,7 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This goal changed elsewhere. Close and reopen it to confirm progress for the latest version."
           : confirmedRejection(error)
             ? "Couldn’t record this progress. Check the amount, currency and date; your entries are still here."

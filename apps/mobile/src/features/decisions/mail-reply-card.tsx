@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import type {
   MailThreadSummary,
   ManagedMailCandidate,
@@ -369,7 +369,7 @@ export function MailReplyCard({
               }
               return "undone";
             } catch (error) {
-              if (error instanceof ApiClientError && error.status === 409) return "changed";
+              if (isConflict(error)) return "changed";
               if (error instanceof ApiClientError && error.status === 404) return "refused";
               return "failed";
             } finally {

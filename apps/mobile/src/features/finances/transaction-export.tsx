@@ -1,8 +1,10 @@
 import type { FinanceTransaction } from "@personal-os/domain";
 import { dateIn } from "@personal-os/domain";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
+import { useMounted } from "../../lib/use-mounted";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { canShareFiles, shareCsv } from "./finance-files";
 import { collectTransactions, exportLimit, transactionsCsv } from "./transaction-csv";
@@ -25,20 +27,13 @@ export function useTransactionExport({
     cursor: string | undefined,
   ) => Promise<{ items: FinanceTransaction[]; nextCursor?: string | null }>;
 }) {
-  const { owner, timezone } = useFinance();
+  const { timezone } = useFinance();
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const currentView = useRef(view);
   currentView.current = view;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
   if (!canShareFiles()) return null;
 
   async function run() {
@@ -47,7 +42,6 @@ export function useTransactionExport({
     setPending(true);
     const id = actionToast("Preparing export…").loading();
     const started = view;
-    const current = () => active.current && currentOwner.current === owner;
     try {
       const { rows, truncated } = await collectTransactions(page);
       // An account change mid-read must not share the previous account's transactions.

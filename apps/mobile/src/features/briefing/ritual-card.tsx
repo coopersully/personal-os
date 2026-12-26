@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import {
   latestRitualResponses,
   type RitualActionInput,
@@ -43,7 +43,6 @@ import { currentRitualKey } from "./setup-data";
 
 const ritualKey = currentRitualKey;
 type Snapshot = { state: RitualState; receivedAt: number };
-const isConflict = (error: unknown) => error instanceof ApiClientError && error.status === 409;
 const ritualName = (occurrence: RitualOccurrence) => occurrence.definition.title;
 
 type Draft = { value: string | boolean; token: number };

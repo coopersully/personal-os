@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction, FinanceTransactionQuery } from "@personal-os/domain";
 import { addDays } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -142,7 +142,7 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
       if (active.current !== owner) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "One of these is already linked or has changed. Nothing was marked."
           : confirmedRejection(error)
             ? "Couldn’t mark this as a refund. Nothing changed."

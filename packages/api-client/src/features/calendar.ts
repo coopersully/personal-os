@@ -23,6 +23,7 @@ import type {
   UpdateLocalCalendarInput,
   UpsertCalendarAttentionItemInput,
 } from "@personal-os/domain";
+import { toQuery } from "../request.js";
 
 export type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -223,13 +224,4 @@ export function createCalendarApiClient(request: ApiRequest) {
       return response.item;
     },
   };
-}
-
-function toQuery(value: object): string {
-  const parameters = new URLSearchParams();
-  for (const [key, item] of Object.entries(value)) {
-    if (item === undefined || item === null || item === "") continue;
-    parameters.set(key, Array.isArray(item) ? item.join(",") : String(item));
-  }
-  return parameters.toString();
 }

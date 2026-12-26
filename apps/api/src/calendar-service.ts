@@ -74,7 +74,12 @@ import type { ConnectedEventGateway } from "./connector-service.js";
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
-import { auditSnapshot, serializeCalendar, serializeEvent } from "./serialization.js";
+import {
+  auditSnapshot,
+  serializeAttentionItem,
+  serializeCalendar,
+  serializeEvent,
+} from "./serialization.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = {
@@ -328,26 +333,6 @@ function auditCalendarAttentionMetadata(
     relatedEntityType: value.relatedEntityType,
     status: value.status,
     version: value.version,
-  };
-}
-
-function serializeCalendarAttentionItem(row: typeof attentionItems.$inferSelect): AttentionItem {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    domain: row.domain,
-    expiresAt: row.expiresAt?.toISOString() ?? null,
-    id: row.id,
-    importance: row.importance,
-    kind: row.kind,
-    occursAt: row.occursAt?.toISOString() ?? null,
-    relatedEntityId: row.relatedEntityId,
-    relatedEntityType: row.relatedEntityType,
-    source: row.source,
-    status: row.status,
-    summary: row.summary,
-    title: row.title,
-    updatedAt: row.updatedAt.toISOString(),
-    version: row.version,
   };
 }
 
@@ -1310,7 +1295,7 @@ export function createCalendarService({
         );
         return item;
       });
-      return serializeCalendarAttentionItem(saved);
+      return serializeAttentionItem(saved);
     },
 
     async createEventBlock(

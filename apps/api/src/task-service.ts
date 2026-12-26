@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -57,6 +56,7 @@ import { sha256Json } from "./digest.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
+import { lockLists, moveToken, moveTokenMatches } from "./task-move.js";
 import {
   detachTaskAssignment,
   memberProjectIds,
@@ -140,6 +140,21 @@ type LockedTaskHierarchy = {
   sourceList: ListRow;
   sourceProject: ProjectRow | null;
   task: TaskRow;
+};
+
+/** Everything a move preview showed and its token signs. */
+type SignedTaskMove = {
+  destinationListId: string;
+  destinationListRevision: number;
+  destinationProjectId: string | null;
+  destinationProjectRevision: number | null;
+  detachedProjectId: string | null;
+  sourceListId: string;
+  sourceListRevision: number;
+  sourceProjectId: string | null;
+  sourceProjectRevision: number | null;
+  taskId: string;
+  taskRevision: number;
 };
 
 export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOptions) {
@@ -235,28 +250,6 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     });
   }
 
-  function moveToken(input: {
-    destinationListId: string;
-    destinationListRevision: number;
-    destinationProjectId: string | null;
-    destinationProjectRevision: number | null;
-    detachedProjectId: string | null;
-    sourceListId: string;
-    sourceListRevision: number;
-    sourceProjectId: string | null;
-    sourceProjectRevision: number | null;
-    taskId: string;
-    taskRevision: number;
-  }): string {
-    return createHmac("sha256", movePreviewSecret).update(JSON.stringify(input)).digest("hex");
-  }
-
-  function moveTokenMatches(input: Parameters<typeof moveToken>[0], candidate: string): boolean {
-    const expected = Buffer.from(moveToken(input));
-    const received = Buffer.from(candidate);
-    return expected.length === received.length && timingSafeEqual(expected, received);
-  }
-
   /**
    * A Task the person owns, or one in a Project shared with them. Every later lock and write
    * uses the row's own `userId`, so a shared Task stays in its owner's account.
@@ -296,25 +289,6 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     }
     assertCanonicalTask(row);
     return row;
-  }
-
-  async function lockLists(
-    transaction: DbTransaction,
-    userId: string,
-    ids: string[],
-  ): Promise<ListRow[]> {
-    return transaction
-      .select()
-      .from(taskLists)
-      .where(
-        and(
-          inArray(taskLists.id, [...new Set(ids)].sort()),
-          eq(taskLists.userId, userId),
-          isNull(taskLists.deletedAt),
-        ),
-      )
-      .orderBy(taskLists.id)
-      .for("update");
   }
 
   async function lockProjects(
@@ -1454,7 +1428,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           locked.sourceProject && locked.sourceProject.id !== destinationProject?.id
             ? locked.sourceProject.id
             : null;
-        const tokenValues = {
+        const tokenValues: SignedTaskMove = {
           destinationListId: destinationList.id,
           destinationListRevision: destinationList.revision,
           destinationProjectId: destinationProject?.id ?? null,
@@ -1467,7 +1441,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           taskId: locked.task.id,
           taskRevision: locked.task.taskRevision as number,
         };
-        if (!moveTokenMatches(tokenValues, input.previewToken)) {
+        if (!moveTokenMatches(movePreviewSecret, tokenValues, input.previewToken)) {
           throw new AppError("conflict", "The Task move preview is stale.", {
             code: "task_move_preview_stale",
             currentRevision: locked.task.taskRevision,
@@ -1548,7 +1522,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           locked.sourceProject && locked.sourceProject.id !== destinationProject?.id
             ? locked.sourceProject.id
             : null;
-        const tokenValues = {
+        const tokenValues: SignedTaskMove = {
           destinationListId: destinationList.id,
           destinationListRevision: destinationList.revision,
           destinationProjectId: destinationProject?.id ?? null,
@@ -1562,7 +1536,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           taskRevision: locked.task.taskRevision as number,
         };
         const { sourceProjectRevision: _, ...preview } = tokenValues;
-        const previewToken = moveToken(tokenValues);
+        const previewToken = moveToken(movePreviewSecret, tokenValues);
         return destinationProject
           ? {
               ...preview,

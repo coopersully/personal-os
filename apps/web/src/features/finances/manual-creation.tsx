@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type CreateFinanceAccountInput,
   type CreateFinanceTransactionInput,
@@ -278,7 +278,7 @@ async function submitUnderLock(
       clear();
       mounted.current = null;
     }
-    if (error instanceof ApiClientError && error.status === 409) {
+    if (isConflict(error)) {
       const receipt = await recover(key);
       if (!current()) return changed;
       if (receipt.state === "completed") {

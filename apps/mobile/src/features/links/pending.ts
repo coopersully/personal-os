@@ -1,3 +1,4 @@
+import { createListeners } from "../../lib/listeners";
 import type { NativeLink } from "./parse";
 
 /**
@@ -5,26 +6,18 @@ import type { NativeLink } from "./parse";
  * user is signed out, so it is held here until the signed-in shell takes it. Memory only.
  */
 let pending: NativeLink | null = null;
-const listeners = new Set<() => void>();
-const changed = () => {
-  for (const listener of listeners) listener();
-};
+const { notify, subscribe } = createListeners();
 
 /** A newer link replaces an older one that was never opened. */
 export function offerLink(link: NativeLink) {
   pending = link;
-  changed();
+  notify();
 }
 export const pendingLink = () => pending;
 export function takeLink() {
   const link = pending;
   pending = null;
-  if (link) changed();
+  if (link) notify();
   return link;
 }
-export function subscribeToLinks(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeToLinks = subscribe;

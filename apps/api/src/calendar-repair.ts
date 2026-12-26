@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   calendarAccounts,
@@ -15,6 +14,7 @@ import type { CalendarClashItem, ScheduleProposal } from "@personal-os/domain";
 import { and, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { readCalendarAvailability } from "./calendar-availability.js";
 import { connectionHealthForAccount } from "./connector-sync-health.js";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import {
   calendarCommitmentAttachmentCandidates,
@@ -44,8 +44,6 @@ export const nextGeneration = (p: StoredProposal): StoredProposal => {
   const { undoOfRevision: _previousUndo, ...proposal } = p;
   return { ...proposal, decisionRevision: next };
 };
-
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // Use the same participation rules as P1 for an event's original interval.
 // Only the derived busy flag enters the snapshot. Guest details stay in storage.
@@ -318,7 +316,7 @@ async function readClashSnapshot(db: Database | Tx, userId: string, clash: Calen
     remoteIdentity ? { ...event, remoteIdentity } : event,
   );
   return {
-    key: digest([records, items, messages]),
+    key: sha256Json([records, items, messages]),
     // Legacy channel posts have no snapshot. A later source revision is
     // positive evidence that the person may need a new question.
     changedSince: (at: Date) =>
@@ -338,7 +336,7 @@ async function readClashSnapshot(db: Database | Tx, userId: string, clash: Calen
     },
     // The reservation's own revision already lives in expectedSourceRevision and changes on Undo.
     revisionFor: (reservationId: string) =>
-      digest([
+      sha256Json([
         records.map((event) =>
           event.id === reservationId ? { ...event, revision: undefined } : event,
         ),

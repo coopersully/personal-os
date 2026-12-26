@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { calendars, type Database, calendarEvents as events } from "@personal-os/database";
 import {
   idSchema,
@@ -15,6 +14,7 @@ import {
   type WeekReaders,
   type WeekRequest,
 } from "./calendar-week.js";
+import { sha256Json } from "./digest.js";
 import { listPendingScheduleProposals } from "./routes/schedule-proposals.js";
 
 type Range = Parameters<WeekReaders["capacity"]>[0];
@@ -124,19 +124,15 @@ async function readCapacity(tx: Database, range: Range, limits: WeekPolicy, batc
       to,
     });
   }
-  const budgetRevision = createHash("sha256")
-    .update(
-      JSON.stringify([
-        userId,
-        weekOf,
-        limits.revision,
-        limits.remainingTaskSlots,
-        limits.ownerWindows,
-        holds,
-        choices,
-      ]),
-    )
-    .digest("hex");
+  const budgetRevision = sha256Json([
+    userId,
+    weekOf,
+    limits.revision,
+    limits.remainingTaskSlots,
+    limits.ownerWindows,
+    holds,
+    choices,
+  ]);
   return { ...limits, availability, budgetRevision, reservations };
 }
 

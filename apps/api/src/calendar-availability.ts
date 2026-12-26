@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   calendarAccounts,
   calendarEvents,
@@ -12,6 +11,7 @@ import { repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
 import { icloudSeriesOccurrences } from "./calendar-icloud-series.js";
 import { CALENDAR_PLAYBOOK } from "./calendar-playbook.js";
 import { type CalendarDayTimes, dayTimes, eventOccurrences } from "./calendar-today.js";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 
 type Interval = { from: Date; to: Date };
@@ -288,20 +288,16 @@ export async function readCalendarAvailabilitySnapshot(
   const allDayConflicts = union(allDay, input);
   const conflicts = union([...timedConflicts, ...allDayConflicts], input);
   // Hash occupancy, not provider sync timestamps, display settings or private details.
-  const revision = createHash("sha256")
-    .update(
-      JSON.stringify([
-        userId,
-        zone,
-        from,
-        to,
-        [...sources].sort(),
-        conflicts,
-        timedConflicts,
-        coverage,
-      ]),
-    )
-    .digest("hex");
+  const revision = sha256Json([
+    userId,
+    zone,
+    from,
+    to,
+    [...sources].sort(),
+    conflicts,
+    timedConflicts,
+    coverage,
+  ]);
   return {
     freshThrough,
     availability: {

@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   accessTokens,
   agentAccountConnections,
@@ -25,6 +25,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { sha256, sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import {
   listFinanceActivityEffects,
@@ -54,20 +55,14 @@ const cursorSchema = z
   .strict();
 type Cursor = z.infer<typeof cursorSchema>;
 function filterHash(query: FinanceActivityQuery) {
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        type: query.type ?? null,
-        actor: query.actor ?? null,
-        recordId: query.recordId ?? null,
-        from: query.from ?? null,
-        through: query.through ?? null,
-        ...(isFinanceActivityNotificationAware(query)
-          ? { includeNotificationDeliveries: true }
-          : {}),
-      }),
-    )
-    .digest("hex");
+  return sha256Json({
+    type: query.type ?? null,
+    actor: query.actor ?? null,
+    recordId: query.recordId ?? null,
+    from: query.from ?? null,
+    through: query.through ?? null,
+    ...(isFinanceActivityNotificationAware(query) ? { includeNotificationDeliveries: true } : {}),
+  });
 }
 export function encodeFinanceActivityCursor(
   userId: string,
@@ -180,7 +175,7 @@ export function projectFinanceActivityDecision(
         sequence: message.sequence.toString(),
         text: message.text,
         createdAt: message.createdAt.toISOString(),
-        contentHash: createHash("sha256").update(message.text).digest("hex"),
+        contentHash: sha256(message.text),
         excerpt: null,
       },
     ],

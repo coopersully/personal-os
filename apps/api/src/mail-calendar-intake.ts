@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHmac } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -14,6 +14,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256, sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 
 type DatabaseTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -26,10 +27,6 @@ type IntakePrincipal = {
 };
 
 const CALENDAR_ATTACHMENT_TYPES = new Set(["application/ics", "text/calendar", "text/x-vcalendar"]);
-
-function fingerprint(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
 
 function privateFingerprint(value: string, privacyKey: string): string {
   return createHmac("sha256", privacyKey).update(value).digest("hex");
@@ -77,7 +74,7 @@ export function mailCommitmentSourceFingerprint(
     | "to"
   >,
 ): string {
-  return fingerprint({
+  return sha256Json({
     attachments: message.attachments,
     bodyText: message.bodyText,
     cc: message.cc,
@@ -103,7 +100,7 @@ function safeAuditMetadata(
 }
 
 export function mailCommitmentMessageLockKey(accountId: string, remoteMessageId: string): string {
-  return fingerprint({ accountId, remoteMessageId });
+  return sha256Json({ accountId, remoteMessageId });
 }
 
 async function writeIntakeAudit(
@@ -179,20 +176,18 @@ export async function recordMailCalendarCommitmentIntakes(
   let recorded = 0;
   for (const attachment of calendarCommitmentAttachmentCandidates(
     input.message.attachments,
-    `projection-overflow:${createHash("sha256")
-      .update(input.message.remoteMessageId)
-      .digest("hex")}`,
+    `projection-overflow:${sha256(input.message.remoteMessageId)}`,
   )) {
     const remotePartId = attachment.providerPartId ?? attachment.id;
     observedParts.add(remotePartId);
-    const attachmentFingerprint = fingerprint({
+    const attachmentFingerprint = sha256Json({
       contentType: attachment.contentType.toLowerCase(),
       filename: attachment.filename,
       providerAttachmentId: attachment.providerAttachmentId ?? null,
       remotePartId,
       size: attachment.size,
     });
-    const idempotencyKey = fingerprint({
+    const idempotencyKey = sha256Json({
       accountId: input.accountId,
       remoteMessageId: input.message.remoteMessageId,
       remotePartId,

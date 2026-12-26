@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { PlaidConnector, PlaidTransactionSnapshot } from "@personal-os/connectors";
 import {
@@ -99,6 +99,8 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  addDays,
+  dateIn,
   type FinancePositionLeftToSpend,
   type FinanceProviderSourceAdmissionResult,
   financeChallengeExpiredCode,
@@ -119,7 +121,6 @@ import {
   financeTransferPairDecisionSchema,
   idSchema,
   localDateAt,
-  localDateToIso,
   nextPayCalendarDate,
   toCents,
 } from "@personal-os/domain";
@@ -137,13 +138,13 @@ import {
   like,
   lt,
   lte,
-  ne,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256, sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
 import { createFinanceAccountRepairService } from "./finance/account-repair-service.js";
@@ -535,15 +536,14 @@ export function categorySlug(name: string) {
 export function legacyCategorySlug(userId: string, name: string, retry = 0) {
   const normalized = categorySlug(name) || "legacy-category";
   const retrySuffix = retry === 0 ? "" : `:${retry}`;
-  const digest = createHash("sha256")
-    .update(`finance-legacy-category:${userId}:${name.toLocaleLowerCase()}${retrySuffix}`)
-    .digest("hex")
-    .slice(0, 12);
+  const digest = sha256(
+    `finance-legacy-category:${userId}:${name.toLocaleLowerCase()}${retrySuffix}`,
+  ).slice(0, 12);
   return `${normalized}-${digest}`;
 }
 
 function defaultCategoryId(userId: string, slug: string) {
-  const hex = createHash("sha256").update(`finance-category:${userId}:${slug}`).digest("hex");
+  const hex = sha256(`finance-category:${userId}:${slug}`);
   // UUIDv8 identifies this as a custom SHA-256 layout rather than implying
   // the namespace/SHA-1 algorithm required by UUIDv5.
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -578,9 +578,7 @@ export function nextMonth(month: string) {
 }
 
 export function dateAfter(date: string, days: number) {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + Math.round(days));
-  return value.toISOString().slice(0, 10);
+  return addDays(date, Math.round(days));
 }
 
 export function daysInCalendarMonth(month: string) {
@@ -665,18 +663,14 @@ export function financeCandidateRevision(
     fingerprint: string;
   }>,
 ) {
-  return `sha256:${createHash("sha256")
-    .update(
-      JSON.stringify(
-        items.map((item) => [
-          item.actionKind,
-          item.disposition,
-          item.expectedRevision,
-          item.fingerprint,
-        ]),
-      ),
-    )
-    .digest("hex")}`;
+  return `sha256:${sha256Json(
+    items.map((item) => [
+      item.actionKind,
+      item.disposition,
+      item.expectedRevision,
+      item.fingerprint,
+    ]),
+  )}`;
 }
 
 export function normalizeCandidateDraft(item: FinanceMaintenanceCandidateItemDraft) {
@@ -1107,17 +1101,15 @@ export function createFinanceService({
   type SourceContext = { principal: Principal; requestId: string; sourceFactsSessionHash?: string };
   const activeSourceAdmissions = new Set<string>();
   const sourceDigest = (value: unknown) =>
-    `sha256:${createHash("sha256")
-      .update(
-        stableFinanceActionInput(
-          JSON.parse(
-            JSON.stringify(value, (_, child) =>
-              typeof child === "bigint" ? child.toString() : child,
-            ),
+    `sha256:${sha256(
+      stableFinanceActionInput(
+        JSON.parse(
+          JSON.stringify(value, (_, child) =>
+            typeof child === "bigint" ? child.toString() : child,
           ),
         ),
-      )
-      .digest("hex")}`;
+      ),
+    )}`;
   function sourceAuditSnapshots(response: FinanceProviderSourceAdmissionResult) {
     return {
       before: {
@@ -3541,9 +3533,7 @@ export function createFinanceService({
     candidate: Record<string, unknown>,
     context?: MutationContext,
   ) {
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ candidate, kind, transactionId }))
-      .digest("hex");
+    const fingerprint = sha256Json({ candidate, kind, transactionId });
     const expectedAnswer = [
       {
         example:
@@ -4212,7 +4202,7 @@ export function createFinanceService({
     return user.planningTimezone;
   }
   async function planningDate(userId: string, executor: FinanceReadExecutor = db) {
-    return localDateToIso(localDateAt(now(), await planningTimezone(userId, executor)));
+    return dateIn(await planningTimezone(userId, executor), now());
   }
 
   const profileValue = (row: typeof financeProfiles.$inferSelect): FinanceProfile => ({
@@ -8579,9 +8569,7 @@ export function createFinanceService({
         await tx
           .update(financeMaintenanceCandidates)
           .set({
-            discoveryRevision: `sha256:${createHash("sha256")
-              .update(`${candidate.discoveryRevision ?? ""}:${input.discoveryRevision}`)
-              .digest("hex")}`,
+            discoveryRevision: `sha256:${sha256(`${candidate.discoveryRevision ?? ""}:${input.discoveryRevision}`)}`,
             nextOrdinal,
             preparationCheckpoint: {
               lastCursor: input.cursor,
@@ -8683,18 +8671,14 @@ export function createFinanceService({
       userId: string;
     }) {
       const items = input.items.map(normalizeCandidateDraft);
-      const revision = `sha256:${createHash("sha256")
-        .update(
-          JSON.stringify(
-            items.map((item) => [
-              item.actionKind,
-              item.disposition,
-              item.expectedRevision,
-              item.fingerprint,
-            ]),
-          ),
-        )
-        .digest("hex")}`;
+      const revision = `sha256:${sha256Json(
+        items.map((item) => [
+          item.actionKind,
+          item.disposition,
+          item.expectedRevision,
+          item.fingerprint,
+        ]),
+      )}`;
       return db.transaction(async (tx) => {
         const [run] = await tx
           .select({ id: workspaceMaintenanceRuns.id })

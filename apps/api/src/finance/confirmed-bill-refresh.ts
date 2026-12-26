@@ -8,6 +8,7 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import {
+  addDays,
   type FinanceRecurringOccurrencesView,
   financeSetupBillAnchor,
   financeSetupNextDateAfter,
@@ -22,14 +23,12 @@ import { scheduleTermsRevision } from "./schedule-revision.js";
 
 type Bill = typeof financeRecurringObligations.$inferSelect;
 type Charge = typeof financeTransactions.$inferSelect;
-const shift = (date: string, days: number) =>
-  new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
 
 /** A posting delay is not a change to the due date. Keep a month-end anchor
  * across shorter months, but respect an explicitly corrected next date. */
 function nextBillDate(bill: Bill, due: string, anchor: string) {
   if (bill.cadence === "irregular") return null;
-  const next = financeSetupNextDateAfter(due, bill.cadence, shift(due, 1), anchor);
+  const next = financeSetupNextDateAfter(due, bill.cadence, addDays(due, 1), anchor);
   return next > due ? next : null;
 }
 
@@ -76,7 +75,7 @@ export async function advanceConfirmedBills(
   obligations: Bill[],
   transactions: Charge[],
 ): Promise<Array<{ before: Bill; saved: Bill; receipt: Charge }>> {
-  const through = shift(today, 3);
+  const through = addDays(today, 3);
   const bills = obligations.filter(
     (row) =>
       row.source === "user" &&
@@ -140,7 +139,7 @@ export async function advanceConfirmedBills(
   const matched = new Map(events.map((row) => [row.id, byId.get(row.transactionId)]));
   let schedule: FinanceRecurringOccurrencesView | undefined;
   if (bills.some((row) => versioned.has(row.id))) {
-    const from = shift(through, -365);
+    const from = addDays(through, -365);
     schedule = await createFinanceRecurringOccurrenceService({ db, now })
       .listFinanceRecurringOccurrences(userId, { from, to: through }, tx)
       .catch((error: unknown) => {

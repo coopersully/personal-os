@@ -1,4 +1,6 @@
 import {
+  addDays,
+  dayNumber,
   type FinanceGlance,
   type FinanceIncomeStream,
   type FinancePayday,
@@ -9,11 +11,6 @@ import {
   financeSetupOccurrencesBetween,
 } from "@personal-os/domain";
 import { formatLocalDate } from "./presentation";
-
-const day = 86_400_000;
-const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / day;
-export const addDays = (date: string, days: number) =>
-  new Date((dayNumber(date) + days) * day).toISOString().slice(0, 10);
 
 export type RunwayBill = { name: string; date: string; cents: number };
 

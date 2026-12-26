@@ -1,11 +1,11 @@
 import type { financeTransactions } from "@personal-os/database";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 
 /** Four completed local calendar months; deterministic, posted manual evidence only. */
 export function financeHistoryFixture(userId: string, now: Date) {
   const id = (record: number) =>
     `${userId.slice(0, 8)}-0000-4000-8000-${record.toString(16).padStart(12, "0")}`;
-  const today = localDateToIso(localDateAt(now, "America/New_York"));
+  const today = dateIn("America/New_York", now);
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
   const rows: (typeof financeTransactions.$inferInsert)[] = [];

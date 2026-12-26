@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -25,6 +25,7 @@ import {
 import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256 } from "./digest.js";
 import { AppError } from "./errors.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
 import { clearTaskReservation, sharedProjectOwner } from "./task-sharing-access.js";
@@ -40,10 +41,6 @@ const dayMs = 24 * 60 * 60 * 1000;
 
 function pair(a: string, b: string): { userLowId: string; userHighId: string } {
   return a < b ? { userLowId: a, userHighId: b } : { userLowId: b, userHighId: a };
-}
-
-function tokenHash(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 /** Social actions change who can see a person's data, so only the person may take them. */
@@ -308,7 +305,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
     // A link ID can appear in audit history. Only the token grants bearer access.
     const credential =
       "token" in by
-        ? eq(projectInvites.tokenHash, tokenHash(by.token))
+        ? eq(projectInvites.tokenHash, sha256(by.token))
         : and(eq(projectInvites.id, by.inviteId), eq(projectInvites.inviteeUserId, userId));
     return reader
       .select()
@@ -467,7 +464,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
                 invitedByUserId: context.principal.userId,
                 ownerUserId: project.userId,
                 projectId: project.id,
-                tokenHash: tokenHash(token),
+                tokenHash: sha256(token),
               })
               .returning()
           )[0],

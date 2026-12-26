@@ -1,7 +1,8 @@
 import type { FinanceSpendingDashboard, FinanceSpendingQuery } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useFinance, useFinanceRead } from "./data";
 import { useSpendingPreferences } from "./spending-data";
-import { spendingToday, wholeMonthsBefore } from "./spending-math";
+import { wholeMonthsBefore } from "./spending-math";
 
 export type UsualSpending = {
   /** Whole months with spending behind the averages. */
@@ -44,7 +45,7 @@ export function usualSpending(
 export function useUsualSpending(enabled = true) {
   const { timezone } = useFinance();
   const { data: saved } = useSpendingPreferences();
-  const today = timezone ? spendingToday(timezone) : null;
+  const today = timezone ? dateIn(timezone) : null;
   const queries: FinanceSpendingQuery[] | null =
     saved && timezone && today
       ? wholeMonthsBefore(today, 3).map((month) => ({

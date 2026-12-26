@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   attentionItems,
   auditEvents,
@@ -44,6 +43,7 @@ import { mailDispositionKindSchema, mailStatusSchema } from "@personal-os/domain
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256 } from "./digest.js";
 import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
@@ -231,10 +231,6 @@ async function questionPage(
         : null,
     total: count?.total ?? 0,
   };
-}
-
-function sha256(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
 }
 
 function groupRows<Row, Key>(rows: Row[], keyFor: (row: Row) => Key): Map<Key, Row[]> {

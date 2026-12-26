@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type FinanceScenarioInput,
   type FinanceScenarioProjection,
@@ -7,6 +6,7 @@ import {
   financeScenarioResultSchema,
   toCents,
 } from "@personal-os/domain";
+import { sha256 } from "./digest.js";
 
 type ScenarioPlan = FinanceScenarioInput["baseline"];
 
@@ -85,9 +85,7 @@ function projectScenario(plan: ScenarioPlan, horizonMonths: number): FinanceScen
 }
 
 function scenarioFingerprint(input: FinanceScenarioInput) {
-  return `sha256:${createHash("sha256")
-    .update(stableJson({ model: "capped-debt-v2", input }))
-    .digest("hex")}`;
+  return `sha256:${sha256(stableJson({ model: "capped-debt-v2", input }))}`;
 }
 
 /**

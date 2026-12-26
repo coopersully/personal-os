@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import * as databaseSchema from "@personal-os/database";
 import {
   accessTokens,
@@ -33,6 +32,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool, PoolClient, QueryConfig, QueryResultRow } from "pg";
 import { z } from "zod";
+import { sha256Json } from "../digest.js";
 import { AppError, isUniqueViolation } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { type createFinanceService, isProviderTransfer } from "../finance-service.js";
@@ -750,7 +750,7 @@ export function createFinanceReviewBatchService({
               pairFingerprint: checked?.pairFingerprint,
             });
           }
-          const fingerprint = `sha256:${createHash("sha256").update(JSON.stringify(items)).digest("hex")}`;
+          const fingerprint = `sha256:${sha256Json(items)}`;
           const [row] = await tx
             .insert(financeReviewBatchRuns)
             .values({

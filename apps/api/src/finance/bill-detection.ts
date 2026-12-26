@@ -1,4 +1,5 @@
 import type { financeTransactions } from "@personal-os/database";
+import { dayNumber } from "@personal-os/domain";
 import { type CashflowCadence, cadenceFromDates } from "../finance-cashflow.js";
 import { isCreditCardPaymentMovement } from "./card-payment.js";
 
@@ -104,7 +105,6 @@ export interface DetectedBill<T extends Charge> {
 const cycleDays = { weekly: 7, biweekly: 14, monthly: 31, quarterly: 92, yearly: 366 } as const;
 /** How late the next charge may be before nohmi takes the bill to have stopped. */
 const graceDays = { weekly: 4, biweekly: 5, monthly: 10, quarterly: 15, yearly: 14 } as const;
-const day = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00Z`) / 86_400_000;
 const datesOf = (rows: readonly Charge[]) =>
   [...new Set(rows.map((row) => row.transactionDate))].toSorted();
 
@@ -158,7 +158,8 @@ export function detectBill<T extends Charge>(
     last: string,
     cadence: Exclude<CashflowCadence, "irregular">,
     extra = 0,
-  ): boolean => day(asOf) - day(last) <= cycleDays[cadence] + graceDays[cadence] + extra;
+  ): boolean =>
+    dayNumber(asOf) - dayNumber(last) <= cycleDays[cadence] + graceDays[cadence] + extra;
 
   const read = (series: T[], steady: boolean): DetectedBill<T> | null => {
     const allDates = datesOf(series);
@@ -171,7 +172,7 @@ export function detectBill<T extends Charge>(
     // Once a year leaves only two charges in two years of history, so ask that nothing else came
     // from this merchant and that both charges agree.
     if (allDates.length === 2 && steady && series.length === charges.length) {
-      const average = day(last) - day(allDates[0] as string);
+      const average = dayNumber(last) - dayNumber(allDates[0] as string);
       if (average >= 350 && average <= 380 && current(last, "yearly"))
         return {
           rows: series,

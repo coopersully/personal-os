@@ -49,6 +49,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { auditValues } from "./audit.js";
+import { sha256 } from "./digest.js";
 import { AppError } from "./errors.js";
 import {
   type ConfirmedHumanReply,
@@ -90,9 +91,7 @@ const starters = [
 // insert. Existing accounts retain their original persisted list identities.
 function starterLists(userId: string, updatedAt: Date): List[] {
   return starters.map((starter) => {
-    const hash = createHash("sha256")
-      .update(`mail-starter:${userId}:${starter.kind}`)
-      .digest("hex");
+    const hash = sha256(`mail-starter:${userId}:${starter.kind}`);
     return {
       ...starter,
       userId,
@@ -127,13 +126,10 @@ function muted(keys: string[], card: ManagedMailDecision) {
 function preference(key: string) {
   const [category, sender] = JSON.parse(key) as [ManagedMailDecision["category"], string];
   return {
-    id: suggestionId(key),
+    id: sha256(key),
     category,
     summary: `Keep routine ${category.replace("_", " ")} decisions from ${sender} out of my deck.`,
   };
-}
-function suggestionId(key: string) {
-  return createHash("sha256").update(key).digest("hex");
 }
 const expiry = 30 * 24 * 60 * 60 * 1000;
 async function getList(tx: Tx, userId: string, id: string) {
@@ -1523,7 +1519,7 @@ export function createManagedMailService(
     },
     removePreference(userId: string, id: string, by?: MutationContext) {
       return owned(userId, async (tx, row) => {
-        const next = row.mutedCategories.filter((key) => suggestionId(key) !== id);
+        const next = row.mutedCategories.filter((key) => sha256(key) !== id);
         if (next.length !== row.mutedCategories.length) {
           await tx
             .update(managedMailProfiles)

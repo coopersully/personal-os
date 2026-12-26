@@ -12,7 +12,8 @@ import type {
 } from "@personal-os/domain";
 import {
   addLocalDays,
-  localDateAt,
+  dateIn,
+  dayNumber,
   localDateTimeToUtc,
   localDateToIso,
   parseLocalDate,
@@ -120,11 +121,6 @@ function occurrenceChoice(instant: Date, timeZone: string): string | undefined {
     ? new Date(Math.floor(instant.getTime() / 60_000) * 60_000).toISOString()
     : undefined;
 }
-
-const dayNumber = (date: string) => {
-  const { year, month, day } = parseLocalDate(date);
-  return Date.UTC(year, month - 1, day) / 86_400_000;
-};
 /** Whether a date is a complete calendar date; "2026-11-" and "2026-02-31" are not. */
 const isRealDate = (date: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(date) &&
@@ -132,7 +128,7 @@ const isRealDate = (date: string) =>
 
 function wallClock(instant: Date, timeZone: string) {
   return {
-    date: localDateToIso(localDateAt(instant, timeZone)),
+    date: dateIn(timeZone, instant),
     time: new Intl.DateTimeFormat("en-GB", {
       timeZone,
       hour: "2-digit",
@@ -472,7 +468,7 @@ export function draftSpan(draft: EventDraft, provider: Calendar["provider"], tim
 function startOfLocalDay(day: LocalDate, timeZone: string) {
   const date = localDateToIso(day);
   let instant = localDateTimeToUtc(day, 0, timeZone);
-  for (let step = 0; step < 4 && localDateToIso(localDateAt(instant, timeZone)) < date; step += 1)
+  for (let step = 0; step < 4 && dateIn(timeZone, instant) < date; step += 1)
     instant = new Date(instant.getTime() + 30 * 60_000);
   return instant;
 }

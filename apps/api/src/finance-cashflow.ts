@@ -1,4 +1,4 @@
-import { nextPayCalendarDate } from "@personal-os/domain";
+import { dayNumber, nextPayCalendarDate } from "@personal-os/domain";
 export type CashflowCadence =
   "biweekly" | "irregular" | "monthly" | "quarterly" | "weekly" | "yearly";
 
@@ -43,7 +43,6 @@ export function cadenceFromDates(dates: readonly string[]) {
 }
 
 const dayMs = 86_400_000;
-const dayNumber = (date: string) => Date.parse(`${date}T12:00:00Z`) / dayMs;
 
 /** One deposit off a fourteen-day rhythm is a holiday, not evidence of another schedule. */
 function mostlyFortnightly(dates: readonly string[]) {

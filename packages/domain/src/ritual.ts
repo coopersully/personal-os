@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { isoDateTimeSchema } from "./common.js";
-import { addLocalDays, localDateAt, localDateToIso, scheduledLocalInstant } from "./time.js";
+import {
+  addDays,
+  addLocalDays,
+  localDateAt,
+  localDateToIso,
+  scheduledLocalInstant,
+} from "./time.js";
 
 const key = z.string().min(1).max(100);
 const instant = isoDateTimeSchema;
@@ -518,9 +524,7 @@ export function ritualStreakCount(
         count++;
       } else if (!entry && ritualDefinitionForDate(definition, date).steps.length) break;
     }
-    const previous = new Date(`${date}T12:00:00Z`);
-    previous.setUTCDate(previous.getUTCDate() - 1);
-    date = previous.toISOString().slice(0, 10);
+    date = addDays(date, -1);
   }
   return count;
 }

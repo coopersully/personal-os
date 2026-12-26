@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -41,6 +41,7 @@ import {
 import { and, asc, desc, eq, gt, gte, lt, lte, or, sql } from "drizzle-orm";
 import { readActiveReminderPreferences } from "./active-reminder-preferences.js";
 import { auditValues } from "./audit.js";
+import { sha256, sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import {
   applyStoredObservation,
@@ -400,7 +401,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
     return { state, occurrences };
   }
   function occurrenceId(userId: string, ritualId: string, date: string) {
-    const hash = createHash("sha256").update(`${userId}/${ritualId}/${date}`).digest("hex");
+    const hash = sha256(`${userId}/${ritualId}/${date}`);
     return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   }
   async function previous<T>(
@@ -419,7 +420,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         ),
       );
     if (!row) return undefined;
-    if (row.fingerprint !== hash(input))
+    if (row.fingerprint !== sha256Json(input))
       throw new AppError("conflict", "This request ID was already used for another action.");
     if (row.result === null)
       throw new AppError(
@@ -451,9 +452,6 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
     const { state } = await reconcile(tx, context);
     return (receipt.kind === "state" ? state : { ...receipt.result, state }) as T;
   }
-  function hash(input: unknown) {
-    return createHash("sha256").update(JSON.stringify(input)).digest("hex");
-  }
   async function remember(
     tx: Tx,
     context: Context,
@@ -477,7 +475,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       userId: context.principal.userId,
       ritualId,
       requestId,
-      fingerprint: hash(input),
+      fingerprint: sha256Json(input),
       result: receipt,
     });
     await tx.insert(auditEvents).values(

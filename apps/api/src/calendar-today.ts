@@ -21,6 +21,7 @@ import {
   calendarMealsNamed,
   calendarMealWindows,
   calendarOverloadMinutes,
+  dateIn,
   localDateAt,
   localDateRange,
   localDateTimeToUtc,
@@ -676,7 +677,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     if (due < aheadFrom || due >= aheadTo) continue;
     items.push({
       kind: "task_due",
-      date: localDateToIso(localDateAt(new Date(due), timeZone)),
+      date: dateIn(timeZone, new Date(due)),
       task: {
         id: task.id,
         title: task.title,

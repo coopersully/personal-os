@@ -9,13 +9,12 @@ import {
   workspaceDecisionDeferrals,
 } from "@personal-os/database";
 import {
+  dateIn,
   type FinanceGlance,
   type FinanceGlanceBudgetLine,
   type FinanceGlanceNeedsYou,
   financeGlanceNeedsYouSchema,
   financeGlanceSchema,
-  localDateAt,
-  localDateToIso,
   selectFinanceGlanceBillsToPayday,
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
@@ -78,10 +77,7 @@ export function createFinanceGlanceService({
                   and(
                     eq(workspaceDecisionDeferrals.userId, userId),
                     eq(workspaceDecisionDeferrals.workspace, "finances"),
-                    eq(
-                      workspaceDecisionDeferrals.planningDate,
-                      localDateToIso(localDateAt(at, owner.timeZone)),
-                    ),
+                    eq(workspaceDecisionDeferrals.planningDate, dateIn(owner.timeZone, at)),
                   ),
                 )
             : [];

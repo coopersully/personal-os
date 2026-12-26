@@ -5,10 +5,9 @@ import {
   users,
 } from "@personal-os/database";
 import {
+  dateIn,
   defaultNotificationPreferences,
   isNotificationQuietAt,
-  localDateAt,
-  localDateToIso,
   notificationPreferencesSchema,
 } from "@personal-os/domain";
 import { and, asc, eq, lte } from "drizzle-orm";
@@ -116,7 +115,7 @@ export function createDashboardNotices(options: {
             !pref?.enabled ||
             connection.id !== notice.connectionId ||
             connection.consentEpoch !== notice.consentEpoch ||
-            notice.date !== localDateToIso(localDateAt(instant, zone))
+            notice.date !== dateIn(zone, instant)
           ) {
             await tx
               .update(todayDashboardNotices)

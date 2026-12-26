@@ -21,12 +21,11 @@ import type {
   TodayGlanceWorkspace,
 } from "@personal-os/domain";
 import {
+  dateIn,
   dayClock,
   financeAccountDropped,
   financeAccountFeedsSpending,
   isTodayEvening,
-  localDateAt,
-  localDateToIso,
   localDayRange,
   scheduleActBy,
   TODAY_GLANCE_CHECKLIST_LIMIT,
@@ -374,7 +373,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
               (commitment) => !excluded.has(`${commitment.kind}:${commitment.id}`),
             ),
             today,
-            localDateToIso(localDateAt(current, timeZone)),
+            dateIn(timeZone, current),
           )
         : [];
     // Every counted row the caller cannot see here, so clients can say where the rest live.
@@ -921,7 +920,7 @@ function moneyLine(
 ): TodayGlanceMoney | null {
   if (!glance?.leftToSpend || !glance.reason) return null;
   const { amountCents, untilDate } = glance.leftToSpend;
-  const today = localDateToIso(localDateAt(current, timeZone));
+  const today = dateIn(timeZone, current);
   const days = Math.round((Date.parse(untilDate) - Date.parse(today)) / 86_400_000);
   // Rounded down, so spending it every day never ends short.
   const each = days > 1 ? Math.floor(amountCents / days / 100) : 0;

@@ -1,8 +1,7 @@
 import { type Database, workspaceDecisionDeferrals } from "@personal-os/database";
 import {
   DAY_CLOSING_WINDOW_MS,
-  localDateAt,
-  localDateToIso,
+  dateIn,
   type ScheduleProposal,
   scheduleActBy,
 } from "@personal-os/domain";
@@ -22,7 +21,7 @@ export async function listTodayChoices(
   if (!pending.length) return pending;
   // Show later applies to this planning day and revision only. Undo reopens
   // the same proposal ID with a new revision.
-  const date = localDateToIso(localDateAt(at, homeZone));
+  const date = dateIn(homeZone, at);
   const rows = await db
     .select({
       id: workspaceDecisionDeferrals.id,

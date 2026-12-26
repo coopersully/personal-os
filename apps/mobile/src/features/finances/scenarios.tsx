@@ -1,4 +1,5 @@
 import type { FinanceCategory, FinanceScenarioResult } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +21,6 @@ import {
   scenarioMoneyFields,
 } from "./cashflow-rules";
 import { useFinance, useFinanceRead } from "./data";
-import { localToday } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 /** Scenario amounts carry no currency of their own, so none is shown beside them. */
@@ -272,7 +272,7 @@ export function FinanceScenarios() {
     newScenarioDraft(randomUUID(), "Current assumptions"),
     newScenarioDraft(randomUUID(), "Alternative"),
   ]);
-  const [asOf, setAsOf] = useState<string | null>(timezone ? localToday(timezone) : null);
+  const [asOf, setAsOf] = useState<string | null>(timezone ? dateIn(timezone) : null);
   const [horizon, setHorizon] = useState("12");
   const [pending, setPending] = useState(false);
   const [compared, setCompared] = useState<{

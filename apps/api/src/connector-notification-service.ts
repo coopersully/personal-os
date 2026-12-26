@@ -23,6 +23,7 @@ import {
 } from "@personal-os/database";
 import type { ConnectorSubscriptionKind, ConnectorSyncTriggerReason } from "@personal-os/domain";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { sha256 } from "./digest.js";
 import { decryptJson, encryptJson } from "./security.js";
 import type { RequestLog } from "./types.js";
 
@@ -588,7 +589,7 @@ export function createConnectorNotificationService({
               // Google numbers messages per channel, so the old channel's count means nothing here.
               providerCursor = null;
               const token = randomBytes(32).toString("base64url");
-              verificationTokenHash = createHash("sha256").update(token).digest("hex");
+              verificationTokenHash = sha256(token);
               if (subscription.kind === "google_calendar_list") {
                 if (!google.watchCalendarList) throw new Error("calendar_list_watch_disabled");
                 const watch = await google.watchCalendarList(currentCredentials, {

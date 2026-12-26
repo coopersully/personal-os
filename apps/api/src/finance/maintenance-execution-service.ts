@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   accessTokens,
   type Database,
@@ -16,6 +15,7 @@ import {
   refreshFinanceMaintenanceExecutionInputSchema,
 } from "@personal-os/domain";
 import { and, eq, isNull, ne } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import { stableFinanceActionInput } from "../finance-action-identity.js";
 import { readOAuthActorLineage } from "../oauth-actor-lineage.js";
@@ -346,9 +346,7 @@ export function createFinanceMaintenanceExecutionService({ db }: { db: Database 
                 toActorId: principal.actorId,
                 fromRevision: binding.bindingRevision,
                 toRevision: binding.bindingRevision + 1n,
-                fingerprint: createHash("sha256")
-                  .update(stableFinanceActionInput(payload))
-                  .digest("hex"),
+                fingerprint: sha256(stableFinanceActionInput(payload)),
                 createdAt: committedAt,
               });
               const [changed] = await tx

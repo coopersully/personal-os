@@ -10,8 +10,8 @@ import {
 } from "@personal-os/database";
 import {
   type CopyTaskTemplateInput,
-  localDateAt,
-  localDateToIso,
+  dateIn,
+  daysBetween,
   normalizeTaskContainerName,
   type SaveTaskTemplateInput,
   TASK_TEMPLATE_LIMIT,
@@ -32,10 +32,6 @@ type MutationContext = { principal: Principal; requestId: string };
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type TemplateRow = typeof taskTemplates.$inferSelect;
 type CopyRow = typeof taskTemplateCopies.$inferSelect;
-
-const dayMs = 86_400_000;
-const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(to) - Date.parse(from)) / dayMs);
 
 function serialize(row: TemplateRow): TaskTemplate {
   return {
@@ -155,9 +151,7 @@ export function createTaskTemplateService({ db, now }: { db: Database; now: () =
         );
         const zone = await planningZone(tx, userId);
         const due = new Map(
-          rows.flatMap((row) =>
-            row.dueAt ? [[row.id, localDateToIso(localDateAt(row.dueAt, zone))] as const] : [],
-          ),
+          rows.flatMap((row) => (row.dueAt ? [[row.id, dateIn(zone, row.dueAt)] as const] : [])),
         );
         const first = [...due.values()].sort()[0];
         // A Project with a finish date counts back from it; any other counts from its first task.

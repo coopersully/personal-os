@@ -14,6 +14,7 @@ import {
 } from "@personal-os/database";
 import { financeProvenanceSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceTransaction } from "./context.js";
@@ -371,25 +372,23 @@ async function refreshLedgerReview(
   const reason = suspectAliases.length ? "ambiguous_merchant" : "low_confidence";
   const reasonCode = suspectAliases.length ? "merchant_identity" : "missing_provenance";
   const causes = effects.filter((effect) => effect.startsWith("review"));
-  const reviewRevision = createHash("sha256")
-    .update(
-      JSON.stringify(
-        [
-          causes,
-          reason,
-          reasonCode,
-          evidence,
-          overlaps.length ? overlaps : link,
-          orphanGroup,
-          suspectAliases.map((alias) => [alias.id, alias.rawName, alias.normalizedName]),
-          causes.includes("review_direction")
-            ? [original.direction, original.providerDirection, original.categoryRationale]
-            : null,
-        ],
-        (_key, value) => (typeof value === "bigint" ? value.toString() : value),
-      ),
-    )
-    .digest("hex");
+  const reviewRevision = sha256(
+    JSON.stringify(
+      [
+        causes,
+        reason,
+        reasonCode,
+        evidence,
+        overlaps.length ? overlaps : link,
+        orphanGroup,
+        suspectAliases.map((alias) => [alias.id, alias.rawName, alias.normalizedName]),
+        causes.includes("review_direction")
+          ? [original.direction, original.providerDirection, original.categoryRationale]
+          : null,
+      ],
+      (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+    ),
+  );
   if (prior?.evidence.reviewRevision === reviewRevision) return false;
 
   const values = {

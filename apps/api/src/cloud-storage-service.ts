@@ -37,10 +37,9 @@ import {
   cloudReachSchema,
   cloudStoragePath,
   connectCloudInputSchema,
+  dateIn,
   guessICloudPlan,
   type ICloudReading,
-  localDateAt,
-  localDateToIso,
   type UpdateCloudAccountInput,
 } from "@personal-os/domain";
 import { and, asc, eq, gte, inArray, isNotNull, lte, max, ne, sql } from "drizzle-orm";
@@ -104,7 +103,7 @@ export function createCloudStorageService(options: {
       .from(users)
       .where(eq(users.id, userId));
     if (!owner) throw new AppError("not_found", "Account unavailable.");
-    return localDateToIso(localDateAt(now(), owner.zone));
+    return dateIn(owner.zone, now());
   }
 
   async function ownedAccount(

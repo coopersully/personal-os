@@ -22,6 +22,7 @@ import {
 } from "@personal-os/database";
 import {
   classifyFinancePositionGaps,
+  dateIn,
   type FinanceMaintenanceHistoryQuery,
   type FinanceMaintenanceInput,
   type FinanceMaintenancePayload,
@@ -33,8 +34,6 @@ import {
   financePositionEvidenceCheckpointSchema,
   idSchema,
   isExpiredFinanceChallenge,
-  localDateAt,
-  localDateToIso,
   type MaintenanceRun,
   maintenanceRunSchema,
 } from "@personal-os/domain";
@@ -824,10 +823,7 @@ export function createFinanceMaintenanceIntentService({
         .from(users)
         .where(eq(users.id, userId));
       if (!owner) throw new AppError("not_found", "The Finance owner was not found.");
-      const mapped = legacyMaintenanceScope(
-        legacy.scope,
-        localDateToIso(localDateAt(now(), owner.planningTimezone)),
-      );
+      const mapped = legacyMaintenanceScope(legacy.scope, dateIn(owner.planningTimezone, now()));
       // Check each saved account before exposing a repair set or adopting any target.
       if (legacy.scope.type === "accounts") {
         const ids = Array.isArray(legacy.scope.accountIds)

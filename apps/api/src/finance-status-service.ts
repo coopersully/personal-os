@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   domainProfileApprovals,
@@ -51,6 +50,7 @@ import { spendingPeriodVerification } from "./finance/spending-coverage.js";
 
 export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
 
+import { sha256 } from "./digest.js";
 import {
   financeAccountDuplicateEvidence,
   financeProviderDuplicateGroups,
@@ -161,7 +161,7 @@ export function latestProfile(rows: Array<typeof financeProfiles.$inferSelect>, 
 }
 
 function questionId(code: string) {
-  const hash = createHash("sha256").update(code).digest("hex");
+  const hash = sha256(code);
   return `00000000-0000-4000-8000-${hash.slice(0, 12)}`;
 }
 
@@ -1062,7 +1062,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             revision: row.updatedAt.toISOString(),
           })),
         };
-        const rulebookVersion = `sha256:${createHash("sha256").update(stableJson(rulebookInput)).digest("hex")}`;
+        const rulebookVersion = `sha256:${sha256(stableJson(rulebookInput))}`;
         const duplicateGroups = await possibleDuplicatePostings(
           tx,
           userId,

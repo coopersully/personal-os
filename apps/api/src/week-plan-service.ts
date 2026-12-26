@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -34,6 +33,7 @@ import { readCalendarAvailability } from "./calendar-availability.js";
 import { generation } from "./calendar-repair.js";
 import { calendarWeekCandidates, type Picks } from "./calendar-week.js";
 import { activeCoordinator } from "./coordinator-grant.js";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import {
   listPendingScheduleProposals,
@@ -680,6 +680,6 @@ function localHour(at: Date, zone: string) {
 }
 
 function stableId(parts: string[]) {
-  const hex = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+  const hex = sha256Json(parts);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

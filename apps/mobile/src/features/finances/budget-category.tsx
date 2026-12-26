@@ -1,4 +1,5 @@
 import type { FinanceBudget } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -23,7 +24,6 @@ import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import { Transactions } from "./spending";
-import { spendingToday } from "./spending-math";
 import { Card, Copy, FinanceRow, FinanceScreen, financeReads, ReadState } from "./ui";
 
 function monthLabel(month: string) {
@@ -125,7 +125,7 @@ export function FinanceBudgetCategoryScreen() {
         refreshScope={editing ? undefined : financeReads}
         picture={categoryPicture({
           item,
-          today: timezone ? spendingToday(timezone) : null,
+          today: timezone ? dateIn(timezone) : null,
           failed: query.isError,
         })}
       >

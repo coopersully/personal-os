@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { type Database, reminders } from "@personal-os/database";
 import { createTaskInputSchema } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import { createTaskService } from "./task-service.js";
 import type { Principal } from "./types.js";
@@ -65,8 +65,6 @@ type Item = {
   occurrenceId: string | null;
 };
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-
-const digest = (input: unknown) => createHash("sha256").update(JSON.stringify(input)).digest("hex");
 
 async function checkGrant(
   options: Options,
@@ -219,7 +217,7 @@ export function createTaskImportService(options: Options) {
         throw new AppError("invalid_request", "The snapshot contains duplicate reminder keys.");
       const binding = { userId: principal.userId, provider, accountId };
       const { userId } = binding;
-      const manifest = digest([provider, accountId, items]);
+      const manifest = sha256Json([provider, accountId, items]);
       const revision = await db.transaction(async (tx) => {
         const grant = await checkGrant(options, tx, binding, []);
         await tx.execute(sql`
@@ -242,7 +240,7 @@ export function createTaskImportService(options: Options) {
       const ordered = run.orderedKeys.map((key) => byKey.get(key));
       if (
         ordered.length !== items.length ||
-        run.fingerprint !== digest([provider, accountId, ordered])
+        run.fingerprint !== sha256Json([provider, accountId, ordered])
       )
         throw new AppError("conflict", "Resume with the original snapshot or start a new import.");
       // Confirm access to already-copied rows before resuming a partial run.
@@ -263,11 +261,11 @@ export function createTaskImportService(options: Options) {
           `);
           if (!claimed.rowCount) return;
           // Check the live grant after waiting on both the run and the source.
-          const lock = digest([userId, provider, accountId, row.key]);
+          const lock = sha256Json([userId, provider, accountId, row.key]);
           await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))`);
           const grant = await checkGrant(options, tx, binding, [row.key], revision);
           const legacyTaskId = grant.allowed.get(row.key)?.legacyTaskId;
-          const fingerprint = digest(row);
+          const fingerprint = sha256Json(row);
           const result = row.completed
             ? { taskId: null, taskRevision: null, occurrenceId: null, outcome: "skipped" }
             : await copyOpen(tx, options, context, binding, row, fingerprint, legacyTaskId);

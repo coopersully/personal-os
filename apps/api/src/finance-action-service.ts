@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -66,6 +66,7 @@ import {
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
+import { sha256, sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import {
   financeQuestionRevision,
@@ -192,7 +193,7 @@ type FinanceExecutor = Pick<Database, "delete" | "execute" | "insert" | "select"
 type TransactionalWriter = (...args: unknown[]) => Promise<unknown>;
 
 function snapshotRevision(value: unknown): string {
-  return createHash("sha256").update(stableFinanceActionInput(value)).digest("hex");
+  return sha256(stableFinanceActionInput(value));
 }
 
 function localSource(id: string, revision: string | null): MaterialSourceReference {
@@ -3205,15 +3206,11 @@ export function createFinanceActionService({
     };
     if (!hasExpectedItems) return supersedeAndRebuild();
     if (input.mode === "queue") {
-      const fingerprint = `sha256:${createHash("sha256")
-        .update(
-          JSON.stringify({
-            candidateId,
-            expectedRevision,
-            items: preparedFingerprints,
-          }),
-        )
-        .digest("hex")}`;
+      const fingerprint = `sha256:${sha256Json({
+        candidateId,
+        expectedRevision,
+        items: preparedFingerprints,
+      })}`;
       const [created] = await executor
         .insert(financeAgentActionReviews)
         .values({

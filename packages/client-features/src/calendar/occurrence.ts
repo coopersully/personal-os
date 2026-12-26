@@ -1,5 +1,5 @@
 import type { CalendarEvent, UpdateEventInput } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import type { CalendarDestination, CalendarView } from "../navigation/calendar.js";
 
 /*
@@ -136,7 +136,7 @@ export function calendarOccurrenceDate(
   timeZone: string,
 ) {
   if (occurrence.allDay && occurrence.provider !== "local") return occurrence.startsAt.slice(0, 10);
-  return localDateToIso(localDateAt(new Date(occurrence.startsAt), timeZone));
+  return dateIn(timeZone, new Date(occurrence.startsAt));
 }
 
 /**

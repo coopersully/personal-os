@@ -32,13 +32,7 @@ import { attachmentReadBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
 import { registerManagedMailRoutes } from "./mail-managed.js";
-import {
-  parseBody,
-  personOrDirectedAgent,
-  requireFeatureAccess,
-  requireHuman,
-  requireScope,
-} from "./support.js";
+import { parseBody, personOrDirectedAgent, requireFeatureAccess, requireScope } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 

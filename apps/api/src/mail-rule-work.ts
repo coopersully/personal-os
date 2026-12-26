@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { ConnectorError } from "@personal-os/connectors";
 import { type Database, mailRuleWorkItems, type mailThreads } from "@personal-os/database";
 import type { MailRuleAction, MailRuleProviderEffect } from "@personal-os/domain";
 import { mailRuleActionNeedsDurableExecution } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
+import { sha256Json } from "./digest.js";
 
 type DatabaseTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type MailThreadRow = typeof mailThreads.$inferSelect;
@@ -17,15 +17,11 @@ export type DurableMailRuleAuthorization = {
 };
 
 export function durableMailRuleActionFingerprint(action: MailRuleAction): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        afterDays: action.afterDays,
-        mailboxId: action.mailboxId,
-        type: action.type,
-      }),
-    )
-    .digest("hex");
+  return sha256Json({
+    afterDays: action.afterDays,
+    mailboxId: action.mailboxId,
+    type: action.type,
+  });
 }
 
 export function classifyMailRuleProviderFailure(error: unknown): {

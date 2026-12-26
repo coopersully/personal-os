@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   automationHostSchedules,
@@ -27,6 +26,7 @@ import {
   type WeekTaskPicks,
 } from "@personal-os/domain";
 import { and, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import { taskTimezoneForViewer } from "./serialization.js";
 import { type DependencySnapshot, evaluateTaskDependencies } from "./task-dependencies.js";
@@ -77,12 +77,9 @@ export function createTasksAgentHostService(db: Database, now: () => Date) {
   return createWorkspaceAgentHostService(db, now, tasksAgentHostConfig);
 }
 
-const fingerprint = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
-
 /** A stable UUID for a create the person answered, so a retried yes adds one task. */
 function answerKey(id: string, revision: number) {
-  const hex = fingerprint(["tasks-agent-answer", id, revision]);
+  const hex = sha256Json(["tasks-agent-answer", id, revision]);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
@@ -503,7 +500,7 @@ export function createTasksAgentService({
       input: ParsedSuggestTaskFromMail,
     ): Promise<TasksAgentWriteResult> {
       const userId = principal.userId;
-      const digest = fingerprint({
+      const digest = sha256Json({
         mailMessageId: input.mailMessageId,
         task: input.task,
         evidence: input.evidence,
@@ -627,7 +624,7 @@ export function createTasksAgentService({
             evidenceId: input.evidence.id,
             evidenceSummary: input.evidence.summary,
             ...(input.evidence.kind === "mail_message" ? { mailMessageId: input.evidence.id } : {}),
-            inputFingerprint: fingerprint({ taskId: input.taskId, evidence: input.evidence }),
+            inputFingerprint: sha256Json({ taskId: input.taskId, evidence: input.evidence }),
           });
           await postToChannel(tx, userId, {
             text: `Marked “${after.title}” done. ${input.evidence.summary} You can undo this.`,
@@ -728,7 +725,7 @@ export function createTasksAgentService({
       input: ParsedAskAboutStaleTask,
     ): Promise<TasksAgentWriteResult> {
       const userId = principal.userId;
-      const digest = fingerprint({
+      const digest = sha256Json({
         taskId: input.taskId,
         expectedRevision: input.expectedRevision,
         reason: input.reason,
@@ -790,7 +787,7 @@ export function createTasksAgentService({
      */
     async planWeek(principal: Principal, input: ParsedPlanWeekTasks): Promise<WeekTaskPicks> {
       const userId = principal.userId;
-      const digest = fingerprint({ weekOf: input.weekOf, picks: input.picks });
+      const digest = sha256Json({ weekOf: input.weekOf, picks: input.picks });
       const ids = input.picks.map((pick) => pick.taskId);
       await hosts.asHost(principal, input.host, async (tx, host) => {
         const open = await eligibleWeekTasks(tx, userId, input.weekOf, ids, readiness);

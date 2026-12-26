@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addDays } from "../time.js";
 import {
   financeSetupMonthlyCents,
   financeSetupOccurrencesBetween,
@@ -140,10 +141,6 @@ export const financeProtectionMinimumHistoryDays = 14;
 export const financeProtectionBalancePercentile = 10;
 
 const fixedOutflowKinds = new Set(["bill", "subscription"]);
-
-function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
 
 function firstOfNextMonth(date: string): string {
   const year = Number(date.slice(0, 4));

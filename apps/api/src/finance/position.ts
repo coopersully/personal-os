@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   classifyFinanceSpendingAccounts,
   type FinanceAccountRole,
@@ -13,6 +12,7 @@ import {
   financeSpendingAccount,
   isFinanceExportProvider,
 } from "@personal-os/domain";
+import { sha256Json } from "../digest.js";
 import type { PendingReservations } from "./balance-reservations.js";
 import { type RecognitionInput, recognizeFinanceActivity } from "./recognition.js";
 
@@ -44,7 +44,7 @@ export type PositionInput = Omit<RecognitionInput, "accounts"> & {
 };
 
 export function positionRevision(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  return sha256Json(value);
 }
 
 function fact(

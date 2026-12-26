@@ -62,6 +62,7 @@ import {
 } from "@personal-os/database";
 import {
   addLocalDays,
+  dateIn,
   financeBillMerchantKey,
   localDateAt,
   localDateTimeToUtc,
@@ -2353,7 +2354,7 @@ export async function loadQaFixtures(
             providerTransactionId: `fixture-income-${first}`,
           });
         }
-        const todayIso = localDateToIso(localDateAt(now, "America/New_York"));
+        const todayIso = dateIn("America/New_York", now);
         const fromDate = new Date(
           Date.UTC(Number(todayIso.slice(0, 4)), Number(todayIso.slice(5, 7)) - 5, 1),
         )
@@ -2647,7 +2648,7 @@ async function finalizeFinanceFixtures(
     const qualification = createFinanceBudgetBaselineQualificationService({ db, now: () => now });
     const review = await qualification.prepare(
       {
-        month: localDateToIso(localDateAt(now, "America/New_York")).slice(0, 7),
+        month: dateIn("America/New_York", now).slice(0, 7),
         budgetVersionId: fixtureId(account, 651),
         accountIds: [400, 401, 403].map((record) => fixtureId(account, record)),
         currency: "USD",

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeLedgerChallengeFindings,
@@ -17,6 +16,7 @@ import {
   submitFinanceLedgerChallengeInputSchema,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { sha256 } from "./digest.js";
 import { AppError } from "./errors.js";
 import {
   lockFinanceEffectOwner,
@@ -197,9 +197,7 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
         if (!authorityRun) throw new AppError("not_found", "The Finance run was not found.");
         await requireHostRunAuthority(tx, authorityRun, context.principal, now());
         if (challenge.state !== "prepared") {
-          const submissionFingerprint = createHash("sha256")
-            .update(stableFinanceActionInput(input))
-            .digest("hex");
+          const submissionFingerprint = sha256(stableFinanceActionInput(input));
           if (
             (challenge.coverage as { submissionFingerprint?: string }).submissionFingerprint !==
             submissionFingerprint
@@ -371,9 +369,7 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
                 "invalid_request",
                 "A challenged Finance question must reference one transaction.",
               );
-            const fingerprint = `sha256:${createHash("sha256")
-              .update(stableFinanceActionInput({ finding, itemId: item.id }))
-              .digest("hex")}`;
+            const fingerprint = `sha256:${sha256(stableFinanceActionInput({ finding, itemId: item.id }))}`;
             await tx
               .update(financeMaintenanceCandidateItems)
               .set({
@@ -429,7 +425,7 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
           candidateId: candidate.id,
           candidateRevision: snapshot.revision,
           submittedFromRevision: input.candidateRevision,
-          fingerprint: createHash("sha256").update(stableFinanceActionInput(input)).digest("hex"),
+          fingerprint: sha256(stableFinanceActionInput(input)),
           principal: context.principal,
           at: submittedAt,
         });
@@ -443,9 +439,7 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
                 : {}),
               checked: [...new Set(input.checked)].toSorted(),
               reviewedItemIds: [...new Set(input.reviewedItemIds)].toSorted(),
-              submissionFingerprint: createHash("sha256")
-                .update(stableFinanceActionInput(input))
-                .digest("hex"),
+              submissionFingerprint: sha256(stableFinanceActionInput(input)),
             },
             state: "submitted",
             submittedAt: now(),

@@ -1,5 +1,6 @@
 import {
   byDisplayName,
+  dateIn,
   type FinanceStatementAction,
   type FinanceStatementResult,
   isFinanceExportProvider,
@@ -13,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { formatMoney } from "./format";
-import { spendingToday } from "./spending-period";
 
 export function StatementCoverage({ owner, timezone }: { owner: string; timezone: string }) {
   const [open, setOpen] = useState(false);
@@ -87,7 +87,7 @@ function StatementForm({
   accountId: string;
   timezone: string;
 }) {
-  const today = spendingToday(timezone);
+  const today = dateIn(timezone);
   const client = useQueryClient();
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [through, setThrough] = useState(today);

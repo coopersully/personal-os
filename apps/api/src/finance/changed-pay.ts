@@ -3,7 +3,7 @@ import {
   financeActiveTransactions,
   type financeIncomeStreams,
 } from "@personal-os/database";
-import { nextPayCalendarDate } from "@personal-os/domain";
+import { addDays, nextPayCalendarDate } from "@personal-os/domain";
 import { and, eq, gte, lte } from "drizzle-orm";
 import { isPayrollDeposit } from "./merchant-identity.js";
 import { postedPaycheck } from "./payday-holds.js";
@@ -11,8 +11,6 @@ import { ownerPostingDay } from "./posting-day.js";
 import { payDrift, payTolerance, payWindowDays } from "./schedule-revision.js";
 
 type Pay = typeof financeIncomeStreams.$inferSelect;
-const shift = (date: string, days: number) =>
-  new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * The one deposit from a confirmed employer that came on payday at another amount. The schedule
@@ -44,12 +42,12 @@ export async function readChangedPaycheck(
   )
     return null;
   const window = payWindowDays(pay.cadence);
-  if (shift(due, -window) > today) return null;
+  if (addDays(due, -window) > today) return null;
   const next = nextPayCalendarDate(due, pay.cadence, pay.payCalendarDays ?? null);
   // A payday nobody corrected for a whole cycle needs a new schedule, not one more paycheck.
   if (!next || next <= today) return null;
   const day = ownerPostingDay(userId, financeActiveTransactions.transactionDate);
-  const after = pay.lastObservedDate ? shift(pay.lastObservedDate, 1) : shift(due, -window);
+  const after = pay.lastObservedDate ? addDays(pay.lastObservedDate, 1) : addDays(due, -window);
   const deposits = (
     await tx
       .select({
@@ -64,8 +62,8 @@ export async function readChangedPaycheck(
           postedPaycheck(userId),
           eq(financeActiveTransactions.accountId, accountId),
           eq(financeActiveTransactions.currencyCode, "USD"),
-          gte(day, after > shift(due, -window) ? after : shift(due, -window)),
-          lte(day, shift(due, window) < today ? shift(due, window) : today),
+          gte(day, after > addDays(due, -window) ? after : addDays(due, -window)),
+          lte(day, addDays(due, window) < today ? addDays(due, window) : today),
         ),
       )
   ).filter((row) => row.amount > 0 && isPayrollDeposit(pay, row.merchant));

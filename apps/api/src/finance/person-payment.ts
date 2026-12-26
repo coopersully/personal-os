@@ -1,3 +1,4 @@
+import { dayNumber } from "@personal-os/domain";
 import { normalizedMerchant } from "./merchant-identity.js";
 
 const apps = /^(venmo|zelle|cash ?app|apple cash|paypal)\b/i;
@@ -30,7 +31,6 @@ type PersonPaymentRow = {
   transactionDate: string;
   transferGroupId?: string | null;
 };
-const day = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00Z`) / 86_400_000;
 
 const checkDeposit = /\bcheck deposit\b/i;
 // A row already sorted, or already matched to something else, can't be the other side too.
@@ -76,7 +76,7 @@ export function misfiledPersonPayments<T extends PersonPaymentRow>(
       row.transferGroupId ||
       row.categoryDecidedAt ||
       // The other side can still arrive.
-      day(today) - day(row.transactionDate) <= windowDays
+      dayNumber(today) - dayNumber(row.transactionDate) <= windowDays
     )
       return false;
     return !rows.some(
@@ -86,7 +86,7 @@ export function misfiledPersonPayments<T extends PersonPaymentRow>(
         !settled.has(other.reconciliationStatus ?? "") &&
         other.amount === row.amount &&
         (other.providerDirection ?? other.direction) !== row.providerDirection &&
-        Math.abs(day(other.transactionDate) - day(row.transactionDate)) <= windowDays,
+        Math.abs(dayNumber(other.transactionDate) - dayNumber(row.transactionDate)) <= windowDays,
     );
   });
 }

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type Database, reminders, workspaceChatMessages } from "@personal-os/database";
 import {
@@ -7,6 +7,7 @@ import {
   workspaceAgents,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 
@@ -62,8 +63,6 @@ export type CoordinatorChannelAccess = {
     },
   ): Promise<void>;
 };
-
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 function denied() {
   return new AppError("forbidden", "Coordinator channel access is no longer available.");
@@ -184,7 +183,7 @@ export async function readTaskChannel(
     outcome: "allowed",
     intentId: requestId,
     cutoff,
-    scopeRevision: digest([
+    scopeRevision: sha256Json([
       original.actorId,
       original.connectionId,
       original.entitlements.revision,
@@ -193,7 +192,7 @@ export async function readTaskChannel(
     ]),
     recordIds: [],
     fields: ["title"],
-    resultDigest: digest({ channels, sources }),
+    resultDigest: sha256Json({ channels, sources }),
   });
   return { channels, expiresAt: original.expiresAt };
 }

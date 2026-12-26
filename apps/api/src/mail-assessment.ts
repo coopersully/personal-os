@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type {
   MailDispositionKind,
   MailHealthDimension,
@@ -6,6 +5,7 @@ import type {
   MailObligationState,
   MaterialSourceReference,
 } from "@personal-os/domain";
+import { sha256Json } from "./digest.js";
 import type { MailPlaybook } from "./mail-playbook.js";
 import { recentConversationSince } from "./mail-question-suggestions.js";
 
@@ -138,10 +138,6 @@ function zeroRecord<Key extends string>(keys: Key[]): Record<Key, number> {
 
 function boundedEvidenceIds(ids: string[]) {
   return ids.slice(0, 100);
-}
-
-function fingerprint(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
 function assessmentIdentity(
@@ -306,7 +302,7 @@ export function assessMail(
       const question: MailAssessment["questions"][number] = {
         accountId: thread.accountId,
         evidence: [thread.source],
-        fingerprint: fingerprint({
+        fingerprint: sha256Json({
           dedupeVersion: playbook.questionPolicy.dedupeVersion,
           kind: "needs_disposition",
           sourceRevision: thread.source.revision,
@@ -422,7 +418,7 @@ export function assessMail(
     dispositionCounts,
     dispositionTransitions,
     health,
-    ledgerFingerprint: fingerprint(
+    ledgerFingerprint: sha256Json(
       assessmentIdentity(snapshot, playbook, [
         ...keptQuestions.map((question) => question.fingerprint),
         ...questions.map((question) => question.fingerprint),

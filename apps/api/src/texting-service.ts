@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHmac } from "node:crypto";
 import {
   estimateTwilioSegments,
   type TwilioConnector,
@@ -29,6 +29,7 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256 } from "./digest.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { assertPhoneAvailable } from "./invitation-phone.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
@@ -562,7 +563,7 @@ export function createTextingService(options: Options) {
 
   function reviewToken(body: string, level: "review" | "exceptional") {
     return createHmac("sha256", options.encryptionKey)
-      .update(`${level}:${createHash("sha256").update(body).digest("hex")}`)
+      .update(`${level}:${sha256(body)}`)
       .digest("base64url");
   }
 

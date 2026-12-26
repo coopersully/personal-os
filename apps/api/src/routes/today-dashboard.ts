@@ -8,8 +8,8 @@ import {
 import {
   type AccessScope,
   addLocalDays,
+  dateIn,
   defaultTodayComposition,
-  localDateAt,
   localDateToIso,
   type MorningTime,
   morningTimeSchema,
@@ -69,7 +69,7 @@ export function registerTodayDashboard(
         .where(eq(users.id, userId))
         .for(change ? "update" : "share");
       if (!owner) throw new AppError("not_found", "Account unavailable.");
-      const date = localDateToIso(localDateAt(now(), owner.zone));
+      const date = dateIn(owner.zone, now());
       const [settings] = await tx
         .select()
         .from(todayDashboardSettings)

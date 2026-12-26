@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
@@ -6,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RecurringItem, RecurringKind } from "./cashflow-rules";
 import { useFinance, useFinanceRead } from "./data";
-import { confirmedRejection, financeWriteFailure, localToday, revokedAccess } from "./mutations";
+import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
 
 /** Opens a Cash flow page; `view` names it. */
 export const cashflowPage = (view: string, params: Record<string, string> = {}) =>
@@ -52,7 +53,7 @@ export function useRecurringItem(kind: string | undefined, id: string | undefine
     item,
     kind: kind as RecurringKind,
     account,
-    today: timezone ? localToday(timezone) : null,
+    today: timezone ? dateIn(timezone) : null,
     timezone,
   };
 }

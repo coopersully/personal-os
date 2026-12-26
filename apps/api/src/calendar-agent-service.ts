@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   automationHostSchedules,
@@ -38,6 +37,7 @@ import {
   type StoredProposal,
 } from "./calendar-repair.js";
 import { type createCalendarService, ownAllDayTimes } from "./calendar-service.js";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 import {
@@ -75,9 +75,6 @@ export const calendarAgentHostConfig: WorkspaceAgentHostConfig = {
 export function createCalendarAgentHostService(db: Database, now: () => Date) {
   return { ...createWorkspaceAgentHostService(db, now, calendarAgentHostConfig), now };
 }
-
-const fingerprint = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 function when(value: Date, timeZone: string) {
   return new Intl.DateTimeFormat("en-US", {
@@ -170,7 +167,7 @@ export function createCalendarAgentService({
     ): Promise<AddCalendarEventFromMailResult> {
       const { principal } = context;
       const userId = principal.userId;
-      const digest = fingerprint({
+      const digest = sha256Json({
         mailMessageId: input.mailMessageId,
         evidence: input.evidence,
         event: input.event,
@@ -204,7 +201,7 @@ export function createCalendarAgentService({
           : input.event;
         const startsAt = new Date(times.startsAt);
         const endsAt = new Date(times.endsAt);
-        const eventKey = fingerprint([
+        const eventKey = sha256Json([
           userId,
           input.event.calendarId.toLowerCase(),
           startsAt,
@@ -358,7 +355,7 @@ export function createCalendarAgentService({
         : null;
       return hosts.asHost(principal, input.host, async (tx) => {
         // Lock the logical conflict, not a proposed slot or a mutable source timestamp.
-        const identity = fingerprint(input.clash.map((item) => `${item.kind}:${item.id}`).sort());
+        const identity = sha256Json(input.clash.map((item) => `${item.kind}:${item.id}`).sort());
         const prefix = `calendar-conflict:${identity}:`;
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${prefix}, 0))`);
         const snapshot = await clashSnapshot(tx, userId, input.clash);

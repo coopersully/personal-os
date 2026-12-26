@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import type {
   auditEvents,
   financeMutationRecords,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import type { FinanceConversationEffectReceipt } from "@personal-os/domain";
+import { sha256Json } from "./digest.js";
 
 /** Fictional, local-only history matching the demo's saved state; never executes financial actions. */
 export function financeActivityFixture(userId: string, now: Date) {
@@ -71,7 +71,7 @@ export function financeActivityFixture(userId: string, now: Date) {
       candidateId = id(920 + index),
       auditId = id(930 + index);
     const stamp = new Date(now.getTime() - story.hours * 3_600_000);
-    const revision = `sha256:${createHash("sha256").update(JSON.stringify(story)).digest("hex")}`;
+    const revision = `sha256:${sha256Json(story)}`;
     const receipt: FinanceConversationEffectReceipt = {
       id: mutationId,
       runId,

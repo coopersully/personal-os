@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -11,6 +11,7 @@ import {
 } from "@personal-os/database";
 import type { FinanceConversationBatch, FinanceConversationMessage } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
@@ -35,7 +36,7 @@ export type ConversationProof = ConversationBinding & {
   response: string | null;
 };
 export function conversationNonceDigest(nonce: string): string {
-  return createHash("sha256").update(nonce).digest("hex");
+  return sha256(nonce);
 }
 
 /** Every protocol operation rechecks the original binding and live grant. */

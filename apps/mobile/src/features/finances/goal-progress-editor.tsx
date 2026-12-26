@@ -1,5 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import { TextRow } from "./account-editor";
 import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { isCalendarDate, parseProgressCents } from "./goal-progress";
-import { confirmedRejection, localToday } from "./mutations";
+import { confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceScreen, ReadState } from "./ui";
 
 function ProgressForm({ goal }: { goal: FinanceGoal }) {
@@ -23,7 +24,7 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
   const keyboardOffset = useFormKeyboardOffset();
   // The statement applies to the version that was open; a refresh never moves it.
   const [snapshot] = useState(goal);
-  const today = timezone ? localToday(timezone) : null;
+  const today = timezone ? dateIn(timezone) : null;
   const [amount, setAmount] = useState("");
   // A goal keeps one currency: offer the one its last statement used.
   const [currency, setCurrency] = useState(snapshot.planningEvidence?.currencyCode ?? "");

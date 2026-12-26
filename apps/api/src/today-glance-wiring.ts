@@ -1,5 +1,5 @@
 import { type Database, todayDashboardDays, users } from "@personal-os/database";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { createAgentAccountService } from "./agent-account-service.js";
 import type { createCalendarService } from "./calendar-service.js";
@@ -54,7 +54,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
   };
   return createTodayGlanceService({
     coordinator: async (principal, at) => {
-      const date = localDateToIso(localDateAt(at, await homeZone(principal.userId)));
+      const date = dateIn(await homeZone(principal.userId), at);
       const [day] = await db
         .select({ composition: todayDashboardDays.composition })
         .from(todayDashboardDays)

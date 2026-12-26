@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -11,9 +11,8 @@ import {
   type CancelTaskInput,
   type CompleteTaskInput,
   type CreateTaskInput,
+  dateIn,
   idSchema,
-  localDateAt,
-  localDateToIso,
   localDayRange,
   type MoveTaskInput,
   nextTaskDeadline,
@@ -54,6 +53,7 @@ import { z } from "zod";
 import { readActiveReminderPreferences } from "./active-reminder-preferences.js";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256Json } from "./digest.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
@@ -215,28 +215,24 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   }
 
   function createFingerprint(input: CreateTaskInput, listId: string): string {
-    return createHash("sha256")
-      .update(
-        JSON.stringify({
-          ...(input.activeReminder === undefined ? {} : { activeReminder: input.activeReminder }),
-          dueAt: input.dueAt,
-          estimateMinutes: input.estimateMinutes,
-          lifecycle: input.lifecycle,
-          listId,
-          notes: input.notes,
-          priority: input.priority,
-          projectId: input.projectId ?? null,
-          scheduledAt: input.scheduledAt,
-          tags: input.tags,
-          timezone: input.timezone,
-          title: input.title,
-          why: input.why,
-          // Absent unless set, so retries from clients that predate work days keep their key.
-          ...(input.workDay ? { workDay: input.workDay } : {}),
-          ...(input.recurrence ? { recurrence: input.recurrence } : {}),
-        }),
-      )
-      .digest("hex");
+    return sha256Json({
+      ...(input.activeReminder === undefined ? {} : { activeReminder: input.activeReminder }),
+      dueAt: input.dueAt,
+      estimateMinutes: input.estimateMinutes,
+      lifecycle: input.lifecycle,
+      listId,
+      notes: input.notes,
+      priority: input.priority,
+      projectId: input.projectId ?? null,
+      scheduledAt: input.scheduledAt,
+      tags: input.tags,
+      timezone: input.timezone,
+      title: input.title,
+      why: input.why,
+      // Absent unless set, so retries from clients that predate work days keep their key.
+      ...(input.workDay ? { workDay: input.workDay } : {}),
+      ...(input.recurrence ? { recurrence: input.recurrence } : {}),
+    });
   }
 
   function moveToken(input: {
@@ -829,10 +825,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 eq(reminders.userId, completed.userId),
                 or(eq(reminders.taskSeriesId, seriesId), eq(reminders.id, seriesId)),
                 eq(reminders.taskLifecycle, "completed"),
-                gt(
-                  reminders.taskOccurrenceDate,
-                  localDateToIso(localDateAt(changedAt, rule.timeZone)),
-                ),
+                gt(reminders.taskOccurrenceDate, dateIn(rule.timeZone, changedAt)),
               ),
             )
         : [];
@@ -1311,7 +1304,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         const planningFrom = new Date(range.from);
         const planningTo = new Date(range.to);
         // As in the task workspace, a Task is on Today from its work day on and Upcoming before it.
-        const today = localDateToIso(localDateAt(now(), zone));
+        const today = dateIn(zone, now());
         const workingToday = sql`${workDay} <= ${today}::date`;
         const workingLater = sql`${workDay} > ${today}::date`;
         const timing =

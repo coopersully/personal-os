@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   deriveFinanceOnboardingReadiness,
   type FinanceOnboardingSaveInput,
@@ -6,6 +5,7 @@ import {
   financeOnboardingCompleteInputSchema,
   financeOnboardingSaveInputSchema,
 } from "@personal-os/domain";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import { type FinanceMutationContext, requireFinanceMutation } from "./finance/context.js";
 
@@ -94,16 +94,12 @@ export function createFinanceOnboardingService(options: {
       operation === "save"
         ? financeOnboardingSaveInputSchema.parse(value)
         : financeOnboardingCompleteInputSchema.parse(value);
-    const requestHash = createHash("sha256")
-      .update(
-        JSON.stringify({
-          operation,
-          input,
-          actorId: context.actorId,
-          actorType: context.actorType,
-        }),
-      )
-      .digest("hex");
+    const requestHash = sha256Json({
+      operation,
+      input,
+      actorId: context.actorId,
+      actorType: context.actorType,
+    });
     return options.repository.withOwnerTransaction(context, async (tx) => {
       const receipt = await tx.readReceipt(input.idempotencyKey);
       if (receipt) {

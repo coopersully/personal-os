@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import {
   type Calendar,
   type CalendarCommitmentProposal,
   calendarProfilePreferencesSchema,
   type ParsedPreviewCalendarCommitmentInput,
 } from "@personal-os/domain";
+import { sha256Json } from "./digest.js";
 
 type CalendarProposalProfile = {
   preferences: Record<string, boolean | number | string | string[] | null>;
@@ -133,7 +133,7 @@ export function buildCalendarCommitmentProposal(
     authority: "caller_supplied_unverified",
     candidate: input.candidate,
     destination,
-    fingerprint: createHash("sha256").update(JSON.stringify(input)).digest("hex"),
+    fingerprint: sha256Json(input),
     policy: {
       canApply: false,
       effectivePolicy,

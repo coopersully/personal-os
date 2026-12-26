@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type {
   CalendarFinding,
   CalendarFindingEvidence,
@@ -124,7 +123,7 @@ function canonicalJson(value: unknown): string {
 }
 
 function sha256(value: unknown): string {
-  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+  return sha256(canonicalJson(value));
 }
 
 function projectedOpenFindingIdentities(

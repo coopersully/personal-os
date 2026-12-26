@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -18,9 +18,10 @@ import {
   type TaskProjectMovePreviewInput,
   type UpdateTaskProjectInput,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256Json } from "./digest.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTaskProject, taskTimingForViewer } from "./serialization.js";
@@ -97,17 +98,13 @@ export function createTaskProjectService({
   }
 
   function createFingerprint(input: CreateTaskProjectInput, normalizedName: string): string {
-    return createHash("sha256")
-      .update(
-        JSON.stringify({
-          listId: input.listId,
-          name: normalizedName,
-          notes: input.notes,
-          targetDate: input.targetDate,
-          why: input.why,
-        }),
-      )
-      .digest("hex");
+    return sha256Json({
+      listId: input.listId,
+      name: normalizedName,
+      notes: input.notes,
+      targetDate: input.targetDate,
+      why: input.why,
+    });
   }
 
   function moveToken(input: {

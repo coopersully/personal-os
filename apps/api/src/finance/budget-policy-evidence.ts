@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   financeAccounts,
   financeBudgetAllocations,
@@ -20,6 +19,7 @@ import {
   financeBudgetPolicyTermsSchema,
 } from "@personal-os/domain";
 import { and, desc, eq } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { FinanceTransaction } from "./context.js";
 
@@ -33,7 +33,7 @@ export function policyHash(value: unknown): string {
         .join(",")}}`;
     return JSON.stringify(item);
   }
-  return `sha256:${createHash("sha256").update(stable(value)).digest("hex")}`;
+  return `sha256:${sha256(stable(value))}`;
 }
 export function samePolicyValue(a: unknown, b: unknown) {
   return policyHash(a) === policyHash(b);

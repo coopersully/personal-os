@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   executionPolicySettings,
@@ -6,6 +5,7 @@ import {
   users,
 } from "@personal-os/database";
 import { and, eq, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError, isUniqueViolation } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
@@ -129,26 +129,22 @@ function stableJson(value: unknown): string {
 }
 
 function requestHash(operation: IdempotentOperation): string {
-  return `sha256:${createHash("sha256")
-    .update(stableJson({ operation: operation.operation, payload: operation.payload }))
-    .digest("hex")}`;
+  return `sha256:${sha256(stableJson({ operation: operation.operation, payload: operation.payload }))}`;
 }
 
 function admittedRequestHash(
   context: FinanceMutationContext,
   operation: FinanceAdmittedMutationOperation,
 ): string {
-  return `sha256:${createHash("sha256")
-    .update(
-      stableJson({
-        actorId: context.actorId,
-        actorType: context.actorType,
-        operation: operation.operation,
-        payload: operation.payload,
-        sourceKind: operation.sourceKind,
-      }),
-    )
-    .digest("hex")}`;
+  return `sha256:${sha256(
+    stableJson({
+      actorId: context.actorId,
+      actorType: context.actorType,
+      operation: operation.operation,
+      payload: operation.payload,
+      sourceKind: operation.sourceKind,
+    }),
+  )}`;
 }
 
 export function financeMutationLock(userId: string, idempotencyKey: string) {

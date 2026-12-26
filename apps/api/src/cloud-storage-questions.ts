@@ -7,16 +7,15 @@ import {
   cloudDate,
   cloudFillsSoon,
   cloudProviderNames,
+  daysBetween,
   formatStorage,
 } from "@personal-os/domain";
 
 type Answer = Pick<typeof cloudStorageAnswers.$inferSelect, "accountId" | "costCents" | "kind">;
 type Reading = { day: string; usedBytes: number };
 
-const DAY = 86_400_000;
 /** How long a paid plan sits still before nohmi asks about it. */
 const QUIET_DAYS = 180;
-const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY;
 const dollars = (cents: number, currency: string) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
 

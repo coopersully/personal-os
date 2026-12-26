@@ -1,11 +1,10 @@
 import {
+  dateIn,
   type FinanceAccount,
   type FinanceGoal,
   type FinanceProfile,
   type FinanceProfileVersion,
   financeSetupHistoryMonths,
-  localDateAt,
-  localDateToIso,
   updateFinanceProfileInputSchema,
   updateFinancialProfileInputSchema,
 } from "@personal-os/domain";
@@ -208,7 +207,7 @@ async function writeHome(
     updateFinanceProfileInputSchema.parse({
       ...payroll,
       expectedUpdatedAt: payroll?.updatedAt ?? null,
-      effectiveDate: payroll?.effectiveDate ?? localDateToIso(localDateAt(new Date(), timezone)),
+      effectiveDate: payroll?.effectiveDate ?? dateIn(timezone),
       housingStatus,
     }),
   );

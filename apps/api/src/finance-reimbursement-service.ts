@@ -8,11 +8,10 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import {
+  dateIn,
   type FinanceReimbursement,
   type FinanceReimbursementStatus,
   financeReimbursementCorrectionSchema,
-  localDateAt,
-  localDateToIso,
   type ReconcileFinanceReimbursementInput,
   toCents,
 } from "@personal-os/domain";
@@ -63,7 +62,7 @@ export function deriveReimbursementStatus({
   if (status === "needs_input") return "needs_input";
   if (cancelledAt) return "cancelled";
   if (receivedCents >= expectedCents) return "received";
-  if (dueDate && dueDate < localDateToIso(localDateAt(now, timezone))) return "overdue";
+  if (dueDate && dueDate < dateIn(timezone, now)) return "overdue";
   return receivedCents > 0 ? "partially_received" : "expected";
 }
 

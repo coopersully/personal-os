@@ -9,19 +9,17 @@ import {
   users,
 } from "@personal-os/database";
 import {
-  addLocalDays,
+  addDays,
   type createHabitInputSchema,
   createTaskInputSchema,
+  dateIn,
   type HabitCheckInInput,
   type HabitDay,
-  type HabitKind,
   type HabitList,
   type HabitSuggestion,
   type HabitSuggestionAnswer,
   habitKindSchema,
-  localDateAt,
   localDateTimeToUtc,
-  localDateToIso,
   parseLocalDate,
   type TrackedHabit,
   type UpdateHabitInput,
@@ -66,17 +64,13 @@ const minute = 60_000;
 const dayStart = 8 * 60;
 const dayEnd = 21 * 60;
 const defaultSessionStart = 18 * 60;
-
-const shiftDay = (date: string, days: number) =>
-  localDateToIso(addLocalDays(parseLocalDate(date), days));
 const dayInstant = (date: string, minutes: number, timeZone: string) =>
   localDateTimeToUtc(parseLocalDate(date), minutes, timeZone);
-const dayOf = (instant: Date, timeZone: string) => localDateToIso(localDateAt(instant, timeZone));
 
 /** Habit weeks start on Monday. */
 export function habitWeekStart(date: string): string {
   const { year, month, day } = parseLocalDate(date);
-  return shiftDay(date, -((new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7));
+  return addDays(date, -((new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7));
 }
 
 /** The schedule entry in effect now, read in that entry's own zone so travel cannot move a week. */
@@ -85,7 +79,7 @@ function currentWeek(schedule: readonly HabitScheduleEntry[], now: Date) {
     b.effectiveFromWeek.localeCompare(a.effectiveFromWeek),
   );
   for (const entry of ordered) {
-    const today = dayOf(now, entry.timeZone);
+    const today = dateIn(entry.timeZone, now);
     const start = habitWeekStart(today);
     if (entry.effectiveFromWeek <= start) return { entry, start, today };
   }
@@ -109,7 +103,7 @@ function nextSchedule(
     kept[kept.indexOf(entry)] = { ...entry, sessions: change.sessions, revision };
   }
   const upcoming = {
-    effectiveFromWeek: shiftDay(start, 7),
+    effectiveFromWeek: addDays(start, 7),
     sessions: change.sessions ?? latest.sessions,
     timeZone: change.timeZone ?? latest.timeZone,
     revision: revision + 1,
@@ -170,7 +164,7 @@ export function createHabitService({ db, now, tasks }: Options) {
     const at = now();
     const { entry, start, today } = currentWeek(habit.schedule, at);
     const { timeZone } = entry;
-    const dates = Array.from({ length: 7 }, (_, index) => shiftDay(start, index));
+    const dates = Array.from({ length: 7 }, (_, index) => addDays(start, index));
     const elapsed = dates.filter((date) => date <= today);
     // Each day is one window, so two walks on a Tuesday count as one day.
     const occurrences: HabitOccurrence[] = elapsed.map((date) => ({
@@ -180,13 +174,13 @@ export function createHabitService({ db, now, tasks }: Options) {
       windowId: date,
       localDate: date,
       startsAt: dayInstant(date, 0, timeZone).toISOString(),
-      endsAt: dayInstant(shiftDay(date, 1), 0, timeZone).toISOString(),
+      endsAt: dayInstant(addDays(date, 1), 0, timeZone).toISOString(),
       state: "planned",
     }));
     const links = stored.state.records.flatMap((record) => {
       const latest = record.history.at(-1);
       if (record.definition.id !== tracker.id || !latest) return [];
-      const date = dayOf(new Date(latest.observedAt), timeZone);
+      const date = dateIn(timeZone, new Date(latest.observedAt));
       return elapsed.includes(date)
         ? [{ ownerId: habit.userId, observationId: record.id, occurrenceId: date }]
         : [];
@@ -269,7 +263,7 @@ export function createHabitService({ db, now, tasks }: Options) {
       !view.paused &&
       !view.archived &&
       elapsed >= 3 &&
-      dayOf(new Date(view.createdAt), view.week.timeZone) < view.week.start &&
+      dateIn(view.week.timeZone, new Date(view.createdAt)) < view.week.start &&
       view.week.completed < Math.round((view.daysPerWeek * elapsed) / 7)
     );
   }
@@ -319,7 +313,7 @@ export function createHabitService({ db, now, tasks }: Options) {
   function openSlots(item: Projection, stored: Projection["input"]["observations"], free: IsFree) {
     const { view, today } = item;
     const { timeZone, start } = view.week;
-    const weekEnd = dayInstant(shiftDay(start, 7), 0, timeZone);
+    const weekEnd = dayInstant(addDays(start, 7), 0, timeZone);
     const last = stored.records
       .filter((record) => record.definition.id === view.trackerId && !record.trashed)
       .flatMap((record) => record.history.at(-1) ?? [])
@@ -518,7 +512,7 @@ export function createHabitService({ db, now, tasks }: Options) {
             createdAt: now(),
             schedule: [
               {
-                effectiveFromWeek: habitWeekStart(dayOf(now(), user.timeZone)),
+                effectiveFromWeek: habitWeekStart(dateIn(user.timeZone, now())),
                 sessions: input.daysPerWeek,
                 timeZone: user.timeZone,
                 revision: 1,
@@ -670,7 +664,7 @@ export function createHabitService({ db, now, tasks }: Options) {
       const chosen = slot(
         starts,
         row.habit.sessionMinutes,
-        dayInstant(shiftDay(input.weekStart, 7), 0, timeZone),
+        dayInstant(addDays(input.weekStart, 7), 0, timeZone),
       );
       const values = {
         userId: principal.userId,

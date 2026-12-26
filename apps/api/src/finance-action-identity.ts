@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256 } from "./digest.js";
 
 /**
  * Canonical serialization for Finance action identity. Preparation has already
@@ -21,9 +21,7 @@ export function financeActionFingerprint(
   actionKind: string,
   input: Record<string, unknown>,
 ): string {
-  return createHash("sha256")
-    .update(`${actionKind}:${stableFinanceActionInput(input)}`)
-    .digest("hex");
+  return sha256(`${actionKind}:${stableFinanceActionInput(input)}`);
 }
 
 /** The same identity in the durable candidate fingerprint format. */

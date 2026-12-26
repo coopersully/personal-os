@@ -1,5 +1,6 @@
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  addDays,
   type FinanceAccount,
   type FinanceSetupAddBillCadence,
   type FinanceTransaction,
@@ -172,9 +173,7 @@ export function NewBill({
     const timer = setTimeout(() => setTerm(text.trim()), 300);
     return () => clearTimeout(timer);
   }, [text]);
-  const from = new Date(Date.parse(`${asOf}T00:00:00Z`) - 366 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  const from = addDays(asOf, -366);
   const search = useQuery({
     queryKey: ["finances", owner, "bill-search", term],
     queryFn: () =>

@@ -10,7 +10,9 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import {
+  addDays,
   classifyFinanceSpendingAccounts,
+  dateIn,
   type FinanceBudgetResource,
   type FinanceLeftToSpend,
   type FinanceRecurringOccurrencesView,
@@ -23,8 +25,6 @@ import {
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
   isAwaitedPay,
-  localDateAt,
-  localDateToIso,
   nextPayCalendarDate,
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
@@ -256,7 +256,7 @@ async function awaitedPayMayHaveArrived(
 ) {
   for (const row of awaited) {
     if (!row.accountId || !row.nextDate) return true;
-    const from = new Date(Date.parse(row.nextDate) - 3 * 86_400_000).toISOString().slice(0, 10);
+    const from = addDays(row.nextDate, -3);
     const [deposit] = await tx
       .select({ id: financeTransactions.id })
       .from(financeTransactions)
@@ -315,7 +315,7 @@ async function billReadStarts(
     const first = version.anchor > version.effectiveFrom ? version.anchor : version.effectiveFrom;
     const prior = coverage.get(version.id);
     if (!prior || first < prior) coverage.set(version.id, first);
-    const recorded = localDateToIso(localDateAt(version.recordedAt, version.timezone));
+    const recorded = dateIn(version.timezone, version.recordedAt);
     const start = [version.effectiveFrom, version.anchor, recorded].sort()[2] as string;
     if (start < (starts.get(version.id) ?? today)) starts.set(version.id, start);
   }

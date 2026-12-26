@@ -69,11 +69,10 @@ import {
   addLocalDays,
   BUILD_NOTICE_SUBJECT_PATTERN,
   BULK_BODY_PATTERN,
+  dateIn,
   FILED_PROVIDER_CATEGORIES,
   idSchema,
-  localDateAt,
   localDateRange,
-  localDateToIso,
   MAIL_FILED_GROUP_DAYS,
   MAIL_GLANCE_ROW_LIMIT,
   MAIL_GLANCE_VERSION,
@@ -1859,7 +1858,7 @@ export function createMailService({
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(20);
       return rows.map((row) => ({
-        date: localDateToIso(localDateAt(row.receivedAt, owner.timeZone)),
+        date: dateIn(owner.timeZone, row.receivedAt),
         fields: ["merchant", "amount"] as Array<"merchant" | "amount" | "date">,
         sourceId: row.id,
       }));

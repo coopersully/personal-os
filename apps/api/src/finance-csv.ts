@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -12,6 +11,7 @@ import {
   previewFinanceCsv,
 } from "@personal-os/domain";
 import { and, eq, gte, lte, or, sql } from "drizzle-orm";
+import { sha256, sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import { financePostingDay } from "./finance/posting-day.js";
 import { localPostingDates } from "./finance/spending-local-date.js";
@@ -52,16 +52,13 @@ export async function prepareFinanceImport(
     );
   const parsed = previewFinanceCsv(input.provider, input.csv, destination.currencyCode, timezone);
   if ("problem" in parsed) throw new AppError("invalid_request", parsed.problem);
-  // A date-only import names a calendar day. A timestamped import names an
-  // instant, even when the owner later changes their planning timezone.
-  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
   const occurrences = new Map<string, number>();
   let from = parsed.from;
   let to = parsed.to;
   const candidates = parsed.rows
     .map((row) => {
       const key = financeCsvIdentity(row);
-      const hash = digest(`${input.provider}:${row.externalId}`);
+      const hash = sha256(`${input.provider}:${row.externalId}`);
       const dayId = row.identified ? hash : `anonymous:${hash}`;
       // Distinguish current stable IDs from unlabelled pre-migration hashes
       // even for accounts without a known currency or precise instant.
@@ -74,7 +71,7 @@ export async function prepareFinanceImport(
           const instantKey = financeCsvIdentity({ ...row, date: stamp.instant });
           const ordinal = (occurrences.get(instantKey) ?? 0) + 1;
           occurrences.set(instantKey, ordinal);
-          providerTransactionId = `anonymous:${digest(`${input.provider}:timestamp:${instantKey}:${ordinal}`)}`;
+          providerTransactionId = `anonymous:${sha256(`${input.provider}:timestamp:${instantKey}:${ordinal}`)}`;
         }
       }
       return {
@@ -82,7 +79,7 @@ export async function prepareFinanceImport(
         key,
         dayId,
         providerTransactionId,
-        legacyId: digest(`${input.provider}:${row.legacy.legacyExternalId}`),
+        legacyId: sha256(`${input.provider}:${row.legacy.legacyExternalId}`),
       };
     })
     .toSorted(
@@ -155,7 +152,7 @@ export async function prepareFinanceImport(
       const key = JSON.stringify(facts);
       const ordinal = (counts.get(key) ?? 0) + 1;
       counts.set(key, ordinal);
-      const id = digest(`${input.provider}:anonymous:fallback:${key}:${ordinal}`);
+      const id = sha256(`${input.provider}:anonymous:fallback:${key}:${ordinal}`);
       if (byId.has(id)) signedDigests.add(id);
     };
     for (const item of existing)
@@ -363,7 +360,7 @@ export async function prepareFinanceImport(
             continue;
           }
           while (position < count) {
-            possible.add(digest(`${input.provider}:${prefix}${position++}`));
+            possible.add(sha256(`${input.provider}:${prefix}${position++}`));
             remainingChecks--;
           }
           if (possible.has(id)) {
@@ -391,21 +388,17 @@ export async function prepareFinanceImport(
     unsupported: parsed.unsupported,
     ambiguous,
   };
-  const revision = createHash("sha256")
-    .update(
-      JSON.stringify([
-        userId,
-        destination.id,
-        destination.currencyCode,
-        timezone,
-        input.provider,
-        input.csv,
-        summary,
-        records.map((record) => record.providerTransactionId).sort(),
-        existing.map((item) => [item.id, item.contextualRevision.toString()]).sort(),
-      ]),
-    )
-    .digest("hex");
+  const revision = sha256Json([
+    userId,
+    destination.id,
+    destination.currencyCode,
+    timezone,
+    input.provider,
+    input.csv,
+    summary,
+    records.map((record) => record.providerTransactionId).sort(),
+    existing.map((item) => [item.id, item.contextualRevision.toString()]).sort(),
+  ]);
   if (lock && input.previewRevision && revision !== input.previewRevision)
     throw new AppError("conflict", "This account changed. Preview the export again.");
   if (lock && repairs.length && !input.previewRevision)

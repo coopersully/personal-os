@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   accessTokens,
   auditEvents,
@@ -34,6 +34,7 @@ import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ensureAgentAccount, findAgentAccount } from "./agent-account-service.js";
 import { activeHostConnectionGrant, financeHostSchedule } from "./automation-host-grant.js";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import {
   FINANCE_AUTOMATION_PROMPT_VERSION,
@@ -993,11 +994,7 @@ export function createAutomationHostService(options: {
         const registration = input.registrationId
           ? {
               id: input.registrationId,
-              digest: createHash("sha256")
-                .update(
-                  JSON.stringify({ ...input, requestedScopes: [...input.requestedScopes].sort() }),
-                )
-                .digest("hex"),
+              digest: sha256Json({ ...input, requestedScopes: [...input.requestedScopes].sort() }),
             }
           : undefined;
         if (registration) {

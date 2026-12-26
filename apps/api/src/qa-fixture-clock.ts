@@ -12,7 +12,7 @@ import {
   financeTransactions,
   users,
 } from "@personal-os/database";
-import { addLocalDays, localDateAt, localDateToIso } from "@personal-os/domain";
+import { addLocalDays, dateIn, localDateAt, localDateToIso } from "@personal-os/domain";
 import { and, desc, eq, like, max, or, sql } from "drizzle-orm";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
@@ -89,7 +89,7 @@ export function dailyDemoTransactions(date: string, now: Date) {
 
 /** Add missing days; never reload users, sessions, existing transactions or account edits. */
 export async function refreshQaFinanceFixtures(db: Database, now = new Date()) {
-  const today = localDateToIso(localDateAt(now, timezone));
+  const today = dateIn(timezone, now);
   const month = today.slice(0, 7);
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('qa-fixture-clock'))`);

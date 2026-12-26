@@ -1,5 +1,5 @@
 import type { PinterestPin, PinterestWallpaperSettings } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -99,7 +99,7 @@ async function getDesktopPreviewEnvironment(): Promise<DesktopPreviewEnvironment
 }
 
 function wallpaperPlanningDate() {
-  return localDateToIso(localDateAt(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone));
+  return dateIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
 }
 
 /** The Mac app's Pinterest wallpaper: the board, its layout and a rendered preview. */

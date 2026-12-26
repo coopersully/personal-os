@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   accessTokens,
   automationHostSchedules,
@@ -15,6 +14,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 
 export type TextingAgentTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -30,17 +30,13 @@ export function textingHostBindingFingerprint(
     | undefined,
 ): string | null {
   if (!schedule?.encryptedFireCredentials || !schedule.schedule.hostAutomationId) return null;
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        schedule.schedule.hostAutomationId,
-        schedule.encryptedFireCredentials.version,
-        schedule.encryptedFireCredentials.ciphertext,
-        schedule.encryptedFireCredentials.iv,
-        schedule.encryptedFireCredentials.tag,
-      ]),
-    )
-    .digest("hex");
+  return sha256Json([
+    schedule.schedule.hostAutomationId,
+    schedule.encryptedFireCredentials.version,
+    schedule.encryptedFireCredentials.ciphertext,
+    schedule.encryptedFireCredentials.iv,
+    schedule.encryptedFireCredentials.tag,
+  ]);
 }
 
 export async function lockTextingOwner(tx: TextingAgentTransaction, userId: string) {

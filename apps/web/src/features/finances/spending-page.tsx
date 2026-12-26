@@ -1,5 +1,6 @@
 import {
   byDisplayName,
+  dateIn,
   type FinanceSpendingDrillDown,
   type FinanceSpendingGroup,
   type FinancesWorkspacePreferences,
@@ -52,7 +53,7 @@ import {
 import { SpendingChoice, SpendingPeriodControls } from "./spending-controls";
 import { SpendingDetail } from "./spending-detail";
 import { SpendingList } from "./spending-list";
-import { type SpendingPeriod, spendingPeriod, spendingToday } from "./spending-period";
+import { type SpendingPeriod, spendingPeriod } from "./spending-period";
 import { parseSpendingRecovery, spendingRecoveryControls } from "./spending-reference";
 import { FinanceSpendingRhythm } from "./spending-rhythm";
 import { SpendingSummary, SpendingSummaryBreakdown } from "./spending-summary";
@@ -130,7 +131,7 @@ export function FinanceSpendingPage() {
       return false;
     }
   })();
-  const today = timezone && timezoneValid ? spendingToday(timezone, now) : "2000-01-01";
+  const today = timezone && timezoneValid ? dateIn(timezone, now) : "2000-01-01";
   const requestedAnchor = params.get("from") ?? today;
   const validAnchor =
     /^\d{4}-\d{2}-\d{2}$/.test(requestedAnchor) &&

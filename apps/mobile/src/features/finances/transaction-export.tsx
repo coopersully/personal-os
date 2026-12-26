@@ -1,10 +1,10 @@
 import type { FinanceTransaction } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
 import { useFinance } from "./data";
 import { canShareFiles, shareCsv } from "./finance-files";
-import { localToday } from "./mutations";
 import { collectTransactions, exportLimit, transactionsCsv } from "./transaction-csv";
 
 /**
@@ -58,7 +58,7 @@ export function useTransactionExport({
         });
       if (rows.length === 0)
         return void actionToast("No transactions to export in this view.").info({ id });
-      const day = timezone ? localToday(timezone) : new Date().toISOString().slice(0, 10);
+      const day = timezone ? dateIn(timezone) : new Date().toISOString().slice(0, 10);
       const outcome = await shareCsv(`nohmi-transactions-${day}.csv`, transactionsCsv(rows));
       const count = `${rows.length} ${rows.length === 1 ? "transaction" : "transactions"}`;
       if (outcome === "dismissed") actionToast("Export cancelled. Nothing was saved.").info({ id });

@@ -1,9 +1,8 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { type Database, reminders, taskLists, taskProjects, users } from "@personal-os/database";
 import {
+  dateIn,
   idSchema,
-  localDateAt,
-  localDateToIso,
   localDayRange,
   type TaskWorkspacePage,
   type TaskWorkspaceQuery,
@@ -27,6 +26,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import { serializeReminder, serializeTask } from "./serialization.js";
 import {
@@ -100,9 +100,7 @@ export function createTaskWorkspaceService({
             .limit(1);
           if (!user) throw new AppError("not_found", "The task workspace owner was not found.");
           const { cursor: _cursor, limit: _limit, ...filters } = query;
-          const fingerprint = createHash("sha256")
-            .update(JSON.stringify({ userId, timezone: user.timezone, ...filters, status }))
-            .digest("hex");
+          const fingerprint = sha256Json({ userId, timezone: user.timezone, ...filters, status });
           if (cursor && cursor.fingerprint !== fingerprint)
             throw new AppError(
               "invalid_request",
@@ -113,7 +111,7 @@ export function createTaskWorkspaceService({
           // A work day surfaces the Task on Today from that local day on, without becoming a
           // deadline. It starts the day in the planner's zone wherever an instant is needed.
           const workDay = visibleTaskWorkDay(userId);
-          const today = localDateToIso(localDateAt(new Date(asOf), user.timezone));
+          const today = dateIn(user.timezone, new Date(asOf));
           const workDayStart = sql<Date | null>`(${workDay}::timestamp AT TIME ZONE ${user.timezone})`;
           const workingToday = sql<boolean>`(${workDay} <= ${today}::date)`;
           const lifecycle = sql<string>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.taskLifecycle} WHEN ${reminders.completedAt} IS NULL THEN 'open' ELSE 'completed' END`;

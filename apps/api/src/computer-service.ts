@@ -30,13 +30,12 @@ import {
   computerQuestion,
   computerRoom,
   createTaskInputSchema,
+  dateIn,
   type ICloudNames,
   type ICloudReading,
   type ICloudResult,
   type ICloudWork,
   isComputerOn,
-  localDateAt,
-  localDateToIso,
   type PairComputerInput,
   type RunComputerActionInput,
   type SetComputerAccessInput,
@@ -238,7 +237,7 @@ export function createComputerService({
       await lock(tx, userId);
       await settle(tx, userId);
       const timeZone = await timeZoneOf(tx, userId);
-      const today = localDateToIso(localDateAt(at, timeZone));
+      const today = dateIn(timeZone, at);
       const all = await everyone(tx, userId);
       const ids = all.map(({ id }) => id);
       if (!ids.length) return { computers: [], question: null, lately: [], asOf: at.toISOString() };
@@ -281,7 +280,7 @@ export function createComputerService({
           .filter(({ computerId }) => computerId === row.id)
           .map(({ day: date, usedBytes, totalBytes }) => ({ day: date, usedBytes, totalBytes }));
         const on = isComputerOn(row.lastSeenAt, at);
-        const seen = row.lastSeenAt ? localDateToIso(localDateAt(row.lastSeenAt, timeZone)) : today;
+        const seen = row.lastSeenAt ? dateIn(timeZone, row.lastSeenAt) : today;
         // The newest of each kind, unless an older one is still open.
         const latest = new Map<ComputerActionKind, ActionRow>();
         for (const action of actions)
@@ -786,7 +785,7 @@ export function createComputerService({
           })
           .where(eq(computers.id, row.id));
 
-        const today = localDateToIso(localDateAt(at, await timeZoneOf(tx, row.userId)));
+        const today = dateIn(await timeZoneOf(tx, row.userId), at);
         const usage = {
           usedBytes: reading.disk.totalBytes - reading.disk.freeBytes,
           totalBytes: reading.disk.totalBytes,

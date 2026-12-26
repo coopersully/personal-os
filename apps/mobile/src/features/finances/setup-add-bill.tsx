@@ -1,5 +1,6 @@
 import {
   type AddFinanceSetupBillResult,
+  addDays,
   type FinanceSetupAddBillCadence,
   type FinanceTransaction,
   financeSetupNextDateAfter,
@@ -64,9 +65,6 @@ export function chargeGroups(
   );
 }
 
-const isoDaysBefore = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
-
 /**
  * Add another bill: search the person's own charges, tap one, say how often it repeats.
  * nohmi fills in the amount, next date and category from the charges themselves.
@@ -108,7 +106,7 @@ export function AddBillStep({
     queryFn: () =>
       api.listFinanceTransactions({
         ...(term ? { search: term } : {}),
-        from: isoDaysBefore(asOf, 366),
+        from: addDays(asOf, -366),
         limit: 200,
       }),
     enabled: picked === null,

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeReviewBatchCorrections,
@@ -15,6 +14,7 @@ import {
   previewFinanceReviewBatchUndoInputSchema,
 } from "@personal-os/domain";
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
@@ -264,15 +264,11 @@ export function createFinanceBatchCorrectionService({
               "This item changed after the batch. Review a new correction instead.",
             );
         }
-        const fingerprint = `sha256:${createHash("sha256")
-          .update(
-            JSON.stringify({
-              batch: batch.fingerprint,
-              effects: effects.map((row) => ({ id: row.id, after: row.after })),
-              indexes: input.outcomeIndexes,
-            }),
-          )
-          .digest("hex")}`;
+        const fingerprint = `sha256:${sha256Json({
+          batch: batch.fingerprint,
+          effects: effects.map((row) => ({ id: row.id, after: row.after })),
+          indexes: input.outcomeIndexes,
+        })}`;
         const [row] = await tx
           .insert(financeReviewBatchCorrections)
           .values({

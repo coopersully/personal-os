@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -14,9 +13,10 @@ import {
   type TaskList,
   type UpdateTaskListInput,
 } from "@personal-os/domain";
-import { and, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
+import { sha256Json } from "./digest.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import {
@@ -47,16 +47,12 @@ const archiveResolutions = ["move_active_contents", "archive_contents_together",
 
 export function createTaskListService({ db, now }: TaskListServiceOptions) {
   function fingerprint(input: CreateTaskListInput, normalizedName: string): string {
-    return createHash("sha256")
-      .update(
-        JSON.stringify({
-          color: input.color,
-          description: input.description,
-          icon: input.icon,
-          name: normalizedName,
-        }),
-      )
-      .digest("hex");
+    return sha256Json({
+      color: input.color,
+      description: input.description,
+      icon: input.icon,
+      name: normalizedName,
+    });
   }
 
   function auditState(row: typeof taskLists.$inferSelect): Record<string, unknown> {

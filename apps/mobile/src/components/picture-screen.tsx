@@ -1,8 +1,9 @@
 import { Stack } from "expo-router";
 import type { PropsWithChildren } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { useTheme } from "../theme";
 import { PageProblems } from "./feedback-places";
+import { SystemHeaderBackdrop } from "./header-backdrop";
 import { Picture, type PictureProps, pictureOverlap } from "./picture";
 import { PictureTone, usePictureScroll } from "./picture-chrome";
 import { Screen } from "./screen";
@@ -32,17 +33,32 @@ export function PictureScreen({
     <Screen
       chrome
       edgeToEdge
+      underHeader
       tabBar={tabBar}
       refreshScope={refreshScope}
       onRefresh={onRefresh}
       onScroll={scroll.onScroll}
     >
       <PictureTone palette={picture.palette} scroll={scroll} />
-      {/* A page above the workspace has the system header. It continues the sky, then blurs the page. */}
-      {scroll.inset === 0 && (
+      {/* A page above the workspace has the system header. It blurs the drawing in
+          the sky's color, then the page in its own. Android's stays solid. */}
+      {scroll.systemBar && (
         <Stack.Screen
           options={{
-            headerStyle: { backgroundColor: scroll.visible ? picture.palette.top : "transparent" },
+            ...(Platform.OS === "ios"
+              ? {
+                  headerBackground: () =>
+                    !scroll.visible ? (
+                      <SystemHeaderBackdrop />
+                    ) : scroll.scrolled ? (
+                      <SystemHeaderBackdrop sky={picture.palette} />
+                    ) : null,
+                }
+              : {
+                  headerStyle: {
+                    backgroundColor: scroll.visible ? picture.palette.top : t.canvas,
+                  },
+                }),
             headerTintColor: scroll.visible ? picture.palette.ink : t.ink,
             headerUserInterfaceStyle: (scroll.visible ? picture.palette.dark : t.dark)
               ? "dark"

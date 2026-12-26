@@ -14,6 +14,7 @@ export function Screen({
   chrome = false,
   scroll = true,
   edgeToEdge = false,
+  underHeader = false,
   contentMaxWidth,
   backgroundColor,
   bounces = true,
@@ -27,6 +28,8 @@ export function Screen({
   scroll?: boolean;
   /** The page reaches under the header. Without `scroll`, only its top does. */
   edgeToEdge?: boolean;
+  /** The page opens behind the header and keeps its own first words clear of it. */
+  underHeader?: boolean;
   contentMaxWidth?: number | undefined;
   backgroundColor?: string;
   bounces?: boolean;
@@ -82,7 +85,8 @@ export function Screen({
             contentContainerStyle={[
               edgeToEdge ? styles.edgeContent : content,
               {
-                paddingTop: room.top + (edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16)),
+                paddingTop:
+                  (underHeader ? 0 : room.top) + (edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16)),
                 paddingBottom: Math.max(bottom, 20),
               },
             ]}

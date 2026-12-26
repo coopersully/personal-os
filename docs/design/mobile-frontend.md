@@ -32,6 +32,8 @@ Put its `up` on the scrolled view or the view around it, spread its `scroll` on 
 add its `top` to the content's padding. Never leave that space to iOS, which skips it on some pages
 and hides their first rows. A view around the scrolled one needs `collapsable={false}`, or iOS draws
 its own line under the header.
+A page that opens on a drawing (`PictureScreen`) draws it behind the header too, and the blur takes the
+drawing's color until the page's sheet reaches it. Never put a solid color behind an iPhone header.
 Controls that sit under a header, such as a back link or Mail's filters, set the room to 0 for the
 page beneath them.
 

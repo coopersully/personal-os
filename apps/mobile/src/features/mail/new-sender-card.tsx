@@ -1,89 +1,75 @@
 import type { MailSenderScreenCandidate } from "@personal-os/domain";
-import { Pressable, Text, View } from "react-native";
-import type { RowAction } from "../../components/row-action-button";
-import { radius, spacing, useTheme } from "../../theme";
-import { SwipeConversation } from "./swipe-conversation";
+import type { WaitingCard } from "../decisions/decision-card";
+import { LetterPicture } from "../decisions/decision-pictures";
+import { DecisionStack } from "../decisions/decision-stack";
+import type { useScreenSender } from "./rules";
+import { SenderAvatar } from "./sender-avatar";
 
 /**
- * One yes/no question for the first mail from someone the person has never corresponded with.
- * Swipe right or press Yes to let them in; swipe left or press No to keep them out of the inbox.
+ * One yes/no question for the first mail from someone the person has never corresponded with. Yes
+ * lets them in; No keeps their mail out of the inbox and deletes nothing. `screen` says what
+ * happened and holds the Undo.
  */
-export function NewSenderCard({
+export function NewSenderStack({
   sender,
   pending,
-  answer,
+  screen,
+  open,
+  enters,
+  behind: others = [],
 }: {
   sender: MailSenderScreenCandidate;
+  /** Every sender who waits, this one included. */
   pending: number;
-  answer: (decision: "allowed" | "blocked") => void;
+  screen: ReturnType<typeof useScreenSender>;
+  /** Shows the first message, for someone the name says nothing about. */
+  open: (threadId: string) => void;
+  enters: boolean;
+  /** What Mail asks besides new senders. */
+  behind?: readonly WaitingCard[];
 }) {
-  const t = useTheme();
-  const who = sender.name ?? sender.address;
-  const actions: RowAction[] = [
-    { id: "allow", label: "Let in", icon: "check", onPress: () => answer("allowed") },
-    {
-      id: "block",
-      label: "Screen out",
-      icon: "cancel",
-      destructive: true,
-      onPress: () => answer("blocked"),
-    },
+  const who = sender.name?.trim() || sender.address;
+  const words = sender.subject.trim() || sender.snippet.trim();
+  const behind: WaitingCard[] = [
+    ...Array.from({ length: Math.max(0, pending - 1) }, (_, index) => ({
+      key: `waiting-sender-${index}`,
+      workspace: "mail" as const,
+    })),
+    ...others,
   ];
-  const button = (label: string, hint: string, onPress: () => void, primary: boolean) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      onPress={onPress}
-      style={{
-        flex: 1,
-        minHeight: 44,
-        borderRadius: radius.menu,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: primary ? t.ink : t.canvas,
-      }}
-    >
-      <Text style={{ color: primary ? t.canvas : t.ink, fontWeight: "600", fontSize: 15 }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
   return (
-    <SwipeConversation
-      actions={actions}
-      selecting={false}
-      swipe={{ left: "block", right: "allow" }}
-    >
-      <View
-        accessibilityLabel={`New sender: ${who}`}
-        style={{
-          marginTop: spacing.sm,
-          padding: spacing.md,
-          gap: spacing.xs,
-          borderRadius: radius.menu,
-          borderCurve: "continuous",
-          backgroundColor: t.surface,
-        }}
-      >
-        <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15 }}>
-          <Text style={{ fontWeight: "600" }}>{who}</Text> is new. Let them in?
-        </Text>
-        <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
-          {[sender.subject || sender.snippet, pending > 1 ? `${pending - 1} more waiting` : ""]
-            .filter(Boolean)
-            .join(" · ")}
-        </Text>
-        <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs }}>
-          {button(
-            "No",
-            "Keeps their mail out of your inbox. Nothing is deleted.",
-            () => answer("blocked"),
-            false,
-          )}
-          {button("Yes", "Shows their mail in your inbox.", () => answer("allowed"), true)}
-        </View>
-      </View>
-    </SwipeConversation>
+    <DecisionStack
+      decisions={[
+        {
+          key: `sender:${sender.address}`,
+          workspace: "mail" as const,
+          helper: "New sender",
+          question: `Let ${who} in?`,
+          reason: sender.name?.trim()
+            ? `It’s their first email to you, from ${sender.address}.`
+            : "It’s their first email to you.",
+          detail: `${who}. ${words}`,
+          picture: (
+            <LetterPicture
+              leading={<SenderAvatar from={sender} size={24} />}
+              from={who}
+              words={words}
+            />
+          ),
+          more: "Read it",
+          onMore: () => open(sender.threadId),
+          yesLabel: "Let in",
+          noLabel: "Screen out",
+          quiet: true,
+        },
+      ]}
+      behind={behind}
+      enters={enters}
+      decide={async (_, side) => {
+        await screen(sender.address, side === "yes" ? "allowed" : "blocked");
+        // The queue drops an answered sender itself, so one that didn't save comes back.
+        return { outcome: "abandoned" };
+      }}
+    />
   );
 }

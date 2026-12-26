@@ -147,6 +147,9 @@ vi.mock("./page-bar-backdrop", () => ({
     />
   ),
 }));
+vi.mock("../features/decisions/mail-asking", () => ({
+  useMailDecisionCount: () => ({ agent: { active: false }, count: 0 }),
+}));
 vi.mock("../features/finances/conversation-unread", () => ({
   useAssistantBadge: () => h.financeBadge,
 }));
@@ -760,6 +763,18 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   // Calendar is browse-only until event creation ships; an idle add button would overlay the day.
   expect(screen.queryByRole("button", { name: /Add|Compose/ })).not.toBeInTheDocument();
 });
+it("goes back to the whole Inbox when its tab is tapped again", () => {
+  h.path = "/mail";
+  const { rerender } = render(<Dock agentPages />);
+  fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
+  expect(h.navigate).toHaveBeenLastCalledWith({ pathname: "/mail", params: { mailView: "all" } });
+  // From another page the Inbox is still as it was left.
+  h.path = "/mail/review";
+  rerender(<Dock agentPages />);
+  fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail");
+});
+
 it("routes dock dragging to a page and ignores a release outside its bounds", async () => {
   h.path = "/tasks";
   h.platform.OS = "ios";

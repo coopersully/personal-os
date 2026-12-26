@@ -7,6 +7,8 @@ export type WorkspacePageDefinition = {
   icon: IconName;
   /** On iPhone, the round button above the bar instead of a place in it. */
   apart?: boolean;
+  /** Only in the phone app. The browser and the Mac show the same thing another way. */
+  phone?: boolean;
 };
 export const workspacePages = {
   tasks: [
@@ -18,6 +20,7 @@ export const workspacePages = {
   mail: [
     { name: "review", label: "Decisions", icon: "hand" },
     { name: "index", label: "Inbox", icon: "inbox" },
+    { name: "sorted", label: "Sorted", icon: "categoryLayers", phone: true },
     { name: "chat", label: "Chat", icon: "comment" },
   ],
   finances: [

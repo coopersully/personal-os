@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { colorRoles } from "@personal-os/design-tokens/native";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PropsWithChildren, Ref } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { lastAnnouncement } from "../../components/feedback-store";
 import { type DecisionResult, DecisionStack, type StackDecision } from "./decision-stack";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -25,6 +26,7 @@ vi.mock("react-native", async () => {
     AccessibilityInfo: {
       isReduceMotionEnabled: async () => h.reduceMotion,
       addEventListener: () => ({ remove: () => {} }),
+      sendAccessibilityEvent: h.focus,
     },
     Animated: {
       ...native.Animated,
@@ -64,16 +66,18 @@ vi.mock("react-native", async () => {
     },
     // VoiceOver's custom actions become buttons so a test can invoke them by name.
     Text: ({
+      ref,
       children,
       style,
       accessibilityActions,
       onAccessibilityAction,
     }: PropsWithChildren<{
+      ref?: Ref<HTMLSpanElement>;
       style?: { color?: string };
       accessibilityActions?: { name: string; label: string }[];
       onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
     }>) => (
-      <span style={style}>
+      <span ref={ref} style={style}>
         {children}
         {accessibilityActions?.map((action) => (
           <button
@@ -92,6 +96,7 @@ const h = vi.hoisted(() => ({
   scheme: "light" as "light" | "dark",
   reduceMotion: true,
   spring: vi.fn(),
+  focus: vi.fn(),
   stop: vi.fn(),
   animate: vi.fn((done: (result: { finished: boolean }) => void) => done({ finished: true })),
   toast: {
@@ -357,7 +362,9 @@ it.each(["light", "dark"] as const)(
     ] as const) {
       view.rerender(<DecisionStack decisions={[card(1, { workspace })]} decide={vi.fn()} />);
       expect(button("Yes: Use Groceries 1?").parentElement).toHaveStyle({ backgroundColor: fill });
-      expect(screen.getByText("Yes")).toHaveStyle({ color: "#ffffff" });
+      expect(within(button("Yes: Use Groceries 1?")).getByText("Yes")).toHaveStyle({
+        color: "#ffffff",
+      });
     }
   },
 );
@@ -400,7 +407,9 @@ it("draws a question no workspace owns in ink, under the name of who asks", () =
   const yes = button("Yes: Use Groceries 1?");
   const roles = colorRoles.light;
   expect(yes.parentElement).toHaveStyle({ backgroundColor: roles.foreground });
-  expect(screen.getByText("Yes")).toHaveStyle({ color: roles.canvas });
+  expect(within(button("Yes: Use Groceries 1?")).getByText("Yes")).toHaveStyle({
+    color: roles.canvas,
+  });
 });
 it("answers a button at once, and keeps the next card coming when a refresh follows", async () => {
   h.reduceMotion = false;
@@ -428,4 +437,75 @@ it("answers a button at once, and keeps the next card coming when a refresh foll
   expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "finances:3:1" }), "no");
   await waitFor(() => expect(screen.queryByText("Use Groceries 3?")).toBeNull());
   h.animate.mockImplementation((done) => done({ finished: true }));
+});
+
+it("moves VoiceOver to the next question after an answer, and only then", async () => {
+  const decide = vi
+    .fn<() => Promise<DecisionResult>>()
+    .mockResolvedValueOnce({ outcome: "unconfirmed" })
+    .mockResolvedValue({ outcome: "applied", title: "Saved" });
+  const view = render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  // An answer from the test before this one may still count as just given.
+  h.focus.mockClear();
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  expect(h.focus).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  expect(h.focus).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ textContent: "Use Groceries 2?" }),
+    "focus",
+  );
+  // A refresh that brings another question never takes the person's place on the page.
+  view.rerender(<DecisionStack decisions={[card(3)]} decide={decide} />);
+  await screen.findByText("Use Groceries 3?");
+  expect(h.focus).toHaveBeenCalledOnce();
+});
+
+it("asks again when the owner took the question away and later brings it back", async () => {
+  let finish: (result: DecisionResult) => void = () => undefined;
+  const decide = () => new Promise<DecisionResult>((resolve) => (finish = resolve));
+  const view = render(<DecisionStack decisions={[card(1, { quiet: true })]} decide={decide} />);
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  view.rerender(<DecisionStack decisions={[]} decide={decide} />);
+  await act(async () => finish({ outcome: "applied", title: "Saved" }));
+  view.rerender(<DecisionStack decisions={[card(1, { quiet: true })]} decide={decide} />);
+  expect(await screen.findByText("Use Groceries 1?")).toBeVisible();
+  // A quiet question leaves the report to its owner.
+  expect(h.toast.loading).not.toHaveBeenCalled();
+  expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("counts questions another owner asks next, and takes no swipe on a card that opens something", () => {
+  render(
+    <DecisionStack
+      decisions={[card(1, { still: true })]}
+      behind={[
+        { key: "a", workspace: "mail" },
+        { key: "b", workspace: "tasks" },
+      ]}
+      decide={vi.fn()}
+      enters
+    />,
+  );
+  expect(screen.getByText("1 of 3")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+});
+
+it("moves VoiceOver on when the next question belongs to another stack", async () => {
+  const decide = async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" });
+  const view = render(<DecisionStack key="one" decisions={[card(1)]} decide={decide} />);
+  h.focus.mockClear();
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  view.rerender(<DecisionStack key="two" decisions={[card(2)]} decide={decide} />);
+  expect(h.focus).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ textContent: "Use Groceries 2?" }),
+    "focus",
+  );
+});
+
+it("gives the server's own reason when a question can't be answered any more", async () => {
+  const decide = async (): Promise<DecisionResult> => ({ outcome: "refused", title: "Expired." });
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  expect(h.toast.info).toHaveBeenCalledWith("Expired.", { id: "toast-1" });
+  expect(button("Yes: Use Groceries 1?")).toBeEnabled();
 });

@@ -1,12 +1,19 @@
 import { Stack } from "expo-router";
-import type { PropsWithChildren } from "react";
-import { Platform, View } from "react-native";
+import { type PropsWithChildren, useState } from "react";
+import { useWindowDimensions, View } from "react-native";
 import { useTheme } from "../theme";
 import { PageProblems } from "./feedback-places";
-import { SystemHeaderBackdrop } from "./header-backdrop";
-import { Picture, type PictureProps, pictureOverlap } from "./picture";
+import {
+  Picture,
+  type PictureProps,
+  pictureOverlap,
+  pictureWidth,
+  summaryArtHeight,
+} from "./picture";
 import { PictureTone, usePictureScroll } from "./picture-chrome";
+import type { PictureSummary } from "./picture-summary";
 import { Screen } from "./screen";
+import { SummaryOverlay } from "./summary-overlay";
 
 export { hasPictures, PictureTone, usePictureScroll } from "./picture-chrome";
 
@@ -17,48 +24,46 @@ export { hasPictures, PictureTone, usePictureScroll } from "./picture-chrome";
  */
 export function PictureScreen({
   picture,
+  summary,
   children,
   refreshScope,
   onRefresh,
   tabBar = true,
 }: PropsWithChildren<{
   picture: PictureProps;
+  /** The page's summary, from `usePictureSummary`. It lies over the sheet until it is dismissed. */
+  summary?: PictureSummary;
   refreshScope?: readonly string[];
   onRefresh?: () => Promise<unknown>;
   tabBar?: boolean;
 }>) {
   const t = useTheme();
   const scroll = usePictureScroll();
-  return (
+  const { width, height } = useWindowDimensions();
+  // The usual height of the sky until it is measured, so the summary doesn't jump into place.
+  const [sky, setSky] = useState(
+    () => scroll.inset + 64 + summaryArtHeight * Math.min(width / pictureWidth, 1.4),
+  );
+  const covered = !!summary?.open;
+  const page = (
     <Screen
       chrome
       edgeToEdge
-      underHeader
       tabBar={tabBar}
       refreshScope={refreshScope}
       onRefresh={onRefresh}
-      onScroll={scroll.onScroll}
+      held={covered}
+      onScroll={(event) => {
+        if (summary) summary.atTop.current = event.nativeEvent.contentOffset.y <= 8;
+        scroll.onScroll(event);
+      }}
     >
       <PictureTone palette={picture.palette} scroll={scroll} />
-      {/* A page above the workspace has the system header. It blurs the drawing in
-          the sky's color, then the page in its own. Android's stays solid. */}
-      {scroll.systemBar && (
+      {/* A page above the workspace has the system header. It continues the sky, then blurs the page. */}
+      {scroll.inset === 0 && (
         <Stack.Screen
           options={{
-            ...(Platform.OS === "ios"
-              ? {
-                  headerBackground: () =>
-                    !scroll.visible ? (
-                      <SystemHeaderBackdrop />
-                    ) : scroll.scrolled ? (
-                      <SystemHeaderBackdrop sky={picture.palette} />
-                    ) : null,
-                }
-              : {
-                  headerStyle: {
-                    backgroundColor: scroll.visible ? picture.palette.top : t.canvas,
-                  },
-                }),
+            headerStyle: { backgroundColor: scroll.visible ? picture.palette.top : "transparent" },
             headerTintColor: scroll.visible ? picture.palette.ink : t.ink,
             headerUserInterfaceStyle: (scroll.visible ? picture.palette.dark : t.dark)
               ? "dark"
@@ -66,10 +71,18 @@ export function PictureScreen({
           }}
         />
       )}
-      <View onLayout={scroll.onLayout}>
+      <View
+        onLayout={(event) => {
+          scroll.onLayout(event);
+          setSky(event.nativeEvent.layout.height);
+        }}
+      >
         <Picture {...picture} inset={scroll.inset} />
       </View>
       <View
+        // Drawn for the blur, and silent to VoiceOver until the summary is gone.
+        accessibilityElementsHidden={covered}
+        importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
         style={{
           flexGrow: 1,
           marginTop: -pictureOverlap,
@@ -81,9 +94,28 @@ export function PictureScreen({
           gap: 16,
         }}
       >
-        <PageProblems />
+        <PageProblems onChange={summary?.setBlocked} />
         {children}
       </View>
     </Screen>
+  );
+  if (!summary) return page;
+  const { words, workspace, dismiss } = summary;
+  return (
+    <View style={{ flex: 1 }}>
+      {page}
+      {covered && words && (
+        <SummaryOverlay
+          workspace={workspace}
+          // On a phone held sideways the drawing fills the window, so the words go over it.
+          top={Math.min(sky - pictureOverlap, height / 2)}
+          title={words.title}
+          line={words.line}
+          written={words.time ? { time: words.time } : undefined}
+          action={words.action}
+          dismiss={dismiss}
+        />
+      )}
+    </View>
   );
 }

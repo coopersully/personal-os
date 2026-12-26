@@ -1,38 +1,13 @@
 import MaskedViewClass, { type MaskedViewProps } from "@react-native-masked-view/masked-view";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import { type ComponentType, useEffect, useState } from "react";
-import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
+import type { ComponentType } from "react";
+import { StyleSheet, View } from "react-native";
 import { barSolidFrom, blurSolidFrom, fadeColors, fadeLocations } from "./page-bar-fade";
+import { useReduceTransparency } from "./reduce-transparency";
 
 // The package still types its class against an older React; the component itself is current.
 const MaskedView = MaskedViewClass as unknown as ComponentType<MaskedViewProps>;
-
-function useReduceTransparency() {
-  const [reduce, setReduce] = useState(Platform.OS === "ios");
-  useEffect(() => {
-    if (Platform.OS !== "ios") return;
-    // Stay opaque until the initial read succeeds. A live change takes precedence.
-    let pending = true;
-    const subscription = AccessibilityInfo.addEventListener(
-      "reduceTransparencyChanged",
-      (value) => {
-        pending = false;
-        setReduce(value);
-      },
-    );
-    void AccessibilityInfo.isReduceTransparencyEnabled()
-      .then((value) => {
-        if (pending) setReduce(value);
-      })
-      .catch(() => undefined);
-    return () => {
-      pending = false;
-      subscription.remove();
-    };
-  }, []);
-  return reduce;
-}
 
 /** Both run from the page to the edge of the screen the bar is on. */
 const direction = {

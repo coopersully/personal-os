@@ -11,6 +11,8 @@ import { Pulse } from "./pulse";
 export const pictureWidth = 390;
 /** How far the rounded page below covers the drawing. Keep labels above this band. */
 export const pictureOverlap = 26;
+/** How much sky a page's drawing takes under its one-line title, the same in every workspace. */
+export const summaryArtHeight = 210;
 
 /** A part of the drawing that opens something, in the drawing's own coordinates. */
 export type PictureSpot = {
@@ -45,6 +47,8 @@ export type PictureProps = {
   art: ReactNode | ((height: number) => ReactNode);
   /** A drawing given as a function can be drawn at any height, so a short phone gets a lower one. */
   artHeight: number;
+  /** How far the drawing starts up behind the words, for a title of one line. */
+  tuck?: number | undefined;
   /** Everything the drawing shows, in words, when the title and detail don't already say it. */
   artLabel?: string | undefined;
   /** Parts to tap. Their labels are how VoiceOver reads the drawing. */
@@ -155,6 +159,7 @@ export function Picture({
   actions,
   art,
   artHeight,
+  tuck = 0,
   artLabel,
   spots,
   inset = 0,
@@ -193,7 +198,7 @@ export function Picture({
       <Sky palette={palette} />
       {fading && <FadingSky palette={fading} onDone={() => setFading(null)} />}
       <View style={{ paddingHorizontal: 18 }}>{lead}</View>
-      <KeyElement ready={!waiting} style={{ paddingHorizontal: 18 }}>
+      <KeyElement ready={!waiting} style={{ paddingHorizontal: 18, zIndex: tuck ? 1 : undefined }}>
         {waiting ? (
           <WaitingWords ink={palette.ink} label={title} figure={titleSize === "small"} />
         ) : (
@@ -240,7 +245,12 @@ export function Picture({
       </KeyElement>
       {/* A button holds still while the words above it pop. */}
       {!!actions && <View style={{ paddingHorizontal: 18 }}>{actions}</View>}
-      <KeyElement ready={!waiting} after={motion.step * 2} wide style={{ marginTop: 12 }}>
+      <KeyElement
+        ready={!waiting}
+        after={motion.step * 2}
+        wide
+        style={{ marginTop: 12 - tuck * scale }}
+      >
         <View
           pointerEvents="none"
           accessible={!!artLabel}

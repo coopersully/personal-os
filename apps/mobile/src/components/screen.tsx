@@ -14,12 +14,12 @@ export function Screen({
   chrome = false,
   scroll = true,
   edgeToEdge = false,
-  underHeader = false,
   contentMaxWidth,
   backgroundColor,
   bounces = true,
   fadingScrollbar = false,
   tabBar = false,
+  held = false,
   onScroll,
   onRefresh,
   refreshScope,
@@ -28,14 +28,14 @@ export function Screen({
   scroll?: boolean;
   /** The page reaches under the header. Without `scroll`, only its top does. */
   edgeToEdge?: boolean;
-  /** The page opens behind the header and keeps its own first words clear of it. */
-  underHeader?: boolean;
   contentMaxWidth?: number | undefined;
   backgroundColor?: string;
   bounces?: boolean;
   fadingScrollbar?: boolean;
   /** The page sits under the workspace dock, which floats over the bottom of the page. */
   tabBar?: boolean;
+  /** A summary lies over the page, which waits at its top. */
+  held?: boolean;
   onScroll?: ScrollViewProps["onScroll"];
   onRefresh?: () => Promise<unknown>;
   /**
@@ -74,6 +74,7 @@ export function Screen({
           <KeyboardScrollView
             style={room.clear}
             bounces={bounces}
+            held={held}
             {...(Platform.OS === "web" && fadingScrollbar ? { dataSet: { fadingScroll: "" } } : {})}
             refreshControl={
               refresh.enabled ? (
@@ -85,8 +86,7 @@ export function Screen({
             contentContainerStyle={[
               edgeToEdge ? styles.edgeContent : content,
               {
-                paddingTop:
-                  (underHeader ? 0 : room.top) + (edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16)),
+                paddingTop: room.top + (edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16)),
                 paddingBottom: Math.max(bottom, 20),
               },
             ]}

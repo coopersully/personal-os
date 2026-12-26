@@ -10,6 +10,7 @@ import {
 } from "../../components/settings-accent";
 import { grantedScreens } from "../../navigation/access";
 import { leaveTo } from "../../navigation/leave-to";
+import { sideSwipes } from "../../navigation/own-header";
 import { useTheme } from "../../theme";
 export const unstable_settings = { anchor: "index" };
 const screenLayout = belowSystemHeader(grantedScreens("/settings"));
@@ -35,6 +36,8 @@ export default function SettingsLayout() {
         >
           {/* The page draws its own title and Close. */}
           <Stack.Screen name="index" options={{ headerShown: false }} />
+          {/* Computers and Storage ask their decisions here. */}
+          <Stack.Screen name="[section]" options={sideSwipes} />
           <Stack.Screen name="activity-log" options={{ title: "Full log" }} />
         </Stack>
       </SettingsAccentProvider>

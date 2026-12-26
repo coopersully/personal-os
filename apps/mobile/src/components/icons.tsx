@@ -77,6 +77,7 @@ export const icons = {
   dockChat: require("../../assets/navigation/DockChat.png"),
   more: require("../../assets/navigation/MoreHorizontalFilled.png"),
   memory: require("../../assets/navigation/Sparkle.png"),
+  summary: require("../../assets/navigation/Sparkle.png"),
   bolt: require("../../assets/navigation/Bolt.png"),
   lock: require("../../assets/navigation/Lock.png"),
 

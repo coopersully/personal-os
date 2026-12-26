@@ -82,7 +82,7 @@ Anything else appears without motion.
 
 | What happened | What shows |
 | --- | --- |
-| Mail is opened from Tasks | Mail fades in over Tasks in 0.18 s, on the page and at the place it was left. The header and the bar hold still. The sentence and the letter pop |
+| Mail is opened from Tasks | Mail fades in over Tasks in 0.18 s, on the page and at the place it was left. The header and the bar hold still. The page's name and the letter pop |
 | A page in the bar is tapped | That page, at once, where it was left |
 | A record is opened from a list | The system’s own push, and a swipe goes back |
 | Finances is opened for the first time and the answer takes a second | Gray-green sky with bars where the words go. Then the sky clears to green and the words pop |

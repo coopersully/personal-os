@@ -88,6 +88,7 @@ vi.mock("expo-secure-store", () => ({
 }));
 vi.mock("expo-router", () => ({
   router: { setParams: h.setParams },
+  usePathname: () => "/mail",
   useLocalSearchParams: () => h.params,
   useFocusEffect: (effect: () => (() => void) | undefined) => {
     h.focus = effect;

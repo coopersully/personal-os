@@ -1,7 +1,7 @@
 import type { MailInboxStatus } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { PageProblems } from "../../components/feedback-places";
@@ -9,11 +9,12 @@ import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
-import { spacing, useTheme } from "../../theme";
+import { SummaryBackdrop } from "../../components/summary-backdrop";
+import { useWorkspaceListPadding } from "../../components/workspace-clearance";
+import { spacing, touchTarget, useTheme } from "../../theme";
 import { useMail } from "./data";
-import { StatusBackdrop } from "./status-backdrop";
 
-function writtenTime(value: string) {
+export function writtenTime(value: string) {
   const date = new Date(value);
   const today = date.toDateString() === new Date().toDateString();
   return date.toLocaleString(undefined, {
@@ -22,78 +23,89 @@ function writtenTime(value: string) {
     minute: "2-digit",
   });
 }
+/**
+ * The browser and the Mac's summary, over the whole inbox with the inbox blurred behind it. Its first row lies
+ * exactly over the page's own, so the X takes the place of the options button.
+ */
 export function InboxStatus({
   latest,
   inset,
   dismiss,
 }: {
   latest: MailInboxStatus | null;
-  /** Where the summary starts when it floats over the list. Without it, it sits in the page. */
-  inset?: number;
+  /** Where the page's first row starts. */
+  inset: number;
   dismiss: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const t = useTheme();
+  const bottom = useWorkspaceListPadding();
   return (
     <>
       <View
-        style={
-          inset === undefined
-            ? {
-                backgroundColor: t.surface,
-                borderRadius: 22,
-                paddingHorizontal: spacing.lg,
-                paddingTop: spacing.xs,
-                paddingBottom: spacing.lg,
-              }
-            : {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                paddingTop: inset,
-                paddingHorizontal: spacing.page,
-                paddingBottom: spacing.sm,
-              }
-        }
+        accessibilityViewIsModal
+        style={[StyleSheet.absoluteFill, { paddingTop: inset, zIndex: 2 }]}
       >
-        {inset !== undefined && <StatusBackdrop />}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ flex: 1, color: t.secondary, fontWeight: "600", fontSize: 13 }}>
-            Inbox summary
+        <SummaryBackdrop />
+        <View
+          style={{
+            minHeight: touchTarget,
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: spacing.page,
+          }}
+        >
+          <Text
+            accessibilityRole="header"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.6}
+            style={{ flex: 1, color: t.ink, fontSize: 28, fontWeight: "700" }}
+          >
+            Summary
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss inbox summary"
+            onPress={dismiss}
+            style={({ pressed }) => ({
+              width: touchTarget,
+              height: touchTarget,
+              justifyContent: "center",
+              alignItems: "center",
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Icon name="cancel" size={22} color={t.ink} />
+          </Pressable>
+        </View>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: bottom }}
+        >
+          <Text selectable style={{ fontSize: 20, lineHeight: 28, color: t.ink }}>
+            {latest?.message ?? "Your agent will post an update after its first inbox review."}
           </Text>
           {latest && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="View summary history"
               onPress={() => setOpen(true)}
-              style={{ minHeight: 44, flexDirection: "row", gap: 5, alignItems: "center" }}
+              style={({ pressed }) => ({
+                minHeight: touchTarget,
+                alignSelf: "flex-start",
+                flexDirection: "row",
+                gap: 6,
+                alignItems: "center",
+                opacity: pressed ? 0.6 : 1,
+              })}
             >
-              <Text style={{ color: t.secondary, fontSize: 12 }}>
+              <Icon name="history" size={16} color={t.secondary} />
+              <Text style={{ color: t.secondary, fontSize: 14 }}>
                 {writtenTime(latest.writtenAt)}
               </Text>
-              <Icon name="history" size={14} color={t.secondary} />
             </Pressable>
           )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss inbox summary"
-            onPress={dismiss}
-            style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
-          >
-            <Icon name="cancel" size={19} color={t.secondary} />
-          </Pressable>
-        </View>
-        <Pressable
-          accessibilityRole={latest ? "button" : undefined}
-          disabled={!latest}
-          accessibilityHint={latest ? "Opens summary history" : undefined}
-          onPress={() => setOpen(true)}
-        >
-          <Text style={{ fontSize: 17, fontWeight: "500", lineHeight: 23, color: t.ink }}>
-            {latest?.message ?? "Your agent will post an update after its first inbox review."}
-          </Text>
-        </Pressable>
+        </ScrollView>
       </View>
       {open && latest && <StatusHistory latest={latest} close={() => setOpen(false)} />}
     </>

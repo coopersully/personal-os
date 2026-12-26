@@ -181,12 +181,13 @@ const context = { today: range.today, cash: null, payday: undefined, placed };
 it("leads with the server's verdict and shares what is left over the days", () => {
   expect(overviewWords(okay, context)).toEqual({
     tone: "okay",
-    title: "You’re okay",
-    figure: "$1,625",
-    detail: "to spend by payday. That’s $180 a day.",
+    title: "$1,625 until payday",
+    detail: "You’re okay. That’s $180 a day.",
   });
   // Until the drawing is there to write the day, the words do.
-  expect(overviewWords(okay, { ...context, placed: null }).detail).toMatch(/^to spend by payday, /);
+  expect(overviewWords(okay, { ...context, placed: null }).detail).toMatch(
+    /^You’re okay\. Payday is /,
+  );
   // Under a dollar a day, or a single day, has nothing useful to share out.
   for (const leftToSpend of [
     { amountCents: 200, untilDate: range.until },
@@ -197,8 +198,8 @@ it("leads with the server's verdict and shares what is left over the days", () =
 
 it("says it is waiting for the paycheck once payday comes", () => {
   const leftToSpend = { amountCents: 9_000, untilDate: range.today };
-  expect(overviewWords({ ...okay, leftToSpend }, context).detail).toBe(
-    "to spend until your paycheck arrives.",
+  expect(overviewWords({ ...okay, leftToSpend }, context).title).toBe(
+    "$90 until your paycheck arrives",
   );
   expect(
     overviewWords(
@@ -219,13 +220,12 @@ it("uses the server's reason when money is tight, and says which bills aren’t 
   expect(overviewWords(tight, context)).toEqual({
     tone: "tight",
     title: "It’s tight until the 31st",
-    figure: "$121",
-    detail: "short before payday, after bills.",
+    detail: "$121 short before payday, after bills.",
   });
   // The minimum someone keeps is not the same as running out.
   const reason = "Bills before Dec 31 leave you $121 below the minimum you keep";
   expect(overviewWords({ ...tight, reason }, context).detail).toBe(
-    "below the minimum you keep, before payday.",
+    "$121 below the minimum you keep, before payday.",
   );
   const payday = { nextPayday: range.until, billsBeforePaydayCents: 20_400 };
   const rest = "That already leaves out $120 in bills not drawn here.";

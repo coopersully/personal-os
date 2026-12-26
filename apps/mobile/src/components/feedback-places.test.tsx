@@ -155,15 +155,17 @@ function Broken({ id, retry }: { id: string; retry: () => void }) {
 
 it("shows reads that failed together as one alert with one Retry, until they recover", () => {
   const retry = vi.fn();
+  const showing = vi.fn();
   render(
     <>
-      <PageProblems />
+      <PageProblems onChange={showing} />
       <Broken id="a" retry={retry} />
       <Broken id="b" retry={retry} />
     </>,
   );
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(h.toast.error).not.toHaveBeenCalled();
+  expect(showing).toHaveBeenLastCalledWith(true);
   fireEvent.click(button("Retry"));
   expect(retry).toHaveBeenCalledTimes(2);
   act(() => void dismissToast("a"));

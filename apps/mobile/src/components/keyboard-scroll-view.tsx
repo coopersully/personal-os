@@ -28,16 +28,21 @@ export function KeyboardScrollView({
   onLayout,
   onFocus,
   onBlur,
+  held = false,
   ...props
-}: ScrollViewProps) {
+}: ScrollViewProps & {
+  /** Something lies over the page: it goes to its top and stays there. */
+  held?: boolean;
+}) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const focused = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
   const offset = useRef(0);
   const measured = useRef(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (held && offset.current > 0) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [held]);
 
-  // A header lying over the top of the page hides a field there as the keyboard does below.
-  const covered = props.scrollIndicatorInsets?.top ?? 0;
   const revealFocusedInput = useCallback(() => {
     const request = ++measured.current;
     const view = scroll.current;
@@ -45,8 +50,7 @@ export function KeyboardScrollView({
     if (!view || !input) return;
     const keyboard = Keyboard.metrics();
     if (!keyboard) return;
-    view.getNativeScrollRef()?.measureInWindow((_x, viewTop, _width, height) => {
-      const top = viewTop + covered;
+    view.getNativeScrollRef()?.measureInWindow((_x, top, _width, height) => {
       input.measureInWindow((_inputX, inputTop, _inputWidth, inputHeight) => {
         if (
           measured.current !== request ||
@@ -57,7 +61,7 @@ export function KeyboardScrollView({
           Keyboard.metrics()?.screenY !== keyboard.screenY
         )
           return;
-        const bottom = Math.min(viewTop + height, keyboard.screenY);
+        const bottom = Math.min(top + height, keyboard.screenY);
         // Leave enough room to read a large adjacent label and the caret
         // above a fixed footer. Shrink the margin on compact keyboards.
         const margin = Math.max(0, Math.min(24, (bottom - top - inputHeight) / 2));
@@ -69,7 +73,7 @@ export function KeyboardScrollView({
         }
       });
     });
-  }, [covered]);
+  }, []);
 
   const afterResize = useCallback(() => {
     if (!Keyboard.metrics()) return;
@@ -104,6 +108,7 @@ export function KeyboardScrollView({
       keyboardShouldPersistTaps="handled"
       scrollEventThrottle={16}
       {...props}
+      {...(held && { scrollEnabled: false })}
       onScrollBeginDrag={(event) => {
         if (settle.current) clearTimeout(settle.current);
         measured.current++;

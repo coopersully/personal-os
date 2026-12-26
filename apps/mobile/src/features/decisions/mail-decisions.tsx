@@ -1,0 +1,128 @@
+import { useCallback, useRef, useState } from "react";
+import { View } from "react-native";
+import { Action } from "../../components/forms/form-rows";
+import { SettingsAccentProvider } from "../../components/settings-accent";
+import { spacing } from "../../theme";
+import { useFinance } from "../finances/data";
+import { NewSenderStack } from "../mail/new-sender-card";
+import { useMailSenderScreening, useScreenSender } from "../mail/rules";
+import type { WaitingCard } from "./decision-card";
+import { DecisionsTitle } from "./decisions-page";
+import { type DecisionContext, type QueueState, WorkspaceDecisions } from "./finance-decisions";
+import { useFrontOwner } from "./front-owner";
+import { openConversation } from "./item-review";
+import { useMailAgent, useMailQuestions } from "./mail-asking";
+import { MailQuestionStack, openQuestions, useQuestionVisit } from "./mail-question-stack";
+import { useReadFailure } from "./read-failure";
+
+const cards = (count: number, kind: string): WaitingCard[] =>
+  Array.from({ length: count }, (_, index) => ({ key: `${kind}-${index}`, workspace: "mail" }));
+
+/**
+ * Everything Mail asks, as one stack under one count: replies and rules, then questions about
+ * single conversations, then new senders. Each has its own owner, so the one in front draws the
+ * edges of the ones that come after it.
+ */
+export function MailDecisions({
+  rule,
+}: {
+  /** A rule a link named. It shows whether or not Mail's agent is on. */
+  rule?: string | undefined;
+}) {
+  const { owner } = useFinance();
+  const agent = useMailAgent();
+  const queues = agent.active || !!rule;
+  const questions = useMailQuestions(agent.active);
+  const screening = useMailSenderScreening(true);
+  // The queue says for itself what it couldn't load.
+  useReadFailure(agent.query, `mail-agent-${owner}`, "Couldn’t check Mail’s agent");
+  useReadFailure(questions, `mail-questions-${owner}`, "Couldn’t load these questions");
+  useReadFailure(screening, `mail-senders-${owner}`, "Couldn’t check for new senders");
+  const screen = useScreenSender();
+  // Stable, so the queue reports a card once rather than on every render.
+  const [queued, setQueued] = useState(0);
+  const report = useCallback((card: DecisionContext | null) => setQueued(card?.count ?? 0), []);
+  const [state, setState] = useState<QueueState>("loading");
+  const visit = useQuestionVisit();
+  const asked = agent.active ? questions.data : undefined;
+  const asking = openQuestions(asked, visit).length;
+  const later = asked?.filter(({ id }) => visit.later.has(id)).length ?? 0;
+  const next = screening.data?.next;
+  const sender = next && !screen.busy(next.address) ? next : null;
+  // One whose answer is being saved no longer waits; the rest do.
+  const senders = Math.max(0, (screening.data?.pending ?? 0) - (next && !sender ? 1 : 0));
+  const { front, enters } = useFrontOwner(
+    [
+      ...(queues && queued ? ["queue" as const] : []),
+      ...(asking ? ["questions" as const] : []),
+      ...(sender ? ["senders" as const] : []),
+    ],
+    !agent.pending &&
+      (queued > 0 ||
+        ((!queues || state === "empty" || state === "failed") && !questions.isLoading)),
+  );
+  // While an answer saves, the next sender isn't known yet. Its card's place stays, so the page
+  // below doesn't jump up and back down.
+  const senderHeight = useRef(0);
+  const arriving = !!next && !sender && senders > 0 && front === undefined;
+  const total = (queues ? queued : 0) + asking + senders;
+  // An all-clear needs every answer; a count needs only one question.
+  const clear =
+    agent.query.isSuccess &&
+    screening.isSuccess &&
+    !next &&
+    (!queues || state === "empty") &&
+    (!agent.active || questions.isSuccess);
+  return (
+    <>
+      {(total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
+      {total === 0 && clear && later > 0 && (
+        <SettingsAccentProvider workspace="mail">
+          {/* The button's own padding, so its words line up with the title. */}
+          <View style={{ marginLeft: -spacing.sm }}>
+            <Action label="Answer now" onPress={visit.reopen} />
+          </View>
+        </SettingsAccentProvider>
+      )}
+      {queues && (
+        <WorkspaceDecisions
+          workspace="mail"
+          quietEmpty
+          hidden={front !== undefined && front !== "queue"}
+          requestedMailRule={rule}
+          onDecision={report}
+          onState={setState}
+          behind={[...cards(asking, "question"), ...cards(senders, "sender")]}
+        />
+      )}
+      {front === "questions" && (
+        <MailQuestionStack
+          visit={visit}
+          onChanged={() => undefined}
+          onEmpty={() => undefined}
+          openConversation={openConversation}
+          behind={[...cards(queued, "queued"), ...cards(senders, "sender")]}
+          enters={enters}
+        />
+      )}
+      {front === "senders" && sender && (
+        <View
+          onLayout={({ nativeEvent }) => {
+            senderHeight.current = nativeEvent.layout.height;
+          }}
+        >
+          <NewSenderStack
+            key={sender.address}
+            sender={sender}
+            pending={senders}
+            screen={screen}
+            open={openConversation}
+            enters={enters}
+            behind={[...cards(queued, "queued"), ...cards(asking, "question")]}
+          />
+        </View>
+      )}
+      {arriving && <View testID="next-sender" style={{ height: senderHeight.current }} />}
+    </>
+  );
+}

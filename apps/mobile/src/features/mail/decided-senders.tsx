@@ -38,14 +38,14 @@ export function DecidedSenders() {
               alignItems: "center",
               gap: spacing.md,
               paddingHorizontal: spacing.lg,
+              paddingVertical: spacing.sm,
               borderTopWidth: index ? separatorWidth(0.5) : 0,
               borderColor: t.line,
             }}
           >
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
-                {address}
-              </Text>
+              {/* The whole address, however large the text: it is all that says who this is. */}
+              <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{address}</Text>
               <Text style={{ color: t.secondary, fontSize: 14 }}>
                 {decision === "allowed" ? "Let in to your inbox" : "Screened out"}
               </Text>

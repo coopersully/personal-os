@@ -22,6 +22,7 @@ import { DeviceAddScreen } from "./device-add";
 import { DeviceFilesScreen } from "./device-files";
 import { DevicesScreen } from "./devices";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -385,7 +386,7 @@ it("opens a computer from its row, which says how old its numbers are", async ()
 it("answers the question about a computer in place", async () => {
   h.api.listComputers?.mockResolvedValue(overview({ question }));
   show(<DevicesScreen />);
-  fireEvent.click(await screen.findByText("See the files"));
+  fireEvent.click(await button(/See the files$/));
   expect(h.router.push).toHaveBeenLastCalledWith("/settings/devices/files?id=mini");
   fireEvent.click(await button(/^Clear 23 GB:/));
   await waitFor(() =>

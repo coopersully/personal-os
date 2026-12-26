@@ -9,7 +9,13 @@ import { Action } from "../../components/forms/form-rows";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { hasPictures } from "../../components/picture-screen";
-import { type DecisionSide, DecisionStack } from "../decisions/decision-stack";
+import {
+  type DecisionResult,
+  type DecisionSide,
+  DecisionStack,
+  decideOwn,
+  type OwnDecision,
+} from "../decisions/decision-stack";
 import {
   changedPaycheckCards,
   decideChangedPaycheckCard,
@@ -137,12 +143,6 @@ export function PaydayRow() {
   );
 }
 function paydayRow(data: FinancePayday) {
-  if (data.paycheck && data.decisions.length)
-    return {
-      title: `${data.paycheck.name} arrived`,
-      detail: `${count(data.decisions.length, "goal")} could use some of it`,
-      cents: data.paycheck.amountCents,
-    };
   const held = data.holds.reduce((sum, row) => sum + row.amountCents, 0);
   const skipped = skippedGoals(data).length;
   if (!held && !skipped) return null;
@@ -159,31 +159,70 @@ function paydayRow(data: FinancePayday) {
  * "Is this your paycheck?", asked once while nohmi has no current pay to work from, and "Is this
  * your new pay?" when a confirmed employer pays another amount.
  */
-export function PaycheckQuestion() {
-  const { api, owner, currentSession } = useFinance();
+export function usePaycheckDecisions(): OwnDecision[] {
+  const { api, owner, currentSession: current } = useFinance();
   const client = useQueryClient();
-  const query = usePayday();
+  const { data } = usePayday();
   const refresh = () =>
     Promise.all(
       [["finances", owner], ["decisions", owner], ["today"]].map((queryKey) =>
         client.invalidateQueries({ queryKey }),
       ),
     );
-  // Without this read Finances can't ask, so say so instead of looking finished.
-  if (query.isError && !query.data) return <ReadState query={query}>{null}</ReadState>;
-  const cards = [...paycheckCards(owner, query.data), ...changedPaycheckCards(owner, query.data)];
-  if (!cards.length) return null;
-  return (
-    <DecisionStack
-      decisions={cards}
-      current={currentSession}
-      decide={(card, side) =>
-        "changed" in card
-          ? decideChangedPaycheckCard(card, side, { api, current: currentSession, refresh })
-          : decidePaycheckCard(card, side, { api, current: currentSession, refresh })
-      }
-    />
-  );
+  return [
+    ...paycheckCards(owner, data).map((card) => ({
+      ...card,
+      decide: (side: DecisionSide) => decidePaycheckCard(card, side, { api, current, refresh }),
+    })),
+    ...changedPaycheckCards(owner, data).map((card) => ({
+      ...card,
+      decide: (side: DecisionSide) =>
+        decideChangedPaycheckCard(card, side, { api, current, refresh }),
+    })),
+  ];
+}
+
+/** What the paycheck that arrived could go toward, for Today. */
+export function usePaydayGoals(enabled: boolean): OwnDecision[] {
+  const { api, owner, currentSession: current } = useFinance();
+  const client = useQueryClient();
+  const { data } = useFinanceRead(["payday"], (api) => api.getFinancePayday(), enabled);
+  if (!enabled) return [];
+  const refresh = () =>
+    Promise.all(
+      [["finances", owner], ["decisions", owner], ["today"]].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
+    );
+  return paydayCards(owner, data).map((card) => ({
+    ...card,
+    decide: (side) => decidePaydayCard(card, side, { api, current, refresh }),
+  }));
+}
+
+/** Without this read Finances can't ask about pay, so it says so instead of looking finished. */
+export function PaydayUnread() {
+  const query = usePayday();
+  return query.isError && !query.data ? <ReadState query={query}>{null}</ReadState> : null;
+}
+
+/** Everything a payday asks, in one stack: the pay itself, then each goal that could use some. */
+export function PaydayDecisions({
+  data,
+  decide,
+}: {
+  data: FinancePayday;
+  decide: (card: PaydayCard, side: DecisionSide) => Promise<DecisionResult>;
+}) {
+  const { owner, currentSession } = useFinance();
+  const decisions = [
+    ...usePaycheckDecisions(),
+    ...paydayCards(owner, data).map((card) => ({
+      ...card,
+      decide: (side: DecisionSide) => decide(card, side),
+    })),
+  ];
+  return <DecisionStack decisions={decisions} current={currentSession} decide={decideOwn} />;
 }
 
 /** The answers a payday page can save. Each ends in one toast, with Undo where the server has it. */
@@ -266,7 +305,7 @@ export function usePaydayChanges() {
  * payday. Holding lowers Safe to spend and nothing else; the person moves the money themselves.
  */
 export function FinancePaydayScreen() {
-  const { query, owner, busy, moved, askAgain, decide } = usePaydayChanges();
+  const { query, busy, moved, askAgain, decide } = usePaydayChanges();
   const data = query.data;
   const next = data?.nextPayday ? paydayWords(data, data.nextPayday) : null;
   const skipped = data ? skippedGoals(data) : [];
@@ -310,9 +349,8 @@ export function FinancePaydayScreen() {
             ) : data.state === "waiting" && data.nextPayday ? (
               <Copy>{waitingWords(data, data.nextPayday)}</Copy>
             ) : null}
-            <PaycheckQuestion />
             {data.state === "unavailable" && <Copy>{unavailableWords}</Copy>}
-            <DecisionStack decisions={paydayCards(owner, data)} decide={decide} />
+            <PaydayDecisions data={data} decide={decide} />
             {data.state === "ready" && !data.decisions.length && !data.holds.length && (
               <Copy secondary>{nothingToAsk(data)}</Copy>
             )}

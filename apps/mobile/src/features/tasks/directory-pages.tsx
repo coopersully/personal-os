@@ -13,7 +13,6 @@ import { useLooks } from "../appearance/data";
 import { containerLook, RecordIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { namesLine, useSharedProject, useSharedProjects } from "../sharing/data";
-import { PendingInviteStack } from "../sharing/invites";
 import { useBrowseFacts } from "./browse-data";
 import { containerHold, useContainerActions } from "./container-actions";
 import {
@@ -497,7 +496,6 @@ export function BrowsePage() {
     <Screen chrome tabBar refreshScope={["tasks"]}>
       <View style={{ gap: 12 }}>
         <PageTitle title="Browse" />
-        <PendingInviteStack />
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
           {tiles.map((tile) => (
             <BrowseTile key={tile.label} {...tile} />

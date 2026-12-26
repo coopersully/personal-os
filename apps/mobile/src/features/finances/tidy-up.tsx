@@ -2,11 +2,12 @@ import { type FinanceDecision, readFinanceDecisions } from "@personal-os/api-cli
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { useShownInterval } from "../../navigation/shown";
 import { useTheme } from "../../theme";
+import { ThingPicture } from "../decisions/decision-pictures";
 import {
   type DecisionResult,
   type DecisionSide,
@@ -15,7 +16,7 @@ import {
 } from "../decisions/decision-stack";
 import { BatchRows, decideFinanceCard } from "../decisions/finance-cards";
 import { FinanceChoiceEditor } from "../decisions/finance-choice-editor";
-import { categoryLabel } from "./category-presentation";
+import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance } from "./data";
 import { monthName, wholeMoney } from "./money-pictures";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -80,7 +81,6 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
   const client = useQueryClient();
   const t = useTheme();
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
-  const [charges, setCharges] = useState<string | null>(null);
   const [justThese, setJustThese] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const toggled = (set: ReadonlySet<string>, id: string) => {
@@ -128,7 +128,6 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
     const included = kept.length ? kept : reviews;
     const category = categoryLabel(reviews[0]?.category);
     const always = included.length === reviews.length && !justThese.has(key);
-    const open = charges === key;
     const only = reviews.length === 1 ? reviews[0] : undefined;
     return {
       key,
@@ -142,20 +141,28 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
         reviews[0]?.proposal.type === "classify_transaction"
           ? reviews[0].proposal.meaning
           : undefined,
-      body: open ? (
-        only ? (
-          <View style={{ gap: 4 }}>
-            {only.note && <Text style={{ color: t.secondary }}>Your note · {only.note}</Text>}
-            <FinanceChoiceEditor review={only} refresh={refresh} />
-          </View>
-        ) : (
-          <BatchRows
-            reviews={reviews}
-            included={included}
-            onToggle={(id) => setExcluded((set) => toggled(set, id))}
-          />
-        )
-      ) : undefined,
+      picture: (
+        <ThingPicture
+          icon={categoryIcon(reviews[0]?.category)}
+          workspace="finances"
+          title={shop}
+          sub={shopEvidence(included).replace(/\.$/, "")}
+          value={only ? undefined : String(included.length)}
+        />
+      ),
+      more: only ? "Choose another category" : "See the charges",
+      body: only ? (
+        <View style={{ gap: 4 }}>
+          {only.note && <Text style={{ color: t.secondary }}>Your note · {only.note}</Text>}
+          <FinanceChoiceEditor review={only} refresh={refresh} />
+        </View>
+      ) : (
+        <BatchRows
+          reviews={reviews}
+          included={included}
+          onToggle={(id) => setExcluded((set) => toggled(set, id))}
+        />
+      ),
       yesLabel: included.length > 1 ? `Yes, all ${included.length}` : "Yes",
       noLabel: "No",
       shop,
@@ -283,22 +290,6 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
       {/* Kept while empty, so the last answer's Undo still works. */}
       <View style={ready && cards.length ? { gap: 4 } : { display: "none" }}>
         <DecisionStack decisions={cards} decide={decide} current={current} />
-        {top && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: charges === top.key }}
-            onPress={() => setCharges(charges === top.key ? null : top.key)}
-            style={{ minHeight: 44, justifyContent: "center" }}
-          >
-            <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
-              {charges === top.key
-                ? "Hide the details"
-                : top.reviews.length > 1
-                  ? "See the charges"
-                  : "Choose another category"}
-            </Text>
-          </Pressable>
-        )}
       </View>
     </SheetPage>
   );

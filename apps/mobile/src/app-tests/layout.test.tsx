@@ -169,3 +169,23 @@ it("hides the bar of a page with its own header before the page mounts", () => {
   expect(shown("task-browser", { projectId: "a" })).toBe(false);
   expect(shown("tasks/plan", {})).toBe(false);
 });
+it("leaves a swipe across a decision to its card, not to the way back", () => {
+  h.status = "signedIn";
+  h.user = { id: "one" };
+  render(<RootLayout />);
+  const asking = ["mail", "tasks", "calendar", "finances"].map((name) => `${name}/decisions`);
+  for (const name of [
+    ...asking,
+    "reviews",
+    "finances/payday",
+    "tasks/agent",
+    "tasks/plan",
+    "settings",
+  ]) {
+    const options = h.options[name];
+    expect(
+      typeof options === "function" ? options({ route: { params: {} } }) : options,
+      name,
+    ).toMatchObject({ fullScreenGestureEnabled: false });
+  }
+});

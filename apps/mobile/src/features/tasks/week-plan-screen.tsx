@@ -22,14 +22,15 @@ import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { WhenPicture } from "../decisions/decision-pictures";
 import {
   type DecisionResult,
   type DecisionSide,
   DecisionStack,
   type StackDecision,
 } from "../decisions/decision-stack";
+import { undoOutcome } from "../decisions/undo-outcome";
 import { managerDraft } from "../manager/conversation-draft";
-import { undoOutcome } from "./agent-screen";
 import { errorMessage } from "./data";
 import { PageRow, Patch, RowGroup } from "./page-parts";
 import { weekLoad, weekRange, weekTitle, weekWords } from "./week-load";
@@ -222,6 +223,16 @@ export function WeekPlanScreen() {
             question: `${card.title} on ${offeredTime(card, timezone)}?`,
             reason: `${card.reason} Takes ${spanLabel(card)}.`,
             helper: "with Calendar",
+            detail: `${offeredTime(card, timezone)}, ${spanLabel(card)}`,
+            picture: (
+              <WhenPicture
+                at={card.startsAt}
+                endsAt={card.endsAt}
+                timeZone={timezone}
+                workspace="tasks"
+                title={card.title}
+              />
+            ),
             onAsk: () => {
               const draft = managerDraft.forOwner(owner, session.epoch());
               if (!draft.read().text)

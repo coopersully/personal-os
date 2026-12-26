@@ -9,8 +9,10 @@ import { Pressable, Text, View } from "react-native";
 import type { UndoOutcome } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
+import { categoryIcon } from "../finances/category-presentation";
 import type { useFinance } from "../finances/data";
-import { formatMoney } from "../finances/presentation";
+import { formatLocalDate, formatMoney } from "../finances/presentation";
+import { ThingPicture } from "./decision-pictures";
 import type { DecisionResult, DecisionSide, StackDecision } from "./decision-stack";
 import { FinanceChoiceEditor } from "./finance-choice-editor";
 
@@ -115,6 +117,16 @@ export function useFinanceCards({
         : `Use ${review.category}?`,
       detail: `${tx.merchant} · ${formatMoney(total / 100, tx.currencyCode)}`,
       reason: review.proposal.type === "classify_transaction" ? review.proposal.meaning : undefined,
+      picture: (
+        <ThingPicture
+          icon={categoryIcon(review.category)}
+          workspace="finances"
+          title={tx.merchant}
+          sub={batch ? tx.accountName : `${tx.accountName} · ${formatLocalDate(tx.date)}`}
+          value={formatMoney(total / 100, tx.currencyCode)}
+        />
+      ),
+      more: batch ? "See the charges" : "Choose another category",
       body: (
         <View style={{ gap: 4 }}>
           <Text style={{ color: t.secondary }}>

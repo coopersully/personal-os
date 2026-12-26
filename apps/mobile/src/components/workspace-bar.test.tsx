@@ -455,3 +455,24 @@ it("hands a page's own trailing piece the tone it sits on", () => {
   );
   expect(screen.getByTestId("ink").textContent).toMatch(/^#/);
 });
+
+it("shows an X in the place of the menu while something lies over the page", () => {
+  const close = vi.fn();
+  function Covered({ covered }: { covered: boolean }) {
+    useWorkspaceHeader({ ...(covered && { close: { label: "Dismiss summary", onPress: close } }) });
+    return null;
+  }
+  const show = (covered: boolean) => (
+    <>
+      <WorkspaceBar sky={null} />
+      <Covered covered={covered} />
+    </>
+  );
+  const view = render(show(true));
+  expect(screen.queryByRole("menu")).toBeNull();
+  press("Dismiss summary");
+  expect(close).toHaveBeenCalledOnce();
+  view.rerender(show(false));
+  expect(screen.queryByRole("button", { name: "Dismiss summary" })).toBeNull();
+  expect(menu()).toContain("Agent chat");
+});

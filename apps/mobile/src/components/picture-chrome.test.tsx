@@ -2,7 +2,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HeaderRoom } from "./header-room";
 import { PictureTone, usePictureScroll } from "./picture-chrome";
 import { picturePalette } from "./picture-palette";
 import { WorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
@@ -71,15 +70,11 @@ it("lets go of the header when the page leaves", () => {
 });
 
 it("hands iPhone's own bar back once the sky has left it", () => {
-  render(
-    <HeaderRoom value={100}>
-      <Page dark />
-    </HeaderRoom>,
-  );
-  expect(scroll).toMatchObject({ inset: 100, systemBar: true });
+  render(<Page dark />);
   act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 273 } } }));
+  // The drawing starts below that bar, so the sheet reaches it once the drawing has scrolled by.
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 373 } } }));
   expect(scroll.visible).toBe(true);
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 274 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 374 } } }));
   expect(scroll.visible).toBe(false);
 });

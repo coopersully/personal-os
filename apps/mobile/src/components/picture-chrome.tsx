@@ -1,8 +1,7 @@
 import { Stack, useFocusEffect } from "expo-router";
-import { use, useCallback, useContext, useId, useRef, useState } from "react";
+import { useCallback, useContext, useId, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { useTheme } from "../theme";
-import { HeaderRoom } from "./header-room";
 import { pictureOverlap } from "./picture";
 import type { PicturePalette } from "./picture-palette";
 import { useWorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
@@ -12,16 +11,12 @@ export const hasPictures = Platform.OS !== "web";
 
 /** Whether the drawing is still behind the header, for any page that scrolls one. */
 export function usePictureScroll() {
-  const workspaceInset = useWorkspaceHeaderInset();
-  const room = use(HeaderRoom);
-  // A page above the workspace has iPhone's own bar, which its drawing also passes under.
-  const inset = workspaceInset || room;
+  const inset = useWorkspaceHeaderInset();
   const height = useRef(Number.POSITIVE_INFINITY);
   const [visible, setVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
   return {
     inset,
-    systemBar: workspaceInset === 0,
     visible,
     scrolled,
     onScroll: ({ nativeEvent }: { nativeEvent: { contentOffset: { y: number } } }) => {

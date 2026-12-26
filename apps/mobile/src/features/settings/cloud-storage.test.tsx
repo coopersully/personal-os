@@ -27,6 +27,7 @@ import {
 import { CloudReachScreen } from "./cloud-reach";
 import { CloudStorageScreen } from "./cloud-storage";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -552,7 +553,7 @@ describe("Cloud storage", () => {
       batchId: "batch-2",
     });
     show(<CloudStorageScreen />, storage({ questions: [asked], changes: [trash] }));
-    await press("See the files", "link");
+    await press(/See the files$/);
     expect(h.router.push).toHaveBeenCalledWith("/settings/cloud-storage/change?id=batch-2");
     expect(screen.queryByText("Lately")).toBeNull();
     await press(/^Put in the trash/);

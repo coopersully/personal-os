@@ -50,6 +50,18 @@ export function withAlpha(color: string, alpha: number) {
   return `${color.slice(0, 7)}${hex}`;
 }
 
+/** One color laid over another at `amount`, as a solid color nothing shows through. */
+export function mixed(under: string, over: string, amount: number) {
+  const part = (color: string, at: number) => Number.parseInt(color.slice(at, at + 2), 16);
+  return `#${[1, 3, 5]
+    .map((at) =>
+      Math.round(part(under, at) + (part(over, at) - part(under, at)) * amount)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
 /**
  * The one native type ramp, mirroring the iOS text styles so sizes match the platform and scale
  * with Dynamic Type. Screens pick a style by role instead of setting sizes inline.

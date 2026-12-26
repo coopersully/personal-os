@@ -84,6 +84,8 @@ export function SummaryOverlay({
               style={{
                 flexDirection: "row",
                 alignItems: "center",
+                // At the largest text sizes the button goes below the time, not cut off beside it.
+                flexWrap: "wrap",
                 gap: spacing.md,
                 marginTop: spacing.md,
               }}

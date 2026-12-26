@@ -174,7 +174,12 @@ export function Dock({
                 accessibilityState={{ selected: selected === page.name }}
                 aria-selected={selected === page.name}
                 onPress={() =>
-                  router.navigate(page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`)
+                  // Tapping Inbox on the Inbox goes back to the whole of it.
+                  owner === "mail" && page.name === "index" && selected === "index"
+                    ? router.navigate({ pathname: "/mail", params: { mailView: "all" } })
+                    : router.navigate(
+                        page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`,
+                      )
                 }
                 style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
               >

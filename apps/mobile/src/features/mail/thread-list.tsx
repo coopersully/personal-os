@@ -5,7 +5,7 @@ import {
   mailFilingSchema,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, usePathname } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -110,6 +110,8 @@ const holdOrder = ["keep", "star", "unread", "replyLater", "snooze", "unsnooze",
  * filed mail.
  */
 const inboxViews = ["all", ...filings] as const;
+/** The other pages in Mail's bar. Writing a message is not leaving the Inbox. */
+const barPages = ["/mail/sorted", "/mail/review", "/mail/chat"];
 
 /**
  * A mailbox's conversations with server search, paging and the reader. A long press on a row
@@ -198,6 +200,7 @@ export function MailThreadList({
       )
       .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
   const [chosenList, chooseList] = useState<string>();
+  const visiting = useRef(false);
   const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
   // The main inbox applies the plain rules; the Filed chip lists what they took out.
   const ruled = showLists && scope.kind === "inbox";
@@ -649,8 +652,16 @@ export function MailThreadList({
   useEffect(() => {
     if (!asked) return;
     chooseList(asked === "all" ? undefined : `${FILED_VIEW}:${asked}`);
+    visiting.current = asked !== "all";
     router.setParams({ mailView: "" });
   }, [asked]);
+  // The kind of filed mail opened from Sorted is for one visit; a list picked here is kept.
+  const elsewhere = barPages.includes(usePathname());
+  useEffect(() => {
+    if (!elsewhere || !visiting.current) return;
+    visiting.current = false;
+    chooseList(undefined);
+  }, [elsewhere]);
   const runSearch = (next: string, ids?: string[]) =>
     browser
       ? browser.search?.(next, ids)
@@ -814,6 +825,7 @@ export function MailThreadList({
       filed={ruled}
       selected={filedView ? FILED_VIEW : list?.id}
       choose={(id) => {
+        visiting.current = false;
         chooseList(id);
         setSelected([]);
       }}

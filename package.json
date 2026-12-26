@@ -59,19 +59,19 @@
     "test:expo-routes": "vitest run apps/mobile/src/features/tasks/web-route.test.ts apps/mobile/src/features/mail/web-route.test.ts apps/mobile/src/features/calendar/web-route.test.ts apps/mobile/src/features/finances/web-route.test.ts apps/mobile/src/app-tests/web-layout.test.tsx apps/mobile/src/navigation/dispatch.test.ts packages/client-features/src/navigation/destination.test.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "@modelcontextprotocol/client": "^2.5.0",
+    "@biomejs/biome": "2.6.12",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@personal-os/api-client": "workspace:*",
     "@personal-os/database": "workspace:*",
     "@personal-os/domain": "workspace:*",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@testcontainers/postgresql": "^12.2.2",
     "@testing-library/jest-dom": "^7.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
     "@types/jsdom": "^21.1.7",
     "@types/node": "^24.0.14",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "4.1.12",
     "drizzle-orm": "^0.45.4",
@@ -81,9 +81,9 @@
     "sonner": "^2.0.8",
     "tsup": "^9.0.0",
     "tsx": "^4.23.16",
-    "turbo": "2.11.14",
+    "turbo": "2.11.17",
     "typescript": "^5.8.3",
-    "vite": "8.4.2",
+    "vite": "8.4.5",
     "vitest": "4.1.12"
   }
 }

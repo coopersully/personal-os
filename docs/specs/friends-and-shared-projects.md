@@ -139,6 +139,7 @@ to live in one place in the Tasks domain service, never in each route or tool.
 | `user_low_id`, `user_high_id` | The two users, smaller UUID first, so a pair has exactly one row |
 | `state` | `active` or `blocked` |
 | `blocked_by_user_id` | Set when `state` is `blocked` |
+| `blocked_by_both` | The other person blocked too; each lifts only their own |
 | `created_at`, `updated_at` | |
 
 **`project_invites`**: one row per invite link.

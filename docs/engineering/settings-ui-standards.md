@@ -128,6 +128,8 @@ background saves are silent. Configuration, permission state and consent require
 
 ## Connected-account health
 
+- A provider's return is finished by the signed-in person who started it, on
+  `/settings/connections/finish`. Never connect an account from the callback itself.
 - Browser authorization returns render one allowlisted Sonner outcome from an authenticated attempt
   lookup. Remove only `connection_attempt` and `connection_result` from the URL after lookup, keep
   the active Settings section, and offer at most one recovery action. Cancellation, expiry,

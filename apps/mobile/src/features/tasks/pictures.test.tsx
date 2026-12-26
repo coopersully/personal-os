@@ -25,6 +25,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   fontScale: 1,
+  deviceZone: null as string | null,
   page: { menu: [] } as {
     menu?: { label: string; onPress: () => void }[];
     detail?: { onBack?: () => void };
@@ -141,6 +142,10 @@ vi.mock("../../components/row-actions", () => ({
 }));
 vi.mock("../../components/app-toaster", () => ({ AppToaster: () => null }));
 vi.mock("sonner-native", () => ({ toast: h }));
+vi.mock("../calendar/away", async (original) => ({
+  ...(await original<typeof import("../calendar/away")>()),
+  deviceTimeZone: () => h.deviceZone,
+}));
 vi.mock("../auth/origin", () => ({ mobileApiOrigin: "https://api.example.test" }));
 vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
 
@@ -241,6 +246,7 @@ let history: (query: { cursor?: string }) => Promise<object>;
 beforeEach(() => {
   vi.clearAllMocks();
   h.fontScale = 1;
+  h.deviceZone = null;
   vi.useFakeTimers({ toFake: ["Date"], now });
   h.listRituals.mockResolvedValue({ rituals: [] });
   open = [task("one", { title: "Renew passport", estimateMinutes: 20 }), task("two")];
@@ -322,6 +328,15 @@ it("opens an item that can only be read as read-only", async () => {
     pathname: "/task-editor",
     params: { id: "one", kind: "task", readOnly: "1" },
   });
+});
+
+it("says when the summary was read in the phone's time while away", async () => {
+  const view = show(<TodoScreen />);
+  expect(await screen.findByText("12:00 PM")).toBeVisible();
+  view.unmount();
+  h.deviceZone = "America/Chicago";
+  show(<TodoScreen />);
+  expect(await screen.findByText("6:00 AM")).toBeVisible();
 });
 
 it("logs a habit from To-do in one tap, and opens one that needs a number", async () => {

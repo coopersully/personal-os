@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   }),
   alert: vi.fn(),
   link: vi.fn(),
+  deviceZone: null as string | null,
   router: { navigate: vi.fn(), push: vi.fn() },
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   page: undefined as HeaderPage | undefined,
@@ -78,6 +79,10 @@ vi.mock("../decisions/inbox-stack", () => ({
   InboxStack: ({ workspaces }: { workspaces: string[] }) => (
     <div>Stack for {workspaces.join()}</div>
   ),
+}));
+vi.mock("../calendar/away", async (original) => ({
+  ...(await original<typeof import("../calendar/away")>()),
+  deviceTimeZone: () => h.deviceZone,
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
@@ -185,6 +190,7 @@ const accountList = (accounts: unknown[]) => ({
   },
 });
 beforeEach(() => {
+  h.deviceZone = null;
   h.api = {
     getFinanceGlance: vi.fn().mockResolvedValue(glance),
     getFinancePayday: vi.fn().mockResolvedValue(payday),
@@ -406,6 +412,15 @@ it("offers the savings account with the most to spare", async () => {
   open();
   expect(await screen.findByText("Move $121 from Big")).toBeTruthy();
   expect(screen.queryByText(/from (Small|Unread)/)).toBeNull();
+});
+
+it("says when the answer was read in the phone's time while away", async () => {
+  open();
+  expect(await screen.findByText("7:00 AM")).toBeTruthy();
+  cleanup();
+  h.deviceZone = "America/Chicago";
+  open();
+  expect(await screen.findByText("6:00 AM")).toBeTruthy();
 });
 
 it("asks one question at a time, the paycheck first", async () => {

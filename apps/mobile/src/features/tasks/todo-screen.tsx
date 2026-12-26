@@ -9,6 +9,7 @@ import { useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, recordLook } from "../appearance/record-icon";
 import { formatClock } from "../calendar/logic";
+import { useShownTimeZone } from "../calendar/shown-zone";
 import { useSharedProjectNames } from "../sharing/data";
 import {
   actWithUndo,
@@ -76,6 +77,7 @@ export function TodoScreen() {
   const shared = useSharedProjectNames();
   const { complete, pending } = useCompleteItem({ view: "tasks" });
   const itemActions = useItemActions(complete, pending);
+  const clockZone = useShownTimeZone();
   const [sorting, setSorting] = useState(false);
   const failed = query.isError && !query.data;
   const picture = todayPicture({
@@ -99,7 +101,7 @@ export function TodoScreen() {
             id: day.date,
             title: picture.title,
             line: picture.detail,
-            time: formatClock(new Date(query.dataUpdatedAt).toISOString(), day.timeZone),
+            time: formatClock(new Date(query.dataUpdatedAt).toISOString(), clockZone),
             action: { label: "Open task", onPress: () => openItem(next) },
           },
     menu: [

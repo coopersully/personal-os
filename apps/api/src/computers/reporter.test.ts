@@ -149,12 +149,13 @@ describe("the Mac reporter", () => {
         [/^ls -1A/, "Documents\nPictures\nLibrary\ncode\n.cache\n"],
         [/srv\/nohmi/, "50000000\ttotal"],
         [/\/Applications/, "30000000\ttotal"],
+        [/sam\/code/, "10000000\ttotal"],
         [/^df -k \/ /, "/dev/disk3s1 240000000 12000000 40000000"],
         [/SPPowerData/, "Maximum Capacity: 88%"],
       ],
     );
     reporter.tick(one.host, now);
-    expect(one.commands.filter((command) => command.includes("measure >"))).toHaveLength(1);
+    expect(one.commands.filter((command) => command.includes("nohup"))).toHaveLength(1);
     reporter.measure(one.host, now);
     const sizes = one.commands.filter((command) => command.includes("du -skxc")).join("\n");
     expect(sizes).toContain("sudo -n -H -u 'keeper'");
@@ -168,6 +169,7 @@ describe("the Mac reporter", () => {
           { name: "nohmi", bytes: 51_200_000_000 },
           { name: "Apps" },
           { name: "macOS" },
+          { name: "Projects and tools" },
         ],
       },
       reading: { battery: { healthPercent: 88 } },
@@ -180,7 +182,7 @@ describe("the Mac reporter", () => {
     reporter.tick(one.host, now);
     expect(one.sent).toMatchObject([{ reporter: "2", icloudFiles: true, icloudResults: [] }]);
     expect(one.commands.at(-1)).toMatch(
-      new RegExp(`reporter.js' names ${id} >/dev/null 2>&1 & }$`),
+      new RegExp(`reporter.js' names ${id} >/dev/null 2>&1 & echo`),
     );
     const off = mac({ can: [], icloud: false }, [{}], quota);
     reporter.tick(off.host, now);
@@ -199,23 +201,63 @@ describe("the Mac reporter", () => {
     expect(spawnSync("sh", ["-c", slow], { timeout: 10_000 }).status).toBe(142);
   });
 
-  it("starts one scan or list at a time and never waits for it", () => {
+  it("starts one scan or list at a time and never waits for it", async () => {
     const quota: [RegExp, string][] = [[/brctl quota/, "9 bytes of quota remaining"]];
     const one = mac({ can: [] }, [{ icloud: { list: id, changes: [] } }], quota);
     reporter.tick(one.host, now);
     const started = one.commands.filter((command) => command.includes("nohup"));
     expect(started).toHaveLength(2);
-    for (const command of started) {
-      expect(command).toMatch(/^pgrep -f 'reporter\.js (measur\[e\]|name\[s\])' >/);
-      // The same command around a slow program. A Mac's sh is bash, and it waits for every pipe left open.
-      const slow = command
-        .replace(/^pgrep .*? >/, "false >")
-        .replace(/\/usr\/bin\/osascript .* >\/dev\/null 2/, "sleep 3 >/dev/null 2");
-      expect(slow).toContain("nohup sleep 3");
-      const before = Date.now();
-      execFileSync("bash", ["--posix", "-c", slow]);
-      expect(Date.now() - before).toBeLessThan(2000);
-    }
+    // The same commands with a reporter that takes its time. A Mac's sh is bash, and it waits for
+    // every pipe left open.
+    const folder = mkdtempSync(join(tmpdir(), "reporter-jobs-"));
+    writeFileSync(join(folder, "reporter.js"), `echo "$1" >> '${folder}/ran'; sleep 4`);
+    const start = (command: string) =>
+      execFileSync("bash", [
+        "--posix",
+        "-c",
+        command
+          .replaceAll("/Users/sam/reporter", folder)
+          .replace("/usr/bin/osascript -l JavaScript", "/bin/sh"),
+      ]);
+    const ran = () => readFileSync(join(folder, "ran"), "utf8").trim().split("\n").sort();
+    const before = Date.now();
+    for (const command of [...started, ...started]) start(command);
+    expect(Date.now() - before).toBeLessThan(3000);
+    await vi.waitFor(() => expect(ran()).toHaveLength(2));
+    expect(ran()).toEqual(["measure", "names"]);
+    // Once it ended, by itself or not, the next one starts.
+    process.kill(Number(readFileSync(join(folder, "measure.pid"), "utf8")));
+    await vi.waitFor(() => {
+      start(started[0] ?? "");
+      expect(ran()).toEqual(["measure", "measure", "names"]);
+    });
+  });
+
+  it("keeps the last size of what it couldn't measure, and tries again the same day", () => {
+    const sizes: [RegExp, string | (() => string)][] = [
+      [/^ls -1A/, "code\n"],
+      [/sam\/code/, () => projects],
+      [/\/Applications/, "30000000\ttotal"],
+      [/^df -k \/ /, "/dev/disk3s1 240000000 12000000 40000000"],
+    ];
+    let projects = "";
+    const one = mac({ can: [] }, [{}, {}, {}], sizes);
+    const stored = () => JSON.parse(one.files.get("measured.json") ?? "");
+    const names = () => one.sent.at(-1)?.storage?.items.map(({ name }) => name);
+    reporter.measure(one.host, now);
+    expect(stored()).toMatchObject({ again: true, missed: ["Projects and tools"] });
+    reporter.tick(one.host, now);
+    expect(names()).toEqual(["Not measured yet", "Apps", "macOS"]);
+    expect(one.commands.filter((command) => command.includes("nohup"))).toHaveLength(1);
+
+    projects = "90000000\ttotal";
+    reporter.measure(one.host, now);
+    projects = "";
+    reporter.measure(one.host, now + day / 2);
+    expect(stored()).toMatchObject({ again: true, missed: [] });
+    reporter.tick(one.host, now + day / 2);
+    expect(names()).toEqual(["Projects and tools", "Your files and the rest", "Apps", "macOS"]);
+    expect(one.commands.filter((command) => command.includes("nohup"))).toHaveLength(2);
   });
 
   it("says what came of an iCloud change in the same visit", () => {

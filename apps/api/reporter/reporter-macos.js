@@ -237,14 +237,21 @@ function measure(host, now) {
   const settings = read(host)("settings.json", {});
   // macOS asks the person before anything looks in these, so nothing here ever does.
   const guarded = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures"];
-  const size = (paths, rule = {}) =>
-    paths.length
-      ? tried(
-          `${asUser(rule)}/usr/bin/nice -n 19 du -skxc ${paths.map(quoted).join(" ")} 2>/dev/null | tail -1; true`,
-        )
-          .split(/\s/)
-          .map(Number)[0] * 1024 || 0
-      : 0;
+  // What couldn't be measured keeps its last size, and is tried again sooner than the rest.
+  const before = read(host)("measured.json", {}).items ?? [];
+  const missed = [];
+  const size = (name, paths, rule = {}) => {
+    if (!paths.length) return 0;
+    const total = /^(\d+)\s+total$/.exec(
+      tried(
+        `${asUser(rule)}/usr/bin/nice -n 19 du -skxc ${paths.map(quoted).join(" ")} 2>/dev/null | tail -1; true`,
+      ).trim(),
+    );
+    if (total) return Number(total[1]) * 1024;
+    missed.push(name);
+    return null;
+  };
+  const last = (name) => before.find((item) => item.name === name)?.bytes ?? 0;
   const partsOf = (place, rule = {}) =>
     tried(`${asUser(rule)}ls -1A ${quoted(place)}`)
       .split("\n")
@@ -259,28 +266,31 @@ function measure(host, now) {
   const named = (settings.measure ?? []).filter(measurable).map((rule) => ({
     name: rule.name,
     path: rule.path,
-    bytes: size(placesOf(rule), rule),
+    bytes: size(rule.name, placesOf(rule), rule) ?? last(rule.name),
   }));
   const mine = [...partsOf(home), `${home}/Library/Developer`, "/opt", "/usr/local"];
   // A folder with a name of its own isn't counted a second time with the rest of the home it is in.
   const counted = named
     .filter(({ path }) => mine.some((part) => path === part || path.startsWith(`${part}/`)))
     .reduce((sum, { bytes }) => sum + bytes, 0);
+  const projects = "Projects and tools";
+  const all = size(projects, mine);
   const items = [
     ...named.map(({ name, bytes }) => ({ name, bytes })),
-    { name: "Apps", bytes: size(["/Applications"]) },
-    {
-      name: "Projects and tools",
-      bytes: size(mine) - counted,
-    },
+    { name: "Apps", bytes: size("Apps", ["/Applications"]) ?? last("Apps") },
+    { name: projects, bytes: all === null ? last(projects) : all - counted },
     {
       name: "macOS",
       bytes: (Number(tried("df -k / | tail -1").split(/\s+/)[2]) || 0) * 1024,
     },
   ].filter(({ bytes }) => bytes > 0);
+  if (missed.length) note(host, now, `Storage: couldn’t measure ${missed.join(", ")}`);
   write({ ...host, folder }, "measured.json", {
     at: now,
     items,
+    // Without a size from before, its space can't be called anyone's files.
+    missed: missed.filter((name) => !last(name)),
+    again: missed.length > 0,
     healthPercent:
       Number(/Maximum Capacity: (\d+)%/.exec(tried("system_profiler SPPowerDataType"))?.[1]) ||
       null,
@@ -296,7 +306,14 @@ function storageOf(measured, disk) {
     measuredAt: isoOf(measured.at),
     items: [
       ...measured.items,
-      ...(rest > 0 ? [{ name: "Your files and the rest", bytes: rest }] : []),
+      ...(rest > 0
+        ? [
+            {
+              name: measured.missed?.length ? "Not measured yet" : "Your files and the rest",
+              bytes: rest,
+            },
+          ]
+        : []),
     ]
       .sort((a, b) => b.bytes - a.bytes)
       .slice(0, 12),
@@ -701,6 +718,19 @@ function send(host, body) {
   return { status, text: status ? answer.slice(0, cut) : answer.trim() };
 }
 
+/**
+ * Starts a long job beside the reports, unless the last one is still going: a scan of millions of
+ * files takes hours on a busy Mac, and a list may wait for the person to answer macOS. The number of
+ * the running job is kept, because other programs may mention the same words. The braces matter:
+ * without them the report would wait until the job ends.
+ */
+function startJob(host, job, list) {
+  const [script, running] = ["reporter.js", `${job}.pid`].map((n) => quoted(`${host.folder}/${n}`));
+  host.tried(
+    `ps -o command= -p "$(cat ${running} 2>/dev/null)" 2>/dev/null | grep -q 'reporter.js ${job}' || { nohup /usr/bin/osascript -l JavaScript ${script} ${[job, list].join(" ").trim()} >/dev/null 2>&1 & echo $! > ${running}; }`,
+  );
+}
+
 function tick(host, now) {
   const json = read(host);
   const settings = json("settings.json", {});
@@ -708,14 +738,10 @@ function tick(host, now) {
   // The person removed this Mac from nohmi. Ask once an hour in case it was added again.
   if (state.refusedAt && now - state.refusedAt < HOUR) return "refused";
   const measured = json("measured.json", null);
-  if (!measured || now - measured.at > DAY) {
+  if (!measured || measured.again || now - measured.at > DAY) {
     if (!state.measuringAt || now - state.measuringAt > 6 * HOUR) {
       state.measuringAt = now;
-      host.tried(
-        // One at a time: on a busy Mac with millions of files, the last one may still be going. The
-        // braces matter: without them the report would wait until the scan ends.
-        `pgrep -f 'reporter.js measur[e]' >/dev/null || { nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} measure >/dev/null 2>&1 & }`,
-      );
+      startJob(host, "measure");
     }
   }
   const able = abilities(host, settings);
@@ -773,11 +799,7 @@ function tick(host, now) {
     delete state.refusedAt;
     write(host, "state.json", state);
     const { orders = [], icloud: { changes = [], list = null } = {} } = JSON.parse(text);
-    if (/^[0-9a-f-]{36}$/.test(list ?? ""))
-      host.tried(
-        // One at a time: the first may still wait for the person to answer macOS.
-        `pgrep -f 'reporter.js name[s]' >/dev/null || { nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} names ${list} >/dev/null 2>&1 & }`,
-      );
+    if (/^[0-9a-f-]{36}$/.test(list ?? "")) startJob(host, "names", list);
     if (!orders.length && !changes.length) return "ok";
     for (const change of changes) {
       state.icloudResults.push(changeICloud(host, change, now));

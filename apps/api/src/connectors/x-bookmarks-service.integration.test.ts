@@ -95,13 +95,13 @@ describe.sequential("X Bookmarks service", () => {
   it("authorizes once, persists folders, syncs the chosen folder, and exposes attributed bookmarks", async () => {
     const url = await service.startAuthorization(userId);
     const state = String(new URL(url).searchParams.get("state"));
-    const connected = await service.completeAuthorization(state, "code");
+    const connected = await service.completeAuthorization(userId, state, "code");
     expect(connected).toMatchObject({
       username: "example_user",
       selectedFolderId: null,
     });
     expect(x.listBookmarkFolders).not.toHaveBeenCalled();
-    await expect(service.completeAuthorization(state, "code")).resolves.toEqual(connected);
+    await expect(service.completeAuthorization(userId, state, "code")).resolves.toEqual(connected);
     expect(x.exchangeCode).toHaveBeenCalledTimes(1);
     expect(x.exchangeCode).toHaveBeenCalledWith(
       "code",
@@ -141,7 +141,7 @@ describe.sequential("X Bookmarks service", () => {
     await service.disconnect(userId);
     const url = await service.startAuthorization(userId);
     const state = String(new URL(url).searchParams.get("state"));
-    await service.completeAuthorization(state, "code");
+    await service.completeAuthorization(userId, state, "code");
     await expect(service.sync(userId)).rejects.toThrow("Choose an X bookmark folder first");
     vi.mocked(x.listBookmarkFolders).mockRejectedValueOnce(
       new ConnectorError({
@@ -181,7 +181,11 @@ describe.sequential("X Bookmarks service", () => {
 
   it("lists only the chosen folder's posts after the folder changes", async () => {
     const url = await service.startAuthorization(userId);
-    await service.completeAuthorization(String(new URL(url).searchParams.get("state")), "code");
+    await service.completeAuthorization(
+      userId,
+      String(new URL(url).searchParams.get("state")),
+      "code",
+    );
     await service.selectFolder(userId, "folder-calendar");
     vi.mocked(x.listFolderBookmarks).mockResolvedValueOnce({
       credentials,
@@ -209,6 +213,7 @@ describe.sequential("X Bookmarks service", () => {
   it("closes invalid, cancelled, incomplete, and provider-failed authorization callbacks", async () => {
     await expect(
       service.handleAuthorizationCallback({
+        userId,
         code: "code",
         requestId: "invalid-state",
         state: "invalid",
@@ -218,12 +223,14 @@ describe.sequential("X Bookmarks service", () => {
     const callback = async (values: { code?: string; error?: string; requestId: string }) => {
       const url = await service.startAuthorization(userId);
       return service.handleAuthorizationCallback({
+        userId,
         ...values,
         state: String(new URL(url).searchParams.get("state")),
       });
     };
     const cancelledUrl = await service.startAuthorization(userId);
     const cancelledInput = {
+      userId,
       error: "access_denied",
       requestId: "cancelled",
       state: String(new URL(cancelledUrl).searchParams.get("state")),
@@ -237,6 +244,7 @@ describe.sequential("X Bookmarks service", () => {
 
     const failedUrl = await service.startAuthorization(userId);
     const failedInput = {
+      userId,
       error: "server_error",
       requestId: "provider-error",
       state: String(new URL(failedUrl).searchParams.get("state")),

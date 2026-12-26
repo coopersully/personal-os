@@ -63,6 +63,7 @@ import {
   financeToolResultSchema,
   finishAgentRunSchema,
   finishAgentSetupSchema,
+  finishConnectionInputSchema,
   finishCustomAutomationRunSchema,
   finishCustomAutomationSetupSchema,
   habitCheckInInputSchema,
@@ -533,6 +534,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
         AnswerCloudQuestionInput: z.toJSONSchema(answerCloudQuestionInputSchema, { io: "input" }),
         ChangeCloudFilesInput: z.toJSONSchema(changeCloudFilesInputSchema, { io: "input" }),
+        FinishConnectionInput: z.toJSONSchema(finishConnectionInputSchema, { io: "input" }),
         ConnectCloudInput: z.toJSONSchema(connectCloudInputSchema, { io: "input" }),
         UpdateCloudAccountInput: z.toJSONSchema(updateCloudAccountInputSchema, { io: "input" }),
         AnswerComputerQuestionInput: z.toJSONSchema(answerComputerQuestionSchema, { io: "input" }),
@@ -3147,7 +3149,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: { security, responses: { 200: { description: "Google authorization URL" } } },
       },
       "/v1/connectors/google/callback": {
-        get: { responses: { 303: { description: "Safe Google authorization outcome redirect" } } },
+        get: { responses: { 303: { description: "On to the app, which finishes it" } } },
       },
       "/v1/connectors/google/gmail/notifications": {
         post: {
@@ -3166,6 +3168,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             400: { description: "Malformed notification headers" },
             404: { description: "Notification route or channel unavailable" },
             503: { description: "Durable acknowledgement unavailable; provider should retry" },
+          },
+        },
+      },
+      "/v1/connectors/authorization-attempts/finish": {
+        post: {
+          security,
+          requestBody: jsonRequest("FinishConnectionInput"),
+          description:
+            "The person only. Finishes a sign-in they started at Google, Dropbox or X, and returns the app address that shows how it went.",
+          responses: {
+            200: { description: "Where to go next" },
+            404: { description: "Started from another account, or no longer available" },
           },
         },
       },
@@ -3238,7 +3252,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: { security, responses: { 200: { description: "X authorization URL" } } },
       },
       "/v1/x-bookmarks/callback": {
-        get: { responses: { 303: { description: "Safe X authorization outcome redirect" } } },
+        get: { responses: { 303: { description: "On to the app, which finishes it" } } },
       },
       "/v1/x-bookmarks/account": {
         delete: { security, responses: { 204: { description: "X connection removed" } } },
@@ -3606,7 +3620,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/cloud-storage/callback/dropbox": {
         get: {
           description:
-            "Where Dropbox returns after sign-in. Always goes on to Cloud storage in the app, with the account or the problem in the address.",
+            "Where Dropbox returns after sign-in. Always goes on to the app, which finishes the connection.",
           responses: { 303: { description: "Back to the app" } },
         },
       },

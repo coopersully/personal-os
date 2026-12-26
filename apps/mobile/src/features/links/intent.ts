@@ -1,3 +1,5 @@
+import { finishConnectionPath } from "@personal-os/domain";
+import { connectionAnswer } from "../settings/finish-connection";
 import { isHandoffLink, isWebLink, nativeLink } from "./parse";
 import { offerLink } from "./pending";
 
@@ -14,6 +16,10 @@ export function schemeRecordLink(path: string, appOrigin: string) {
   const route = path
     .replace(appScheme, "/")
     .replace(/^\/tasks\?reminder=([^&#]+)$/, "/reminders?reminder=$1");
+  if (route.startsWith(`${finishConnectionPath}?`)) {
+    const answer = connectionAnswer(route.slice(finishConnectionPath.length));
+    return answer ? { kind: "connection" as const, answer } : null;
+  }
   return nativeLink(`${appOrigin}${route}`, appOrigin);
 }
 

@@ -11,6 +11,7 @@ import type {
   DecisionDeferrals,
   DeleteAccountInput,
   DesktopActivityPage,
+  FinishConnectionInput,
   Invitation,
   LoginInput,
   MorningTime,
@@ -420,6 +421,15 @@ export function createApiClient(options: ClientOptions) {
         },
       );
       return response.url;
+    },
+
+    /** Finishes a sign-in this person started. Returns the address that shows how it went. */
+    async finishConnection(input: FinishConnectionInput): Promise<string> {
+      const response = await request<{ returnTo: string }>(
+        "/v1/connectors/authorization-attempts/finish",
+        { body: JSON.stringify(input), method: "POST" },
+      );
+      return response.returnTo;
     },
 
     async getConnectorAuthorizationAttempt(id: string): Promise<ConnectorAuthorizationOutcome> {

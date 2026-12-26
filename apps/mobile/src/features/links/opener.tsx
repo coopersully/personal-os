@@ -1,11 +1,13 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { type MailThreadSummary, mailThreadSummarySchema } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { router, useRootNavigationState } from "expo-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { LinkedConversation } from "../mail/linked-conversation";
+import { finishConnection } from "./finish-connection";
 import { pendingLink, subscribeToLinks, takeLink } from "./pending";
 import { useQuickActions } from "./quick-actions";
 
@@ -18,6 +20,7 @@ const feedback = "open-link";
 export function LinkOpener() {
   useQuickActions();
   const { session } = useAuth();
+  const client = useQueryClient();
   const mail = useWorkspaceAccess().includes("mail");
   const ready = !!useRootNavigationState()?.key;
   const link = useSyncExternalStore(subscribeToLinks, pendingLink, pendingLink);
@@ -40,6 +43,11 @@ export function LinkOpener() {
     if (link.kind === "screen") {
       dismissToast(feedback);
       router.push(link.href);
+    } else if (link.kind === "connection") {
+      void finishConnection(session.api(), link.answer, () => {
+        for (const root of ["settings", "setup"])
+          void client.invalidateQueries({ queryKey: [root] });
+      });
     } else if (link.kind === "unsupported" || !mail) {
       actionToast("This link can’t be opened in nohmi.").error({ id: feedback });
     } else {
@@ -62,7 +70,7 @@ export function LinkOpener() {
           ).error({ id: feedback });
         });
     }
-  }, [ready, link, session, mail]);
+  }, [ready, link, session, mail, client]);
   return conversation ? (
     <LinkedConversation
       thread={conversation}

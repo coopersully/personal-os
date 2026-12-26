@@ -61,19 +61,31 @@ function publicAuthorizationProvider(provider: AuthorizationAttemptRow["provider
   }
 }
 
+/** The one answer for a sign-in this person did not start, or whose link is gone. */
+export const connectionNotFound = () =>
+  new AppError("not_found", "This connection was started from another account, or has ended.");
+
 export function createConnectorAuthorizationService({
   db,
   encryptionKey,
   now,
 }: ConnectorAuthorizationServiceOptions) {
+  /** An attempt belongs to the person who started it; nobody else's session finds it. */
   async function attemptByState(
     provider: AuthorizationProvider,
     state: string,
+    userId: string,
   ): Promise<AuthorizationAttemptRow | null> {
     const [attempt] = await db
       .select()
       .from(oauthStates)
-      .where(and(eq(oauthStates.provider, provider), eq(oauthStates.tokenHash, hashToken(state))))
+      .where(
+        and(
+          eq(oauthStates.provider, provider),
+          eq(oauthStates.tokenHash, hashToken(state)),
+          eq(oauthStates.userId, userId),
+        ),
+      )
       .limit(1);
     return attempt ?? null;
   }
@@ -101,9 +113,13 @@ export function createConnectorAuthorizationService({
   }
 
   return {
-    /** Whether a sign-in with this state was started for `provider`, finished or not. */
-    async started(provider: AuthorizationProvider, state: string): Promise<boolean> {
-      return !!(await attemptByState(provider, state));
+    /** Whether this person started a sign-in with this state for `provider`, finished or not. */
+    async started(
+      provider: AuthorizationProvider,
+      state: string,
+      userId: string,
+    ): Promise<boolean> {
+      return !!(await attemptByState(provider, state, userId));
     },
 
     async close(
@@ -117,6 +133,7 @@ export function createConnectorAuthorizationService({
       provider: AuthorizationProvider,
       state: string,
       requestId: string,
+      userId: string,
     ): Promise<
       | { attempt: AuthorizationAttemptRow; codeVerifier: string; kind: "ready" }
       | { attempt: AuthorizationAttemptRow; kind: "closed" }
@@ -132,6 +149,7 @@ export function createConnectorAuthorizationService({
           and(
             eq(oauthStates.provider, provider),
             eq(oauthStates.tokenHash, hashToken(state)),
+            eq(oauthStates.userId, userId),
             eq(oauthStates.status, "pending"),
             isNull(oauthStates.consumedAt),
             gt(oauthStates.expiresAt, consumedAt),
@@ -157,7 +175,7 @@ export function createConnectorAuthorizationService({
         };
       }
 
-      const existing = await attemptByState(provider, state);
+      const existing = await attemptByState(provider, state, userId);
       if (!existing) return { kind: "invalid" };
       if (existing.status === "pending" && existing.expiresAt <= consumedAt) {
         const [expired] = await db
@@ -172,7 +190,7 @@ export function createConnectorAuthorizationService({
           .where(and(eq(oauthStates.id, existing.id), eq(oauthStates.status, "pending")))
           .returning();
         if (expired) return { attempt: expired, kind: "expired" };
-        const concurrent = await attemptByState(provider, state);
+        const concurrent = await attemptByState(provider, state, userId);
         return concurrent ? { attempt: concurrent, kind: "closed" } : { kind: "invalid" };
       }
       if (existing.status === "processing") {
@@ -196,7 +214,7 @@ export function createConnectorAuthorizationService({
             .returning();
           if (interrupted) return { attempt: interrupted, kind: "closed" };
         }
-        const current = await attemptByState(provider, state);
+        const current = await attemptByState(provider, state, userId);
         return current?.status === "processing"
           ? { attempt: current, kind: "processing" }
           : current

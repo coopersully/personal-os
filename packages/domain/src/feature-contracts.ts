@@ -50,6 +50,19 @@ export type ConnectorCapability = (typeof connectorCapabilities)[number];
 export const googleConnectionServiceSchema = z.enum(["calendar", "mail"]);
 export type GoogleConnectionService = z.infer<typeof googleConnectionServiceSchema>;
 
+/** The app's page that finishes a provider's sign-in for the person who started it. */
+export const finishConnectionPath = "/settings/connections/finish";
+
+/** What a provider answered, carried from its callback to that person's own session. */
+export const finishConnectionInputSchema = z.object({
+  provider: z.enum(["google", "dropbox", "x"]),
+  state: z.string().min(1).max(512),
+  code: z.string().min(1).max(4_096).optional(),
+  error: z.string().min(1).max(512).optional(),
+  iss: z.string().min(1).max(512).optional(),
+});
+export type FinishConnectionInput = z.infer<typeof finishConnectionInputSchema>;
+
 export const startGoogleAuthorizationInputSchema = z.object({
   accountId: idSchema.optional(),
   returnTo: z

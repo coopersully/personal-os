@@ -55,5 +55,7 @@ about 107,000 lines of code and 96,000 of tests that nothing opened.
 ## Evidence
 
 - [PR 833](https://github.com/coopersully/personal-os/pull/833), section 1: every unit test shard,
-  the four browser acceptance shards and the coverage gate passed on `889350e5`. GitHub had no Mac free
-  for the desktop build in that run.
+  the four browser acceptance shards and the coverage gate passed on `889350e5`. The desktop build
+  passed on `46dc184c`. Merged December 26.
+- [PR 834](https://github.com/coopersully/personal-os/pull/834), sections 2 to 4: lint, types and the API, Finance and database
+  tests before it opened. The Finance service exposes the same methods before and after its split.

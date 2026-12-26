@@ -101,17 +101,20 @@ function Header({
     };
   }, [report]);
   const current = today && visible ? sky.chromeDark : (picture?.dark ?? null);
+  const backdrop = (today && visible ? scrolled && sky.topColor : picture?.backdrop) || undefined;
   // A sheet takes the focus and the path, but the same page still shows above it.
   const focused = useIsFocused();
   const [held, hold] = useState(current);
+  const [heldBackdrop, holdBackdrop] = useState(backdrop);
   useEffect(() => {
-    if (focused) hold(current);
-  }, [focused, current]);
+    if (!focused) return;
+    hold(current);
+    holdBackdrop(backdrop);
+  }, [focused, current, backdrop]);
   const dark = focused ? current : held;
   // What passes under the header is blurred, in the color of the page or of the sky behind it.
   const behind = dark === null ? null : dark ? "dark" : "light";
-  const color =
-    dark === null ? theme.canvas : today && visible ? scrolled && sky.topColor : picture?.backdrop;
+  const color = dark === null ? theme.canvas : focused ? backdrop : heldBackdrop;
   const height = insets.top + workspaceHeaderHeight;
   return (
     <>

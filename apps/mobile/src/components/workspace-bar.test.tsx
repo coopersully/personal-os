@@ -377,11 +377,12 @@ it("turns light over Today's dark sky", () => {
     report = useContext(WorkspaceHeroVisibility);
     return null;
   }
-  render(
+  const chrome = () => (
     <WorkspaceChrome>
       <Page />
-    </WorkspaceChrome>,
+    </WorkspaceChrome>
   );
+  const view = render(chrome());
   expect(h.stackOptions).toEqual({ statusBarStyle: "light" });
   // At rest only the sky is behind the header. Once the page scrolls, it is blurred in its color.
   expect(screen.queryByTestId("backdrop")).toBeNull();
@@ -391,6 +392,14 @@ it("turns light over Today's dark sky", () => {
     color: "rgb(20,33,65)",
     dark: "true",
   });
+  // A sheet over the page changes the path, but the header above it stays as it was.
+  h.path = "/tasks/new";
+  h.focused = false;
+  view.rerender(chrome());
+  expect(screen.getByTestId("backdrop").dataset).toMatchObject({ color: "rgb(20,33,65)" });
+  h.path = "/";
+  h.focused = true;
+  view.rerender(chrome());
   act(() => report.current(false, true));
   expect(screen.getByTestId("backdrop").dataset).toMatchObject({ dark: "false" });
 });

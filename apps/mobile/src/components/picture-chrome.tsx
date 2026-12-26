@@ -2,6 +2,7 @@ import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useContext, useId, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { useTheme } from "../theme";
+import { useHeaderRoom } from "./header-room";
 import { pictureOverlap } from "./picture";
 import type { PicturePalette } from "./picture-palette";
 import {
@@ -16,6 +17,8 @@ export const hasPictures = Platform.OS !== "web";
 /** Whether the drawing is still behind the header, for any page that scrolls one. */
 export function usePictureScroll() {
   const inset = useWorkspaceHeaderInset();
+  // Above the workspace the page passes under the system bar, which the drawing leaves first.
+  const under = -useHeaderRoom().up.marginTop;
   const height = useRef(Number.POSITIVE_INFINITY);
   const [visible, setVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
@@ -27,7 +30,7 @@ export function usePictureScroll() {
     scrolled,
     onScroll: ({ nativeEvent }: { nativeEvent: { contentOffset: { y: number } } }) => {
       const { y } = nativeEvent.contentOffset;
-      setVisible(y < height.current - pictureOverlap - clock);
+      setVisible(y < height.current - pictureOverlap - clock - under);
       setScrolled(y > 8);
     },
     /** Of the view around the drawing. */
@@ -63,8 +66,8 @@ export function PictureTone({
     <Stack.Screen
       options={{
         statusBarStyle: (dark ?? t.dark) ? "light" : "dark",
-        // iOS shades the top edge in the app's appearance, which may not match the sky.
-        scrollEdgeEffects: { top: dark === null ? "automatic" : "hidden" },
+        // The header draws its own blur, in the color of the page or of the sky.
+        scrollEdgeEffects: { top: "hidden" },
       }}
     />
   );

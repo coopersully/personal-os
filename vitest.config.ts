@@ -24,6 +24,7 @@ export default defineConfig({
         // Generated shadcn primitives are vendor source; coverage is enforced for product code that composes them.
         "apps/web/src/components/ui/**",
         "packages/database/src/schema.ts",
+        "packages/database/src/schema/**",
         "**/vite-env.d.ts",
         // Shared setup for split test suites; it is test code, not product code.
         "**/*.test-support.{ts,tsx}",

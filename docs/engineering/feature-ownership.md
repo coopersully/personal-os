@@ -53,7 +53,7 @@ The following are Integration-owned until they are reduced to thin registries:
 - `apps/mcp/src/server.ts`
 - `packages/api-client/src/client.ts`
 - `packages/connectors/src/google.ts`
-- `packages/database/src/schema.ts` and `packages/database/migrations/meta/_journal.json`
+- `packages/database/src/schema.ts`, `packages/database/src/schema/columns.ts` and `packages/database/migrations/meta/_journal.json`
 
 Feature owners may add new feature modules freely. The Integration owner wires
 those modules into the composition roots, which keeps parallel feature branches

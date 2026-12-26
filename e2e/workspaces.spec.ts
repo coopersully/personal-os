@@ -148,6 +148,9 @@ test("a conversation opens and closes back to the inbox, and a refused star goes
 }) => {
   await signInAs(page, "demo-full");
   await page.goto("/mail");
+  // Once a day the summary covers the inbox, until its X puts it away.
+  await page.getByRole("button", { name: "Dismiss summary" }).click();
+  await expect(page.getByTestId("page-summary")).toHaveCount(0);
   await page.getByRole("button", { name: /Your July statement is ready\. Your/ }).click();
   await expect(page).toHaveURL(/\/mail\?thread=/);
   const main = page.getByRole("main");

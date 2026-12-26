@@ -51,6 +51,7 @@ const h = vi.hoisted(() => ({
   listFinanceGoals: vi.fn(),
   listTrackerSessions: vi.fn(),
   listSharedProjects: vi.fn(),
+  listProjectInvites: vi.fn(async () => []),
   checkInHabit: vi.fn(),
   push: vi.fn(),
   navigate: vi.fn(),

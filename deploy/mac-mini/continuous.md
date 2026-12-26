@@ -257,7 +257,8 @@ the release namespace at installation avoids that.
   each of the last seven UTC days, and deletes the others with their manifests. It
   deletes nothing when the backup it just made is missing, and never touches a
   backup without a manifest, any other file, or anything outside `backups`.
-  Deleted backups can't be recovered. A failure records `backupRetentionError:
+  Deleted backups can't be recovered. Backups made by hand follow the same rule, so copy
+  one and its `.json` outside `backups` to keep it. A failure records `backupRetentionError:
   backup-retention-failed` in `status` and never blocks a release. Release images (about 820 MB per
   revision) and Docker build cache are bounded as described in **Docker disk
   headroom**.

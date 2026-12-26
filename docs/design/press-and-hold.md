@@ -20,6 +20,8 @@ Ask them in order about one action on one row. The first yes decides.
 ## Rules
 
 - A gesture is never the only way. The same action is on the thing's own page, or in plain sight.
+- A sideways swipe is never a tap. The shared rows ignore one that ends on the row it started on; a
+  row of its own shape gets this from `HoldPressable` or `useSteadyPress`.
 - Use the page's words. The most used action comes first, and there are at most six
   (`maxHoldActions`).
 - A destructive action is last, under a line. One that cannot be undone asks first, here too.

@@ -31,6 +31,7 @@ vi.mock("expo-router", () => ({
   },
   useFocusEffect: () => {},
 }));
+vi.mock("./summary-overlay", () => ({ SummaryOverlay: () => null }));
 vi.mock("./screen", () => ({
   Screen: ({ children, ...props }: PropsWithChildren<Record<string, unknown>>) => {
     h.page = props;
@@ -39,6 +40,8 @@ vi.mock("./screen", () => ({
 }));
 vi.mock("./picture", () => ({
   pictureOverlap: 26,
+  pictureWidth: 390,
+  summaryArtHeight: 200,
   Picture: ({ inset }: { inset: number }) => <p>{`drawing below ${inset}`}</p>,
 }));
 vi.mock("./page-bar-backdrop", () => ({

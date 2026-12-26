@@ -38,8 +38,9 @@ One release, because each app build needs room on the Mac mini:
 
 ## Left
 
-- [ ] A Release build for iPhone of the combined code, then a look at the swipe, a reply opened from
-  its picture, larger text, and Sorted scrolling. The result goes in the pull request.
+- [x] A Release build for iPhone of the combined code, then a look at the swipe, a reply opened from
+  its picture, larger text, and Sorted scrolling. Passed on 40dfd131 on December 26, 2026, and
+  shipped in PR 826.
 
 ## Left as they are
 

@@ -250,7 +250,10 @@ it("opens Cloud storage, which shows its own result", async () => {
 
 it("does not claim nothing was connected when only the answer was lost", async () => {
   h.finishConnection.mockResolvedValueOnce("/settings?section=connections&connection_attempt=one");
-  h.getAttempt.mockRejectedValueOnce(new TypeError("offline"));
+  // An outcome that is no longer readable says nothing about the connection itself.
+  h.getAttempt.mockRejectedValueOnce(
+    new ApiClientError({ code: "not_found", message: "Not found", status: 404 }),
+  );
   offerLink({ kind: "connection", answer });
   render(<LinkOpener />);
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
@@ -271,6 +274,15 @@ it("opens no page for a connection that a newer link replaced", async () => {
   await act(async () => done("/settings/cloud-storage?connected=one"));
   expect(h.invalidate).toHaveBeenCalled();
   expect(h.navigate).not.toHaveBeenCalled();
+  expect(toastText(h.toast.success.mock.lastCall)).toContain("Storage connected");
+
+  const api = {
+    finishConnection: h.finishConnection,
+    getConnectorAuthorizationAttempt: h.getAttempt,
+  };
+  h.finishConnection.mockResolvedValueOnce("/settings/cloud-storage?problem=permission");
+  await finishConnection(api, answer, vi.fn(), () => false);
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Couldn’t connect the storage account");
 });
 
 it("waits for a connection that is still being finished", async () => {

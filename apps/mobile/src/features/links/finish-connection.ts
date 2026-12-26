@@ -18,18 +18,29 @@ export async function finishConnection(
   wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
 ) {
   const id = actionToast("Finishing your connection…").loading();
+  let finished = false;
   try {
     const { pathname, search } = new URL(
       await api.finishConnection(answer),
       "https://nohmi.invalid",
     );
+    finished = true;
     changed();
     if (pathname === cloudStoragePath) {
+      const connected = new URLSearchParams(search).has("connected");
+      if (!current()) {
+        if (connected) actionToast("Storage connected").unseen({ id });
+        else
+          actionToast("Couldn’t connect the storage account").error({
+            id,
+            description: "Start it again in Settings, under Cloud storage.",
+          });
+        return;
+      }
       // The page itself says what went wrong, and shows a storage account once it is there.
-      if (new URLSearchParams(search).has("connected"))
-        actionToast("Storage connected").success({ id });
+      if (connected) actionToast("Storage connected").success({ id });
       else dismissToast(id);
-      if (current()) router.navigate(`${pathname}${search}` as Href);
+      router.navigate(`${pathname}${search}` as Href);
       return;
     }
     const back = connectionReturn(search);
@@ -46,7 +57,7 @@ export async function finishConnection(
     else toast.error({ id, description: view.description });
   } catch (error) {
     // Only a refusal proves nothing was connected; a lost answer can hide a finished connection.
-    if (error instanceof ApiClientError && error.status === 404)
+    if (!finished && error instanceof ApiClientError && error.status === 404)
       actionToast("Couldn’t finish the connection").error({
         id,
         description: "Nothing was connected. Start it again from this app.",

@@ -55,7 +55,7 @@ test("Expo workstation keeps a chat draft and a deferred decision across indepen
     await expect(decisions).toBeVisible();
     if ((await decisions.getAttribute("aria-expanded")) !== "true") await decisions.click();
     await workspace.getByRole("button", { name: "More decision actions" }).first().click();
-    const defer = page.getByRole("button", { name: "Remind me tomorrow" });
+    const defer = page.getByRole("menuitem", { name: "Remind me tomorrow" });
     await expect(defer.first()).toBeVisible();
     const [saved] = await Promise.all([
       page.waitForResponse(

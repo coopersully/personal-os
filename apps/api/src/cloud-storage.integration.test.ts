@@ -291,6 +291,8 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     });
   }, 120_000);
   beforeEach(async () => {
+    // A pass the last test started may still be running, and would count as this one's.
+    await lifecycle.waitForIdle();
     clock = start;
     held = new Map();
     googleSpace = usualSpace;

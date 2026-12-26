@@ -96,6 +96,18 @@ it("reveals the next field when focus moves without changing the keyboard frame"
   expect(h.scrollTo).toHaveBeenCalledTimes(1);
 });
 
+it("brings a field out from under the header that lies over the page", () => {
+  h.inputTop = 180;
+  const { rerender } = render(<KeyboardScrollView />);
+  dispatch("onScroll", { nativeEvent: { contentOffset: { y: 300 } } });
+  dispatch("onFocus");
+  expect(h.scrollTo).not.toHaveBeenCalled();
+  rerender(<KeyboardScrollView scrollIndicatorInsets={{ top: 116 }} />);
+  dispatch("onFocus");
+  // The header ends at 216, and the field rests 24 below it.
+  expect(h.scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 240, animated: true });
+});
+
 it("reveals the focused input above the resized viewport without adding a second keyboard inset", () => {
   h.keyboardTop = 0;
   h.inputTop = 400;

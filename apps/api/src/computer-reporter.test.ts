@@ -179,7 +179,9 @@ describe("the Mac reporter", () => {
     const one = mac({ can: [] }, [{ icloud: { list: id, changes: [] } }], quota);
     reporter.tick(one.host, now);
     expect(one.sent).toMatchObject([{ reporter: "2", icloudFiles: true, icloudResults: [] }]);
-    expect(one.commands.at(-1)).toMatch(new RegExp(`reporter.js' names ${id} >/dev/null 2>&1 &$`));
+    expect(one.commands.at(-1)).toMatch(
+      new RegExp(`reporter.js' names ${id} >/dev/null 2>&1 & }$`),
+    );
     const off = mac({ can: [], icloud: false }, [{}], quota);
     reporter.tick(off.host, now);
     const signedOut = mac({ can: [] }, [{}]);
@@ -187,7 +189,7 @@ describe("the Mac reporter", () => {
     expect([off, signedOut].map(({ sent }) => sent[0]?.icloudFiles)).toEqual([false, false]);
   });
 
-  it("gives up on iCloud after a while, and never measures twice at once", () => {
+  it("gives up on iCloud after a while", () => {
     const one = mac({ can: [] }, [{}]);
     reporter.tick(one.host, now);
     const quota = one.commands.find((command) => command.includes("brctl quota")) ?? "";
@@ -195,9 +197,25 @@ describe("the Mac reporter", () => {
     const slow = quota.replace("alarm 20", "alarm 1").replace("/usr/bin/brctl quota", "sleep 30");
     // Stopped by its own alarm, not by this test's limit.
     expect(spawnSync("sh", ["-c", slow], { timeout: 10_000 }).status).toBe(142);
-    expect(one.commands.find((command) => command.includes("measure >"))).toMatch(
-      /^pgrep -f 'reporter\.js measur\[e\]' >\/dev\/null \|\| nohup /,
-    );
+  });
+
+  it("starts one scan or list at a time and never waits for it", () => {
+    const quota: [RegExp, string][] = [[/brctl quota/, "9 bytes of quota remaining"]];
+    const one = mac({ can: [] }, [{ icloud: { list: id, changes: [] } }], quota);
+    reporter.tick(one.host, now);
+    const started = one.commands.filter((command) => command.includes("nohup"));
+    expect(started).toHaveLength(2);
+    for (const command of started) {
+      expect(command).toMatch(/^pgrep -f 'reporter\.js (measur\[e\]|name\[s\])' >/);
+      // The same command around a slow program. A Mac's sh is bash, and it waits for every pipe left open.
+      const slow = command
+        .replace(/^pgrep .*? >/, "false >")
+        .replace(/\/usr\/bin\/osascript .* >\/dev\/null 2/, "sleep 3 >/dev/null 2");
+      expect(slow).toContain("nohup sleep 3");
+      const before = Date.now();
+      execFileSync("bash", ["--posix", "-c", slow]);
+      expect(Date.now() - before).toBeLessThan(2000);
+    }
   });
 
   it("says what came of an iCloud change in the same visit", () => {

@@ -712,8 +712,9 @@ function tick(host, now) {
     if (!state.measuringAt || now - state.measuringAt > 6 * HOUR) {
       state.measuringAt = now;
       host.tried(
-        // One at a time: on a busy Mac with millions of files, the last one may still be going.
-        `pgrep -f 'reporter.js measur[e]' >/dev/null || nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} measure >/dev/null 2>&1 &`,
+        // One at a time: on a busy Mac with millions of files, the last one may still be going. The
+        // braces matter: without them the report would wait until the scan ends.
+        `pgrep -f 'reporter.js measur[e]' >/dev/null || { nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} measure >/dev/null 2>&1 & }`,
       );
     }
   }
@@ -775,7 +776,7 @@ function tick(host, now) {
     if (/^[0-9a-f-]{36}$/.test(list ?? ""))
       host.tried(
         // One at a time: the first may still wait for the person to answer macOS.
-        `pgrep -f 'reporter.js name[s]' >/dev/null || nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} names ${list} >/dev/null 2>&1 &`,
+        `pgrep -f 'reporter.js name[s]' >/dev/null || { nohup /usr/bin/osascript -l JavaScript ${quoted(`${host.folder}/reporter.js`)} names ${list} >/dev/null 2>&1 & }`,
       );
     if (!orders.length && !changes.length) return "ok";
     for (const change of changes) {

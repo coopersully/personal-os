@@ -350,6 +350,37 @@ describe("HTML", () => {
     expect(htmlToBlocks("a < b <")).toMatchObject([{ text: "a \\< b \\<" }]);
   });
 
+  it("reads pictures, cells and stray endings without losing words", () => {
+    const read = (html: string) => bare(htmlToBlocks(html));
+    expect(read(`<br><img src="https://x.co/a.png"><img src="x.png" alt="no">`)).toMatchObject([
+      { type: "text", text: expect.stringContaining("Image](https://x.co/a.png)") },
+    ]);
+    // An ending without its beginning closes nothing.
+    expect(read("<ul><li>a</ol></details><li>b</ul>")).toMatchObject([
+      { type: "bullet", text: "a", indent: 0 },
+      { type: "bullet", text: "b", indent: 0 },
+    ]);
+    // Only a checkbox at the start of an item makes it a to-do.
+    expect(read(`<ul><li>a <input type="checkbox"></li></ul><input type="text">`)).toMatchObject([
+      { type: "bullet" },
+    ]);
+    expect(
+      read("<table><tr></tr><tr><td>one<hr>two</td><td><code>a`b</code></td></tr></table>"),
+    ).toMatchObject([{ type: "table", rows: [["one\ntwo", expect.stringContaining("a`b")]] }]);
+  });
+
+  it("writes every mark, an open to-do and code without a language", () => {
+    const html = blocksToHtml(
+      markdownToBlocks("- [ ] **a** _b_ ~~c~~ `d`\n\n```\ne\n```\n\nTitle\n===\n\nPart\n---"),
+    );
+    expect(html).toContain('<input type="checkbox" disabled> ');
+    for (const mark of ["<strong>a</strong>", "<em>b</em>", "<s>c</s>", "<code>d</code>"])
+      expect(html).toContain(mark);
+    expect(html).toContain("<pre><code>e</code></pre>");
+    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain("<h2>Part</h2>");
+  });
+
   it("writes clean HTML that reads back, with every word escaped", () => {
     const blocks = markdownToBlocks(
       `## <script>\n\n- a\n  - b\n- [x] c\n1. d\n\n> e\n\n| f |\n| --- |\n| **g** |\n\n\`\`\`html\n<b>\n\`\`\`\n\n<details><summary>h</summary>\n\ni\n\n</details>\n\n---\n\n[x](nohmi:task/${record})\n\n[j](https://x.co)`,

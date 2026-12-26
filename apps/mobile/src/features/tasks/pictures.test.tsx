@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
   answerHabitSuggestion: vi.fn(),
   undoHabitSuggestion: vi.fn(),
   completeTask: vi.fn(),
+  completeReminder: vi.fn(),
   getTask: vi.fn(),
   reopenTask: vi.fn(),
   listTaskWorkspace: vi.fn(),
@@ -291,6 +292,39 @@ it("opens To-do on an arch of today's items, counted from what was really finish
   });
 });
 
+it("completes a task or a reminder from its row, each with Undo", async () => {
+  const call = {
+    ...task("call", { title: "Call home", updatedAt: "v1" }),
+    kind: "reminder",
+    readOnly: false,
+  };
+  open = [task("one", { title: "Renew passport", projectId: "theirs" }), call];
+  h.listSharedProjects.mockResolvedValue([
+    { ...project({ id: "theirs", name: "Garden" }), access: "member", notes: null, members: [] },
+  ]);
+  h.getTask.mockResolvedValue({ id: "one", revision: 1 });
+  h.completeTask.mockResolvedValue({ id: "one", revision: 2 });
+  h.completeReminder.mockResolvedValue({ id: "call", updatedAt: "v2" });
+  show(<TodoScreen />);
+  // The project is someone else's, so its name comes from the shared ones.
+  expect(await screen.findByText(/Garden/)).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Call home" }));
+  await waitFor(() => expect(h.completeReminder).toHaveBeenCalledOnce());
+  await waitFor(() => expect(h.success.mock.calls.at(-1)?.[0]).toBe("Completed"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Renew passport" }));
+  await waitFor(() => expect(h.completeTask).toHaveBeenCalledOnce());
+});
+
+it("opens an item that can only be read as read-only", async () => {
+  open = [{ ...task("one", { title: "Renew passport" }), readOnly: true }];
+  show(<TodoScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open task: Renew passport" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { id: "one", kind: "task", readOnly: "1" },
+  });
+});
+
 it("logs a habit from To-do in one tap, and opens one that needs a number", async () => {
   h.listHabits.mockResolvedValue({
     habits: [habit("walk", 1), habit("read", 0, { kind: "count" })],
@@ -421,7 +455,11 @@ it("keeps Retry when today cannot be read", async () => {
   h.listTaskWorkspace.mockRejectedValue(new Error("offline"));
   show(<TodoScreen />);
   expect(await screen.findByText(/^Today didn’t load\./)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Retry loading" })).toBeVisible();
+  h.listTaskWorkspace.mockImplementation(async (query) =>
+    query.view === "history" ? history(query) : page(open),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
+  expect(await screen.findByText(/^2 left today\./)).toBeVisible();
 });
 
 const measure = { name: null, unit: "km", baseline: 0, current: 4, target: 10 };

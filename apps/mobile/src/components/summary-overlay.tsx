@@ -118,12 +118,16 @@ export function SummaryOverlay({
                     minHeight: touchTarget,
                     borderRadius: touchTarget / 2,
                     paddingHorizontal: 20,
+                    paddingVertical: 6,
                     justifyContent: "center",
                     backgroundColor: fill,
                     opacity: pressed ? 0.8 : 1,
                   })}
                 >
-                  <Text numberOfLines={1} style={{ color: ink, fontSize: 16, fontWeight: "600" }}>
+                  {/* The whole of a name, however large the text. */}
+                  <Text
+                    style={{ color: ink, fontSize: 16, fontWeight: "600", textAlign: "center" }}
+                  >
                     {action.label}
                   </Text>
                 </Pressable>

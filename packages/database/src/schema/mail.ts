@@ -220,6 +220,8 @@ export const mailCalendarCommitmentIntakes = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("mail_calendar_commitment_intakes_thread_idx").on(table.sourceThreadId),
+    index("mail_calendar_commitment_intakes_message_idx").on(table.sourceMessageId),
     uniqueIndex("mail_calendar_commitment_intake_identity_idx").on(
       table.accountId,
       table.remoteMessageId,
@@ -285,6 +287,7 @@ export const mailDrafts = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("mail_drafts_thread_idx").on(table.threadId),
     index("mail_drafts_user_updated_idx").on(table.userId, table.updatedAt),
     uniqueIndex("mail_drafts_create_request_idx")
       .on(table.userId, table.accountId, table.createRequestId)
@@ -453,6 +456,7 @@ export const mailHandledActions = pgTable(
     undoneAt: timestamp("undone_at", { withTimezone: true }),
   },
   (table) => [
+    index("mail_handled_actions_thread_idx").on(table.threadId),
     index("mail_handled_actions_user_time_idx").on(table.userId, table.handledAt),
     // A draft appears in the recap once, however often its create is retried.
     uniqueIndex("mail_handled_actions_draft_idx")
@@ -784,6 +788,7 @@ export const mailStewardshipQuestions = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("mail_stewardship_questions_thread_idx").on(table.threadId),
     uniqueIndex("mail_stewardship_questions_open_fingerprint_idx")
       .on(table.userId, table.fingerprint)
       .where(sql`${table.status} = 'open'`),

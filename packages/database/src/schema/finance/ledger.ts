@@ -458,6 +458,8 @@ export const financeTransactions = pgTable(
     index("finance_transactions_user_date_idx").on(table.userId, table.transactionDate),
     index("finance_transactions_review_idx").on(table.userId, table.needsReview),
     index("finance_transactions_merchant_idx").on(table.userId, table.merchantId),
+    index("finance_transactions_merchant_only_idx").on(table.merchantId),
+    index("finance_transactions_category_idx").on(table.categoryId),
     index("finance_transactions_reconciliation_idx").on(table.userId, table.reconciliationStatus),
     uniqueIndex("finance_transactions_provider_idx").on(
       table.accountId,

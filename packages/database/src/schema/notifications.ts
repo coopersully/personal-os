@@ -51,6 +51,7 @@ export const desktopMailActivity = pgTable(
     eligible: boolean("eligible").notNull().default(false),
   },
   (table) => [
+    index("desktop_mail_activity_thread_idx").on(table.threadId),
     uniqueIndex("desktop_mail_activity_remote_idx").on(table.accountId, table.remoteMessageId),
     index("desktop_mail_activity_user_sequence_idx").on(table.userId, table.sequence),
   ],

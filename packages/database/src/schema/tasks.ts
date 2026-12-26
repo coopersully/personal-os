@@ -585,6 +585,8 @@ export const tasksAgentItems = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("tasks_agent_items_mail_thread_idx").on(table.mailThreadId),
+    index("tasks_agent_items_mail_message_idx").on(table.mailMessageId),
     uniqueIndex("tasks_agent_items_dedupe_idx").on(table.userId, table.dedupeKey),
     index("tasks_agent_items_user_created_idx").on(table.userId, table.createdAt),
     index("tasks_agent_items_task_idx").on(table.taskId),

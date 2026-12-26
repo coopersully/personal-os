@@ -174,6 +174,7 @@ export const managedMailNotices = pgTable(
     messageId: uuid("message_id"),
   },
   (t) => [
+    index("managed_mail_notices_thread_idx").on(t.threadId),
     unique().on(t.userId, t.threadId, t.actionKey),
     foreignKey({
       columns: [t.userId, t.connectionId],

@@ -302,6 +302,8 @@ export const calendarAgentEvents = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("calendar_agent_events_mail_thread_idx").on(table.mailThreadId),
+    index("calendar_agent_events_mail_message_idx").on(table.mailMessageId),
     uniqueIndex("calendar_agent_events_message_idx").on(table.userId, table.mailMessageId),
     index("calendar_agent_events_user_created_idx").on(table.userId, table.createdAt),
     check(

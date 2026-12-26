@@ -100,7 +100,8 @@ async function buildOnline(command, args, options) {
       return await build(command, args, options);
     } catch (error) {
       const output = readFileSync(files.log).subarray(start).toString("utf8");
-      if (tries >= 3 || !lostAppleConnection(output)) throw error;
+      error.appleUnreachable = lostAppleConnection(output);
+      if (tries >= 3 || !error.appleUnreachable) throw error;
       say(`Lost the connection to Apple while signing (${tries}). Trying again in a minute.`);
       await new Promise((done) => setTimeout(done, minute));
     }
@@ -184,6 +185,12 @@ async function buildPhone(config, revision) {
     cwd: mobile,
     env: { PERSONAL_OS_IOS_JOBS: "8" },
   });
+  return { revision, since: Date.now(), buildNumber: number };
+}
+
+/** Signs the archive the last build left. Returns false while Apple is out of reach; it is kept. */
+async function signPhone(config, waiting) {
+  const mobile = join(config.worktree, "apps/mobile");
   // Release testing keeps production push notifications, which a development export would break.
   const options = join(mobile, "build/DeviceExport.plist");
   writeFileSync(
@@ -194,24 +201,37 @@ async function buildPhone(config, revision) {
   );
   const output = join(mobile, "build/device");
   rmSync(output, { recursive: true, force: true });
-  await buildOnline(
-    "/usr/bin/xcodebuild",
-    [
-      "-exportArchive",
-      "-archivePath",
-      "build/nohmi.xcarchive",
-      "-exportOptionsPlist",
-      options,
-      "-exportPath",
-      output,
-      "-allowProvisioningUpdates",
-    ],
-    { cwd: mobile },
-  );
+  try {
+    await buildOnline(
+      "/usr/bin/xcodebuild",
+      [
+        "-exportArchive",
+        "-archivePath",
+        "build/nohmi.xcarchive",
+        "-exportOptionsPlist",
+        options,
+        "-exportPath",
+        output,
+        "-allowProvisioningUpdates",
+      ],
+      { cwd: mobile },
+    );
+  } catch (error) {
+    if (!error.appleUnreachable) throw error;
+    Object.assign(waiting, recordLostConnection(waiting, Date.now()));
+    say(`iPhone app: can't reach Apple to sign it (${waiting.lost}). Keeping the build.`);
+    if (waiting.lost === 5)
+      notify(
+        "The iPhone app is built, but Apple can't sign it. Check that Xcode is still signed in.",
+      );
+    return false;
+  }
   const staged = join(home, "waiting/nohmi.ipa");
   mkdirSync(join(home, "waiting"), { recursive: true });
   read("/bin/cp", [join(output, "nohmi.ipa"), staged]);
-  return { revision, path: staged, since: Date.now(), buildNumber: number };
+  // The wait for a locked phone, and its own retries, start now.
+  Object.assign(waiting, { path: staged, since: Date.now(), lost: 0, retryAt: 0 });
+  return true;
 }
 
 const macExecutable = "/Applications/nohmi.app/Contents/MacOS/";
@@ -280,9 +300,10 @@ const phoneBuild = (config) =>
   devicectl("device", "info", "apps", "--device", config.phone, "--bundle-id", phoneId).apps?.[0]
     ?.bundleVersion;
 
-/** Returns false while the phone is away, in use or dropping out; that is waiting, not a failure. */
-function installPhone(config, waiting) {
+/** Returns false while Apple or the phone is out of reach, or the phone is in use: not a failure. */
+async function installPhone(config, waiting) {
   if (Date.now() < (waiting.retryAt ?? 0)) return false;
+  if (!waiting.path && !(await signPhone(config, waiting))) return false;
   let locked;
   try {
     locked = devicectl("device", "info", "lockState", "--device", config.phone).passcodeRequired;
@@ -365,7 +386,7 @@ async function pass() {
         say(`${target.name}: installed ${revision.slice(0, 8)}.`);
       } else {
         save(app);
-        say(`${target.name}: ${revision.slice(0, 8)} is ready and waiting to install.`);
+        say(`${target.name}: ${revision.slice(0, 8)} is built and waiting to install.`);
       }
     } catch (error) {
       // Drop the staged build too: a retry starts clean instead of repeating a bad install.

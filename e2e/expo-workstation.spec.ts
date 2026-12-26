@@ -144,7 +144,8 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
   await page.getByRole("button", { name: "Close event" }).click();
   await expect(page).toHaveURL(/\/calendar\?view=week$/);
 
-  // Alt+ArrowDown moves it fifteen minutes through one toast with Undo. Toasts
+  // Alt+ArrowUp moves it fifteen minutes through one toast with Undo. Late at night the event ends
+  // at midnight, so moving it later would split it over two days. Toasts
   // and results that need no toast are announced in polite live regions outside the workspace;
   // the grid itself never shows an action result.
   const toasts = page.locator('[aria-live="polite"]:not(:has([data-calendar-grid]))');
@@ -154,7 +155,7 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
     (r) => /\/v1\/events\/[^/]+$/.test(r.url()) && r.request().method() === "PATCH",
   );
   await focus.focus();
-  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Alt+ArrowUp");
   expect((await moved).ok()).toBe(true);
   await expect(toasts.getByText("Event moved", { exact: true })).toHaveCount(1);
   await expect(grid.getByText(actionCopy)).toHaveCount(0);

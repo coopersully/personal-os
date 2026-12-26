@@ -89,6 +89,13 @@ export function createWorkspaceSearchService(db: Database) {
       const read = (deep: boolean, timeoutMs: number) =>
         db.transaction(async (tx) => {
           await tx.execute(sql.raw(`SET LOCAL statement_timeout = '${timeoutMs}ms'`));
+          if (deep && workspace === "mail") {
+            // PostgreSQL doesn't count the work of unpacking long messages, so on a full mailbox it
+            // reads them all, which takes 12 s, instead of asking the index, which takes 0.3 s.
+            await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+            // Enough to keep the found conversations in memory, so each is checked only once.
+            await tx.execute(sql`SET LOCAL work_mem = '32MB'`);
+          }
           return tx.execute<
             Omit<WorkspaceSearchResult, "startsAt"> & { starts_at: string | null }
           >(sql`

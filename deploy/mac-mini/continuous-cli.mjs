@@ -41,6 +41,7 @@ try {
           error: state.error,
           cleanupError: state.cleanupError,
           retentionError: state.retentionError,
+          backupRetentionError: state.backupRetentionError,
           dockerFree: state.dockerFree,
           rollback: state.rollback?.revision,
           health: state.health,

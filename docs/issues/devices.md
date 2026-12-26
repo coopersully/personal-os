@@ -36,7 +36,12 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 - [x] Set what the Mac that runs nohmi may do: restart nohmi, clear, and folders that are never touched.
 - [x] Give up on `brctl quota` after 20 seconds: on one Mac it never answers, and a waiting report stops all
       the ones after it. A storage scan no longer starts while the last one is going.
-- [ ] Put reporter version 2 on the Mac that runs nohmi, once that is live.
+- [x] Put reporter version 2 on the Mac that runs nohmi. It kept reporting during a storage scan.
+- [x] Notice a part of the storage scan that failed. One scan lost its largest part when another program on
+      that Mac ended it, and the page called the space the person's own files. A failed part now keeps its last
+      size or shows as "Not measured yet", and is tried again after six hours. The check for a running scan
+      goes by its process number, not by words that any program may use.
+- [ ] Put that version on both Macs, once it is live, and see the right breakdown.
 - [ ] Wake a sleeping Mac on the home network.
 - [ ] Install on the Windows PC and wake it twice, once someone can turn it on.
 - [ ] See the pages in a new iPhone build.

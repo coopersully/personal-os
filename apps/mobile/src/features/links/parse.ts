@@ -1,4 +1,5 @@
 import { parseTaskDestination, taskEditorRoute } from "@personal-os/client-features/tasks";
+import type { FinishConnectionInput } from "@personal-os/domain";
 import type { Href } from "expo-router";
 
 /** Where an accepted nohmi web link opens in the app. */
@@ -6,6 +7,8 @@ export type NativeLink =
   | { kind: "screen"; href: Href }
   /** Mail has no conversation route; the shell reads the conversation and shows the reader. */
   | { kind: "conversation"; id: string }
+  /** A provider's sign-in this app started, back from the browser to be finished here. */
+  | { kind: "connection"; answer: FinishConnectionInput }
   /** A web link the app was handed but has no screen for. */
   | { kind: "unsupported" };
 

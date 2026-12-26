@@ -43,6 +43,10 @@ function pair(a: string, b: string): { userLowId: string; userHighId: string } {
   return a < b ? { userLowId: a, userHighId: b } : { userLowId: b, userHighId: a };
 }
 
+/** Whether this person is one of those who blocked. Both people can have. */
+const blockedBy = (row: typeof friendships.$inferSelect, userId: string) =>
+  row.state === "blocked" && (row.blockedByBoth || row.blockedByUserId === userId);
+
 /** Social actions change who can see a person's data, so only the person may take them. */
 function requirePerson(context: MutationContext): void {
   if (context.principal.actorType !== "user") {
@@ -826,7 +830,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
         })
         .sort((a, b) => a.displayName.localeCompare(b.displayName));
       const blockedPeople = rows
-        .filter((row) => row.state === "blocked" && row.blockedByUserId === userId)
+        .filter((row) => blockedBy(row, userId))
         .map((row) => names.get(other(row)) ?? { displayName: "", userId: other(row) });
       return { blocked: blockedPeople, friends };
     },
@@ -860,10 +864,13 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
           .insert(friendships)
           .values({ ...pair(userId, otherUserId), blockedByUserId: userId, state: "blocked" })
           .onConflictDoUpdate({
-            set: { blockedByUserId: userId, state: "blocked", updatedAt: changedAt },
-            // A block belongs to whoever set it first. Taking it over would let the person who
-            // was blocked lift it.
-            setWhere: eq(friendships.state, "active"),
+            // Each person's block is kept beside the other's, so neither can lift both.
+            set: {
+              blockedByBoth: sql`${friendships.blockedByBoth} OR ${friendships.blockedByUserId} IS DISTINCT FROM ${userId} AND ${friendships.state} = 'blocked'`,
+              blockedByUserId: sql`coalesce(${friendships.blockedByUserId}, ${userId})`,
+              state: "blocked",
+              updatedAt: changedAt,
+            },
             target: [friendships.userLowId, friendships.userHighId],
           });
         const shared = await tx
@@ -919,19 +926,23 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
 
     async unblock(otherUserId: string, context: MutationContext): Promise<void> {
       requirePerson(context);
-      const key = pair(context.principal.userId, otherUserId);
-      const removed = await db
-        .delete(friendships)
-        .where(
-          and(
-            eq(friendships.userLowId, key.userLowId),
-            eq(friendships.userHighId, key.userHighId),
-            eq(friendships.state, "blocked"),
-            eq(friendships.blockedByUserId, context.principal.userId),
-          ),
-        )
-        .returning();
-      if (removed.length === 0) throw new AppError("not_found", "That person isn't blocked.");
+      const { userId } = context.principal;
+      const key = pair(userId, otherUserId);
+      const both = and(
+        eq(friendships.userLowId, key.userLowId),
+        eq(friendships.userHighId, key.userHighId),
+      );
+      await db.transaction(async (tx) => {
+        const [row] = await tx.select().from(friendships).where(both).for("update");
+        if (!row || !blockedBy(row, userId))
+          throw new AppError("not_found", "That person isn't blocked.");
+        if (row.blockedByBoth)
+          await tx
+            .update(friendships)
+            .set({ blockedByBoth: false, blockedByUserId: otherUserId, updatedAt: now() })
+            .where(both);
+        else await tx.delete(friendships).where(both);
+      });
     },
   };
 }

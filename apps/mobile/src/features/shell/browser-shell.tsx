@@ -24,6 +24,7 @@ import { ConnectAppScreen } from "./connect-app";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { DesktopChanges } from "./desktop-window";
 import { useDocumentTheme } from "./document-theme";
+import { ConnectionSignedOutScreen, FinishConnectionScreen } from "./finish-connection";
 import { type ShellGate, shellGate } from "./gate";
 import { discardInvitationLink, endsInvitation } from "./invitation-link";
 import { ManagerPaneProvider } from "./manager-pane";
@@ -108,6 +109,8 @@ function ShellAccount({
             <AccountSetupScreen user={user} search={search} />
           ) : gate.kind === "connect" ? (
             <ConnectAppScreen key={search} user={user} search={search} />
+          ) : gate.kind === "connection" ? (
+            <FinishConnectionScreen key={search} search={search} />
           ) : (
             <WorkspaceMotion>
               <SettingsConnectionReturn />
@@ -177,6 +180,13 @@ function ShellGateView({
           {gate.screen === "register" ? <RegisterScreen session={session} /> : <ShellSignIn />}
         </>
       );
+    case "connection-signed-out":
+      return (
+        <>
+          <SignedOutTheme />
+          <ConnectionSignedOutScreen search={location.search} />
+        </>
+      );
     case "downloads":
       return (
         <>
@@ -187,6 +197,7 @@ function ShellGateView({
     case "app":
     case "setup":
     case "connect":
+    case "connection":
       return (
         <ShellAccount
           key={gate.user.id}

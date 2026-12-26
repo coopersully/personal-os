@@ -281,7 +281,7 @@ function Connect({
       // Opening the browser is all that is known here; the row turns once the account is there.
       actionToast("Finish in your browser").message({
         id,
-        description: "Then come back to nohmi.",
+        description: "If it asks, tap Open nohmi to connect it.",
       });
     } catch (error) {
       actionToast("Couldn’t open Google").error({ id, description: plainReason(error) });

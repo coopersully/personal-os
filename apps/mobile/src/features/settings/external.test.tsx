@@ -370,7 +370,7 @@ it("hands Google authorization to the browser only after explicit confirmation a
   });
   expect(h.open).toHaveBeenCalledWith("https://accounts.google.com/oauth");
   expect(h.success).toHaveBeenCalledWith({
-    unseen: "Browser opened. Finish authorization, then return to nohmi.",
+    unseen: "Browser opened. Come back to nohmi from there to finish.",
   });
   act(() =>
     h.listeners.forEach((listener) => {

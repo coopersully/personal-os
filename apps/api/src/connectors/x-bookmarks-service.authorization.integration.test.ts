@@ -81,7 +81,7 @@ describe.sequential("X Bookmarks authorization outcomes", () => {
     const state = await start(userId);
     const late = service(new Date(timestamp.getTime() + 24 * 60 * 60 * 1000));
     await expect(
-      late.handleAuthorizationCallback({ code: "code", requestId: "late", state }),
+      late.handleAuthorizationCallback({ userId, code: "code", requestId: "late", state }),
     ).resolves.toMatchObject({ status: "expired" });
     expect(x.exchangeCode).not.toHaveBeenCalled();
     expect(await service().getAccount(userId)).toBeNull();
@@ -95,9 +95,9 @@ describe.sequential("X Bookmarks authorization outcomes", () => {
       .set({ status: "processing", consumedAt: timestamp, requestId: "first" })
       .where(eq(oauthStates.tokenHash, hashToken(state)));
     await expect(
-      service().handleAuthorizationCallback({ code: "code", requestId: "second", state }),
+      service().handleAuthorizationCallback({ userId, code: "code", requestId: "second", state }),
     ).resolves.toMatchObject({ status: "pending" });
-    await expect(service().completeAuthorization(state, "code")).rejects.toThrow(
+    await expect(service().completeAuthorization(userId, state, "code")).rejects.toThrow(
       "could not be completed",
     );
     expect(x.exchangeCode).not.toHaveBeenCalled();
@@ -115,7 +115,7 @@ describe.sequential("X Bookmarks authorization outcomes", () => {
         status: 502,
       }),
     );
-    await expect(service().completeAuthorization(state, "code")).rejects.toThrow(
+    await expect(service().completeAuthorization(userId, state, "code")).rejects.toThrow(
       "could not be completed",
     );
     const [attempt] = await database.db
@@ -130,7 +130,7 @@ describe.sequential("X Bookmarks authorization outcomes", () => {
 
   it("passes through an unexpected sync error and records a safe sync failure", async () => {
     const userId = await owner();
-    await service().completeAuthorization(await start(userId), "code");
+    await service().completeAuthorization(userId, await start(userId), "code");
     await service().selectFolder(userId, "folder-later");
     const failure = new Error("unexpected parser failure");
     vi.mocked(x.listFolderBookmarks).mockRejectedValueOnce(failure);
@@ -145,7 +145,7 @@ describe.sequential("X Bookmarks authorization outcomes", () => {
       .update(oauthStates)
       .set({ redirectUri: null })
       .where(eq(oauthStates.tokenHash, hashToken(state)));
-    await expect(service().completeAuthorization(state, "code")).resolves.toMatchObject({
+    await expect(service().completeAuthorization(userId, state, "code")).resolves.toMatchObject({
       username: "example_user",
     });
     expect(x.exchangeCode).toHaveBeenCalledWith(

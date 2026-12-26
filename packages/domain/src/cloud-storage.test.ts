@@ -92,6 +92,7 @@ const account = (input: Partial<CloudAccount> = {}): CloudAccount => ({
   status: "ready",
   readAt: "2026-12-25T10:00:00.000Z",
   readBy: null,
+  names: null,
   totalBytes: 100,
   totalIsGuess: false,
   usedBytes: 50,

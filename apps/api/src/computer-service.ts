@@ -30,7 +30,10 @@ import {
   computerQuestion,
   computerRoom,
   createTaskInputSchema,
+  type ICloudNames,
   type ICloudReading,
+  type ICloudResult,
+  type ICloudWork,
   isComputerOn,
   localDateAt,
   localDateToIso,
@@ -111,8 +114,16 @@ export function createComputerService({
 }: {
   apiBaseUrl: string;
   db: Database;
-  /** Where a Mac's iCloud reading goes. */
-  icloud?: (userId: string, computer: string, reading: ICloudReading) => Promise<unknown>;
+  /** Where a Mac's iCloud reading goes, and what it is asked to do with iCloud Drive. */
+  icloud?: {
+    read: (userId: string, computer: string, reading: ICloudReading) => Promise<unknown>;
+    saveNames: (mac: { id: string; userId: string }, page: ICloudNames) => Promise<void>;
+    work: (
+      mac: { id: string; userId: string },
+      able: boolean,
+      results: readonly ICloudResult[],
+    ) => Promise<ICloudWork>;
+  };
   now: () => Date;
   tasks: Pick<ReturnType<typeof createTaskService>, "create">;
 }) {
@@ -648,7 +659,7 @@ export function createComputerService({
     /** What a computer says about itself, and what it is asked to do in return. */
     async report(token: string, input: ComputerReport): Promise<ComputerReportReply> {
       const at = now();
-      let from: { name: string; userId: string } | undefined;
+      let from: { id: string; name: string; userId: string } | undefined;
       const reply = await db.transaction(async (tx) => {
         const tokenHash = hashToken(token);
         const [known] = await tx
@@ -855,9 +866,25 @@ export function createComputerService({
         return { orders };
       });
       // Its own step, so a problem with storage never costs a computer its orders.
-      if (input.icloud && from)
-        await icloud?.(from.userId, from.name, input.icloud).catch(() => undefined);
-      return reply;
+      if (!icloud || !from) return reply;
+      if (input.icloud)
+        await icloud.read(from.userId, from.name, input.icloud).catch(() => undefined);
+      const work = await icloud
+        .work(from, input.icloudFiles, input.icloudResults)
+        // Its results are safe: the change is sent again, and the Mac sees that it is done.
+        .catch(() => null);
+      return work && (work.list || work.changes.length) ? { ...reply, icloud: work } : reply;
+    },
+
+    /** One part of the list of iCloud Drive's file names, from the Mac that was asked for it. */
+    async icloudNames(token: string, page: ICloudNames): Promise<void> {
+      const [from] = await db
+        .select({ id: computers.id, userId: computers.userId })
+        .from(computers)
+        .where(eq(computers.tokenHash, hashToken(token)))
+        .limit(1);
+      if (!from) throw new AppError("unauthorized", "This computer is no longer in nohmi.");
+      await icloud?.saveNames(from, page);
     },
 
     async update(context: Context, id: string, input: UpdateComputerInput) {

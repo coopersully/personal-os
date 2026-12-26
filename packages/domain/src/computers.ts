@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { icloudReadingSchema } from "./cloud-storage.js";
+import { icloudReadingSchema, icloudResultSchema, icloudWorkSchema } from "./cloud-storage.js";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 
 /** The person's own computers. The app calls them Devices. */
@@ -103,6 +103,9 @@ export const computerReportSchema = z.strictObject({
   storage: computerStorageSchema.optional(),
   /** How much room iCloud has left, about once an hour. Cloud storage shows it. */
   icloud: icloudReadingSchema.optional(),
+  /** This Mac has iCloud and can list and move its files, which it does only when asked. */
+  icloudFiles: z.boolean().default(false),
+  icloudResults: z.array(icloudResultSchema).max(50).default([]),
   /** Null when nothing can be cleared now. Left out when it was not checked. */
   cleanup: computerCleanupSchema.nullable().optional(),
   results: z
@@ -127,7 +130,10 @@ export const computerOrderSchema = z.strictObject({
   wake: z.array(computerWakeAddressSchema).optional(),
 });
 export type ComputerOrder = z.infer<typeof computerOrderSchema>;
-export const computerReportReplySchema = z.strictObject({ orders: z.array(computerOrderSchema) });
+export const computerReportReplySchema = z.strictObject({
+  orders: z.array(computerOrderSchema),
+  icloud: icloudWorkSchema.optional(),
+});
 export type ComputerReportReply = z.infer<typeof computerReportReplySchema>;
 
 const computerNameSchema = z.string().trim().min(1).max(40);

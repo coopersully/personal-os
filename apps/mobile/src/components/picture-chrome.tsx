@@ -22,15 +22,14 @@ export function usePictureScroll() {
   const height = useRef(Number.POSITIVE_INFINITY);
   const [visible, setVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
-  // The clock is the last thing the sky is behind.
-  const clock = Math.max(0, inset - workspaceHeaderHeight) / 2;
   return {
     inset,
     visible,
     scrolled,
     onScroll: ({ nativeEvent }: { nativeEvent: { contentOffset: { y: number } } }) => {
       const { y } = nativeEvent.contentOffset;
-      setVisible(y < height.current - pictureOverlap - clock - under);
+      // The header blurs in the sky's color, so it lets go as the light sheet reaches it.
+      setVisible(y < height.current - pictureOverlap - inset - under);
       setScrolled(y > 8);
     },
     /** Of the view around the drawing. */

@@ -176,6 +176,8 @@ const tokenPresets: TokenPreset[] = [
       "finances:maintain",
       "goals:read",
       "goals:write",
+      "notes:read",
+      "notes:write",
       "automations:read",
       "audit:read",
       "bookmarks:read",

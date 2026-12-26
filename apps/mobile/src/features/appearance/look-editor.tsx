@@ -104,7 +104,7 @@ export function LookRow({
 }
 
 /** Icon, color and description in one sheet, with the result at the top as it will appear. */
-function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
+export function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
   const t = useTheme();
   const { record, name, describe, colorless } = props;
   const [draft, setDraft] = useState<Look>(record.look);

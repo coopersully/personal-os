@@ -744,6 +744,26 @@ it("lists income streams with their status and opens one", async () => {
   });
 });
 
+it("leads with active income and never calls a past date next", async () => {
+  const late = { ...payroll, id: "inc-2", displayName: "Late pay", status: "active" };
+  h.api.listFinanceRecurringItems.mockResolvedValue(
+    items([payroll, { ...late, nextExpectedDate: shiftDate(today, -3) }]),
+  );
+  const view = open("income");
+  const first = await screen.findByRole("button", { name: /Late pay/ });
+  expect(first.compareDocumentPosition(button(/Acme payroll/))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(first.textContent).toContain("· Expected ");
+  expect(first.textContent).not.toContain("Next");
+  expect(screen.queryByRole("button", { name: /^Paused/ })).toBeNull();
+  view.unmount();
+  // With nothing else to show, a paused source is in sight.
+  h.api.listFinanceRecurringItems.mockResolvedValue(items([{ ...late, status: "paused" }]));
+  open("income");
+  expect(await screen.findByRole("button", { name: /Late pay/ })).toBeTruthy();
+});
+
 it("says so when there is no income or no bill pattern yet", async () => {
   h.api.listFinanceRecurringItems.mockResolvedValue(items([], []));
   const view = open("income");
@@ -757,9 +777,13 @@ it("groups bills, subscriptions and savings and states what a change does not do
   open("bills");
   expect(await screen.findByRole("button", { name: /Rent/ })).toBeTruthy();
   expect(screen.getByText("Bills")).toBeTruthy();
-  expect(screen.getByText("Subscriptions")).toBeTruthy();
   expect(screen.getByText("Savings")).toBeTruthy();
-  expect(button(/Streaming/).textContent).toContain("Paused · Monthly · Date not established");
+  // The only subscription is paused, so it waits behind its own row.
+  expect(screen.queryByText("Subscriptions")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Streaming/ })).toBeNull();
+  press("Paused and cancelled (1)");
+  expect(button(/Streaming/).textContent).toContain("Paused · Monthly");
+  expect(button(/Streaming/).textContent).not.toContain("Date not established");
   expect(screen.getByText(/does not cancel a subscription/)).toBeTruthy();
   expect(button(/^Rent/).querySelector('[data-icon="home"]')).not.toBeNull();
   expect(button(/Vault/).querySelector('[data-icon="finances"]')).not.toBeNull();
@@ -1218,6 +1242,35 @@ it("marks a bill cancelled only after a destructive confirmation", async () => {
     }),
   );
   expectResultSaidOnce();
+});
+
+it("says a guessed pattern is wrong, in words that fit it, and offers no cancel for it", async () => {
+  const guess = { ...rent, id: "ob-9", source: "inferred", status: "needs_review" };
+  h.api.listFinanceRecurringItems.mockResolvedValue(
+    items([payroll], [rent, guess, { ...guess, id: "ob-8", kind: "savings" }]),
+  );
+  h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
+  h.api.manageFinanceRecurringItem.mockResolvedValue(completed({}));
+  for (const [kind, id, label, done, operation] of [
+    ["income", "inc-1", "Not income", "No longer expected as income", "pause"],
+    ["obligation", "ob-9", "Not a bill", "No longer expected as a bill", "cancel"],
+    ["obligation", "ob-8", "Not savings", "No longer expected as savings", "cancel"],
+  ] as const) {
+    const view = open("item", { kind, id });
+    await screen.findByRole("button", { name: label });
+    expect(screen.queryByRole("button", { name: "Mark cancelled" })).toBeNull();
+    press(label);
+    await waitFor(() => expect(h.success).toHaveBeenCalledWith(done, { id: "feedback" }));
+    expect(h.api.manageFinanceRecurringItem).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operation, itemType: kind, itemId: id }),
+    );
+    expectResultSaidOnce();
+    view.unmount();
+  }
+  // What the person already confirmed is not a guess.
+  open("item", { kind: "obligation", id: "ob-1" });
+  await screen.findByRole("button", { name: "Mark cancelled" });
+  expect(screen.queryByRole("button", { name: "Not a bill" })).toBeNull();
 });
 
 it("drops the result of a change when the account changes meanwhile", async () => {
@@ -2342,5 +2395,6 @@ it("changes a bill from its row in the same words as its page", async () => {
       expect.objectContaining({ operation: "cancel" }),
     ),
   );
+  press("Paused and cancelled (1)");
   expect(held(button(/Streaming/))).toContain("Resume");
 });

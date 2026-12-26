@@ -185,7 +185,7 @@ describe("Calendar agent", () => {
         nextExpectedAt: "2026-10-11T17:00:00Z",
       },
     );
-    expect(loaded.version).toBe(5);
+    expect(loaded.version).toBe(6);
     expect(loaded.instructions).toContain(
       JSON.stringify({ scheduleId: schedule.id, expectedVersion: schedule.version }),
     );

@@ -8,7 +8,13 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-type Group = { workspace: string; status: string; items: object[]; more: boolean };
+type Group = {
+  workspace: string;
+  status: string;
+  items: object[];
+  more: boolean;
+  partial?: boolean;
+};
 const h = vi.hoisted(() => ({
   user: { id: "owner" } as { id?: string; workspaces?: string[] },
   params: {} as { q?: string; page?: string },
@@ -125,6 +131,17 @@ it("says what it can find, then closes", () => {
   expect(h.memoryQuery.enabled).toBe(false);
   press("Close");
   expect(h.router.back).toHaveBeenCalled();
+});
+
+it("says when a mail search looked only at subjects and people", () => {
+  h.params = { q: "in" };
+  const note = /Only email subjects and people were searched/;
+  h.search.groups = [group("mail", [])];
+  const view = render(<Search />);
+  expect(screen.queryByText(note)).toBeNull();
+  h.search.groups = [{ ...group("mail", []), partial: true }];
+  view.rerender(<Search />);
+  expect(screen.getByText(note)).toBeVisible();
 });
 
 it("puts the best match first, then what else is about it", () => {

@@ -4,7 +4,7 @@ A workspace's main pages open on one large drawing made from the person's own da
 is clear before a number is read. Cooper asked for this on December 23, 2026: the primary pieces
 should be more visual, immersive and decorative, and easy to understand at a glance. This page is
 the exception to the rules against gradients and illustration in [foundations](foundations.md) and
-[system](system.md). It applies to nothing else.
+[system](system.md). It applies to those pages and to [the widgets](#widgets), and to nothing else.
 
 ## Rules
 
@@ -33,4 +33,26 @@ the exception to the rules against gradients and illustration in [foundations](f
 - `components/picture-screen.tsx` lays out the page, `components/picture-palette.ts` holds the skies.
 - Draw on a 390-wide canvas with `react-native-svg`. Put the shapes in their own pure component that
   takes plain numbers, and the arithmetic in a plain function with tests.
-- Pictures are on iPhone. `hasPictures` is false in the browser and on the Mac, which keep their layout.
+- Page pictures are on iPhone. `hasPictures` is false in the browser and on the Mac, which keep their layout.
+
+## Widgets
+
+Cooper asked on December 25, 2026 for widgets that are more beautiful, clear at a glance and match
+these drawings. Each widget is its page's drawing made small, so every rule above holds, except that
+a widget never animates.
+
+- One sky, one drawing, one sentence and at most one line of support. A widget never lists numbers.
+- Medium and large put the drawing beside or above a light sheet, which holds whatever can be pressed.
+- A question is always the top card of a stack, one at a time, with No on the left and Yes on the right.
+- Out of date is gray, and says how old it is. It never says clear or okay.
+- Signed out, still loading and failed show words on a gray sky, never a sample drawing.
+- On a locked iPhone a drawing gives away no more than the words do. Finances draws only the days to
+  payday, Today only the sun, and Mail no initials.
+- iOS and macOS can tint a widget or remove its background. Then everything is drawn in white, and
+  shape alone has to carry the meaning: a stone is solid when it is done, and open when it isn't.
+- The Lock Screen has one color. Its drawings are the same shapes in white with cut-outs.
+
+The words, sky and shapes of every widget are decided in `WidgetStory.swift` and `WidgetArt.swift`
+(`WidgetLockArt.swift` for the Lock Screen). They use Foundation only, so tests cover them, and the
+Mac and the iPhone tell the same story. `WidgetPicture.swift` paints them. Today's sentence mirrors
+`packages/domain/src/today-headline.ts`.

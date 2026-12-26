@@ -143,6 +143,7 @@ import {
 } from "@personal-os/domain";
 import { z } from "zod";
 import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import { notesOpenApiPaths } from "./notes/openapi.js";
 import {
   eraseObservationInputSchema,
   observationInputSchema,
@@ -1327,7 +1328,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             200: {
               description:
-                "Ranked items with bounded previews, internal destinations, nextOffset, synced coverage and any unavailable review source",
+                "Ranked items with bounded previews, internal destinations, nextOffset, coverage (synced, or without_message_text when a mail search looked only at subjects, people and previews) and any unavailable review source",
             },
             400: { description: "Invalid search" },
             401: { description: "Authentication required" },
@@ -1944,6 +1945,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/weather": {
         get: { security, responses: { 200: { description: "Current weather for Today" } } },
       },
+      ...notesOpenApiPaths(security),
       "/v1/goals": {
         get: { security, responses: { 200: { description: "Goals" } } },
         post: { security, responses: { 201: { description: "Goal created" } } },

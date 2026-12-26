@@ -12,13 +12,19 @@ export const HeaderRoom = createContext(0);
 
 /**
  * `up` pulls the scrolled view under the header, and `top` is the space its content then needs.
- * On iPhone the system adds that space itself, to scroll views that adjust their insets.
+ * On iPhone the system adds that space itself, to scroll views that adjust their insets. In a browser
+ * `clear` on the scrolled view keeps what the keyboard or the caret reaches out from under the header.
  */
 export function useHeaderRoom() {
   const above = use(HeaderRoom);
   // The workspace header already lies over its page.
   const room = useWorkspaceHeaderInset() > 0 ? 0 : above;
-  return { up: { marginTop: -room }, top: Platform.OS === "ios" ? 0 : room };
+  const top = Platform.OS === "ios" ? 0 : room;
+  return {
+    up: { marginTop: -room },
+    top,
+    clear: Platform.OS === "web" && top ? ({ scrollPaddingTop: top } as object) : undefined,
+  };
 }
 
 function BelowSystemHeader({ children }: PropsWithChildren) {

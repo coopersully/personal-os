@@ -48,7 +48,24 @@ const changeCopy = (operation: Change, confirming: boolean): WriteCopy => {
   };
 };
 
-/** An item's actions: schedule, cost, pause or resume and, last and destructive, cancel. */
+/** What a person says when nohmi took ordinary activity for a pattern. */
+const wrongGuess = (item: RecurringItem) => {
+  const [label, noun] = !isObligation(item)
+    ? ["Not income", "income"]
+    : item.kind === "savings"
+      ? ["Not savings", "savings"]
+      : ["Not a bill", "a bill"];
+  const copy: WriteCopy = {
+    loading: "Saving…",
+    done: `No longer expected as ${noun}`,
+    conflict: "This item changed elsewhere. Review the latest version before trying again.",
+    rejected: "Couldn’t save that. Nothing was changed.",
+    unknown: "Couldn’t confirm that was saved. Check its status before trying again.",
+  };
+  return { label, copy };
+};
+
+/** An item's actions: schedule, cost, pause or resume, "Not a bill" on a guess, and cancel. */
 function itemActions({
   item,
   kind,
@@ -66,13 +83,16 @@ function itemActions({
   const busy = write.pending || write.unread || !item.revision;
   const params = { kind, id: item.id };
   const open = item.status === "active" || item.status === "needs_review";
-  const change = (operation: Change) => {
+  const change = (
+    operation: Change,
+    copy = changeCopy(operation, item.status === "needs_review"),
+  ) => {
     if (!item.revision) return;
     const input = { operation, itemId: item.id, itemType: kind, expectedRevision: item.revision };
     void write.run(
       input,
       (idempotencyKey) => api.manageFinanceRecurringItem({ ...input, idempotencyKey }),
-      changeCopy(operation, item.status === "needs_review"),
+      copy,
     );
   };
   const actions: RowAction[] = [];
@@ -108,7 +128,21 @@ function itemActions({
       disabled: busy,
       onPress: () => change("resume"),
     });
-  if (kind === "obligation" && item.status !== "cancelled")
+  // Only nohmi's own guess can be wrong. The answer makes the item the person's, so detection
+  // leaves it alone, and it stays in the list where Resume brings it back.
+  if (open && item.source === "inferred") {
+    const { label, copy } = wrongGuess(item);
+    actions.push({
+      id: "wrong",
+      label,
+      icon: "cancel",
+      disabled: busy,
+      onPress: () => change(kind === "income" ? "pause" : "cancel", copy),
+    });
+  }
+  // A pattern nobody confirmed is not something to cancel yet.
+  const unconfirmed = item.status === "needs_review" && item.source === "inferred";
+  if (kind === "obligation" && item.status !== "cancelled" && !unconfirmed)
     actions.push({
       id: "cancel",
       label: "Mark cancelled",
@@ -145,7 +179,7 @@ function ItemActions({
   return <Stack.Screen options={editorActionsOptions("Recurring item actions", actions, t)} />;
 }
 
-const rowOrder = ["cost", "schedule", "pause", "resume", "cancel"];
+const rowOrder = ["cost", "schedule", "pause", "resume", "wrong", "cancel"];
 /**
  * What holding a bill or an income does, for every row of one list. The list runs the change,
  * because a paused item can leave it before the outcome arrives.
@@ -169,7 +203,7 @@ export function useRecurringHold() {
 /** One income stream, bill, subscription or savings pattern: its status, schedule and cost. */
 export function FinanceRecurringItemScreen() {
   const { kind, id } = useLocalSearchParams<{ kind?: string; id?: string }>();
-  const { query, accounts, item, account, kind: itemKind } = useRecurringItem(kind, id);
+  const { query, accounts, item, account, kind: itemKind, today } = useRecurringItem(kind, id);
   const open = item?.status === "active" || item?.status === "needs_review";
   const schedules = useRecurringSchedules(!!item);
   const schedule = item ? latestSchedule(schedules.data, { kind: itemKind, id: item.id }) : null;
@@ -186,7 +220,7 @@ export function FinanceRecurringItemScreen() {
             <Metric
               label="Expected amount"
               value={recurringAmount(item, accounts.data?.accounts)}
-              hint={recurringSummary(item)}
+              {...(open ? { hint: recurringSummary(item, today) } : {})}
             />
             {isObligation(item) && <PriceSuggestion item={item} />}
             <Card rows>

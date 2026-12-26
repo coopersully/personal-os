@@ -18,6 +18,10 @@ rules are in [action feedback](../design/feedback.md).
 - [x] On an iPhone the words had no width, so every toast was a narrow, tall shape with nothing to read. The
   library's text box has `flex: 1`, which the iPhone's layout engine combines with an "auto" basis as zero.
   Browsers do not, and the toasts had only been looked at in a browser.
+- [x] Seen in an iPhone simulator, in a Release build, every kind in light, dark and the largest text, over a
+  sheet and above the keyboard. That look found and fixed four more faults: a toast stayed after its Undo was
+  used, it sat 12 points above the round button's row, taller toasts were cramped, and the spinner was out of
+  line with the tick.
 
 ## Evidence
 
@@ -33,4 +37,4 @@ rules are in [action feedback](../design/feedback.md).
 
 ## Remaining
 
-- [ ] Look at every kind on an iPhone, in light, dark and large text.
+- [ ] Look at it on a narrow iPhone, with VoiceOver, and on a real iPhone.

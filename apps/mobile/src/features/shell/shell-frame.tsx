@@ -52,7 +52,7 @@ export function shellOwner(path: string): string | null {
 
 const workspaceHref = (id: string) => (id === "index" ? "/today" : `/${id}`);
 /** The Go menu's Command-1 to Command-5 order. */
-const railOrder = ["index", "calendar", "tasks", "mail", "finances"];
+const railOrder = ["index", "calendar", "tasks", "mail", "finances", "notes"];
 const railWorkspaces = railOrder.flatMap((id) => workspaces.filter((w) => w.id === id));
 
 function RailLink({

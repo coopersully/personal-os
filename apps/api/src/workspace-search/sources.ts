@@ -14,7 +14,12 @@ export type SearchSource = {
    * Large text searched only when `text` misses. Kept out of `text` so a mailbox of long bodies is
    * neither joined into one value nor ranked. `$term` stands for the bound pattern.
    */
-  deep?: string;
+  deep?: {
+    /** Finds every matching record at once from a trigram index, which needs three characters. */
+    indexed: string;
+    /** The same match read record by record, for the other words in records already found. */
+    each: string;
+  };
   href: string;
   state: string;
   /** An event's start as ISO text, or only its date when it lasts all day. */
@@ -34,6 +39,9 @@ const postingDay =
 /** A provider's all-day event is a date at UTC midnight; a local one starts at home's midnight. */
 const eventZone =
   "CASE WHEN t.all_day AND t.provider <> 'local' THEN 'UTC' ELSE u.planning_timezone END";
+/** Each part is a column of mail_messages_search_idx, written exactly as the index has it. */
+const messageText =
+  "m.body_text ILIKE $term OR m.from_address::text ILIKE $term OR m.to_addresses::text ILIKE $term";
 export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]> = {
   calendar: [
     source({
@@ -115,7 +123,10 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       preview: "concat(t.from_address->>'name', ' ', t.from_address->>'address', ' · ', t.snippet)",
       text: "concat(t.subject, ' ', t.snippet, ' ', t.from_address::text, ' ', t.to_addresses::text)",
       // The thread keeps a copy of its newest message, read only where no message is stored.
-      deep: "CASE WHEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id) THEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND (m.from_address::text ILIKE $term OR m.to_addresses::text ILIKE $term OR m.body_text ILIKE $term)) ELSE t.body_text ILIKE $term END",
+      deep: {
+        indexed: `t.id IN (SELECT m.thread_id FROM mail_messages m WHERE ${messageText}) OR (NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id) AND t.body_text ILIKE $term)`,
+        each: `coalesce((SELECT bool_or(${messageText}) FROM mail_messages m WHERE m.thread_id = t.id), t.body_text ILIKE $term)`,
+      },
       href: "'/mail?view=all&thread=' || t.id",
       state:
         "CASE WHEN EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role = 'spam' AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Spam' WHEN NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role IN ('inbox', 'sent', 'drafts') AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Archived' ELSE NULL END",

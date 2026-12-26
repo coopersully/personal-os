@@ -14,6 +14,7 @@ import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { standardColor } from "../appearance/look-colors";
 import { LookButton } from "../appearance/look-editor";
+import { NotesAbout } from "../notes/about";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { FormSave, FormSaveSpace } from "./form-save";
@@ -204,6 +205,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
           </Section>
         </MoreOptions>
         {goal && <Connections goal={goal} />}
+        {goal && <NotesAbout record={{ kind: "goal", id: goal.id }} />}
       </FormBody>
       <FormSaveSpace always />
       <FormSave

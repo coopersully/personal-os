@@ -17,6 +17,7 @@ const names = [
   "Comment",
   "Hand",
   "ArrowUp",
+  "ArrowDown",
   "CircleArrowUp",
   "Tags",
   "Layers",
@@ -128,6 +129,23 @@ const names = [
   "Paperclip",
   "Presentation",
   "Video",
+
+  "Bold",
+  "Italic",
+  "Link",
+  "Undo",
+  "Redo",
+  "NumberList",
+  "BulletList",
+  "Quote",
+  "Board",
+  "Text",
+  "Keyboard",
+  "ArrowLeft",
+  "ArrowRight",
+  "Play",
+  "Minus",
+  "Copy",
 ];
 const directory = resolve(import.meta.dirname, "../assets/navigation");
 await mkdir(directory, { recursive: true });

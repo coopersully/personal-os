@@ -37,7 +37,7 @@ export function SettingsHome() {
     <ScrollView
       keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="automatic"
-      style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}
+      style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
       contentContainerStyle={{ padding: 20, paddingTop: room.top + 20, paddingBottom: 40, gap: 24 }}
     >
       <SettingsSearch value={query} onChangeText={setQuery} />

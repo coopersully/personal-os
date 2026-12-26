@@ -69,6 +69,7 @@ export function Screen({
       <View style={{ flex: 1, overflow: "hidden" }}>
         {scroll ? (
           <KeyboardScrollView
+            style={room.clear}
             bounces={bounces}
             {...(Platform.OS === "web" && fadingScrollbar ? { dataSet: { fadingScroll: "" } } : {})}
             refreshControl={

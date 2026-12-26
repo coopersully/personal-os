@@ -1,10 +1,24 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — Notes, a fifth workspace
+
+- Write pages made of blocks, with Markdown marks or `/`. Put pages inside pages, or turn a set of them into
+  a collection shown as a list, table or board.
+- Any line can be a real task, project, goal, event, email or account. Those records list the pages about
+  them, except accounts, and start a new one with **Add note**.
+- Paste or copy Markdown and HTML. HTML, CSS, JavaScript and TypeScript run when you press **Run**; the Mac app
+  opens the browser for scripts.
+- Unsent words stay on the device, edits from two devices join, and each page keeps its history.
+- Agents read and write pages with `notes:read` and `notes:write`, and never see a page hidden from them.
+- Needs a new iPhone build. See the [checklist](../issues/notes-workspace.md).
+
 ## 2026-12-25 — Toasts you can read on iPhone
 
 - Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a
   narrow, tall shape with no room for the words. The fix is in the app, so it needs a new iPhone build. See
   the [checklist](../issues/toast-redesign.md).
+- A toast leaves as soon as its button is used, sits level with the round button above the dock, and has more
+  room around longer words. Checked in an iPhone simulator.
 
 ## 2026-12-25 — Cloud storage: iCloud, Google and Dropbox in one place
 
@@ -29,6 +43,15 @@
 - A check outside nohmi opens an issue when nohmi stops answering, and closes it when it is back.
 - **Account and devices** in Settings is now **Account and sign-ins**. See the
   [checklist](../issues/devices.md). No reporter is installed yet, and the iPhone pages need a new build.
+
+## 2026-12-25 — Calendar's agenda is a timeline, and it knows about lunch
+
+- Agenda, and the rest of today on Next, read top to bottom: a time, a dot in the calendar's color, what
+  happens and how long. Today marks now, folds what is over and says what is free.
+- All-day events are chips above the timeline, with "day 6 of 8" when they last longer.
+- A meal on the calendar counts as that meal and as a break. An event named Work no longer fills the day.
+- Repeating iCloud and nohmi events show on every day they happen, and Notion Calendar's "Busy" copies
+  fold again. See the [checklist](../issues/calendar-agenda-timeline.md).
 
 ## 2026-12-25 — A switch that closes Google mail and events to agents
 

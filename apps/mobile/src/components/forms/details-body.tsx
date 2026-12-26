@@ -18,7 +18,7 @@ export function DetailsBody({
   return (
     <KeyboardScrollView
       contentInsetAdjustmentBehavior="automatic"
-      style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}
+      style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
       contentContainerStyle={{
         padding: spacing.page,
         paddingTop: room.top + spacing.page,

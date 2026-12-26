@@ -4,12 +4,13 @@ import { Platform } from "react-native";
 import { useAuth } from "../features/auth/context";
 import { useBrowserMailSearch } from "../features/mail/header-search";
 import { usePrivateMailSearch } from "../features/mail/private-search";
+import { useNoteSearch } from "../features/notes/search";
 import { useTaskSearch } from "../features/tasks/data";
 import type { Workspace } from "./current-workspace";
 
 /**
- * The search a page does in its own list. Tasks and Accounts filter what they show and Mail asks
- * the server; `text` is undefined on every other page, which has nothing to filter.
+ * The search a page does in its own list. Tasks and Accounts filter what they show, Mail and Notes
+ * ask the server; `text` is undefined on every other page, which has nothing to filter.
  */
 export function usePageSearch(path: string, workspace: Workspace, isSettings = false) {
   const { state: auth, session } = useAuth();
@@ -33,6 +34,9 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   const mailRoute = browserMail?.route ?? mailSearch;
   const mailText = isMail ? privateSearch.read(mailRoute) : "";
   const taskSearch = useTaskSearch();
+  const noteSearch = useNoteSearch();
+  const isNotes =
+    !isSettings && workspace.id === "notes" && path !== "/notes/page" && path !== "/notes/trash";
   // The address settles after each keystroke, so the field shows what was typed until it does.
   const address = isFinanceAccounts ? accountSearch : isTaskAddress ? q : undefined;
   const [typed, setTyped] = useState<string>();
@@ -54,6 +58,7 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
         });
     } else if (isTaskAddress) router.setParams({ q: value || undefined });
     else if (isTasks) taskSearch.setSearch(value);
+    else if (isNotes) noteSearch.change(value);
   };
   return {
     /** What the page's own search is about, in words. */
@@ -65,12 +70,17 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
           ? (mailText ?? "")
           : isTasks
             ? taskSearch.search
-            : undefined,
+            : isNotes
+              ? noteSearch.text
+              : undefined,
     /** A Mail reference from an earlier session can no longer be edited. */
     editable: !isMail || !browserMail || mailText !== undefined,
     change,
     /** Forgets what was typed but has not reached the address. */
     settle: () => setTyped(undefined),
-    clearTasks: () => taskSearch.setSearch(""),
+    clearTasks: () => {
+      taskSearch.setSearch("");
+      noteSearch.change("");
+    },
   };
 }

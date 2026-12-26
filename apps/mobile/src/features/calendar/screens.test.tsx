@@ -217,10 +217,10 @@ afterEach(() => {
 it("shows today as all-day events above a timeline that marks overlapping events", async () => {
   mount(<CalendarRoute />);
   expect(screen.getByRole("progressbar")).toBeVisible();
-  expect(await screen.findByText("All day")).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^Founders day, All day/ })).toBeVisible();
   expect(shownDay()).toBe("Fri, Nov 13");
   expect(ranges()).toEqual(["11-08→11-15"]);
-  expect(screen.getByRole("button", { name: /Founders day/ })).toHaveTextContent("All day · Work");
+  expect(screen.getByRole("button", { name: "Founders day, All day, Work" })).toBeVisible();
   expect(
     screen.getByRole("button", {
       name: "Standup, 9:00 AM – 9:30 AM, Work, overlaps another event",
@@ -250,7 +250,7 @@ it("routes calendar dates and all view choices through the browser URL owner", a
       browser={{ day: { year: 2026, month: 11, day: 13 }, view: "Day", setDay, setView }}
     />,
   );
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   press("Next day");
   expect(setDay).toHaveBeenCalledWith({ year: 2026, month: 11, day: 14 });
   for (const view of ["Agenda", "Week", "Month"]) {
@@ -261,7 +261,7 @@ it("routes calendar dates and all view choices through the browser URL owner", a
 
 it("moves between days with the arrows, the week strip and Today", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   const today = screen.getByRole("button", {
     name: "Friday, November 13, today, has events",
   });
@@ -274,7 +274,7 @@ it("moves between days with the arrows, the week strip and Today", async () => {
   press("Next day");
   expect(shownDay()).toBe("Sat, Nov 14");
   expect(screen.getByRole("button", { name: "Night train, Until 1:00 AM, Work" })).toBeVisible();
-  expect(screen.queryByText("All day")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Founders day/ })).toBeNull();
   expect(ranges()).toEqual(["11-08→11-15"]);
 
   press("Next day");
@@ -343,7 +343,7 @@ it("starts the week strip on the account's chosen weekday", async () => {
     preferences: { weekStartsOn: "monday" },
   });
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   expect(h.api.getWorkspaceSettings).toHaveBeenCalledWith("calendar");
   expect(ranges()).toEqual(["11-09→11-16"]);
   const strip = screen
@@ -357,17 +357,17 @@ it("starts the week strip on the account's chosen weekday", async () => {
   h.api.listEvents.mockClear();
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   expect(ranges()).toEqual(["11-08→11-15"]);
 });
 
 it("keeps the last events on screen while another week or view loads", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   h.api.listEvents.mockReturnValue(new Promise(() => {}));
 
   press("Agenda");
-  expect(screen.getByRole("button", { name: /^Standup/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Review/ })).toBeVisible();
   expect(screen.queryByRole("progressbar")).toBeNull();
 
   press("Day");
@@ -382,7 +382,7 @@ it("keeps the last events on screen while another week or view loads", async () 
 
 it("follows the account's day when the app returns to the foreground", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   vi.setSystemTime(new Date("2026-11-14T15:00:00.000Z"));
   act(() => h.foreground?.("background"));
   expect(shownDay()).toBe("Fri, Nov 13");
@@ -394,7 +394,7 @@ it("follows the account's day past midnight while Calendar stays open", async ()
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date("2026-11-14T04:58:30.000Z")); // 11:58 PM in New York
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   act(() => void vi.advanceTimersByTime(60_000));
   expect(shownDay()).toBe("Fri, Nov 13");
   act(() => void vi.advanceTimersByTime(60_000));
@@ -403,18 +403,31 @@ it("follows the account's day past midnight while Calendar stays open", async ()
 
 it("lists a bounded agenda from the chosen day, grouped by day", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   press("Agenda");
-  expect(await screen.findByText("Today · Fri, Nov 13")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Tomorrow" })).toBeVisible();
   expect(ranges()).toEqual(["11-08→11-15", "11-13→11-27"]);
-  expect(screen.getByText("Saturday, November 14")).toBeVisible();
+  // The page title names the first day once.
+  expect(screen.getAllByRole("heading", { name: "Today" })).toHaveLength(1);
   expect(screen.queryByRole("button", { name: /Wednesday, November 11/ })).toBeNull();
   const rows = screen.getAllByRole("button").map((row) => row.textContent);
-  expect(rows).toContain("Founders dayAll day · Work");
-  expect(rows).toContain("Standup9:00 AM – 9:30 AM · Room 4 · Video call · Work");
-  expect(rows).toContain("Review9:15 AM – 10:15 AM · Tentative · Work");
-  expect(rows).toContain("Lunch12:00 PM – 1:00 PM · Cancelled · Personal");
-  expect(rows).toContain("Night trainUntil 1:00 AM · Work");
+  // 10:00 AM: Standup is over and folded, Review is on, and the rest follows.
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      "Founders day",
+      "Earlier today, 1 event",
+      "9:15 AMReviewTentative · Now, 15 min left",
+      "12:00 PMLunchCancelled · 1 hr",
+      "11:00 PMNight trainUntil 1:00 AM the next day",
+      "Night trainUntil 1:00 AM",
+    ]),
+  );
+  expect(screen.getByLabelText("Now, 10:00 AM")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+  press("Earlier today, 1 event");
+  expect(screen.getByRole("button", { name: /^Standup/ })).toHaveTextContent(
+    "9:00 AMStandup30 min · Room 4 · Video call",
+  );
 
   h.api.listEvents.mockResolvedValue([]);
   press("Next day");
@@ -537,7 +550,7 @@ it("offers a retry after a failed read and one notice for a failed pull-to-refre
   h.api.listEvents.mockRejectedValueOnce(new Error("offline"));
   mount(<CalendarRoute />);
   press(await screen.findByText("Retry loading").then(() => "Retry loading"));
-  expect(await screen.findByText("All day")).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^Founders day, All day/ })).toBeVisible();
 
   press("Pull to refresh");
   await waitFor(() => expect(h.api.listEvents).toHaveBeenCalledTimes(3));
@@ -545,7 +558,19 @@ it("offers a retry after a failed read and one notice for a failed pull-to-refre
   h.api.listEvents.mockRejectedValueOnce(new Error("offline"));
   press("Pull to refresh");
   await waitFor(() => expect(h.refreshFailed).toHaveBeenCalledTimes(1));
-  expect(screen.getByText("All day")).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Founders day/ })).toBeVisible();
+});
+
+it("rereads today's free time when the agenda is pulled to refresh", async () => {
+  const today = vi.fn().mockRejectedValue(new Error("offline"));
+  (h.api as Record<string, unknown>).getCalendarToday = today;
+  mount(<CalendarRoute />);
+  press("Agenda");
+  await waitFor(() => expect(today).toHaveBeenCalledTimes(1));
+  await screen.findByRole("button", { name: /^Founders day/ });
+  press("Pull to refresh");
+  await waitFor(() => expect(today).toHaveBeenCalledTimes(2));
+  expect(h.refreshFailed).not.toHaveBeenCalled();
 });
 
 it("asks for a timezone before reading any events", () => {
@@ -878,7 +903,7 @@ it.each(["Day", "Agenda", "Week"])(
       mount(<CalendarRoute />);
       if (view === "Agenda") press("Agenda");
     }
-    await screen.findByRole("button", { name: /^Standup/ });
+    await screen.findByRole("button", { name: /^Review/ });
     press("Choose calendars");
     h.api.applyCalendarSelection.mockRejectedValue(new Error("lost acknowledgment"));
     h.api.listCalendars.mockRejectedValue(new Error("source offline"));
@@ -890,7 +915,7 @@ it.each(["Day", "Agenda", "Week"])(
       ),
     );
     press("Close");
-    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
     expect(screen.queryByText("Room 4")).toBeNull();
     expect(screen.queryByRole("button", { name: /Join|Directions/ })).toBeNull();
     const retry = await screen.findByRole("button", { name: "Retry loading" });
@@ -901,11 +926,11 @@ it.each(["Day", "Agenda", "Week"])(
     expect(screen.queryByText(/No free time|Nothing scheduled/)).toBeNull();
     h.api.listCalendars.mockResolvedValue([{ ...work, isSelected: false }, personal, holidays]);
     h.api.listEvents.mockResolvedValue([
-      { ...standup, id: "personal-check", calendarId: "personal", title: "Personal check" },
+      { ...review, id: "personal-check", calendarId: "personal", title: "Personal check" },
     ]);
     fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
     await screen.findByRole("button", { name: /^Personal check/ });
-    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
     expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce();
   },
 );

@@ -656,6 +656,7 @@ export function TaskListScreen({
         />
       )}
       <FlatList
+        style={room.clear}
         data={items}
         keyExtractor={itemKey}
         keyboardShouldPersistTaps="handled"

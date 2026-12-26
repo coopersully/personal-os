@@ -123,7 +123,7 @@ Anything else appears without motion.
 
 | Moment | Use | Time |
 | --- | --- | --- |
-| Another workspace opens | `WorkspaceStage` fades the page in over the last one | 180 ms |
+| Another workspace opens | `WorkspaceStage` fades the upper of the two pages: iOS stacks them in menu order, so the new page fades in over the last one, or the last one fades out over it | 180 ms |
 | A page opens, or its answer arrives | `KeyElement`: up 12 points and from 90% with a slight overshoot | 340 ms, the drawing 60 ms after the words |
 | Content replaces a `Placeholder` | `Arrive` in place of the block’s outer `View`, a fade in place. Shared cards, sections and rows already do | 320 ms, 30 ms between blocks |
 | A placeholder waits | `Pulse`, inside `Placeholder` | After 150 ms, in over 200 ms, then a slow breath |

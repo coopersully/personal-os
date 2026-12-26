@@ -683,7 +683,16 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   const links = Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
     link.getAttribute("aria-label"),
   );
-  expect(links).toEqual(["Today", "Calendar", "Tasks", "Mail", "Finances", "Messages", "Settings"]);
+  expect(links).toEqual([
+    "Today",
+    "Calendar",
+    "Tasks",
+    "Mail",
+    "Finances",
+    "Notes",
+    "Messages",
+    "Settings",
+  ]);
   expect(screen.getByRole("link", { name: "Tasks" }).querySelector("[data-icon]")).toHaveAttribute(
     "data-filled",
     "true",

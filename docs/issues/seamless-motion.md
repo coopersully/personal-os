@@ -40,7 +40,41 @@ Cooper approved these on December 25 from two mockups.
 - The real drawings and waiting states rendered in Chromium at 390 points wide. This found and fixed
   two hard edges: Mail's rings and the level behind the spending climb.
 
+## Found in the simulator, December 25
+
+All 20 switches were recorded twice on a build of `ac15a9a` with demo data.
+
+- [x] Going back up the menu cut instead of fading, and the old page could return for a moment. iOS
+  stacks the kept pages in menu order (react-native-screens drops the tabs' `zIndex`), so the new page
+  was fading in under the old one. Now only the upper page fades, in either direction.
+- [x] Finances flashed at full strength before its fade. The opacity was swapped at the moment of the
+  switch. Each page now already rests at the opacity its first frame needs.
+- [x] The key element showed in place for a frame before it popped, and a drawing left a gap beside it
+  while it grew. It starts in the first frame, and a drawing grows only in height.
+- The clock changes color over 0.4 seconds, a little longer than the fade. That is iOS's own
+  crossfade, started by react-native-screens. Left as it is.
+
+With answers slowed to three seconds:
+
+- [x] Mail's “Inbox” was pushed down when the groups arrived. It now waits for them.
+- [x] Finances' next bills were pushed down by the payday row. They now arrive together.
+- [x] Mail's waiting list never said “Still loading…”. It does now.
+- A Calendar question found after the page is drawn from saved events still goes above the day. The
+  saved day is worth more than holding the page back, and the other workspaces load ahead of time, so
+  this shows only on a slow first open.
+
+On the fixed build (`ce77004`), all 20 switches faded cleanly in both directions, and so did four
+switches in a row each way. Two things were left, fixed after that recording:
+
+- [x] With Reduce Motion, going back up the menu showed an empty screen for a moment. The old page now
+  stays solid until the tabs have taken it away.
+- [x] A drawing showed in its final place for a frame before it dropped and rose. Its short hold is now
+  part of the animation instead of a delay before it.
+- [x] At the largest text size, the switches on a ritual's setup page were far larger than its steps.
+
 ## Remaining
 
-- [ ] Record every workspace switch in the iPhone simulator, with fast, normal and slow answers: the
-  first frame of the fade, scroll position, the status bar, Back, and the bar around Mail.
+- [ ] Look at three details in the simulator: going back with Reduce Motion, the first frame of a
+  drawing, and the loading fixes above.
+- [ ] A tap during a pop, Back, the scroll position on Tasks and Finances, and the drawings in dark mode.
+- [ ] Open a due ritual at the largest text size. Only its setup page has been seen that way.

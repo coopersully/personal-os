@@ -113,6 +113,13 @@ describe("events that reach nohmi more than once", () => {
     ).toHaveLength(2);
   });
 
+  it("folds the copy when Google keeps Notion's line as HTML", () => {
+    const notes =
+      'Event blocked with <b><a href="https://www.notion.com/product/calendar">Notion Calendar</a></b>.';
+    const copy = event("copy", "work", { title: "Busy", notes });
+    expect(shown(copy, event("dinner", "personal", { title: "Dinner" }))).toEqual(["dinner"]);
+  });
+
   it("joins one flight added by two apps minutes apart, with its Notion copy", () => {
     const gmail = event("gmail", "personal", { title: "Flight to Chicago (AA 1234)" });
     const flighty = event("flighty", "invites", {

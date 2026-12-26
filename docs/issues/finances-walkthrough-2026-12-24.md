@@ -60,7 +60,7 @@ the same data, and setup that repeats itself and stalls at the end.
 
 - [ ] Overview leads with what is left until payday, then the next bills and what needs an answer.
 - [ ] Card debt sits directly under the amount left to spend.
-- [ ] Income and Bills lead with active items, collapse the rest, and never call a past date "Next".
+- [x] Income and Bills lead with active items, collapse the rest, and never call a past date "Next".
 - [ ] Budget groups say "no limit set" instead of a zero limit.
 - [ ] Replace category codes, internal line names and agent notes with plain words.
 - [ ] Page titles match the sidebar.
@@ -134,8 +134,8 @@ disconnected bank end to end, and duplicate accounts.
 - [x] Twice-monthly bills count once a month. Monthly totals, the cash reserve and money set aside before
       payday now follow the schedule the person confirmed.
 - [x] Monthly pay due on the 1st but paid early on weekends is now learned as the 1st, not the 30th.
-- [ ] A month-end bill paid a day or two late can settle on the 28th after February. Keep the original
-      due day.
+- [x] A month-end bill paid a day or two late settled on the 28th after February. nohmi now keeps the
+      day the bill was due on.
 - [x] Budget groups left out spending with no category without saying so. It now has its own row.
 - [x] The agent read an unknown goal balance as zero. It is now empty until someone confirms it.
 - [x] The Finances summary and Mac widget showed $0 saved for a goal nobody had confirmed. They now show
@@ -204,8 +204,10 @@ Found while cleaning up a real account with a year of history.
 ### Correcting nohmi
 
 - [ ] Offer to remember a corrected category, and allow renaming a merchant.
-- [ ] Add "Not a bill" and "Not income".
-- [ ] "Change cost" must let the cost change.
+- [x] Add "Not a bill" and "Not income". They show on a pattern nohmi guessed, on its page and when
+      its row is held. nohmi stops expecting it and never guesses it again; Resume brings it back.
+      Deposits already received still count as income until their category changes.
+- [x] "Change cost" lets the cost change.
 - [x] Editing, pausing or resuming a goal keeps its confirmed progress.
 - [ ] Confirm goal progress and match payments in plain words, prefilled, with no required reasons.
 - [ ] Add Undo to goals, account edits, notes, dates, limits and paused bills.

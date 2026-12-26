@@ -61,6 +61,7 @@ vi.mock("./calendar-picker", () => ({ CalendarPicker: () => null }));
 vi.mock("./month-picker", () => ({ MonthPicker: () => null }));
 vi.mock("./phone-calendar", () => ({ PhoneCalendar: () => null }));
 vi.mock("./task-items", () => ({ DayTaskItems: () => null }));
+vi.mock("./agenda-days", () => ({ AgendaDays: () => null }));
 vi.mock("./today-view", () => ({ TodayView: () => null }));
 vi.mock("./data", () => ({
   useCalendarScope: () => ({ timeZone: zone }),

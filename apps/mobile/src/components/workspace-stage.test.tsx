@@ -10,8 +10,9 @@ import { WorkspaceStage } from "./workspace-stage";
 
 type Options = {
   transitionSpec: { config: { duration: number } };
-  sceneStyleInterpolator: (at: object) => { sceneStyle: { opacity: number[] } };
+  sceneStyleInterpolator: () => { sceneStyle: { opacity: unknown } };
 };
+type Fade = { value: number };
 type TabsProps = {
   children?: ReactNode;
   tabBar: (props: object) => ReactNode;
@@ -26,6 +27,9 @@ const h = vi.hoisted(() => ({
   opens: (_path: string): boolean => true,
   app: { currentState: "active" },
   tabs: undefined as unknown,
+  /** The workspace the tabs themselves have open. */
+  open: "index",
+  fades: [] as { value: number; to: number; duration: number; delay?: number }[],
 }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -37,6 +41,25 @@ vi.mock("react-native", async () => ({
   Platform: { OS: "ios" },
   AppState: h.app,
   Easing: { out: () => 0, quad: 0 },
+  Animated: {
+    Value: class {
+      constructor(public value: number) {}
+    },
+    timing: (
+      item: { value: number },
+      { toValue: to, duration, delay }: Record<string, number>,
+    ) => ({
+      start: () => {
+        h.fades.push({
+          value: item.value,
+          to: to as number,
+          duration: duration as number,
+          ...(delay && { delay }),
+        });
+        item.value = to as number;
+      },
+    }),
+  },
 }));
 vi.mock("expo-router", () => ({
   router: { replace: h.replace, prefetch: h.prefetch },
@@ -64,7 +87,10 @@ vi.mock("expo-router/js-tabs", () => {
             </section>
           ))}
         {props.tabBar({
-          state: { routes: [{ key: "tasks-1", name: "tasks" }] },
+          state: {
+            index: ["index", "tasks", "mail"].indexOf(h.open),
+            routes: ["index", "tasks", "mail"].map((name) => ({ key: `${name}-1`, name })),
+          },
           descriptors: { "tasks-1": { route: { key: "tasks-1" } } },
           navigateToTab: h.navigateToTab,
         })}
@@ -109,6 +135,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   h.path = "/";
+  h.open = "index";
   h.opens = () => true;
   h.app.currentState = "active";
   reads.length = 0;
@@ -137,22 +164,54 @@ it("keeps every workspace in place and says which one is shown", async () => {
 
 it("declares every workspace, because the tabs leave out any page that isn't", () => {
   render(stage(new QueryClient()));
-  expect(declared(tabs())).toEqual(["index", "tasks", "mail", "finances", "calendar"]);
+  expect(declared(tabs())).toEqual(["index", "tasks", "mail", "finances", "calendar", "notes"]);
 });
 
-it("fades the new page in over the old one, which stays solid", () => {
-  render(stage(new QueryClient()));
-  const current = {
-    progress: { interpolate: ({ outputRange }: { outputRange: number[] }) => outputRange },
-  };
-  const options = (name: string) => tabs().screenOptions({ route: { name } });
+it("fades only the upper of the two pages, because iOS stacks them in menu order", () => {
+  const view = render(stage(new QueryClient()));
   const opacity = (name: string) =>
-    options(name).sceneStyleInterpolator({ current }).sceneStyle.opacity;
-  expect(opacity("index")).toEqual([0, 1, 0]);
-  expect(opacity("tasks")).toEqual([1, 1, 1]);
-  expect(options("index").transitionSpec.config.duration).toBe(180);
+    (tabs().screenOptions({ route: { name } }).sceneStyleInterpolator().sceneStyle.opacity as Fade)
+      .value;
+  const all = () => ["index", "tasks", "mail", "finances", "calendar"].map(opacity);
+  const go = (name: string) => {
+    h.fades.length = 0;
+    h.open = name;
+    view.rerender(stage(new QueryClient()));
+    return h.fades.map(({ value, ...fade }) => ({ ...fade, from: value }));
+  };
+  // Before any switch, each page is already as its first frame needs it.
+  expect(all()).toEqual([1, 0, 0, 0, 0]);
+  // Later in the menu: the new page fades in on top, and the one between them is out of sight.
+  expect(go("mail")).toEqual([
+    { from: 1, to: 1, duration: 0 },
+    { from: 0, to: 1, duration: 0 },
+    { from: 0, to: 1, duration: 180 },
+  ]);
+  expect(all()).toEqual([1, 1, 1, 0, 0]);
+  // Earlier: the old page is on top, so it fades out over the new one, which is solid.
+  // A page that is still fading in when it becomes the lower one is made solid.
+  expect(go("tasks")).toEqual([
+    { from: 1, to: 1, duration: 0 },
+    { from: 1, to: 0, duration: 180 },
+  ]);
+  expect(all()).toEqual([1, 1, 0, 0, 0]);
+  // Drawing the same page again fades nothing.
+  expect(go("tasks")).toEqual([]);
+  // The page that is left is still drawn when the fade ends.
+  const kept = () =>
+    tabs().screenOptions({ route: { name: "mail" } }).transitionSpec.config.duration;
+  expect(kept()).toBeGreaterThan(180);
   setMotionStill(true);
-  expect(options("index").transitionSpec.config.duration).toBe(0);
+  // With Reduce Motion the tabs swap the pages, and the old one stays solid until it is gone.
+  expect(go("index")).toEqual([
+    { from: 1, to: 1, duration: 0 },
+    { from: 1, to: 0, duration: 0, delay: 1_000 },
+  ]);
+  expect(go("tasks")).toEqual([
+    { from: 1, to: 1, duration: 0 },
+    { from: 0, to: 1, duration: 0 },
+  ]);
+  expect(kept()).toBe(0);
 });
 
 it("opens a workspace on the page it was left on", () => {
@@ -174,7 +233,7 @@ it("loads the other workspaces one by one, only when it is quiet and they may be
   await pass(1_200);
   expect(h.prefetch.mock.calls).toEqual([["/tasks"]]);
   await pass(10_000);
-  expect(h.prefetch.mock.calls).toEqual([["/tasks"], ["/finances"], ["/calendar"]]);
+  expect(h.prefetch.mock.calls).toEqual([["/tasks"], ["/finances"], ["/calendar"], ["/notes"]]);
 });
 
 it("rereads what went stale when a workspace is opened again, and nothing else", async () => {

@@ -145,8 +145,8 @@ describe("App Shortcuts", () => {
     const bundle = readFileSync(join(widgets, "MailNeedsYouWidget.swift"), "utf8");
     expect(bundle).toMatch(/MailNeedsYouWidget\(\)\s*TodayWidget\(\)/);
     const today = readFileSync(join(widgets, "TodayWidget.swift"), "utf8");
-    expect(today).toContain(
-      ".supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular])",
+    expect(today.replace(/\s+/g, " ")).toContain(
+      ".supportedFamilies([ .systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular, .accessoryCircular, ])",
     );
   });
 });

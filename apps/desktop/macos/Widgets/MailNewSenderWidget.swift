@@ -189,101 +189,75 @@ struct MailNewSenderProvider: TimelineProvider {
     generatedAt: ISO8601DateFormatter().string(from: Date()))
 }
 
-/// The layout, separate from WidgetKit's environment so it can be rendered and checked outside a
-/// widget host. `interactive` is false only in those renders.
+/// The layout, separate from the provider so it can be rendered and checked outside a widget host.
 struct MailNewSenderContent: View {
   let entry: MailNewSenderEntry
-  var interactive = true
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      switch entry.state {
-      case .ready(let glance, let stale):
-        Text(MailScreeningText.heading(glance)).font(.headline)
-          .foregroundStyle(MailWidgetBackend.mailAccent)
-        if let sender = glance.nextNewSender {
-          question(sender)
-        } else {
-          Spacer(minLength: 0)
-          Text(glance.checkedAt == nil ? "Mail is still checking." : "No new senders.")
-            .font(.title3.weight(.semibold))
-          Spacer(minLength: 0)
+    switch entry.state {
+    case .message(let message): WidgetPicture(story: .mail(message), family: .systemMedium)
+    case .signedOut: WidgetPicture(story: .mailSignedOut, family: .systemMedium)
+    case .ready(let glance, let stale):
+      if let sender = glance.nextNewSender {
+        ask(sender, glance, stale: stale)
+      } else {
+        WidgetPicture(story: MailStory.newSender(glance, stale: stale), family: .systemMedium) {
+          frame in
+          if let answer = entry.answer { undo(answer, frame) }
         }
-        footer(stale: stale)
-      case .signedOut:
-        heading
-        Spacer(minLength: 0)
-        Text("Open nohmi to sign in").font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
-      case .message(let text):
-        heading
-        Spacer(minLength: 0)
-        Text(text).font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
       }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
-  private var heading: some View {
-    Text("New sender").font(.headline).foregroundStyle(MailWidgetBackend.mailAccent)
-  }
-  @ViewBuilder private func question(_ sender: MailGlanceNewSender) -> some View {
-    let named = sender.name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-    let who = VStack(alignment: .leading, spacing: 1) {
-      Text(named ? sender.name! : sender.address).font(.subheadline.weight(.semibold))
-        .lineLimit(1)
-      if named {
-        Text(sender.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+
+  private func ask(_ sender: MailGlanceNewSender, _ glance: MailGlance, stale: Bool) -> some View {
+    var story = MailStory.newSender(glance, stale: stale)
+    // The answer to undo takes the envelope's place.
+    if entry.answer != nil { story.art = { _, _ in [] } }
+    return WidgetPicture(story: story, family: .systemMedium, wordsWidth: 126) { frame in
+      if let answer = entry.answer { undo(answer, frame) }
+      let name = MailStory.senderName(sender)
+      WidgetQuestion(
+        title: "Hear from \(name)?",
+        detail: name == sender.address ? sender.subject : sender.address,
+        secondDetail: name == sender.address ? nil : sender.subject, frame: frame
+      ) {
+        answerButton("No", sender, .screenOut, frame)
+        answerButton("Yes", sender, .letIn, frame)
       }
-      Text(sender.subject).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-    }
-    if interactive {
-      Link(destination: MailWidgetBackend.threadURL(sender.threadId)) { who }
-    } else {
-      who
-    }
-    Spacer(minLength: 0)
-    HStack(spacing: 8) {
-      Text("Let them into your inbox?").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-      Spacer(minLength: 4)
-      answerButton("No", sender, .screenOut)
-      answerButton("Yes", sender, .letIn)
     }
   }
+
   @ViewBuilder private func answerButton(
-    _ title: String, _ sender: MailGlanceNewSender, _ answer: MailSenderAnswerOption
+    _ title: String, _ sender: MailGlanceNewSender, _ answer: MailSenderAnswerOption,
+    _ frame: WidgetFrame
   ) -> some View {
-    let label = Text(title).font(.caption.weight(.semibold)).frame(minWidth: 28)
-    if interactive, let identity = entry.identity {
+    let face = WidgetAnswer(
+      title: title, color: answer == .letIn ? Color(hex: 0xd4005a) : nil, frame: frame)
+    if let identity = entry.identity {
       Button(
         intent: AnswerNewSenderFromWidgetIntent(
           address: sender.address, name: sender.name, answer: answer, identity: identity)
-      ) { label }
-      .buttonStyle(.bordered)
+      ) { face }
+      .buttonStyle(.plain)
       .accessibilityLabel(answer == .letIn ? "Yes, let them in" : "No, screen them out")
     } else {
-      label.padding(.horizontal, 8).padding(.vertical, 3)
-        .background(.quaternary, in: Capsule())
+      face
     }
   }
-  @ViewBuilder private func footer(stale: Bool) -> some View {
-    if entry.answer != nil || stale {
-      HStack(spacing: 6) {
-        if let answer = entry.answer {
-          Text(answer.summary).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-          if interactive {
-            Button(intent: UndoNewSenderAnswerIntent(answer)) {
-              Text("Undo").font(.caption2.weight(.semibold))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(MailWidgetBackend.mailAccent)
-          }
-        }
-        if stale {
-          Spacer(minLength: 4)
-          Text("May be outdated").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        }
-      }
+
+  private func undo(_ answer: MailScreenAnswer, _ frame: WidgetFrame) -> some View {
+    WidgetUndo(summary: answer.summary, frame: frame) {
+      Button(intent: UndoNewSenderAnswerIntent(answer)) { WidgetUndoLabel() }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Undo: \(answer.summary)"))
     }
+  }
+
+  /// The question opens the message itself.
+  static func url(_ entry: MailNewSenderEntry) -> URL {
+    if case .ready(let glance, _) = entry.state, let sender = glance.nextNewSender {
+      return MailWidgetBackend.threadURL(sender.threadId)
+    }
+    return MailWidgetBackend.mailURL
   }
 }
 
@@ -292,11 +266,11 @@ struct MailNewSenderWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: MailNewSenderProvider()) { entry in
       MailNewSenderContent(entry: entry)
-        .containerBackground(.background, for: .widget)
-        .widgetURL(MailWidgetBackend.mailURL)
+        .widgetURL(MailNewSenderContent.url(entry))
     }
     .configurationDisplayName("New sender")
     .description("Let a new sender into your inbox, or screen them out, right from the widget.")
     .supportedFamilies([.systemMedium])
+    .contentMarginsDisabled()
   }
 }

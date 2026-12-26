@@ -284,11 +284,12 @@ export function OverviewPicturePage() {
         }`;
   const { glance, words, picture } = useOverviewPicture(cash);
   const [dropped] = droppedAccounts(accounts.data?.accounts);
-  const suggested = usePayday().data?.suggestedPaycheck;
+  const payday = usePayday().data;
+  const suggested = payday?.suggestedPaycheck;
   const summary = usePictureSummary({
     workspace: "finances",
     // The answer rests on the paycheck and on every account, so a question about those goes first.
-    words: suggested || dropped ? null : words,
+    words: suggested || payday?.changedPaycheck || dropped ? null : words,
     menu: [
       {
         id: "bills",

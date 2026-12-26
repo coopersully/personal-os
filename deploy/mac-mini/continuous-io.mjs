@@ -7,6 +7,7 @@ import {
   assertWritersStopped,
   backup,
   loadRuntime,
+  pruneBackups,
   run,
   start,
   stop,
@@ -263,6 +264,7 @@ export function controllerIO(repository, overrides = {}) {
     stop,
     writersStopped: assertWritersStopped,
     backup,
+    pruneBackups,
     start,
     publish: (runtime) => runtime.compose(["up", "-d", "--wait", "tunnel"], { timeout: 180_000 }),
     containers: async (runtime) => {

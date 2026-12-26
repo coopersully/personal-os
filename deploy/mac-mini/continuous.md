@@ -253,8 +253,12 @@ the release namespace at installation avoids that.
   bounded restart history, one latest transaction and redacted failure codes.
   `continuous-errors.log` retains at most 100 sanitized outer errors. Both are
   owner-only. This is local observability; there is no offsite alert or backup.
-  Encrypted backups accumulate until attended cleanup; no production recovery
-  material is pruned or deleted automatically. Release images (about 820 MB per
+  Each completed switch keeps the five newest encrypted backups and the newest of
+  each of the last seven UTC days, and deletes the others with their manifests. It
+  deletes nothing when the backup it just made is missing, and never touches a
+  backup without a manifest, any other file, or anything outside `backups`.
+  Deleted backups can't be recovered. A failure records `backupRetentionError:
+  backup-retention-failed` in `status` and never blocks a release. Release images (about 820 MB per
   revision) and Docker build cache are bounded as described in **Docker disk
   headroom**.
 

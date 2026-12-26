@@ -21,6 +21,7 @@ import { Arrive } from "../../components/motion";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
 import { useShown } from "../../navigation/shown";
@@ -109,7 +110,7 @@ export { Copy } from "../../components/copy";
 export function BackRow({ title, onPress }: { title: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => ({
@@ -122,7 +123,7 @@ export function BackRow({ title, onPress }: { title: string; onPress: () => void
     >
       <Chevron testID="back-arrow" direction="left" size="button" color={t.ink} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
-    </Pressable>
+    </RowPressable>
   );
 }
 /** The small + that adds a record to the list it heads. */
@@ -276,9 +277,9 @@ export function Metric({
     </Card>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" onPress={onPress}>
+    <RowPressable accessibilityRole="button" onPress={onPress}>
       {content}
-    </Pressable>
+    </RowPressable>
   ) : (
     content
   );

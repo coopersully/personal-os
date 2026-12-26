@@ -13,18 +13,23 @@ December 25, 2026.
 - [x] A new summary opens by itself once. The device remembers the last one dismissed, per account.
 - [x] One shared part for every workspace: `page-summary.ts` and `summary-overlay.tsx`.
 
+- [x] Seen in a Release build on a simulator: switching pages, the summary, and scrolling, in light and dark.
+- [x] The approved Mac layout, in the browser and the Mac app: the drawing opens the list, and the summary
+  lies over the list only. Seen with sample data in light, dark, narrow and wide windows.
+
 ## Remaining
 
-- [ ] See it in a Release build on a simulator: switching pages, the summary, and scrolling.
-- [ ] Bring the approved Mac layout to the browser and the Mac, which keep a simpler summary for now.
+- [ ] See in the simulator that a sideways swipe on a row no longer opens it.
 
 ## Evidence
 
 - `components/page-summary.test.tsx`, `components/workspace-bar.test.tsx`,
-  `features/mail/inbox-picture.test.tsx`, `features/mail/mail-navigation.test.tsx`.
+  `features/mail/inbox-picture.test.tsx`, `features/mail/mail-navigation.test.tsx`,
+  `features/mail/mail.test.tsx`, `components/steady-press.test.tsx`.
 
 ## Decisions
 
 - The page is called Sorted.
 - The groups are on iPhone only. The browser and the Mac keep one inbox with its status line.
+- In the browser and on the Mac the drawing has no title, because the header right above it says Inbox.
 - Without an agent the summary is the one sentence, once a day, and only while someone is waiting.

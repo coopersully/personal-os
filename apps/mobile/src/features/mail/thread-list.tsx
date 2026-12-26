@@ -62,7 +62,7 @@ import { InboxCounts } from "./inbox-counts";
 import { accountNotices, inboxSentence } from "./inbox-glance";
 import { InboxHero, inboxPalette } from "./inbox-hero";
 import { InboxSections } from "./inbox-sections";
-import { InboxStatus, StatusHistory, writtenTime } from "./inbox-status";
+import { StatusHistory, writtenTime } from "./inbox-status";
 import { useMailKeyboard } from "./keyboard";
 import { MailListFilters } from "./list-controls";
 import { MailLoading } from "./loading";
@@ -229,8 +229,9 @@ export function MailThreadList({
     ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
     filedView ? filing : undefined,
   );
+  const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   // The Inbox page reads it too, for what an open conversation says about needing the person.
-  const wholeInbox = phone && ruled && !inboxFilter && !pinned;
+  const wholeInbox = ruled && inbox && !pinned;
   const glance = useMailGlance(wholeInbox);
   const unseen = glance.isError && !glance.data;
   // The iPhone has the Sorted page for these counts.
@@ -246,7 +247,6 @@ export function MailThreadList({
         ? "Waiting on others: you wrote last"
         : undefined;
   const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
-  const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
   // The open conversation may be in no loaded page, so it follows each confirmed change itself.
@@ -427,7 +427,7 @@ export function MailThreadList({
   const unconnected = scope.kind === "inbox" && accounts.data?.length === 0;
   /** The plain Inbox opens with the drawing. A search, a list or a failed read has a title only. */
   const pictured =
-    phone &&
+    showLists &&
     !grouped &&
     inbox &&
     !query &&
@@ -437,11 +437,14 @@ export function MailThreadList({
     !unconnected &&
     !unseen &&
     glance.data?.accounts.length !== 0;
+  /** The list's own controls scroll with it. Without a drawing the browser keeps them above it. */
+  const flowing = phone || pictured;
+  const [pane, setPane] = useState(0);
   // Without an agent the drawing and the counts are the summary, once a day while someone waits.
   const overlay = usePageSummary({
     page: "mail",
     owner,
-    id: installed ? latestStatus?.writtenAt : phone ? new Date().toDateString() : undefined,
+    id: installed ? latestStatus?.writtenAt : new Date().toDateString(),
     ready:
       statusAvailable &&
       inbox &&
@@ -451,11 +454,12 @@ export function MailThreadList({
       !emptyFilter &&
       !!managed.data &&
       !!hosts.data &&
-      (!phone || (!!glance.data && (installed || glance.data.counts.needReply > 0))),
+      !!glance.data &&
+      (installed || glance.data.counts.needReply > 0),
     atTop: () => place.current.offset <= 8,
   });
   // A search typed over it needs the page.
-  const statusOpen = overlay.open && statusAvailable && (phone ? pictured : installed === true);
+  const statusOpen = overlay.open && statusAvailable && pictured;
   /** What an agent wrote about the inbox, if one has. */
   const written = (installed && latestStatus) || undefined;
   const need = glance.data?.counts.needReply ? glance.data.needsReply[0] : undefined;
@@ -483,8 +487,8 @@ export function MailThreadList({
     setSelectMode(false);
     setSnoozing(null);
     setLater(false);
-    // The phone's filters scroll away with the list, so a new list starts at its top.
-    if (phone) toTop(false);
+    // Filters that scroll away with the list bring a new list to its top.
+    if (flowing) toTop(false);
   }, [query, searchContext, list?.id, filedView, filing, emptyFilter]);
   const perform = (action: BulkAction, until?: Date) =>
     triage.bulk(action, picked, setSelected, until);
@@ -710,11 +714,9 @@ export function MailThreadList({
       },
     },
   ];
-  /** The "…" of the Inbox page: in the header on the phone, beside the filters elsewhere. */
+  /** The "…" of the Inbox page: in the header on the phone, on the drawing or beside the filters elsewhere. */
   const menu: RowAction[] = [
-    ...((phone ? wholeInbox && !query && !unseen : installed)
-      ? [showSummary({ show: openStatus }, phone && !glance.data)]
-      : []),
+    ...(wholeInbox && !query && !unseen ? [showSummary({ show: openStatus }, !glance.data)] : []),
     ...(hosts.data && !installed
       ? [
           {
@@ -749,6 +751,7 @@ export function MailThreadList({
     <RowActions
       label="Inbox options"
       placement="header"
+      color={pictured ? inboxPalette(glance.data).ink : undefined}
       actions={[
         ...menu,
         {
@@ -781,7 +784,7 @@ export function MailThreadList({
           {title}
         </Text>
       )}
-      {options}
+      {!pictured && options}
       {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
       {!controls && sender && (
         <SettingsAccentProvider workspace="mail">
@@ -851,6 +854,8 @@ export function MailThreadList({
         {filters}
       </View>
     ));
+  /** The browser's and the Mac's "…" and X, in one place on the drawing. */
+  const corner = { position: "absolute", top: 12, right: spacing.sm, zIndex: 3 } as const;
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
       {filtersOpen && (
@@ -889,14 +894,14 @@ export function MailThreadList({
             )}
           </>
         )}
-        <BehindSummary covered={statusOpen} whole={!phone}>
-          {showLists && !covered && (!phone || selecting) && (
+        <BehindSummary covered={statusOpen}>
+          {showLists && !covered && (!flowing || selecting) && (
             <View
               style={{
                 paddingTop: inset,
                 paddingHorizontal: spacing.page,
-                // Over the phone's list, not above it, so selecting moves nothing.
-                ...(phone && {
+                // Over a list with its own controls, not above it, so selecting moves nothing.
+                ...(flowing && {
                   position: "absolute",
                   top: 0,
                   left: 0,
@@ -936,7 +941,7 @@ export function MailThreadList({
           )}
           <FlatList
             ref={listed}
-            {...(phone && {
+            {...(showLists && {
               scrollEventThrottle: 16,
               onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
                 place.current.offset = event.nativeEvent.contentOffset.y;
@@ -967,19 +972,33 @@ export function MailThreadList({
                       onLayout={(event) => {
                         sky.onLayout(event);
                         setPictureBottom(event.nativeEvent.layout.height);
+                        setPane(event.nativeEvent.layout.width);
                       }}
                     >
-                      <InboxHero glance={glance.data} inset={inset} open={openThread} />
+                      <InboxHero
+                        glance={glance.data}
+                        inset={inset}
+                        pane={phone ? undefined : pane}
+                        open={openThread}
+                      />
+                      {options && !statusOpen && <View style={corner}>{options}</View>}
                       <PageRefreshMark refreshing={refresh.refreshing} top={inset} />
                     </View>
                   )
                 }
-                {...(phone && { onHeight: placeRows, resting: selecting })}
+                {...(phone && { onHeight: placeRows })}
+                resting={flowing && selecting}
               >
                 {!pictured && (
                   <PageRefreshMark refreshing={refresh.refreshing} top={phone ? 0 : -spacing.sm} />
                 )}
                 {phoneHead}
+                {!phone && pictured && (
+                  <View>
+                    {heading}
+                    {filters}
+                  </View>
+                )}
                 {onBack && (
                   <BackLink
                     label="Mailboxes"
@@ -1257,30 +1276,36 @@ export function MailThreadList({
             }
           />
         </BehindSummary>
-        {statusOpen &&
-          (phone ? (
-            <SummaryOverlay
-              workspace="mail"
-              top={pictureBottom - pictureOverlap}
-              title={glance.data ? inboxSentence(glance.data) : "Checking your mail"}
-              line={written?.message}
-              written={
-                written && {
-                  time: writtenTime(written.writtenAt),
-                  open: { label: "View summary history", onPress: () => setHistoryOpen(true) },
-                }
+        {statusOpen && (
+          <SummaryOverlay
+            workspace="mail"
+            top={pictureBottom - pictureOverlap}
+            title={glance.data ? inboxSentence(glance.data) : "Checking your mail"}
+            line={written?.message}
+            written={
+              written && {
+                time: writtenTime(written.writtenAt),
+                open: { label: "View summary history", onPress: () => setHistoryOpen(true) },
               }
-              action={
-                need && {
-                  label: `Reply to ${senderName(need.from).split(/\s/)[0]}`,
-                  onPress: () => openThread(need.threadId, { reply: true }),
-                }
+            }
+            action={
+              need && {
+                label: `Reply to ${senderName(need.from).split(/\s/)[0]}`,
+                onPress: () => openThread(need.threadId, { reply: true }),
               }
-              dismiss={overlay.dismiss}
+            }
+            dismiss={overlay.dismiss}
+          />
+        )}
+        {statusOpen && !phone && (
+          <View style={corner}>
+            <RowActionButton
+              placement="header"
+              color={inboxPalette(glance.data).ink}
+              action={{ id: "close", icon: "cancel", ...closeSummary(overlay) }}
             />
-          ) : (
-            <InboxStatus latest={latestStatus} inset={inset} dismiss={overlay.dismiss} />
-          ))}
+          </View>
+        )}
         {/* The browser composes from a floating action over its list, as the iPhone docks it. */}
         {sender && !writing && (!open || split) && browser?.composeAction}
       </View>
@@ -1404,6 +1429,7 @@ function ListHead({
   children,
 }: {
   drawing: React.ReactNode;
+  /** The phone holds its rows in place as this changes height. A browser does that itself. */
   onHeight?: (height: number) => void;
   /** Dimmed and out of reach during a selection, but still there so no row moves. */
   resting?: boolean;
@@ -1411,7 +1437,7 @@ function ListHead({
 }) {
   const t = useTheme();
   const room = { paddingHorizontal: spacing.page, paddingBottom: spacing.sm };
-  if (!onHeight)
+  if (!onHeight && !drawing)
     return (
       <View style={room}>
         <PageProblems />
@@ -1420,7 +1446,7 @@ function ListHead({
     );
   return (
     <View
-      onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}
+      onLayout={({ nativeEvent }) => onHeight?.(nativeEvent.layout.height)}
       testID="mail-list-head"
       pointerEvents={resting ? "none" : "auto"}
       accessibilityElementsHidden={resting}

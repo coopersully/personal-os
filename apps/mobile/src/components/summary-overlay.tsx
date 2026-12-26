@@ -148,12 +148,9 @@ export function SummaryOverlay({
  */
 export function BehindSummary({
   covered,
-  whole = false,
   children,
 }: {
   covered: boolean;
-  /** The summary leaves nothing of the page in view, so nothing in it can be tapped either. */
-  whole?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -163,7 +160,6 @@ export function BehindSummary({
         if (Platform.OS === "web")
           (node as unknown as HTMLElement | null)?.toggleAttribute("inert", covered);
       }}
-      pointerEvents={covered && whole ? "none" : "auto"}
       accessibilityElementsHidden={covered}
       importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
       style={{ flex: 1 }}

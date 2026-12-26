@@ -13,6 +13,7 @@ import {
   PageRefreshMark,
   usePageRefresh,
 } from "../../components/page-refresh";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
@@ -446,7 +447,7 @@ function CountRow({
 }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityValue={count === undefined ? undefined : { text: itemCount(count, unit) }}
@@ -457,6 +458,6 @@ function CountRow({
       <SettingLabel>{label}</SettingLabel>
       {count !== undefined && <SettingValue>{count.toLocaleString("en-US")}</SettingValue>}
       <Chevron />
-    </Pressable>
+    </RowPressable>
   );
 }

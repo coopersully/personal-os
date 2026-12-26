@@ -5,6 +5,7 @@ import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive, Pop } from "../../components/motion";
 import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { SwipeRow } from "../../components/swipe-row";
 import { spacing, tabular, touchTarget, useTheme, withAlpha } from "../../theme";
 
@@ -161,7 +162,7 @@ export function PageRow({
     </Text>
   );
   const row = (
-    <Pressable
+    <RowPressable
       {...holding}
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
@@ -209,7 +210,7 @@ export function PageRow({
         {large && fact}
       </View>
       {!large && fact}
-    </Pressable>
+    </RowPressable>
   );
   // A control inside another control can't be reached with VoiceOver, so they sit side by side.
   const whole = (

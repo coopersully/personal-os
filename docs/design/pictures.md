@@ -54,6 +54,8 @@ They come second to the drawing, and are short and easy to put away.
 - Draw on a 390-wide canvas with `react-native-svg`. Put the shapes in their own pure component that
   takes plain numbers, and the arithmetic in a plain function with tests.
 - Page pictures are on iPhone. `hasPictures` is false in the browser and on the Mac, which keep their layout.
+  Mail's inbox is the exception: there the drawing and the summary open the list, never the reader
+  beside it, and the page's name stays in the header above.
 
 ## Widgets
 

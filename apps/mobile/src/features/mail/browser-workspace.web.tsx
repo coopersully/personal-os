@@ -258,7 +258,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
         position: "absolute",
         right: 20,
         bottom: "var(--floating-action-bottom, 16px)",
-        zIndex: 1,
+        // Over the inbox summary's blur, as on the iPhone.
+        zIndex: 3,
       }}
     >
       <GlassButton

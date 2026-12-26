@@ -3,10 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
 import { Redirect, router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, Pressable, Share, Text, View } from "react-native";
+import { AppState, Linking, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { rowTone } from "../../components/forms/row-look";
 import { Icon } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
 import { plainReason } from "../../lib/plain-reason";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme, withAlpha } from "../../theme";
@@ -162,7 +163,7 @@ function PickWorkspaces({
         const on = selected.includes(workspace);
         const ink = on ? t.white : t.ink;
         return (
-          <Pressable
+          <RowPressable
             key={workspace}
             accessibilityRole="checkbox"
             accessibilityLabel={`${label}. ${detail}`}
@@ -204,7 +205,7 @@ function PickWorkspaces({
                 {on && <Icon name="save" size={16} color="#202024" />}
               </View>
             </LinearGradient>
-          </Pressable>
+          </RowPressable>
         );
       })}
     </SetupPage>

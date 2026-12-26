@@ -5,6 +5,7 @@ import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
 import { MeterFill } from "../../components/motion";
 import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import { tabular, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { lookIcons } from "../appearance/record-icon";
@@ -199,7 +200,7 @@ export function SheetRow({
   if (!onPress) return body;
   return (
     <>
-      <Pressable
+      <RowPressable
         {...holding}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -208,7 +209,7 @@ export function SheetRow({
         style={({ pressed }) => (pressed || held ? { backgroundColor: t.pressed } : undefined)}
       >
         {body}
-      </Pressable>
+      </RowPressable>
       {menu}
     </>
   );

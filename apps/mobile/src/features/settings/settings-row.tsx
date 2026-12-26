@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { usePressFeedback } from "../../components/feedback-places";
 import { formRow } from "../../components/forms/form-row";
 import { RowIcon, useRowTiles } from "../../components/forms/row-look";
 import { Icon, type IconName } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
 import { type SettingsWorkspace, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -29,7 +30,7 @@ export function SettingsRow({
   const t = useTheme();
   const tiles = useRowTiles();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}
@@ -62,7 +63,7 @@ export function SettingsRow({
           <Chevron />
         </View>
       )}
-    </Pressable>
+    </RowPressable>
   );
 }
 
@@ -88,7 +89,7 @@ export function SettingsActionRow({
   const tiles = useRowTiles();
   const color = destructive ? t.destructive : tiles ? t.ink : accent;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
@@ -109,7 +110,7 @@ export function SettingsActionRow({
           )
         ) : null)}
       <SettingLabel style={{ color }}>{feedback.label}</SettingLabel>
-    </Pressable>
+    </RowPressable>
   );
 }
 /** Configuration metadata is readable content, never a disabled button. */

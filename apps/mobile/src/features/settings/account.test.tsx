@@ -91,6 +91,7 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children }: PropsWithChildren) => <div>{children}</div>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
+  Platform: { OS: "web" },
   Pressable: ({ children, onPress }: PropsWithChildren<{ onPress: () => void }>) => (
     <button type="button" onClick={onPress}>
       {children}

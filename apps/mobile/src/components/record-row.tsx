@@ -6,6 +6,7 @@ import { useHoldMenu } from "./hold-menu";
 import { Arrive } from "./motion";
 import type { RowAction } from "./row-action-button";
 import { longestWord } from "./settings-row-content";
+import { useSteadyPress } from "./steady-press";
 
 /** Larger words than this no longer fit a phone's row whole. */
 const maxScale = 1.6;
@@ -40,6 +41,7 @@ export function RecordRow({
 }) {
   const t = useTheme();
   const { props: holding, menu, held } = useHoldMenu(title, hold);
+  const steady = useSteadyPress(onPress);
   const { fontScale } = useWindowDimensions();
   const scale = Math.min(maxScale, Math.max(1, fontScale));
   const body = (
@@ -133,7 +135,7 @@ export function RecordRow({
         {...holding}
         accessibilityRole="button"
         accessibilityHint={accessibilityHint}
-        onPress={onPress}
+        {...steady}
         style={{ width: "100%", opacity: held ? 0.6 : 1 }}
       >
         {body}

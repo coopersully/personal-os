@@ -29,7 +29,7 @@ import { BrowserMailWorkspace } from "./browser-workspace.web";
 import { forgetUnconfirmedSends } from "./drafts";
 import { InboxControls } from "./inbox-controls";
 import { InboxCounts } from "./inbox-counts";
-import { InboxStatus } from "./inbox-status";
+import { StatusHistory } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { ManagedMailScreen } from "./managed-screen";
@@ -95,6 +95,7 @@ const h = vi.hoisted(() => ({
   unsnooze: vi.fn(),
   drafts: vi.fn(),
   ruleSummary: vi.fn(),
+  glance: vi.fn(),
   screening: vi.fn(),
   screen: vi.fn(),
   recap: vi.fn(),
@@ -198,6 +199,7 @@ vi.mock("../auth/context", () => ({
         updateManagedMailProfile: h.saveProfile,
         getMailStatus: h.reviewStatus,
         listMailInboxStatuses: h.statuses,
+        getMailGlance: h.glance,
         cancelManagedMailHost: h.cancelHost,
         createManagedMailList: h.createList,
         updateManagedMailList: h.updateList,
@@ -343,6 +345,16 @@ beforeEach(() => {
     filedToday: 0,
     handledToday: 0,
     checkedAt: null,
+  });
+  h.glance.mockResolvedValue({
+    version: 1,
+    accounts: [{ id: "personal", label: "Personal", email: "me@example.test" }],
+    needsReply: [],
+    waitingOn: [],
+    nextNewSender: null,
+    counts: { needReply: 0, waiting: 0, newSenders: 0, handledToday: 0 },
+    checkedAt: "2026-11-09T12:00:00.000Z",
+    generatedAt: "2026-11-09T13:00:00.000Z",
   });
   h.keep.mockReset();
   h.screening.mockResolvedValue({ next: null, pending: 0 });
@@ -2979,7 +2991,7 @@ it.each(["revoked", "active"])(
     );
     if (state === "active") {
       expect(await screen.findByText("Your review is ready.")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
       expect(screen.queryByText("Your review is ready.")).toBeNull();
       choose("Inbox options", "Show summary");
       expect(await screen.findByText("Your review is ready.")).toBeTruthy();
@@ -2993,6 +3005,47 @@ it.each(["revoked", "active"])(
     }
   },
 );
+
+it("opens the browser inbox with the drawing and lays the summary over the list", async () => {
+  const baseline = await h.glance();
+  h.glance.mockResolvedValue({
+    ...baseline,
+    needsReply: [
+      {
+        threadId: "one",
+        accountId: "personal",
+        from: { name: "Maya Chen", address: "maya@example.test" },
+        subject: "Board packet",
+        snippet: "Can you confirm?",
+        receivedAt: "2026-11-09T12:00:00.000Z",
+        draftReady: false,
+      },
+    ],
+    counts: { ...baseline.counts, needReply: 1 },
+  });
+  h.summaries.mockResolvedValue([summary("one")]);
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByRole("heading", { name: "One person needs you" })).toBeTruthy();
+  // The X stands where the menu was, and the drawing still opens its letter.
+  expect(screen.queryByRole("button", { name: "Inbox options" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open Board packet from Maya Chen" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
+  expect(screen.queryByRole("heading", { name: "One person needs you" })).toBeNull();
+  // The menu keeps working from the drawing, and selecting covers nothing it needs.
+  choose("Inbox options", "Select messages");
+  expect(await screen.findByText("0 selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel selection" }));
+  choose("Inbox options", "Show summary");
+  expect(screen.getByRole("heading", { name: "One person needs you" })).toBeTruthy();
+});
 
 it("filters the iPhone inbox by checked account and keeps an empty selection empty", async () => {
   const inbox = (accountIds: string[] | undefined) =>
@@ -3664,14 +3717,13 @@ it("renames, edits and pauses agent management from the list filter without sele
 it("retains the latest inbox summary during failure and retries the exact history page", async () => {
   const latest = { writtenAt: new Date().toISOString(), message: "Two replies need review" };
   const older = { writtenAt: "2026-09-23T12:00:00Z", message: "Inbox cleared" };
-  const dismiss = vi.fn();
+  const close = vi.fn();
   h.statuses
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ statuses: [latest], nextBefore: latest.writtenAt })
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ statuses: [older], nextBefore: null });
-  render(wrap(<InboxStatus latest={latest} inset={40} dismiss={dismiss} />));
-  fireEvent.click(screen.getByRole("button", { name: "View summary history" }));
+  render(wrap(<StatusHistory latest={latest} close={close} />));
   const dialog = await screen.findByRole("dialog");
   const retry = async (count: number) => {
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(count));
@@ -3688,8 +3740,7 @@ it("retains the latest inbox summary during failure and retries the exact histor
     latest.writtenAt,
   ]);
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
-  expect(dismiss).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
 });
 it("disconnects a connected agent from Mail settings", async () => {
   const baseline = await h.managed();
@@ -4589,15 +4640,4 @@ it("shows the agent's read receipt only inside the conversation and supplies an 
   fireEvent.click(await screen.findByRole("button", { name: "Seen by agent" }));
   expect(h.toast.info).toHaveBeenCalledWith(expect.stringContaining("Seen by agent ·"));
   expect(await screen.findByText("Untitled attachment")).toBeVisible();
-});
-
-it("explains when the first inbox summary will appear and allows dismissing it", () => {
-  const dismiss = vi.fn();
-  render(wrap(<InboxStatus latest={null} inset={0} dismiss={dismiss} />));
-  expect(
-    screen.getByText("Your agent will post an update after its first inbox review."),
-  ).toBeVisible();
-  expect(screen.queryByRole("button", { name: "View summary history" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
-  expect(dismiss).toHaveBeenCalledOnce();
 });

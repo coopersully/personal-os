@@ -29,7 +29,7 @@ export type PictureProps = {
   palette: PicturePalette;
   /** A way back, above the title. */
   lead?: ReactNode;
-  /** What the drawing says, as a sentence. It is the page's heading. */
+  /** What the drawing says, as a sentence. It is the page's heading. Empty when the page has one. */
   title: string;
   /**
    * The page is still loading: bars stand where the words will be, on the page's own sky, and
@@ -163,8 +163,14 @@ export function Picture({
   artLabel,
   spots,
   inset = 0,
-}: PictureProps & { inset?: number }) {
-  const { width, height: windowHeight } = useWindowDimensions();
+  width: artWidth,
+}: PictureProps & {
+  inset?: number;
+  /** The drawing's width, in the middle of the sky. The window's when left out. */
+  width?: number;
+}) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const width = artWidth ?? windowWidth;
   const scale = Math.min(width / pictureWidth, 1.4);
   // Keeps the tabs under the drawing above the round button on a 667-point-high phone.
   const canvas =
@@ -201,7 +207,7 @@ export function Picture({
       <KeyElement ready={!waiting} style={{ paddingHorizontal: 18, zIndex: tuck ? 1 : undefined }}>
         {waiting ? (
           <WaitingWords ink={palette.ink} label={title} figure={titleSize === "small"} />
-        ) : (
+        ) : title ? (
           <Text
             accessibilityRole="header"
             maxFontSizeMultiplier={1.6}
@@ -214,7 +220,7 @@ export function Picture({
           >
             {title}
           </Text>
-        )}
+        ) : null}
         {!!figure && (
           <Text
             maxFontSizeMultiplier={1.4}

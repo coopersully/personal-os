@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
@@ -222,6 +222,7 @@ function ConversationReader({
   onViewed,
 }: ReaderProps & { onViewed: Viewed }) {
   const t = useTheme();
+  const large = useWindowDimensions().fontScale > 1.4;
   const clearance = useContext(WorkspaceClearance);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const userScrolled = useRef(false);
@@ -736,18 +737,15 @@ function ConversationReader({
                     <SenderAvatar from={message.from} size={32} />
                     {/* At a large text size the time takes its own line, so the name keeps its width. */}
                     <View
-                      style={{
-                        flex: 1,
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        columnGap: spacing.sm,
-                      }}
+                      style={
+                        large
+                          ? { flex: 1 }
+                          : { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm }
+                      }
                     >
                       <Text
                         style={{
-                          flexGrow: 1,
-                          flexShrink: 1,
+                          flex: large ? undefined : 1,
                           color: t.ink,
                           fontSize: 17,
                           fontWeight: "600",

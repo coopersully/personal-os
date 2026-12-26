@@ -1,5 +1,11 @@
 import type { TaskList } from "@personal-os/domain";
-import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from "@personal-os/domain";
+import {
+  addLocalDays,
+  dateIn,
+  localDateAt,
+  localDateTimeToUtc,
+  localDateToIso,
+} from "@personal-os/domain";
 import { type CaptureSuggestion, captureSuggestions } from "./capture-review";
 
 export type ClockHint = { start: number; end: number; minute: number };
@@ -50,7 +56,7 @@ export function readQuickTask(
   for (const hint of captureSuggestions(typed, { ...context, dismissed: ignored }))
     found[hint.change.field] ??= hint;
   const clock = ignored.has(clockKey) ? null : clockHint(typed);
-  const today = localDateToIso(localDateAt(now, timeZone));
+  const today = dateIn(timeZone, now);
   const at = (date: string, minute: number) => {
     const [year, month, day] = date.split("-").map(Number) as [number, number, number];
     return localDateTimeToUtc({ year, month, day }, minute, timeZone);
@@ -62,7 +68,7 @@ export function readQuickTask(
     const day =
       (deadline ? undefined : context.day) ??
       workDay ??
-      (deadline ? localDateToIso(localDateAt(new Date(deadline), timeZone)) : undefined);
+      (deadline ? dateIn(timeZone, new Date(deadline)) : undefined);
     let when = at(day ?? today, clock.minute);
     if (!day && when <= now) {
       // "9am" typed in the evening means tomorrow morning.
@@ -70,7 +76,7 @@ export function readQuickTask(
       when = at(tomorrow, clock.minute);
     }
     dueAt = when.toISOString();
-    if (!deadline) workDay ??= localDateToIso(localDateAt(when, timeZone));
+    if (!deadline) workDay ??= dateIn(timeZone, when);
   }
   const spans = [...Object.values(found).map(({ hint }) => hint), ...(clock ? [clock] : [])].sort(
     (a, b) => b.start - a.start,

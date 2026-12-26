@@ -29,7 +29,7 @@ test("finance action errors use Sonner and read recovery retains the workspace",
     });
   });
   await pause.scrollIntoViewIfNeeded();
-  const main = page.locator("#main-content");
+  const main = page.getByRole("main");
   const before = await main.boundingBox();
   await pause.click();
   await expect(

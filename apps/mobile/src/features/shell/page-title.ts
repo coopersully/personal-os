@@ -30,6 +30,11 @@ const pageNames: Record<string, Record<string, string>> = {
     planning: "Planning",
     manage: "Manage",
     chat: "Chat",
+    cashflow: "Cash flow",
+    wealth: "Wealth",
+    subscriptions: "Subscriptions",
+    automations: "Automations",
+    setup: "Financial profile",
   },
   notes: { index: "Recent", pages: "Pages", collections: "Collections", trash: "Trash" },
 };
@@ -61,6 +66,11 @@ const macNames: Record<string, Record<string, string>> = {
     planning: "Financial Planning",
     manage: "Manage Finances",
     chat: "Finances Chat",
+    cashflow: "Cash Flow",
+    wealth: "Wealth",
+    subscriptions: "Subscriptions",
+    automations: "Finances Automations",
+    setup: "Financial Profile",
   },
   notes: {
     index: "Recent Notes",

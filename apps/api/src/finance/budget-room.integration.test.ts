@@ -24,7 +24,6 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import { readCashflowActuals } from "./balance-basis-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { currentBudgetPayday, readFinanceBudgetRoom } from "./budget-room-service.js";
@@ -32,6 +31,7 @@ import { loadFinanceAuthorization } from "./context.js";
 import { createFinancePositionService } from "./position-service.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
 import { readScopedFinanceLedger, requireScopedLedgerScope } from "./scoped-ledger-reader.js";
+import { createFinanceService } from "./service.js";
 
 const now = new Date("2026-11-02T16:00:00Z");
 function required<T>(value: T | undefined): T {

@@ -20,9 +20,9 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { createApp } from "../app.js";
-import { createAuthService } from "../auth-service.js";
+import { createAuthService } from "../auth/service.js";
 import { loadConfig } from "../config.js";
-import { loadQaFixtures, qaFixtureAccounts } from "../qa-fixtures.js";
+import { loadQaFixtures, qaFixtureAccounts } from "../qa/fixtures.js";
 
 /** The Finance Inbox answer's inverse, through the HTTP route and the app's decision helpers. */
 describe.sequential("Finance Inbox answer undo", { timeout: 60_000 }, () => {

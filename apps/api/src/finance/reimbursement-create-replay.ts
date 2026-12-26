@@ -2,7 +2,7 @@ import { auditEvents, type Database, type financeReimbursements } from "@persona
 import { type ReconcileFinanceReimbursementInput, toCents } from "@personal-os/domain";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { financeActionFingerprint } from "../finance-action-identity.js";
+import { financeActionFingerprint } from "./action-identity.js";
 
 type Request = Extract<ReconcileFinanceReimbursementInput, { operation: "create" }>;
 type Claim = typeof financeReimbursements.$inferSelect;

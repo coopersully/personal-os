@@ -15,12 +15,12 @@ import {
 import type { FinanceConversationEffectReceipt } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
-import { createAgentAccountService } from "../agent-account-service.js";
+import { createAgentAccountService } from "../agents/account-service.js";
 import { createFinanceActivityService } from "./activity-service.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
 
 /** AUTHORED, NOT RUN: real PostgreSQL projection/source-binding gate, scheduled by the Lead.
- * Core producer atomicity is separately exercised by finance-effect-lineage.integration.test.ts.
+ * Core producer atomicity is separately exercised by effect-lineage.integration.test.ts.
  * These fixtures seed its exact persisted contract to challenge owner/audit/source retrieval.
  */
 describe.sequential("Finance Activity actual receipt and immutable-source projection", () => {

@@ -15,7 +15,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import { createTaskTemplateService } from "../task-template-service.js";
+import { createTaskTemplateService } from "../tasks/template-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerTaskTemplateRoutes } from "./task-templates.js";
 

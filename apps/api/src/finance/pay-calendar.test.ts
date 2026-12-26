@@ -1,6 +1,6 @@
 import { nextPayCalendarDate } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
-import { payCadenceFromDates } from "../finance-cashflow.js";
+import { payCadenceFromDates } from "./cashflow.js";
 import { resolvePayrollLinks } from "./payroll-links.js";
 import { observedPayAdvance } from "./schedule-revision.js";
 

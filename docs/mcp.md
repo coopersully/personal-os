@@ -949,7 +949,7 @@ request them explicitly alongside the read/write scopes required by each tool.
 An execution grant does not enable owner-controlled review bypass or replace exact
 revision, preview, ownership, and provider prerequisites. The execution adapters
 require bypass to be enabled separately. Existing tokens gain no new authority.
-The scope registry is implemented in `apps/api/src/oauth-service.ts` and advertised
+The scope registry is implemented in `apps/api/src/auth/oauth-service.ts` and advertised
 by protected-resource metadata in `apps/mcp/src/http.ts`.
 
 A server can close Mail and Calendar to agents where they hold Google data. The scopes are then absent

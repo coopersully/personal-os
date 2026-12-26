@@ -97,9 +97,9 @@ it("opens every document in the Expo shell, Expo route or web page", () => {
     const shell = screen.getByRole("region", { name: "expo shell" });
     expect(shell).toHaveAttribute("data-href", entry);
     expect(within(shell).getByText("routed workspace")).toBeInTheDocument();
-    // An Expo entry preloads its route modules; a web entry preloads the web host instead.
+    // Only an entry that opens a page preloads route modules.
     expect(screen.queryByTestId("route preload") !== null).toBe(
-      entry === "/tasks?view=all" || entry === "/today",
+      ["/tasks?view=all", "/today", "/settings?page=desktop"].includes(entry),
     );
     view.unmount();
   }

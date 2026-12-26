@@ -1,9 +1,4 @@
-import {
-  localDateAt,
-  localDateToIso,
-  localDayRange,
-  type TaskWorkspaceItem,
-} from "@personal-os/domain";
+import { dateIn, localDayRange, type TaskWorkspaceItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
@@ -18,7 +13,7 @@ const maxPages = 5;
 export function useLocalDay(): LocalDay {
   const timeZone = useAuth().state.user?.planningTimezone ?? "UTC";
   const { from, to } = localDayRange(new Date(), timeZone);
-  return { from, to, date: localDateToIso(localDateAt(new Date(), timeZone)), timeZone };
+  return { from, to, date: dateIn(timeZone), timeZone };
 }
 
 /** Everything planned or due by the end of today, split into today's own items and older ones. */
@@ -53,7 +48,7 @@ export function useDoneToday(enabled: boolean): number | null | undefined {
   const { user } = useAuth().state;
   const timeZone = user?.planningTimezone ?? "UTC";
   const { from, to } = localDayRange(new Date(), timeZone);
-  const date = localDateToIso(localDateAt(new Date(), timeZone));
+  const date = dateIn(timeZone);
   const done = useQuery({
     queryKey: ["tasks", "done-today", from, to],
     enabled,

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { RitualCardHeader } from "./ritual-card-header.js";
+import { nearestPreviewWeekday, RitualCardHeader } from "./ritual-card-header.js";
 
 const mocks = vi.hoisted(() => ({ me: vi.fn() }));
 vi.mock("../../api.js", () => ({ api: { getMe: mocks.me } }));
@@ -59,4 +59,11 @@ it("shows the real date without a picker outside a preview and ignores a late na
   view.unmount();
   await act(async () => resolve({ displayName: "Alex" }));
   expect(screen.queryByText(/Alex/)).not.toBeInTheDocument();
+});
+it("chooses the nearest weekday using the ritual time zone across month boundaries", () => {
+  const instant = new Date("2026-11-01T01:00:00Z");
+  expect(nearestPreviewWeekday(0, "America/New_York", instant)).toBe("2026-11-01");
+  expect(nearestPreviewWeekday(5, "America/New_York", instant)).toBe("2026-10-30");
+  expect(nearestPreviewWeekday(6, "America/New_York", instant)).toBe("2026-10-31");
+  expect(nearestPreviewWeekday(3, "America/New_York", instant)).toBe("2026-10-28");
 });

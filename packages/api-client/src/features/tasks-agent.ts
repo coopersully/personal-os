@@ -12,11 +12,11 @@ import type {
   TasksAgentWriteResult,
   WeekTaskPicks,
 } from "@personal-os/domain";
+import { post } from "../request.js";
 import type { CalendarChatPage } from "./calendar-agent.js";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 const base = "/v1/tasks/agent";
-const post = (value: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(value) });
 const item = (id: string, action: string) => `${base}/items/${encodeURIComponent(id)}/${action}`;
 
 /** A workspace channel page; the Tasks channel has the same shape as Calendar's. */

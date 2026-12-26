@@ -38,14 +38,6 @@
   },
   "overrides": [
     {
-      "includes": ["docs/design/library/preview.css"],
-      "css": {
-        "parser": {
-          "tailwindDirectives": true
-        }
-      }
-    },
-    {
       "includes": ["**/*.test.ts", "**/*.test.tsx"],
       "linter": {
         "rules": {

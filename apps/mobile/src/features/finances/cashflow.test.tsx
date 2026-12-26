@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { ApiClientError } from "@personal-os/api-client";
+import { addDays, dateIn } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -16,9 +18,7 @@ import {
   scenarioInput,
   scheduleState,
   scheduleStatement,
-  shiftDate,
 } from "./cashflow-rules";
-import { localToday } from "./mutations";
 
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("../../components/app-toaster", () => ({ AppToaster: () => null }));
@@ -240,7 +240,7 @@ vi.mock("expo-router", () => ({
   },
 }));
 
-const today = localToday("America/New_York");
+const today = dateIn("America/New_York");
 const account = { id: "acct-1", name: "Checking", currencyCode: "USD" };
 const payroll = {
   id: "inc-1",
@@ -250,8 +250,8 @@ const payroll = {
   expectedAmount: 2500,
   accountId: "acct-1",
   status: "needs_review",
-  nextExpectedDate: shiftDate(today, 5),
-  lastObservedDate: shiftDate(today, -9),
+  nextExpectedDate: addDays(today, 5),
+  lastObservedDate: addDays(today, -9),
   source: "inferred",
   confidence: 0.9,
   revision: 4,
@@ -265,7 +265,7 @@ const rent = {
   expectedAmount: 1800,
   accountId: "acct-1",
   status: "active",
-  nextExpectedDate: shiftDate(today, 12),
+  nextExpectedDate: addDays(today, 12),
   lastObservedDate: null,
   source: "user",
   confidence: 1,
@@ -307,7 +307,7 @@ const rentDue = {
   sourceRevision: 2,
   accountId: "acct-1",
   displayName: "Rent",
-  localDate: shiftDate(today, -3),
+  localDate: addDays(today, -3),
   slot: 0,
   expectedAmountCents: 180_000,
   currencyCode: "USD",
@@ -358,7 +358,7 @@ const landlord = {
   id: "tx-1",
   accountId: "acct-1",
   merchant: "Landlord LLC",
-  date: shiftDate(today, -3),
+  date: addDays(today, -3),
   amountCents: 130_000,
   currencyCode: "USD",
   direction: "expense",
@@ -377,7 +377,7 @@ const deposit = {
   incomeEligibility: { eligible: true, reasons: [] },
   allocations: [],
 };
-const range = { from: shiftDate(today, -30), to: today };
+const range = { from: addDays(today, -30), to: today };
 const routeRange = { key: "occ-1", ...range };
 
 const completed = <T,>(data: T) => ({
@@ -567,7 +567,7 @@ it("offers only posted transactions the server accepts for an occurrence", () =>
     { ...landlord, id: "other-account", accountId: "acct-2" },
     { ...landlord, id: "other-currency", currencyCode: "EUR" },
     { ...landlord, id: "ineligible", allocations: [allocation("al-x", 100, false)] },
-    { ...landlord, id: "older", date: shiftDate(today, -9) },
+    { ...landlord, id: "older", date: addDays(today, -9) },
     deposit,
   ] as never;
   expect(eligibleTransactions(rentDue as never, candidates).map((item) => item.id)).toEqual([
@@ -696,7 +696,7 @@ it("names the first problem with a scenario, or builds the comparison input", ()
 // ── Plan › Cash flow and its views ───────────────────────────────────────────
 
 it("keeps the outlook a schedule, opens an expected item and offers every view", async () => {
-  const soon = { ...rentDue, key: "occ-9", localDate: shiftDate(today, 4) };
+  const soon = { ...rentDue, key: "occ-9", localDate: addDays(today, 4) };
   h.api.listFinanceRecurringOccurrences.mockResolvedValue({
     occurrences: [soon, { ...soon, key: "done", matchState: "matched" }],
     matchEvents: [],
@@ -709,7 +709,7 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     await screen.findByText(/This is an upcoming schedule, not a projected\s+account balance\./),
   ).toBeTruthy();
   press(/^Rent/);
-  const upcoming = { from: today, to: shiftDate(today, 30) };
+  const upcoming = { from: today, to: addDays(today, 30) };
   expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith(upcoming);
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/finance-cashflow",
@@ -747,7 +747,7 @@ it("lists income streams with their status and opens one", async () => {
 it("leads with active income and never calls a past date next", async () => {
   const late = { ...payroll, id: "inc-2", displayName: "Late pay", status: "active" };
   h.api.listFinanceRecurringItems.mockResolvedValue(
-    items([payroll, { ...late, nextExpectedDate: shiftDate(today, -3) }]),
+    items([payroll, { ...late, nextExpectedDate: addDays(today, -3) }]),
   );
   const view = open("income");
   const first = await screen.findByRole("button", { name: /Late pay/ });
@@ -803,7 +803,7 @@ const charge = {
   currencyCode: "USD",
   direction: "expense",
   pending: false,
-  date: shiftDate(today, -3),
+  date: addDays(today, -3),
   categoryId: "cat-1",
 };
 
@@ -873,13 +873,13 @@ it("shows confirmed pay and bills on their next date before they have a schedule
   h.api.listFinanceRecurringItems.mockResolvedValue(
     items(
       [
-        { ...payroll, id: "pay", status: "active", nextExpectedDate: shiftDate(today, 5) },
+        { ...payroll, id: "pay", status: "active", nextExpectedDate: addDays(today, 5) },
         { ...payroll, id: "interest", displayName: "Interest", cadence: "irregular" },
       ],
       [
         rent,
-        bill("Later", { nextExpectedDate: shiftDate(today, 60) }),
-        bill("Late", { nextExpectedDate: shiftDate(today, -4) }),
+        bill("Later", { nextExpectedDate: addDays(today, 60) }),
+        bill("Late", { nextExpectedDate: addDays(today, -4) }),
         bill("Unsure", { status: "needs_review" }),
       ],
     ),
@@ -915,7 +915,7 @@ it("shows confirmed pay and bills on their next date before they have a schedule
 it("says when confirmed items could not be read and keeps scheduled ones", async () => {
   h.api.listFinanceRecurringItems.mockRejectedValue(new Error("offline"));
   h.api.listFinanceRecurringOccurrences.mockResolvedValue({
-    occurrences: [{ ...rentDue, localDate: shiftDate(today, 4) }],
+    occurrences: [{ ...rentDue, localDate: addDays(today, 4) }],
     matchEvents: [],
     unavailableSources: [{ source: { kind: "income", id: "inc-1" }, reason: "source_changed" }],
   });
@@ -1655,8 +1655,8 @@ it("matches part of a bill to a posted transaction, within what is still expecte
   open("match", routeRange);
   expect(await screen.findByText("Match a transaction")).toBeTruthy();
   expect(h.api.listFinanceCashflowSources).toHaveBeenCalledWith({
-    from: shiftDate(rentDue.localDate, -14),
-    to: shiftDate(rentDue.localDate, 14),
+    from: addDays(rentDue.localDate, -14),
+    to: addDays(rentDue.localDate, 14),
   });
   expect(screen.queryByRole("button", { name: /Pending Co/ })).toBeNull();
   expect(screen.getByText(/Only part of this period’s transactions/)).toBeTruthy();
@@ -2046,8 +2046,8 @@ it("opens the cost form from an earlier statement and shows a cancelled item as 
 it("shows an outlook with income, no rows and no timezone without failing", async () => {
   h.api.listFinanceRecurringOccurrences.mockResolvedValue({
     occurrences: [
-      { ...payday, key: "b", localDate: shiftDate(today, 2) },
-      { ...payday, key: "a", localDate: shiftDate(today, 2), remainingExpectedCents: null },
+      { ...payday, key: "b", localDate: addDays(today, 2) },
+      { ...payday, key: "a", localDate: addDays(today, 2), remainingExpectedCents: null },
     ],
     matchEvents: [],
     unavailableSources: [],
@@ -2103,8 +2103,8 @@ it("lets a match that no longer counts be reversed", async () => {
 it("opens the match form on a fresh read, never on a cached copy being re-read", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const window = {
-    from: shiftDate(rentDue.localDate, -14),
-    to: shiftDate(rentDue.localDate, 14),
+    from: addDays(rentDue.localDate, -14),
+    to: addDays(rentDue.localDate, 14),
   };
   const key = ["finances", "owner-a", "cashflow-sources", window];
   client.setQueryData(key, {

@@ -4,7 +4,7 @@ import type {
   CalendarOccurrence,
   CalendarToday,
 } from "@personal-os/domain";
-import { localDateAt, localDateToIso, parseLocalDate } from "@personal-os/domain";
+import { dateIn, parseLocalDate } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { actionToast } from "../../components/action-toast";
@@ -56,7 +56,7 @@ export function RestOfToday({
   const open = useContext(CalendarEventNavigation);
   const { timeZone } = today;
   const onDay = (item: CalendarOccurrence) =>
-    localDateToIso(localDateAt(new Date(item.startsAt), timeZone)) <= today.date;
+    dateIn(timeZone, new Date(item.startsAt)) <= today.date;
   const day = parseLocalDate(today.date);
   const allDay = (
     <AllDayStrip
@@ -238,10 +238,10 @@ export function AddedForYou({ calendars }: { calendars: CalendarsById }) {
       setUndoing(false);
     }
   };
-  const today = localDateToIso(localDateAt(new Date(now), timeZone));
+  const today = dateIn(timeZone, new Date(now));
   const when = (startsAt: string) => {
     const clock = clockWord(startsAt, timeZone);
-    return localDateToIso(localDateAt(new Date(startsAt), timeZone)) === today
+    return dateIn(timeZone, new Date(startsAt)) === today
       ? clock
       : `${new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(new Date(startsAt))} ${clock}`;
   };

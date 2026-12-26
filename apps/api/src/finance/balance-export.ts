@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   type EncryptedCredentials,
@@ -7,6 +6,7 @@ import {
 } from "@personal-os/database";
 import { and, asc, eq, gt, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { decryptJson, encryptJson } from "../security.js";
 import type { Principal } from "../types.js";
@@ -83,7 +83,6 @@ function deadline(value: Date | null) {
 }
 
 const pageSize = 250;
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const projection = {
   id: snapshots.id,
   accountId: snapshots.accountId,
@@ -145,7 +144,7 @@ function scopeKey(principal: Principal, authority: Authority) {
   const period = authority.observations;
   if (period?.kind !== "all" && !(period?.kind === "range" && period.start < period.endExclusive))
     return null;
-  return digest([
+  return sha256Json([
     entitlements.revision,
     scopeRevision,
     [...accountIds].sort(),
@@ -154,7 +153,7 @@ function scopeKey(principal: Principal, authority: Authority) {
 }
 
 function storageKey(principal: Principal, id: string) {
-  return digest([
+  return sha256Json([
     "finance.balance.export.v1",
     principal.userId,
     principal.actorType,
@@ -166,7 +165,7 @@ function storageKey(principal: Principal, id: string) {
 // The external UUID is a retry key scoped to one actor. Activity groups on the
 // intent alone, so use a distinct namespace from the encrypted storage key.
 function receiptIntent(principal: Principal, id: string) {
-  return digest([
+  return sha256Json([
     "finance.balance.export.intent.v1",
     principal.userId,
     principal.actorType,
@@ -284,7 +283,7 @@ export function createBalanceExport({
             expiresAt: new Date(validUntil),
             requireLive,
             async record(records, cutoff) {
-              const resultDigest = digest(records);
+              const resultDigest = sha256Json(records);
               requireLive();
               await recordDisclosure(tx, principal, {
                 ...base,
@@ -341,7 +340,7 @@ export function createBalanceExport({
         "create",
         async ({ tx, key, scope, grant, manifest, record, expiresAt, requireLive }) => {
           if (manifest) {
-            const resultDigest = digest(manifest);
+            const resultDigest = sha256Json(manifest);
             requireLive();
             await recordDisclosure(tx, principal, {
               operation: "finance.balance.export.resume",
@@ -407,7 +406,7 @@ export function createBalanceExport({
           requireLive();
           if (!part || part === "invalidated") return "failed";
           const records = unseal<Records>(part, encryptionKey);
-          if (!records || digest(records) !== descriptor.sha256) return "failed";
+          if (!records || sha256Json(records) !== descriptor.sha256) return "failed";
           await record(records, new Date(manifest.cutoff));
           return {
             cutoff: manifest.cutoff,

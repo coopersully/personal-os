@@ -33,15 +33,15 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
-import { createFinanceReimbursementService } from "../finance-reimbursement-service.js";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { createFinanceBatchApprovalService } from "./batch-approval-service.js";
 import { captureFinanceBatchEffect } from "./batch-effect-state.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
 import { validateFinanceCompletionBatch } from "./completion-service.js";
+import { createFinanceReimbursementService } from "./reimbursement-service.js";
 import { createFinanceReviewBatchService } from "./review-batch-service.js";
+import { createFinanceService } from "./service.js";
 
 const stamp = new Date("2026-10-24T12:00:00.000Z");
 function required<T>(value: T | undefined): T {

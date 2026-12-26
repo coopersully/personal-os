@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { attentionItems, type Database, financePersonFacts } from "@personal-os/database";
 import {
   type FinancePersonFactId,
@@ -7,6 +6,7 @@ import {
   type MaterialSourceReference,
 } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 
 /** Attention rows for owner-only Finance facts carry this related type and no related id. */
 export const financePersonFactRelatedType = "finance_person_fact";
@@ -64,11 +64,7 @@ function materialRevision(row: typeof financePersonFacts.$inferSelect | undefine
         .replace(/^\d+ days of spending balance since \d{4}-\d{2}-\d{2}; /, "spending balance; "),
     )
     .sort();
-  return createHash("sha256")
-    .update(
-      JSON.stringify({ fact: row.fact, amount: row.amountCents, source: row.source, evidence }),
-    )
-    .digest("hex");
+  return sha256Json({ fact: row.fact, amount: row.amountCents, source: row.source, evidence });
 }
 
 function legacyCopy(value: string): string {

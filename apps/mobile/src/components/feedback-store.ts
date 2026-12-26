@@ -1,3 +1,5 @@
+import { createListeners } from "../lib/listeners";
+
 /**
  * Where feedback shows when it is not a toast: on the button that was pressed, just above a form's
  * button, or on the page. `action-toast.ts` decides which; the rules are in docs/design/feedback.md.
@@ -18,14 +20,8 @@ type Press = { button: Place; form: Place | null };
 /** A message this young when its form closes was the form's last word, so it goes to a toast. */
 export const partingMs = 1_000;
 
-const listeners = new Set<() => void>();
-const notify = () => {
-  for (const listener of listeners) listener();
-};
-export function subscribeFeedback(listener: () => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
+const { notify, subscribe } = createListeners();
+export const subscribeFeedback = subscribe;
 
 let pressed: Press | null = null;
 let lastWork = 0;

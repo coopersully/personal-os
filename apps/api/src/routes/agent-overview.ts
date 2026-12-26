@@ -1,6 +1,6 @@
 import { agentOverviewQuerySchema } from "@personal-os/domain";
 import type { Hono } from "hono";
-import type { createAgentOverviewService } from "../agent-overview-service.js";
+import type { createAgentOverviewService } from "../agents/overview-service.js";
 import type { AppEnv } from "../types.js";
 import { requireHuman } from "./support.js";
 

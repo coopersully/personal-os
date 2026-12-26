@@ -1,8 +1,7 @@
 import {
+  dateIn,
   describeTaskRecurrence,
   formatDateOnly,
-  localDateAt,
-  localDateToIso,
   previewTaskRecurrence,
   type TaskRecurrenceRule,
   taskRecurrenceRuleSchema,
@@ -63,11 +62,7 @@ type RepeatContext = {
  * zone.
  */
 export function repeatStart({ existing, workDay, dueAt, timeZone, now }: RepeatContext): string {
-  return (
-    existing?.startsOn ??
-    workDay ??
-    localDateToIso(localDateAt(dueAt ? new Date(dueAt) : now, timeZone))
-  );
+  return existing?.startsOn ?? workDay ?? dateIn(timeZone, dueAt ? new Date(dueAt) : now);
 }
 
 /** What each repeat means for a task that starts on `date`: "Every week" is "Fridays". */

@@ -6,13 +6,7 @@ export function useFadingScrollbars() {
     function scroll(event: Event) {
       const element = event.target === document ? document.scrollingElement : event.target;
       if (!(element instanceof HTMLElement)) return;
-      if (
-        !document.documentElement.classList.contains("mac-glass") &&
-        !element.matches(
-          '[data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"])',
-        )
-      )
-        return;
+      if (!element.matches("[data-fading-scroll], .chat-scroll")) return;
       element.dataset.scrolling = "";
       window.clearTimeout(timers.get(element));
       timers.set(

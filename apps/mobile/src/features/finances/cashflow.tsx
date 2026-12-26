@@ -1,4 +1,5 @@
 import type { FinanceRecurringOccurrence } from "@personal-os/domain";
+import { addDays, dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { editorActionsOptions } from "../../components/editor-header";
@@ -23,13 +24,11 @@ import {
   recurringAmount,
   recurringStatusLabel,
   recurringSummary,
-  shiftDate,
   splitItems,
 } from "./cashflow-rules";
 import { useCategoryIcon } from "./category-look";
 import { MoneyCreateWaiting } from "./create-page";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
-import { localToday } from "./mutations";
 import { NewBill } from "./new-bill";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
 import {
@@ -176,7 +175,7 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
   const icon = useItemIcon();
   const hold = useRecurringHold();
   const { timezone } = useFinance();
-  const today = timezone ? localToday(timezone) : null;
+  const today = timezone ? dateIn(timezone) : null;
   return (
     <Card rows>
       {accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
@@ -305,12 +304,12 @@ function AddBillPage() {
   // Undo can finish after this page has closed, so the lists are re-read through the client.
   const refresh = () => void client.invalidateQueries({ queryKey: ["finances", owner] });
   if (hasPictures && timezone && linked.length)
-    return <NewBill asOf={localToday(timezone)} accounts={linked} />;
+    return <NewBill asOf={dateIn(timezone)} accounts={linked} />;
   if (timezone && linked.length)
     return (
       <AddBillStep
         common={{ step: 0, back: router.back, backLabel: "Back", secondaryLabel: "Cancel" }}
-        asOf={localToday(timezone)}
+        asOf={dateIn(timezone)}
         synced={new Set(linked.map((account) => account.id))}
         categories={categories.data ?? []}
         added={() => {
@@ -349,8 +348,8 @@ function AddBillPage() {
 /** The last 30 days of expected items: where a posted transaction can be matched. */
 function RecentPage() {
   const { timezone } = useFinance();
-  const today = timezone ? localToday(timezone) : null;
-  const range = today ? { from: shiftDate(today, -30), to: today } : null;
+  const today = timezone ? dateIn(timezone) : null;
+  const range = today ? { from: addDays(today, -30), to: today } : null;
   const query = useOccurrences(range);
   const occurrences = [...(query.data?.occurrences ?? [])].sort(
     (a, b) => b.localDate.localeCompare(a.localDate) || a.key.localeCompare(b.key),

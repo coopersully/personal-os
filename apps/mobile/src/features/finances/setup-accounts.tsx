@@ -19,7 +19,7 @@ import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
 import { useBankLink } from "./bank-link";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { confirmedRejection, rejectionReason } from "./mutations";

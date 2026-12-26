@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -20,6 +19,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import { transactionWithRetry } from "../transaction-retry.js";
 import type { Principal } from "../types.js";
@@ -41,9 +41,7 @@ const paidOn = (userId: string) =>
 
 /** One question per paycheck and goal, whoever reads it and however often. */
 function choiceId(userId: string, transactionId: string, goalId: string) {
-  const hex = createHash("sha256")
-    .update(`finance-payday:${userId}:${transactionId}:${goalId}`)
-    .digest("hex");
+  const hex = sha256(`finance-payday:${userId}:${transactionId}:${goalId}`);
   // UUIDv8: a custom SHA-256 layout.
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

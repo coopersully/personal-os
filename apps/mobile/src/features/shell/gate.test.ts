@@ -1,7 +1,7 @@
 import type { User } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import type { SessionState } from "../auth/session";
-import { authToken, shellDraws, shellGate } from "./gate";
+import { authToken, shellGate } from "./gate";
 
 const user = (status: User["setup"]["status"] = "complete") =>
   ({ id: "owner", theme: "light", setup: { status } }) as User;
@@ -43,10 +43,9 @@ describe("shellGate", () => {
       kind: "unavailable",
     });
   });
-  it("opens public web pages without waiting for the session", () => {
-    for (const state of [signedOut, { status: "checking", user: null } as const])
-      for (const location of ["/downloads", "/dev/errors"])
-        expect(shellGate(state, at(location)), location).toEqual({ kind: "web" });
+  it("opens downloads without waiting for the session", () => {
+    for (const state of [signedOut, signedIn(), { status: "checking", user: null } as const])
+      expect(shellGate(state, at("/downloads"))).toEqual({ kind: "downloads" });
   });
   it("opens sign-in at the app's own address, with nothing to return to", () => {
     expect(shellGate({ status: "checking", user: null }, at("/"))).toEqual({ kind: "checking" });
@@ -103,7 +102,7 @@ describe("shellGate", () => {
     for (const open of ["/finances", "/finance-account?id=1", "/settings?page=security"])
       expect(shellGate(state, at(open)), open).toMatchObject({ kind: "app" });
   });
-  it("opens Today for the root, setup for an unfinished account and the web host for web pages", () => {
+  it("opens Today for the root, setup for an unfinished account and each page in the frame", () => {
     expect(shellGate(signedIn(), at("/"))).toEqual({ kind: "redirect", href: "/today" });
     expect(shellGate(signedIn("in_progress"), at("/tasks"))).toEqual({
       kind: "redirect",
@@ -120,13 +119,24 @@ describe("shellGate", () => {
     });
     // A finished account may replay setup from Settings.
     expect(shellGate(signedIn(), at("/setup/?replay=1"))).toEqual({ kind: "setup", user: user() });
-    expect(shellGate(signedIn(), at("/goals?tab=active#top"))).toEqual({ kind: "web" });
-    expect(shellGate(signedIn(), at("/settings?page=desktop"))).toEqual({ kind: "web" });
-    // Settings pages with an iPhone screen open in Expo (NOH-158).
-    expect(shellGate(signedIn(), at("/settings?page=security"))).toEqual({
+    for (const page of ["desktop", "security"])
+      expect(shellGate(signedIn(), at(`/settings?page=${page}`)), page).toEqual({
+        kind: "app",
+        user: user(),
+        web: false,
+      });
+    // A detailed Finance tool the web pages draw inside the same frame.
+    expect(shellGate(signedIn(), at("/finances/transactions?layout=expanded"))).toEqual({
       kind: "app",
       user: user(),
+      web: true,
     });
+    // An address nobody draws opens the page it names, else home.
+    expect(shellGate(signedIn(), at("/goals?tab=active#top"))).toEqual({
+      kind: "redirect",
+      href: "/settings?page=goals",
+    });
+    expect(shellGate(signedIn(), at("/nowhere"))).toEqual({ kind: "redirect", href: "/today" });
     expect(shellGate(signedIn(), at("/signup"))).toEqual({ kind: "redirect", href: "/today" });
     // A new account leaves registration for its target, then setup takes over.
     expect(shellGate(signedIn("not_started"), at("/signup?next=%2Ftasks"))).toEqual({
@@ -137,7 +147,7 @@ describe("shellGate", () => {
       kind: "redirect",
       href: "/setup",
     });
-    expect(shellGate(signedIn(), at("/tasks"))).toEqual({ kind: "app", user: user() });
+    expect(shellGate(signedIn(), at("/tasks"))).toEqual({ kind: "app", user: user(), web: false });
   });
 });
 
@@ -156,14 +166,5 @@ describe("an app asking to sign in", () => {
     expect(shellGate({ status: "signedIn", user: limited } as never, at(request)).kind).toBe(
       "connect",
     );
-  });
-});
-
-describe("shellDraws", () => {
-  it("names the screens the shell draws itself, so their entries preload nothing", () => {
-    for (const path of ["/login", "/forgot-password", "/signup/", "/setup", "/connect"])
-      expect(shellDraws(path), path).toBe(true);
-    for (const path of ["/", "/downloads", "/settings", "/today"])
-      expect(shellDraws(path), path).toBe(false);
   });
 });

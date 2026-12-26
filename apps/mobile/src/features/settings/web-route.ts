@@ -10,15 +10,16 @@ import type { SettingsDestinationId } from "./navigation";
  * Settings in the browser (NOH-158, inventory package 20). Expo renders the canonical
  * `/settings?page[&subpage][&review]` addresses with the iPhone Settings screens and keeps the
  * address canonical: an Expo screen address with a canonical form (`/settings/profile`,
- * `/settings/mail/rule?id=`) is an alias of it. Sections Expo has no screen for (setup and the
- * desktop pages: wallpaper, desktop, pet, notifications) and review tokens other than a mail rule
- * stay with the compatibility renderer, which also applies their host redirects.
+ * `/settings/mail/rule?id=`) is an alias of it. The Mac app's own pages (`desktop-app`) are drawn
+ * by the web host inside the same frame.
  */
 export type ExpoSettingsTarget =
   | { screen: ExpoSettingsScreen }
   | { screen: "completed-outcomes" }
   | { screen: "ritual-editor"; kind: "morning" | "evening" }
   | { screen: "mail-rule"; id: string }
+  /** Desktop App, its notifications, pet and wallpaper, and active cards. */
+  | { screen: "desktop-app" }
   /** A section the web page itself replaces with another, such as Appearance with Profile. */
   | { screen: "redirect"; href: string };
 
@@ -40,9 +41,13 @@ export type ExpoSettingsScreen =
   | "finances"
   | "texting";
 
-/** The Expo screen for each canonical section; a missing section stays on the web host. */
-const sectionTargets: Readonly<Partial<Record<SettingsSection, ExpoSettingsTarget>>> = {
+const desktopApp: ExpoSettingsTarget = { screen: "desktop-app" };
+
+/** The Expo screen for each canonical section. */
+const sectionTargets: Readonly<Record<SettingsSection, ExpoSettingsTarget>> = {
   profile: { screen: "profile" },
+  // The setup guide itself, replayed.
+  setup: { screen: "redirect", href: "/setup?replay=1" },
   connections: { screen: "connections" },
   "agent-settings": { screen: "agent-settings" },
   // The Agents page lists every connected app itself.
@@ -70,18 +75,34 @@ const sectionTargets: Readonly<Partial<Record<SettingsSection, ExpoSettingsTarge
   texting: { screen: "texting" },
   // The web page has no Appearance page (nohmi follows the system theme) and opens Profile.
   appearance: { screen: "redirect", href: "/settings?page=profile" },
+  desktop: desktopApp,
+  notifications: desktopApp,
+  pet: desktopApp,
+  wallpaper: desktopApp,
+  "active-cards": desktopApp,
 };
 
-/** The Settings destination a `/settings` query names, or undefined when it is not Settings. */
+const destinationKeys = new Set(["page", "subpage", "section", "review", "reviewRule"]);
+
+/**
+ * The Settings destination a `/settings` query names, or undefined when it is not Settings. Keys
+ * that name no page, such as a connector's result, do not change which page opens.
+ */
 function settingsDestination(search: string | URLSearchParams) {
-  const query = String(search).replace(/^\?/, "");
-  const parsed = parseDestination(query ? `/settings?${query}` : "/settings");
+  const params = new URLSearchParams(
+    [...new URLSearchParams(search)].filter(([key]) => destinationKeys.has(key)),
+  );
+  const parsed = parseDestination(params.size ? `/settings?${params}` : "/settings");
   return parsed.status === "valid" && parsed.destination.family === "settings"
     ? parsed.destination
     : undefined;
 }
 
-/** The Expo screen for a `/settings` query, or undefined when the web host keeps it. */
+/**
+ * The Expo screen for a `/settings` query, or undefined when it names none. A connector's return
+ * opens Connections, where its result is confirmed (`useConnectionReturn`). A review other than a
+ * mail rule opens the section it was written for.
+ */
 export function expoSettingsTarget(
   search: string | URLSearchParams = "",
 ): ExpoSettingsTarget | undefined {
@@ -90,12 +111,16 @@ export function expoSettingsTarget(
   const { section, review } = destination;
   if (review === undefined) return sectionTargets[section];
   const rule = section === "mail" && review.startsWith("mail-rule:") ? review.slice(10) : "";
-  return idSchema.safeParse(rule).success ? { screen: "mail-rule", id: rule } : undefined;
+  return idSchema.safeParse(rule).success
+    ? { screen: "mail-rule", id: rule }
+    : sectionTargets[section];
 }
 
 /** The Expo destination row a target belongs to, for the browser's Settings list. */
-export function settingsTargetOwner(target: ExpoSettingsTarget): SettingsDestinationId {
+export function settingsTargetOwner(target: ExpoSettingsTarget): SettingsDestinationId | undefined {
   switch (target.screen) {
+    case "desktop-app":
+      return undefined;
     case "agent-settings":
     case "workspace-access":
       return "agents";

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   financeAccounts,
@@ -8,13 +7,14 @@ import {
 } from "@personal-os/database";
 import type { FinanceTransferPairDecision } from "@personal-os/domain";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
-import { isSoFiVaultTransfer } from "../finance-service.js";
 import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
 import { assertTransferLegsAvailable } from "./ledger-relationships.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
+import { isSoFiVaultTransfer } from "./service/support.js";
 
 /** Exact candidate evidence; owner confirmation is required before treating a candidate as a transfer. */
 export async function readTransferPairEvidence(
@@ -285,23 +285,21 @@ export async function readTransferPairEvidence(
     )
     .orderBy(financeReviewCases.id);
   const cases = await (lock ? casesQuery.for("update") : casesQuery);
-  const fingerprint = createHash("sha256")
-    .update(
-      JSON.stringify(
-        {
-          pair,
-          accounts: selectedAccounts,
-          items: items
-            .filter((item) =>
-              selectedAccounts.some((account) => account?.providerItemRecordId === item.id),
-            )
-            .map(({ encryptedCredentials: _credentials, ...item }) => item),
-          cases,
-        },
-        (_key, value) => (typeof value === "bigint" ? value.toString() : value),
-      ),
-    )
-    .digest("hex");
+  const fingerprint = sha256(
+    JSON.stringify(
+      {
+        pair,
+        accounts: selectedAccounts,
+        items: items
+          .filter((item) =>
+            selectedAccounts.some((account) => account?.providerItemRecordId === item.id),
+          )
+          .map(({ encryptedCredentials: _credentials, ...item }) => item),
+        cases,
+      },
+      (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+    ),
+  );
   return {
     pair,
     cases,

@@ -142,7 +142,8 @@ import {
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
-import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import { invitationPhoneChallenge, invitationPhoneInput } from "./auth/invitation-phone.js";
+import { waitlistConfirmInput, waitlistInput } from "./auth/waitlist.js";
 import { notesOpenApiPaths } from "./notes/openapi.js";
 import {
   eraseObservationInputSchema,
@@ -152,7 +153,6 @@ import {
   trackerSessionStartSchema,
   trackerSessionTransitionSchema,
 } from "./routes/observations.js";
-import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
   const security = [{ bearerAuth: [] }, { cookieAuth: [] }, { sessionAuth: [] }];

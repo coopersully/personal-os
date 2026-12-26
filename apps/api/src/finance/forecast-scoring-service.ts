@@ -3,15 +3,11 @@ import {
   financeBalanceSnapshots,
   financeForecastPredictions,
 } from "@personal-os/database";
-import { scoreFinanceForecast } from "@personal-os/domain";
+import { addDays, scoreFinanceForecast } from "@personal-os/domain";
 import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
-import type { createFinanceService } from "../finance-service.js";
+import type { createFinanceService } from "./service.js";
 
 type SafeToSpendReader = Pick<ReturnType<typeof createFinanceService>, "getSafeToSpendBasis">;
-
-const dayMs = 86_400_000;
-const shiftDay = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * dayMs).toISOString().slice(0, 10);
 
 /** A period is scored this many days after it ends, so the closing balances have arrived. */
 export const financeForecastScoreAfterDays = 2;
@@ -66,10 +62,7 @@ export function createFinanceForecastScoringService({
         and(
           eq(financeForecastPredictions.userId, userId),
           isNull(financeForecastPredictions.scoredAt),
-          lte(
-            financeForecastPredictions.untilDate,
-            shiftDay(today, -financeForecastScoreAfterDays),
-          ),
+          lte(financeForecastPredictions.untilDate, addDays(today, -financeForecastScoreAfterDays)),
         ),
       )
       .orderBy(asc(financeForecastPredictions.untilDate))

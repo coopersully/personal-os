@@ -30,13 +30,11 @@ import {
 import { automationHostScheduleSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
-import { createAutomationHostService } from "../automation-host-service.js";
-import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
-import type { FinanceStatusService } from "../finance-status-service.js";
-import { createOAuthService } from "../oauth-service.js";
+import { createAutomationHostService } from "../agents/automation-host-service.js";
+import { workspaceChat } from "../agents/workspace-chat.js";
+import { createOAuthService } from "../auth/oauth-service.js";
 import { hashToken } from "../security.js";
 import type { Principal } from "../types.js";
-import { workspaceChat } from "../workspace-chat.js";
 import { FINANCE_HOST_INSTRUCTION_VERSION } from "./automation-prompts.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
@@ -50,6 +48,8 @@ import {
   readFinanceHostInstructionSummary,
 } from "./host-instructions-service.js";
 import { createFinanceMaintenanceIntentService } from "./maintenance-intent-service.js";
+import type { FinanceMaintenanceService } from "./maintenance-service.js";
+import type { FinanceStatusService } from "./status-service.js";
 
 /** Authored for the exclusive PostgreSQL verification slot; never run as a unit substitute. */
 describe.sequential("durable Finance conversation intake", () => {

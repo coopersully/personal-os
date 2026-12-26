@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { dayNumber } from "./time.js";
 
 /** Where someone keeps files. iCloud has no way in for other apps, so a Mac of theirs reads it. */
 export const cloudProviderSchema = z.enum(["icloud", "google", "dropbox"]);
@@ -393,7 +394,6 @@ export function formatStorage(bytes: number): string {
 }
 
 const DAY = 86_400_000;
-const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY;
 const median = (values: number[]) => {
   const sorted = values.sort((left, right) => left - right);
   const middle = sorted.length >> 1;

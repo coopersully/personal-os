@@ -4,8 +4,7 @@ import {
   type ComputerOverview,
   type ComputerQuestion,
   cloudProviderNames,
-  localDateAt,
-  localDateToIso,
+  dateIn,
   shortClock,
   type TodayGlance,
   type TodayGlanceItem,
@@ -470,10 +469,7 @@ export default function TodayHome() {
   // follow the day, so only its date says which summary was dismissed.
   const summary = usePictureSummary({
     workspace: "today",
-    words:
-      phone && timezone
-        ? { id: localDateToIso(localDateAt(new Date(), zone)), title: "Today" }
-        : null,
+    words: phone && timezone ? { id: dateIn(zone, new Date()), title: "Today" } : null,
     menu:
       phone && atmosphere.sky.source === "time"
         ? [

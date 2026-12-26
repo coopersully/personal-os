@@ -10,9 +10,9 @@ import {
 } from "@personal-os/domain";
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
-import type { ClientMetadata } from "../auth-service.js";
+import { missingScope } from "../auth/google-agent-access.js";
+import type { ClientMetadata } from "../auth/service.js";
 import { AppError } from "../errors.js";
-import { missingScope } from "../google-agent-access.js";
 import type { AppEnv } from "../types.js";
 
 /** Shared route helpers. Feature route modules consume these; they do not

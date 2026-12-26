@@ -17,6 +17,11 @@ The [route and artifact inventory](expo-route-inventory.md) (NOH-141, taken at `
 path, query and fragment shape with its owning package and verification case. The matrix below
 stays the short guide to which screen to edit.
 
+> The old interface's pages and its React Router tree (`apps/web/src/app.tsx`) were deleted on
+> December 26, 2026. Sections below that cite them record how the move was made; the code is in Git
+> history at `f765532a`. What the shell still loads from `apps/web` is in
+> [the inventory](expo-route-inventory.md#i-3-remaining-web-fallbacks).
+
 ## Today to task detail and sign-in return trace
 
 Recorded for the task destination work (NOH-173) at `663f3da6`. Paths are relative to the repository root.
@@ -51,7 +56,7 @@ results. **Valid** gives a typed destination and its canonical href. **Invalid**
 recovery (the family root and a Sonner notice). **Unmodeled** means the path or a key is outside
 the contract, so the URL stays as written and the compatibility renderer keeps it.
 `resolveNavigation` applies the same rules in both router adapters:
-[React Router](../../apps/web/src/navigation/destinations.ts) and
+React Router (deleted with the old pages) and
 [Expo Router](../../apps/mobile/src/navigation/destinations.ts). It rewrites legacy shapes to
 canonical form, keeping the fragment. Expo screen addresses such as `/task-editor` stay on the
 Expo host. On the Vite host they redirect to the canonical `/tasks?…` path, which fixes the
@@ -119,9 +124,8 @@ Today → open task → complete → return (NOH-146) runs on both clients again
 `@personal-os/client-features/tasks`. Genuinely shared: the destination parser and return/stale
 recovery (`parseTaskDestination`, `taskDestinationReturnHref`, `staleTaskDestinationRecovery`),
 the scoped read and completion command with reread reconciliation (`completeTaskCommand`,
-`reconcileTaskCompletion`), the cache plan, and the row tokens. Each app still owns a thin
-`useTaskCompletion` hook (`apps/mobile/src/features/tasks/task-completion.ts`,
-`apps/web/src/features/tasks/task-completion.ts`) that maps the same outcomes to one Sonner toast,
+`reconcileTaskCompletion`), the cache plan, and the row tokens. The app owns a thin
+`useTaskCompletion` hook (`apps/mobile/src/features/tasks/task-completion.ts`) that maps the same outcomes to one Sonner toast,
 guards against a replaced account and remembers an unknown result so the next attempt rereads
 first. The outcome-to-copy mapping is shared too (`taskCompletionNotice`), and the Tasks
 workspace on both clients completes one listed task through the same hook with its List or
@@ -254,7 +258,7 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
 | Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. The public generator writes the documents, landing and skill files into both the Vite build and the Expo export (NOH-159). Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
 
-The [workspace switch](../../apps/web/src/app.tsx), [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
+The [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
 and four feature guards define dispatch. Each guard has positive and fallback cases alongside it:
 [Calendar](../../apps/mobile/src/features/calendar/web-route.test.ts),
 [Tasks](../../apps/mobile/src/features/tasks/web-route.test.ts),
@@ -755,7 +759,8 @@ return, a Settings direct link (entry, reload, back to another Expo route), a we
 
 Each phase is its own PR and keeps Vite working until the cutover phase.
 
-1. **Routes onto Expo Router.** Replace the React Router tree in `app.tsx` one workspace at a time
+1. **Routes onto Expo Router.** Done for every page but the detailed Finance tools, the Mac app's Settings
+   and downloads. The plan was to replace the React Router tree in `app.tsx` one workspace at a time
    (Today, Calendar, Tasks/Reminders, Mail, Finances, Messages, Settings, public pages) with Expo
    Router web routes that render the existing feature pages, and move `Link`/`useNavigate`/
    `useLocation`/`useSearchParams` callers onto an adapter over Expo Router. Exit: no

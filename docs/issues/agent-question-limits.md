@@ -31,4 +31,4 @@ reminder that overlapped something else.
 
 ## Evidence
 
-- `apps/api/src/calendar-agent-instructions.test.ts` and `apps/api/src/tasks-agent-instructions.test.ts`.
+- `apps/api/src/calendar/agent-instructions.test.ts` and `apps/api/src/tasks/agent-instructions.test.ts`.

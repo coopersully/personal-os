@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import type { FinanceGlance, FinancePayday } from "@personal-os/domain";
+import { addDays } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -11,7 +13,6 @@ import { FinanceOverviewScreen } from "./overview";
 import { paydayPicture } from "./payday";
 import { PaydayPhone } from "./payday-phone";
 import { upcomingScope } from "./presentation";
-import { addDays } from "./runway";
 
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {

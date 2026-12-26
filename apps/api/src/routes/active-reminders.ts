@@ -1,8 +1,8 @@
 import { saveActiveReminderPreferencesSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
-import type { createActiveReminderService } from "../active-reminder-service.js";
 import { AppError } from "../errors.js";
+import type { createActiveReminderService } from "../tasks/active-reminder-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, personOrDirectedAgent, requireHuman } from "./support.js";
 

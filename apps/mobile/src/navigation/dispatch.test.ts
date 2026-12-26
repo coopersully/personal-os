@@ -117,6 +117,14 @@ describe("owns", () => {
     ["/settings", ""],
     ["/settings", "?page=security"],
     ["/settings", `?page=mail&review=mail-rule%3A${id}`],
+    // The Mac app's own pages, the setup replay and unknown keys (I-5).
+    ["/settings", "?page=profile&subpage=setup"],
+    ["/settings", "?page=desktop"],
+    ["/settings", "?page=pet"],
+    ["/settings", "?page=wallpaper"],
+    ["/settings", "?page=notifications"],
+    ["/settings", "?page=security&review=open"],
+    ["/settings", "?page=profile&extra=1"],
     ["/settings/friends", ""],
     ["/settings/security/device", `?id=${id}`],
     ["/settings/profile", ""],
@@ -126,14 +134,6 @@ describe("owns", () => {
   });
 
   it.each([
-    // Settings pages Expo has no screen for keep the web page and its host redirects.
-    ["/settings", "?page=profile&subpage=setup"],
-    ["/settings", "?page=desktop"],
-    ["/settings", "?page=pet"],
-    ["/settings", "?page=wallpaper"],
-    ["/settings", "?page=notifications"],
-    ["/settings", "?page=security&review=open"],
-    ["/settings", "?page=profile&extra=1"],
     ["/settings/notifications/global", ""],
     ["/settings/widgets", ""],
     ["/tasks", `?archive=list&list=${list}&view=all`],
@@ -173,7 +173,7 @@ describe("owns", () => {
     ["/tasks", "?review=a%2Fb"],
     ["/finances/activity", "?cursor=1"],
     ["/finances/reviews/nope", ""],
-  ])("the compatibility renderer owns %s%s", (path, search) => {
+  ])("Expo has no screen for %s%s", (path, search) => {
     expect(owns(path, search)).toBe(false);
   });
 
@@ -189,9 +189,9 @@ describe("dispatch", () => {
     // Canonical locations keep their written form, fragment included.
     [`/tasks?task=${id}#notes`, { owner: "expo", href: `/tasks?task=${id}#notes`, replace: false }],
     ["/settings?page=security", { owner: "expo", href: "/settings?page=security", replace: false }],
-    ["/settings?page=desktop", { owner: "web", href: "/settings?page=desktop", replace: false }],
+    ["/settings?page=desktop", { owner: "expo", href: "/settings?page=desktop", replace: false }],
     ["/downloads", { owner: "web", href: "/downloads", replace: false }],
-    ["/", { owner: "web", href: "/", replace: false }],
+    ["/", { owner: "none", href: "/", replace: false }],
     // Screen addresses stay on this host.
     [
       `/task-editor?id=${id}&kind=task&readOnly=1`,
@@ -432,17 +432,17 @@ describe("Settings (NOH-158)", () => {
     [`/settings?section=mail&reviewRule=${id}`, "expo", rule, true],
     // W-22: the decision queue.
     ["/settings?section=reviews", "expo", "/reviews", true],
-    // W-23: browser and permission redirects stay with the web page.
-    ["/settings?section=wallpaper", "web", "/settings?page=wallpaper", true],
+    // W-23: the Mac app's own pages open inside Settings.
+    ["/settings?section=wallpaper", "expo", "/settings?page=wallpaper", true],
     // Appearance has no web page either; Expo opens Profile in its place.
     ["/settings?page=appearance", "expo", "/settings?page=appearance", false],
-    ["/settings?section=pet", "web", "/settings?page=pet", true],
-    ["/settings?section=notifications", "web", "/settings?page=notifications", true],
-    ["/settings?page=profile&subpage=setup", "web", "/settings?page=profile&subpage=setup", false],
-    // A connector return with its outcome keeps the web page, which shows the outcome (D-12).
+    ["/settings?section=pet", "expo", "/settings?page=pet", true],
+    ["/settings?section=notifications", "expo", "/settings?page=notifications", true],
+    ["/settings?page=profile&subpage=setup", "expo", "/settings?page=profile&subpage=setup", false],
+    // A connector return keeps its address until the shell has shown the outcome (D-12).
     [
       "/settings?section=connections&connection_result=connected",
-      "web",
+      "expo",
       "/settings?section=connections&connection_result=connected",
       false,
     ],
@@ -469,7 +469,7 @@ describe("Settings (NOH-158)", () => {
     ],
     [`/settings/mail/rule?id=${id}`, "expo", rule, true],
     ["/memory", "expo", "/settings?page=memory", true],
-    ["/settings/notifications", "web", "/settings?page=notifications", true],
+    ["/settings/notifications", "expo", "/settings?page=notifications", true],
     // Screen addresses without a canonical form stay.
     ["/settings/friends", "expo", "/settings/friends", false],
     [`/settings/friends/person?id=${id}`, "expo", `/settings/friends/person?id=${id}`, false],

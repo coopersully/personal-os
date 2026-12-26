@@ -1,4 +1,5 @@
 import {
+  dateIn,
   type FinanceStatementAction,
   type FinanceStatementResult,
   isFinanceExportProvider,
@@ -13,7 +14,6 @@ import { useTheme } from "../../theme";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { formatMoney } from "./presentation";
-import { spendingToday } from "./spending-math";
 import { CustomRange } from "./spending-views";
 import { Card, Copy, FinanceRow, ReadState } from "./ui";
 
@@ -82,7 +82,7 @@ function StatementForm({ accountId, timezone }: { accountId: string; timezone: s
   const theme = useTheme();
   const { api, owner } = useFinance();
   const client = useQueryClient();
-  const today = spendingToday(timezone);
+  const today = dateIn(timezone);
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [through, setThrough] = useState(today);
   const [ref, setRef] = useState("");

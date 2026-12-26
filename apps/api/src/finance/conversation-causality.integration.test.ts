@@ -22,11 +22,10 @@ import {
 import { automationHostScheduleSchema, financeLedgerChallengeChecks } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createFinanceActionService } from "../finance-action-service.js";
-import { createFinanceChallengeService } from "../finance-challenge-service.js";
-import { createFinanceService } from "../finance-service.js";
+import { createWorkspaceMaintenanceService } from "../agents/workspace-maintenance-service.js";
 import type { Principal } from "../types.js";
-import { createWorkspaceMaintenanceService } from "../workspace-maintenance-service.js";
+import { createFinanceActionService } from "./action-service.js";
+import { createFinanceChallengeService } from "./challenge-service.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
 import { createFinanceConversationService } from "./conversation-persistence.js";
@@ -35,6 +34,7 @@ import {
   postgresConversationBatchStore,
 } from "./conversation-service.js";
 import { createInboxService } from "./inbox-service.js";
+import { createFinanceService } from "./service.js";
 
 /** Authored for Lead's exclusive PG slot; real bound producer/submit/settle paths, no mocked authority. */
 describe.sequential("Finance bound causal settlement", () => {

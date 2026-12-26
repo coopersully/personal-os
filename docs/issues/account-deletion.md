@@ -29,7 +29,7 @@ Cooper asked for it on December 25, 2026, after the bug sweep found neither the 
 
 ## Evidence
 
-- `apps/api/src/account-deletion.integration.test.ts`: one row in every table, then none left after deleting;
+- `apps/api/src/auth/account-deletion.integration.test.ts`: one row in every table, then none left after deleting;
   another person's Google access left alone; every QA fixture account; wrong password; retries, and giving up.
 - `packages/connectors/src/{google.edges,plaid,x}.test.ts`: each provider's request, and access already gone.
 - `apps/mobile/src/features/settings/delete-account.test.tsx`: both confirmations, the error and signing out.

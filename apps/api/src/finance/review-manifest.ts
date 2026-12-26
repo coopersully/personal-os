@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   financeAgentActionReviews,
   financeMaintenanceCandidateItems,
@@ -8,9 +8,10 @@ import {
   financeActionReviewSchema,
   financeReviewManifestPageSchema,
 } from "@personal-os/domain";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { stableFinanceActionInput } from "../finance-action-identity.js";
 import type { Principal } from "../types.js";
+import { stableFinanceActionInput } from "./action-identity.js";
 
 type Review = typeof financeAgentActionReviews.$inferSelect;
 type Item = Pick<
@@ -23,18 +24,16 @@ const stale = () =>
   new AppError("conflict", "The review changed or expired. Reload all changes before approving.");
 
 export function reviewManifestDigest(items: readonly Item[]) {
-  return createHash("sha256")
-    .update(
-      stableFinanceActionInput(
-        items.map(({ ordinal, fingerprint, safeChanges, sourceRefs }) => [
-          ordinal,
-          fingerprint,
-          safeChanges,
-          sourceRefs,
-        ]),
-      ),
-    )
-    .digest("hex");
+  return sha256(
+    stableFinanceActionInput(
+      items.map(({ ordinal, fingerprint, safeChanges, sourceRefs }) => [
+        ordinal,
+        fingerprint,
+        safeChanges,
+        sourceRefs,
+      ]),
+    ),
+  );
 }
 
 /** A signed continuation proves that each preceding page was served to this principal.

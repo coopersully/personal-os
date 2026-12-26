@@ -29,5 +29,5 @@ and Google has not said whether they are covered.
 
 ## Evidence
 
-- `apps/api/src/google-agent-access.integration.test.ts`: agents, scheduled agents, other providers and the
+- `apps/api/src/auth/google-agent-access.integration.test.ts`: agents, scheduled agents, other providers and the
   person, with the switch on and off.

@@ -61,7 +61,7 @@ The canonical domain contract is `packages/domain/src/finance.ts`. The feature
 seams are:
 
 - `apps/api/src/routes/finances.ts` for authenticated HTTP endpoints;
-- `apps/api/src/finance-service.ts` and `finance-cashflow.ts` for persistence,
+- `apps/api/src/finance/service.ts` and `finance-cashflow.ts` for persistence,
   reconciliation, inference, and pure cash-flow calculations;
 - `packages/api-client/src/features/finances.ts` for the shared typed client;
 - `apps/mcp/src/tools/finances.ts` for agent-facing descriptions and input

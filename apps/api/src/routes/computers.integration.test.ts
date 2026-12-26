@@ -25,9 +25,9 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { createComputerService } from "../computer-service.js";
+import { createComputerService } from "../computers/service.js";
 import { errorResponse } from "../errors.js";
-import { createTaskService } from "../task-service.js";
+import { createTaskService } from "../tasks/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerComputerReportRoutes, registerComputerRoutes } from "./computers.js";
 

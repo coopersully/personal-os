@@ -4,7 +4,7 @@ import {
   matchedReimbursementCentsByCredit,
   personalAllocationCents,
   type ReimbursementAllocationProjection,
-} from "../finance-allocation-projections.js";
+} from "./allocation-projections.js";
 import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
 import { ownTransferDestination } from "./own-account-transfer.js";
 

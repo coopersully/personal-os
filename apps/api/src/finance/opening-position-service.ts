@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -17,6 +16,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -64,7 +64,7 @@ export function createFinanceOpeningPositionService({
           .for("update")
           .limit(1);
         if (!owner) throw new AppError("not_found", "Account not found.");
-        const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+        const fingerprint = sha256Json(input);
         const existing = await tx.query.financeOpeningStatements.findFirst({
           where: and(
             eq(financeOpeningStatements.userId, owner.id),

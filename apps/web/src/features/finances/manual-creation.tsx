@@ -1,9 +1,8 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type CreateFinanceAccountInput,
   type CreateFinanceTransactionInput,
-  localDateAt,
-  localDateToIso,
+  dateIn,
 } from "@personal-os/domain";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -72,7 +71,7 @@ function readAttempt(raw: string | null, kind: Draft["kind"]): Attempt | null {
 function originalDay(key: string, timezone: string) {
   return key.startsWith("d")
     ? new Date(Number(key.slice(1, 14))).toISOString().slice(0, 10)
-    : localDateToIso(localDateAt(new Date(Number(key.slice(0, 13))), timezone));
+    : dateIn(timezone, new Date(Number(key.slice(0, 13))));
 }
 
 export async function submitManualCreation(
@@ -133,8 +132,7 @@ async function submitUnderLock(
     message: `Another ${kind} save is in progress. Check again before adding another.`,
   };
   const now = Date.now();
-  const today =
-    kind === "transaction" ? localDateToIso(localDateAt(new Date(now), me.planningTimezone)) : "";
+  const today = kind === "transaction" ? dateIn(me.planningTimezone, new Date(now)) : "";
   let date = today;
   let reuse = false;
   let ambiguous = false;
@@ -280,7 +278,7 @@ async function submitUnderLock(
       clear();
       mounted.current = null;
     }
-    if (error instanceof ApiClientError && error.status === 409) {
+    if (isConflict(error)) {
       const receipt = await recover(key);
       if (!current()) return changed;
       if (receipt.state === "completed") {

@@ -1,5 +1,5 @@
 import type { CalendarEvent, CalendarToday } from "@personal-os/domain";
-import { addLocalDays, localDateAt, localDateRange, localDateToIso } from "@personal-os/domain";
+import { addLocalDays, dateIn, localDateRange } from "@personal-os/domain";
 import { Platform } from "react-native";
 import { allDaySpan, eventPlace, timeZoneName } from "./logic";
 import { isFlight } from "./same-event";
@@ -103,7 +103,5 @@ export function homeEvents(events: readonly CalendarEvent[], rule: HomeRule, now
 
 /** Today's answer read on another clock. Its events and free time are instants, so they hold. */
 export function shownIn(today: CalendarToday, timeZone: string, now: Date): CalendarToday {
-  return timeZone === today.timeZone
-    ? today
-    : { ...today, timeZone, date: localDateToIso(localDateAt(now, timeZone)) };
+  return timeZone === today.timeZone ? today : { ...today, timeZone, date: dateIn(timeZone, now) };
 }

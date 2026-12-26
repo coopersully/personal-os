@@ -6,8 +6,8 @@ import {
 } from "@personal-os/database";
 import { FINANCE_CONVERSATION_PROTOCOL_VERSION } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
+import { readOAuthActorLineage } from "../auth/oauth-actor-lineage.js";
 import { AppError } from "../errors.js";
-import { readOAuthActorLineage } from "../oauth-actor-lineage.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import {

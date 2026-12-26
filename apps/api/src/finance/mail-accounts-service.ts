@@ -32,7 +32,7 @@ import {
 } from "@personal-os/domain";
 import { and, asc, desc, eq, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
-import type { ConnectedMailGateway, MailboxScanOutcome } from "../connector-service.js";
+import type { ConnectedMailGateway, MailboxScanOutcome } from "../connectors/service.js";
 import { AppError } from "../errors.js";
 import type { FinanceMutationContext } from "./context.js";
 

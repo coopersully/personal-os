@@ -1,5 +1,5 @@
 import type { Calendar, CalendarToday } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { View } from "react-native";
@@ -74,7 +74,7 @@ export function TodayPage({
   const { answers } = useCalendarAnswers();
   const answer = useQuestionAnswer();
   const { data, refetch } = read;
-  const localDate = data ? localDateToIso(localDateAt(now, data.timeZone)) : null;
+  const localDate = data ? dateIn(data.timeZone, now) : null;
   const current = !!data && data.date === localDate;
   // Past midnight the answer is yesterday's. Ask once for the new day; if that fails or the server
   // is still on yesterday, the regular poll and Retry take over.

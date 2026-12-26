@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
@@ -78,7 +78,7 @@ function useTransactionActions(
         return;
       }
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "Couldn’t remove this transaction. Review the latest details before trying again."
           : confirmedRejection(error)
             ? "Couldn’t remove this transaction. It is still recorded."

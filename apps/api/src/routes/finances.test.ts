@@ -3,13 +3,13 @@ import { type AccessScope, financeLedgerChallengeChecks } from "@personal-os/dom
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { AppError, errorResponse } from "../errors.js";
+import type { createFinanceActionService } from "../finance/action-service.js";
 import type { createFinanceBudgetPolicyService } from "../finance/budget-policy-service.js";
+import type { FinanceMaintenanceService } from "../finance/maintenance-service.js";
+import type { FinancePeriodReviewService } from "../finance/period-review-service.js";
 import type { createFinancePositionService } from "../finance/position-service.js";
-import type { createFinanceActionService } from "../finance-action-service.js";
-import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
-import type { FinancePeriodReviewService } from "../finance-period-review-service.js";
-import type { createFinanceService } from "../finance-service.js";
-import type { FinanceStatusService } from "../finance-status-service.js";
+import type { createFinanceService } from "../finance/service.js";
+import type { FinanceStatusService } from "../finance/status-service.js";
 import type { AppEnv } from "../types.js";
 import { registerFinanceRoutes } from "./finances.js";
 

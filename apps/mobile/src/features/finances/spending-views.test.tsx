@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { ApiClientError } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -18,7 +20,6 @@ import {
   spendingHourlyBins,
   spendingRange,
   spendingRhythmBins,
-  spendingToday,
   spendingTrendBins,
   weekdayOffset,
 } from "./spending-math";
@@ -372,7 +373,7 @@ afterEach(() => {
 
 it("resolves each period in the account timezone and from the chosen week start", () => {
   // Late evening in New York is already tomorrow in UTC.
-  expect(spendingToday(TZ, new Date("2026-11-19T03:30:00Z"))).toBe("2026-11-18");
+  expect(dateIn(TZ, new Date("2026-11-19T03:30:00Z"))).toBe("2026-11-18");
   const today = "2026-11-18";
   expect(spendingRange("today", today, "sunday")).toEqual({ from: today, through: today });
   expect(spendingRange("week", today, "sunday")).toEqual({

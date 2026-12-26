@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import { type Database, financeCategoryRules, financeTransactions } from "@personal-os/database";
 import type { FinanceRulePreview, PreviewFinanceRuleInput } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { normalizedMerchant } from "./merchant-identity.js";
 
@@ -71,9 +71,7 @@ export async function loadRulePreviews(tx: Reader, userId: string) {
           updatedAt: existing.updatedAt.toISOString(),
         }
       : null;
-    const revision = createHash("sha256")
-      .update(JSON.stringify([userId, input.operation, merchant, category, prior, historical]))
-      .digest("hex");
+    const revision = sha256Json([userId, input.operation, merchant, category, prior, historical]);
     return {
       category,
       merchant,

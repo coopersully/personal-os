@@ -280,7 +280,7 @@ function sourceIdentifiesRevision(sourceUrl: string, revision: string): boolean 
 }
 
 export type AppConfig = {
-  nativePush?: import("./native-push-transport.js").ApnsConfig;
+  nativePush?: import("./notifications/native-push-transport.js").ApnsConfig;
   agentSkillRevision?: string;
   agentSkillSourceUrl?: string;
   agentSkillVersion?: string;

@@ -5,10 +5,12 @@ import { expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ prepared: 0 }));
 vi.mock("./styles.css", () => ({}));
-vi.mock("./web-root.js", () => ({
+vi.mock("./web-document.js", () => ({
   prepareWebDocument: () => {
     h.prepared += 1;
   },
+}));
+vi.mock("./web-root.js", () => ({
   WebRoot: () => <main>shared web ui</main>,
 }));
 
@@ -22,7 +24,7 @@ it("prepares the document once and renders the shared web UI", async () => {
 
 it("gives renderer hooks the Expo location and hands their navigations to Expo (NOH-140)", async () => {
   const { RendererContext, RendererLink, useRendererLocation, useRendererNavigate } = await import(
-    "./expo-host.js"
+    "./renderer.js"
   );
   const navigate = vi.fn();
   function Probe() {

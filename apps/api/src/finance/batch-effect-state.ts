@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -12,21 +11,18 @@ import {
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { auditValues } from "../audit.js";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
 import { clearActiveAllocations } from "./ledger-allocations.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 
 type Executor = Pick<Database, "select" | "update" | "insert" | "execute">;
 const fingerprint = (value: unknown) =>
-  createHash("sha256")
-    .update(
-      JSON.stringify(value, (_key, field) =>
-        typeof field === "bigint" ? field.toString() : field,
-      ),
-    )
-    .digest("hex");
+  sha256(
+    JSON.stringify(value, (_key, field) => (typeof field === "bigint" ? field.toString() : field)),
+  );
 const stateSchema = z.object({
   fingerprint: z.string(),
   display: z

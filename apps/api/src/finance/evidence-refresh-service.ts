@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   accessTokens,
   auditEvents,
@@ -16,6 +15,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
@@ -211,15 +211,11 @@ export function createFinanceEvidenceRefreshService({
           .where(eq(users.id, context.principal.userId))
           .limit(1);
         if (!owner) throw new AppError("not_found", "Account not found.");
-        const fingerprint = createHash("sha256")
-          .update(
-            JSON.stringify({
-              ...input,
-              actorId: context.principal.actorId,
-              actorType: context.principal.actorType,
-            }),
-          )
-          .digest("hex");
+        const fingerprint = sha256Json({
+          ...input,
+          actorId: context.principal.actorId,
+          actorType: context.principal.actorType,
+        });
         const existing = await tx.query.financeEvidenceRefreshRequests.findFirst({
           where: and(
             eq(financeEvidenceRefreshRequests.userId, owner.id),

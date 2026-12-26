@@ -14,10 +14,10 @@ import {
 import { updateFinanceProfileInputSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
+import { createFinanceService } from "./service.js";
 
 describe.sequential("Finance profile and budget lifecycle", () => {
   let container: StartedPostgreSqlContainer;

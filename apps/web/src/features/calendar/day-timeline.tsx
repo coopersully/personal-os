@@ -127,12 +127,6 @@ export function todayTimelineStartMinute(currentMinute: number): number {
   return Math.floor(currentMinute / 15) * 15;
 }
 
-export function todayTimelineItemRange(startMinute: number, endMinute: number) {
-  const start = Math.floor(startMinute / 15) * 15;
-  const end = Math.max(start + 15, Math.ceil(endMinute / 15) * 15);
-  return { end, start };
-}
-
 export function todayTimelineDensity(durationMinutes: number): TodayTimelineDensity {
   if (durationMinutes <= 15) return "compact";
   if (durationMinutes <= 30) return "short";
@@ -178,16 +172,6 @@ export function TimelineAxis({
       ))}
     </ol>
   );
-}
-
-// Keep the header, all-day rows and now line on equal day tracks. A dense
-// Mac week needs 24px plus two insets per lane and one grid rule per day.
-export function minimumWeekDayWidth(days: Iterable<TimelineEventLayout[]>) {
-  let width = 80;
-  for (const day of days) {
-    for (const layout of day) width = Math.max(width, layout.columns * 26 + 1);
-  }
-  return width;
 }
 
 export function timelineLaneStyle(column: number, columns: number, dense = false) {

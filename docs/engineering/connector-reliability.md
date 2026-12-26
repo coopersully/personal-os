@@ -366,10 +366,10 @@ const allowed = {
   "packages/connectors/src/google.ts": "3dcc37984998a524cd389592a723100ae52eb95b",
   "packages/connectors/src/icloud.ts": "bc134af09d95588b165ff66512054724a3f21af5",
   "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
-  "apps/api/src/connector-service.ts": "79c5ae51d44a8620f60b268ac11a50ed03160268",
-  "apps/api/src/mail-service.ts": "c58c62c4aea3a472cb6d07a26185c30c4482a50e",
-  "apps/api/src/mail-managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
-  "apps/api/src/mail-ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
+  "apps/api/src/connectors/service.ts": "79c5ae51d44a8620f60b268ac11a50ed03160268",
+  "apps/api/src/mail/service.ts": "c58c62c4aea3a472cb6d07a26185c30c4482a50e",
+  "apps/api/src/mail/managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
+  "apps/api/src/mail/ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
   "packages/domain/src/mail-ingest.ts": "8b7214454cdd83a5ba59e71ee5652685c82929bf",
   "packages/domain/src/finance/mail-accounts.ts": "93d8f110c2e993fc11c0f82e85c2ee2f4eecbdfc",
   "apps/api/src/finance/mail-accounts-service.ts": "d487bace1038f1a4ab9519e9aa30e946eaf9cb31",
@@ -406,7 +406,7 @@ event downgrade and queued discovery separately.
 
 ```sh
 pnpm exec vitest run packages/connectors/src/mail-checkpoint-rollback.test.ts --maxWorkers=1
-pnpm exec vitest run apps/api/src/mail-ingest-outbox.integration.test.ts \
+pnpm exec vitest run apps/api/src/mail/ingest-outbox.integration.test.ts \
   apps/api/src/finance/mail-accounts-service.integration.test.ts \
   -t 'integrates historical suppression|keeps old queued discovery|replays a historical unproven' \
   --maxWorkers=1 --testTimeout=30000 --hookTimeout=240000

@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
+import { sha256 } from "../digest.js";
 
 /** Internal adapter contract; this module does not grant sending authority or persist work. */
 export type MailSendingEvidence =
@@ -75,10 +75,6 @@ export type MailConfirmationResult =
   | { state: "confirmed"; confirmation: MailDeliveryConfirmation }
   | { state: "held"; reason: MailDeliveryHold };
 
-function hash(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
 function snapshot(draft: MailDeliveryDraft, identity: VerifiedIdentity) {
   return Object.freeze({
     ownerId: draft.ownerId,
@@ -136,7 +132,7 @@ function snapshot(draft: MailDeliveryDraft, identity: VerifiedIdentity) {
 /** Ordered tuples survive JSONB key reordering and exclude unrelated provider credentials. */
 function snapshotDigest(value: Snapshot): string {
   const identity = value.identity;
-  return hash(
+  return sha256(
     JSON.stringify([
       value.ownerId,
       value.accountId,
@@ -186,7 +182,7 @@ function snapshotDigest(value: Snapshot): string {
 }
 
 function confirmationDigest(value: Omit<MailDeliveryConfirmation, "contentHash">): string {
-  return hash(
+  return sha256(
     JSON.stringify([
       value.id,
       value.confirmedAt,
@@ -524,7 +520,7 @@ export async function prepareMailDeliveryFiles(
       if (
         object.objectRevision !== file.objectRevision ||
         bytes.byteLength !== file.size ||
-        hash(bytes) !== file.contentHash
+        sha256(bytes) !== file.contentHash
       )
         return { state: "blocked", reason: "changed_file" } as const;
       files.push(Object.freeze({ ...file, bytesBase64: Buffer.from(bytes).toString("base64") }));

@@ -33,7 +33,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
+import { createAgentAccessWorkItemService } from "../agents/access-work-items.js";
 import { errorResponse } from "../errors.js";
 import { registerWorkspaceSearchRoutes } from "../routes/workspace-search.js";
 import type { AppEnv, Principal } from "../types.js";

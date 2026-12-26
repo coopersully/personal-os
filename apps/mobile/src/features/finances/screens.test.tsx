@@ -25,10 +25,11 @@ import FinanceTransactionLinkRoute from "../../app/(workspaces)/finances/transac
 import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
 import { lastAnnouncement } from "../../components/feedback-store";
+import { ShellTitle } from "../../components/shell-title";
 import { relativeTime } from "../../components/when";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
-import { FinanceBrowserFrame } from "./browser-frame";
+import { FinanceBrowserAction } from "./browser-action";
 import { FinanceBudgetCategoryScreen, FinanceBudgetEditor } from "./budget-category";
 import { withSourceMessages } from "./conversation";
 import { FinanceConversationReference } from "./conversation-reference";
@@ -399,25 +400,23 @@ function mount(node: ReactNode) {
   const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
   return { ...view, client };
 }
-it("leaves the title to the web shell only for workspace pages", () => {
+it("leaves the title to the shell only for workspace pages", () => {
   mount(
-    <FinanceBrowserFrame.Provider value={{ shellTitle: true, inlineAction: null }}>
+    <ShellTitle.Provider value={true}>
       <FinanceScreen title="Accounts" tabBar>
         Balances
       </FinanceScreen>
       <FinanceScreen title="Everyday checking">Details</FinanceScreen>
-    </FinanceBrowserFrame.Provider>,
+    </ShellTitle.Provider>,
   );
   expect(screen.queryByText("Accounts")).toBeNull();
   expect(screen.getByText("Everyday checking")).toBeVisible();
 });
 it("keeps the title and detailed action together on standalone Expo web", () => {
   mount(
-    <FinanceBrowserFrame.Provider
-      value={{ shellTitle: false, inlineAction: <a href="?layout=expanded">Detailed view</a> }}
-    >
+    <FinanceBrowserAction.Provider value={<a href="?layout=expanded">Detailed view</a>}>
       <FinanceScreen title="Accounts" tabBar />
-    </FinanceBrowserFrame.Provider>,
+    </FinanceBrowserAction.Provider>,
   );
   expect(screen.getByText("Accounts").parentElement).toContainElement(
     screen.getByRole("link", { name: "Detailed view" }),

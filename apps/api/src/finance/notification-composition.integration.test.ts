@@ -16,9 +16,9 @@ import {
 } from "@personal-os/database";
 import type { FinanceHumanWorkRef } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { createNotificationService } from "../notification-service.js";
+import { createNotificationService } from "../notifications/service.js";
 import { encryptJson } from "../security.js";
-import { createTextingService } from "../texting-service.js";
+import { createTextingService } from "../texting/service.js";
 import type { Principal } from "../types.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
 import { resolveContextualWorks } from "./work-resolver.js";

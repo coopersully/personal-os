@@ -1,5 +1,6 @@
 import { type Href, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { createListeners } from "../lib/listeners";
 import type { RowAction } from "./row-action-button";
 
 /** A header's right side, drawn to suit what is behind it. */
@@ -22,16 +23,10 @@ export type HeaderPage = {
 };
 
 let shown: { owner: string; page: HeaderPage } | null = null;
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 const publish = (next: typeof shown) => {
   shown = next;
-  for (const listener of listeners) listener();
-};
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  notify();
 };
 const read = () => shown?.page;
 export const useHeaderPage = () => useSyncExternalStore(subscribe, read, read);

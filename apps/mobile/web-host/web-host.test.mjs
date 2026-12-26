@@ -119,7 +119,7 @@ test("React resolves once from the Expo project", () => {
       return { type: "sourceFile", filePath: name };
     },
   });
-  resolveRequest(context(web("src/app.tsx")), "react", "web");
+  resolveRequest(context(web("src/web-pages.tsx")), "react", "web");
   resolveRequest(context(join(workspace, "apps/mobile/src/theme.ts")), "react", "web");
   resolveRequest(context(web("src/main.tsx")), "./api.js", "web");
   const route = join(workspace, "apps/mobile/src/app/_layout.web.tsx");

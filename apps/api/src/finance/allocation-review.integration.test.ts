@@ -15,8 +15,8 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
+import { createFinanceService } from "./service.js";
 
 describe.sequential("saved allocation review", () => {
   let container: StartedPostgreSqlContainer;

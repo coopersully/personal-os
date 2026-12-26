@@ -5,7 +5,7 @@ import {
   workspaceAccess,
 } from "@personal-os/client-features/navigation";
 import type { User } from "@personal-os/domain";
-import { owns } from "../../navigation/dispatch";
+import { owns, recoveredHref, webOwns } from "../../navigation/dispatch";
 import type { SessionState } from "../auth/session";
 
 /** The signed-out screens the Expo shell draws itself: sign-in, recovery and registration. */
@@ -16,15 +16,6 @@ const setupPath = "/setup";
 
 /** Where an app that asks to sign in waits for the person's approval, also drawn full screen. */
 const connectPath = "/connect";
-
-/**
- * Whether the shell draws `pathname` itself rather than through Expo Router or the web host, so
- * an entry there needs neither preloaded.
- */
-export function shellDraws(pathname: string): boolean {
-  const path = normalizedPath(pathname);
-  return shellSignInPaths.has(path) || path === setupPath || path === connectPath;
-}
 
 export type WrittenLocation = { pathname: string; search: string; hash?: string };
 
@@ -40,11 +31,8 @@ export function authToken(
   return undefined;
 }
 
-/**
- * Web pages that need no account check from the shell: desktop downloads and the error preview.
- * The web host renders them, signed in or not. The landing is a static page outside the app.
- */
-const publicWebPaths: ReadonlySet<string> = new Set(["/downloads", "/dev/errors"]);
+/** The one page that needs no account; the web host draws it, signed in or not. */
+const downloadsPath = "/downloads";
 
 export type ShellGate =
   | { kind: "checking" }
@@ -58,20 +46,19 @@ export type ShellGate =
   | { kind: "connect"; user: User }
   /** Replace the location inside the shell. */
   | { kind: "redirect"; href: string }
-  /** The web host renders this location, loaded on demand under the same history. */
-  | { kind: "web" }
-  | { kind: "app"; user: User };
+  /** The public downloads page, drawn by the web host. */
+  | { kind: "downloads" }
+  /** A workspace page in the shell's frame: an Expo route, or a detailed Finance tool (`web`). */
+  | { kind: "app"; user: User; web: boolean };
 
 const written = ({ pathname, search, hash = "" }: WrittenLocation) => `${pathname}${search}${hash}`;
 
 /**
- * The session gates of the web shell (`SessionApp`/`AppContent`/`AuthenticatedExperience` in
- * apps/web/src/app.tsx), decided for the Expo shell. A verification or reset link wins over the
- * session; public web pages open without a check; a signed-out visit goes to sign-in with its
+ * The shell's session gates. A verification or reset link wins over the
+ * session; downloads open without a check; a signed-out visit goes to sign-in with its
  * return target; a signed-in visit to a sign-in or registration screen returns to that target; an
  * unfinished account goes to setup, which the shell draws; a location outside the account's
- * workspaces goes to its home; and a location Expo does not own opens
- * in the web host.
+ * workspaces goes to its home; and a location nobody draws goes to the page it names, else home.
  */
 export function shellGate(state: SessionState, location: WrittenLocation): ShellGate {
   const path = normalizedPath(location.pathname);
@@ -79,7 +66,7 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
   if (token) return { kind: "token", ...token };
   if (path === "/" && state.status === "signedIn")
     return { kind: "redirect", href: workspaceAccess(state.user).home };
-  if (publicWebPaths.has(path)) return { kind: "web" };
+  if (path === downloadsPath) return { kind: "downloads" };
   if (state.status === "checking") return { kind: "checking" };
   if (state.status === "unavailable") return { kind: "unavailable" };
   if (state.status === "signedOut") {
@@ -101,6 +88,7 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
   if (unfinished && path !== setupPath) return { kind: "redirect", href: setupPath };
   if (path === setupPath) return { kind: "setup", user };
   if (!access.opens(written(location))) return { kind: "redirect", href: access.home };
-  if (!owns(path, location.search)) return { kind: "web" };
-  return { kind: "app", user };
+  if (owns(path, location.search)) return { kind: "app", user, web: false };
+  if (webOwns(path)) return { kind: "app", user, web: true };
+  return { kind: "redirect", href: recoveredHref(path) ?? access.home };
 }

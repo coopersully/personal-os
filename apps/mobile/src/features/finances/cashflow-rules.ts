@@ -78,13 +78,6 @@ export function splitItems<T extends RecurringItem>(items: readonly T[]) {
   };
 }
 
-/** Moves a calendar date by whole days. */
-export function shiftDate(date: string, days: number) {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
-
 /** The newest schedule statement for a source: the one no later statement replaces. */
 export function latestSchedule(
   schedules: readonly FinanceRecurringSchedule[] | undefined,

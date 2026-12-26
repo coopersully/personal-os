@@ -9,7 +9,7 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { activeCoordinator } from "../coordinator-grant.js";
+import { activeCoordinator } from "../agents/coordinator-grant.js";
 import { AppError } from "../errors.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireScope } from "./support.js";

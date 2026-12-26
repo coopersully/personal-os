@@ -1,4 +1,4 @@
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 
 export function formatMoney(
   value: number | null | undefined,
@@ -45,9 +45,7 @@ export function formatLocalDate(date: string) {
 
 /** The day something happened, on the clock of the account's zone once that is known. */
 export function formatRecordedDay(at: string, timezone: string | undefined) {
-  return formatLocalDate(
-    timezone ? localDateToIso(localDateAt(new Date(at), timezone)) : at.slice(0, 10),
-  );
+  return formatLocalDate(timezone ? dateIn(timezone, new Date(at)) : at.slice(0, 10));
 }
 
 /** Legacy records use the product's USD default; explicit source currencies remain authoritative. */

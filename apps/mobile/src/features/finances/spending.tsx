@@ -5,6 +5,7 @@ import type {
   FinanceSpendingScope,
   FinanceTransaction,
 } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import {
   type InfiniteData,
   keepPreviousData,
@@ -54,7 +55,6 @@ import {
   type SpendingPeriod,
   spendingComparisonScopes,
   spendingRange,
-  spendingToday,
 } from "./spending-math";
 import { findGroup, SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 import {
@@ -756,7 +756,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const period =
     chosen ?? (hasPictures && saved?.period === "week" ? "month" : (saved?.period ?? "week"));
   const view = chosenView ?? (saved ? viewLabels[saved.view] : "List");
-  const today = timezone ? spendingToday(timezone) : null;
+  const today = timezone ? dateIn(timezone) : null;
   const dates = custom ?? (today ? { from: today, through: today } : null);
   const problem =
     period === "custom" && dates ? customRangeProblem(dates.from, dates.through) : null;

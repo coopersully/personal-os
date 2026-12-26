@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import { isReadFeedbackHeld, ownReadFailure } from "../../components/read-feedback-scope";
 import { RefreshClient } from "../../components/refresh-context";
 import { isOffScreen } from "../../navigation/on-screen";
@@ -110,7 +110,7 @@ export function useTaskApi() {
   return useAuth().session.api();
 }
 export function errorMessage(error: unknown) {
-  if (error instanceof ApiClientError && error.status === 409)
+  if (isConflict(error))
     return "This changed elsewhere. Refresh the record before trying again; your draft is still here.";
   if (error instanceof ApiClientError && error.status < 500) return error.message;
   return "Couldn’t confirm the result. Check your connection and refresh before retrying.";

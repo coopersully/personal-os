@@ -689,3 +689,88 @@ it("compares blocks by what they hold, not by the order of their keys", () => {
   expect(sameBlocks([one], [{ ...one, checked: false }])).toBe(false);
   expect(sameBlocks([one], [])).toBe(false);
 });
+
+describe("pasted pages and files that are not tidy", () => {
+  it("reads checkboxes, toggles, uneven tables and unsafe links from a web page", () => {
+    expect(
+      bare(
+        htmlToBlocks(
+          [
+            '<ul><li><input type="checkbox" checked> Pack</li><li><input type=checkbox> Book</li></ul>',
+            "<details><summary>More</summary><p>Inside</p></details>",
+            "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td></tr></table>",
+            '<p><a href="javascript:x()">bad</a> <a href="https://example.com">good</a></p>',
+            '<img src="https://example.com/a.png"><img src="data:x" alt="no">',
+            "<blockquote><p>One</p><p>Two</p></blockquote><hr>",
+          ].join(""),
+        ),
+      ),
+    ).toEqual([
+      { type: "todo", checked: true, text: "Pack", indent: 0 },
+      { type: "todo", checked: false, text: "Book", indent: 0 },
+      { type: "toggle", text: "More", indent: 0 },
+      { type: "text", text: "Inside", indent: 1 },
+      {
+        type: "table",
+        rows: [
+          ["A", "B"],
+          ["1", ""],
+        ],
+        indent: 0,
+      },
+      { type: "text", text: "bad [good](https://example.com)", indent: 0 },
+      { type: "text", text: "[Image](https://example.com/a.png)", indent: 0 },
+      { type: "quote", text: "One\nTwo", indent: 0 },
+      { type: "divider", indent: 0 },
+    ]);
+  });
+  it("closes what a page left open and ignores ends without a start", () => {
+    expect(
+      bare(htmlToBlocks("</ul></details></summary><ol><li>One<li>Two</ol></h2>Tail<h5>Small</h5>")),
+    ).toEqual([
+      { type: "number", text: "One", indent: 0 },
+      { type: "number", text: "Two", indent: 0 },
+      { type: "text", text: "Tail", indent: 0 },
+      { type: "heading", level: 3, text: "Small", indent: 0 },
+    ]);
+  });
+  it("reads properties, underlined titles, tabbed code and toggles from Markdown", () => {
+    expect(
+      bare(
+        markdownToBlocks(
+          [
+            "---",
+            "title: Trip",
+            "---",
+            "Plan",
+            "===",
+            "Next",
+            "---",
+            "",
+            "\tcode",
+            "",
+            "    more",
+            "",
+            "<details>",
+            "<summary>Why</summary>",
+            "",
+            "Because",
+            "</details>",
+            "</details>",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual([
+      { type: "code", language: "yaml", text: "title: Trip", indent: 0 },
+      { type: "heading", level: 1, text: "Plan", indent: 0 },
+      { type: "heading", level: 2, text: "Next", indent: 0 },
+      { type: "code", language: "", text: "code\n\nmore", indent: 0 },
+      { type: "toggle", text: "Why", indent: 0 },
+      { type: "text", text: "Because", indent: 1 },
+    ]);
+  });
+  it("leaves words alone that only look like formatting", () => {
+    for (const words of ["2 * 3 * 4", "snake_case_name", "**open", "a ~~ b", "[no link]", "![x"])
+      expect(plainInline(words)).toBe(words);
+  });
+});

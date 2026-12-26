@@ -106,14 +106,17 @@ export function isDocumentation(path) {
 // Only reviewed feature roots have a focused test contract. New roots, shared
 // infrastructure and sensitive operations retain all checks by default.
 const apiTests = new Map([
-  ["task-workspace-service", ["task-workspace-service.integration", "sharing-service.integration"]],
-  ["goals-service", ["goals-service.integration"]],
-  ["ritual-service", ["ritual-service.integration"]],
-  ["today-glance-service", ["today-glance-service", "today-glance.integration"]],
-  ["today-glance-wiring", ["today-glance-wiring", "today-glance.integration"]],
-  ["calendar-today", ["calendar-today"]],
-  ["calendar-today-service", ["calendar-today-service"]],
-  ["daily-brief-service", ["daily-brief-service"]],
+  [
+    "tasks/workspace-service",
+    ["tasks/workspace-service.integration", "tasks/sharing-service.integration"],
+  ],
+  ["goals/service", ["goals/service.integration"]],
+  ["today/ritual-service", ["today/ritual-service.integration"]],
+  ["today/glance-service", ["today/glance-service", "today/glance.integration"]],
+  ["today/glance-wiring", ["today/glance-wiring", "today/glance.integration"]],
+  ["calendar/today", ["calendar/today"]],
+  ["calendar/today-service", ["calendar/today-service"]],
+  ["today/daily-brief-service", ["today/daily-brief-service"]],
 ]);
 
 export function featurePlan(paths) {
@@ -148,7 +151,9 @@ export function featurePlan(paths) {
       filters.add(`apps/${ui[1]}/src/features/${ui[2]}/`);
       continue;
     }
-    const api = path.match(/^apps\/api\/src\/([a-z-]+)(?:\.integration)?(?:\.test)?\.ts$/u);
+    const api = path.match(
+      /^apps\/api\/src\/([a-z-]+\/[a-z-]+)(?:\.integration)?(?:\.test)?\.ts$/u,
+    );
     const tests = api && apiTests.get(api[1]);
     if (!tests) return null;
     packages.add("api");

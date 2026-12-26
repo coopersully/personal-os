@@ -7,7 +7,7 @@ import {
   updateCustomAutomationSchema,
 } from "@personal-os/domain";
 import type { Hono } from "hono";
-import type { createCustomAutomationService } from "../custom-automation-service.js";
+import type { createCustomAutomationService } from "../agents/custom-automation-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody } from "./support.js";
 

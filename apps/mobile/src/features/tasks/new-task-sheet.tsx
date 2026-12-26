@@ -3,6 +3,7 @@ import {
   addLocalDays,
   type CreateTaskInput,
   createTaskInputSchema,
+  dateIn,
   localDateAt,
   localDateToIso,
 } from "@personal-os/domain";
@@ -101,7 +102,7 @@ export function NewTaskSheet() {
             timeZone: "UTC",
           });
   const timeWords = (value: string) => {
-    const date = localDateToIso(localDateAt(new Date(value), timeZone));
+    const date = dateIn(timeZone, new Date(value));
     const clock = words(value, { hour: "numeric", minute: "2-digit", timeZone });
     // A deadline without a time ends its day, and the day chip already names its own.
     if (endsItsDay(value, timeZone)) return `Due ${dayWords(date)}`;

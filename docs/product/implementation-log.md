@@ -33,6 +33,15 @@
 - Agents read and write pages with `notes:read` and `notes:write`, and never see a page hidden from them.
 - Needs a new iPhone build. See the [checklist](../issues/notes-workspace.md).
 
+## 2026-12-26 — The codebase by area
+
+- The old web interface is gone. `apps/web` keeps the site, downloads, the Mac app's own Settings and the
+  detailed Finance tools.
+- The API, its routes and the database schema each have a folder per area, and the Finance service is 22
+  parts instead of one file. Nothing a person sees changes.
+- Migration 0297 indexes 13 references, so clearing old email is quicker. See the
+  [checklist](../issues/codebase-cleanup.md).
+
 ## 2026-12-25 — Toasts you can read on iPhone
 
 - Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a
@@ -92,6 +101,13 @@
   questions and Finances bills with a confirmed amount failed for the same reason.
 - App tests now run with only the parts of `Intl` the iPhone has, and lint rejects the rest. See the
   [checklist](../issues/iphone-crash-2026-12-25.md). Needs a new iPhone build.
+
+## 2026-12-26 — The old web interface is gone
+
+- The pages the Expo app replaced are deleted, with their styles and packages. The shell still loads three
+  things from `apps/web`: downloads, the Mac app's Settings and the detailed Finance tools.
+- In the detailed Accounts page, the institution filter takes one institution at a time.
+- See the [cleanup checklist](../issues/codebase-cleanup.md).
 
 ## 2026-12-25 — The Vite web build is gone
 

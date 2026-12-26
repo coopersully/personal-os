@@ -26,7 +26,6 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { AppError, errorResponse } from "../errors.js";
-import { createFinanceService } from "../finance-service.js";
 import { registerFinanceRoutes } from "../routes/finances.js";
 import type { AppEnv, Principal } from "../types.js";
 import { type FinanceTransaction, loadFinanceAuthorization } from "./context.js";
@@ -40,6 +39,7 @@ import {
 } from "./contextual-question-store.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
 import { createInboxService } from "./inbox-service.js";
+import { createFinanceService } from "./service.js";
 import { resolveContextualWorks, resolveSmsQuestion } from "./work-resolver.js";
 
 describe.sequential("real contextual question producer", () => {

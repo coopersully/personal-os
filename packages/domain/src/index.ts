@@ -89,6 +89,7 @@ export * from "./reminder.js";
 export * from "./ritual.js";
 export * from "./ritual-progress.js";
 export * from "./ritual-sources.js";
+export * from "./secure-link.js";
 export * from "./sharing.js";
 export * from "./specialist-request.js";
 export * from "./task.js";

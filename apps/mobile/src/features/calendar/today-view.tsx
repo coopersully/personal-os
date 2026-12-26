@@ -1,5 +1,5 @@
 import type { CalendarAheadItem, CalendarToday } from "@personal-os/domain";
-import { localDateAt, localDateToIso, parseLocalDate } from "@personal-os/domain";
+import { dateIn, parseLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { Fragment, useContext } from "react";
 import { View } from "react-native";
@@ -45,7 +45,7 @@ export function TodayView({ calendars }: { calendars: CalendarsById }) {
   const now = useNow();
   if (read.isPending) return <Placeholder label="Loading today" shape="card" />;
   const today = read.data;
-  if (!today || today.date !== localDateToIso(localDateAt(now, today.timeZone)))
+  if (!today || today.date !== dateIn(today.timeZone, now))
     return (
       <RecordRow
         title="Retry loading"
@@ -71,8 +71,7 @@ export function TodayAnswer({
   const day = parseLocalDate(today.date);
   const next = today.next?.occurrence;
   // Late in the evening the next commitment can be just past midnight, so not part of today.
-  const tomorrow =
-    !!next && localDateToIso(localDateAt(new Date(next.startsAt), today.timeZone)) > today.date;
+  const tomorrow = !!next && dateIn(today.timeZone, new Date(next.startsAt)) > today.date;
   const caveats = freeTimeCaveats(today);
   const availabilityComplete = hasCompleteAvailability(today);
   const notes = availabilityComplete ? dayNotes(today.checks, today.timeZone, now) : [];

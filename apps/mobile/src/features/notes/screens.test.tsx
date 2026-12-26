@@ -268,7 +268,8 @@ describe("a page", () => {
     await press("Pick a look");
     expect(page(1).color).toBeNull();
     await choose("Page actions", "Move");
-    await act(async () => void fireEvent.click(await screen.findByLabelText(/^Travel/)));
+    const travel = await screen.findByLabelText(/^Travel/);
+    await act(async () => void fireEvent.click(travel));
     expect(page(1).parentId).toBe(uuid(2));
     await press("Page actions");
     h.server.api.updateNote.mockRejectedValueOnce(refused(500));
@@ -544,7 +545,9 @@ describe("blocks", () => {
     await type("Search for a goal", "zzz");
     expect(await screen.findByText("Nothing matches.")).toBeVisible();
     await type("Search for a goal", "");
-    await act(async () => void fireEvent.click(await screen.findByLabelText("Run a 10K")));
+    // Found before `act`, which holds back the search result it would wait for.
+    const goal = await screen.findByLabelText("Run a 10K");
+    await act(async () => void fireEvent.click(goal));
     expect(await screen.findByRole("button", { name: "Open Run a 10K" })).toBeVisible();
     h.server.api.createNote.mockRejectedValueOnce(refused(500));
     await press("Add");
@@ -874,7 +877,8 @@ describe("the lists", () => {
     expect(await screen.findByText("Pinned")).toBeVisible();
     await hold();
     await press("Move");
-    await act(async () => void fireEvent.click(await screen.findByLabelText(/^Home/)));
+    const home = await screen.findByLabelText(/^Home/);
+    await act(async () => void fireEvent.click(home));
     await waitFor(() => expect(page(1).parentId).toBe(uuid(2)));
     await act(async () => {});
     await hold();

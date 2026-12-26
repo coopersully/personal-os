@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -16,6 +16,7 @@ import {
   isFinanceExportProvider,
 } from "@personal-os/domain";
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { isFinanceAccountSourceIdentified } from "./account-source-current.js";
 import { financePostingDay } from "./posting-day.js";
@@ -187,27 +188,23 @@ export function createStatementCoverageService({ db, now }: { db: Database; now:
           else creditsCents += row.amount;
         }
         const id = input.action === "preview" ? randomUUID() : input.id;
-        const reviewRevision = createHash("sha256")
-          .update(
-            JSON.stringify([
-              userId,
-              id,
-              account.id,
-              account.contextualRevision.toString(),
-              account.providerItemRecordId,
-              account.providerAccountId,
-              account.status,
-              account.currencyCode,
-              account.encryptedCredentials,
-              item?.encryptedCredentials,
-              input.from,
-              input.through,
-              input.evidenceRef,
-              owner.timezone,
-              rows,
-            ]),
-          )
-          .digest("hex");
+        const reviewRevision = sha256Json([
+          userId,
+          id,
+          account.id,
+          account.contextualRevision.toString(),
+          account.providerItemRecordId,
+          account.providerAccountId,
+          account.status,
+          account.currencyCode,
+          account.encryptedCredentials,
+          item?.encryptedCredentials,
+          input.from,
+          input.through,
+          input.evidenceRef,
+          owner.timezone,
+          rows,
+        ]);
         if (input.action === "preview")
           return {
             statements: [],

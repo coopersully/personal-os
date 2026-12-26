@@ -1,5 +1,5 @@
 import { type Database, financeTransactions, users } from "@personal-os/database";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { eq, getTableColumns, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 
@@ -34,7 +34,7 @@ export async function readFinancePlanningDate(
     .where(eq(users.id, userId))
     .limit(1);
   if (!user) throw new AppError("not_found", "Account not found.");
-  return localDateToIso(localDateAt(at, user.timezone));
+  return dateIn(user.timezone, at);
 }
 
 /** Select for calendar arithmetic and the public date-only transaction contract.

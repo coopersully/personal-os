@@ -1,8 +1,8 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
@@ -19,9 +19,11 @@ import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { MoreOptions } from "../../components/forms/more-options";
 import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { DateField } from "../tasks/date-field";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { goalPriorities, isCalendarDate, parseTarget } from "./goal-progress";
@@ -29,7 +31,7 @@ import { confirmedRejection } from "./mutations";
 import { Copy, FinanceScreen, ReadState } from "./ui";
 
 function GoalForm({ record, known }: { record: FinanceGoal | null; known: string[] }) {
-  const { api, owner, timezone } = useFinance();
+  const { api, timezone } = useFinance();
   const refresh = useRefreshFinanceGoals();
   // Keep the reviewed version with the draft; background refresh never overwrites edits.
   const [snapshot] = useState(record);
@@ -46,16 +48,8 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   // A create whose outcome is unknown: the payload it was sent with and the name to look for.
   const unconfirmed = useRef<{ payload: string; name: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -183,7 +177,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This goal changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
             ? "Couldn’t save this goal. Your draft is still here."

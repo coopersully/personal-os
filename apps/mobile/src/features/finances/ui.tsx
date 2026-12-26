@@ -12,6 +12,7 @@ import {
 import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Card } from "../../components/card";
 import { Chevron } from "../../components/chevron";
 import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
@@ -23,8 +24,8 @@ import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
 import { useShown } from "../../navigation/shown";
-import { radius, spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
-import { FinanceBrowserFrame } from "./browser-frame";
+import { spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { FinanceBrowserAction } from "./browser-action";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
@@ -66,9 +67,9 @@ export function FinanceScreen({
   editor?: boolean;
 }>) {
   useFinancePageRefresh(title);
-  const frame = useContext(FinanceBrowserFrame);
+  const action = useContext(FinanceBrowserAction);
   const titled = useShellTitle();
-  const showHeading = !browserPage || !(frame?.shellTitle || titled);
+  const showHeading = !browserPage || !titled;
   const heading = <PageTitle>{title}</PageTitle>;
   return (
     <Screen
@@ -76,16 +77,14 @@ export function FinanceScreen({
       scroll={scroll}
       tabBar={tabBar}
       refreshScope={editor ? undefined : financeReads}
-      contentMaxWidth={(frame?.shellTitle || titled) && browserPage ? 944 : undefined}
+      contentMaxWidth={titled && browserPage ? 944 : undefined}
     >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        {!showHeading && frame?.inlineAction ? (
-          <View style={{ alignItems: "flex-end" }}>{frame.inlineAction}</View>
-        ) : null}
+        {!showHeading && action ? <View style={{ alignItems: "flex-end" }}>{action}</View> : null}
         {showHeading &&
-          (frame?.inlineAction ? (
+          (action ? (
             <View
               style={{
                 flexDirection: "row",
@@ -95,7 +94,7 @@ export function FinanceScreen({
               }}
             >
               {heading}
-              {frame.inlineAction}
+              {action}
             </View>
           ) : (
             heading
@@ -192,22 +191,7 @@ export function Section({
     </Arrive>
   );
 }
-export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
-  const t = useTheme();
-  return (
-    <Arrive
-      style={{
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: rows ? 2 : spacing.lg,
-        gap: rows ? 0 : spacing.md,
-      }}
-    >
-      {children}
-    </Arrive>
-  );
-}
+export { Card };
 export function FinanceRow({
   title,
   subtitle,

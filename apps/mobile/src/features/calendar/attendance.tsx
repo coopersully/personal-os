@@ -1,4 +1,5 @@
 import type { CalendarEvent } from "@personal-os/domain";
+import { secureLink } from "@personal-os/domain";
 import { Linking, Platform } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
@@ -6,20 +7,6 @@ import { RecordRow } from "../../components/record-row";
 import { useTheme, workspaceColor } from "../../theme";
 import { isDesktopHost } from "../shell/desktop-host";
 import { useCalendarScope } from "./data";
-
-/** Match Calendar's join-link policy even when a cached/older client payload is used. */
-function meetingLink(raw: string | null | undefined): string | null {
-  const value = raw?.trim();
-  if (!value || /\s/.test(value)) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname && !url.username && !url.password
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 // Locations can include private Mail notes. Recognize a complete destination, never extract
 // a guessed address. Unrecognized formats stay visible in Calendar without a Maps shortcut.
@@ -69,11 +56,11 @@ export function attendanceLinks(
 ) {
   if (event.status === "cancelled") return { join: null, directions: null };
   const join =
-    meetingLink(
+    secureLink(
       event.conferenceStatus === "pending" || event.conferenceStatus === "failure"
         ? null
         : event.conferenceUrl,
-    ) ?? meetingLink(event.location);
+    ) ?? secureLink(event.location);
   const location = event.location?.trim();
   return {
     join,

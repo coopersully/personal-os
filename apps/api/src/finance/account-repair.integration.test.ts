@@ -26,14 +26,14 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { AppError, errorResponse } from "../errors.js";
-import { createFinanceProviderItemService } from "../finance-provider-item-service.js";
-import { createFinanceService } from "../finance-service.js";
 import { registerFinanceRepairRoutes } from "../routes/finance-repair.js";
 import type { AppEnv, Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceDiagnosticsService } from "./diagnostics-service.js";
 import { createFinancePersonFactQuestions } from "./person-fact-questions.js";
 import { createFinancePersonFactsService } from "./person-facts-service.js";
+import { createFinanceProviderItemService } from "./provider-item-service.js";
+import { createFinanceService } from "./service.js";
 
 type WindowReader = (input: PlaidTransactionWindowInput) => Promise<PlaidTransactionWindow>;
 

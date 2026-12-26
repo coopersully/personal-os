@@ -19,6 +19,7 @@ import {
   discardTrackerSession,
   listTrackerSessions,
   presentSession,
+  readTrackerSession,
   startTrackerSession,
   transitionTrackerSession,
 } from "./tracker-sessions.js";
@@ -214,5 +215,55 @@ describe("tracker sessions", () => {
         at(50),
       ),
     ).rejects.toThrow("duration tracker");
+  });
+
+  it("explains each request it cannot carry out", async () => {
+    const walk = await walkTracker();
+    const id = crypto.randomUUID();
+    const start = { id, trackerId: walk.id, timeZone: "UTC" };
+    await expect(
+      startTrackerSession(database.db, owner, { ...start, timeZone: "Not/AZone" }, at(0)),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      startTrackerSession(database.db, owner, { ...start, trackerId: crypto.randomUUID() }, at(0)),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await startTrackerSession(database.db, owner, start, at(0));
+    const other = await walkTracker();
+    await expect(
+      startTrackerSession(database.db, owner, { ...start, trackerId: other.id }, at(1)),
+    ).rejects.toThrow("already used");
+    await expect(discardTrackerSession(database.db, owner, id, at(1))).rejects.toThrow(
+      "Stop the session first",
+    );
+    expect(await readTrackerSession(database.db, owner, id)).toMatchObject({ status: "running" });
+    expect(await listTrackerSessions(database.db, owner, [])).toEqual([]);
+
+    await transitionTrackerSession(database.db, owner, id, "stop", 1, at(10));
+    await expect(
+      confirmTrackerSession(
+        database.db,
+        owner,
+        id,
+        { confirmationRevision: 1, correctedMinutes: -5 },
+        at(11),
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await confirmTrackerSession(database.db, owner, id, { confirmationRevision: 1 }, at(11));
+    await expect(discardTrackerSession(database.db, owner, id, at(12))).rejects.toThrow(
+      "already logged",
+    );
+
+    const dropped = crypto.randomUUID();
+    await startTrackerSession(database.db, owner, { ...start, id: dropped }, at(20));
+    await transitionTrackerSession(database.db, owner, dropped, "stop", 1, at(21));
+    const first = await discardTrackerSession(database.db, owner, dropped, at(22));
+    expect(await discardTrackerSession(database.db, owner, dropped, at(23))).toEqual(first);
+    const missing = crypto.randomUUID();
+    await expect(discardTrackerSession(database.db, owner, missing, at(24))).rejects.toThrow(
+      "unavailable",
+    );
+    await expect(
+      confirmTrackerSession(database.db, owner, missing, { confirmationRevision: 1 }, at(24)),
+    ).rejects.toThrow("unavailable");
   });
 });

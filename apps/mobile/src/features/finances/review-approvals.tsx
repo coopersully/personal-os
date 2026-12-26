@@ -9,6 +9,7 @@ import {
   financeEvidenceLabels,
   financeReimbursementDescription,
   isAccountAnswer,
+  isConflict,
   loadCompleteFinanceReview,
   needsFinanceManifest,
 } from "@personal-os/api-client";
@@ -20,9 +21,11 @@ import { TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { DecisionCard, type WaitingCard } from "../decisions/decision-card";
 import { ThingPicture } from "../decisions/decision-pictures";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
 import { financeLabel } from "./presentation";
@@ -253,7 +256,7 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
     } catch (error) {
       if (!live.current) return void dismissToast(id);
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This question changed. Check the current fields before answering."
           : "Couldn’t confirm your answer. Check the latest question before trying again.",
       ).error({ id });
@@ -374,16 +377,8 @@ function ActionReviewCard({
   // After an outcome nobody confirmed, the card waits for a fresh read of the reviews.
   const [unconfirmed, setUnconfirmed] = useState(false);
   const busy = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   // How many reads had succeeded when the outcome was found unconfirmed. Only a read that
   // succeeds after that settles the doubt: the check below, or a Retry after it failed.
   const uncertainAfter = useRef<number | null>(null);

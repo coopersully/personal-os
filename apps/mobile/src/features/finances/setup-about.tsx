@@ -1,11 +1,10 @@
 import {
+  dateIn,
   type FinanceAccount,
   type FinanceGoal,
   type FinanceProfile,
   type FinanceProfileVersion,
   financeSetupHistoryMonths,
-  localDateAt,
-  localDateToIso,
   updateFinanceProfileInputSchema,
   updateFinancialProfileInputSchema,
 } from "@personal-os/domain";
@@ -17,7 +16,8 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { accountStructure } from "./account-kind";
-import { amountCents, useCurrentSession } from "./budget-write";
+import { amountCents } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import {
@@ -208,7 +208,7 @@ async function writeHome(
     updateFinanceProfileInputSchema.parse({
       ...payroll,
       expectedUpdatedAt: payroll?.updatedAt ?? null,
-      effectiveDate: payroll?.effectiveDate ?? localDateToIso(localDateAt(new Date(), timezone)),
+      effectiveDate: payroll?.effectiveDate ?? dateIn(timezone),
       housingStatus,
     }),
   );

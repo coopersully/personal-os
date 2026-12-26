@@ -11,9 +11,9 @@ import {
 } from "@personal-os/database";
 import { coordinatorHostScopes } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { mailAgentHostConfig } from "../../apps/api/src/mail-host-service.js";
-import { createWorkspaceAgentHostService } from "../../apps/api/src/workspace-agent-host-service.js";
-import { createWorkspaceMaintenanceService } from "../../apps/api/src/workspace-maintenance-service.js";
+import { createWorkspaceAgentHostService } from "../../apps/api/src/agents/workspace-agent-host-service.js";
+import { createWorkspaceMaintenanceService } from "../../apps/api/src/agents/workspace-maintenance-service.js";
+import { mailAgentHostConfig } from "../../apps/api/src/mail/host-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
 

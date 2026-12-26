@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { CustomAutomation, CustomAutomationStep } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
@@ -103,7 +103,7 @@ function Edit({ saved, refetch }: { saved: CustomAutomation; refetch: () => Prom
           });
         } catch (error) {
           // What it says now goes under the draft, so the next Save has the version it needs.
-          if (error instanceof ApiClientError && error.status === 409) {
+          if (isConflict(error)) {
             const latest = await api.listCustomAutomations();
             const next = latest.automations.find(({ id }) => id === saved.id);
             if (next) rebase(next);
@@ -114,7 +114,7 @@ function Edit({ saved, refetch }: { saved: CustomAutomation; refetch: () => Prom
       "Saved",
       "Saving…",
       (error) =>
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "Not saved: it changed somewhere else. Your edits are still here, so save again."
           : errorMessage(error),
     );

@@ -1,5 +1,6 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
@@ -27,7 +28,7 @@ import {
   goalTarget,
 } from "./goal-progress";
 import { monthName, wholeMoney } from "./money-pictures";
-import { confirmedRejection, localToday } from "./mutations";
+import { confirmedRejection } from "./mutations";
 import { formatMoney } from "./presentation";
 import { PushedPage } from "./pushed-page";
 import {
@@ -54,7 +55,7 @@ import {
 function useGoals() {
   const { owner, timezone } = useFinance();
   const query = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
-  return { query, owner, today: timezone ? localToday(timezone) : undefined };
+  return { query, owner, today: timezone ? dateIn(timezone) : undefined };
 }
 
 function GoalIcon({ goal }: { goal: FinanceGoal }) {
@@ -231,7 +232,7 @@ function useGoalActions(goal: FinanceGoal | undefined): RowAction[] {
       await refresh();
       if (active.current !== owner) return void dismissToast(id);
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This goal changed elsewhere. Review the latest version before trying again."
           : confirmedRejection(error)
             ? `Couldn’t ${copy.verb} this goal. Nothing was changed.`

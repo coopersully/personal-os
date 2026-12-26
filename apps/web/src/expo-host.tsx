@@ -1,9 +1,11 @@
 import "./styles.css";
 
+import type { User } from "@personal-os/domain";
 import type { QueryClient } from "@tanstack/react-query";
-import { type ExpoWorkspace, ExpoWorkspaceContext } from "./components/expo-workspace.js";
+import { createWebQueryClient } from "./lib/web-query-client.js";
 import type { RendererLocation } from "./renderer.js";
-import { createWebQueryClient, prepareWebDocument, WebRoot } from "./web-root.js";
+import { prepareWebDocument } from "./web-document.js";
+import { WebRoot } from "./web-root.js";
 
 // The Mac app's server settings and startup update gate, embedded by the Expo shell (NOH-300).
 export { DesktopServerSettings, DesktopStartupHold } from "./features/desktop/expo-desktop.js";
@@ -31,31 +33,17 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window) && "serviceWorker"
 }
 
 /**
- * Renders the web UI inside the Expo project's web target. With
- * `router`, the web UI follows the location Expo Router owns, for pages the Expo shell has no
- * screen for; without it, the web UI owns the location (the Mac app's overlay windows).
+ * Renders the web pages inside the Expo project's web target. With `router`, they follow the
+ * location Expo Router owns; without it, a Mac app overlay window owns its location.
  */
 export function ExpoWebHost({
-  workspace = null,
   router,
   queryClient,
+  user,
 }: {
-  workspace?: ExpoWorkspace | null;
   router?: RendererLocation;
   queryClient?: QueryClient;
+  user?: User;
 } = {}) {
-  return (
-    <ExpoWorkspaceContext.Provider value={workspace}>
-      <WebRoot router={router} queryClient={queryClient} />
-    </ExpoWorkspaceContext.Provider>
-  );
+  return <WebRoot router={router} queryClient={queryClient} user={user} />;
 }
-
-// The renderer hooks and context live in the light entry; re-exported for existing callers.
-export {
-  FinanceWorkspaceAccess,
-  RendererContext,
-  RendererLink,
-  useRendererLocation,
-  useRendererNavigate,
-} from "./renderer.js";

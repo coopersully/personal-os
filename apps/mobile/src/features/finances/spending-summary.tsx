@@ -3,6 +3,7 @@ import type {
   FinanceSpendingReferenceFilter,
   FinanceSpendingScope,
 } from "@personal-os/domain";
+import { daysInRange } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
@@ -21,7 +22,7 @@ import {
   SheetRows,
   SheetSection,
 } from "./sheet";
-import { daysBetween, type SpendingPeriod } from "./spending-math";
+import type { SpendingPeriod } from "./spending-math";
 import {
   BucketTile,
   bucketArtHeight,
@@ -69,7 +70,7 @@ function comparisonWords(
   const day = formatLocalDate(compared.through);
   if (period === "today") return { title: "all of yesterday", line: "Yesterday" };
   if (period === "custom") {
-    const days = daysBetween(compared.from, compared.through);
+    const days = daysInRange(compared.from, compared.through);
     const words = days === 1 ? "the day before" : `the ${days} days before`;
     return { title: words, line: words.replace(/^t/, "T") };
   }

@@ -69,10 +69,10 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 
 - Rules and wording: `packages/domain/src/cloud-storage.test.ts`.
 - Linking, readings, questions, files, agent access and undo against PostgreSQL:
-  `apps/api/src/cloud-storage.integration.test.ts`. The providers are stand-ins, so it does not prove a
+  `apps/api/src/cloud-storage/storage.integration.test.ts`. The providers are stand-ins, so it does not prove a
   real account.
 - Every page: `apps/mobile/src/features/settings/cloud-storage.test.tsx`. The pages were looked at in a
   browser with sample data, in phone and desktop sizes, not in an iPhone build.
-- iCloud through the Mac: `apps/api/src/icloud-reporter.test.ts` runs the reporter's own programs on real
+- iCloud through the Mac: `apps/api/src/computers/icloud-reporter.test.ts` runs the reporter's own programs on real
   files, with the call to nohmi as a stand-in. The server's side is in the integration
   test above.

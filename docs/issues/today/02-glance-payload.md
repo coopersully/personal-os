@@ -52,7 +52,7 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 
 - Unit tests: domain glance, glance service and glance wiring, plus the OpenAPI, API client and MCP
   catalog, surface and server tests.
-- PostgreSQL integration tests (`apps/api/src/today-glance.integration.test.ts`): the route's
+- PostgreSQL integration tests (`apps/api/src/today/glance.integration.test.ts`): the route's
   `today:read` requirement, per-workspace `no_access` over a real agent token, cross-owner
   isolation, and Mail's glance as Today reads it (open card title, snoozed card, another person's
   card on the same subject, the need-a-reply total).
@@ -73,7 +73,7 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 - One-time version exception: the `no_access` verdict kind (S7) and the required
   `verdict.uncheckedWorkspace` field (O2) were added within version 1, because no client decodes
   version 1 yet. From now on any new verdict kind or required field bumps the version.
-- S8 Workspace adapters live in `apps/api/src/today-glance-wiring.ts`; `app.ts` only registers.
+- S8 Workspace adapters live in `apps/api/src/today/glance-wiring.ts`; `app.ts` only registers.
 - O1 A failed source logs `sourceOutcome: "failed"` with the response's own 200 status.
 - O2, O3 Stale line wording above.
 - From #515's review: the checklist leaves out records already in "needs you".

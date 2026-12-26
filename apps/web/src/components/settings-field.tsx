@@ -34,8 +34,3 @@ export function Field({
     />
   );
 }
-
-/** An effective/read-only value is content, never a disabled imitation input. */
-export function SettingsValue(props: ComponentProps<"span">) {
-  return <span {...props} data-slot="settings-value" />;
-}

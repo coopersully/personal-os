@@ -77,7 +77,8 @@ function fixture(t) {
   for (const name of ["api.env", "mcp.env", "postgres.env", "gateway.conf", "tunnel-token"])
     writePrivate(join(root, name), `preserve-${name}`);
   const calls = [],
-    reclaims = [];
+    reclaims = [],
+    pruned = [];
   const disk = { free: [] };
   const io = {
     load: () => ({ root, config: JSON.parse(privateFile(configPath)) }),
@@ -121,6 +122,9 @@ function fixture(t) {
     reclaim: async (_runtime, keep) => {
       reclaims.push(keep);
     },
+    pruneBackups: (_runtime, latest) => {
+      pruned.push(latest);
+    },
   };
   return {
     root,
@@ -128,6 +132,7 @@ function fixture(t) {
     config,
     calls,
     reclaims,
+    pruned,
     disk,
     io,
     state: () => JSON.parse(privateFile(join(root, "continuous-state.json"))),
@@ -670,6 +675,27 @@ test("retention failure after a switch is recorded without blocking the release"
   assert.deepEqual(f.calls, ["build", "stop", "drained", "backup", "start", "publish"]);
 });
 
+test("old backups go only after a completed switch, and a failure never blocks it", async (t) => {
+  const f = fixture(t);
+  f.io.pruneBackups = (_runtime, latest) => {
+    assert.equal(f.state().deployed, candidate);
+    f.pruned.push(latest);
+    throw new Error("disk error");
+  };
+  await tick(f.configPath, f.io, 1_000_000);
+  assert.deepEqual(f.pruned, ["/private/backup.dump.age"]);
+  assert.equal(f.state().phase, "idle");
+  assert.equal(f.state().backupRetentionError, "backup-retention-failed");
+
+  const failed = fixture(t);
+  failed.io.start = async () => {
+    throw new Error("startup failed");
+  };
+  await tick(failed.configPath, failed.io, 1_000_000);
+  assert.equal(failed.state().phase, "blocked");
+  assert.deepEqual(failed.pruned, []);
+});
+
 test("maintenance requested during publication skips post-switch retention", async (t) => {
   const f = fixture(t);
   f.io.publish = async () => {
@@ -679,6 +705,7 @@ test("maintenance requested during publication skips post-switch retention", asy
   await tick(f.configPath, f.io, 1_000_000);
   assert.equal(f.state().deployed, candidate);
   assert.deepEqual(f.reclaims, []);
+  assert.deepEqual(f.pruned, []);
 });
 
 test("insufficient Docker disk before building defers the release without stopping it", async (t) => {

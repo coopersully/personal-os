@@ -174,7 +174,14 @@ it("leaves a swipe across a decision to its card, not to the way back", () => {
   h.user = { id: "one" };
   render(<RootLayout />);
   const asking = ["mail", "tasks", "calendar", "finances"].map((name) => `${name}/decisions`);
-  for (const name of [...asking, "reviews", "finances/payday", "tasks/agent", "tasks/plan"]) {
+  for (const name of [
+    ...asking,
+    "reviews",
+    "finances/payday",
+    "tasks/agent",
+    "tasks/plan",
+    "settings",
+  ]) {
     const options = h.options[name];
     expect(
       typeof options === "function" ? options({ route: { params: {} } }) : options,

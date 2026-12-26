@@ -152,7 +152,8 @@ function AppRoutes() {
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions", ...sideSwipes }} />
             <Stack.Screen name="messages" options={{ title: "Messages", ...sideSwipes }} />
             <Stack.Screen name="agent-chat" options={{ title: "Coordinator", ...sideSwipes }} />
-            <Stack.Screen name="settings" options={{ headerShown: false }} />
+            {/* Its own pages leave the swipe to their cards, so the whole of Settings must not take it. */}
+            <Stack.Screen name="settings" options={{ headerShown: false, ...sideSwipes }} />
             <Stack.Screen name="calendar-event" options={pictureOptions({ title: "" })} />
             <Stack.Screen name="calendar-event-edit" options={{ title: "Event" }} />
             <Stack.Screen name="calendar-event-blocks" options={{ title: "Block time" }} />

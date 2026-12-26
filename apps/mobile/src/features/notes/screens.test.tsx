@@ -65,7 +65,6 @@ vi.mock("../../components/keyboard-scroll-view", () => ({
 vi.mock("../../components/keyboard-avoiding-page", () => ({
   KeyboardAvoidingPage: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
-vi.mock("../../components/workspace-header-inset", () => ({ useWorkspaceHeaderInset: () => 0 }));
 vi.mock("../../components/header-page", () => ({
   useWorkspaceHeader: (header: typeof h.header) => {
     h.header = header;

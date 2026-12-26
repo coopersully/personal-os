@@ -24,21 +24,33 @@ about 107,000 lines of code and 96,000 of tests that nothing opened.
 
 ## 2. One owner for shared code
 
-- [ ] Merge functions that exist in several files into the module that owns them.
-- [ ] Share the Settings and Finances screens' repeated components.
-- [ ] Delete modules nothing imports. Keep the ones the master plan is waiting to connect.
-- [ ] Break the remaining import cycles.
+- [x] Merge functions that exist in several files into the module that owns them: calendar-date math in
+  `packages/domain/src/time.ts`, request fingerprints in `apps/api/src/digest.ts`, and the share request,
+  conflict, link and list helpers. Repeated code is now 0.1% of the source.
+- [x] Share the frame of the Mac's wide Settings pages: `apps/mobile/src/features/settings/desk-page.tsx`.
+- [x] Delete modules nothing imports. Kept: `calendar/week-handoff.ts` and the connectors package's
+  `claude-subscription-host.ts`, which planned work connects.
+- [ ] Break the remaining import cycles. Most only share types. The ones that load code are in Finance
+  (duplicate accounts; text answers and review actions), two web components and Mail's reply card.
 
 ## 3. The API by area
 
-- [ ] Move routes, jobs and emails out of `app.ts`.
-- [ ] Split the database schema by domain.
-- [ ] Give each area of `apps/api/src` its own folder instead of 437 files side by side.
-- [ ] Start splitting `finance-service.ts` (12,018 lines).
+- [x] Move routes, jobs and emails out of `app.ts`, from 3,043 lines to 1,739. All 161 routes keep their
+  paths and guards.
+- [x] Split the database schema by domain under `packages/database/src/schema/`. The generated schema is
+  byte for byte the same.
+- [x] Give each area of `apps/api/src` its own folder instead of 437 files side by side.
+- [x] Split the 12,018-line Finance service into 22 parts under `apps/api/src/finance/service/`. Each part
+  names what it needs in its signature, and the service exposes the same methods.
+- [ ] Split the next largest the same way: `connectors/service.ts` (5,075 lines),
+  `finance/action-service.ts` (4,550), `openapi.ts` (4,281) and `mail/service.ts` (3,966).
 
 ## 4. Performance
 
-- [ ] Add the missing foreign-key indexes on the large Mail and Finances tables.
+- [x] Index the 13 references that Mail sync and merchant merges check on every delete (migration 0297).
+  In a test database with 58,000 threads, deleting 500 went from 2.23 seconds to 0.09.
+- [ ] Watch Finance's background work, which makes many small database calls in loops. None was
+  confirmed in a request a person waits on.
 
 ## Evidence
 

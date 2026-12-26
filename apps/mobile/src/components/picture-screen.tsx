@@ -59,11 +59,11 @@ export function PictureScreen({
       }}
     >
       <PictureTone palette={picture.palette} scroll={scroll} />
-      {/* A page above the workspace has the system header, which continues the sky. */}
+      {/* A page above the workspace has the system header. It continues the sky, then blurs the page. */}
       {scroll.inset === 0 && (
         <Stack.Screen
           options={{
-            headerStyle: { backgroundColor: scroll.visible ? picture.palette.top : t.canvas },
+            headerStyle: { backgroundColor: scroll.visible ? picture.palette.top : "transparent" },
             headerTintColor: scroll.visible ? picture.palette.ink : t.ink,
             headerUserInterfaceStyle: (scroll.visible ? picture.palette.dark : t.dark)
               ? "dark"

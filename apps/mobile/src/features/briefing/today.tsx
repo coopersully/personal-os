@@ -544,8 +544,8 @@ export default function TodayHome() {
       <Stack.Screen
         options={{
           statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
-          // iOS shades the top edge in the app's appearance, a dark smudge on a daytime sky.
-          scrollEdgeEffects: { top: heroVisible ? "hidden" : "automatic" },
+          // The header draws its own blur, in the color of the page or of the sky.
+          scrollEdgeEffects: { top: "hidden" },
         }}
       />
       <View

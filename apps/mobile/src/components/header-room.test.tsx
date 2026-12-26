@@ -69,8 +69,14 @@ it("leaves a page alone that already runs under the workspace header", () => {
 
 it("blurs behind iPhone's bar, and only there", async () => {
   const { systemHeaderBackground } = await import("./header-backdrop");
-  render(<HeaderHeight value={100}>{systemHeaderBackground.headerBackground?.()}</HeaderHeight>);
+  const bar = (height: number) => (
+    <HeaderHeight value={height}>{systemHeaderBackground.headerBackground?.()}</HeaderHeight>
+  );
+  const { rerender } = render(bar(100));
   expect(screen.getByTestId("backdrop")).toHaveTextContent("top 0.2");
+  // A page that hides the bar has no blur left behind.
+  rerender(bar(0));
+  expect(screen.queryByTestId("backdrop")).toBeNull();
   vi.resetModules();
   h.platform.OS = "android";
   expect((await import("./header-backdrop")).systemHeaderBackground).toEqual({});

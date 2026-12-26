@@ -52,8 +52,6 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
   const room = useHeaderRoom();
-  // A page that opens on a drawing starts below a system bar in the drawing's own color.
-  const under = scroll && !(edgeToEdge && Platform.OS === "ios");
   const clearance = useContext(WorkspaceClearance);
   const bottom = Math.max(
     insets.bottom,
@@ -66,7 +64,7 @@ export function Screen({
         flex: 1,
         backgroundColor: backgroundColor ?? theme.canvas,
         paddingTop: 0,
-        ...(under && room.up),
+        ...(scroll && room.up),
       }}
     >
       <View style={{ flex: 1, overflow: "hidden" }}>

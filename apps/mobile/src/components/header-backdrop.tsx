@@ -14,7 +14,9 @@ export function HeaderBackdrop({ height }: { height: number }) {
 }
 
 function SystemHeaderBackdrop() {
-  return <HeaderBackdrop height={use(HeaderHeight) || 100} />;
+  const height = use(HeaderHeight) ?? 100;
+  // A page that hides the bar has nothing to draw behind it.
+  return height > 0 ? <HeaderBackdrop height={height} /> : null;
 }
 
 /** What each native stack's own bar draws behind itself on iPhone. */

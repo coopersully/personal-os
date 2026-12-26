@@ -16,7 +16,9 @@ iPhone and the installed Mac app are there; the Mac Mini has none of them.
    away is retried on every pass, not counted as a failure.
    If the connection drops during the install, the finished build is kept and tried again after 5
    minutes, then less often, up to once an hour.
-   Signing is tried three times, a minute apart, when the connection to Apple drops.
+   Signing needs Apple's servers. When they are out of reach, for example because the Mac is offline
+   or its lid was closed, the compiled app is kept and signed later on the same schedule. After five
+   misses a notification asks to check that Xcode is still signed in.
 6. A revision that fails twice shows a Mac notification and waits for the next merge.
 
 Each iPhone build has its own number, such as `24.20261225.485`: the day and minute it was built, UTC.

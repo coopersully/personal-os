@@ -97,3 +97,9 @@ from a direct link stays open after saving.
   open list was refused within a few milliseconds of the new total landing, the app read Spending again
   for nothing. It now sees that the total already moved on. A test makes both land together; it failed
   every time before the fix.
+
+## iPhone updates failed while the MacBook was asleep
+
+- [x] Two iPhone builds were thrown away on Dec 25 because the MacBook was offline, then closed, while
+  Apple's servers were needed to sign them. The compiled app is now kept and signed on a later pass.
+- [ ] Copy the new `ship.mjs` and `plan.mjs` to the MacBook after merging.

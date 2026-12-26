@@ -187,6 +187,10 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
             now: options.now(),
             attempts: [],
           });
+          const [inbound] = await tx
+            .select({ occurredAt: textMessages.occurredAt })
+            .from(textMessages)
+            .where(and(eq(textMessages.id, row.messageId), eq(textMessages.userId, row.userId)));
           // A direct request for clarification answers the inbound SMS at once. One held back
           // since then waits for the morning like any other text.
           // Consent, disabled preferences and every other eligibility gate still apply.
@@ -195,7 +199,8 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
             !(
               eligibility === "quiet_hours" &&
               row.financeDisposition === "clarification_required" &&
-              options.now().getTime() - row.createdAt.getTime() < DIRECT_REPLY_MS
+              inbound &&
+              options.now().getTime() - inbound.occurredAt.getTime() < DIRECT_REPLY_MS
             )
           )
             return null;

@@ -306,10 +306,14 @@ describe.sequential("general SMS and Finance reply admission", () => {
     const f = await fixture();
     await f.questions(["choices", "choices"]);
     await f.inbound("yes");
-    // The text is stamped with the real time, so pick the next night at least 20 minutes later.
-    const night = new Date(Date.now() + 20 * 60_000);
-    if (night.getUTCHours() !== 6) night.setUTCHours(night.getUTCHours() < 6 ? 6 : 30, 0);
-    await f.acknowledge(night);
+    // The text was sent an hour ago but only just arrived, and it is 1 am where the person is.
+    const now = new Date();
+    const offset = ((1 - now.getUTCHours() + 36) % 24) - 12;
+    await database.db
+      .update(users)
+      .set({ planningTimezone: `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}` })
+      .where(eq(users.id, f.userId));
+    await f.acknowledge(now);
     expect(f.twilio.sendMessage).not.toHaveBeenCalled();
     await database.db.insert(notificationPreferences).values({
       userId: f.userId,
@@ -317,7 +321,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
       revision: 1,
       preferences: { ...defaultNotificationPreferences, quietMode: "any_time" },
     });
-    await f.acknowledge(night);
+    await f.acknowledge(now);
     expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
   });
 

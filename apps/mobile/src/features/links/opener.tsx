@@ -44,10 +44,15 @@ export function LinkOpener() {
       dismissToast(feedback);
       router.push(link.href);
     } else if (link.kind === "connection") {
-      void finishConnection(session.api(), link.answer, () => {
-        for (const root of ["settings", "setup"])
-          void client.invalidateQueries({ queryKey: [root] });
-      });
+      void finishConnection(
+        session.api(),
+        link.answer,
+        () => {
+          for (const root of ["settings", "setup"])
+            void client.invalidateQueries({ queryKey: [root] });
+        },
+        () => mine === request.current,
+      );
     } else if (link.kind === "unsupported" || !mail) {
       actionToast("This link can’t be opened in nohmi.").error({ id: feedback });
     } else {

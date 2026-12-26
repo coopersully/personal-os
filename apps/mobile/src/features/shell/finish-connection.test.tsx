@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectionSignedOutScreen, FinishConnectionScreen } from "./finish-connection";
 
@@ -60,6 +60,19 @@ it("finishes for the signed-in person and opens the page that shows how it went"
     state: "oauth_a",
     code: "a-code",
   });
+});
+
+it("leaves someone where they went if they moved on before it finished", async () => {
+  let done = (_value: string) => {};
+  h.finishConnection.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      done = resolve;
+    }),
+  );
+  const { unmount } = render(<FinishConnectionScreen search={search} />);
+  unmount();
+  await act(async () => done("/setup?connection_attempt=a"));
+  expect(h.navigate).not.toHaveBeenCalled();
 });
 
 it("asks for a new start when part of the answer is missing", async () => {

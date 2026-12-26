@@ -1,4 +1,4 @@
-import type { PersonalOsApiClient } from "@personal-os/api-client";
+import { ApiClientError, type PersonalOsApiClient } from "@personal-os/api-client";
 import { cloudStoragePath, type FinishConnectionInput } from "@personal-os/domain";
 import { type Href, router } from "expo-router";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -10,6 +10,8 @@ export async function finishConnection(
   api: Pick<PersonalOsApiClient, "finishConnection" | "getConnectorAuthorizationAttempt">,
   answer: FinishConnectionInput,
   changed: () => void,
+  /** False once a newer link replaced this one: the result is still said, but no page opens. */
+  current: () => boolean,
 ) {
   const id = actionToast("Finishing your connection…").loading();
   try {
@@ -23,19 +25,26 @@ export async function finishConnection(
       if (new URLSearchParams(search).has("connected"))
         actionToast("Storage connected").success({ id });
       else dismissToast(id);
-      router.navigate(`${pathname}${search}` as Href);
+      if (current()) router.navigate(`${pathname}${search}` as Href);
       return;
     }
     const back = connectionReturn(search);
     if (back?.kind !== "attempt") throw new Error("The connection has no result.");
     const view = connectionOutcome(await api.getConnectorAuthorizationAttempt(back.id));
     const toast = actionToast(view.title);
-    if (view.connected) toast.success({ id, description: view.description });
+    if (view.connected) toast.unseen({ id, description: view.description });
     else toast.error({ id, description: view.description });
-  } catch {
-    actionToast("Couldn’t finish the connection").error({
-      id,
-      description: "Nothing was connected. Start it again from this app.",
-    });
+  } catch (error) {
+    // Only a refusal proves nothing was connected; a lost answer can hide a finished connection.
+    if (error instanceof ApiClientError && error.status === 404)
+      actionToast("Couldn’t finish the connection").error({
+        id,
+        description: "Nothing was connected. Start it again from this app.",
+      });
+    else
+      actionToast("Couldn’t confirm the connection").error({
+        id,
+        description: "Look for the account in Settings before you start again.",
+      });
   }
 }

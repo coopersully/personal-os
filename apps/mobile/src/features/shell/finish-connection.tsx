@@ -2,7 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import { signInHref } from "@personal-os/client-features/navigation";
 import { type FinishConnectionInput, finishConnectionPath } from "@personal-os/domain";
 import { type Href, router } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { FootButton } from "../../components/forms/foot-buttons";
 import { Placeholder } from "../../components/placeholder";
@@ -90,17 +90,26 @@ export function FinishConnectionScreen({ search }: { search: string }) {
   const t = useTheme();
   const { session } = useAuth();
   const [failure, setFailure] = useState<unknown>();
+  // Someone who went elsewhere while this was finishing stays where they went.
+  const shown = useRef(true);
   const finish = useCallback(async () => {
     setFailure(undefined);
     const answer = connectionAnswer(search);
     if (!answer) return shellNavigate(restartHref, { replace: true });
     try {
-      shellNavigate(await session.api().finishConnection(answer), { replace: true });
+      const next = await session.api().finishConnection(answer);
+      if (shown.current) shellNavigate(next, { replace: true });
     } catch (error) {
       setFailure(error);
     }
   }, [search, session]);
-  useEffect(() => void finish(), [finish]);
+  useEffect(() => {
+    shown.current = true;
+    void finish();
+    return () => {
+      shown.current = false;
+    };
+  }, [finish]);
   if (!failure)
     return (
       <Page title="Finishing your connection" foot={null}>

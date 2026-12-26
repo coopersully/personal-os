@@ -246,3 +246,28 @@ it("opens Cloud storage, which shows its own result", async () => {
   );
   expect(h.toast.success).toHaveBeenCalledOnce();
 });
+
+it("does not claim nothing was connected when only the answer was lost", async () => {
+  h.finishConnection.mockResolvedValueOnce("/settings?section=connections&connection_attempt=one");
+  h.getAttempt.mockRejectedValueOnce(new TypeError("offline"));
+  offerLink({ kind: "connection", answer });
+  render(<LinkOpener />);
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Couldn’t confirm the connection");
+  expect(toastText(h.toast.error.mock.lastCall)).not.toContain("Nothing was connected");
+});
+
+it("opens no page for a connection that a newer link replaced", async () => {
+  let done = (_value: string) => {};
+  h.finishConnection.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      done = resolve;
+    }),
+  );
+  offerLink({ kind: "connection", answer });
+  render(<LinkOpener />);
+  act(() => offerLink({ kind: "screen", href: "/task-editor?id=t2&kind=task" as never }));
+  await act(async () => done("/settings/cloud-storage?connected=one"));
+  expect(h.invalidate).toHaveBeenCalled();
+  expect(h.navigate).not.toHaveBeenCalled();
+});

@@ -6,7 +6,9 @@ import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PageProblems } from "../../components/feedback-places";
 import { RowTile, rowTone } from "../../components/forms/row-look";
-import { HeaderCircle, headerTone } from "../../components/header-circle";
+import { HeaderBackdrop } from "../../components/header-backdrop";
+import { HeaderCircle, headerSize, headerTone } from "../../components/header-circle";
+import { HeaderRoom } from "../../components/header-room";
 import type { IconName } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { useWorkspaceAccess } from "../../navigation/access";
@@ -114,17 +116,27 @@ function Home() {
   const insets = useSafeAreaInsets();
   const access = useWorkspaceAccess();
   const { state } = useAuth();
+  const header = insets.top + headerSize + 12;
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas, paddingTop: insets.top + 6 }}>
+    <View style={{ flex: 1, backgroundColor: t.canvas, paddingTop: header }}>
       <Stack.Screen options={{ headerShown: false }} />
+      {/* The rows scroll behind the title, which stays first for VoiceOver. */}
       <View
         style={{
+          position: "absolute",
+          zIndex: 1,
+          top: 0,
+          left: 0,
+          right: 0,
+          height: header,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          paddingTop: insets.top,
           paddingHorizontal: pageSide,
         }}
       >
+        <HeaderBackdrop height={header} />
         <Text
           accessibilityRole="header"
           maxFontSizeMultiplier={1.6}
@@ -139,34 +151,36 @@ function Home() {
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
         />
       </View>
-      <Screen edgeToEdge refreshScope={["settings", "today"]}>
-        <View style={{ paddingHorizontal: pageSide, paddingTop: 12, gap: spacing.md }}>
-          <PageProblems />
-          <RowGroup>
-            <PageRow
-              leading={<Initials name={state.user?.displayName ?? ""} />}
-              title={state.user?.displayName ?? "Account"}
-              detail="Account and sign-ins"
-              onPress={() => router.push("/settings/account")}
-            />
-          </RowGroup>
-          {access.full && <DayRows />}
-          <SystemRows access={access} />
-          <RowGroup>
-            {workspaces
-              .filter(({ id }) => id !== "index" && access.includes(id))
-              .map(({ id, label, icon }) => (
-                <Row
-                  key={id}
-                  icon={icon}
-                  color={t[id as "mail" | "tasks" | "calendar" | "finances"]}
-                  title={label}
-                  href={settingsPath(id as SettingsDestinationId) as Href}
-                />
-              ))}
-          </RowGroup>
-        </View>
-      </Screen>
+      <HeaderRoom value={header}>
+        <Screen edgeToEdge refreshScope={["settings", "today"]}>
+          <View style={{ paddingHorizontal: pageSide, paddingTop: 6, gap: spacing.md }}>
+            <PageProblems />
+            <RowGroup>
+              <PageRow
+                leading={<Initials name={state.user?.displayName ?? ""} />}
+                title={state.user?.displayName ?? "Account"}
+                detail="Account and sign-ins"
+                onPress={() => router.push("/settings/account")}
+              />
+            </RowGroup>
+            {access.full && <DayRows />}
+            <SystemRows access={access} />
+            <RowGroup>
+              {workspaces
+                .filter(({ id }) => id !== "index" && access.includes(id))
+                .map(({ id, label, icon }) => (
+                  <Row
+                    key={id}
+                    icon={icon}
+                    color={t[id as "mail" | "tasks" | "calendar" | "finances"]}
+                    title={label}
+                    href={settingsPath(id as SettingsDestinationId) as Href}
+                  />
+                ))}
+            </RowGroup>
+          </View>
+        </Screen>
+      </HeaderRoom>
     </View>
   );
 }

@@ -183,7 +183,7 @@ export function TasksHub({
     resources.lists.isError || resources.projects.isError || resources.settings.isError;
   if (searching) return <TaskListScreen title="Search" scope={{ view: "all" }} />;
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
+    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       <FlatList
         style={room.clear}
         {...room.scroll}

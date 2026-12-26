@@ -29,11 +29,14 @@ function Page() {
   const room = useHeaderRoom();
   return <p>{`up ${-room.up.marginTop}, top ${room.top}`}</p>;
 }
+const navigation = { setOptions: vi.fn() };
 const layout = belowSystemHeader(({ name, children }: { name: string; children: ReactElement }) => (
   <section aria-label={name}>{children}</section>
 ));
 const screenBelow = (height?: number) => (
-  <HeaderHeight value={height}>{layout({ name: "Goal", children: <Page /> })}</HeaderHeight>
+  <HeaderHeight value={height}>
+    {layout({ name: "Goal", navigation, children: <Page /> })}
+  </HeaderHeight>
 );
 
 it("has a scrolled page pass behind iPhone's bar and add the space on top itself", () => {
@@ -42,6 +45,26 @@ it("has a scrolled page pass behind iPhone's bar and add the space on top itself
   // A page with no system bar has nothing to reach under.
   rerender(screenBelow());
   expect(screen.getByText("up 0, top 0")).toBeVisible();
+});
+
+it("has iOS drop its own header line from a page that appears after its screen opened", () => {
+  const loading = (loaded: boolean) => (
+    <HeaderHeight value={116}>
+      {layout({ name: "Task", navigation, children: loaded ? <Page /> : <p>Loading</p> })}
+    </HeaderHeight>
+  );
+  render(loading(true)).unmount();
+  // iOS already looked at a page that was there from the start.
+  expect(navigation.setOptions).not.toHaveBeenCalled();
+  const { rerender } = render(loading(false));
+  const edges = () =>
+    navigation.setOptions.mock.calls.map(([options]) => options.scrollEdgeEffects);
+  rerender(loading(true));
+  expect(edges()).toEqual([{ top: "hidden", left: "hidden" }]);
+  // Only a change makes iOS look again.
+  rerender(loading(false));
+  rerender(loading(true));
+  expect(edges()[1]).toEqual({ top: "hidden", left: "automatic" });
 });
 
 it("does the same in a browser, where no system bar lies over the page", () => {

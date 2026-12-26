@@ -313,7 +313,7 @@ function PageView({
   };
   const words = kind === "page" || !isBlank(blocks) || !!editor.active;
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
+    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       <KeyboardAvoidingPage style={{ flex: 1 }}>
         <KeyboardScrollView
           style={room.clear}

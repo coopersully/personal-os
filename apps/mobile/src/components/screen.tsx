@@ -60,6 +60,8 @@ export function Screen({
   );
   return (
     <View
+      // Without a view of its own, iOS doesn't find the scroll view and draws a line under the header.
+      collapsable={false}
       style={{
         flex: 1,
         backgroundColor: backgroundColor ?? theme.canvas,

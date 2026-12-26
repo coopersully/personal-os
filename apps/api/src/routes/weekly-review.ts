@@ -20,7 +20,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import type { createTaskService } from "../task-service.js";
+import type { createTaskService } from "../tasks/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 

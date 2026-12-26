@@ -10,7 +10,7 @@ import { z } from "zod";
 import type {
   createCalendarAgentHostService,
   createCalendarAgentService,
-} from "../calendar-agent-service.js";
+} from "../calendar/agent-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 

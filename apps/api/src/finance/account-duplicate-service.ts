@@ -7,9 +7,9 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
-import { plaidAccountsHaveSameIdentity } from "../finance-provider-item-service.js";
 import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
+import { plaidAccountsHaveSameIdentity } from "./provider-item-service.js";
 
 const normalized = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("en-US");
 

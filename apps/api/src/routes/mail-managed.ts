@@ -15,8 +15,8 @@ import {
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
-import type { createManagedMailService } from "../mail-managed-service.js";
-import type { createMailService } from "../mail-service.js";
+import type { createManagedMailService } from "../mail/managed-service.js";
+import type { createMailService } from "../mail/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import {
   parseBody,

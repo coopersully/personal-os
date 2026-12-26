@@ -688,7 +688,7 @@ The table captures the catalog **before** remediation. See [the current fixture 
 
 **All ten users are accessible. None provides a healthy confirmed payday out of the box.** In a clean, isolated Compose environment, each login returned the expected owner. The identity endpoint and twelve Finance reads per user succeeded. They covered onboarding, Glance, setup draft, health, accounts, position, snapshot, forecast, income streams, recurring items, profile and budget status. A second load produced the same 105 nonempty table and user counts. That check measures repeatability of counts only.
 
-These are the local parts of the synthetic `@nohmi.test` addresses in `apps/api/src/qa-fixtures.ts` lines 118–210. Counts are for December 12. Coverage means active transaction coverage records. A zero can be intentional.
+These are the local parts of the synthetic `@nohmi.test` addresses in `apps/api/src/qa/fixtures.ts` lines 118–210. Counts are for December 12. Coverage means active transaction coverage records. A zero can be intentional.
 
 | Test user | Accounts | Active postings | Coverage | Intended use and observed limits |
 | --- | ---: | ---: | ---: | --- |
@@ -708,7 +708,7 @@ These are the local parts of the synthetic `@nohmi.test` addresses in `apps/api/
 - **Pay and funding** lacked an amount in both Forecast and Glance for the same user, multiple pay candidates, a confirmed payroll switch, a job change, concurrent jobs and a split deposit. Each populated user had one unreviewed stream.
 - **Ledger and recovery** lacked a known non-USD account, a reimbursement, a transaction with multiple active allocations, an account gap, an occurrence match and a period review. Unknown currency is already present.
 
-These gaps describe the named users. Individual tests construct some of these states independently. The planner reload integration test in `apps/api/src/qa-finance-planning.integration.test.ts` line 22 selects five users and omits linked setup. The routine refresh in `apps/api/src/qa-fixture-clock.ts` targets only the full demo. Re-seeding a date does not prove that an existing, edited account ages correctly.
+These gaps describe the named users. Individual tests construct some of these states independently. The planner reload integration test in `apps/api/src/qa/finance-planning.integration.test.ts` line 22 selects five users and omits linked setup. The routine refresh in `apps/api/src/qa/fixture-clock.ts` targets only the full demo. Re-seeding a date does not prove that an existing, edited account ages correctly.
 
 **What to add first**
 

@@ -39,7 +39,7 @@ Owner: Cooper. Approved December 25, 2026, from the
 
 - Approval: `e2e/expo-account-journeys.spec.ts` connects an app while signed out on phone and desktop,
   lowers two workspaces and checks the issued permissions.
-- Access and disconnecting: `apps/api/src/connection-access.integration.test.ts` against PostgreSQL.
+- Access and disconnecting: `apps/api/src/auth/connection-access.integration.test.ts` against PostgreSQL.
 - The Agents page: `agent-pages.test.tsx` and `phone-screens.test.tsx` cover every page; the screens were
   looked at in the web export at phone and desktop sizes, not in an iPhone build.
 - What an agent may change: route tests for habits, trackers, appearances, reminders, rituals, Today,

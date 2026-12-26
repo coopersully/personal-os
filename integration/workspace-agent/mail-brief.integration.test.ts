@@ -8,7 +8,7 @@ import {
   users,
 } from "@personal-os/database";
 import { eq } from "drizzle-orm";
-import { createMailBriefService } from "../../apps/api/src/mail-brief-service.js";
+import { createMailBriefService } from "../../apps/api/src/mail/brief-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 const own = "owner@example.test";

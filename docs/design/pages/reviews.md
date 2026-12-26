@@ -83,9 +83,9 @@ the gap once implemented and verified.
 
 The producer and contract inventory distinguishes migrated Finance paths from remaining work:
 
-- `packages/domain/src/notification-policy.ts` and `apps/api/src/notification-service.ts`: SMS
+- `packages/domain/src/notification-policy.ts` and `apps/api/src/notifications/service.ts`: SMS
   composition and delivery now use the Finance flow; preserve their routing coverage.
-- `apps/api/src/assistant-service.ts`: assistant context approval links.
+- `apps/api/src/agents/assistant-service.ts`: assistant context approval links.
 - `apps/api/src/routes/texting-recovery.ts` and the literal `reviewHref` schema in
   `packages/domain/src/texting.ts`: Finance reply recovery links.
 - `apps/mcp/src/app-links.ts`, attached by `apps/mcp/src/tool-surface.ts`: every MCP `approvals`

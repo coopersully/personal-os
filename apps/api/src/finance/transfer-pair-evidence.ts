@@ -9,12 +9,12 @@ import type { FinanceTransferPairDecision } from "@personal-os/domain";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
-import { isSoFiVaultTransfer } from "../finance-service.js";
 import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
 import { assertTransferLegsAvailable } from "./ledger-relationships.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
+import { isSoFiVaultTransfer } from "./service.js";
 
 /** Exact candidate evidence; owner confirmation is required before treating a candidate as a transfer. */
 export async function readTransferPairEvidence(

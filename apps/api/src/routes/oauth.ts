@@ -11,11 +11,15 @@ import {
 } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { getAccountEntitlements } from "../account-entitlements.js";
-import { findReturningConnection } from "../connection-access-service.js";
+import { getAccountEntitlements } from "../auth/account-entitlements.js";
+import { findReturningConnection } from "../auth/connection-access-service.js";
+import type { createResourceGrants } from "../auth/oauth-resource-grants.js";
+import {
+  type OAuthTokenError,
+  oauthTokenError,
+  readOAuthTokenForm,
+} from "../auth/oauth-token-error.js";
 import { AppError } from "../errors.js";
-import type { createResourceGrants } from "../oauth-resource-grants.js";
-import { type OAuthTokenError, oauthTokenError, readOAuthTokenForm } from "../oauth-token-error.js";
 import type { AppDependencies, AppEnv } from "../types.js";
 import { parseBody } from "./support.js";
 

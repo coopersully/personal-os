@@ -29,22 +29,22 @@ import { defaultNotificationPreferences } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { createFinanceActionService } from "../finance-action-service.js";
-import { createFinanceService } from "../finance-service.js";
-import { createFinanceSmsAcknowledgementDispatcher } from "../finance-sms-acknowledgement.js";
-import { createNotificationService } from "../notification-service.js";
+import { createNotificationService } from "../notifications/service.js";
 import { encryptJson } from "../security.js";
-import { createTextingRecoveryService } from "../texting-recovery-service.js";
-import { bindInboundReply, createTextReplyBindings } from "../texting-reply-binding.js";
-import { createTextingService } from "../texting-service.js";
-import { createSmsAdmission, createSmsApprovalAdmission } from "../texting-sms-admission.js";
+import { createTextingRecoveryService } from "../texting/recovery-service.js";
+import { bindInboundReply, createTextReplyBindings } from "../texting/reply-binding.js";
+import { createTextingService } from "../texting/service.js";
+import { createSmsAdmission, createSmsApprovalAdmission } from "../texting/sms-admission.js";
 import type { Principal } from "../types.js";
+import { createFinanceActionService } from "./action-service.js";
 import { createFinanceContextService } from "./context-service.js";
 import { createFinanceConversationService } from "./conversation-persistence.js";
 import {
   captureFinanceConversationBatch,
   postgresConversationBatchStore,
 } from "./conversation-service.js";
+import { createFinanceService } from "./service.js";
+import { createFinanceSmsAcknowledgementDispatcher } from "./sms-acknowledgement.js";
 import { createFinanceSmsPort } from "./sms-answer-port.js";
 import {
   createFinanceSmsApprovalService,

@@ -19,7 +19,7 @@ import { auditValues } from "../audit.js";
 import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { recordApplied, verifyCardUsageRetry } from "../knowledge/usage.js";
-import { enqueueNativePushEvent } from "../native-push-service.js";
+import { enqueueNativePushEvent } from "../notifications/native-push-service.js";
 import type { Principal } from "../types.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";

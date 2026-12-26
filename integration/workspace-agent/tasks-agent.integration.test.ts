@@ -18,12 +18,12 @@ import {
   tasksHostScopes,
 } from "@personal-os/domain";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { DependencyTask } from "../../apps/api/src/task-dependencies.js";
-import { createTaskService } from "../../apps/api/src/task-service.js";
 import {
   createTasksAgentHostService,
   createTasksAgentService,
-} from "../../apps/api/src/tasks-agent-service.js";
+} from "../../apps/api/src/tasks/agent-service.js";
+import type { DependencyTask } from "../../apps/api/src/tasks/dependencies.js";
+import { createTaskService } from "../../apps/api/src/tasks/service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
 

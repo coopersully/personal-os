@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { createApiClient } from "@personal-os/api-client";
 import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { loadQaFixtures, qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { loadQaFixtures, qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import { createDatabaseClient, migrateDatabase } from "../packages/database/src/index.js";
 import { startExportHost } from "./export-host.js";
 import { completeFinanceSetupViaApi } from "./finance-setup-fixtures.js";

@@ -47,7 +47,7 @@ Draft only; never merged without review.
 - `pnpm exec vitest run packages/domain apps/mcp packages/api-client apps/api/src/openapi.test.ts
   integration/workspace-agent/operation-cases.test.ts`: passing.
 - Unit: `packages/domain/src/calendar-agent.test.ts`, `packages/domain/src/workspace-agents.test.ts`,
-  `apps/api/src/calendar-agent-instructions.test.ts`,
+  `apps/api/src/calendar/agent-instructions.test.ts`,
   `apps/mobile/src/features/calendar/agent-screen.test.tsx`,
   `apps/mobile/src/features/briefing/setup-finished.test.tsx`.
 - `tsc --noEmit` clean for domain, database, api-client, api, mcp, mobile, integration; biome

@@ -16,7 +16,6 @@ import { financeProvenanceSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceTransaction } from "./context.js";
 import { prepareBreakdown } from "./ledger-allocations.js";
 import {
@@ -26,6 +25,7 @@ import {
   retireLedgerEvents,
 } from "./ledger-relationships.js";
 import { normalizedMerchant } from "./merchant-identity.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 import { finishMaintenanceReviewFromApp } from "./review-action-service.js";
 
 type Link = typeof financeTransactionRelationships.$inferSelect;

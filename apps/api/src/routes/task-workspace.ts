@@ -1,6 +1,6 @@
 import { taskWorkspaceQuerySchema } from "@personal-os/domain";
 import type { Hono } from "hono";
-import type { createTaskWorkspaceService } from "../task-workspace-service.js";
+import type { createTaskWorkspaceService } from "../tasks/workspace-service.js";
 import type { AppEnv } from "../types.js";
 import { requireScope } from "./support.js";
 

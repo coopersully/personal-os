@@ -1,7 +1,7 @@
 import type { financeTransactions } from "@personal-os/database";
 import { dayNumber } from "@personal-os/domain";
-import { type CashflowCadence, cadenceFromDates } from "../finance-cashflow.js";
 import { isCreditCardPaymentMovement } from "./card-payment.js";
+import { type CashflowCadence, cadenceFromDates } from "./cashflow.js";
 
 /**
  * What nohmi calls a bill: the same company charging the person on a schedule, for about the same

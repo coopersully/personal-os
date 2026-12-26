@@ -7,7 +7,7 @@ import {
   updateMotiveInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createGoalsService } from "../goals-service.js";
+import type { createGoalsService } from "../goals/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireFeatureAccess } from "./support.js";
 

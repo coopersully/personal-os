@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { type createWaitlist, waitlistConfirmInput, waitlistInput } from "../auth/waitlist.js";
 import type { AppEnv } from "../types.js";
-import { type createWaitlist, waitlistConfirmInput, waitlistInput } from "../waitlist.js";
 import { parseBody } from "./support.js";
 
 /** The public page posts either JSON or a plain form, which works without scripts. */

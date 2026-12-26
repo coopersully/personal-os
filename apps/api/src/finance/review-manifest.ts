@@ -10,8 +10,8 @@ import {
 } from "@personal-os/domain";
 import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { stableFinanceActionInput } from "../finance-action-identity.js";
 import type { Principal } from "../types.js";
+import { stableFinanceActionInput } from "./action-identity.js";
 
 type Review = typeof financeAgentActionReviews.$inferSelect;
 type Item = Pick<

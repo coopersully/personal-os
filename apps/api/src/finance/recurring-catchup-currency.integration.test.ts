@@ -12,7 +12,7 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
+import { createFinanceService } from "./service.js";
 
 function required<T>(value: T | undefined): T {
   if (!value) throw new Error("Missing currency fixture");

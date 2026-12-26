@@ -13,12 +13,15 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import type { createAccountDeletionService } from "../account-deletion-service.js";
-import type { createAccountEmails } from "../account-emails.js";
-import type { createAuthService } from "../auth-service.js";
+import type { createAccountDeletionService } from "../auth/account-deletion-service.js";
+import type { createAccountEmails } from "../auth/account-emails.js";
+import {
+  invitationPhoneInput,
+  type invitationPhoneVerification,
+} from "../auth/invitation-phone.js";
+import type { createAuthService } from "../auth/service.js";
 import type { createEmailDelivery } from "../email-delivery.js";
 import { AppError } from "../errors.js";
-import { invitationPhoneInput, type invitationPhoneVerification } from "../invitation-phone.js";
 import { createFixedWindowRateLimiter } from "../rate-limit.js";
 import { hashToken } from "../security.js";
 import type { AppDependencies, AppEnv } from "../types.js";

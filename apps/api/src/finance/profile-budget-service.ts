@@ -43,7 +43,7 @@ import {
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { stableFinanceActionInput } from "../finance-action-identity.js";
+import { stableFinanceActionInput } from "./action-identity.js";
 import { decimalToCents } from "./amounts.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { requireBudgetApproval } from "./budget-authority.js";

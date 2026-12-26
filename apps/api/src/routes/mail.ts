@@ -27,7 +27,7 @@ import {
   upsertMailAttentionItemInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createMailService } from "../mail-service.js";
+import type { createMailService } from "../mail/service.js";
 import { attachmentReadBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";

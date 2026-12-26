@@ -16,8 +16,8 @@ import { financeProvenanceSchema, type LinkFinanceTransactionsInput } from "@per
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceMutationContext, FinanceTransaction } from "./context.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 import { editRevision, transactionAllocation } from "./transaction-edit.js";
 import { lockFinanceTransactionRevision } from "./transaction-revision-lock.js";
 

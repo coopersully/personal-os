@@ -6,12 +6,12 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import type { createCloudStorageService } from "../cloud-storage-service.js";
-import type { createConnectorService } from "../connector-service.js";
-import { GooglePubSubAuthError } from "../google-pubsub-auth.js";
+import type { createCloudStorageService } from "../cloud-storage/service.js";
+import { GooglePubSubAuthError } from "../connectors/google-pubsub-auth.js";
+import type { createConnectorService } from "../connectors/service.js";
+import type { createXBookmarksService } from "../connectors/x-bookmarks-service.js";
 import { readBoundedRequestBody } from "../request-body.js";
 import type { AppDependencies, AppEnv, Principal } from "../types.js";
-import type { createXBookmarksService } from "../x-bookmarks-service.js";
 import { parseBody } from "./support.js";
 
 type ConnectorService = ReturnType<typeof createConnectorService>;

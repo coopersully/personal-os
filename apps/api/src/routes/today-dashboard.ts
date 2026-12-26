@@ -26,9 +26,9 @@ import {
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { Hono } from "hono";
-import { activeCoordinator } from "../coordinator-grant.js";
+import { activeCoordinator } from "../agents/coordinator-grant.js";
 import { AppError } from "../errors.js";
-import type { DashboardNotifier } from "../today-dashboard-notices.js";
+import type { DashboardNotifier } from "../today/dashboard-notices.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, personOrDirectedAgent, requireScope } from "./support.js";
 

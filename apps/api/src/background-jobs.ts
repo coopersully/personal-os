@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { createAccountDeletionService } from "./account-deletion-service.js";
-import type { createAccountEmails } from "./account-emails.js";
-import type { createConnectorService } from "./connector-service.js";
+import type { createAccountDeletionService } from "./auth/account-deletion-service.js";
+import type { createAccountEmails } from "./auth/account-emails.js";
+import type { createConnectorService } from "./connectors/service.js";
 import type { createFinanceBudgetCloseService } from "./finance/budget-close-service.js";
 import type { createFinanceChallengeExpiry } from "./finance/challenge-expiry.js";
 import {
@@ -14,16 +14,16 @@ import {
 } from "./finance/chat-messages.js";
 import type { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
 import type { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
+import type { createFinanceMaintenanceService } from "./finance/maintenance-service.js";
 import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
+import type { createFinanceProviderItemService } from "./finance/provider-item-service.js";
 import type { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
-import type { createFinanceMaintenanceService } from "./finance-maintenance-service.js";
-import type { createFinanceProviderItemService } from "./finance-provider-item-service.js";
-import type { createFinanceService } from "./finance-service.js";
+import type { createFinanceService } from "./finance/service.js";
 import type { createKnowledgePurgeService } from "./knowledge/purge-service.js";
-import { drainMailIngestOutbox, type MailIngestDrainResult } from "./mail-ingest-outbox.js";
-import type { createMailMaintenanceService } from "./mail-maintenance-service.js";
-import type { createNativePushRuntime } from "./native-push-runtime.js";
-import type { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
+import { drainMailIngestOutbox, type MailIngestDrainResult } from "./mail/ingest-outbox.js";
+import type { createMailMaintenanceService } from "./mail/maintenance-service.js";
+import type { createNativePushRuntime } from "./notifications/native-push-runtime.js";
+import type { createTextingRecoveryRuntime } from "./texting/recovery-runtime.js";
 import type { AppDependencies } from "./types.js";
 
 // The purge runs well inside the daily guarantee for Trash retention.

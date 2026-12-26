@@ -31,12 +31,12 @@ import {
 } from "@personal-os/domain";
 import { and, eq, gte, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { readFinanceBalanceReconciliation } from "./balance-evidence.js";
 import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
+import { forecastCashflow } from "./cashflow.js";
 import { readPaydayHolds } from "./payday-holds.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";

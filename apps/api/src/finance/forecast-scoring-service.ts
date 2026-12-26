@@ -5,7 +5,7 @@ import {
 } from "@personal-os/database";
 import { addDays, scoreFinanceForecast } from "@personal-os/domain";
 import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
-import type { createFinanceService } from "../finance-service.js";
+import type { createFinanceService } from "./service.js";
 
 type SafeToSpendReader = Pick<ReturnType<typeof createFinanceService>, "getSafeToSpendBasis">;
 

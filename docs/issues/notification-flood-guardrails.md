@@ -7,7 +7,7 @@ volume kept) and Texting was disconnected. This effort makes a repeat impossible
 
 ## Likely cause (from code; confirmed Dec 22, see below)
 
-- The Finance push sweep in `apps/api/src/native-push-runtime.ts` pushes for every open
+- The Finance push sweep in `apps/api/src/notifications/native-push-runtime.ts` pushes for every open
   question, open review case, pending action review and upkeep run changed in the last 24 hours,
   deduped only by a revision. Action reviews used `updated_at` in milliseconds as that revision,
   so any touch of a pending review sent another push. Upkeep runs push on each status, and
@@ -40,5 +40,5 @@ PR 694 capped pushes and texts per person. The
 ## Evidence
 
 - Unit: `apps/api/src/outbound-budget.test.ts`.
-- Integration: `apps/api/src/native-push-service.integration.test.ts` (new ceiling test, updated
-  discovery test), `apps/api/src/texting-service.integration.test.ts`.
+- Integration: `apps/api/src/notifications/native-push-service.integration.test.ts` (new ceiling test, updated
+  discovery test), `apps/api/src/texting/service.integration.test.ts`.

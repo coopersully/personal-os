@@ -14,10 +14,10 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
-import { createFinanceService, normalizedMerchant, titleCaseMerchant } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import type { FinanceMutationContext } from "./context.js";
 import { createFinanceMerchantService } from "./merchant-service.js";
+import { createFinanceService, normalizedMerchant, titleCaseMerchant } from "./service.js";
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Merchant fixture was not created.");

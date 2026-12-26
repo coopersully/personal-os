@@ -15,14 +15,14 @@ import {
   type WorkspaceSettings,
 } from "@personal-os/domain";
 import { and, desc, eq } from "drizzle-orm";
-import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../agents/automation-host-grant.js";
 import { AppError } from "../errors.js";
-import type { FinanceOnboardingEvidence } from "../finance-onboarding-service.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
 import { createFinanceAccountService } from "./account-service.js";
 import type { FinanceTransaction } from "./context.js";
 import { createFinanceConversationService } from "./conversation-persistence.js";
+import type { FinanceOnboardingEvidence } from "./onboarding-service.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
 import { availableSetupQuestions } from "./setup-service.js";
 

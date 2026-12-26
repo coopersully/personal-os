@@ -1,9 +1,9 @@
 import { weatherLocationSearchQuerySchema, weatherQuerySchema } from "@personal-os/domain";
 import type { Hono } from "hono";
-import type { createAuthService } from "../auth-service.js";
-import type { createDailyBriefService } from "../daily-brief-service.js";
+import type { createAuthService } from "../auth/service.js";
+import type { createDailyBriefService } from "../today/daily-brief-service.js";
+import type { createWeatherService } from "../today/weather-service.js";
 import type { AppEnv } from "../types.js";
-import type { createWeatherService } from "../weather-service.js";
 
 /** The day in brief, and the weather it is read under. */
 export function registerDailyBriefRoutes({

@@ -17,8 +17,8 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import { createHabitService } from "../habit-service.js";
-import { createTaskService } from "../task-service.js";
+import { createHabitService } from "../tasks/habit-service.js";
+import { createTaskService } from "../tasks/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerHabitRoutes } from "./habits.js";
 import { registerObservationRoutes } from "./observations.js";

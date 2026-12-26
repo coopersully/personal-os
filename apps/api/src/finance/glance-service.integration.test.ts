@@ -24,7 +24,6 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
 import { createFinanceForecastScoringService } from "./forecast-scoring-service.js";
@@ -36,6 +35,7 @@ import {
   readPaydayBasis,
 } from "./payday-read.js";
 import { createFinancePositionService } from "./position-service.js";
+import { createFinanceService } from "./service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 // Monday, December 7, 2026 in New York; the next payday is Friday the 11th.

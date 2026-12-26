@@ -5,7 +5,7 @@ import {
 } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
-import type { createAutomationHostService } from "../automation-host-service.js";
+import type { createAutomationHostService } from "../agents/automation-host-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
 

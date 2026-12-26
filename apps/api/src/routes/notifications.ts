@@ -6,7 +6,7 @@ import {
 } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { AppError } from "../errors.js";
-import type { createNotificationService } from "../notification-service.js";
+import type { createNotificationService } from "../notifications/service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
 

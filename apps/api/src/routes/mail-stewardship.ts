@@ -14,8 +14,8 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import type { KnowledgeWorkflowMemory } from "../knowledge/workflow-memory.js";
-import type { MailMaintenanceService } from "../mail-maintenance-service.js";
-import type { MailStewardshipService } from "../mail-stewardship-service.js";
+import type { MailMaintenanceService } from "../mail/maintenance-service.js";
+import type { MailStewardshipService } from "../mail/stewardship-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
 import { parseBody, parseOptionalBody, requireFeatureAccess } from "./support.js";

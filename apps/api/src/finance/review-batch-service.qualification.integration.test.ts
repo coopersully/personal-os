@@ -14,9 +14,9 @@ import {
 import type { FinanceReviewBatchDecision } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { createFinanceReviewBatchService } from "./review-batch-service.js";
+import { createFinanceService } from "./service.js";
 
 const stamp = new Date("2026-10-24T12:00:00.000Z");
 const now = () => new Date("2026-10-24T12:01:00.000Z");

@@ -1,7 +1,7 @@
 import { defaultNotificationPreferences } from "@personal-os/domain";
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import type { createNotificationService } from "../notification-service.js";
+import type { createNotificationService } from "../notifications/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerNotificationRoutes } from "./notifications.js";
 

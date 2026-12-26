@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createApiClient } from "@personal-os/api-client";
 import { expect, type Page, test } from "@playwright/test";
-import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import { apiPort } from "./renderer.js";
 import { submitSignIn } from "./session.js";
 

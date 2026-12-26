@@ -123,7 +123,7 @@ financial accounts or transactions.
   and verifies the demo login across Calendar, Tasks, Mail, and Finances.
 
 The canonical catalog and loader live in
-`apps/api/src/qa-fixtures.ts`. Keep fixture additions deterministic, scoped to
+`apps/api/src/qa/fixtures.ts`. Keep fixture additions deterministic, scoped to
 the named users, and free of real provider credentials or personal data.
 
 ## Plaid regression and sandbox testing
@@ -148,7 +148,7 @@ an affordable autumn workshop program while protecting time for a neighborhood 1
 buffer. A photography book is deliberately paused; an apartment reset and banking cleanup are wins
 already completed. Motives explain the tradeoffs, including older beliefs Alex has retired.
 
-`apps/api/src/qa-planning-story.ts` supplies this demo-only planning overlay: eight goals, seven
+`apps/api/src/qa/planning-story.ts` supplies this demo-only planning overlay: eight goals, seven
 motives, seven projects across the existing Lists, 26 Tasks, and ten Reminders. It includes active,
 paused, and completed goals; active/inactive motives; due, overdue, scheduled, unscheduled,
 completed, cancelled, and trashed commitments. Work underway uses the real open Task lifecycle

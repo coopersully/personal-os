@@ -24,8 +24,6 @@ import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
-import type { PreparedFinanceProviderTransaction } from "../finance-provider-item-sync-service.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { financeAccountDuplicateEvidence } from "./account-duplicate-service.js";
 import { diffRepairWindow, type RepairLedgerRow } from "./account-repair-diff.js";
 import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
@@ -36,6 +34,8 @@ import {
   requireFinanceExecution,
   requireFinanceMutation,
 } from "./context.js";
+import type { PreparedFinanceProviderTransaction } from "./provider-item-sync-service.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 
 type RepairRow = typeof financeAccountRepairs.$inferSelect;
 type SourceFact = {

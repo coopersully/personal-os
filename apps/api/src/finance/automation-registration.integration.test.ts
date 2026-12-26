@@ -12,7 +12,7 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
-import { createAutomationHostService } from "../automation-host-service.js";
+import { createAutomationHostService } from "../agents/automation-host-service.js";
 import type { Principal } from "../types.js";
 
 const template = vi.hoisted(() => ({ version: 1 }));

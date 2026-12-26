@@ -9,9 +9,9 @@ import {
 import { type FinanceQuestion, idSchema } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { receiptEligibility } from "../finance-reimbursement-eligibility.js";
 import { reservedLedgerTransactions } from "./ledger-relationships.js";
 import { ownerPostingDay } from "./posting-day.js";
+import { receiptEligibility } from "./reimbursement-eligibility.js";
 
 const candidateSchema = z.object({
   transactionId: idSchema,

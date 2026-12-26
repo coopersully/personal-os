@@ -23,14 +23,14 @@ import {
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
-import { createFinanceService } from "../finance-service.js";
 import { prepareBreakdown } from "./ledger-allocations.js";
 import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import { repairFinanceLedger } from "./ledger-repair.js";
 import { reviewedLegs } from "./link-evidence.test-support.js";
 import { retireBankTransactions } from "./provider-removal.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 import { readScopedFinanceLedger } from "./scoped-ledger-reader.js";
+import { createFinanceService } from "./service.js";
 
 it("previews owner-scoped repairs, archives duplicate split value and recovers only verified decisions", async () => {
   const pg = await new PostgreSqlContainer("postgres:17.5-alpine").start();

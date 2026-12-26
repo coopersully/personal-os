@@ -7,7 +7,6 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { sha256 } from "../digest.js";
 import { AppError, isUniqueViolation } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import {
@@ -15,6 +14,7 @@ import {
   guardFinanceExecutionTransaction,
   requireFinanceExecutionGuard,
 } from "./execution-owner-guard.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 
 export type FinanceMutationContext = {
   actorId: string;

@@ -16,7 +16,6 @@ import {
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
-import type { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { captureFinanceBatchEffect, parseFinanceBatchEffect } from "./batch-effect-state.js";
 import type { FinanceTransaction } from "./context.js";
@@ -26,6 +25,7 @@ import {
   recordFinanceDecisionDecline,
   requireFinanceDeclineOwner,
 } from "./decision-decline.js";
+import type { createFinanceService } from "./service.js";
 import {
   type FinanceTransactionLimits,
   financeBatchTransactionLimits,

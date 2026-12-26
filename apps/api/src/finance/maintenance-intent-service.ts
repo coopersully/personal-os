@@ -50,16 +50,14 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { type AuditMutation, auditValues } from "../audit.js";
-import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
-import { AppError } from "../errors.js";
-import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
-import type { FinanceStatusService } from "../finance-status-service.js";
-import type { Principal } from "../types.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../agents/automation-host-grant.js";
 import {
   createBlockedRunSweep,
   createWorkspaceMaintenanceService,
-} from "../workspace-maintenance-service.js";
+} from "../agents/workspace-maintenance-service.js";
+import { type AuditMutation, auditValues } from "../audit.js";
+import { AppError } from "../errors.js";
+import type { Principal } from "../types.js";
 import { reconcileFinanceContinuations } from "./continuation-reconciliation.js";
 import {
   captureFinanceConversationBatch,
@@ -71,10 +69,12 @@ import { requireHostRunAuthority } from "./host-run-authority.js";
 import {
   createLegacyFinanceMaintenanceService,
   legacyMaintenanceScope,
-} from "./maintenance-service.js";
+} from "./legacy-maintenance-service.js";
+import type { FinanceMaintenanceService } from "./maintenance-service.js";
 import { readFinanceMonthlyWork } from "./monthly-work.js";
 import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
 import { canRecoverFinancePreflight } from "./preflight-recovery.js";
+import type { FinanceStatusService } from "./status-service.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Options = {

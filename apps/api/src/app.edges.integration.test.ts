@@ -3,7 +3,7 @@ import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@per
 import { unpackAuthorizeRequest } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { createApp, type PersonalOsApp } from "./app.js";
-import { createAuthService } from "./auth-service.js";
+import { createAuthService } from "./auth/service.js";
 import { loadConfig } from "./config.js";
 import { createOpenApiDocument } from "./openapi.js";
 

@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { z } from "zod";
+import type { createXBookmarksService } from "../connectors/x-bookmarks-service.js";
 import type { AppEnv } from "../types.js";
-import type { createXBookmarksService } from "../x-bookmarks-service.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
 const xBookmarkListQuerySchema = z.object({

@@ -34,9 +34,6 @@ import type { Pool, PoolClient, QueryConfig, QueryResultRow } from "pg";
 import { z } from "zod";
 import { sha256Json } from "../digest.js";
 import { AppError, isUniqueViolation } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
-import { type createFinanceService, isProviderTransfer } from "../finance-service.js";
-import { effectiveSynchronization } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import {
@@ -54,6 +51,9 @@ import {
   selectFinanceMaintenanceWork,
 } from "./maintenance-work-selection.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
+import { type createFinanceService, isProviderTransfer } from "./service.js";
+import { effectiveSynchronization } from "./status-service.js";
 import { readTransferPairEvidence } from "./transfer-pair-evidence.js";
 
 type Context = { principal: Principal; requestId: string; signal?: AbortSignal };

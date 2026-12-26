@@ -22,9 +22,9 @@ iPhone app's polish. Cooper approved the rest of the plan on December 23.
 
 ## Evidence
 
-- `apps/api/src/calendar-duplicates.test.ts`, `calendar-icloud-series.test.ts`, and the availability and
+- `apps/api/src/calendar/duplicates.test.ts`, `calendar-icloud-series.test.ts`, and the availability and
   today suites.
-- `apps/api/src/mail-upkeep.integration.test.ts`: reply, filing and code rules against PostgreSQL.
+- `apps/api/src/mail/upkeep.integration.test.ts`: reply, filing and code rules against PostgreSQL.
 - `packages/domain/src/mail-rules.test.ts`: the same rules without a database.
 - `apps/mobile/src/features/calendar` and `features/mail` suites.
 

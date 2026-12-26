@@ -16,9 +16,9 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import type { createCalendarService } from "../calendar-service.js";
-import type { createCalendarStewardshipService } from "../calendar-stewardship-service.js";
-import type { createCalendarTodayService } from "../calendar-today-service.js";
+import type { createCalendarService } from "../calendar/service.js";
+import type { createCalendarStewardshipService } from "../calendar/stewardship-service.js";
+import type { createCalendarTodayService } from "../calendar/today-service.js";
 import { AppError } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
 import {

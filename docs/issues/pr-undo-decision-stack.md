@@ -42,9 +42,9 @@ effort adds those inverses and wires them in.
 
 - `pnpm exec vitest run apps/api/src/finance/inbox-answer-undo.integration.test.ts
   apps/api/src/routes/schedule-proposals.integration.test.ts
-  apps/api/src/workspace-decisions.integration.test.ts
+  apps/api/src/today/workspace-decisions.integration.test.ts
   apps/api/src/finance/inbox-service.integration.test.ts
-  apps/api/src/today-glance.integration.test.ts`: 5 files, 26 tests passed.
+  apps/api/src/today/glance.integration.test.ts`: 5 files, 26 tests passed.
 - `pnpm exec vitest run apps/mobile/src/features/decisions apps/mobile/src/features/briefing
   apps/mobile/src/app-tests/decision-routes.test.tsx packages/api-client apps/mcp packages/domain
   apps/api/src/openapi.test.ts`: 161 files, 1872 tests passed.

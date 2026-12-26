@@ -4,17 +4,17 @@ import { serve } from "@hono/node-server";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
 import { dateIn } from "@personal-os/domain";
 import { createApp, type PersonalOsApp } from "./app.js";
+import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./auth/waitlist.js";
 import { loadConfig } from "./config.js";
-import { financeReconciliationDiagnostic } from "./finance-reconciliation-errors.js";
+import { financeReconciliationDiagnostic } from "./finance/reconciliation-errors.js";
 import { jobFailureLine } from "./job-failure.js";
 import { knowledgePurgeFailureLine } from "./knowledge/purge-service.js";
-import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa-fixture-clock.js";
+import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa/fixture-clock.js";
 import {
   closeNodeHttpServer,
   createRuntimeLifecycle,
   shutdownApiRuntime,
 } from "./runtime-lifecycle.js";
-import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
 import { ensureMailSearchIndex } from "./workspace-search/mail-index.js";
 
 const config = loadConfig(process.env);

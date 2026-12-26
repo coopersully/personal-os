@@ -25,5 +25,5 @@ idx 33, snapshot 0033) follows that stack's 0226 and 0227. It lands after #529 a
 ## Evidence
 
 - `pnpm exec vitest run apps/api/src/finance/automation-prompts.test.ts` — 17 passed.
-- `pnpm exec vitest run apps/api/src/finance-agent-steps.integration.test.ts integration/workspace-agent/finance-agent-steps.integration.test.ts` — 4 passed.
+- `pnpm exec vitest run apps/api/src/finance/agent-steps.integration.test.ts integration/workspace-agent/finance-agent-steps.integration.test.ts` — 4 passed.
 - `pnpm exec vitest run apps/mobile/src/features/finances/agent-steps.test.tsx` — 6 passed.

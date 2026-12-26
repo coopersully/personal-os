@@ -3,7 +3,7 @@ import {
   updatePinterestWallpaperSettingsInputSchema,
 } from "@personal-os/domain";
 import type { Hono } from "hono";
-import type { createPinterestService } from "../pinterest-service.js";
+import type { createPinterestService } from "../connectors/pinterest-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody } from "./support.js";
 

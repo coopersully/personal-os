@@ -34,6 +34,9 @@ Owner: Cooper. Approved in full December 25, 2026, from the
       another account's whole home made macOS ask about its Desktop, and a named folder inside the
       person's own home was counted twice. Both are fixed with tests.
 - [x] Set what the Mac that runs nohmi may do: restart nohmi, clear, and folders that are never touched.
+- [x] Give up on `brctl quota` after 20 seconds: on one Mac it never answers, and a waiting report stops all
+      the ones after it. A storage scan no longer starts while the last one is going.
+- [ ] Put reporter version 2 on the Mac that runs nohmi, once that is live.
 - [ ] Wake a sleeping Mac on the home network.
 - [ ] Install on the Windows PC and wake it twice, once someone can turn it on.
 - [ ] See the pages in a new iPhone build.

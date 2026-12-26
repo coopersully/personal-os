@@ -1,7 +1,8 @@
 import type { TaskList, TaskProject } from "@personal-os/domain";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Text, View } from "react-native";
 import { MeterFill } from "../../components/motion";
 import { RowActions } from "../../components/row-actions";
+import { RowPressable } from "../../components/row-pressable";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { containerLook, RecordIcon } from "../appearance/record-icon";
@@ -75,7 +76,7 @@ export function ListRow({ record, ...actions }: ContainerRowActions & { record: 
         { backgroundColor: t.surface, paddingRight: spacing.sm },
       ]}
     >
-      <Pressable
+      <RowPressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${record.name}`}
         accessibilityValue={count === undefined ? undefined : { text: itemCount(count) }}
@@ -104,7 +105,7 @@ export function ListRow({ record, ...actions }: ContainerRowActions & { record: 
             {itemCount(count)}
           </Text>
         )}
-      </Pressable>
+      </RowPressable>
       <View style={{ alignSelf: "center" }}>
         <RecordMenu name={record.name} editable={!permanent} placement="header" {...actions} />
       </View>
@@ -144,7 +145,7 @@ export function ProjectRow({
         backgroundColor: t.surface,
       }}
     >
-      <Pressable
+      <RowPressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${record.name}${state ? `, ${state.toLocaleLowerCase()}` : ""}`}
         accessibilityValue={amount ? { text: amount } : undefined}
@@ -193,7 +194,7 @@ export function ProjectRow({
             {amount && <Text style={{ color: t.secondary, fontSize: 13 }}>{amount}</Text>}
           </View>
         )}
-      </Pressable>
+      </RowPressable>
       <View style={{ position: "absolute", top: spacing.lg, right: spacing.md }}>
         <RecordMenu name={record.name} {...actions} />
       </View>
@@ -321,7 +322,7 @@ function PinnedCard({
           ]}
         />
       </View>
-      <Pressable
+      <RowPressable
         accessibilityRole="button"
         accessibilityLabel={`Open pinned ${kind}: ${item.name}${state ? `, ${state.toLocaleLowerCase()}` : ""}`}
         accessibilityValue={count === undefined ? undefined : { text: itemCount(count) }}
@@ -338,7 +339,7 @@ function PinnedCard({
         {count !== undefined && (
           <Text style={{ color: t.secondary, fontSize: 12 }}>{itemCount(count)}</Text>
         )}
-      </Pressable>
+      </RowPressable>
     </View>
   );
 }

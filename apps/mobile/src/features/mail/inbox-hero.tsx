@@ -12,29 +12,39 @@ import { senderColor } from "./sender-avatar";
 export const inboxPalette = (glance: MailGlance | undefined) =>
   !glance || glance.checkedAt || glance.counts.needReply ? picturePalette.mail : picturePalette.fog;
 
+/** Leaves room for the list below the drawing in a window. */
+const paneArtWidth = 330;
+
 /** The inbox's large drawing under its name: the letter waiting longest. */
 export function InboxHero({
   glance,
   inset,
+  pane,
   open,
 }: {
   /** Undefined while it loads. */
   glance: MailGlance | undefined;
   inset: number;
+  /** The width of the list in the browser and on the Mac, where the drawing is smaller. */
+  pane?: number | undefined;
   open: (threadId: string) => void;
 }) {
   const t = useTheme();
-  const { width } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const room = pane || window.width;
+  const width = pane === undefined ? room : Math.min(room, paneArtWidth);
   const need = glance?.counts.needReply ? glance.needsReply[0] : undefined;
   const known = !!glance && (!!glance.checkedAt || !!glance.counts.needReply);
   const scale = Math.min(width / pictureWidth, 1.4);
   return (
     <View>
       <Picture
+        width={width}
         inset={inset}
         palette={inboxPalette(glance)}
-        title="Inbox"
-        tuck={known || !glance ? 40 : 0}
+        // The browser's own header already says it.
+        title={pane === undefined ? "Inbox" : ""}
+        tuck={pane === undefined && (known || !glance) ? 40 : 0}
         detail={glance && !known && "The first check hasn’t finished yet."}
         artHeight={inboxPictureHeight}
         art={
@@ -55,8 +65,8 @@ export function InboxHero({
           onPress={() => open(need.threadId)}
           style={({ pressed }) => ({
             position: "absolute",
-            left: `${(letterBounds.left / pictureWidth) * 100}%`,
-            width: `${(letterBounds.width / pictureWidth) * 100}%`,
+            left: (room - width) / 2 + (letterBounds.left * width) / pictureWidth,
+            width: (letterBounds.width * width) / pictureWidth,
             bottom: pictureOverlap,
             height: (inboxPictureHeight - letterBounds.top) * scale - pictureOverlap,
             borderRadius: 14,

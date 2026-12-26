@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { Pressable, type PressableStateCallbackType } from "react-native";
 import { useHoldMenu } from "./hold-menu";
 import type { RowAction } from "./row-action-button";
+import { useSteadyPress } from "./steady-press";
 
 /** A row or card of its own shape that opens the shared menu when it is held or right-clicked. */
 export function HoldPressable({
@@ -20,10 +21,12 @@ export function HoldPressable({
   >;
 }) {
   const { props, menu, held } = useHoldMenu(name, hold);
+  const steady = useSteadyPress(press.onPress, press.onPressIn);
   return (
     <>
       <Pressable
         {...press}
+        {...steady}
         {...props}
         style={(state) => style({ ...state, pressed: state.pressed || held })}
       />

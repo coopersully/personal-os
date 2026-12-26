@@ -23,6 +23,7 @@ import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "r
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
 import { relativeTime } from "../../components/when";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme } from "../../theme";
@@ -1750,7 +1751,7 @@ function billEvidence(row: FinanceSetupBill) {
 function AddAnotherRow({ onPress }: { onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityHint="Search your charges for a bill nohmi missed"
       onPress={onPress}
@@ -1771,7 +1772,7 @@ function AddAnotherRow({ onPress }: { onPress: () => void }) {
         Add another one
       </Text>
       <Chevron />
-    </Pressable>
+    </RowPressable>
   );
 }
 
@@ -1816,7 +1817,7 @@ function BillRow({
         >
           {decision.keep && <Icon name="check" size={16} color="#ffffff" />}
         </Pressable>
-        <Pressable
+        <RowPressable
           accessibilityRole="button"
           accessibilityLabel={`Fix ${row.name}`}
           disabled={!decision.keep}
@@ -1833,7 +1834,7 @@ function BillRow({
             {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date && validSetupDate(date) ? ` · next ${formatLocalDate(date)}` : " · due date unknown"}`}
           </Text>
           {!!why && <Text style={{ color: t.secondary, fontSize: 14 }}>{why}</Text>}
-        </Pressable>
+        </RowPressable>
       </View>
       {changed && (
         <>

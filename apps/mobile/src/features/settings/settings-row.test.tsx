@@ -18,6 +18,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({ fontScale: 1 }));
 vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: h.fontScale }),
+  Platform: { OS: "web" },
   Pressable: ({
     children,
     onPress,

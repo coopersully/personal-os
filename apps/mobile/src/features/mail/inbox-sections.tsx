@@ -7,10 +7,11 @@ import {
   mailFilingLabel,
 } from "@personal-os/domain";
 import type { ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 import { HoldPressable } from "../../components/hold-pressable";
 import { Icon, type IconName } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { separatorWidth } from "../../components/separator";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useMail, useNamedThreads } from "./data";
@@ -110,7 +111,7 @@ function Group({ children, more }: { children: ReactNode; more?: ReactNode }) {
 function ShowAll({ count, what, onPress }: { count: number; what: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={`Show all ${count} ${what}`}
       onPress={onPress}
@@ -124,7 +125,7 @@ function ShowAll({ count, what, onPress }: { count: number; what: string; onPres
       })}
     >
       <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>Show all {count}</Text>
-    </Pressable>
+    </RowPressable>
   );
 }
 
@@ -152,7 +153,7 @@ function FiledGroups({
       <InboxSectionTitle title="Filed this week" count={filedCount(groups)} />
       <Group>
         {groups.map(({ filing, count, senders }, index) => (
-          <Pressable
+          <RowPressable
             key={filing}
             accessibilityRole="button"
             accessibilityLabel={`${mailFilingLabel[filing]}. ${count}. ${senders.join(", ")}`}
@@ -182,7 +183,7 @@ function FiledGroups({
               </Text>
             </View>
             <Text style={{ color: t.secondary, fontSize: 15 }}>{count}</Text>
-          </Pressable>
+          </RowPressable>
         ))}
       </Group>
     </>

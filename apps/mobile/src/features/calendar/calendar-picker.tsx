@@ -1,11 +1,12 @@
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, formRow, Group, Section } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -201,7 +202,7 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                 const freshness = calendarFreshness(calendar, timeZone ?? "UTC");
                 const checked = shown.includes(calendar.id);
                 return (
-                  <Pressable
+                  <RowPressable
                     key={calendar.id}
                     accessibilityRole="checkbox"
                     accessibilityLabel={[
@@ -239,7 +240,7 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                     {checked && (
                       <Icon name="save" size={20} color={workspaceColor(t, "calendar")} />
                     )}
-                  </Pressable>
+                  </RowPressable>
                 );
               })}
             </Group>

@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { RowPressable } from "../../components/row-pressable";
 import { useTheme, withAlpha } from "../../theme";
 
 /** One of a few answers that each need a sentence, with a round mark on the picked one. */
@@ -15,7 +16,7 @@ export function ChoiceRow({
 }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="radio"
       accessibilityLabel={title}
       accessibilityHint={detail}
@@ -43,6 +44,6 @@ export function ChoiceRow({
         <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
         <Text style={{ color: t.secondary, fontSize: 14, lineHeight: 19 }}>{detail}</Text>
       </View>
-    </Pressable>
+    </RowPressable>
   );
 }

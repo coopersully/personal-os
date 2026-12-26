@@ -9,6 +9,7 @@ import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Placeholder } from "../../components/placeholder";
+import { RowPressable } from "../../components/row-pressable";
 import { useTheme, withAlpha } from "../../theme";
 import { allDayItems } from "./agenda-day";
 import { AllDayStrip } from "./agenda-timeline";
@@ -239,7 +240,7 @@ function Timeline({
   return (
     <View>
       {folded && (
-        <Pressable
+        <RowPressable
           accessibilityRole="button"
           onPress={() => setEarlier(true)}
           style={{ minHeight: 44, justifyContent: "center" }}
@@ -249,11 +250,11 @@ function Timeline({
               passed ? `Earlier today, ${passed} event${passed === 1 ? "" : "s"}` : "Earlier today"
             }
           />
-        </Pressable>
+        </RowPressable>
       )}
       <View style={{ height: hours.length * perHour, marginTop: 8 }}>
         {hours.map((hour) => (
-          <Pressable
+          <RowPressable
             key={hour}
             accessibilityRole="button"
             accessibilityLabel={`Add an event at ${formatHourLabel(hour)}`}
@@ -282,7 +283,7 @@ function Timeline({
             <View
               style={{ flex: 1, height: StyleSheet.hairlineWidth * 2, backgroundColor: line }}
             />
-          </Pressable>
+          </RowPressable>
         ))}
         <View
           pointerEvents="box-none"

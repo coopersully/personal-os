@@ -20,6 +20,7 @@ import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { Arrive } from "../motion";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-content";
+import { useSteadyPress } from "../steady-press";
 import { useSwitchColors } from "../switch-colors";
 import { formBlock, formRow } from "./form-row";
 import { RowIcon, useRowTiles } from "./row-look";
@@ -172,12 +173,13 @@ export function NavigationRow({
   disabled?: boolean;
 }) {
   const tiles = useRowTiles();
+  const steady = useSteadyPress(onPress);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={onPress}
+      {...steady}
       style={({ pressed }) => [styles.row, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
     >
       <RowIcon name={icon} />

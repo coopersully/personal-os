@@ -15,6 +15,7 @@ import { Action, Field, FormBody, Section, SectionNote } from "../../components/
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { Modal } from "../../components/modal";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme, withAlpha } from "../../theme";
@@ -178,14 +179,14 @@ function FieldValue({
           onClose={() => setOpen(false)}
         />
       ) : (
-        <Pressable
+        <RowPressable
           accessibilityRole="button"
           accessibilityLabel={`${field.name}, ${words || "empty"}`}
           onPress={() => setOpen(true)}
           style={{ minHeight: touchTarget, justifyContent: "center" }}
         >
           {shown}
-        </Pressable>
+        </RowPressable>
       );
     default:
       return <WordsValue field={field} value={value} onChange={onChange} />;
@@ -461,13 +462,13 @@ function Choices({
           </Pressable>
         </View>
       ))}
-      <Pressable
+      <RowPressable
         accessibilityRole="button"
         onPress={() => onChange([...options, { id: newFieldId(), name: "" }])}
         style={{ minHeight: touchTarget, justifyContent: "center" }}
       >
         <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>Add choice</Text>
-      </Pressable>
+      </RowPressable>
     </View>
   );
 }

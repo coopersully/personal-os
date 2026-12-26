@@ -179,12 +179,43 @@ describe("the Mac reporter", () => {
     const one = mac({ can: [] }, [{ icloud: { list: id, changes: [] } }], quota);
     reporter.tick(one.host, now);
     expect(one.sent).toMatchObject([{ reporter: "2", icloudFiles: true, icloudResults: [] }]);
-    expect(one.commands.at(-1)).toMatch(new RegExp(`reporter.js' names ${id} >/dev/null 2>&1 &$`));
+    expect(one.commands.at(-1)).toMatch(
+      new RegExp(`reporter.js' names ${id} >/dev/null 2>&1 & }$`),
+    );
     const off = mac({ can: [], icloud: false }, [{}], quota);
     reporter.tick(off.host, now);
     const signedOut = mac({ can: [] }, [{}]);
     reporter.tick(signedOut.host, now);
     expect([off, signedOut].map(({ sent }) => sent[0]?.icloudFiles)).toEqual([false, false]);
+  });
+
+  it("gives up on iCloud after a while", () => {
+    const one = mac({ can: [] }, [{}]);
+    reporter.tick(one.host, now);
+    const quota = one.commands.find((command) => command.includes("brctl quota")) ?? "";
+    // The same command with a program that takes its time, and a shorter wait.
+    const slow = quota.replace("alarm 20", "alarm 1").replace("/usr/bin/brctl quota", "sleep 30");
+    // Stopped by its own alarm, not by this test's limit.
+    expect(spawnSync("sh", ["-c", slow], { timeout: 10_000 }).status).toBe(142);
+  });
+
+  it("starts one scan or list at a time and never waits for it", () => {
+    const quota: [RegExp, string][] = [[/brctl quota/, "9 bytes of quota remaining"]];
+    const one = mac({ can: [] }, [{ icloud: { list: id, changes: [] } }], quota);
+    reporter.tick(one.host, now);
+    const started = one.commands.filter((command) => command.includes("nohup"));
+    expect(started).toHaveLength(2);
+    for (const command of started) {
+      expect(command).toMatch(/^pgrep -f 'reporter\.js (measur\[e\]|name\[s\])' >/);
+      // The same command around a slow program. A Mac's sh is bash, and it waits for every pipe left open.
+      const slow = command
+        .replace(/^pgrep .*? >/, "false >")
+        .replace(/\/usr\/bin\/osascript .* >\/dev\/null 2/, "sleep 3 >/dev/null 2");
+      expect(slow).toContain("nohup sleep 3");
+      const before = Date.now();
+      execFileSync("bash", ["--posix", "-c", slow]);
+      expect(Date.now() - before).toBeLessThan(2000);
+    }
   });
 
   it("says what came of an iCloud change in the same visit", () => {
@@ -268,7 +299,7 @@ describe("the Mac reporter", () => {
     ];
     const one = mac({ can: ["wake"] }, [{ orders: [{ id, kind: "wake", wake }] }, {}]);
     reporter.tick(one.host, now);
-    const packets = one.commands.filter((command) => command.includes("perl"));
+    const packets = one.commands.filter((command) => command.includes("echo sent"));
     expect(packets).toHaveLength(1);
     expect(packets[0]).toMatch(
       /^sudo -n \/usr\/bin\/perl .* 02:00:00:00:00:09 192\.0\.2\.255 && echo sent$/,
@@ -279,7 +310,7 @@ describe("the Mac reporter", () => {
     const elsewhere = [{ mac: "02:00:00:00:00:09", broadcast: "198.51.100.7" }];
     const away = mac({ can: ["wake"] }, [{ orders: [{ id, kind: "wake", wake: elsewhere }] }, {}]);
     reporter.tick(away.host, now);
-    const packet = away.commands.find((command) => command.includes("perl"));
+    const packet = away.commands.find((command) => command.includes("echo sent"));
     expect(packet).toContain("02:00:00:00:00:09 255.255.255.255 && echo sent");
     expect(packet).not.toContain("198.51.100.7");
 
@@ -303,7 +334,9 @@ describe("the Mac reporter", () => {
       [[/^ifconfig/, loop]],
     );
     reporter.tick(one.host, now);
-    const command = one.commands.find((line) => line.includes("perl"))?.replace(/^sudo -n /, "");
+    const command = one.commands
+      .find((line) => line.includes("echo sent"))
+      ?.replace(/^sudo -n /, "");
     expect(execFileSync("sh", ["-c", command ?? ""], { encoding: "utf8" })).toBe("sent\n");
     const nowhere = command?.replaceAll(/127\.255\.255\.255|255\.255\.255\.255/g, "0.0.0.300");
     expect(spawnSync("sh", ["-c", nowhere ?? ""]).status).not.toBe(0);

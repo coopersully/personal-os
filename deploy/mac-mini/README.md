@@ -291,7 +291,8 @@ project/root/service Docker labels and does not require working release files or
 images. It retains the database. `backup` accepts an activated or successfully
 restored database and creates an age-encrypted custom-format dump and hash manifest,
 removing its temporary plaintext dump. It currently creates a **local** backup only.
-Offsite upload, retention, key escrow, hourly scheduling, missed-backup alerting,
+The continuous controller deletes old ones, see **Bounds and evidence** in `continuous.md`.
+Offsite upload, key escrow, hourly scheduling, missed-backup alerting,
 and an offsite restore are deferred by the owner, not completed capabilities or
 gates for this initial cutover.
 Escrow the age private key and an encrypted provider-configuration export outside

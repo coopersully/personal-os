@@ -380,7 +380,7 @@ function PlacePill({
           onAccessibilityTap={showMenu}
           style={[styles.pill, { backgroundColor: tone.fill }]}
         >
-          <Icon name={icon} size={20} color={tone.ink} />
+          <Icon name={icon} size={20} filled color={tone.ink} />
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.3}

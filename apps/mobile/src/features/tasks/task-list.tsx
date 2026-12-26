@@ -13,6 +13,7 @@ import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import { PageProblems } from "../../components/feedback-places";
 import { FloatingAdd } from "../../components/floating-add";
+import { useHeaderRoom } from "../../components/header-room";
 import { Modal } from "../../components/modal";
 import {
   PageRefreshIndicator,
@@ -106,6 +107,7 @@ export function TaskListScreen({
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
   const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
@@ -616,7 +618,7 @@ export function TaskListScreen({
     </>
   );
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       {inHeader && (
         <Stack.Screen
           options={{
@@ -654,18 +656,19 @@ export function TaskListScreen({
         />
       )}
       <FlatList
+        style={room.clear}
         data={items}
         keyExtractor={itemKey}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset }}
+        scrollIndicatorInsets={{ top: headerInset + room.top }}
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
-          paddingTop: headerInset + spacing.page,
+          paddingTop: headerInset + room.top + spacing.page,
           paddingBottom: bottom,
         }}
-        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset} />}
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />}
         ListHeaderComponent={
           <View>
             <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />

@@ -19,6 +19,7 @@ import { actionToast, type ToastId } from "../../components/action-toast";
 import { PageProblems } from "../../components/feedback-places";
 import { useFormKeyboardOffset } from "../../components/forms/form-save";
 import { useWorkspaceHeader } from "../../components/header-page";
+import { useHeaderRoom } from "../../components/header-room";
 import { Icon } from "../../components/icons";
 import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
@@ -152,6 +153,7 @@ function PageView({
   const client = useQueryClient();
   const insets = useSafeAreaInsets();
   const inset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
   const keyboard = useFormKeyboardOffset() > 0;
   const changes = useNoteChanges();
   const shown = useSnapshot(session);
@@ -311,20 +313,21 @@ function PageView({
   };
   const words = kind === "page" || !isBlank(blocks) || !!editor.active;
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       <KeyboardAvoidingPage style={{ flex: 1 }}>
         <KeyboardScrollView
+          style={room.clear}
           automaticallyAdjustKeyboardInsets={false}
           // In a browser any scroll would take the caret, also the one that keeps it in view.
           {...(web && { keyboardDismissMode: "none" as const })}
           contentInsetAdjustmentBehavior={inset > 0 ? "never" : "automatic"}
-          scrollIndicatorInsets={{ top: inset }}
+          scrollIndicatorInsets={{ top: inset + room.top }}
           contentContainerStyle={{
             width: "100%",
             maxWidth: kind === "collection" ? 1000 : 760,
             alignSelf: "center",
             paddingHorizontal: 20,
-            paddingTop: inset + (web ? 12 : 4),
+            paddingTop: inset + room.top + (web ? 12 : 4),
             paddingBottom: Math.max(insets.bottom, 20) + (editor.picked ? 60 : 20),
           }}
         >

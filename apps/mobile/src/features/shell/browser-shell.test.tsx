@@ -51,6 +51,7 @@ const h = vi.hoisted(() => ({
   lists: [] as object[],
   projects: [] as object[],
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   useWindowDimensions: () => ({ width: h.width, height: 800, fontScale: 1, scale: 2 }),

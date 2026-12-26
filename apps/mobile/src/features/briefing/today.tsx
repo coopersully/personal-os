@@ -534,10 +534,11 @@ export default function TodayHome() {
       fadingScrollbar
       onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
-        summary.atTop.current = nativeEvent.contentOffset.y <= 8;
-        const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
+        const { y } = nativeEvent.contentOffset;
+        summary.atTop.current = y <= 8;
+        const visible = y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
-        reportHero.current(visible);
+        reportHero.current(visible, y > 8);
       }}
     >
       <Stack.Screen

@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from "react";
 import { spacing, useTheme } from "../../theme";
+import { useHeaderRoom } from "../header-room";
 import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { PageRefreshIndicator, PageRefreshMark, usePageRefresh } from "../page-refresh";
 
@@ -12,12 +13,17 @@ export function DetailsBody({
   refreshScope: readonly string[];
 }>) {
   const t = useTheme();
+  const room = useHeaderRoom();
   const refresh = usePageRefresh(refreshScope);
   return (
     <KeyboardScrollView
       contentInsetAdjustmentBehavior="automatic"
-      style={{ flex: 1, backgroundColor: t.canvas }}
-      contentContainerStyle={{ padding: spacing.page, paddingBottom: 112 }}
+      style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
+      contentContainerStyle={{
+        padding: spacing.page,
+        paddingTop: room.top + spacing.page,
+        paddingBottom: 112,
+      }}
       refreshControl={refresh.enabled ? <PageRefreshIndicator refresh={refresh} /> : undefined}
     >
       <PageRefreshMark refreshing={refresh.refreshing} />

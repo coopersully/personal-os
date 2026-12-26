@@ -6,6 +6,7 @@ import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { PageProblems } from "../../components/feedback-places";
 import { FilterChip } from "../../components/filter-chip";
+import { useHeaderRoom } from "../../components/header-room";
 import { Icon, type IconName } from "../../components/icons";
 import {
   PageRefreshIndicator,
@@ -57,6 +58,7 @@ export function TasksHub({
   const titled = useShellTitle();
   const _sidebar = useShellSidebar();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
   const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
@@ -181,18 +183,19 @@ export function TasksHub({
     resources.lists.isError || resources.projects.isError || resources.settings.isError;
   if (searching) return <TaskListScreen title="Search" scope={{ view: "all" }} />;
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       <FlatList
+        style={room.clear}
         contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset }}
+        scrollIndicatorInsets={{ top: headerInset + room.top }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={{
           padding: spacing.page,
-          paddingTop: headerInset + spacing.page,
+          paddingTop: headerInset + room.top + spacing.page,
           paddingBottom: bottom,
         }}
-        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset} />}
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />}
         data={directoryRows}
         keyExtractor={(item) => `${item.kind}:${item.record.id}`}
         ListHeaderComponent={

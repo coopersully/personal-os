@@ -2,6 +2,7 @@ import { type Href, Redirect, router, useLocalSearchParams, usePathname } from "
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { BackLink } from "../../components/back-link";
+import { HeaderRoom, useHeaderRoom } from "../../components/header-room";
 import type { IconName } from "../../components/icons";
 import { SettingsAccentProvider, type SettingsWorkspace } from "../../components/settings-accent";
 import { useWorkspaceAccess } from "../../navigation/access";
@@ -96,6 +97,7 @@ const workspaceOf = (id: SettingsDestinationId | undefined): SettingsWorkspace |
 /** The searchable Settings list beside a browser Settings page. */
 function SettingsList({ selected }: { selected?: SettingsDestinationId | undefined }) {
   const t = useTheme();
+  const room = useHeaderRoom();
   const [query, setQuery] = useState("");
   const access = useWorkspaceAccess();
   const available = Object.keys(browserHrefs) as SettingsDestinationId[];
@@ -126,8 +128,8 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
       role="navigation"
       aria-label="Settings"
       keyboardShouldPersistTaps="handled"
-      style={{ width: 300, flexGrow: 0 }}
-      contentContainerStyle={{ padding: 16, gap: 20 }}
+      style={{ width: 300, flexGrow: 0, ...room.up, ...room.clear }}
+      contentContainerStyle={{ padding: 16, paddingTop: room.top + 16, gap: 20 }}
     >
       <SettingsSearch value={query} onChangeText={setQuery} />
       {settingsGroups.map((group) => {
@@ -175,6 +177,7 @@ function ListRow({
         label={row.label}
         icon={row.icon}
         workspace={workspaceOf(row.id) ?? undefined}
+        selected={row.id === selected}
         onPress={() => href && router.push(href as Href)}
       />
     </View>
@@ -217,7 +220,7 @@ export function SettingsWebFrame({
           />
         </View>
       )}
-      {content}
+      <HeaderRoom value={0}>{content}</HeaderRoom>
     </View>
   );
 }

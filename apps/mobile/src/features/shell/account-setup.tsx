@@ -636,7 +636,7 @@ function Choice({
         { backgroundColor: t.surface, borderColor: checked ? t.ink : "transparent" },
       ]}
     >
-      {icon ? <Icon name={icon} color={t.ink} /> : null}
+      {icon ? <Icon name={icon} filled={checked} color={t.ink} /> : null}
       <View style={{ flex: 1, gap: spacing.xs }}>
         <Text style={[styles.itemTitle, { color: t.ink }]}>{label}</Text>
         <Text style={{ color: t.secondary }}>{description}</Text>

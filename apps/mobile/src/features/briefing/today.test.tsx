@@ -53,6 +53,7 @@ const h = vi.hoisted(() => ({
     requestLocation: ReturnType<typeof vi.fn>;
   },
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   const View = ({
@@ -782,7 +783,7 @@ it("pulls to refresh through the glance and keeps an initial failure bounded and
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(h.data.retryLoad).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText("Scroll past hero"));
-  expect(h.hero).toHaveBeenLastCalledWith(false);
+  expect(h.hero).toHaveBeenLastCalledWith(false, true);
 });
 
 const ritualCard = () => screen.findByRole("button", { name: /^Morning\. / });

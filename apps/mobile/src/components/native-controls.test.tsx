@@ -185,10 +185,13 @@ it("selects filled icons when available and keeps unsupported glyphs as outlines
   const { rerender } = render(<Icon name="tasks" filled color="purple" />);
   expect(screen.getByRole("img")).toHaveAttribute(
     "src",
-    expect.stringContaining("ListChecksFilled.png"),
+    expect.stringContaining("TaskSquareFilled.png"),
   );
-  rerender(<Icon name="trash" filled color="red" size={24} />);
-  expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("Trash.png"));
+  rerender(<Icon name="chevron" filled color="red" size={24} />);
+  expect(screen.getByRole("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("ChevronRight.png"),
+  );
   expect(screen.getByRole("img")).toHaveAttribute("data-tint", "red");
 });
 it("hosts one high-contrast notice at a time, only on the active screen layer", () => {

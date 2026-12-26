@@ -40,4 +40,5 @@ about 107,000 lines of code and 96,000 of tests that nothing opened.
 
 ## Evidence
 
-- Pull requests and what each one ran are listed here as they merge.
+- [PR 833](https://github.com/coopersully/personal-os/pull/833): section 1. Browser specs and side-by-side screenshots of every page the shell
+  still loads, and the web and mobile unit tests.

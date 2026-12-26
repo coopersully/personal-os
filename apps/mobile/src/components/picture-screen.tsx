@@ -1,8 +1,9 @@
 import { Stack } from "expo-router";
 import { type PropsWithChildren, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { useTheme } from "../theme";
 import { PageProblems } from "./feedback-places";
+import { SystemHeaderBackdrop } from "./header-backdrop";
 import {
   Picture,
   type PictureProps,
@@ -49,6 +50,7 @@ export function PictureScreen({
     <Screen
       chrome
       edgeToEdge
+      underHeader
       tabBar={tabBar}
       refreshScope={refreshScope}
       onRefresh={onRefresh}
@@ -59,11 +61,25 @@ export function PictureScreen({
       }}
     >
       <PictureTone palette={picture.palette} scroll={scroll} />
-      {/* A page above the workspace has the system header. It continues the sky, then blurs the page. */}
-      {scroll.inset === 0 && (
+      {/* A page above the workspace has the system header. It blurs the drawing in
+          the sky's color, then the page in its own. Android's stays solid. */}
+      {scroll.systemBar && (
         <Stack.Screen
           options={{
-            headerStyle: { backgroundColor: scroll.visible ? picture.palette.top : "transparent" },
+            ...(Platform.OS === "ios"
+              ? {
+                  headerBackground: () =>
+                    !scroll.visible ? (
+                      <SystemHeaderBackdrop />
+                    ) : scroll.scrolled ? (
+                      <SystemHeaderBackdrop sky={picture.palette} />
+                    ) : null,
+                }
+              : {
+                  headerStyle: {
+                    backgroundColor: scroll.visible ? picture.palette.top : t.canvas,
+                  },
+                }),
             headerTintColor: scroll.visible ? picture.palette.ink : t.ink,
             headerUserInterfaceStyle: (scroll.visible ? picture.palette.dark : t.dark)
               ? "dark"
@@ -108,7 +124,7 @@ export function PictureScreen({
         <SummaryOverlay
           workspace={workspace}
           // On a phone held sideways the drawing fills the window, so the words go over it.
-          top={Math.min(sky - pictureOverlap, height / 2)}
+          top={Math.min(sky - pictureOverlap, height / 2) - (scroll.systemBar ? scroll.inset : 0)}
           title={words.title}
           line={words.line}
           written={words.time ? { time: words.time } : undefined}

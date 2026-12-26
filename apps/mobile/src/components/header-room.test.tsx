@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { HeaderHeight } from "./header-height";
 import { belowSystemHeader, HeaderRoom, useHeaderRoom } from "./header-room";
+import { Modal } from "./modal";
 import { WorkspaceHeaderInset } from "./workspace-header-inset";
 
 vi.mock("react", async () => {
@@ -88,6 +89,23 @@ it("leaves a page alone that already runs under the workspace header", () => {
     </HeaderRoom>,
   );
   expect(screen.getByText("up 0, top 0")).toBeVisible();
+});
+
+it("starts a sheet afresh, since neither header is above it", () => {
+  function Sheet() {
+    const { scroll } = useHeaderRoom();
+    return <p>{`${scroll.contentInsetAdjustmentBehavior} ${scroll.scrollIndicatorInsets.top}`}</p>;
+  }
+  render(
+    <HeaderRoom value={116}>
+      <WorkspaceHeaderInset value={109}>
+        <Modal visible>
+          <Sheet />
+        </Modal>
+      </WorkspaceHeaderInset>
+    </HeaderRoom>,
+  );
+  expect(screen.getByText("automatic 0")).toBeVisible();
 });
 
 it("blurs behind iPhone's bar, and only there", async () => {

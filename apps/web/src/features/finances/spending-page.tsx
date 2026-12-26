@@ -501,7 +501,7 @@ export function FinanceSpendingPage() {
           </Button>
         </p>
       ) : null}
-      <WorkspaceHeaderControls label="Spending range" placement="title">
+      <WorkspaceHeaderControls label="Spending range">
         <Popover>
           <PopoverTrigger asChild>
             <Button
@@ -527,7 +527,7 @@ export function FinanceSpendingPage() {
         </Popover>
         {scopeControls}
       </WorkspaceHeaderControls>
-      <WorkspaceHeaderControls label="Spending controls" placement="leading">
+      <WorkspaceHeaderControls label="Spending controls">
         <div className="flex items-center gap-1 whitespace-nowrap">
           <SpendingChoice
             label="View"

@@ -119,7 +119,7 @@ Main through 0228 keeps its existing receipts. The four waitlist SQL files follo
   messages, delivery updates, disconnect, provider STOP/START, and provider error 21610 handling.
 - `apps/api/src/routes/texting.ts` exposes authenticated account flows and signed, payload-bounded
   inbound/status webhooks. Workspace services and MCP tools use this boundary, not Twilio directly.
-- `apps/web/src/features/texting/page.tsx` has the unchecked, optional enrollment checkbox in Agent
+- `apps/mobile/src/features/settings/texting.tsx` has the unchecked, optional enrollment checkbox in Agent
   Texting and profile number enrollment. It sends a Verify code only after consent, then activates
   the connection after verification. `packages/domain/src/texting.ts` versions the consent text;
   October 7 disclosures use `2026-10-07-v2`. Enrollment submits that explicit version;

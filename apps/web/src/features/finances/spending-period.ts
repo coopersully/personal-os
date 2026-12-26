@@ -33,11 +33,3 @@ export function spendingPeriod(
   next.setUTCMonth(next.getUTCMonth() + 1);
   return { from, through: shiftSpendingDate(next.toISOString().slice(0, 10), -1) };
 }
-export function moveSpendingPeriod(period: SpendingPeriod, from: string, direction: number) {
-  if (period === "month") {
-    const date = new Date(`${from.slice(0, 7)}-01T12:00:00Z`);
-    date.setUTCMonth(date.getUTCMonth() + direction);
-    return date.toISOString().slice(0, 10);
-  }
-  return shiftSpendingDate(from, direction * (period === "week" ? 7 : 1));
-}

@@ -164,7 +164,7 @@ export function CashflowPlanningControls({
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   return (
-    <WorkspaceHeaderControls label="Timeline controls" placement="leading">
+    <WorkspaceHeaderControls label="Timeline controls">
       <div className="flex flex-wrap items-center gap-2">
         <FinanceChoice
           label="View"

@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AccountSetupScreen, connectionOutcome, openProviderAuthorization } from "./account-setup";
+import { connectionOutcome } from "../settings/use-connection-return";
+import { AccountSetupScreen, openProviderAuthorization } from "./account-setup";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -350,7 +351,7 @@ it("replays setup from Settings without touching first-run progress", async () =
     expect(window.sessionStorage.getItem("nohmi.setup-replay.owner")).toBe("workspaces"),
   );
   fireEvent.click(screen.getByRole("button", { name: "Exit setup" }));
-  expect(h.navigate).toHaveBeenCalledWith("/settings?page=profile&subpage=setup", {
+  expect(h.navigate).toHaveBeenCalledWith("/settings?page=profile", {
     replace: true,
   });
   expect(window.sessionStorage.getItem("nohmi.setup-replay.owner")).toBeNull();

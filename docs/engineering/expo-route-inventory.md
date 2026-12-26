@@ -3,6 +3,11 @@
 > The Vite build this inventory compares against was removed on December 25, 2026. The Vite
 > columns, `vite.config.ts` and `e2e/compare-static-output.ts` are in Git history at `9fbeecda`.
 
+> The old interface's pages were deleted on December 26, 2026 with its React Router tree
+> (`apps/web/src/app.tsx`, `main.tsx` and `components/expo-workspace.tsx`). Rows that cite them
+> describe what those pages did; the code is in Git history at `f765532a`. [I-3](#i-3-remaining-web-fallbacks)
+> lists what the shell still loads from `apps/web`.
+
 > Written before the switch. The browser tests it cites under `e2e/` for the old web pages were deleted
 > with the old interface; the [cutover checklist](../issues/expo-cutover-and-auto-ship.md) records what
 > replaced them.
@@ -371,21 +376,19 @@ reader stays with the notice and **Return to mailbox**.
 
 ### I-3. Remaining web fallbacks
 
-| Family | Fallback shapes | Disposition and exit |
+The shell loads `apps/web/src/web-pages.tsx` for these and nothing else. Every other address, valid or
+not, has an Expo screen or a recovery: an address no guard accepts opens its workspace's home, or Today.
+
+| Family | Addresses | Why it is still DOM |
 | --- | --- | --- |
-| Tasks | `archive` with extra or unknown keys; unknown `view`, `sort`, `containerStatus`, `containerSort`, `details`; directory paths with a query; a repeated or malformed `review` (web: the Tasks destination does not model `review`) | The invalid-value shapes have no Expo reading and retire with the Vite host (package 32). Review links moved with package 19 (I-2) |
-| Calendar | Unmodeled keys (for example `layout`) without `review` | Retire with the Vite host (package 32). Item reviews moved with package 19 (I-2); a repeated or malformed `review` is not a fallback: it recovers to `/calendar` with a notice. The grids and default layout moved in I-4 |
-| Mail | A managed page beside other keys (`view=lists&account=<id>`, `managed=decisions&decision=<id>`) and `managed=questions` (a repeated `view` or `review` recovers to `/mail` with a notice instead); `compose=reply` without `thread`; `q` over 200 characters | Managed pages alone and every review link moved with package 19 (I-2). `managed=decisions&decision=<id>` names a managed decision the Expo deck cannot focus by id yet (it focuses by thread); the other combinations have no defined reading (retire with package 32); reply without a conversation has no defined target (keep, recover in package 32); long search is an API limit (keep) |
-| Finance | Ledger shapes `readLedger` refuses: `import=1` and `/finances/imports` (CSV import dialog over the ledger), `checks=1`, `financeTask=*` and `/finances/health` (ledger checks and setup tasks), `spending=<json>` (exact Spending evidence with its contribution header and recovery link), `merchantIds` (no merchant names or picker in Expo), `view=cards` and `group` (card presentation and grouping), `item` (review item), repeated single-valued keys and values the API would refuse; `layout=expanded` on overview, accounts, spending, plan and transactions; `period=year`; `/cashflow`, `/subscriptions`, `/wealth`, `/automations`, `/setup`, `/profile`, `/review/legacy`; `?review=` tokens other than the four above | The ledger's tools and card view stay with the web ledger, reached by **Detailed view** (`layout=expanded`), until they move in package 17 follow-ups or retire with the Vite host (package 32); CSV export in the browser (Expo's export shares only on iPhone) and bulk categorization stay on the web ledger too; setup and profile move with package 20 |
-| Settings | `?page=profile&subpage=setup` (setup checklist); `?page=desktop`, `pet`, `wallpaper`, `notifications` (desktop pages and their browser redirects, W-23); `review` tokens other than `mail-rule:<id>` (web review overlay); unmodeled keys beside `page`; `/settings/notifications/*` and `/settings/widgets` (iPhone push policy and Widgets & Siri, no browser screen); `/profile`, `/monitoring` | Setup has no Expo screen yet (package 18 setup work); desktop pages belong to the Mac app (package 23) and the downloads page; item review cards move with package 19; the rest retire with the Vite host (package 32). Expo's browser Settings list links the desktop pages for the host (Desktop App in a browser; Desktop App, Notifications, Pet and Wallpaper in the Mac app) |
-| Shell and public | `/`, `/downloads`, `/dev/errors`, the W-24 wildcard. With the Expo shell flag on, the shell itself draws `/login`, `/forgot-password`, `/signup`, token links and `/setup` (package 18); with it off they stay in the web host | `/`, `/downloads` and `/dev/errors` with package 21; the wildcard retires with the Vite host; the package 18 screens leave the web host when the flag becomes the default (see `expo-web-migration.md`, "Expo-native browser shell") |
+| Downloads | `/downloads` | One static page, no Expo screen yet |
+| The Mac app's Settings | `/settings?page=desktop`, `pet`, `wallpaper`, `notifications` in the desktop app; a browser gets a link to `/downloads` | They drive the Tauri bridge |
+| Detailed Finance tools | Ledger tools (`/finances/imports`, `/finances/health`, `import`, `checks`, `financeTask`, `spending`, card and grouped views), `layout=expanded`, `period=year`, and the cash flow, subscriptions, wealth, automations and setup pages | No Expo equivalent for the tables, the CSV import and the year view |
+| Desktop windows | `index.html#pet` and `index.html#ritual` | Drawn outside the shell |
 
 ### I-4. Calendar week and month grid
 
-The web grid is about 1,500 lines inside `apps/web/src/app.tsx` (`DayCalendarView`,
-`WeekCalendarView`, `TimeAxis`, `TimelineNow`, `CalendarDropPreview`, `CalendarCreateSelection`,
-`TimelineEvent*`, both context menus, `CalendarAllDayEvents`, `MonthCalendarView`). Expo now owns
-every Calendar view in the browser; the Vite release keeps shipping the web grid until package 32.
+Expo owns every Calendar view in the browser. The old web grid is deleted.
 
 Done (NOH-149 grid follow-up):
 
@@ -406,46 +409,22 @@ Done (NOH-149 grid follow-up):
 
 Remaining:
 
-1. Step 1, moving the web grid out of `app.tsx` into `apps/web/src/features/calendar/grid/`, is
-   not needed for Expo and can wait for package 32, which deletes it with the Vite host.
-2. Parity gaps in the Expo grid: range selection to create (a click opens a one-hour slot),
+1. Parity gaps in the Expo grid: range selection to create (a click opens a one-hour slot),
    resizing an event's end, dragging all-day events and month-cell moves, the web context menus,
    follow-scroll snapping (`snapToFollow`, `followSnapSensitivity`) and the reconnect-account
    toast. A repeating event is moved only from its editor.
-3. Browser acceptance: `e2e/expo-workstation.spec.ts` ("Expo Calendar week grid …") covers page
+2. Browser acceptance: `e2e/expo-workstation.spec.ts` ("Expo Calendar week grid …") covers page
    keys, opening and closing an event, and an Alt+ArrowDown move with one toast and Undo on the
    export host. `e2e/product.spec.ts` finds timeline events by `data-testid="calendar-timeline-event"`
    on both renderers; the rest of that spec (Today's "up next" login wait and the desktop shell
    geometry test's web view picker and grid classes) is still Vite-only.
-4. Step 7: delete `CalendarPage`'s grid at package 32.
+
+Step 7 is done: the web grid is deleted.
 
 ### I-5. React Router imports and web-host bridge callers
 
-`apps/web` has 97 non-test modules importing `react-router-dom` after this change. None of the route
-modules can be deleted while the Vite artifact ships (G-1 to G-6): it serves every family through
-the same tree. Dispositions: **delete-now** (dead), **delete-after X** (the retirement that frees
-it), **keep** (with reason).
-
-| Module (under `apps/web/src`) | Disposition |
-| --- | --- |
-| `features/reviews/entry.tsx` | Deleted in NOH-163: no importer, no test |
-| `features/mail/thread-stewardship.tsx`, `features/finances/profile-editor.tsx` | Deleted in NOH-233 with their tests, design-library story and catalog links |
-| `web-root.tsx` (`BrowserRouter`), `expo-host.tsx` (bridge re-exports `Link`, `useLocation`, `useNavigate`), `components/expo-workspace.tsx` | Keep: the bridge for web pages the Expo shell still loads |
-| `navigation/destinations.ts` | Keep: React Router adapter of the shared contract. Delete after package 32 |
-| `app.tsx` | Delete after package 32; its route tree is the fallback list in I-3, and its Calendar grid follows I-4 |
-| `components/app-recovery.tsx`, `components/error-page-preview.tsx`, `features/public-site/login-destination.tsx`, `features/setup/page.tsx` | Delete after package 18 (NOH-156) moves sign-in, setup and recovery. Prerequisite: remove `app.tsx`'s static imports of `LoginDestination` and `AppRecovery` and its lazy loads of `error-page-preview` and `features/setup/page`; until then these modules are live |
-| `components/key-metrics.tsx`, `components/mobile-workspace-dock.tsx`, `components/workspace-breadcrumbs.tsx`, `components/workspace-search.tsx`, `features/workspace-search/search.tsx` | Delete after package 32: the compatibility shell chrome still wraps Expo bodies |
-| `features/activity/page.tsx`, `features/settings/{agent-access,profile-rows,settings-field-focus,settings-layout,settings-search}.tsx`, `features/settings/dev/data-state-preview.tsx` | Delete after package 20 (NOH-158) |
-| `features/connections/authorization-outcome.tsx` | Delete after package 20 moves `/settings?section=connections` and the Expo shell becomes the default: the `/setup` return already lands in the Expo shell when its flag is on (D-12, package 18) |
-| `features/desktop/downloads.tsx` | Delete after package 21 (NOH-159) |
-| `features/desktop/events.ts` | Delete after package 23 (NOH-161): `nohmi://open` navigates the compatibility router |
-| `features/calendar/stewardship-page.tsx`, `features/calendar/workspace-header.tsx` | Delete after package 32 (I-4 is done for the Expo host) |
-| `features/mail/{floating-compose,mail,managed-deck,managed-lists,managed-page,stewardship-page,workspace-header}.tsx` | Delete after the Mail managed pages and question review move (packages 14 and 19), then package 32 |
-| `features/finances/workspace-access.tsx` | Keep: exported to Expo (`FinanceWorkspaceAccess`) through the bridge; delete after the Finance access gate is ported (package 17) |
-| The other 40 `features/finances/*` modules (`accounts-page`, `accounts-view`, `activity-entry`, `automation-verification`, `automations-page`, `budget-approval`, `budget-pace-graph`, `cashflow-page`, `cashflow-planning-views`, `cashflow-planning`, `cashflow-timeline`, `contextual-question`, `conversation-host-summary`, `conversation-page`, `conversation-review-batch`, `conversation-thread`, `finance-recovery-return`, `host-settings`, `navigation`, `overview-page`, `overview-settings`, `page`, `period-review-page`, `plan-page`, `position-material`, `prerequisite-screen`, `presentation-preferences`, `recurring-cost-ladder`, `reimbursement-journey`, `review-backlog`, `review-page`, `setup-maintenance`, `setup-page`, `spending-detail`, `spending-page`, `spending-transactions-link`, `transaction-checks`, `transaction-controls`, `workspace-header`, `workspace-page`) | Delete after package 17 (ledger, expanded views, setup sections) and package 32 |
-| `features/reminders/page.tsx`, `features/tasks/{container-pins,containers-page,create-flow,page,presentation-preferences,task-dialog,task-navigation,workspace-controls,workspace-header,workspace-page}.tsx` | Delete after package 32: Expo owns every Tasks shape it reads, and the rest are I-3 fallbacks |
-| `features/reviews/{demo-decisions,flow,navigation,page,review-actions}.tsx` | Delete after item review cards move (package 19); the overlay serves every `?review=<item>` fallback |
-| `features/texting/{agent-settings,conversation-setup,conversation-view,conversation,page}.tsx` | Delete after package 32: `/messages` is Expo on the Expo host, but the Vite release still serves it |
+`react-router-dom` stays for the pages in I-3 and for the bridge (`expo-host.tsx`, `renderer.tsx`,
+`web-root.tsx`). It leaves with the last of them.
 
 Web-host bridge callers in `apps/mobile` (imports from `@personal-os/web/*`):
 
@@ -453,7 +432,7 @@ Web-host bridge callers in `apps/mobile` (imports from `@personal-os/web/*`):
 | --- | --- | --- |
 | `features/shell/browser-shell.tsx`, `features/shell/desktop-window.tsx` | `ExpoWebHost` | Keep while the shell has no screen for some web pages |
 | `features/tasks/browser-workspace.web.tsx`, `features/mail/browser-workspace.web.tsx`, `app/(workspaces)/calendar.web.tsx` | `useRendererLocation`, `useRendererNavigate`, `RendererLink` (Mail) | Keep until package 32: these screens read and write the address the compatibility router holds; switch to Expo Router params when the shell leaves |
-| `app/(workspaces)/finances/_layout.web.tsx` | `FinanceWorkspaceAccess`, `RendererLink`, `useRendererLocation` | Delete after package 17 moves the expanded Finance views |
+| `app/(workspaces)/finances/_layout.web.tsx` | `RendererLink`, `useRendererLocation` | Leaves with the detailed Finance tools |
 | `components/dashboard-ui.web.tsx`, `features/manager/message-body.web.tsx` | `@personal-os/web/dashboard-ui`, `@personal-os/web/message-markdown` | Keep: shared UI, not routing; move into a package before package 32 |
 
 ## Windows workflow disposition

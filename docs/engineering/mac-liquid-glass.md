@@ -7,6 +7,9 @@ Mac build now loads the Expo web export with the Expo-native shell (see "Expo re
 The audit uses the local full
 demo account in the packaged app. No personal mailbox or hosted account is needed.
 
+The web pages' own glass styling (`glass.css` and the floating filter bubbles) was removed on
+December 26, 2026: no page used it once the Expo shell drew the window. Notes on it below are history.
+
 ## Current Mac controls
 
 The mobile alignment pass supersedes the original toolbar placement and

@@ -81,6 +81,13 @@
 - App tests now run with only the parts of `Intl` the iPhone has, and lint rejects the rest. See the
   [checklist](../issues/iphone-crash-2026-12-25.md). Needs a new iPhone build.
 
+## 2026-12-26 — The old web interface is gone
+
+- The pages the Expo app replaced are deleted, with their styles and packages. The shell still loads three
+  things from `apps/web`: downloads, the Mac app's Settings and the detailed Finance tools.
+- In the detailed Accounts page, the institution filter takes one institution at a time.
+- See the [cleanup checklist](../issues/codebase-cleanup.md).
+
 ## 2026-12-25 — The Vite web build is gone
 
 - The Expo export is the only web build. `pnpm dev` starts it on port 5173.

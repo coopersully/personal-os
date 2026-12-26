@@ -1,4 +1,4 @@
-import { ApiClientError, createApiClient } from "@personal-os/api-client";
+import { createApiClient } from "@personal-os/api-client";
 import type { ClientTransport } from "@personal-os/client-features/session";
 
 import { apiBaseUrl, currentApiOrigin } from "./api-origin.js";
@@ -13,18 +13,7 @@ if (isDesktop()) localStorage.removeItem("personal-os.desktop-session");
 // Never persist or pass a human session token through the renderer.
 export const api = createApiClient({
   baseUrl: apiBaseUrl(import.meta.env.VITE_API_BASE_URL, isDesktop()),
-  ...(isDesktop()
-    ? { fetch: desktopFetch }
-    : import.meta.env.DEV
-      ? {
-          fetch: async (...args: Parameters<typeof fetch>) => {
-            const { settingsDataPreviewFetch } = await import(
-              "./features/settings/dev/data-state-preview"
-            );
-            return settingsDataPreviewFetch(...args);
-          },
-        }
-      : {}),
+  ...(isDesktop() ? { fetch: desktopFetch } : {}),
 });
 
 /**
@@ -45,8 +34,4 @@ export function apiTransport(): ClientTransport {
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
-}
-
-export function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiClientError && error.status === 401;
 }

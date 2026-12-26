@@ -1,13 +1,10 @@
-import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { AlertTriangleIcon, CircleCheckIcon, InfoIcon, LoaderIcon, ErrorIcon } from "@/components/icons";
 
-const Toaster = ({ theme, ...props }: ToasterProps) => {
-  const { theme: resolvedTheme = "system" } = useTheme()
-
+const Toaster = (props: ToasterProps) => {
   return (
     <Sonner
-      theme={theme ?? (resolvedTheme as NonNullable<ToasterProps["theme"]>)}
+      theme="system"
       className="toaster group"
       position="bottom-right"
       duration={5000}

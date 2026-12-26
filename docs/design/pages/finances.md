@@ -175,7 +175,7 @@ The portal and Finance MCP operate on the same accounts, transactions, versioned
 financial profile, complete budget, Inbox cases, and goals. Agent-created
 proposals are inspectable and actionable in the portal.
 
-The sidebar groups destinations by job, matching the [navigation registry](../../../apps/web/src/features/finances/navigation.tsx):
+The sidebar groups destinations by job, matching the [navigation registry](../../../apps/web/src/features/finances/navigation.ts):
 
 | Group | Destination | Immediate job |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
 import { useShown } from "../../navigation/shown";
 import { radius, spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
-import { FinanceBrowserFrame } from "./browser-frame";
+import { FinanceBrowserAction } from "./browser-action";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
@@ -66,9 +66,9 @@ export function FinanceScreen({
   editor?: boolean;
 }>) {
   useFinancePageRefresh(title);
-  const frame = useContext(FinanceBrowserFrame);
+  const action = useContext(FinanceBrowserAction);
   const titled = useShellTitle();
-  const showHeading = !browserPage || !(frame?.shellTitle || titled);
+  const showHeading = !browserPage || !titled;
   const heading = <PageTitle>{title}</PageTitle>;
   return (
     <Screen
@@ -76,16 +76,14 @@ export function FinanceScreen({
       scroll={scroll}
       tabBar={tabBar}
       refreshScope={editor ? undefined : financeReads}
-      contentMaxWidth={(frame?.shellTitle || titled) && browserPage ? 944 : undefined}
+      contentMaxWidth={titled && browserPage ? 944 : undefined}
     >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        {!showHeading && frame?.inlineAction ? (
-          <View style={{ alignItems: "flex-end" }}>{frame.inlineAction}</View>
-        ) : null}
+        {!showHeading && action ? <View style={{ alignItems: "flex-end" }}>{action}</View> : null}
         {showHeading &&
-          (frame?.inlineAction ? (
+          (action ? (
             <View
               style={{
                 flexDirection: "row",
@@ -95,7 +93,7 @@ export function FinanceScreen({
               }}
             >
               {heading}
-              {frame.inlineAction}
+              {action}
             </View>
           ) : (
             heading

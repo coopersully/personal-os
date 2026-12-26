@@ -377,69 +377,6 @@ it("keeps a linked source with loading taxonomy distinct from uncategorized", as
 
 vi.spyOn(toast, "error");
 
-it("orders the desktop Account filter by display name like the filter dialog", async () => {
-  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
-  try {
-    const user = userEvent.setup();
-    const accounts = [
-      { id: "savings", name: "savings" },
-      { id: "checking", name: "Checking" },
-      { id: "brokerage", name: "Brokerage" },
-    ] as never;
-    render(
-      <MemoryRouter initialEntries={["/finances/transactions"]}>
-        <FinanceTransactionControls accounts={accounts} categories={[]} />
-      </MemoryRouter>,
-    );
-    await user.click(screen.getByRole("button", { name: "Account: All accounts" }));
-    expect(screen.getAllByRole("option").map((option) => option.textContent?.trim())).toEqual([
-      "All accounts",
-      "Brokerage",
-      "Checking",
-      "savings",
-    ]);
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
-it("keeps desktop transaction search independent from filters and clears stale details", async () => {
-  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
-  try {
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter
-        initialEntries={[
-          "/finances/transactions?transactionId=source&sortBy=amount&pending=posted",
-        ]}
-      >
-        <FinanceTransactionControls accounts={[]} categories={[]} />
-        <CurrentLocation />
-      </MemoryRouter>,
-    );
-    await user.click(screen.getByRole("button", { name: "Search transactions" }));
-    const input = screen.getByRole("textbox", { name: "Search transactions" });
-    const location = screen.getByLabelText("Location");
-    await user.type(input, "groceries");
-    await waitFor(() => expect(location).toHaveTextContent("search=groceries"));
-    expect(location).not.toHaveTextContent("transactionId");
-    expect(location).toHaveTextContent("pending=posted");
-    await user.click(screen.getByRole("button", { name: "Posting state: Posted" }));
-    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: "Pending and posted" }));
-    expect(location).toHaveTextContent("?sortBy=amount&search=groceries");
-    await user.clear(input);
-    await waitFor(() => expect(location).not.toHaveTextContent("search="));
-    await user.click(screen.getByRole("button", { name: "From" }));
-    const date = screen.getByRole("combobox", { name: "Search From" });
-    expect(date).toHaveFocus();
-    await user.type(date, "yesterday{Enter}");
-    expect(location).toHaveTextContent(/from=\d{4}-\d{2}-\d{2}/);
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
 it("carries a legacy review address into the filter form and retires it on apply", async () => {
   const user = userEvent.setup();
   render(
@@ -481,30 +418,4 @@ it("defaults the sort menu to newest first when no sort is chosen", async () => 
     "aria-checked",
     "true",
   );
-});
-
-it("retires a legacy review address when a desktop review filter returns to all", async () => {
-  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
-  try {
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter initialEntries={["/finances/transactions?review=resolved&sortBy=amount"]}>
-        <FinanceTransactionControls
-          accounts={[{ id: "acct", name: "Checking" } as never]}
-          categories={[{ id: "food", name: "Food" } as never]}
-        />
-        <CurrentLocation />
-      </MemoryRouter>,
-    );
-    const location = screen.getByLabelText("Location");
-    await user.click(screen.getByRole("button", { name: "Review: Reviewed" }));
-    await user.click(screen.getByRole("option", { name: "Needs review" }));
-    expect(location).toHaveTextContent("reviewState=needs_review");
-    expect(location).not.toHaveTextContent(/(^|[?&])review=/);
-    await user.click(screen.getByRole("button", { name: "Review: Needs review" }));
-    await user.click(screen.getByRole("option", { name: "All review states" }));
-    expect(location).toHaveTextContent(/^\?sortBy=amount$/);
-  } finally {
-    vi.unstubAllGlobals();
-  }
 });

@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import {
   DataChoice,
   FilterBar,
-  FilterBubbles,
   FilterChip,
   FilterTrigger,
   SearchDataControls,
@@ -110,44 +109,6 @@ it("appends icon controls to search while retaining readable filter-dialog choic
   expect(
     within(within(dialog).getByRole("button", { name: "Status: Done" })).getByText("Done"),
   ).not.toHaveClass("sr-only");
-});
-
-it("wraps keyboard focus around available filters and sorting and brings the new selection into view", async () => {
-  const user = userEvent.setup();
-  const buttons = (active: boolean) => (
-    <FilterBubbles
-      filters={["Account", "Type", "Status"].map((label, i) => ({
-        id: label,
-        label,
-        active: active && i === 2,
-        all: i === 0,
-        control: (
-          <button type="button" disabled={i === 1}>
-            {label}
-          </button>
-        ),
-      }))}
-    >
-      <button type="button">Sort</button>
-    </FilterBubbles>
-  );
-  const view = render(buttons(false));
-  const get = (name: string) => screen.getByRole("button", { name });
-  get("Account").focus();
-  await user.keyboard("{ArrowLeft}");
-  expect(get("Sort")).toHaveFocus();
-  await user.keyboard("{ArrowRight}{ArrowRight}");
-  expect(get("Status")).toHaveFocus();
-  await user.keyboard("{ArrowDown}");
-  expect(get("Status")).toHaveFocus();
-  const strip = view.container.querySelector<HTMLElement>(".filter-bubbles__strip");
-  if (!strip) throw Error("No horizontal filter strip");
-  strip.scrollTo = vi.fn();
-  view.rerender(buttons(true));
-  expect(screen.getAllByRole("button")[0]).toBe(get("Status"));
-  expect(strip.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ left: 0 }));
-  view.rerender(buttons(true));
-  expect(strip.scrollTo).toHaveBeenCalledOnce();
 });
 it("keeps saved filter removal accessible with default and custom names", async () => {
   const onRemove = vi.fn();

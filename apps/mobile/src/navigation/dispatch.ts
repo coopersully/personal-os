@@ -12,9 +12,9 @@ import { isExpoTaskRoute } from "../features/tasks/web-route";
 /**
  * The one integration-owned dispatch point for the browser host (NOH-145). `owns` decides
  * whether Expo Router renders a location; `dispatch` first normalizes the location through the
- * shared destination contract, then asks `owns` about the result. A route switches between the
- * compatibility renderer and Expo here and nowhere else: add its exact path below or widen its
- * feature guard, with the matching inventory row and parity case.
+ * shared destination contract, then asks `owns` about the result. Expo gains a route here and
+ * nowhere else: add its exact path below or widen its feature guard, with the matching inventory
+ * row and parity case.
  */
 
 /** Exact paths Expo owns with any query or fragment (inventory section B). */
@@ -112,7 +112,7 @@ function reviewAlias(path: string, params: URLSearchParams): string | undefined 
  * The managed Mail pages (inventory A-M5): the shared destination's `view=lists|setup|decisions|
  * questions` and the web reader's own `managed=lists|setup|decisions` (with `list=<id>` beside
  * `managed=lists`). Lists and setup open `/mail/managed`, decisions open `/mail/decisions`, and
- * questions open the open Mail questions on `/mail/decisions`. Any other key stays on the web.
+ * questions open the open Mail questions on `/mail/decisions`. Any other key has no reading.
  */
 function managedMailAlias(params: URLSearchParams): string | undefined {
   const keys = [...params.keys()];
@@ -175,8 +175,26 @@ export function owns(path: string, search: string | URLSearchParams = ""): boole
   );
 }
 
+/**
+ * Whether the web host draws `path` when Expo has no screen for it: the detailed Finance tools
+ * (inventory I-3) and the public downloads page.
+ */
+export function webOwns(path: string): boolean {
+  return path === "/downloads" || path === "/finances" || path.startsWith("/finances/");
+}
+
+/**
+ * Where an address nobody draws goes: its page without a query Expo cannot read, or undefined
+ * when the page does not exist either.
+ */
+export function recoveredHref(path: string): string | undefined {
+  const bare = dispatch(path);
+  return bare.owner === "expo" ? bare.href : undefined;
+}
+
 export type ExpoDispatch = {
-  owner: "expo" | "web";
+  /** `none` is an address nobody draws; the shell's gate opens `recoveredHref` or its home. */
+  owner: "expo" | "web" | "none";
   /** The location to show: the written one, or its canonical or recovery replacement. */
   href: string;
   /** True when `href` replaces the written location (use a history replace). */
@@ -198,7 +216,7 @@ export function dispatch(location: string): ExpoDispatch {
   const url = new URL(href, "https://nohmi.invalid");
   const path = normalizedPath(url.pathname);
   const result: ExpoDispatch = {
-    owner: owns(path, url.search) ? "expo" : "web",
+    owner: owns(path, url.search) ? "expo" : webOwns(path) ? "web" : "none",
     href,
     replace: resolution.action === "redirect" || href !== resolved,
   };

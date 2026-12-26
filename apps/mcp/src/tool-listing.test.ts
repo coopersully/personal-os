@@ -159,20 +159,20 @@ describe("the everyday tool list", () => {
 
   // An unattended run cannot be asked to allow a tool, so what its instructions name stays listed.
   it.each([
-    ["mail-host-instructions.ts", new Set<AccessScope>(managedMailHostScopes)],
-    ["mail-host-instructions.ts", ordinary],
-    ["tasks-agent-instructions.ts", ordinary],
-    ["calendar-agent-instructions.ts", ordinary],
-    ["agent-setup-service.ts", ordinary],
-    ["custom-automation-service.ts", ordinary],
-    ["coordinator-instructions.ts", every],
+    ["mail/host-instructions.ts", new Set<AccessScope>(managedMailHostScopes)],
+    ["mail/host-instructions.ts", ordinary],
+    ["tasks/agent-instructions.ts", ordinary],
+    ["calendar/agent-instructions.ts", ordinary],
+    ["agents/setup-service.ts", ordinary],
+    ["agents/custom-automation-service.ts", ordinary],
+    ["agents/coordinator-instructions.ts", every],
     ["finance/automation-prompts.ts", every],
     ["finance/maintenance-intent-service.ts", every],
     ["finance/diagnostics-service.ts", every],
     ["finance/legacy-maintenance-evidence.ts", every],
     ["finance/monthly-work.ts", every],
     ["finance/profile-budget-service.ts", every],
-    ["finance-status-service.ts", every],
+    ["finance/status-service.ts", every],
   ])("lists every tool %s names", (file, scopes) => {
     const text = readFileSync(new URL(`../../api/src/${file}`, import.meta.url), "utf8");
     const named = availableToolNames(scopes, false).filter((name) =>

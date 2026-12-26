@@ -372,6 +372,42 @@ it("never shows a verdict it couldn’t read or one whose payday has passed", as
   expect(screen.queryByText(/You’re okay/)).toBeNull();
 });
 
+it("names a bill whose amount or schedule isn’t settled", async () => {
+  h.api.listFinanceRecurringOccurrences?.mockResolvedValue({
+    occurrences: [
+      { ...electric, matchState: "partially_matched", remainingExpectedCents: null },
+      { ...electric, key: "water", displayName: "Water", localDate: addDays(today, 8) },
+      { ...electric, key: "paid", displayName: "Paid", matchState: "matched" },
+    ],
+    unavailableSources: [],
+  });
+  open();
+  expect(await screen.findByText("Amount unknown")).toBeTruthy();
+  expect(screen.getByText("Water")).toBeTruthy();
+  expect(screen.queryByText("Paid")).toBeNull();
+});
+
+it("offers the savings account with the most to spare", async () => {
+  h.api.getFinanceGlance?.mockResolvedValue({
+    ...glance,
+    state: "heads_up",
+    reason: "Bills leave you $121 below zero",
+    leftToSpend: { amountCents: -12_100, untilDate: until },
+  });
+  const savings = { ...account, confirmedRole: "savings" };
+  h.api.listFinanceAccounts?.mockResolvedValue(
+    accountList([
+      account,
+      { ...savings, id: "small", name: "Small", balance: 400 },
+      { ...savings, id: "big", name: "Big", balance: 900 },
+      { ...savings, id: "unread", name: "Unread", balance: null },
+    ]),
+  );
+  open();
+  expect(await screen.findByText("Move $121 from Big")).toBeTruthy();
+  expect(screen.queryByText(/from (Small|Unread)/)).toBeNull();
+});
+
 it("asks one question at a time, the paycheck first", async () => {
   h.api.getFinanceGlance?.mockResolvedValue({ ...glance, openQuestions: 2 });
   h.api.listFinanceAccounts?.mockResolvedValue(accountList([account, dropped]));

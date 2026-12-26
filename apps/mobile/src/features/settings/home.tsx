@@ -2,6 +2,7 @@ import type { Href } from "expo-router";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Platform, ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderRoom } from "../../components/header-room";
 import type { SettingsWorkspace } from "../../components/settings-accent";
 import { useWorkspaceAccess } from "../../navigation/access";
@@ -21,6 +22,7 @@ import { SettingsSearch } from "./settings-search";
 export function SettingsHome() {
   const t = useTheme();
   const room = useHeaderRoom();
+  const insets = useSafeAreaInsets();
   const access = useWorkspaceAccess();
   const [query, setQuery] = useState("");
   const available = [...Object.keys(settingsScreens), "tour"] as SettingsDestinationId[];
@@ -36,9 +38,14 @@ export function SettingsHome() {
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      contentInsetAdjustmentBehavior="automatic"
+      {...room.scroll}
       style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
-      contentContainerStyle={{ padding: 20, paddingTop: room.top + 20, paddingBottom: 40, gap: 24 }}
+      contentContainerStyle={{
+        padding: 20,
+        paddingTop: room.top + 20,
+        paddingBottom: 40 + insets.bottom,
+        gap: 24,
+      }}
     >
       <SettingsSearch value={query} onChangeText={setQuery} />
       {settingsGroups.map((group) => {

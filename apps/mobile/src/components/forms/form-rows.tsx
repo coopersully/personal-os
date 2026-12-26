@@ -420,7 +420,7 @@ export function FormBody({ children }: PropsWithChildren) {
   const room = useHeaderRoom();
   return (
     <KeyboardScrollView
-      contentInsetAdjustmentBehavior="automatic"
+      {...room.scroll}
       style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
       contentContainerStyle={{
         padding: spacing.page,

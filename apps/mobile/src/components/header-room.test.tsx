@@ -36,15 +36,15 @@ const screenBelow = (height?: number) => (
   <HeaderHeight value={height}>{layout({ name: "Goal", children: <Page /> })}</HeaderHeight>
 );
 
-it("lets a scrolled page pass behind iPhone's bar, which adds the space on top itself", () => {
+it("has a scrolled page pass behind iPhone's bar and add the space on top itself", () => {
   const { rerender } = render(screenBelow(116));
-  expect(screen.getByRole("region", { name: "Goal" })).toHaveTextContent("up 116, top 0");
+  expect(screen.getByRole("region", { name: "Goal" })).toHaveTextContent("up 116, top 116");
   // A page with no system bar has nothing to reach under.
   rerender(screenBelow());
   expect(screen.getByText("up 0, top 0")).toBeVisible();
 });
 
-it("has the page add that space in a browser, where no system bar lies over it", () => {
+it("does the same in a browser, where no system bar lies over the page", () => {
   h.platform.OS = "web";
   const { rerender } = render(screenBelow(116));
   expect(screen.getByText("up 0, top 0")).toBeVisible();

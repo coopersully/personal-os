@@ -17,16 +17,18 @@ export function DetailsBody({
   const refresh = usePageRefresh(refreshScope);
   return (
     <KeyboardScrollView
-      contentInsetAdjustmentBehavior="automatic"
+      {...room.scroll}
       style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
       contentContainerStyle={{
         padding: spacing.page,
         paddingTop: room.top + spacing.page,
         paddingBottom: 112,
       }}
-      refreshControl={refresh.enabled ? <PageRefreshIndicator refresh={refresh} /> : undefined}
+      refreshControl={
+        refresh.enabled ? <PageRefreshIndicator refresh={refresh} offset={room.top} /> : undefined
+      }
     >
-      <PageRefreshMark refreshing={refresh.refreshing} />
+      <PageRefreshMark refreshing={refresh.refreshing} top={room.top} />
       {children}
     </KeyboardScrollView>
   );

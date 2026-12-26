@@ -37,6 +37,9 @@ vi.mock("../../theme", () => ({
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("react-native", () => ({
   Platform: h.platform,
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),

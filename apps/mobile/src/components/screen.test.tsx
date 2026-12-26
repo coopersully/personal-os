@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { HeaderRoom } from "./header-room";
 import { Screen, tabBarClearance } from "./screen";
 import { WorkspaceClearance } from "./workspace-clearance";
 
@@ -74,6 +75,31 @@ it("keeps hero bounds fixed", () => {
     expect.arrayContaining([expect.objectContaining({ paddingTop: 0, paddingBottom: 34 })]),
   );
 });
+it.each([true, false])(
+  "starts its rows below iPhone's bar without relying on iOS (edge to edge: %s)",
+  (edgeToEdge) => {
+    h.platform.OS = "ios";
+    h.inset = 0;
+    render(
+      <HeaderRoom value={116}>
+        <Screen edgeToEdge={edgeToEdge} onRefresh={async () => {}}>
+          Account
+        </Screen>
+      </HeaderRoom>,
+    );
+    expect(h.scroll).toMatchObject({
+      contentInsetAdjustmentBehavior: "never",
+      automaticallyAdjustsScrollIndicatorInsets: false,
+      scrollIndicatorInsets: { top: 116 },
+      refreshControl: { props: { offset: 116 } },
+    });
+    expect(h.scroll.contentContainerStyle).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ paddingTop: edgeToEdge ? 116 : 132, paddingBottom: 34 }),
+      ]),
+    );
+  },
+);
 it("clears the floating dock on iPhone tab pages and nowhere else", () => {
   const bottom = () =>
     (h.scroll.contentContainerStyle as { paddingBottom?: number }[]).at(-1)?.paddingBottom;

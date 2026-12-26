@@ -76,8 +76,7 @@ export function Screen({
               ) : undefined
             }
             onScroll={onScroll}
-            scrollIndicatorInsets={{ top: headerInset + room.top }}
-            contentInsetAdjustmentBehavior={headerInset > 0 ? "never" : "automatic"}
+            {...room.scroll}
             contentContainerStyle={[
               edgeToEdge ? styles.edgeContent : content,
               {
@@ -87,7 +86,7 @@ export function Screen({
             ]}
           >
             {refresh.enabled && (
-              <PageRefreshMark refreshing={refresh.refreshing} top={headerInset} />
+              <PageRefreshMark refreshing={refresh.refreshing} top={headerInset + room.top} />
             )}
             {!edgeToEdge && <PageProblems />}
             {children}

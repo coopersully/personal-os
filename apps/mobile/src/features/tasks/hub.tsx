@@ -185,8 +185,7 @@ export function TasksHub({
     <View style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       <FlatList
         style={room.clear}
-        contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset + room.top }}
+        {...room.scroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={{

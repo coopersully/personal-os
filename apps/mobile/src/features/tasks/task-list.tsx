@@ -661,8 +661,7 @@ export function TaskListScreen({
         keyExtractor={itemKey}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset + room.top }}
+        {...room.scroll}
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
           paddingTop: headerInset + room.top + spacing.page,

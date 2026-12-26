@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  receiveActions: vi.fn((_handlers: { run: (action: object) => void }) => () => undefined),
   replace: vi.fn(),
   navigate: vi.fn(),
   openURL: vi.fn(),
@@ -61,6 +62,7 @@ vi.mock("../tasks/ui", () => ({
 }));
 vi.mock("./desktop-host", () => ({
   isDesktopHost: () => h.desktop,
+  receiveDesktopActions: h.receiveActions,
   openDesktopUrl: async (url: string) => h.openDesktop(url),
 }));
 vi.mock("./navigate", () => ({ shellNavigate: h.navigate }));
@@ -600,4 +602,15 @@ it("goes back a step, and leaves without finishing when setup is skipped", async
   fireEvent.click(screen.getByRole("button", { name: "Exit setup" }));
   await waitFor(() => expect(h.navigate).toHaveBeenCalled());
   expect(h.api.updateAccountSetup).toHaveBeenLastCalledWith({ action: "dismiss" });
+});
+
+it("finishes a connection that came back to the Mac app during setup, and nothing else", () => {
+  render(<Harness initial={person()} />);
+  const { run } = h.receiveActions.mock.lastCall?.[0] ?? {};
+  const path = "/settings/connections/finish?provider=google&state=a&code=b";
+  run?.({ action: "open", path: "/mail" });
+  run?.({ action: "capture", kind: "task" });
+  expect(h.navigate).not.toHaveBeenCalled();
+  run?.({ action: "open", path });
+  expect(h.navigate).toHaveBeenCalledExactlyOnceWith(path);
 });

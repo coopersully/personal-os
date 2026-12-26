@@ -4,7 +4,7 @@ import {
   signInHref,
   workspaceAccess,
 } from "@personal-os/client-features/navigation";
-import type { User } from "@personal-os/domain";
+import { finishConnectionPath, type User } from "@personal-os/domain";
 import { owns, recoveredHref, webOwns } from "../../navigation/dispatch";
 import type { SessionState } from "../auth/session";
 
@@ -44,6 +44,9 @@ export type ShellGate =
   | { kind: "setup"; user: User }
   /** An app's sign-in request, approved or refused full screen. */
   | { kind: "connect"; user: User }
+  /** Back from a provider's sign-in, finished by whoever started it. */
+  | { kind: "connection"; user: User }
+  | { kind: "connection-signed-out" }
   /** Replace the location inside the shell. */
   | { kind: "redirect"; href: string }
   /** The public downloads page, drawn by the web host. */
@@ -70,6 +73,7 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
   if (state.status === "checking") return { kind: "checking" };
   if (state.status === "unavailable") return { kind: "unavailable" };
   if (state.status === "signedOut") {
+    if (path === finishConnectionPath) return { kind: "connection-signed-out" };
     if (shellSignInPaths.has(path))
       return { kind: "sign-in", screen: path === "/signup" ? "register" : "sign-in" };
     return { kind: "redirect", href: signInHref(written(location)) };
@@ -84,6 +88,7 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
   }
   // The app is waiting on this answer, so it comes before setup and any workspace.
   if (path === connectPath) return { kind: "connect", user };
+  if (path === finishConnectionPath) return { kind: "connection", user };
   const unfinished = user.setup.status === "not_started" || user.setup.status === "in_progress";
   if (unfinished && path !== setupPath) return { kind: "redirect", href: setupPath };
   if (path === setupPath) return { kind: "setup", user };

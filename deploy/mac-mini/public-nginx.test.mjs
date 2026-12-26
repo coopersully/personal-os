@@ -116,6 +116,7 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   // The two public names: the site at nohmi.xyz and the app at app.nohmi.xyz.
   const site = "https://nohmi.xyz";
   const app = "https://app.nohmi.xyz";
+  const finish = "/settings/connections/finish";
   const answer = (host, path) =>
     new Promise((resolve, reject) => {
       // Node's fetch refuses to set Host, so ask with the plain HTTP client.
@@ -145,11 +146,13 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     ["nohmi.xyz", "/login", `302 ${app}/login`],
     ["nohmi.xyz", "/mail?thread=a%2Fb", `302 ${app}/mail?thread=a%2Fb`],
     ["nohmi.xyz", "/settings/security", `302 ${app}/settings/security`],
+    ["nohmi.xyz", `${finish}?code=a`, `302 ${app}${finish}?code=a`],
     ["nohmi.xyz", "/missing.png", "404 "],
     ["nohmi.xyz", "/expo-sw.js", "retire"],
     ["nohmi.xyz", "/sw.js", "retire"],
     ["nohmi.coopersully.me", "/expo-sw.js", "retire"],
     ["app.nohmi.xyz", "/", "app shell"],
+    ["app.nohmi.xyz", `${finish}?code=a`, "app shell"],
     ["app.nohmi.xyz", "/?verifyEmail=a", "app shell"],
     ["app.nohmi.xyz", "/mail?thread=a", "app shell"],
     ["app.nohmi.xyz", "/welcome/", `302 ${site}/`],
@@ -170,6 +173,10 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
       [expected, host === "app.nohmi.xyz" ? "noindex" : undefined],
       `${host}${path}`,
     );
+  // Every other request is logged, but not the one address that carries a provider's answer.
+  const { stdout: log } = await execute("docker", ["logs", container]);
+  assert.match(log, /GET \/mail\?thread=a /);
+  assert.ok(!log.includes(finish));
   for (const host of ["nohmi.xyz", "app.nohmi.xyz"])
     assert.deepEqual(
       JSON.parse((await answer(host, "/.well-known/apple-app-site-association"))[0]),

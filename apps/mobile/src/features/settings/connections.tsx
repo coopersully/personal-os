@@ -75,7 +75,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const google = (account?: CalendarAccount) =>
     confirm(
       "Continue in browser?",
-      "Finish Google authorization in your browser, then return to nohmi and refresh. Opening the browser does not confirm a connection.",
+      "Allow access in your browser, then come back to nohmi from there. The account connects once you do.",
       () =>
         void action.run(
           async (api) => {
@@ -92,7 +92,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
             });
             await openOutside(url);
           },
-          { unseen: "Browser opened. Finish authorization, then return to nohmi." },
+          { unseen: "Browser opened. Come back to nohmi from there to finish." },
         ),
     );
   const { refresh } = useSettingsRefresh(
@@ -427,7 +427,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
               onPress={() =>
                 confirm(
                   "Continue in browser?",
-                  "Finish X authorization in the browser, then return to nohmi to refresh the connection.",
+                  "Allow access in your browser, then come back to nohmi from there. The account connects once you do.",
                   () =>
                     void action.run(
                       async (api) => openOutside(await api.getXBookmarkAuthorizationUrl()),

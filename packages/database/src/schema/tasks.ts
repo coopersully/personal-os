@@ -432,6 +432,8 @@ export const friendships = pgTable(
     blockedByUserId: uuid("blocked_by_user_id").references(() => users.id, {
       onDelete: "cascade",
     }),
+    /** The other person blocked too. Each block lasts until whoever made it lifts it. */
+    blockedByBoth: boolean("blocked_by_both").notNull().default(false),
     ...timestamps,
   },
   (table) => [
@@ -439,6 +441,10 @@ export const friendships = pgTable(
     index("friendships_high_idx").on(table.userHighId),
     check("friendships_order_check", sql`${table.userLowId} < ${table.userHighId}`),
     check("friendships_state_check", sql`${table.state} IN ('active', 'blocked')`),
+    check(
+      "friendships_both_blocked_check",
+      sql`NOT ${table.blockedByBoth} OR ${table.state} = 'blocked'`,
+    ),
     check(
       "friendships_block_check",
       sql`

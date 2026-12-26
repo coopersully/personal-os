@@ -32,6 +32,7 @@ import {
   notificationDeliveryAttempts,
   notificationIntents,
   notificationPreferences,
+  oauthStates,
   reminders,
   sessions,
   taskLists,
@@ -57,7 +58,7 @@ import { GooglePubSubAuthError } from "./connectors/google-pubsub-auth.js";
 import type { EmailMessage } from "./email-delivery.js";
 import { DEMO_QA_PASSWORD, loadQaFixtures, qaFixtureAccounts } from "./qa/fixtures.js";
 import { createRuntimeLifecycle, type RuntimeLifecycle } from "./runtime-lifecycle.js";
-import { decryptJson, encryptJson, hashToken, verifyPassword } from "./security.js";
+import { decryptJson, encryptJson, generateToken, hashToken, verifyPassword } from "./security.js";
 import { textingPhoneFingerprint } from "./texting/security.js";
 import { createDailyBriefService } from "./today/daily-brief-service.js";
 
@@ -5414,13 +5415,30 @@ describe.sequential("Personal OS API", () => {
     });
   });
 
-  it("returns every connector callback to nohmi when persistence fails unexpectedly", async () => {
+  it("hands every connector callback to the app, and finishes safely when persistence fails", async () => {
+    const [caller] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Callback owner",
+        email: "callback-owner@example.test",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!caller) throw new Error("Callback owner was not created.");
+    const callerSession = generateToken("session");
+    await database.db.insert(sessions).values({
+      expiresAt: new Date("2026-08-13T12:00:00.000Z"),
+      tokenHash: hashToken(callerSession),
+      userId: caller.id,
+    });
     const callbackLogs = vi.fn();
     const failingDatabase = new Proxy(database.db, {
       get(target, property, receiver) {
         if (property === "update") {
-          return () => {
-            throw new Error("raw-provider-canary");
+          return (table: typeof oauthStates) => {
+            if (table === oauthStates) throw new Error("raw-provider-canary");
+            return target.update(table);
           };
         }
         return Reflect.get(target, property, receiver);
@@ -5430,6 +5448,7 @@ describe.sequential("Personal OS API", () => {
       config: appConfig,
       db: failingDatabase,
       log: callbackLogs,
+      now: () => new Date("2026-07-13T12:00:00.000Z"),
       x: xConnector,
     });
 
@@ -5445,29 +5464,31 @@ describe.sequential("Personal OS API", () => {
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       const location = new URL(String(response.headers.get("location")));
       expect(location.origin).toBe("https://app.example.com");
-      expect(location.pathname).toBe("/settings");
-      expect(location.searchParams.get("section")).toBe("connections");
-      expect(location.searchParams.get("connection_result")).toBe("restart_required");
-      expect(await response.text()).not.toContain("raw-provider-canary");
+      expect(location.pathname).toBe("/settings/connections/finish");
+      const finished = await callbackApp.request("/v1/connectors/authorization-attempts/finish", {
+        body: JSON.stringify(Object.fromEntries(location.searchParams)),
+        headers: {
+          authorization: `Session ${callerSession}`,
+          "content-type": "application/json",
+        },
+        method: "POST",
+      });
+      expect(finished.status).toBe(500);
+      expect(await finished.text()).not.toContain("raw-provider-canary");
     }
     expect(
       callbackLogs.mock.calls
         .map(([entry]) => entry)
         .filter(({ event }) => event === "connector_authorization_callback_failed"),
-    ).toEqual([
-      expect.objectContaining({
-        event: "connector_authorization_callback_failed",
-        path: "/v1/connectors/google/callback",
-        provider: "google",
-        status: 503,
-      }),
-      expect.objectContaining({
-        event: "connector_authorization_callback_failed",
-        path: "/v1/x-bookmarks/callback",
-        provider: "x",
-        status: 503,
-      }),
-    ]);
+    ).toEqual(
+      ["google", "x"].map((provider) =>
+        expect.objectContaining({
+          path: "/v1/connectors/authorization-attempts/finish",
+          provider,
+          status: 503,
+        }),
+      ),
+    );
     expect(JSON.stringify(callbackLogs.mock.calls)).not.toContain("raw-provider-canary");
   });
 
@@ -8928,7 +8949,21 @@ describe.sequential("Personal OS API", () => {
       { auth: "none" },
     );
     expect(xCallback.status).toBe(303);
-    const xCallbackLocation = new URL(String(xCallback.headers.get("location")));
+    // X's return connects nothing by itself; the person who started finishes it, and only they can.
+    const xHandedOver = new URL(String(xCallback.headers.get("location")));
+    expect(xHandedOver.pathname).toBe("/settings/connections/finish");
+    const finishX = (auth: "agent" | "none" | "session") =>
+      request("/v1/connectors/authorization-attempts/finish", {
+        auth,
+        body: Object.fromEntries(xHandedOver.searchParams),
+        method: "POST",
+      });
+    expect((await finishX("none")).status).toBe(401);
+    expect((await finishX("agent")).status).toBe(403);
+    const xCallbackLocation = new URL(
+      (await payload(await finishX("session"))).returnTo,
+      "https://app.example.com",
+    );
     expect(`${xCallbackLocation.pathname}?${xCallbackLocation.searchParams.get("section")}`).toBe(
       "/settings?connections",
     );
@@ -9417,7 +9452,22 @@ describe.sequential("Personal OS API", () => {
       )}&code=authorization-code`,
     );
     expect(callback.status).toBe(303);
-    const callbackLocation = new URL(String(callback.headers.get("location")));
+    const handedOver = new URL(String(callback.headers.get("location")));
+    expect(`${handedOver.origin}${handedOver.pathname}`).toBe(
+      "https://app.production.example.com/settings/connections/finish",
+    );
+    const finished = await productionApp.request("/v1/connectors/authorization-attempts/finish", {
+      body: JSON.stringify(Object.fromEntries(handedOver.searchParams)),
+      headers: {
+        authorization: `Session ${productionSession}`,
+        "content-type": "application/json",
+      },
+      method: "POST",
+    });
+    const callbackLocation = new URL(
+      (await finished.json()).returnTo,
+      "https://app.production.example.com",
+    );
     expect(`${callbackLocation.origin}${callbackLocation.pathname}`).toBe(
       "https://app.production.example.com/setup",
     );

@@ -210,12 +210,12 @@ describe.sequential("general SMS and Finance reply admission", () => {
       finance,
       now,
     });
-    const acknowledge = () =>
+    // 1 am local time. This is a reply to a direct message.
+    const acknowledge = (at = new Date("2026-11-05T06:00:00Z")) =>
       createFinanceSmsAcknowledgementDispatcher({
         db: database.db,
         enabled: () => true,
-        // 1 am local time. This is a reply to a direct message.
-        now: () => new Date("2026-11-05T06:00:00Z"),
+        now: () => at,
         recovery,
         texting: service,
       })();
@@ -301,6 +301,29 @@ describe.sequential("general SMS and Finance reply admission", () => {
       ]);
     },
   );
+
+  it("holds a late clarification until quiet hours end", async () => {
+    const f = await fixture();
+    await f.questions(["choices", "choices"]);
+    await f.inbound("yes");
+    // The text was sent an hour ago but only just arrived, and it is 1 am where the person is.
+    const now = new Date();
+    const offset = ((1 - now.getUTCHours() + 36) % 24) - 12;
+    await database.db
+      .update(users)
+      .set({ planningTimezone: `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}` })
+      .where(eq(users.id, f.userId));
+    await f.acknowledge(now);
+    expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+    await database.db.insert(notificationPreferences).values({
+      userId: f.userId,
+      scope: "global",
+      revision: 1,
+      preferences: { ...defaultNotificationPreferences, quietMode: "any_time" },
+    });
+    await f.acknowledge(now);
+    expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
+  });
 
   it.each(["global", "finances", "revoked"] as const)(
     "keeps direct clarification suppressed when %s is disabled",

@@ -458,6 +458,7 @@ describe.sequential("connector service", () => {
       services: ["calendar"],
     });
     await service.completeGoogleAuthorization(
+      userId,
       String(new URL(initialUrl).searchParams.get("state")),
       "bootstrap-code",
     );
@@ -529,6 +530,7 @@ describe.sequential("connector service", () => {
       ["calendar", "mail"],
     );
     await service.completeGoogleAuthorization(
+      userId,
       String(new URL(url).searchParams.get("state")),
       "mail-code",
     );
@@ -566,6 +568,7 @@ describe.sequential("connector service", () => {
     });
     await expect(
       service.completeGoogleAuthorization(
+        userId,
         String(new URL(degradedUrl).searchParams.get("state")),
         "degraded-mail-code",
       ),
@@ -601,6 +604,7 @@ describe.sequential("connector service", () => {
     });
     await expect(
       service.completeGoogleAuthorization(
+        userId,
         String(new URL(mismatchUrl).searchParams.get("state")),
         "wrong-code",
       ),
@@ -4204,6 +4208,7 @@ describe.sequential("connector service", () => {
       services: ["mail"],
     });
     await service.completeGoogleAuthorization(
+      fixture.user.id,
       String(new URL(repairUrl).searchParams.get("state")),
       "repair-provider-evidence",
     );
@@ -5588,6 +5593,7 @@ describe.sequential("connector service", () => {
     const deniedUrl = await service.startGoogleAuthorization(userId);
     const deniedState = String(new URL(deniedUrl).searchParams.get("state"));
     const denied = await service.handleGoogleAuthorizationCallback({
+      userId,
       error: "access_denied",
       issuer: "https://accounts.google.com",
       requestId: "request-denied",
@@ -5635,6 +5641,7 @@ describe.sequential("connector service", () => {
     });
     const incompleteState = String(new URL(incompleteUrl).searchParams.get("state"));
     const incomplete = await service.handleGoogleAuthorizationCallback({
+      userId,
       code: "RAW_CODE_CANARY",
       issuer: "https://accounts.google.com",
       requestId: "request-incomplete",
@@ -5679,6 +5686,7 @@ describe.sequential("connector service", () => {
       services: ["calendar", "mail"],
     });
     const success = await service.handleGoogleAuthorizationCallback({
+      userId,
       code: "success-code",
       issuer: "https://accounts.google.com",
       requestId: "request-success",
@@ -5723,6 +5731,7 @@ describe.sequential("connector service", () => {
     vi.mocked(google.exchangeCode).mockClear();
 
     const wrongIssuer = await service.handleGoogleAuthorizationCallback({
+      userId,
       code: "code",
       issuer: "https://accounts.example.com",
       requestId: "request-wrong-issuer",
@@ -5732,6 +5741,7 @@ describe.sequential("connector service", () => {
     expect(await outcome(wrongIssuer.attemptId)).toBe("authorization_issuer_invalid");
 
     const providerFailure = await service.handleGoogleAuthorizationCallback({
+      userId,
       error: "server_error",
       issuer: "https://accounts.google.com",
       requestId: "request-provider-failure",
@@ -5742,6 +5752,7 @@ describe.sequential("connector service", () => {
 
     const missingCodeState = await begin();
     const missingCode = await service.handleGoogleAuthorizationCallback({
+      userId,
       requestId: "request-missing-code",
       state: missingCodeState,
     });
@@ -5750,6 +5761,7 @@ describe.sequential("connector service", () => {
     // Replaying a closed attempt reports its saved outcome and never retries the exchange.
     await expect(
       service.handleGoogleAuthorizationCallback({
+        userId,
         code: "late-code",
         requestId: "request-replay",
         state: missingCodeState,
@@ -5764,6 +5776,7 @@ describe.sequential("connector service", () => {
       connectorError("Google is temporarily unavailable.", 503),
     );
     const temporary = await service.handleGoogleAuthorizationCallback({
+      userId,
       code: "temporary-code",
       requestId: "request-temporary",
       state: await begin(),
@@ -5780,6 +5793,7 @@ describe.sequential("connector service", () => {
       }),
     );
     const transport = await service.handleGoogleAuthorizationCallback({
+      userId,
       code: "transport-code",
       requestId: "request-transport",
       state: await begin(),
@@ -5788,6 +5802,7 @@ describe.sequential("connector service", () => {
 
     vi.mocked(google.exchangeCode).mockRejectedValueOnce(new Error("Unexpected token response."));
     const unexpected = await service.handleGoogleAuthorizationCallback({
+      userId,
       code: "unexpected-code",
       requestId: "request-unexpected",
       state: await begin(),
@@ -5818,6 +5833,7 @@ describe.sequential("connector service", () => {
     if (!inFlight) throw new Error("In-flight attempt is missing.");
     await expect(
       service.handleGoogleAuthorizationCallback({
+        userId,
         code: "duplicate-code",
         requestId: "request-duplicate",
         state: inFlightState,
@@ -5837,6 +5853,7 @@ describe.sequential("connector service", () => {
       now: () => new Date(timestamp.getTime() + 31 * 60_000),
     });
     const expired = await later.handleGoogleAuthorizationCallback({
+      userId,
       code: "expired-code",
       requestId: "request-expired",
       state: expiredState,
@@ -5877,7 +5894,9 @@ describe.sequential("connector service", () => {
       credentials: completeCredentials,
       value: { email: "person@example.com", id: "google-person", name: null },
     });
-    await expect(service.completeGoogleAuthorization("invalid", "code")).rejects.toMatchObject({
+    await expect(
+      service.completeGoogleAuthorization(userId, "invalid", "code"),
+    ).rejects.toMatchObject({
       code: "invalid_request",
     });
 
@@ -5887,7 +5906,7 @@ describe.sequential("connector service", () => {
     });
     const state = new URL(authorizationUrl).searchParams.get("state");
     expect(state).toMatch(/^oauth_/);
-    const connected = await service.completeGoogleAuthorization(String(state), "code-1");
+    const connected = await service.completeGoogleAuthorization(userId, String(state), "code-1");
     expect(connected.email).toBe("person@example.com");
     expect(connected.returnPath).toBe("/settings?section=connections");
     expect(google.exchangeCode).toHaveBeenCalledWith(
@@ -5895,9 +5914,9 @@ describe.sequential("connector service", () => {
       expect.stringMatching(/^pkce_/),
       "https://api.nohmi.invalid/v1/connectors/google/callback",
     );
-    await expect(service.completeGoogleAuthorization(String(state), "code-again")).resolves.toEqual(
-      connected,
-    );
+    await expect(
+      service.completeGoogleAuthorization(userId, String(state), "code-again"),
+    ).resolves.toEqual(connected);
     const concurrentAuthorizationUrl = await service.startGoogleAuthorization(userId, {
       returnTo: "/settings?section=connections",
       services: ["calendar", "mail"],
@@ -5905,8 +5924,8 @@ describe.sequential("connector service", () => {
     const concurrentState = String(new URL(concurrentAuthorizationUrl).searchParams.get("state"));
     const exchangeCountBeforeRace = vi.mocked(google.exchangeCode).mock.calls.length;
     const concurrentResults = await Promise.allSettled([
-      service.completeGoogleAuthorization(concurrentState, "concurrent-code-1"),
-      service.completeGoogleAuthorization(concurrentState, "concurrent-code-2"),
+      service.completeGoogleAuthorization(userId, concurrentState, "concurrent-code-1"),
+      service.completeGoogleAuthorization(userId, concurrentState, "concurrent-code-2"),
     ]);
     expect(
       concurrentResults.filter((result) => result.status === "fulfilled").length,
@@ -5952,7 +5971,11 @@ describe.sequential("connector service", () => {
       services: ["calendar", "mail"],
     });
     const secondState = new URL(secondUrl).searchParams.get("state");
-    const reconnected = await service.completeGoogleAuthorization(String(secondState), "code-2");
+    const reconnected = await service.completeGoogleAuthorization(
+      userId,
+      String(secondState),
+      "code-2",
+    );
     await service.syncAccount(userId, reconnected.accountId);
     expect(reconnected.accountId).toBe(connected.accountId);
     expect((await service.listAccounts(userId))[0]).toMatchObject({
@@ -8292,6 +8315,7 @@ describe.sequential("connector service", () => {
       services: ["calendar"],
     });
     await service.completeGoogleAuthorization(
+      profileUser.id,
       String(new URL(url).searchParams.get("state")),
       "calendar-capability-code",
     );

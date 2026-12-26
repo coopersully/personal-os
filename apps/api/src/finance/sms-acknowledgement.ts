@@ -22,6 +22,8 @@ import type { createTextingService } from "../texting/service.js";
 
 /** A confirmation this late says nothing useful, and a backlog of them would arrive as a flood. */
 const ACKNOWLEDGEMENT_MAX_AGE_MS = 24 * 60 * 60_000;
+/** While the person is likely still at their phone, an answer to their text can break quiet hours. */
+const DIRECT_REPLY_MS = 15 * 60_000;
 
 /** Receipt-confirmed acknowledgment, atomically paired with its durable Texting message.
  * A queued or uncertain provider delivery never causes another acknowledgment. */
@@ -185,11 +187,21 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
             now: options.now(),
             attempts: [],
           });
-          // A direct request for clarification answers the inbound SMS immediately.
+          const [inbound] = await tx
+            .select({ occurredAt: textMessages.occurredAt })
+            .from(textMessages)
+            .where(and(eq(textMessages.id, row.messageId), eq(textMessages.userId, row.userId)));
+          // A direct request for clarification answers the inbound SMS at once. One held back
+          // since then waits for the morning like any other text.
           // Consent, disabled preferences and every other eligibility gate still apply.
           if (
             eligibility !== "eligible" &&
-            !(eligibility === "quiet_hours" && row.financeDisposition === "clarification_required")
+            !(
+              eligibility === "quiet_hours" &&
+              row.financeDisposition === "clarification_required" &&
+              inbound &&
+              options.now().getTime() - inbound.occurredAt.getTime() < DIRECT_REPLY_MS
+            )
           )
             return null;
           const [chatMessage] =

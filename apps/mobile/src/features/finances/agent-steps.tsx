@@ -7,9 +7,10 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
-import { Pressable, Switch, TextInput, View } from "react-native";
+import { Switch, TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions, formRow } from "../../components/forms/form-rows";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { useSwitchColors } from "../../components/switch-colors";
@@ -84,7 +85,7 @@ function StepRow({
   const note = detail(step);
   return (
     <View style={formRow}>
-      <Pressable
+      <RowPressable
         accessibilityRole="button"
         accessibilityLabel={step.title}
         accessibilityHint={step.locked ? "Shows this step's wording" : "Rewords this step"}
@@ -94,7 +95,7 @@ function StepRow({
       >
         <SettingLabel style={{ flex: 0 }}>{step.title}</SettingLabel>
         {note && <SettingDetail>{note}</SettingDetail>}
-      </Pressable>
+      </RowPressable>
       <Switch
         accessibilityLabel={`${step.title} on`}
         value={step.enabled}

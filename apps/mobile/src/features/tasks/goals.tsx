@@ -1,7 +1,7 @@
 import type { FinanceGoal, Goal, GoalLink } from "@personal-os/domain";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { HoldPressable } from "../../components/hold-pressable";
 import { Icon, type IconName } from "../../components/icons";
@@ -9,6 +9,7 @@ import { MeterFill } from "../../components/motion";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
@@ -75,7 +76,7 @@ export function GoalsScreen() {
       {completed.length > 0 && (
         <Section title="Completed">
           {completed.map((goal) => (
-            <Pressable
+            <RowPressable
               key={goal.id}
               accessibilityRole="button"
               accessibilityLabel={goal.title}
@@ -88,7 +89,7 @@ export function GoalsScreen() {
               })}
             >
               <Text style={{ color: t.secondary, fontSize: 17 }}>{goal.title}</Text>
-            </Pressable>
+            </RowPressable>
           ))}
         </Section>
       )}
@@ -475,7 +476,7 @@ function LinkRow({
       />
     );
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityValue={value ? { text: value } : undefined}
@@ -500,7 +501,7 @@ function LinkRow({
           {value}
         </Text>
       )}
-    </Pressable>
+    </RowPressable>
   );
 }
 

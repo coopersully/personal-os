@@ -6,6 +6,7 @@ import { useHoldMenu } from "../../components/hold-menu";
 import { Icon } from "../../components/icons";
 import { Arrive, Pop } from "../../components/motion";
 import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { separatorWidth } from "../../components/separator";
 import { SwipeRow } from "../../components/swipe-row";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -134,7 +135,7 @@ export function TaskRow({
           {(done || marked) && <Icon name="save" size={19} color={t.canvas} />}
         </Pop>
       </Pressable>
-      <Pressable
+      <RowPressable
         {...holding}
         ref={openRef}
         accessibilityRole="button"
@@ -212,7 +213,7 @@ export function TaskRow({
             ))}
           </View>
         )}
-      </Pressable>
+      </RowPressable>
       {assignee && !compact && (
         <View style={{ paddingTop: spacing.xs }}>
           <Avatar person={assignee} size={24} />

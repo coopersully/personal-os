@@ -1,9 +1,10 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RowTile } from "../../components/forms/row-look";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
 import { Icon, type IconName } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
 import { useTheme, withAlpha } from "../../theme";
 
 /** A page of setup: a sentence, what it asks, and the buttons at the bottom right. */
@@ -162,7 +163,7 @@ export function SetupRow({
       </View>
     );
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole={chosen === undefined ? "button" : "radio"}
       accessibilityLabel={[title, detail, words].filter(Boolean).join(", ")}
       accessibilityState={{ disabled, ...(chosen !== undefined && { checked: chosen }) }}
@@ -171,6 +172,6 @@ export function SetupRow({
       style={({ pressed }) => ({ ...look, opacity: pressed ? 0.6 : 1 })}
     >
       {content}
-    </Pressable>
+    </RowPressable>
   );
 }

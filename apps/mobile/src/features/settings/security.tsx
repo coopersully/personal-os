@@ -2,13 +2,14 @@ import type { Session } from "@personal-os/api-client";
 import { createInvitationInputSchema, hasFullAccess } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useState } from "react";
-import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { DetailsBody } from "../../components/forms/details-body";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { showInvalid } from "../../components/forms/show-invalid";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { dayAndTime } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
@@ -131,7 +132,7 @@ function DeviceRow({ device }: { device: Device }) {
   const { fontScale } = useWindowDimensions();
   const lines = fontScale >= 1.3 ? 2 : 1;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={`${device.name}, ${device.summary.replace(" · ", ", ")}`}
       onPress={() =>
@@ -146,7 +147,7 @@ function DeviceRow({ device }: { device: Device }) {
         <SettingDetail numberOfLines={lines}>{device.summary}</SettingDetail>
       </View>
       <Chevron />
-    </Pressable>
+    </RowPressable>
   );
 }
 /** Creating an invitation holds a draft, so only that page has no pull to refresh. */

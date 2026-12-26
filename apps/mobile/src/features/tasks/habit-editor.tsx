@@ -2,7 +2,7 @@ import { type HabitDay, habitKindSchema, type TrackedHabit } from "@personal-os/
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { Actions } from "../../components/forms/form-rows";
@@ -10,6 +10,7 @@ import { MoreOptions } from "../../components/forms/more-options";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
+import { RowPressable } from "../../components/row-pressable";
 import { leaveTo } from "../../navigation/leave-to";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
@@ -317,7 +318,7 @@ function DayRow({
   const t = useTheme();
   const logged = day.entries.length > 0;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole={habit.kind === "yes_no" ? "checkbox" : "button"}
       accessibilityLabel={label}
       accessibilityValue={{ text: dayAmount(habit, day) }}
@@ -338,7 +339,7 @@ function DayRow({
         {logged || habit.kind !== "yes_no" ? dayAmount(habit, day) : ""}
       </Text>
       {logged && <Icon name="check" size={20} color={t.secondary} />}
-    </Pressable>
+    </RowPressable>
   );
 }
 

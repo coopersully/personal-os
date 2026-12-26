@@ -2,11 +2,12 @@ import type { TaskList, TaskProject } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { HoldPressable } from "../../components/hold-pressable";
 import { Icon, type IconName } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import { tabular, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
@@ -527,7 +528,7 @@ function BrowseTile({ label, icon, color, fact, press }: Tile) {
   const large = useWindowDimensions().fontScale > 1.4;
   const tint = listTint(color, t.dark, color);
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityValue={fact ? { text: fact } : undefined}
@@ -555,6 +556,6 @@ function BrowseTile({ label, icon, color, fact, press }: Tile) {
           {fact ?? " "}
         </Text>
       </View>
-    </Pressable>
+    </RowPressable>
   );
 }

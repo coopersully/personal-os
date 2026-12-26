@@ -4,6 +4,7 @@ import { Platform, Pressable, Text, useWindowDimensions, View } from "react-nati
 import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive } from "../../components/motion";
+import { RowPressable } from "../../components/row-pressable";
 import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
 
@@ -137,7 +138,7 @@ export function TodayRow({
       }}
     >
       {leading}
-      <Pressable
+      <RowPressable
         accessibilityRole={onPress ? "button" : "text"}
         accessibilityLabel={[title, context, value].filter(Boolean).join(", ")}
         {...(reason ? { accessibilityHint: reason } : {})}
@@ -186,7 +187,7 @@ export function TodayRow({
           ? !large && fact
           : // A phone's rows carry no arrow; the whole row is the button.
             Platform.OS === "web" && onPress && !action && !leading && <Chevron />}
-      </Pressable>
+      </RowPressable>
       {action && (
         <Pressable
           accessibilityRole="button"

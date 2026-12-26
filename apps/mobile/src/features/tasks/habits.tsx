@@ -6,6 +6,7 @@ import { useHoldMenu } from "../../components/hold-menu";
 import { Icon } from "../../components/icons";
 import { MeterFill, Pop } from "../../components/motion";
 import { hasPictures } from "../../components/picture-chrome";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import {
   radius,
@@ -217,7 +218,7 @@ function HabitCard({ habit, timer }: HabitRowProps) {
   );
   return (
     <>
-      <Pressable
+      <RowPressable
         {...link}
         {...hold.props}
         // VoiceOver needs the bead as a control of its own, so the words are the card's control.
@@ -310,7 +311,7 @@ function HabitCard({ habit, timer }: HabitRowProps) {
             })}
           </View>
         )}
-      </Pressable>
+      </RowPressable>
       {hold.menu}
     </>
   );
@@ -321,7 +322,7 @@ function HabitRow({ habit, timer }: HabitRowProps) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: spacing.sm }}>
       {check}
-      <Pressable
+      <RowPressable
         {...link}
         {...hold.props}
         style={({ pressed }) => ({
@@ -366,7 +367,7 @@ function HabitRow({ habit, timer }: HabitRowProps) {
             />
           </View>
         )}
-      </Pressable>
+      </RowPressable>
       {hold.menu}
     </View>
   );

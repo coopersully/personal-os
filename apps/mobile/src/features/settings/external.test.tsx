@@ -110,6 +110,7 @@ vi.mock("react-native", () => ({
   Image: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (
     <span role="img" aria-label={accessibilityLabel} />
   ),
+  Platform: { OS: "web" },
   Pressable: ({
     children,
     onPress,

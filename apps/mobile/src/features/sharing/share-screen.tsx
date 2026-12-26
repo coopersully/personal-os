@@ -6,11 +6,12 @@ import {
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { Platform, Pressable, Share, Text, View } from "react-native";
+import { Platform, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
 import { hasPictures } from "../../components/picture-chrome";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -237,7 +238,7 @@ function PersonRow({
 }) {
   const role = member.role === "owner" ? "Owner" : "Member";
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole={onPress ? "button" : "text"}
       accessibilityLabel={`${member.displayName}${me ? " (you)" : ""}, ${role}`}
       accessibilityHint={onPress ? "Remove from this project" : undefined}
@@ -251,7 +252,7 @@ function PersonRow({
         {me ? " (you)" : ""}
       </SettingLabel>
       <SettingDetail>{role}</SettingDetail>
-    </Pressable>
+    </RowPressable>
   );
 }
 
@@ -267,7 +268,7 @@ function FriendInviteRow({
   const t = useTheme();
   const color = workspaceColor(t, "tasks");
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={`Invite ${friend.displayName}`}
       accessibilityState={{ disabled }}
@@ -280,6 +281,6 @@ function FriendInviteRow({
       <Text style={{ color, fontSize: 15, fontWeight: "600", paddingLeft: spacing.sm }}>
         Invite
       </Text>
-    </Pressable>
+    </RowPressable>
   );
 }

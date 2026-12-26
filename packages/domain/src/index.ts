@@ -80,6 +80,7 @@ export * from "./mail-screening.js";
 export * from "./mail-stewardship.js";
 export * from "./maintenance.js";
 export * from "./native-push.js";
+export * from "./notes/index.js";
 export * from "./notification-production.js";
 export * from "./pinterest.js";
 export { readableText } from "./readable-text.js";

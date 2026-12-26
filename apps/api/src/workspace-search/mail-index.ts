@@ -43,7 +43,10 @@ export async function ensureMailSearchIndex(
     throw error;
   } finally {
     if (cancel) signal.removeEventListener("abort", cancel);
-    // Closing the connection also drops its lock and settings.
+    // The server notices a closed connection a moment later, so the lock is let go of first: a call
+    // right after this one would find it taken.
+    await client.query("SELECT pg_advisory_unlock_all()").catch(() => undefined);
+    // Closing the connection drops its settings.
     client.release(true);
   }
 }

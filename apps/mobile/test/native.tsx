@@ -16,7 +16,10 @@ type Props = PropsWithChildren<{
   accessibilityState?: { checked?: boolean; expanded?: boolean; selected?: boolean };
   testID?: string;
 }>;
-export const Platform = { OS: "web" };
+export const Platform = {
+  OS: "web",
+  select: <T,>(by: { web?: T; default?: T }) => by.web ?? by.default,
+};
 export const AppState = { addEventListener: () => ({ remove: () => {} }) };
 export const StyleSheet = {
   create: <T,>(value: T) => value,

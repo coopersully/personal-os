@@ -154,6 +154,8 @@ async function activityScope(
     eq(auditEvents.userId, principal.userId),
     sql`${auditEvents.createdAt} <= ${cutoff}::timestamptz`,
     principal.actorType === "user" ? undefined : notLike(auditEvents.action, "knowledge.%"),
+    // A page hidden from agents leaves no trace for them, not even that it was edited.
+    principal.actorType === "user" ? undefined : notLike(auditEvents.action, "note.%"),
     // Which storage a person has is theirs until they turn it on for agents, and Google never is.
     principal.actorType === "user" ? undefined : notLike(auditEvents.action, "cloud_storage.%"),
     // Receipt manifests are protected evidence. In particular, a previous

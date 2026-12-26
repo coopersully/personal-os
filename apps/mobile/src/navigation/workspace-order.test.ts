@@ -16,7 +16,8 @@ const pagesIn = (folder: string) => {
 it("knows which addresses open above the workspaces", () => {
   for (const workspace of workspaceOrder.slice(1)) {
     const above = pagesIn(workspace);
-    expect(above.length).toBeGreaterThan(0);
+    // Every page of Notes is inside it.
+    if (workspace !== "notes") expect(above.length).toBeGreaterThan(0);
     for (const page of above) expect(ownerOf(`/${workspace}/${page}`)).toBeNull();
     for (const page of pagesIn(`(workspaces)/${workspace}`))
       expect(ownerOf(`/${workspace}/${page}`)).toBe(workspace);

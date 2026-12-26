@@ -8,6 +8,7 @@ vi.mock("../../theme", () => ({ radius: {} }));
 vi.mock("../decisions/mail-asking", () => ({}));
 vi.mock("../finances/conversation-unread", () => ({}));
 vi.mock("../mail/data", () => ({}));
+vi.mock("../notes/queries", () => ({}));
 vi.mock("../tasks/data", () => ({}));
 vi.mock("../tasks/navigation-counts", () => ({ browseScopes: {} }));
 vi.mock("./navigate", () => ({}));
@@ -18,6 +19,8 @@ it.each([
   ["/tasks?view=today", "/tasks?view=today&priority=high", true],
   ["/tasks?view=today", "/tasks?view=all", false],
   ["/tasks/goals", "/tasks/habits", false],
+  ["/notes/page?id=one", "/notes/page?id=one", true],
+  ["/notes/page?id=one", "/notes/page?id=two", false],
   ["/mail", "/mail?view=all&thread=one", true],
   ["/mail", "/mail?unread=1", false],
   ["/finances/plan", "/finances/plan?view=Budget", true],

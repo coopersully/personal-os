@@ -38,3 +38,5 @@ vi.mock("expo-secure-store", () => ({
   setItemAsync: async () => {},
   deleteItemAsync: async () => {},
 }));
+// And the maker of new ids. A file that asserts an id mocks its own.
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));

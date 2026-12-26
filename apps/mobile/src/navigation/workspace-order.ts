@@ -1,4 +1,4 @@
-export const workspaceOrder = ["index", "tasks", "mail", "finances", "calendar"] as const;
+export const workspaceOrder = ["index", "tasks", "mail", "finances", "calendar", "notes"] as const;
 export type WorkspaceName = (typeof workspaceOrder)[number];
 
 /** Pages whose address starts with a workspace's name but that open above it, from `src/app`. */

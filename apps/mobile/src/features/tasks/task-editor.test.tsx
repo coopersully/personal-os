@@ -10,6 +10,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 vi.mock("./goal-line", () => ({ TaskGoalLine: () => null }));
+vi.mock("../notes/about", () => ({ NotesAbout: () => null }));
 const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,

@@ -16,6 +16,7 @@ const looks: Record<GuideTopic, { icon: IconName; color: (t: Theme) => string }>
   tasks: { icon: "tasks", color: (t) => t.tasks },
   calendar: { icon: "calendar", color: (t) => t.calendar },
   finances: { icon: "finances", color: (t) => t.finances },
+  notes: { icon: "note", color: (t) => t.notes },
   storage: { icon: "cloud", color: () => rowTone.storage },
   memory: { icon: "memory", color: () => rowTone.memory },
   rituals: { icon: "moon", color: () => rowTone.night },
@@ -25,7 +26,7 @@ const looks: Record<GuideTopic, { icon: IconName; color: (t: Theme) => string }>
 };
 const groups: readonly (readonly GuideTopic[])[] = [
   ["basics", "today"],
-  ["mail", "tasks", "calendar", "finances"],
+  ["mail", "tasks", "calendar", "finances", "notes"],
   ["memory", "rituals"],
   ["devices", "upkeep", "access"],
 ];

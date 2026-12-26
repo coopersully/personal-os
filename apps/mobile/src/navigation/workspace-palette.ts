@@ -6,6 +6,7 @@ const navigation = (roles: (typeof colorRoles)["light"]) => ({
   mail: roles.workspaceMail,
   calendar: roles.workspaceCalendar,
   finances: roles.workspaceFinances,
+  notes: roles.workspaceNotes,
   neutral: roles.foregroundSecondary,
 });
 
@@ -22,4 +23,5 @@ export const workspaceTile = {
   tasks: ["#4a1fa8", "#7f4be6"],
   calendar: ["#12408f", "#3f82dc"],
   finances: ["#0f5133", "#2f9a66"],
+  notes: ["#5e3300", "#c98216"],
 } as const;

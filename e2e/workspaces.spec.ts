@@ -8,6 +8,7 @@ const pages = [
   ["/calendar", "Calendar"],
   ["/tasks", "To-do"],
   ["/mail", "Inbox"],
+  ["/notes", "Recent"],
   ["/finances", "Overview"],
   ["/finances/transactions", "Transactions"],
   ["/messages", "Messages"],
@@ -48,6 +49,7 @@ test("every workspace opens from navigation, and Back and reload keep the place"
   for (const [name, heading, path] of [
     ["Tasks", "To-do", /\/tasks$/],
     ["Mail", "Inbox", /\/mail$/],
+    ["Notes", "Recent", /\/notes$/],
     ["Finances", "Overview", /\/finances$/],
     ["Calendar", "Calendar", /\/calendar$/],
   ] as const) {

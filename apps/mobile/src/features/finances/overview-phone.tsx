@@ -6,6 +6,7 @@ import { PictureScreen } from "../../components/picture-screen";
 import { onSky, type SummaryWords, usePictureSummary } from "../../components/picture-summary";
 import { Placeholder } from "../../components/placeholder";
 import { formatClock } from "../calendar/logic";
+import { useShownTimeZone } from "../calendar/shown-zone";
 import { balancesFor, balanceTotal } from "./balances";
 import { cashflowPage } from "./cashflow-data";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
@@ -38,6 +39,7 @@ const openCashFlow = () =>
 /** The verdict and the bills behind it, as the drawing at the top of Overview. */
 function useOverviewPicture(cash: string | null) {
   const { timezone } = useFinance();
+  const clockZone = useShownTimeZone();
   const glance = useFinanceRead(["glance"], (api) => api.getFinanceGlance());
   const payday = usePayday().data;
   const timeZone = glance.data?.timeZone ?? timezone ?? "UTC";
@@ -114,7 +116,7 @@ function useOverviewPicture(cash: string | null) {
         !bills && upcoming.isError
           ? `${detail} The bills on the way can’t be shown right now.`
           : detail,
-      time: formatClock(glance.data.computedAt, timeZone),
+      time: formatClock(glance.data.computedAt, clockZone),
       action: { label: "See bills", onPress: openCashFlow },
     } satisfies SummaryWords,
     picture: {

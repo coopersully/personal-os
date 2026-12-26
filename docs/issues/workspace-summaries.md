@@ -18,7 +18,7 @@ the workspace bar in sight, and approved the
 ## Acceptance
 
 - [x] Tests cover opening once a day, X, Show summary, problems, questions, empty pages and loading.
-- [ ] Seen on an iPhone simulator with a Release build: each page with and without its summary, light and dark.
+- [x] Seen on an iPhone simulator with a Release build: each page with and without its summary, light and dark.
 
 ## Decisions
 

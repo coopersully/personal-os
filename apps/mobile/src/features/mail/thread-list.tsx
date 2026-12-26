@@ -764,6 +764,8 @@ export function MailThreadList({
       : "Filed"
     : (list?.title ?? scopeTitle(scope));
   const firstPage = new Set(threads.data?.pages[0]?.map(({ id }) => id));
+  // The groups go above this list, so its title waits with them instead of being pushed down.
+  const settling = pictured && glance.isPending && threads.isPending;
   /** The phone page above the rows: the groups under a drawing, then this list's own controls. */
   const phoneHead = phone && (
     <View style={{ gap: spacing.md }}>
@@ -782,27 +784,29 @@ export function MailThreadList({
           question={newSender}
         />
       )}
-      <View>
-        <View style={{ minHeight: touchTarget, flexDirection: "row", alignItems: "center" }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            {pictured ? (
-              <InboxSectionTitle title={phoneTitle} />
-            ) : (
-              <Text
-                accessibilityRole="header"
-                numberOfLines={2}
-                maxFontSizeMultiplier={1.6}
-                style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
-              >
-                {phoneTitle}
-              </Text>
-            )}
+      {!settling && (
+        <View>
+          <View style={{ minHeight: touchTarget, flexDirection: "row", alignItems: "center" }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              {pictured ? (
+                <InboxSectionTitle title={phoneTitle} />
+              ) : (
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={2}
+                  maxFontSizeMultiplier={1.6}
+                  style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+                >
+                  {phoneTitle}
+                </Text>
+              )}
+            </View>
+            {options}
           </View>
-          {options}
+          {heading}
+          {filters}
         </View>
-        {heading}
-        {filters}
-      </View>
+      )}
       {!pictured && note}
       {!pictured && counts}
       {!pictured && newSender}

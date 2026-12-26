@@ -16,10 +16,12 @@
   --role-workspace-fill-calendar: #005be6;
   --role-workspace-fill-finances: #007f3d;
   --role-workspace-fill-mail: #d4005a;
+  --role-workspace-fill-notes: #a65f00;
   --role-workspace-fill-tasks: #7928ff;
   --role-workspace-calendar: #005be6;
   --role-workspace-finances: #007f3d;
   --role-workspace-mail: #d4005a;
+  --role-workspace-notes: #a65f00;
   --role-workspace-tasks: #7928ff;
   --role-workspace-today: #202024;
 }
@@ -40,10 +42,12 @@
   --role-workspace-fill-calendar: #005be6;
   --role-workspace-fill-finances: #007f3d;
   --role-workspace-fill-mail: #d4005a;
+  --role-workspace-fill-notes: #a65f00;
   --role-workspace-fill-tasks: #7928ff;
   --role-workspace-calendar: #78aaff;
   --role-workspace-finances: #71d5a0;
   --role-workspace-mail: #ff84b5;
+  --role-workspace-notes: #efbe6a;
   --role-workspace-tasks: #b69aff;
   --role-workspace-today: #fafafa;
 }

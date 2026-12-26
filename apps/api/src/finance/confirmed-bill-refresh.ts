@@ -9,6 +9,7 @@ import {
 } from "@personal-os/database";
 import {
   type FinanceRecurringOccurrencesView,
+  financeSetupBillAnchor,
   financeSetupNextDateAfter,
 } from "@personal-os/domain";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -26,7 +27,7 @@ const shift = (date: string, days: number) =>
 
 /** A posting delay is not a change to the due date. Keep a month-end anchor
  * across shorter months, but respect an explicitly corrected next date. */
-function nextBillDate(bill: Bill, due: string, anchor: string | undefined) {
+function nextBillDate(bill: Bill, due: string, anchor: string) {
   if (bill.cadence === "irregular") return null;
   const next = financeSetupNextDateAfter(due, bill.cadence, shift(due, 1), anchor);
   return next > due ? next : null;
@@ -194,7 +195,8 @@ export async function advanceConfirmedBills(
       bill.nextExpectedDate;
     let due = bill.nextExpectedDate;
     let last = bill.lastObservedDate;
-    const steps: { receipt: Charge; evidence: string[]; next: string }[] = [];
+    let kept = bill.dueAnchorDate;
+    const steps: { receipt: Charge; evidence: string[]; next: string; kept: string }[] = [];
     while (due <= through) {
       let receipt: Charge | undefined;
       let calendarAnchor = anchor;
@@ -238,9 +240,11 @@ export async function advanceConfirmedBills(
         receipt = candidates[0];
       }
       if (!receipt) break;
-      const next = nextBillDate(bill, due, calendarAnchor);
+      // The charge can post late, so its own date never becomes the day the bill is due.
+      kept = financeSetupBillAnchor(due, bill.cadence, kept, calendarAnchor) ?? due;
+      const next = nextBillDate(bill, due, kept);
       if (!next) break;
-      steps.push({ receipt, evidence: evidence.length ? evidence : [receipt.id], next });
+      steps.push({ receipt, evidence: evidence.length ? evidence : [receipt.id], next, kept });
       last = receipt.transactionDate;
       due = next;
     }
@@ -286,6 +290,7 @@ export async function advanceConfirmedBills(
       .update(financeRecurringObligations)
       .set({
         nextExpectedDate: step.next,
+        dueAnchorDate: step.kept,
         lastObservedDate: step.receipt.transactionDate,
         revision: bill.revision + 1,
         scheduleCarry: { from: scheduleTermsRevision(bill), through: bill.revision + 1 },

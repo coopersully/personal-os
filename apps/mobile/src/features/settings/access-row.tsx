@@ -13,6 +13,7 @@ export const accessAreas: Record<
   tasks: { label: "Tasks", detail: "Goals and reminders too", icon: "tasks" },
   calendar: { label: "Calendar", icon: "calendar" },
   finances: { label: "Finances", icon: "finances" },
+  notes: { label: "Notes", detail: "Never your private pages", icon: "note" },
   storage: {
     label: "Cloud storage",
     detail: "Only in the accounts you turn on",

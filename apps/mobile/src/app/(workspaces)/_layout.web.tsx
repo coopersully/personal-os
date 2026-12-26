@@ -7,7 +7,7 @@ export default function BrowserWorkspaces() {
   const active = useContext(WebWorkspaceActive);
   return (
     <Navigator>
-      <WebWorkspaceSlot groups={["finances", "mail", "tasks"]} />
+      <WebWorkspaceSlot groups={["finances", "mail", "notes", "tasks"]} />
       {active && <WorkspaceAddButton browserOwnsTaskCapture />}
     </Navigator>
   );

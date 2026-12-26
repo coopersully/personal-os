@@ -27,6 +27,7 @@ export type WorkspaceSearchResult = {
 export type WorkspaceSearchPage = {
   items: WorkspaceSearchResult[];
   nextOffset: number | null;
-  coverage: "synced";
+  /** `without_message_text`: a mail search that looked only at subjects, people and previews. */
+  coverage: "synced" | "without_message_text";
   unavailable?: Array<"reviews">;
 };

@@ -124,6 +124,8 @@ const protectedResourceMetadata = (request: Request) => ({
     "mail:execute",
     "goals:read",
     "goals:write",
+    "notes:read",
+    "notes:write",
     "automations:read",
     "audit:read",
     "finances:read",

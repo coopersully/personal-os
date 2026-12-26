@@ -1,4 +1,9 @@
-import { type TaskList, type TaskProject, taskDirectoryRecordPath } from "@personal-os/domain";
+import {
+  type NoteSummary,
+  type TaskList,
+  type TaskProject,
+  taskDirectoryRecordPath,
+} from "@personal-os/domain";
 import { useUnstableGlobalHref } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -8,6 +13,7 @@ import type { WorkspaceWithPages } from "../../navigation/workspace-pages";
 import { radius, tabular, useTheme, withAlpha, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailAccounts, useMailUpkeep } from "../mail/data";
+import { noteTitle, useNotes } from "../notes/queries";
 import { containerDirectory } from "../tasks/container-directory";
 import { useTaskResources } from "../tasks/data";
 import { browseScopes, useItemCounts } from "../tasks/navigation-counts";
@@ -29,7 +35,9 @@ function scopeOf(href: string) {
     const value = url.searchParams.get(key) ?? "";
     return key === "view" && value === defaultViews[url.pathname] ? "" : value;
   });
-  return JSON.stringify([url.pathname, ...scope]);
+  // An open note is a destination of its own.
+  const note = url.pathname === "/notes/page" ? url.searchParams.get("id") : null;
+  return JSON.stringify([url.pathname, ...scope, note]);
 }
 
 /** Whether `href` is the destination on screen, whatever filters or record are open in it. */
@@ -352,6 +360,40 @@ function FinanceSidebar() {
   );
 }
 
+function NotesSidebar() {
+  const pages = useNotes({ view: "all", parentId: "none", limit: 100 });
+  const recent = useNotes({ view: "recent", limit: 100 });
+  const pinned = recent.data?.pages.filter(({ pinnedAt }) => pinnedAt) ?? [];
+  const top = pages.data?.pages.filter(({ pinnedAt }) => !pinnedAt) ?? [];
+  const row = (page: NoteSummary) => (
+    <SidebarRow
+      key={page.id}
+      owner="notes"
+      label={noteTitle(page)}
+      icon={page.kind === "collection" ? "grid" : "note"}
+      href={`/notes/page?id=${page.id}`}
+    />
+  );
+  return (
+    <>
+      <SidebarCard wide owner="notes" label="Recent" icon="clock" href="/notes" />
+      {pinned.length > 0 && (
+        <SidebarGroup title="Pinned" id="notes-pinned">
+          {pinned.slice(0, collectionLimit).map(row)}
+        </SidebarGroup>
+      )}
+      <SidebarGroup title="Pages" id="notes-pages">
+        <SidebarRow owner="notes" label="All pages" icon="views" href="/notes/pages" />
+        {top.slice(0, collectionLimit).map(row)}
+      </SidebarGroup>
+      <SidebarGroup title="More">
+        <SidebarRow owner="notes" label="Collections" icon="grid" href="/notes/collections" />
+        <SidebarRow owner="notes" label="Trash" icon="trash" href="/notes/trash" />
+      </SidebarGroup>
+    </>
+  );
+}
+
 /**
  * The per-workspace sidebar: its main destinations as cards, then its collections with their
  * counts. The page title in the app bar names the page, so the sidebar carries no title.
@@ -369,6 +411,8 @@ export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
             <TasksSidebar />
           ) : owner === "mail" ? (
             <MailSidebar />
+          ) : owner === "notes" ? (
+            <NotesSidebar />
           ) : (
             <FinanceSidebar />
           )}

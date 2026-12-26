@@ -19,6 +19,7 @@ import {
   financeAccountFeedsSpending,
   financeOwnedBalanceCents,
   financePaydaySources,
+  financeSetupBillAnchor,
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
   isAwaitedPay,
@@ -164,6 +165,7 @@ export async function readFinanceLeftToSpendRows(
       row.sourceCurrencyCode ??
       (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
     anchorDate: row.anchorTransactionId ? (anchorDate ?? row.lastObservedDate) : null,
+    dueAnchorDate: financeSetupBillAnchor(row.nextExpectedDate, row.cadence, row.dueAnchorDate),
     id: row.id,
     revision: row.revision,
     displayName: row.displayName,
@@ -416,6 +418,7 @@ export async function qualifyPayday(
     ...base,
     horizon: null,
     forecast: null,
+    depositBeforePayday: false,
     left: { ...left, verdict: { state: "unknown", reason } as const },
   });
   if (left.verdict.state === "unknown") return unavailable(left.verdict.reason);
@@ -483,7 +486,9 @@ export async function qualifyPayday(
   const billEvents: { key: string; name: string; date: string; amountCents: number }[] = [];
   const income: { date: string; amount: number; kind: "income" }[] = [];
   const matched = new Set<string>();
-  const anchors = new Map(facts.obligations.map((row) => [row.id, row.anchorDate]));
+  const anchors = new Map(
+    facts.obligations.map((row) => [row.id, row.dueAnchorDate ?? row.anchorDate]),
+  );
   const adjustedBills = new Map<
     string,
     { amountCents: number; nextDate: string; outstanding: true } | null
@@ -679,7 +684,13 @@ export async function qualifyPayday(
     pendingCents,
     reflectedCents,
   };
-  return { ...base, horizon, forecast, left: { ...left, verdict } };
+  return {
+    ...base,
+    horizon,
+    forecast,
+    left: { ...left, verdict },
+    depositBeforePayday: income.some((event) => event.date < horizon),
+  };
 }
 
 /** Called only inside the bounded (one year) projection. Never guess a

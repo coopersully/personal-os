@@ -48,9 +48,10 @@ Ask them in order about one action on one row. The first yes decides.
 | Draft | None | Discard draft |
 | Event | None | Join call, Directions, Block time, Edit, Delete |
 | Transaction | None | Change category, split, This is a refund, edit, Select, remove (made by hand only) |
-| Bill, income | None | Cost, schedule, pause or resume, Mark cancelled |
+| Bill, income | None | Cost, schedule, pause or resume, Not a bill or Not income (only a guess), Mark cancelled |
 | Account | None | Sync, add transaction (made by hand only), edit |
 | Money goal | None | Confirm progress, pause or resume, edit |
+| Note | None | Pin, Move, Move to Trash |
 | Memory | None | That's right (only a guess), Correct it, Move to Trash |
 | The round + in Tasks (iPhone) | None | Task or reminder, List, Project, Habit, Goal |
 

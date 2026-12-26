@@ -8575,6 +8575,144 @@ describe.sequential("finance service", () => {
     ]);
   });
 
+  it("keeps a confirmed month-end bill on its day when February's payment posts late", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Late month end",
+      email: `late-month-end-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const account = await createFinanceService({ db: database.db, now: () => now }).createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      { principal: financePrincipal(userId), requestId: "late-month-end" },
+    );
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "USD" })
+      .where(eq(financeAccounts.id, account.id));
+    await database.db.insert(financeRecurringObligations).values({
+      userId,
+      accountId: account.id,
+      merchant: "Example Power",
+      displayName: "Example Power",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 8_400,
+      amountTolerance: 700,
+      lastObservedDate: "2025-12-31",
+      nextExpectedDate: "2026-01-31",
+      confidence: 10_000,
+      source: "user",
+      status: "active",
+    });
+    const paid = async (transactionDate: string, today: string) => {
+      await database.db.insert(financeTransactions).values({
+        accountId: account.id,
+        amount: 8_400,
+        category: "Utilities",
+        currencyCode: "USD",
+        direction: "expense",
+        merchant: "Example Power",
+        transactionDate,
+        userId,
+      });
+      const service = createFinanceService({
+        db: database.db,
+        now: () => new Date(`${today}T12:00:00Z`),
+      });
+      await service.refreshCashflowInsights(userId);
+      return (await service.listRecurringObligations(userId))[0]?.nextExpectedDate;
+    };
+    // Each payment posts a day or two late, in the month after the one it pays for.
+    expect(await paid("2026-02-01", "2026-02-02")).toBe("2026-02-28");
+    expect(await paid("2026-03-02", "2026-03-03")).toBe("2026-03-31");
+    expect(await paid("2026-04-01", "2026-04-02")).toBe("2026-04-30");
+  });
+
+  it("never guesses a bill or income again after the person says it is not one", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Wrong guesses",
+      email: `wrong-guesses-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "wrong-guesses" };
+    const at = (today: string) =>
+      createFinanceService({ db: database.db, now: () => new Date(`${today}T12:00:00Z`) });
+    const account = await at("2026-05-20").createAccount(
+      {
+        currencyCode: "USD",
+        balance: 5_000,
+        institution: "Bank",
+        kind: "cash",
+        name: "Checking",
+        provider: "manual",
+      },
+      context,
+    );
+    const add = (dates: string[]) =>
+      database.db.insert(financeTransactions).values(
+        dates.flatMap((transactionDate) => [
+          {
+            accountId: account.id,
+            amount: 8_400,
+            category: "Utilities",
+            currencyCode: "USD",
+            direction: "expense" as const,
+            merchant: "Example Power",
+            transactionDate,
+            userId,
+          },
+          {
+            accountId: account.id,
+            amount: 90_000,
+            category: "Income",
+            currencyCode: "USD",
+            direction: "income" as const,
+            merchant: "Harbor Corner Payroll",
+            transactionDate,
+            userId,
+          },
+        ]),
+      );
+    const read = async (service: ReturnType<typeof at>) => ({
+      income: await service.listIncomeStreams(userId),
+      bills: await service.listRecurringObligations(userId),
+    });
+    await add(["2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15", "2026-05-15"]);
+    const may = at("2026-05-20");
+    await may.refreshCashflowInsights(userId);
+    const guessed = await read(may);
+    expect(guessed.income).toMatchObject([{ source: "inferred" }]);
+    expect(guessed.bills).toMatchObject([{ source: "inferred" }]);
+    for (const [itemType, item, operation] of [
+      ["income", guessed.income[0], "pause"],
+      ["obligation", guessed.bills[0], "cancel"],
+    ] as const) {
+      if (!item?.revision) throw new Error("Missing guess.");
+      await may.manageFinanceRecurringItem(
+        {
+          operation,
+          itemType,
+          itemId: item.id,
+          expectedRevision: item.revision,
+          idempotencyKey: `wrong-${itemType}`,
+        },
+        await loadFinanceAuthorization({ db: database.db, ...context }),
+      );
+    }
+    await add(["2026-06-15", "2026-07-15"]);
+    const july = at("2026-07-20");
+    await july.refreshCashflowInsights(userId);
+    const later = await read(july);
+    expect(later.income).toMatchObject([{ source: "user", status: "paused" }]);
+    expect(later.bills).toMatchObject([{ source: "user", status: "cancelled" }]);
+  });
+
   it("keeps real bills and withdraws ones that were habits, ended or left with their account", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

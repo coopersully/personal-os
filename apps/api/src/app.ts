@@ -187,6 +187,8 @@ import { createMailStewardshipService } from "./mail-stewardship-service.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
 import { createNativePushService } from "./native-push-service.js";
 import { createApnsTransport } from "./native-push-transport.js";
+import { createNoteRecords } from "./notes/records.js";
+import { createNotesService } from "./notes/service.js";
 import { createNotificationService } from "./notification-service.js";
 import { createOAuthService } from "./oauth-service.js";
 import { type OAuthTokenError, oauthTokenError, readOAuthTokenForm } from "./oauth-token-error.js";
@@ -238,6 +240,7 @@ import { registerManagedMailHostRoutes } from "./routes/mail-hosts.js";
 import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
+import { registerNotesRoutes } from "./routes/notes.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerObservationRoutes } from "./routes/observations.js";
 import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
@@ -1929,6 +1932,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/mail/*", authenticate);
   app.use("/v1/goals/*", authenticate);
   app.use("/v1/goals", authenticate);
+  app.use("/v1/notes/*", authenticate);
   const authenticateKnowledge: MiddlewareHandler<AppEnv> = async (context, next) => {
     context.header("Cache-Control", "no-store");
     return authenticate(context, next);
@@ -2481,6 +2485,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     tags: knowledgeTags,
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
+  registerNotesRoutes({
+    app,
+    notes: createNotesService({ db: dependencies.db, now }),
+    records: createNoteRecords(dependencies.db),
+    mutationContext,
+  });
   registerObservationRoutes(app, dependencies.db);
   registerHabitRoutes({
     app,

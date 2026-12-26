@@ -51,10 +51,31 @@ export function cashflowDate(date: string) {
   });
 }
 
-export function recurringSummary(item: RecurringItem) {
-  return `${cadenceLabel(item.cadence)} · ${
-    item.nextExpectedDate ? `Next ${cashflowDate(item.nextExpectedDate)}` : "Date not established"
-  }`;
+/** Still running, or waiting for the person to confirm it. */
+export const isOpenItem = (item: RecurringItem) =>
+  item.status === "active" || item.status === "needs_review";
+
+/** How often an item repeats and, while it runs, its date. A date that has passed isn't next. */
+export function recurringSummary(item: RecurringItem, today: string | null) {
+  const cadence = cadenceLabel(item.cadence);
+  if (!isOpenItem(item)) return cadence;
+  const date = item.nextExpectedDate;
+  if (!date) return `${cadence} · Date not established`;
+  return `${cadence} · ${today && date < today ? "Expected" : "Next"} ${cashflowDate(date)}`;
+}
+
+/** The open items, confirmed ones first, apart from the paused and cancelled ones. */
+export function splitItems<T extends RecurringItem>(items: readonly T[]) {
+  return {
+    open: [
+      ...items.filter((item) => item.status === "active"),
+      ...items.filter((item) => item.status === "needs_review"),
+    ],
+    closed: [
+      ...items.filter((item) => item.status === "paused"),
+      ...items.filter((item) => item.status === "cancelled"),
+    ],
+  };
 }
 
 /** Moves a calendar date by whole days. */

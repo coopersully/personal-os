@@ -19,6 +19,6 @@ export function isOffScreen(key: readonly unknown[]) {
   return (
     open !== null &&
     owner !== open &&
-    ["tasks", "mail", "finances", "calendar"].includes(String(owner))
+    ["tasks", "mail", "finances", "calendar", "notes"].includes(String(owner))
   );
 }

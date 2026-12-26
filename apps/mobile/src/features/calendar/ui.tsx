@@ -1,6 +1,6 @@
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
-import { createContext, type PropsWithChildren, useContext } from "react";
+import { createContext, type PropsWithChildren } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Copy as SharedCopy } from "../../components/copy";
@@ -8,8 +8,8 @@ import { FormSave } from "../../components/forms/form-save";
 import { Arrive } from "../../components/motion";
 import { Segments as SharedSegments } from "../../components/segments";
 import { radius, spacing, useTheme } from "../../theme";
-import { EventRecordRow } from "./held-event";
 import { eventPlace, eventTimeLabel, fallbackEventColor } from "./logic";
+import { rememberOccurrence } from "./opened-occurrence";
 
 export type CalendarsById = ReadonlyMap<string, Calendar>;
 
@@ -17,7 +17,11 @@ export function eventColor(event: CalendarEvent, calendars: CalendarsById) {
   return calendars.get(event.calendarId)?.color ?? fallbackEventColor;
 }
 
+/** The line that marks the present moment in a day. */
+export const nowColor = "#d4005a";
+
 export function openEvent(event: CalendarEvent) {
+  rememberOccurrence(event);
   router.push({ pathname: "/calendar-event", params: { id: event.id } });
 }
 
@@ -71,29 +75,6 @@ export function Copy({ children }: PropsWithChildren) {
 }
 
 export { SectionTitle } from "../../components/copy";
-
-export function EventRow({
-  event,
-  day,
-  timeZone,
-  calendars,
-}: {
-  event: CalendarEvent;
-  day: LocalDate;
-  timeZone: string;
-  calendars: CalendarsById;
-}) {
-  const open = useContext(CalendarEventNavigation);
-  return (
-    <EventRecordRow
-      event={event}
-      title={event.title}
-      subtitle={eventSummary(event, day, timeZone, calendars)}
-      leading={<CalendarDot color={eventColor(event, calendars)} />}
-      onPress={() => open(event)}
-    />
-  );
-}
 
 export function Segments<T extends string>(props: {
   value: T;

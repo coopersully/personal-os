@@ -27,6 +27,7 @@ import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { NotesAbout } from "../notes/about";
 import { SharedTaskSection } from "../sharing/assign";
 import { useSharedProject } from "../sharing/data";
 import { useLeaveGuard } from "../shell/leave-guard";
@@ -870,6 +871,9 @@ function TaskEditor({
             )}
           </MoreOptions>
           {task && kind === "task" && !deleted && <TaskGoalLine task={task} disabled={busy} />}
+          {task && kind === "task" && !deleted && (
+            <NotesAbout record={{ kind: "task", id: task.id }} />
+          )}
         </View>
         {resources.lists.isError && kind === "task" && (
           <Action label="Retry lists" onPress={() => void resources.lists.refetch()} />

@@ -1,5 +1,5 @@
 {
-  "id": "c6a6646c-fb33-487e-8543-4a6a98d79a0d",
+  "id": "dbc59ff0-a52e-4dc5-9f18-770d7a47e17d",
   "prevId": "413fc1ac-e978-47b9-b680-90b023783ebd",
   "version": "7",
   "dialect": "postgresql",
@@ -3479,25 +3479,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "files_computer_id": {
-          "name": "files_computer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "files_held_at": {
-          "name": "files_held_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "files_blocked": {
-          "name": "files_blocked",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3569,19 +3550,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "cloud_storage_accounts_files_computer_id_computers_id_fk": {
-          "name": "cloud_storage_accounts_files_computer_id_computers_id_fk",
-          "tableFrom": "cloud_storage_accounts",
-          "tableTo": "computers",
-          "columnsFrom": [
-            "files_computer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -28977,6 +28945,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "mail_messages_received_idx": {
+          "name": "mail_messages_received_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -34356,6 +34345,21 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "oauth_refresh_tokens_access_token_idx": {
+          "name": "oauth_refresh_tokens_access_token_idx",
+          "columns": [
+            {
+              "expression": "access_token_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -359,7 +359,7 @@ export function PageChip({
         opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
-      {icon && <Icon name={icon} size={16} color={color} />}
+      {icon && <Icon name={icon} size={16} filled={on} color={color} />}
       <Text style={{ color, fontSize: 14 }}>{label}</Text>
     </Pressable>
   );

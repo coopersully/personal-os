@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { lastAnnouncement } from "../../components/feedback-store";
 import { FinanceDecisionStack } from "./finance-stack";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -15,18 +16,6 @@ vi.mock("@tanstack/react-query", async () => {
 });
 vi.mock("react-native", async () => import("../../../test/native"));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
-vi.mock("../../components/dashboard-ui", () => ({
-  CardActionsDropdown: ({
-    actions,
-  }: {
-    actions: { id: string; label: string; disabled?: boolean; onPress: () => void }[];
-  }) =>
-    actions.map((action) => (
-      <button key={action.id} type="button" disabled={action.disabled} onClick={action.onPress}>
-        {action.label}
-      </button>
-    )),
-}));
 vi.mock("../finances/ui", () => ({
   ReadState: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -61,6 +50,17 @@ afterEach(() => {
   h.owner = "demo";
   vi.clearAllMocks();
 });
+
+/** The card names its record on the picture, which also opens the rest of it. */
+const named = (thing: string) => ({ name: (words: string) => words.startsWith(`${thing}. `) });
+const findThing = (thing: string) => screen.findByRole("button", named(thing));
+const getThing = (thing: string) => screen.getByRole("button", named(thing));
+const queryThing = (thing: string) => screen.queryByRole("button", named(thing));
+
+function remindTomorrow() {
+  fireEvent.click(screen.getByRole("button", { name: "More decision actions" }));
+  fireEvent.click(screen.getByText("Remind me tomorrow"));
+}
 
 const categoryId = "f1000000-0000-4000-8000-0000000001a8";
 const proposal = { type: "confirm_classification", categoryId };
@@ -102,9 +102,9 @@ it("stacks Finance category decisions and accepts the top one through the review
     resolution: { ...proposal, answer: "Use Groceries" },
   });
   mount();
-  await screen.findByText("Market · $22.00");
+  await findThing("Market · $22.00");
   expect(screen.getByText("1 of 2")).toBeVisible();
-  expect(screen.queryByText("Cafe · $22.00")).toBeNull();
+  expect(queryThing("Cafe · $22.00")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Accept: Use Groceries?" }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Category accepted", { id: "toast-1" }),
@@ -113,8 +113,8 @@ it("stacks Finance category decisions and accepts the top one through the review
     "one",
     expect.objectContaining({ resolution: proposal, answer: "Use Groceries" }),
   );
-  await screen.findByText("Cafe · $22.00");
-  expect(screen.queryByText("Market · $22.00")).toBeNull();
+  await findThing("Cafe · $22.00");
+  expect(queryThing("Market · $22.00")).toBeNull();
   // This answer recorded no inverse (no undo window in its provenance), so no Undo.
   expect(h.toast.success.mock.calls[0]?.[1]).not.toHaveProperty("action");
   expect(screen.queryByText("Category accepted")).toBeNull();
@@ -127,14 +127,14 @@ it("keeps a declined card that couldn't be confirmed and defers one until tomorr
   h.answerFinanceReview.mockRejectedValue(new Error("offline"));
   h.getFinanceReviewHistoryItem.mockResolvedValue({ status: "open", revision: "1" });
   mount();
-  await screen.findByText("Market · $22.00");
+  await findThing("Market · $22.00");
   fireEvent.click(screen.getByRole("button", { name: "Decline: Use Groceries?" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm this decision. You can retry.", {
       id: "toast-1",
     }),
   );
-  expect(screen.getByText("Market · $22.00")).toBeVisible();
+  expect(getThing("Market · $22.00")).toBeVisible();
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
 
   h.deferWorkspaceDecision.mockResolvedValue({ date: "2026-12-17" });
@@ -142,7 +142,7 @@ it("keeps a declined card that couldn't be confirmed and defers one until tomorr
     date: "2026-12-17",
     deferred: [{ workspace: "finances", id: "one", revision: "1" }],
   });
-  fireEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
+  remindTomorrow();
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Hidden until tomorrow", { id: "toast-1" }),
   );
@@ -181,15 +181,15 @@ it("keeps the card and reports one error when a reminder can't be confirmed", as
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
   h.deferWorkspaceDecision.mockRejectedValue(new Error("offline"));
   mount();
-  await screen.findByText("Market · $22.00");
-  fireEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
+  await findThing("Market · $22.00");
+  remindTomorrow();
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith(
       "Couldn’t confirm the reminder. Refresh and try again.",
       { id: "toast-1" },
     ),
   );
-  expect(screen.getByText("Market · $22.00")).toBeVisible();
+  expect(getThing("Market · $22.00")).toBeVisible();
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
 });
 
@@ -218,6 +218,7 @@ it("shows the proposal's meaning and the person's note, and declines through the
   });
   mount();
   expect(await screen.findByText("Weekly groceries")).toBeVisible();
+  fireEvent.click(getThing("Market · $22.00"));
   expect(screen.getByText("Your note · Shared with Sam")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Decline: Use Groceries?" }));
   await waitFor(() =>
@@ -247,7 +248,7 @@ it("offers Undo while the answer can be undone and reopens the card through the 
     resolutionProvenance: { actorType: "user", undo: { until } },
   });
   mount();
-  await screen.findByText("Market · $22.00");
+  await findThing("Market · $22.00");
   fireEvent.click(screen.getByRole("button", { name: "Accept: Use Groceries?" }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
@@ -258,7 +259,7 @@ it("offers Undo while the answer can be undone and reopens the card through the 
       }),
     ),
   );
-  await waitFor(() => expect(screen.queryByText("Market · $22.00")).toBeNull());
+  await waitFor(() => expect(queryThing("Market · $22.00")).toBeNull());
   h.undoFinanceReviewAnswer.mockImplementation(async () => {
     resolved = false;
   });
@@ -267,7 +268,7 @@ it("offers Undo while the answer can be undone and reopens the card through the 
   act(() => action.onClick());
   await waitFor(() => expect(lastAnnouncement().text).toBe("Change undone"));
   expect(h.undoFinanceReviewAnswer).toHaveBeenCalledWith("one", { expectedRevision: "3" });
-  await screen.findByText("Market · $22.00");
+  await findThing("Market · $22.00");
   expect(screen.queryByText(/Change undone|Category accepted/)).toBeNull();
 });
 
@@ -287,7 +288,7 @@ it("offers no Undo when the answer recorded no inverse", async () => {
     resolutionProvenance: { actorType: "user" },
   });
   mount();
-  await screen.findByText("Market · $22.00");
+  await findThing("Market · $22.00");
   fireEvent.click(screen.getByRole("button", { name: "Decline: Use Groceries?" }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Proposal declined", { id: "toast-1" }),
@@ -302,7 +303,8 @@ it("keeps a note on the same purchase during a reorder and drops it when another
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   mount(client);
-  fireEvent.click(await screen.findByRole("button", { name: "Add info" }));
+  fireEvent.click(await findThing("Market · $22.00"));
+  fireEvent.click(screen.getByRole("button", { name: "Add info" }));
   fireEvent.change(screen.getByLabelText("Transaction note"), {
     target: { value: "Company card" },
   });
@@ -312,11 +314,12 @@ it("keeps a note on the same purchase during a reorder and drops it when another
   }
   await poll([cafe, market]);
   await screen.findByText("1 of 2");
-  expect(screen.getByText("Market · $22.00")).toBeVisible();
+  expect(getThing("Market · $22.00")).toBeVisible();
   expect(screen.getByLabelText("Transaction note")).toHaveValue("Company card");
   await poll([cafe]);
-  await screen.findByText("Cafe · $22.00");
+  await findThing("Cafe · $22.00");
   expect(screen.queryByLabelText("Transaction note")).toBeNull();
+  fireEvent.click(getThing("Cafe · $22.00"));
   fireEvent.click(screen.getByRole("button", { name: "Add info" }));
   expect(screen.getByLabelText("Transaction note")).toHaveValue("");
   expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
@@ -330,11 +333,13 @@ it("discards a draft on a new proposal revision or account, even when the transa
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = mount(client);
-  fireEvent.click(await screen.findByRole("button", { name: "Add info" }));
+  fireEvent.click(await findThing("Market · $22.00"));
+  fireEvent.click(screen.getByRole("button", { name: "Add info" }));
   fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "Secret" } });
   h.getFinanceInbox.mockResolvedValue({ data: [{ ...market, revision: "3" }] });
   await act(() => client.invalidateQueries({ queryKey: ["decisions", "demo", "finances"] }));
   await waitFor(() => expect(screen.queryByLabelText("Transaction note")).toBeNull());
+  fireEvent.click(getThing("Market · $22.00"));
   fireEvent.click(screen.getByRole("button", { name: "Add info" }));
   expect(screen.getByLabelText("Transaction note")).toHaveValue("");
   fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New secret" } });
@@ -344,7 +349,8 @@ it("discards a draft on a new proposal revision or account, even when the transa
       <FinanceDecisionStack />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Add info" }));
+  fireEvent.click(await findThing("Market · $22.00"));
+  fireEvent.click(screen.getByRole("button", { name: "Add info" }));
   expect(screen.getByLabelText("Transaction note")).toHaveValue("");
   expect(h.answerFinanceReview).not.toHaveBeenCalled();
 });
@@ -392,10 +398,11 @@ it("settles several records with one answer, leaving out what the person uncheck
   batch();
   mount();
   expect(await screen.findByText("Use Travel for 3 transactions?")).toBeVisible();
-  expect(screen.getByText("Air Co · $66.00")).toBeVisible();
+  expect(getThing("Air Co · $66.00")).toBeVisible();
   expect(screen.queryByText(/1 of 2/)).toBeNull();
+  fireEvent.click(getThing("Air Co · $66.00"));
   fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
-  expect(screen.getByText("Air Co · $44.00")).toBeVisible();
+  expect(getThing("Air Co · $44.00")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 2 transactions?" }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
@@ -406,7 +413,7 @@ it("settles several records with one answer, leaving out what the person uncheck
   expect(answered()).toEqual(["one", "three"]);
   // The one left out returns as its own question.
   expect(await screen.findByText("Use Travel?")).toBeVisible();
-  expect(screen.getByText("Checking · 2026-12-15")).toBeVisible();
+  expect(screen.getByText(/^Checking · Dec 15/)).toBeVisible();
   const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
   act(() => action.onClick());
   await waitFor(() =>
@@ -423,12 +430,13 @@ it("never lets a batch answer nothing, and defers only what is included", async 
   h.deferWorkspaceDecision.mockResolvedValue({ date: "2026-12-17" });
   mount();
   await screen.findByText("Use Travel for 3 transactions?");
+  fireEvent.click(getThing("Air Co · $66.00"));
   for (const date of ["2026-12-14", "2026-12-15"])
     fireEvent.click(screen.getByRole("checkbox", { name: `Include ${date}, $22.00` }));
   expect(screen.getByText("Use Travel for 1 transaction?")).toBeVisible();
   expect(screen.getByRole("checkbox", { name: "Include 2026-12-16, $22.00" })).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
-  fireEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
+  remindTomorrow();
   await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
   expect(h.deferWorkspaceDecision.mock.calls.map(([ref]) => ref.id)).toEqual(["two", "three"]);
 });

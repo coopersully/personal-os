@@ -24,24 +24,34 @@ export const rowTone = {
 };
 
 /** A row's leading icon: a white glyph on a tile in Settings on iPhone, a line icon elsewhere. */
-export function RowIcon({ name, color }: { name: IconName; color?: string }) {
+export function RowIcon({
+  name,
+  color,
+  filled = false,
+}: {
+  name: IconName;
+  color?: string;
+  filled?: boolean;
+}) {
   const t = useTheme();
   const tiles = useRowTiles();
   const accent = useSettingsAccentColor(rowTone.gray, rowTone.gray);
   return tiles ? (
-    <RowTile icon={name} color={color ?? accent} />
+    <RowTile icon={name} filled={filled} color={color ?? accent} />
   ) : (
-    <Icon name={name} color={color ?? t.secondary} size={22} />
+    <Icon name={name} filled={filled} color={color ?? t.secondary} size={22} />
   );
 }
 
 export function RowTile({
   icon,
   color,
+  filled = false,
   size = 36,
 }: {
   icon: IconName;
   color: string;
+  filled?: boolean;
   size?: number;
 }) {
   return (
@@ -57,7 +67,7 @@ export function RowTile({
         backgroundColor: color,
       }}
     >
-      <Icon name={icon} color="#ffffff" size={size > 36 ? 28 : 20} />
+      <Icon name={icon} filled={filled} color="#ffffff" size={size > 36 ? 28 : 20} />
     </View>
   );
 }

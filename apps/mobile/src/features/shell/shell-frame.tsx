@@ -4,6 +4,8 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import { useAccountMenu } from "../../components/account-menu";
 import { actionToast } from "../../components/action-toast";
 import { Dropdown } from "../../components/dropdown";
+import { HeaderBackdrop } from "../../components/header-backdrop";
+import { HeaderRoom } from "../../components/header-room";
 import { Icon, type IconName } from "../../components/icons";
 import { ShellSidebarOpen, ShellTitle } from "../../components/shell-title";
 import {
@@ -123,7 +125,7 @@ export function ShellRail() {
         {access.full ? (
           <RailLink
             label="Messages"
-            icon="reply"
+            icon="comment"
             href="/messages"
             active={path === "/messages" || path.endsWith("/messages")}
             tint={t.ink}
@@ -260,6 +262,7 @@ export function ShellFrame({
       {controls.sidebarOpen && paged ? <ShellSidebar owner={paged} /> : null}
       <View style={styles.column}>
         <View role="banner" style={styles.appBar}>
+          <HeaderBackdrop height={appBarHeight} />
           {title ? (
             <Text
               accessibilityRole="header"
@@ -287,11 +290,14 @@ export function ShellFrame({
         <View role="main" style={styles.content}>
           {/* The row is in flow on web. Only the fade extends into the page. */}
           <WorkspaceClearance.Provider value={showDock ? dockOverlap(path) : 0}>
-            <ShellTitle.Provider value={!!title}>
-              <ShellSidebarOpen.Provider value={controls.sidebarOpen}>
-                {children}
-              </ShellSidebarOpen.Provider>
-            </ShellTitle.Provider>
+            {/* A page that scrolls passes behind the app bar. */}
+            <HeaderRoom value={appBarHeight}>
+              <ShellTitle.Provider value={!!title}>
+                <ShellSidebarOpen.Provider value={controls.sidebarOpen}>
+                  {children}
+                </ShellSidebarOpen.Provider>
+              </ShellTitle.Provider>
+            </HeaderRoom>
           </WorkspaceClearance.Provider>
         </View>
         {showDock ? (
@@ -312,6 +318,7 @@ export function ShellFrame({
   );
 }
 
+const appBarHeight = 56;
 const styles = StyleSheet.create({
   frame: { flexDirection: "row", flexShrink: 0 },
   rail: {
@@ -337,7 +344,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   column: { flex: 1, minWidth: 0, minHeight: 0 },
-  appBar: { zIndex: 20, flexDirection: "row", alignItems: "center", paddingRight: 12 },
+  appBar: {
+    zIndex: 20,
+    height: appBarHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingRight: 12,
+  },
   header: { flex: 1, minWidth: 0 },
   pageTitle: { flexShrink: 1, maxWidth: 320, paddingLeft: 20, fontSize: 20, fontWeight: "700" },
   content: { flex: 1, minHeight: 0 },

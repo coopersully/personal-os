@@ -26,7 +26,14 @@ export function InlineOptions({
           onPress={() => onChange(option.value)}
           style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.md }}
         >
-          {option.icon && <Icon name={option.icon} color={t.secondary} size={20} />}
+          {option.icon && (
+            <Icon
+              name={option.icon}
+              filled={value === option.value}
+              color={t.secondary}
+              size={20}
+            />
+          )}
           <Text style={{ flex: 1, color: t.ink, fontSize: 16 }}>{option.label}</Text>
           {value === option.value && <Icon name="save" color={accent} size={20} />}
         </Pressable>

@@ -2,14 +2,13 @@ import { financeGlanceDayWords } from "@personal-os/domain";
 import { Pressable, Text, View } from "react-native";
 import { PictureScreen } from "../../components/picture-screen";
 import { useTheme } from "../../theme";
-import { DecisionStack } from "../decisions/decision-stack";
-import { paydayCards, paydayMoney, wholeDollars } from "../decisions/payday-cards";
+import { paydayMoney, wholeDollars } from "../decisions/payday-cards";
 import { useUpcoming } from "./data";
 import {
   count,
   holdingWords,
   nothingToAsk,
-  PaycheckQuestion,
+  PaydayDecisions,
   paydayPicture,
   paydayWords,
   skippedGoals,
@@ -140,7 +139,7 @@ function Pill({
 /** Payday on iPhone: the sun, one question per goal, and what the paycheck already covers. */
 export function PaydayPhone({ tabBar = false }: { tabBar?: boolean }) {
   useFinancePageRefresh("Payday");
-  const { query, owner, busy, moved, askAgain, decide } = usePaydayChanges();
+  const { query, busy, moved, askAgain, decide } = usePaydayChanges();
   const { data } = query;
   const skipped = data ? skippedGoals(data) : [];
   return (
@@ -152,8 +151,7 @@ export function PaydayPhone({ tabBar = false }: { tabBar?: boolean }) {
       <ReadState query={query}>
         {data && (
           <>
-            <PaycheckQuestion />
-            <DecisionStack decisions={paydayCards(owner, data)} decide={decide} />
+            <PaydayDecisions data={data} decide={decide} />
             <Covered data={data} />
             {data.state === "ready" && !data.decisions.length && !data.holds.length && (
               <SheetNote>{nothingToAsk(data)}</SheetNote>

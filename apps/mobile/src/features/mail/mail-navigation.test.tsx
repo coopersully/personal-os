@@ -6,6 +6,7 @@ import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { InboxControls } from "./inbox-controls";
 import { MailNavigation } from "./mail-navigation.ios";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -87,9 +88,14 @@ vi.mock("./filter-menu", () => ({
   ),
 }));
 const unread = vi.hoisted(() => ({ count: 0 }));
-const queue = vi.hoisted(() => ({ rows: [] as unknown[], deferrals: { data: {} } }));
-vi.mock("../decisions/mail-queue", () => ({ useMailQueue: () => queue }));
+const queue = vi.hoisted(() => ({ rows: [] as unknown[] }));
 const host = vi.hoisted(() => ({ active: true }));
+vi.mock("../decisions/mail-asking", () => ({
+  useMailDecisionCount: () => ({
+    agent: { active: host.active, pending: false },
+    count: queue.rows.length,
+  }),
+}));
 vi.mock("./data", () => ({
   useMailUpkeep: () => ({ data: { schedules: host.active ? [{ state: "active" }] : [] } }),
   useMail: () => ({ owner: "me" }),
@@ -174,6 +180,7 @@ it("starts with every inbox checked, updates the dock title and composes from th
   expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
     "Decisions",
     "Inbox",
+    "Sorted",
     "Chat",
   ]);
 });
@@ -197,15 +204,39 @@ it("never badges the inbox with an unread count, which is not an ask", () => {
   }
 });
 
-it("needs no bar until a Mail agent brings Decisions and Chat", () => {
+it("has only Inbox and Sorted until a Mail agent brings Decisions and Chat", () => {
   host.active = false;
   try {
     render(<MailNavigation />);
-    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
+      "Inbox",
+      "Sorted",
+    ]);
     expect(screen.getByRole("button", { name: "New message" })).toBeTruthy();
-    expect(screen.getByLabelText("Page clearance")).toHaveTextContent("0");
+    expect(screen.getByLabelText("Page clearance")).not.toHaveTextContent(/^0$/);
   } finally {
     host.active = true;
+  }
+});
+
+it("brings Decisions without an agent only while a new sender waits", () => {
+  host.active = false;
+  queue.rows = [{}];
+  nav.path = "/mail/review";
+  try {
+    const view = render(<MailNavigation />);
+    expect(screen.getByRole("tab", { name: "Decisions, 1 pending" })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Chat" })).toBeNull();
+    nav.path = "/mail";
+    queue.rows = [];
+    view.rerender(<MailNavigation />);
+    expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "Inbox",
+      "Sorted",
+    ]);
+  } finally {
+    host.active = true;
+    queue.rows = [];
   }
 });
 

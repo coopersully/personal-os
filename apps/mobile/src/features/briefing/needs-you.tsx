@@ -120,16 +120,21 @@ export function NeedsYou({
   glance,
   data,
   bleed,
+  asked = [],
 }: {
   glance: TodayGlance;
   data: Data;
   /** The page's side space, which the row of letters runs through. */
   bleed: number;
+  /** Rows, by the start of their id, that the decision stack already asks about. */
+  asked?: readonly string[];
 }) {
   const t = useTheme();
   const settled = useSettled();
-  const rows = glance.needsYou
-    .filter((item) => item.kind !== "decision")
+  const listed = glance.needsYou.filter((item) => item.kind !== "decision");
+  const inStack = listed.filter((item) => asked.some((id) => item.id.startsWith(id)));
+  const rows = listed
+    .filter((item) => !inStack.includes(item))
     .slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
   const more = glance.more ?? [];
   if (!rows.length && !more.length) return null;
@@ -141,7 +146,7 @@ export function NeedsYou({
   // Older servers send only a total, which cannot say where the rest are.
   const uncounted = glance.more
     ? 0
-    : glance.verdict.count - rows.length - todayDecisions(glance).length;
+    : glance.verdict.count - rows.length - inStack.length - todayDecisions(glance).length;
   const letter = (item: TodayGlanceItem) => (
     <LetterCard
       from={{ name: item.person ?? null, address: item.personAddress ?? item.person ?? "" }}

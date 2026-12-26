@@ -5,6 +5,7 @@ vi.mock("expo-router", () => ({ useUnstableGlobalHref: vi.fn() }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../navigation/workspace-motion", () => ({}));
 vi.mock("../../theme", () => ({ radius: {} }));
+vi.mock("../decisions/mail-asking", () => ({}));
 vi.mock("../finances/conversation-unread", () => ({}));
 vi.mock("../mail/data", () => ({}));
 vi.mock("../notes/queries", () => ({}));

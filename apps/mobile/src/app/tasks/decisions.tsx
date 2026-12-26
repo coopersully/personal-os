@@ -10,8 +10,11 @@ export default function TasksDecisionsRoute() {
   const returnTo = routeParam(params.return);
   return (
     <DecisionsPage workspace="tasks">
-      {review && <ItemReview key={review} workspace="tasks" item={review} returnTo={returnTo} />}
-      <WorkspaceDecisions workspace="tasks" />
+      {review ? (
+        <ItemReview key={review} workspace="tasks" item={review} returnTo={returnTo} />
+      ) : (
+        <WorkspaceDecisions workspace="tasks" />
+      )}
     </DecisionsPage>
   );
 }

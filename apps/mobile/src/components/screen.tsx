@@ -3,6 +3,7 @@ import { Platform, type ScrollViewProps, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
 import { PageProblems } from "./feedback-places";
+import { useHeaderRoom } from "./header-room";
 import { KeyboardScrollView } from "./keyboard-scroll-view";
 import { PageRefreshIndicator, PageRefreshMark, usePageRefresh } from "./page-refresh";
 import { WorkspaceClearance } from "./workspace-clearance";
@@ -18,6 +19,7 @@ export function Screen({
   bounces = true,
   fadingScrollbar = false,
   tabBar = false,
+  held = false,
   onScroll,
   onRefresh,
   refreshScope,
@@ -32,6 +34,8 @@ export function Screen({
   fadingScrollbar?: boolean;
   /** The page sits under the workspace dock, which floats over the bottom of the page. */
   tabBar?: boolean;
+  /** A summary lies over the page, which waits at its top. */
+  held?: boolean;
   onScroll?: ScrollViewProps["onScroll"];
   onRefresh?: () => Promise<unknown>;
   /**
@@ -47,6 +51,7 @@ export function Screen({
     : styles.content;
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
   const clearance = useContext(WorkspaceClearance);
   const bottom = Math.max(
     insets.bottom,
@@ -55,35 +60,39 @@ export function Screen({
   );
   return (
     <View
+      // Without a view of its own, iOS doesn't find the scroll view and draws a line under the header.
+      collapsable={false}
       style={{
         flex: 1,
         backgroundColor: backgroundColor ?? theme.canvas,
         paddingTop: 0,
+        ...(scroll && room.up),
       }}
     >
       <View style={{ flex: 1, overflow: "hidden" }}>
         {scroll ? (
           <KeyboardScrollView
+            style={room.clear}
             bounces={bounces}
+            held={held}
             {...(Platform.OS === "web" && fadingScrollbar ? { dataSet: { fadingScroll: "" } } : {})}
             refreshControl={
               refresh.enabled ? (
-                <PageRefreshIndicator refresh={refresh} offset={headerInset} />
+                <PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />
               ) : undefined
             }
             onScroll={onScroll}
-            scrollIndicatorInsets={{ top: headerInset }}
-            contentInsetAdjustmentBehavior={headerInset > 0 ? "never" : "automatic"}
+            {...room.scroll}
             contentContainerStyle={[
               edgeToEdge ? styles.edgeContent : content,
               {
-                paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
+                paddingTop: room.top + (edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16)),
                 paddingBottom: Math.max(bottom, 20),
               },
             ]}
           >
             {refresh.enabled && (
-              <PageRefreshMark refreshing={refresh.refreshing} top={headerInset} />
+              <PageRefreshMark refreshing={refresh.refreshing} top={headerInset + room.top} />
             )}
             {!edgeToEdge && <PageProblems />}
             {children}

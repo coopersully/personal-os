@@ -2,12 +2,11 @@ import { formatMorningMinute, type TodayGlance, type TodaySetup } from "@persona
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { Icon } from "../../components/icons";
 import { plainReason } from "../../lib/plain-reason";
-import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { OrderPicture, ThingPicture } from "../decisions/decision-pictures";
+import type { DecisionResult, OwnDecision } from "../decisions/decision-stack";
 import { ProfileTime } from "../settings/profile-time";
 import { turnOnPath } from "../settings/turn-on-path";
 import {
@@ -20,210 +19,182 @@ import {
   useTodaySetup,
   useTodaySetupStep,
 } from "./setup-data";
-import { TodayAlert } from "./today-alert";
 
-export type SetupStep = "day" | "agent" | "briefing" | "morning" | "evening";
+export type SetupStep = "agent" | "briefing" | "morning" | "evening";
 
 /**
- * The coordinator is the first agent, offered right after the day (decided December 8). Skip the
- * question when it is already added.
+ * The coordinator is the first agent, offered first (decided December 8). Skip the question when it
+ * is already added.
  */
-export const stepAfterDay = (setup: TodaySetup): SetupStep =>
+export const firstSetupStep = (setup: TodaySetup): SetupStep =>
   setup.agents.coordinator ? "briefing" : "agent";
 
+const asker = { label: "Today", icon: "today" } as const;
+/** The answer shows at once: the next question takes its place. */
+const answered: DecisionResult = { outcome: "applied", title: "Saved" };
+const kept: DecisionResult = { outcome: "abandoned" };
+
 /**
- * The one-time setup sequence, shown on top of the real briefing the first time the person lands
- * on Today after any workspace is set up. Every answer is a tap. Leaving at any point keeps the
- * defaults: the morning briefing stays on at its time and check-ins stay off.
+ * The one-time setup questions, first in the decision stack over the real briefing, the first time
+ * the person lands on Today after any workspace is set up. Every answer is a tap. Leaving at any
+ * point keeps the defaults: the morning briefing stays on at its time and check-ins stay off.
  */
-export function TodaySetupPanel({
-  glance,
-  setup,
-  step,
-  onStep,
-}: {
-  glance: TodayGlance;
-  setup: TodaySetup;
-  step: SetupStep;
-  onStep: (step: SetupStep | "done") => void | Promise<void>;
-}) {
-  const t = useTheme();
+export function useSetupDecisions(glance: TodayGlance | null, flow: SetupFlow): OwnDecision[] {
   const { session, state } = useAuth();
   const client = useQueryClient();
-  const timeZone = state.user?.planningTimezone ?? glance.timeZone;
   const morning = useMorningBriefingChange();
-  const [choosing, setChoosing] = useState(false);
-  const [minute, setMinute] = useState(setup.morningBriefing.minute);
-  const [busy, setBusy] = useState(false);
-
-  // Until the last tap these choices belong only to this visit. Abandoning the
-  // panel must not change a time or enable or disable an existing ritual.
-  const [morningEnabled, setMorningEnabled] = useState(false);
-  const answerRitual = async (kind: "morning" | "night", enabled: boolean) => {
-    if (busy) return;
-    if (kind === "morning") {
-      setMorningEnabled(enabled);
-      onStep("evening");
-      return;
-    }
-    setBusy(true);
-    try {
-      try {
-        await morning.mutateAsync({ enabled: true, minute });
-      } catch {
-        // The settings mutation already reported the error.
-        onStep("briefing");
-        return;
-      }
-      for (const [ritual, answer] of [
-        ["morning", morningEnabled],
-        ["night", enabled],
-      ] as const) {
-        try {
-          await setRitualEnabled(session.api(), ritual, answer, timeZone);
-          // A cached check-in may belong to the definition that just changed; reread it now, so a
-          // later failure cannot leave this saved change showing stale.
-          void client.invalidateQueries({ queryKey: currentRitualKey(state.user?.id) });
-          void client.invalidateQueries({ queryKey: ["personal-rituals", state.user?.id] });
-        } catch (error) {
-          actionToast(
-            `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
-          ).error(plainReason(error));
-          onStep(ritual === "morning" ? "morning" : "evening");
-          return;
-        }
-      }
-      await onStep("done");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (step === "day")
-    return (
-      <TodayAlert
-        label="Today setup"
-        title="Here's your day"
-        detail="This is your real briefing. You can add more in Settings anytime."
-        primary={{ label: "Next", onPress: () => void onStep(stepAfterDay(setup)) }}
-      />
-    );
-
-  if (step === "agent") {
-    return (
-      <TodayAlert
-        label="Today setup"
-        title="Let Claude or Codex keep Today in order?"
-        detail="It runs in your own account. It puts what needs you first and brings you yes or no questions. It never changes mail, tasks, events or money itself."
-        secondary={{ label: "Not now", disabled: busy, onPress: () => void onStep("briefing") }}
-        primary={{
-          label: "Turn on",
-          disabled: busy,
-          onPress: () => {
-            router.push(turnOnPath(["coordinator"]));
-            void onStep("briefing");
-          },
-        }}
-      />
-    );
+  const [chosen, setMinute] = useState<number | null>(null);
+  // Until the last answer these choices belong only to this visit. Abandoning setup must not
+  // change a time or enable or disable an existing ritual.
+  const morningEnabled = useRef(false);
+  const { setup, step, onStep } = flow;
+  if (flow.askOrder) {
+    const names = (glance?.needsYou ?? [])
+      .filter((item) => item.kind !== "decision")
+      .map((item) => item.title);
+    return [
+      {
+        key: "today:order",
+        workspace: "tasks",
+        from: asker,
+        quiet: true,
+        question: "Is this the right order?",
+        ...(names.length > 0 && {
+          detail: names.slice(0, 3).join(", "),
+          picture: <OrderPicture names={names} />,
+        }),
+        reason: "Your agent ranked what needs you.",
+        noLabel: "Change it",
+        yesLabel: "Looks right",
+        decide: async (side) => {
+          flow.answerOrder(side === "yes");
+          return answered;
+        },
+      },
+    ];
   }
+  if (!step || !setup || !glance) return [];
+  const minute = chosen ?? setup.morningBriefing.minute;
+  const base = {
+    key: `today:setup:${step}`,
+    workspace: "tasks",
+    from: asker,
+    quiet: true,
+  } as const;
 
-  if (step === "briefing") {
-    const valid = Number.isInteger(minute) && minute >= 0 && minute <= 1439;
+  if (step === "agent")
+    return [
+      {
+        ...base,
+        question: "Let Claude or Codex keep Today in order?",
+        picture: <ThingPicture icon="agent" title="Your own Claude or Codex" />,
+        reason:
+          "It puts what needs you first and asks you yes or no. It never changes anything itself.",
+        noLabel: "Not now",
+        yesLabel: "Turn on",
+        decide: async (side) => {
+          if (side === "yes") router.push(turnOnPath(["coordinator"]));
+          await onStep("briefing");
+          return answered;
+        },
+      },
+    ];
 
-    return (
-      <TodayAlert
-        label="Today setup"
-        title={`Send your morning briefing at ${formatMorningMinute(setup.morningBriefing.minute)}?`}
-        detail="One notification each morning, quiet days included. You can turn it off in Settings."
-        secondary={
-          choosing ? undefined : { label: "Change time", onPress: () => setChoosing(true) }
-        }
-        primary={
-          choosing
-            ? {
-                label: valid ? `Use ${formatMorningMinute(minute)}` : "Choose a time",
-                disabled: morning.isPending || !valid,
-                onPress: () => void onStep("morning"),
-              }
-            : {
-                label: "Yes",
-                disabled: morning.isPending,
-                onPress: () => void onStep("morning"),
-              }
-        }
-      >
-        {choosing && <ProfileTime label="Briefing time" value={minute} onChange={setMinute} />}
-      </TodayAlert>
-    );
-  }
+  if (step === "briefing")
+    return [
+      {
+        ...base,
+        question: `Send your morning briefing at ${formatMorningMinute(minute)}?`,
+        picture: (
+          <ThingPicture
+            icon="notification"
+            title={formatMorningMinute(minute)}
+            sub="Every morning"
+          />
+        ),
+        reason: "One notification each morning, quiet days included.",
+        more: "Change the time",
+        body: <ProfileTime label="Briefing time" value={minute} onChange={setMinute} />,
+        canNo: false,
+        canYes: Number.isInteger(minute) && minute >= 0 && minute <= 1439,
+        decide: async () => {
+          await onStep("morning");
+          return answered;
+        },
+      },
+    ];
 
   const kind = step === "morning" ? "morning" : "night";
-  return (
-    <TodayAlert
-      label="Today setup"
-      secondary={{ label: "No", disabled: busy, onPress: () => void answerRitual(kind, false) }}
-      primary={{ label: "Yes", disabled: busy, onPress: () => void answerRitual(kind, true) }}
-      title={
+  const steps = defaultRitualSteps[kind].map(({ label }) => label);
+  const finish = async (evening: boolean): Promise<DecisionResult> => {
+    const timeZone = state.user?.planningTimezone ?? glance.timeZone;
+    try {
+      await morning.mutateAsync({ enabled: true, minute });
+    } catch {
+      // The settings mutation already reported the error.
+      await onStep("briefing");
+      return kept;
+    }
+    for (const [ritual, answer] of [
+      ["morning", morningEnabled.current],
+      ["night", evening],
+    ] as const) {
+      try {
+        await setRitualEnabled(session.api(), ritual, answer, timeZone);
+        // A cached check-in may belong to the definition that just changed; reread it now, so a
+        // later failure cannot leave this saved change showing stale.
+        void client.invalidateQueries({ queryKey: currentRitualKey(state.user?.id) });
+        void client.invalidateQueries({ queryKey: ["personal-rituals", state.user?.id] });
+      } catch (error) {
+        actionToast(
+          `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
+        ).error(plainReason(error));
+        await onStep(ritual === "morning" ? "morning" : "evening");
+        return kept;
+      }
+    }
+    // The question stays when setup itself couldn't be marked as finished, so it can be retried.
+    return (await onStep("done")) ? answered : kept;
+  };
+  return [
+    {
+      ...base,
+      question:
         kind === "morning"
           ? "Want a one-minute morning check-in?"
-          : "Want a one-minute evening check-in?"
-      }
-    >
-      <View accessibilityLabel={`${kind === "morning" ? "Morning" : "Evening"} check-in steps`}>
-        {defaultRitualSteps[kind].map(({ label }) => (
-          <View
-            key={label}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 28 }}
-          >
-            <Icon name="check" size={14} color={t.secondary} />
-            <Text style={{ color: t.ink, fontSize: 15 }}>{label}</Text>
-          </View>
-        ))}
-      </View>
-    </TodayAlert>
-  );
+          : "Want a one-minute evening check-in?",
+      detail: steps.join(", "),
+      picture: <OrderPicture names={steps} />,
+      decide: async (side) => {
+        if (kind === "night") return finish(side === "yes");
+        morningEnabled.current = side === "yes";
+        await onStep("evening");
+        return answered;
+      },
+    },
+  ];
 }
 
-/**
- * After an agent is connected, Today asks once whether the agent's order is right, on the real
- * briefing. "Change it" opens the agent chat to say what should come first; the X keeps the order.
- */
-export function AgentOrderQuestion({
-  first,
-  onAnswer,
-}: {
-  first: string | undefined;
-  onAnswer: (right: boolean) => void;
-}) {
-  return (
-    <TodayAlert
-      title="Is this the right order?"
-      detail={first ? `Your agent put “${first}” first.` : "Your agent ranked what needs you."}
-      secondary={{ label: "Change it", onPress: () => onAnswer(false) }}
-      primary={{ label: "Looks right", onPress: () => onAnswer(true) }}
-      onDismiss={() => onAnswer(true)}
-    />
-  );
-}
+type SetupFlow = ReturnType<typeof useTodaySetupFlow>;
 
 /**
- * Drives Today's one-time setup and the agent order question from the account's setup state.
- * Returns what the briefing renders above and below its sections.
+ * Drives Today's one-time setup and the agent order question from the account's setup state. After
+ * an agent is connected, Today asks once whether its order is right; "Change it" opens the chat.
  */
 export function useTodaySetupFlow(glance: TodayGlance | null) {
   const setup = useTodaySetup();
   const step = useTodaySetupStep();
   const [current, setCurrent] = useState<SetupStep | null>(null);
   const recorded = useRef(false);
-  const offer = shouldOfferSetup(setup.data, glance);
+  const offered = shouldOfferSetup(setup.data, glance) ? setup.data : undefined;
   useEffect(() => {
-    if (!offer || recorded.current) return;
+    if (!offered || recorded.current) return;
     recorded.current = true;
-    setCurrent("day");
+    setCurrent(firstSetupStep(offered));
     // Once per account: from here on, leaving keeps the defaults and setup does not return.
     step.mutate("seen");
-  }, [offer, step]);
+  }, [offered, step]);
+  /** False only when setup could not be marked as finished. */
   const onStep = async (next: SetupStep | "done") => {
     if (next === "done") {
       // Leave setup only once completion is saved. A failure gets one Sonner error and keeps the
@@ -231,13 +202,14 @@ export function useTodaySetupFlow(glance: TodayGlance | null) {
       try {
         await step.mutateAsync("completed");
       } catch {
-        return;
+        return false;
       }
       setCurrent(null);
       router.push("/today-set-up");
-      return;
+      return true;
     }
     setCurrent(next);
+    return true;
   };
   // Answered on this device: never ask again here, even before the account confirms it. A failed
   // save gets one Sonner error and the question returns on a later visit.

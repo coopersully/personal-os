@@ -4,11 +4,7 @@ import { Platform } from "react-native";
 import { useTheme } from "../theme";
 import { pictureOverlap } from "./picture";
 import type { PicturePalette } from "./picture-palette";
-import {
-  useWorkspaceHeaderInset,
-  WorkspaceHeroTone,
-  workspaceHeaderHeight,
-} from "./workspace-header-inset";
+import { useWorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
 
 /** Pages with a drawing are on iPhone. The browser and the Mac keep their own layout. */
 export const hasPictures = Platform.OS !== "web";
@@ -19,15 +15,14 @@ export function usePictureScroll() {
   const height = useRef(Number.POSITIVE_INFINITY);
   const [visible, setVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
-  // The clock is the last thing the sky is behind.
-  const clock = Math.max(0, inset - workspaceHeaderHeight) / 2;
   return {
     inset,
     visible,
     scrolled,
     onScroll: ({ nativeEvent }: { nativeEvent: { contentOffset: { y: number } } }) => {
       const { y } = nativeEvent.contentOffset;
-      setVisible(y < height.current - pictureOverlap - clock);
+      // The header blurs in the sky's color, so it lets go as the light sheet reaches it.
+      setVisible(y < height.current - pictureOverlap - inset);
       setScrolled(y > 8);
     },
     /** Of the view around the drawing. */
@@ -63,8 +58,8 @@ export function PictureTone({
     <Stack.Screen
       options={{
         statusBarStyle: (dark ?? t.dark) ? "light" : "dark",
-        // iOS shades the top edge in the app's appearance, which may not match the sky.
-        scrollEdgeEffects: { top: dark === null ? "automatic" : "hidden" },
+        // The header draws its own blur, in the color of the page or of the sky.
+        scrollEdgeEffects: { top: "hidden" },
       }}
     />
   );

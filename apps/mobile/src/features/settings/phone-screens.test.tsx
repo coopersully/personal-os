@@ -118,6 +118,9 @@ vi.mock("../../components/icons", () => ({
   icons: {},
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
 }));
+vi.mock("../../components/header-backdrop", () => ({
+  HeaderBackdrop: () => <i data-testid="header-blur" />,
+}));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
@@ -352,6 +355,7 @@ const choose = (label: string) =>
 describe("Settings home", () => {
   it("shows how each thing is set now, and opens it", async () => {
     show(<PhoneSettingsHome />);
+    expect(screen.getByTestId("header-blur")).toBeVisible();
     const briefing = await row("Morning briefing");
     await within(briefing).findByText("7:30 AM");
     expect(within(await row("Interruptions")).getByText("Money only")).toBeVisible();

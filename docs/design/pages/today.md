@@ -16,7 +16,11 @@ over the older sections below where they differ. The Expo page on the web shares
 the arrangeable cards for the checklist, schedule and weather. Cooper revised the title, Needs you,
 the day's events and loading on December 25 ([mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep)).
 
-- **Header, on the sky:** the date and weather in one quiet line, then the title, one line of
+- **Summary, on iPhone:** the sky says only the weekday, with the day or the due ritual under it. The
+  title and its line of detail, which starts with the weather, are the first two lines of the page. The
+  header's X puts them away for the day and "Show summary" in "…" brings them back. "Use local weather" is
+  in "…" too. See [the summary over a page](../pictures.md#the-summary-over-a-page).
+- **Header, on the sky, in a browser:** the date and weather in one quiet line, then the title, one line of
   detail, and the due ritual's landscape card last. The whole card opens the ritual. When no ritual is
   due, the iPhone draws the day there: the sun where the day is now, and each event still ahead as a
   bar in its calendar's color. The words say the same, so VoiceOver skips the drawing.
@@ -45,7 +49,7 @@ the day's events and loading on December 25 ([mockups](https://claude.ai/artifac
   second line. An agent's reason for a letter or a task is read by VoiceOver and not shown.
 - **Rest of today:** Calendar's own event rows and free time, read from Calendar's own answer. If
   only the calendar can't be read, the next event nohmi knows of stands in under “Next”.
-- **Loading:** the sky, the date and “Good morning, Cooper” are there from the first frame, over
+- **Loading:** the sky, the day and “Good morning, Cooper” are there from the first frame, over
   shapes the size of the letters, tasks and events to come. An iPhone that already showed today
   opens on that copy and reads it again behind it. The copy is for one account and one day, sits in
   the app's cache, and is deleted on sign-out. A browser keeps none.

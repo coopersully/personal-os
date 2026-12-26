@@ -126,6 +126,7 @@ export function SearchableChoice({
                     {entity && item.label !== "None" && !item.plain && (
                       <Icon
                         name={item.icon ?? entityDictionary[entity].icon}
+                        filled={item.value === value}
                         color={listTint(item.color, t.dark, t.secondary)}
                         size={22}
                       />

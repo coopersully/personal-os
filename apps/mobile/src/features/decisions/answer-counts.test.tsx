@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ItemReview, MailQuestionsReview } from "./item-review";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -37,6 +38,10 @@ vi.mock("../finances/data", () => ({
   useFinance: () => ({ api: h, owner: "demo", currentSession: () => true }),
 }));
 vi.mock("../links/pending", () => ({ offerLink: vi.fn() }));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({ session: { api: () => h }, state: { user: { id: "demo" } } }),
+}));
 vi.mock("sonner-native", () => ({ toast: Object.assign(vi.fn(), h.toast) }));
 
 const id = "10000000-0000-4000-8000-000000000001";
@@ -78,7 +83,7 @@ it("recounts what needs the person when an item is marked resolved", async () =>
   h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
   h.updateAttentionItem.mockResolvedValue({ id, version: 3 });
   show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   expect(glance).toHaveBeenCalledOnce();
   fireEvent.click(resolve);
@@ -99,17 +104,26 @@ it("recounts what needs the person when a Mail question is answered", async () =
       },
     ]),
   );
-  h.getMailQuestion.mockResolvedValue({
-    id,
-    status: "open",
-    version: 3,
-    reason: "Is this a receipt?",
-    threadId: id,
-    options: [{ label: "Yes", value: "yes" }],
+  h.listMailQuestions.mockResolvedValue({
+    items: [
+      {
+        id,
+        status: "open",
+        version: 3,
+        reason: "Is this a receipt?",
+        threadId: id,
+        options: [
+          { label: "No", value: "no" },
+          { label: "Yes", value: "yes" },
+        ],
+      },
+    ],
+    nextCursor: null,
+    total: 1,
   });
   h.answerMailQuestion.mockResolvedValue({});
   show(<MailQuestionsReview />);
-  const yes = await screen.findByRole("button", { name: "Yes" });
+  const yes = await screen.findByRole("button", { name: "Yes: Is this a receipt?" });
   await waitFor(() => expect(yes).toBeEnabled());
   expect(glance).toHaveBeenCalledOnce();
   fireEvent.click(yes);
@@ -153,7 +167,7 @@ it("recounts what needs the person when a conversation is filed from its card", 
   });
   h.answerMailQuestion.mockResolvedValue({});
   show(<MailQuestionsReview />);
-  const file = await screen.findByRole("button", { name: "Keep for reference: Receipt" });
+  const file = await screen.findByRole("button", { name: "Yes: Keep for reference?" });
   expect(glance).toHaveBeenCalledOnce();
   fireEvent.click(file);
   await waitFor(() => expect(glance).toHaveBeenCalledTimes(2));

@@ -14,6 +14,7 @@ import { radius, spacing, touchTarget, useTheme } from "../../theme";
 import { Chevron } from "../chevron";
 import { FieldProblem, FormFeedback, usePressFeedback } from "../feedback-places";
 import { answering, clearFormProblems } from "../feedback-store";
+import { useHeaderRoom } from "../header-room";
 import type { IconName } from "../icons";
 import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { Arrive } from "../motion";
@@ -416,11 +417,16 @@ function FieldInput({
 }
 export function FormBody({ children }: PropsWithChildren) {
   const t = useTheme();
+  const room = useHeaderRoom();
   return (
     <KeyboardScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ flex: 1, backgroundColor: t.canvas }}
-      contentContainerStyle={{ padding: spacing.page, paddingBottom: 112 }}
+      {...room.scroll}
+      style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
+      contentContainerStyle={{
+        padding: spacing.page,
+        paddingTop: room.top + spacing.page,
+        paddingBottom: 112,
+      }}
     >
       {children}
     </KeyboardScrollView>

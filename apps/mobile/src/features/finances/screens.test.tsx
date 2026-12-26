@@ -150,7 +150,10 @@ vi.mock("../../components/placeholder", () => ({
   Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
 }));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import(
+    "../../../test/native"
+  );
   const Box = ({
     children,
     ref,
@@ -173,12 +176,11 @@ vi.mock("react-native", () => {
     );
   };
   return {
+    Easing,
+    PanResponder,
+    AccessibilityInfo,
     Animated: {
-      Value: class {
-        interpolate() {
-          return 0;
-        }
-      },
+      ...Animated,
       timing: () => ({ start: () => {}, stop: () => {} }),
       View: ({
         children,
@@ -594,9 +596,9 @@ it("asks about one account the bank stopped sharing at a time", async () => {
     ],
   });
   mount(<FinanceOverviewScreen />);
-  await screen.findByText(/Example bank stopped sharing Closing A.*Is it closed\?/);
-  expect(screen.getByText(/1 more to answer after this\./)).toBeTruthy();
-  expect(screen.queryByText(/stopped sharing Closing [BC]/)).toBeNull();
+  await screen.findByText("Did you close Closing A?");
+  expect(screen.getByText("1 of 2")).toBeTruthy();
+  expect(screen.queryByText(/Did you close Closing [BC]/)).toBeNull();
 });
 it("opens accounts and keeps search in the shared header", async () => {
   const view = mount(<FinanceAccountsScreen />);

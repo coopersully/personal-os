@@ -36,7 +36,13 @@ export function sendingTo(draft: Pick<MailDraft, "to">) {
  * sends it at once, because a paused app may never reach the ten seconds. `current` is false once
  * another session is signed in, when nothing is sent.
  */
-export function holdSend(draft: MailDraft, send: () => Promise<unknown>, current: () => boolean) {
+export function holdSend(
+  draft: Pick<MailDraft, "id" | "to">,
+  send: () => Promise<unknown>,
+  current: () => boolean,
+  /** Where the message is after Undo. */
+  kept = "Your message is in Drafts.",
+) {
   let settled = false;
   mark(draft.id, true);
   const release = keepNotices();
@@ -73,7 +79,7 @@ export function holdSend(draft: MailDraft, send: () => Promise<unknown>, current
         actionToast("Not sent").unseen({
           id,
           action: undefined,
-          description: "Your message is in Drafts.",
+          description: kept,
         });
       },
     },

@@ -13,6 +13,7 @@ import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryScreen } from "./screen";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -69,21 +70,6 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Platform: { OS: "ios" },
   useWindowDimensions: () => ({ width: 375, height: h.height, fontScale: 1, scale: 2 }),
-  PanResponder: { create: () => ({ panHandlers: {} }) },
-  Animated: {
-    Value: class {
-      setValue() {}
-      interpolate() {
-        return "transparent";
-      }
-    },
-    View: ({ children }: PropsWithChildren) => <div>{children}</div>,
-    spring: () => ({ start: () => {} }),
-  },
-  AccessibilityInfo: {
-    isReduceMotionEnabled: async () => true,
-    addEventListener: () => ({ remove: () => {} }),
-  },
   Alert: {
     alert: (title: string, _message: string, buttons: Alert["buttons"]) => {
       h.alerts.push({ title, buttons });
@@ -410,7 +396,7 @@ it("an_agents_change_keeps_or_replaces_what_the_person_said", async () => {
   h.api.getKnowledgeOverview.mockResolvedValue(overview({ questions: [change], questionCount: 1 }));
   render(<MemoryScreen />);
   await screen.findByRole("heading", { name: "Change it to “Rent is due on the 3rd”?" });
-  expect(screen.getByText("You have “Rent is due on the 1st”")).toBeTruthy();
+  expect(button(/^You have “Rent is due on the 1st”/)).toBeTruthy();
   press(/^Change it: /);
   await told("success", "Memory changed");
   expect(lastUpdate()).toMatchObject({
@@ -519,7 +505,7 @@ it("the_menu_reaches_every_list_and_tags", async () => {
 
 it("one_memory_says_where_it_came_from_and_takes_an_answer", async () => {
   render(<MemoryScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open this memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Open this memory$/ }));
   await screen.findByRole("heading", { name: "Sam is your roommate" });
   for (const words of [
     "From a chat",

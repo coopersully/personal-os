@@ -21,7 +21,7 @@ import { BalanceAttention, balancesFor } from "./balances";
 import { ConnectBank, useBankLink } from "./bank-link";
 import { csvFed } from "./csv-import";
 import { useFinanceRead } from "./data";
-import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
+import { DroppedAccounts, droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
 import { useManualCreation, useManualCreationRead } from "./manual-creation";
 import { wholeMoney } from "./money-pictures";
@@ -302,11 +302,9 @@ function AccountsPicturePage({ canAddAccount }: { canAddAccount: boolean }) {
       picture={netWorthPicture(query.data, query.isError, history.data)}
     >
       {dropped[0] ? (
-        <DroppedAccountQuestion
-          key={dropped[0].id}
-          account={dropped[0]}
-          waiting={dropped.length}
-          lastBalance={lastKnownBalance(dropped[0], history.data)}
+        <DroppedAccounts
+          accounts={dropped}
+          lastBalance={(account) => lastKnownBalance(account, history.data)}
         />
       ) : (
         !!all.length &&

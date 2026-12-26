@@ -25,6 +25,18 @@ function actionText(action: MailRuleAction, setup?: MailSetupContext) {
     : `${verb} immediately`;
 }
 
+const fields = {
+  sender: "Sender",
+  subject: "Subject",
+  snippet: "Message preview",
+  any: "Sender, subject or preview",
+};
+const conditionText = ({ condition }: MailRule) =>
+  `${fields[condition.field]} ${condition.operator.replaceAll("_", " ")} “${condition.value}”`;
+/** The whole rule in one sentence, for someone who can't see its picture. */
+export const ruleWords = (rule: MailRule, setup?: MailSetupContext) =>
+  `If ${conditionText(rule)}, then ${rule.actions.map((action) => actionText(action, setup)).join(", ")}.`;
+
 export function RuleEvidence({
   rule,
   preview,
@@ -35,12 +47,6 @@ export function RuleEvidence({
   setup?: MailSetupContext | undefined;
 }) {
   const t = useTheme();
-  const fields = {
-    sender: "Sender",
-    subject: "Subject",
-    snippet: "Message preview",
-    any: "Sender, subject or preview",
-  };
   return (
     <View style={{ gap: 8 }}>
       {(
@@ -48,7 +54,7 @@ export function RuleEvidence({
           {
             label: "If",
             icon: "search",
-            text: `${fields[rule.condition.field]} ${rule.condition.operator.replaceAll("_", " ")} “${rule.condition.value}”`,
+            text: conditionText(rule),
           },
           {
             label: "Then",

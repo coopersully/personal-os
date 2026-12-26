@@ -48,6 +48,7 @@ vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { id: "u", canManageInvitations: h.canInvite } } }),
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "web" },
   useWindowDimensions: () => ({ width: h.width, height: 900, fontScale: 1, scale: 2 }),
   ScrollView: ({
     children,

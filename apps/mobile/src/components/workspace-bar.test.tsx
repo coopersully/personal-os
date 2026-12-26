@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 /** The iPhone header: where you are, search, "…", and what a page adds to it. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { type PropsWithChildren, type ReactNode, useEffect, useState } from "react";
+import { type PropsWithChildren, type ReactNode, useContext, useEffect, useState } from "react";
 import type { PanResponderCallbacks } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { askHeader, takeHeaderRequest, useWorkspaceHeader } from "./header-page";
+import type { PageBarBackdropProps } from "./page-bar-backdrop";
 import { MoreCircle, WorkspaceBar } from "./workspace-bar";
 import { WorkspaceChrome } from "./workspace-chrome";
+import { WorkspaceHeroVisibility } from "./workspace-header-inset";
 import type { WorkspacePicker } from "./workspace-picker";
 
 vi.mock("react", async () => {
@@ -35,7 +37,6 @@ const h = vi.hoisted(() => ({
   pan: {} as PanResponderCallbacks,
   logout: vi.fn(),
   toast: { loading: vi.fn(() => "toast"), dismiss: vi.fn(), error: vi.fn() },
-  gradients: [] as string[][],
 }));
 vi.mock("expo-router", () => ({
   router: { ...h.router, canGoBack: () => h.canGoBack, canDismiss: () => h.canDismiss },
@@ -52,16 +53,18 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("expo-linear-gradient", () => ({
-  LinearGradient: ({ colors, children }: PropsWithChildren<{ colors: string[] }>) => {
-    if (!children) h.gradients.push(colors);
-    return <>{children}</>;
-  },
+  LinearGradient: ({ children }: PropsWithChildren) => <>{children}</>,
+}));
+vi.mock("./page-bar-backdrop", () => ({
+  PageBarBackdrop: ({ edge, color, dark }: PageBarBackdropProps) => (
+    <i data-testid="backdrop" data-edge={edge} data-color={color} data-dark={String(dark)} />
+  ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 47, bottom: 34 }),
 }));
 vi.mock("../features/briefing/sky-context", () => ({
-  useTodaySky: () => ({ sky: { chromeDark: true } }),
+  useTodaySky: () => ({ sky: { chromeDark: true, topColor: "rgb(20,33,65)" } }),
 }));
 vi.mock("expo-haptics", () => ({ selectionAsync: async () => {} }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
@@ -143,7 +146,6 @@ beforeEach(() => {
     canGoBack: true,
     canDismiss: true,
     switchWorkspace: vi.fn(),
-    gradients: [],
   });
 });
 afterEach(() => {
@@ -350,7 +352,11 @@ it("names Memory and Agents, hides the stack's header there, and slides to a wor
   h.switchWorkspace = null;
   render(<WorkspaceChrome place="memory">page</WorkspaceChrome>);
   expect(h.stackOptions).toMatchObject({ headerShown: false, statusBarStyle: "dark" });
-  expect(h.gradients.at(-1)?.[2]).toMatch(/00$/);
+  expect(screen.getByTestId("backdrop").dataset).toMatchObject({
+    edge: "top",
+    color: expect.stringMatching(/^#/),
+    dark: "false",
+  });
   expect(menu()).toEqual(["Agent chat", "Settings", "Log out"]);
   press("Memory, go to another workspace");
   press("Memory");
@@ -366,9 +372,36 @@ it("names Memory and Agents, hides the stack's header there, and slides to a wor
 
 it("turns light over Today's dark sky", () => {
   h.path = "/";
-  render(<WorkspaceChrome>page</WorkspaceChrome>);
+  let report = { current: (_visible: boolean, _scrolled?: boolean) => {} };
+  function Page() {
+    report = useContext(WorkspaceHeroVisibility);
+    return null;
+  }
+  const chrome = () => (
+    <WorkspaceChrome>
+      <Page />
+    </WorkspaceChrome>
+  );
+  const view = render(chrome());
   expect(h.stackOptions).toEqual({ statusBarStyle: "light" });
-  expect(h.gradients).toEqual([]);
+  // At rest only the sky is behind the header. Once the page scrolls, it is blurred in its color.
+  expect(screen.queryByTestId("backdrop")).toBeNull();
+  act(() => report.current(true, true));
+  expect(screen.getByTestId("backdrop").dataset).toMatchObject({
+    edge: "top",
+    color: "rgb(20,33,65)",
+    dark: "true",
+  });
+  // A sheet over the page changes the path, but the header above it stays as it was.
+  h.path = "/tasks/new";
+  h.focused = false;
+  view.rerender(chrome());
+  expect(screen.getByTestId("backdrop").dataset).toMatchObject({ color: "rgb(20,33,65)" });
+  h.path = "/";
+  h.focused = true;
+  view.rerender(chrome());
+  act(() => report.current(false, true));
+  expect(screen.getByTestId("backdrop").dataset).toMatchObject({ dark: "false" });
 });
 
 it("gives a page above the workspaces the same header, in the ink of its sky", () => {
@@ -421,4 +454,25 @@ it("hands a page's own trailing piece the tone it sits on", () => {
     </WorkspaceChrome>,
   );
   expect(screen.getByTestId("ink").textContent).toMatch(/^#/);
+});
+
+it("shows an X in the place of the menu while something lies over the page", () => {
+  const close = vi.fn();
+  function Covered({ covered }: { covered: boolean }) {
+    useWorkspaceHeader({ ...(covered && { close: { label: "Dismiss summary", onPress: close } }) });
+    return null;
+  }
+  const show = (covered: boolean) => (
+    <>
+      <WorkspaceBar sky={null} />
+      <Covered covered={covered} />
+    </>
+  );
+  const view = render(show(true));
+  expect(screen.queryByRole("menu")).toBeNull();
+  press("Dismiss summary");
+  expect(close).toHaveBeenCalledOnce();
+  view.rerender(show(false));
+  expect(screen.queryByRole("button", { name: "Dismiss summary" })).toBeNull();
+  expect(menu()).toContain("Agent chat");
 });

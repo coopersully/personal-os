@@ -158,3 +158,14 @@ it("rechecks the focused descendant after the native layout settles and respects
     vi.useRealTimers();
   }
 });
+
+it("goes to its top and stays there while something lies over it", () => {
+  const { rerender } = render(<KeyboardScrollView />);
+  expect(h.props.scrollEnabled).toBeUndefined();
+  dispatch("onScroll", { nativeEvent: { contentOffset: { y: 80 } } });
+  rerender(<KeyboardScrollView held />);
+  expect(h.scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+  expect(h.props.scrollEnabled).toBe(false);
+  rerender(<KeyboardScrollView />);
+  expect(h.props.scrollEnabled).toBeUndefined();
+});

@@ -196,7 +196,16 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
           />
         </>
       )}
-      {!detail && <MoreCircle tone={tone} actions={actions} />}
+      {detail ? null : page?.close ? (
+        <HeaderCircle
+          icon="cancel"
+          label={page.close.label}
+          tone={tone}
+          onPress={page.close.onPress}
+        />
+      ) : (
+        <MoreCircle tone={tone} actions={actions} />
+      )}
     </View>
   );
 }
@@ -371,7 +380,7 @@ function PlacePill({
           onAccessibilityTap={showMenu}
           style={[styles.pill, { backgroundColor: tone.fill }]}
         >
-          <Icon name={icon} size={20} color={tone.ink} />
+          <Icon name={icon} size={20} filled color={tone.ink} />
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.3}

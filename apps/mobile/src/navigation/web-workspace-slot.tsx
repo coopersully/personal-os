@@ -1,6 +1,7 @@
 import { Navigator, Slot } from "expo-router";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type PropsWithChildren, type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
+import { HeaderRoom } from "../components/header-room";
 
 export const WebWorkspaceActive = createContext(true);
 
@@ -15,16 +16,26 @@ type HeaderOptions = {
  * The header controls the open page declares. A browser has no native stack to draw them, and a
  * page offers its Close, Edit and Delete only there.
  */
-function WebPageHeader({ options }: { options: HeaderOptions | undefined }) {
-  if (!options || options.headerShown === false) return null;
-  const leading = options.headerLeft?.({});
-  const trailing = options.headerRight?.({});
-  if (!leading && !trailing) return null;
+function WebPageHeader({
+  options,
+  children,
+}: PropsWithChildren<{ options: HeaderOptions | undefined }>) {
+  const above = useContext(HeaderRoom);
+  const shown = options?.headerShown !== false;
+  const leading = shown && options?.headerLeft?.({});
+  const trailing = shown && options?.headerRight?.({});
+  const controls = !!leading || !!trailing;
   return (
-    <View style={styles.header}>
-      {leading}
-      <View style={styles.trailing}>{trailing}</View>
-    </View>
+    <>
+      {controls && (
+        <View style={styles.header}>
+          {leading}
+          <View style={styles.trailing}>{trailing}</View>
+        </View>
+      )}
+      {/* The page scrolls behind the app bar unless its own controls stand between them. */}
+      <HeaderRoom value={controls ? 0 : above}>{children}</HeaderRoom>
+    </>
   );
 }
 
@@ -34,10 +45,9 @@ export function WebWorkspaceSlot({ groups = [] }: { groups?: readonly string[] }
   const { state, descriptors } = Navigator.useContext();
   const route = state.routes[state.index];
   return active || (route && groups.includes(route.name)) ? (
-    <>
-      {active && route ? <WebPageHeader options={descriptors[route.key]?.options} /> : null}
+    <WebPageHeader options={active && route ? descriptors[route.key]?.options : undefined}>
       <Slot />
-    </>
+    </WebPageHeader>
   ) : null;
 }
 
@@ -57,8 +67,9 @@ export function WebRootSlot() {
   return state.routes.map((route) =>
     route.key === open || nestedRoutes.has(route.name) ? (
       <WebWorkspaceActive.Provider key={route.key} value={route.key === open}>
-        {route.key === open ? <WebPageHeader options={descriptors[route.key]?.options} /> : null}
-        {descriptors[route.key]?.render()}
+        <WebPageHeader options={route.key === open ? descriptors[route.key]?.options : undefined}>
+          {descriptors[route.key]?.render()}
+        </WebPageHeader>
       </WebWorkspaceActive.Provider>
     ) : null,
   );

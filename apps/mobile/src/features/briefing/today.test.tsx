@@ -16,8 +16,10 @@ import { PanResponder } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
+import type { HeaderPage } from "../../components/header-page";
 import { scheduleQuestion, untilStart } from "./today";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -28,6 +30,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
+  header: undefined as HeaderPage | undefined,
   timezone: "UTC" as string | undefined,
   push: vi.fn(),
   navigate: vi.fn(),
@@ -50,6 +53,7 @@ const h = vi.hoisted(() => ({
     requestLocation: ReturnType<typeof vi.fn>;
   },
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   const View = ({
@@ -68,6 +72,12 @@ vi.mock("react-native", async () => {
   };
   return { ...native, View, AppState: { addEventListener: () => ({ remove: () => {} }) } };
 });
+vi.mock("../../components/header-page", async (original) => ({
+  ...(await original<typeof import("../../components/header-page")>()),
+  useWorkspaceHeader: (page: HeaderPage) => {
+    h.header = page;
+  },
+}));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({}),
   router: { push: h.push, navigate: h.navigate },
@@ -434,7 +444,7 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
   const view = mount();
   expect(screen.getByText("Task 1")).toBeVisible();
   expect(screen.queryByText(/Reason 1/)).toBeNull();
-  expect(screen.queryByText("Decide")).toBeNull();
+  expect(screen.queryByText("Decisions")).toBeNull();
   expect(screen.queryByText("Dentist")).toBeNull();
   expect(screen.queryByRole("checkbox", { name: "Complete Task 1" })).toBeNull();
   view.unmount();
@@ -447,9 +457,9 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
     "aria-description",
     "Reason 1",
   );
-  expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
-  expect(screen.getByText("Clears your morning")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Move: Dentist" }));
+  expect(screen.getByRole("heading", { name: "Decisions" })).toBeVisible();
+  expect(screen.getByText(/^Clears your morning/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^Yes: Dentist/ }));
   expect(h.data.decide).toHaveBeenCalledWith(decision, "accept");
   // An unconfirmed answer is one Sonner error and the card comes back.
   await waitFor(() =>
@@ -458,14 +468,14 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
     }),
   );
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Keep: Dentist" }));
+  fireEvent.click(screen.getByRole("button", { name: /^No: Dentist/ }));
   expect(h.data.decide).toHaveBeenLastCalledWith(decision, "decline");
   (h.data.decide as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
     outcome: "applied",
     title: "Schedule updated",
   });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Move: Dentist" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Move: Dentist" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Yes: Dentist/ })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: /^Yes: Dentist/ }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
   );
@@ -773,7 +783,7 @@ it("pulls to refresh through the glance and keeps an initial failure bounded and
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(h.data.retryLoad).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText("Scroll past hero"));
-  expect(h.hero).toHaveBeenLastCalledWith(false);
+  expect(h.hero).toHaveBeenLastCalledWith(false, true);
 });
 
 const ritualCard = () => screen.findByRole("button", { name: /^Morning\. / });
@@ -837,7 +847,7 @@ it("rests the due ritual last in the header: under the title, above everything e
   const follows = (first: Node, second: Node) =>
     first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING;
   expect(follows(screen.getByRole("heading", { name: "“Task 1” is due." }), card)).toBeTruthy();
-  for (const name of ["Decide", "Needs you"])
+  for (const name of ["Decisions", "Needs you"])
     expect(follows(card, screen.getByRole("heading", { name }))).toBeTruthy();
 });
 
@@ -980,13 +990,13 @@ it.each([
       view.rerender(display([reopened]));
       return "undone" as const;
     });
-    fireEvent.click(screen.getByRole("button", { name: "Schedule: Dentist" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Yes: Dentist/ }));
     // The answer waits for the glance reread, which can remove the last card first.
     // An unreadable agent directory must hide even a proposal still present in the response.
     view.rerender(display(agentConnected ? [] : [proposal], "owner", agentConnected));
-    expect(screen.queryByText("Decide")).toBeNull();
+    expect(screen.queryByText("Decisions")).toBeNull();
     expect(screen.queryByText("Dentist")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Schedule: Dentist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Yes: Dentist/ })).toBeNull();
     await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated", undo }));
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", {
       id: "toast-1",
@@ -1001,11 +1011,11 @@ it.each([
     await act(async () => toast.action.onClick());
     if (owner === "other") {
       expect(undo).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "Schedule: Dentist" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /^Yes: Dentist/ })).toBeEnabled();
       return;
     }
     expect(undo).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "Keep: Dentist" }));
+    fireEvent.click(screen.getByRole("button", { name: /^No: Dentist/ }));
     expect(decide).toHaveBeenLastCalledWith(reopened, "decline");
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
   },
@@ -1042,13 +1052,13 @@ it("keeps the reopened proposal visible when the previous revision settles late"
   const release = gestures.mock.calls.at(-1)?.[0].onPanResponderRelease;
   gestures.mockRestore();
   if (!release) throw Error("Missing schedule swipe");
-  fireEvent.click(screen.getByRole("button", { name: "Move: Dentist" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Yes: Dentist/ }));
   view.rerender(display(reopened));
   await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated" }));
   await act(async () => release({} as never, { dx: 120, dy: 0 } as never));
   expect(decide).toHaveBeenCalledExactlyOnceWith(proposal, "accept");
-  expect(screen.getByRole("button", { name: "Keep: Dentist" })).toBeEnabled();
-  fireEvent.click(screen.getByRole("button", { name: "Keep: Dentist" }));
+  expect(screen.getByRole("button", { name: /^No: Dentist/ })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: /^No: Dentist/ }));
   expect(decide).toHaveBeenLastCalledWith(reopened, "decline");
 });
 
@@ -1066,10 +1076,10 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
     });
   h.data = data(glance({ needsYou: [decision(1), decision(2)], agentConnected: true }));
   mount();
-  expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Decisions" })).toBeVisible();
   expect(screen.getByText("1 of 2")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Move: Proposal 1" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Move: Proposal 2" })).toBeNull();
+  expect(screen.getByRole("button", { name: /^Yes: Proposal 1/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Yes: Proposal 2/ })).toBeNull();
 });
 
 it("asks about a computer in the same stack, and keeps the day's own title when there is one", async () => {
@@ -1172,9 +1182,9 @@ it("stacks decisions beyond the first five needs and counts only what is left ou
     }),
   );
   mount();
-  expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Decisions" })).toBeVisible();
   expect(screen.getByText("1 of 2")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Schedule: Proposal 6" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Yes: Proposal 6/ })).toBeVisible();
   expect(screen.getByText("2 more in your workspaces")).toBeVisible();
 });
 
@@ -1240,7 +1250,7 @@ it("greets the person over the shape of the page while the first glance loads", 
   expect(screen.queryByText("Today couldn’t load")).toBeNull();
 });
 
-it("dates the iPhone briefing and offers local weather only for a time-based sky", () => {
+it("names the iPhone day and offers local weather only for a time-based sky", async () => {
   const view = mount();
   expect(screen.queryByText(/Monday, December 7/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
@@ -1257,7 +1267,8 @@ it("dates the iPhone briefing and offers local weather only for a time-based sky
       label: "Local weather",
     };
     mount();
-    expect(screen.getByText("Monday, December 7 · 34° and clear")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Monday" })).toBeVisible();
+    expect(await screen.findByText(/^34° and clear\./)).toBeVisible();
     expect(screen.queryByText(/Use local weather/)).toBeNull();
   } finally {
     Platform.OS = "web";
@@ -1407,6 +1418,26 @@ describe("on iPhone", () => {
     await waitFor(() => expect(h.api.getCalendarToday).toHaveBeenCalledTimes(2));
   });
 
+  it("puts the day in two lines on the page, which X takes away until the menu brings them back", async () => {
+    h.sky = { ...h.sky, sky: { ...h.sky.sky, source: "time" } };
+    mount();
+    expect(screen.getByRole("heading", { name: "Monday" })).toBeVisible();
+    const words = () => screen.getAllByRole("heading").map((title) => title.textContent);
+    await waitFor(() => expect(h.header?.close).toBeTruthy());
+    const shown = words();
+    act(() => h.header?.close?.onPress());
+    expect(words()).toEqual(shown.filter((_, index) => index !== 1));
+    expect(h.header?.close).toBeUndefined();
+    expect(h.header?.menu?.map(({ label }) => label)).toEqual([
+      "Show summary",
+      "Use local weather",
+    ]);
+    h.header?.menu?.[1]?.onPress();
+    expect(h.sky.requestLocation).toHaveBeenCalled();
+    act(() => h.header?.menu?.[0]?.onPress());
+    expect(words()).toEqual(shown);
+  });
+
   it("puts the due ritual where the day is drawn", async () => {
     h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
     mount();
@@ -1499,10 +1530,9 @@ describe("on iPhone", () => {
       }),
     );
     mount();
-    expect(screen.getByRole("button", { name: "Yes: Move “Pack” to 11:00?" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "No: Move “Pack” to 11:00?" })).toBeEnabled();
-    expect(screen.getByText("Your flight moved to 2:40.")).toBeVisible();
-    expect(screen.getByText("Decide by 10:00 AM")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Move: Move “Pack” to 11:00?" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Keep: Move “Pack” to 11:00?" })).toBeEnabled();
+    expect(screen.getByText("Your flight moved to 2:40. Decide by 10:00 AM")).toBeVisible();
     const task = item(8, { at: "2026-12-08T09:00:00Z", title: "Passport" });
     expect(scheduleQuestion(task, "UTC").question).toBe("Do “Passport” on Tuesday at 9:00?");
     expect(scheduleQuestion({ ...task, at: null }, "UTC")).toMatchObject({

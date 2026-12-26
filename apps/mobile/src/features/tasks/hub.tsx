@@ -6,6 +6,7 @@ import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { PageProblems } from "../../components/feedback-places";
 import { FilterChip } from "../../components/filter-chip";
+import { useHeaderRoom } from "../../components/header-room";
 import { Icon, type IconName } from "../../components/icons";
 import {
   PageRefreshIndicator,
@@ -17,7 +18,7 @@ import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
-import { PendingInviteStack, SharedProjectsSection } from "../sharing/invites";
+import { SharedProjectsSection } from "../sharing/invites";
 import {
   type ContainerRow,
   containerDirectory,
@@ -30,6 +31,7 @@ import { ListRow, PinnedContainers, ProjectRow } from "./container-rows";
 import { useTaskAction, useTaskApi, useTaskResources, useTaskSearch } from "./data";
 import { browseScopes, containerScope, type TaskScope, useItemCounts } from "./navigation-counts";
 import { itemCount, partitionPinned } from "./presentation";
+import { TasksDecisions } from "./task-decisions";
 import { TaskListScreen } from "./task-list";
 import { Group, Heading, NavigationRow, SearchField, State, styles } from "./ui";
 
@@ -56,6 +58,7 @@ export function TasksHub({
   const titled = useShellTitle();
   const _sidebar = useShellSidebar();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
   const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
@@ -180,18 +183,18 @@ export function TasksHub({
     resources.lists.isError || resources.projects.isError || resources.settings.isError;
   if (searching) return <TaskListScreen title="Search" scope={{ view: "all" }} />;
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       <FlatList
-        contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset }}
+        style={room.clear}
+        {...room.scroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={{
           padding: spacing.page,
-          paddingTop: headerInset + spacing.page,
+          paddingTop: headerInset + room.top + spacing.page,
           paddingBottom: bottom,
         }}
-        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset} />}
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />}
         data={directoryRows}
         keyExtractor={(item) => `${item.kind}:${item.record.id}`}
         ListHeaderComponent={
@@ -211,7 +214,9 @@ export function TasksHub({
 
             {mode === "views" && (
               <>
-                <PendingInviteStack />
+                <View style={{ gap: spacing.md, marginBottom: spacing.lg }}>
+                  <TasksDecisions />
+                </View>
                 <View style={{ marginBottom: spacing.xl }}>
                   <Group>
                     <NavigationRow

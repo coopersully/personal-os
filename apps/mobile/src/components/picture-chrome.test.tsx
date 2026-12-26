@@ -51,11 +51,11 @@ it("follows the sky until it leaves the header, then the app", () => {
   expect([tone(), h.bar]).toEqual(["dark", "light"]);
   expect(h.edge).toBe("hidden");
   act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 354 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 273 } } }));
   expect(h.tone.mock.calls.at(-1)?.slice(1)).toEqual(["dark", picturePalette.okay.top]);
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 355 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 274 } } }));
   expect([tone(), h.bar]).toEqual([null, "dark"]);
-  expect(h.edge).toBe("automatic");
+  expect(h.edge).toBe("hidden");
   act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
   view.rerender(page(false));
   expect([tone(), h.bar]).toEqual(["light", "dark"]);
@@ -67,4 +67,14 @@ it("lets go of the header when the page leaves", () => {
   const view = render(page(true));
   view.unmount();
   expect(tone()).toBeNull();
+});
+
+it("hands iPhone's own bar back once the sky has left it", () => {
+  render(<Page dark />);
+  act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
+  // The drawing starts below that bar, so the sheet reaches it once the drawing has scrolled by.
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 373 } } }));
+  expect(scroll.visible).toBe(true);
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 374 } } }));
+  expect(scroll.visible).toBe(false);
 });

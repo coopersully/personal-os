@@ -131,9 +131,24 @@ vi.mock("./dropdown", () => import("../../test/dropdown"));
 vi.mock("./workspace-picker", () => ({ WorkspacePicker: () => null }));
 vi.mock("./row-actions", () => ({ RowActions: () => <span>menu</span> }));
 vi.mock("./page-bar-backdrop", () => ({
-  PageBarBackdrop: ({ color, overlap }: { color: string; overlap: number }) => (
-    <div data-testid="page-bar-backdrop" data-color={color} data-overlap={overlap} />
+  PageBarBackdrop: ({
+    color,
+    overlap,
+    edge = "bottom",
+  }: {
+    color: string;
+    overlap: number;
+    edge?: "top" | "bottom";
+  }) => (
+    <div
+      data-testid={edge === "top" ? "header-backdrop" : "page-bar-backdrop"}
+      data-color={color}
+      data-overlap={overlap}
+    />
   ),
+}));
+vi.mock("../features/decisions/mail-asking", () => ({
+  useMailDecisionCount: () => ({ agent: { active: false }, count: 0 }),
 }));
 vi.mock("../features/finances/conversation-unread", () => ({
   useAssistantBadge: () => h.financeBadge,
@@ -748,6 +763,18 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   // Calendar is browse-only until event creation ships; an idle add button would overlay the day.
   expect(screen.queryByRole("button", { name: /Add|Compose/ })).not.toBeInTheDocument();
 });
+it("goes back to the whole Inbox when its tab is tapped again", () => {
+  h.path = "/mail";
+  const { rerender } = render(<Dock agentPages />);
+  fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
+  expect(h.navigate).toHaveBeenLastCalledWith({ pathname: "/mail", params: { mailView: "all" } });
+  // From another page the Inbox is still as it was left.
+  h.path = "/mail/review";
+  rerender(<Dock agentPages />);
+  fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail");
+});
+
 it("routes dock dragging to a page and ignores a release outside its bounds", async () => {
   h.path = "/tasks";
   h.platform.OS = "ios";
@@ -786,7 +813,10 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
   expect(screen.getByTestId("page-stack")).toBeVisible();
   // iPhone uses the same dock as the browser now: no Liquid Glass tab bar and no capsule.
   expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible();
-  expect(screen.getByTestId("page-bar-backdrop")).toBeInTheDocument();
+  // The header blurs the page in the same color as the bar.
+  expect(screen.getByTestId("page-bar-backdrop").dataset.color).toBe(
+    screen.getByTestId("header-backdrop").dataset.color,
+  );
   // Pages scroll under the dock, whose row rests just clear of the home indicator.
   expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(56 + 34 - 12));
   expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();

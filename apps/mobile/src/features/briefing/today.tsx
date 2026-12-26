@@ -1,8 +1,10 @@
 import {
   type CloudQuestion,
+  type CloudStorage,
+  type ComputerOverview,
   type ComputerQuestion,
   cloudProviderNames,
-  isLocalToday,
+  dateIn,
   shortClock,
   type TodayGlance,
   type TodayGlanceItem,
@@ -14,11 +16,13 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { PageProblems } from "../../components/feedback-places";
 import { Icon } from "../../components/icons";
 import { KeyElement } from "../../components/motion";
+import { pictureWidth, summaryArtHeight } from "../../components/picture";
+import { usePictureSummary } from "../../components/picture-summary";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { captureGap, captureSize } from "../../components/workspace-clearance";
@@ -30,8 +34,10 @@ import { spacing, useTheme } from "../../theme";
 import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { RestOfToday } from "../calendar/rest-of-today";
-import { type DecisionSide, DecisionStack } from "../decisions/decision-stack";
-import { scheduleAnswers } from "../decisions/schedule-answers";
+import { type DecisionSide, DecisionStack, type OwnDecision } from "../decisions/decision-stack";
+import { useReadyReplies } from "../decisions/ready-replies";
+import { scheduleFace } from "../decisions/schedule-card";
+import { usePaydayGoals } from "../finances/payday";
 import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
 import { cloudCard } from "../settings/cloud-storage";
 import { useAnswerComputer, useComputers } from "../settings/computers-data";
@@ -49,7 +55,7 @@ import {
 import { DailyChecklist, NeedsYou, TomorrowTasks, todayDecisions } from "./needs-you";
 import { TodayRitualCard } from "./ritual-card";
 import { useTodaySetup } from "./setup-data";
-import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
+import { useSetupDecisions, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayAlert } from "./today-alert";
 import { TodayArc } from "./today-arc";
@@ -60,43 +66,45 @@ import { type TodaySchedule, useTodaySchedule } from "./today-schedule";
 
 type Data = ReturnType<typeof useTodayData>;
 
-/** "Move “Pack” to 11:00?": the whole choice in one question, so Yes and No can answer it. */
+/** A choice from the day's queue. The first part of its context asks the same thing again. */
 export function scheduleQuestion(item: TodayGlanceItem, timeZone: string) {
-  // The first part of the context asks the same thing; the rest says when to decide and what's due.
   const [ask, ...rest] = item.context?.split(" · ") ?? [];
-  const now = new Date();
-  const day = item.at && !isLocalToday(item.at, now, timeZone);
-  const when =
-    item.at &&
-    `${day ? `${new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(new Date(item.at))} at ` : ""}${shortClock(item.at, timeZone)}`;
-  const title = `“${item.title}”`;
+  if (!item.at || (item.workspace !== "calendar" && item.workspace !== "tasks"))
+    return { question: item.title, detail: ask, reason: item.reason };
   return {
-    question: !when
-      ? item.title
-      : item.workspace === "calendar"
-        ? `Move ${title} to ${when}?`
-        : `Do ${title} ${day ? "on" : "at"} ${when}?`,
-    detail: when ? item.reason || null : ask,
-    reason: when ? rest.join(" · ") || null : item.reason,
+    ...scheduleFace({ workspace: item.workspace, title: item.title, at: item.at, timeZone }),
+    // When to decide and what is due follow the agent's reason.
+    reason: [item.reason, rest.join(" · ")].filter(Boolean).join(" ") || null,
   };
 }
 
+/** The one row that says a paycheck arrived, which its own questions replace. */
+export const paydayRowPrefix = "finance_review:payday:";
+
 /**
- * Agent-only: the single yes/no decision stack, one card at a time through the shared
- * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
+ * Everything that waits for a yes or no, in one stack: setup, times to move, replies that are ready,
+ * what a paycheck is for, then computers and storage. Its section header has no panel so waiting
+ * cards can peek out behind the top one.
  */
 function Decisions({
   glance,
   data,
-  computer,
+  setup,
+  replies,
+  payday,
+  computers,
   cloud,
 }: {
   glance: TodayGlance;
   data: Data;
+  setup: readonly OwnDecision[];
+  /** Mail replies that are written and only wait to be sent. */
+  replies: readonly OwnDecision[];
+  payday: readonly OwnDecision[];
   /** The one question about the person's own computers, after what their workspaces ask. */
-  computer: ComputerQuestion | null;
+  computers: ComputerOverview | undefined;
   /** What nohmi or an agent asks about their cloud storage, last. */
-  cloud: readonly CloudQuestion[];
+  cloud: CloudStorage | undefined;
 }) {
   const answerComputer = useAnswerComputer();
   const answerCloud = useAnswerCloud();
@@ -109,28 +117,25 @@ function Decisions({
       item.decisionRevision ?? "1",
     ]),
     workspace: item.workspace,
-    ...(Platform.OS === "web"
-      ? {
-          question: item.title,
-          detail: item.context,
-          reason: item.reason,
-          ...scheduleAnswers(item.workspace),
-        }
-      : scheduleQuestion(item, glance.timeZone)),
+    ...scheduleQuestion(item, glance.timeZone),
     decide: (side: DecisionSide) => data.decide(item, side === "yes" ? "accept" : "decline"),
   }));
-  const decisions = [
+  const computer = computers?.question;
+  const decisions: OwnDecision[] = [
+    ...setup,
     ...asked,
+    ...replies,
+    ...payday,
     ...(computer
       ? [
           {
-            ...computerCard(computer),
+            ...computerCard(computer, computers.computers),
             decide: (side: DecisionSide) => answerComputer(computer, side),
           },
         ]
       : []),
-    ...cloud.map((question) => ({
-      ...cloudCard(question),
+    ...(cloud?.questions ?? []).map((question) => ({
+      ...cloudCard(question, cloud?.accounts),
       decide: (side: DecisionSide) => answerCloud(question, side),
     })),
   ];
@@ -145,25 +150,17 @@ function Decisions({
   }, [keys]);
   // A refresh can empty the queue or lose agent access while a human answer settles.
   // Hide all offers but keep the same account's Undo alive.
-  const stack = (
-    <DecisionStack
-      key={`board-${data.owner}`}
-      count={null}
-      decisions={decisions}
-      decide={async (card, side) => {
-        if (!offered.current.has(card.key)) return { outcome: "abandoned" };
-        return card.decide(side);
-      }}
-    />
-  );
   return (
     <View style={decisions.length ? undefined : { display: "none" }}>
-      <TodaySection
-        plain
-        title={decisions.length ? "Decide" : ""}
-        aside={decisions.length > 1 ? `1 of ${decisions.length}` : null}
-      >
-        {stack}
+      <TodaySection plain title={decisions.length ? "Decisions" : ""}>
+        <DecisionStack
+          key={`board-${data.owner}`}
+          decisions={decisions}
+          decide={async (card, side) => {
+            if (!offered.current.has(card.key)) return { outcome: "abandoned" };
+            return card.decide(side);
+          }}
+        />
       </TodaySection>
     </View>
   );
@@ -321,40 +318,45 @@ function RestOfDay({ glance, schedule }: { glance: TodayGlance; schedule: TodayS
 /** Alerts the person put away, for as long as the app runs. New trouble has a new key. */
 const dismissedAlerts = new Set<string>();
 
-/**
- * One source that fell behind at a time, as an alert with its own repair. Today shows one alert at
- * a time, so `otherwise` waits until every source is fine or put away.
- */
-function SourceAlert({
-  glance,
-  data,
-  otherwise,
-}: {
-  glance: TodayGlance;
-  data: Data;
-  otherwise: ReactNode;
-}) {
+/** One source that fell behind at a time, until the person puts it away or it recovers. */
+function useSourceAlert(glance: TodayGlance | null | undefined, owner: Data["owner"]) {
   const [, redraw] = useState(0);
+  const sources = glance?.sources;
   // Once a source recovers, its next failure is new trouble even if it was never checked before.
   useEffect(() => {
-    for (const { workspace, coverage } of glance.sources)
+    for (const { workspace, coverage } of sources ?? [])
       if (coverage === "covered")
         for (const key of dismissedAlerts)
-          if (key.startsWith(`${data.owner}:${workspace}:`)) dismissedAlerts.delete(key);
-  }, [glance.sources, data.owner]);
-  const alert = todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
-    ({ key }) => !dismissedAlerts.has(`${data.owner}:${key}`),
-  );
-  if (!alert) return otherwise;
+          if (key.startsWith(`${owner}:${workspace}:`)) dismissedAlerts.delete(key);
+  }, [sources, owner]);
+  const alert =
+    glance &&
+    todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
+      ({ key }) => !dismissedAlerts.has(`${owner}:${key}`),
+    );
+  if (!alert) return null;
+  return {
+    ...alert,
+    dismiss: () => {
+      dismissedAlerts.add(`${owner}:${alert.key}`);
+      redraw((count) => count + 1);
+    },
+  };
+}
+
+/** That source as an alert with its own repair. */
+function SourceAlert({
+  alert,
+  data,
+}: {
+  alert: NonNullable<ReturnType<typeof useSourceAlert>>;
+  data: Data;
+}) {
   return (
     <TodayAlert
-      key={alert.key}
       title={alert.title}
       detail={alert.detail}
-      onDismiss={() => {
-        dismissedAlerts.add(`${data.owner}:${alert.key}`);
-        redraw((count) => count + 1);
-      }}
+      onDismiss={alert.dismiss}
       secondary={{
         label: `Open ${workspaceName[alert.workspace]}`,
         onPress: () => router.navigate(`/${alert.workspace}`),
@@ -402,7 +404,7 @@ function otherQuestions(computer: ComputerQuestion | null, cloud: readonly Cloud
 
 /**
  * Today on iPhone, read from the shared glance: the day in a sentence, then the day itself or the due
- * ritual at the foot of the sky, then alerts, decisions, needs, what is left and what was handled. A
+ * ritual at the foot of the sky, then decisions, alerts, needs, what is left and what was handled. A
  * section with nothing in it is left out. Today owns no records; every row opens or writes its
  * workspace record.
  */
@@ -435,7 +437,18 @@ export default function TodayHome() {
     Platform.OS !== "web" && calendar !== "not_connected" && calendar !== "no_access",
   );
   const setupFlow = useTodaySetupFlow(glance ?? null);
+  const sourceAlert = useSourceAlert(glance, data.owner);
+  const setupDecisions = useSetupDecisions(glance ?? null, {
+    ...setupFlow,
+    // An order made while a source is behind isn't worth asking about yet.
+    askOrder: setupFlow.askOrder && !sourceAlert,
+  });
   const setupRead = useTodaySetup();
+  // Finances says when a paycheck has goals waiting; only then are its questions read.
+  const payday = usePaydayGoals(
+    !!glance?.needsYou.some(({ id }) => id.startsWith(paydayRowPrefix)),
+  );
+  const ready = useReadyReplies(glance ?? undefined);
   // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
   const refresh = async () => {
     void setupRead.refetch();
@@ -449,6 +462,27 @@ export default function TodayHome() {
       handledKeys(data.owner).map((queryKey) => client.invalidateQueries({ queryKey })),
     );
   };
+  const { width } = useWindowDimensions();
+  const phone = Platform.OS !== "web";
+  const zone = glance?.timeZone ?? timezone ?? "UTC";
+  // Nothing is blurred here: the day under the two lines is what the page is for. The words below
+  // follow the day, so only its date says which summary was dismissed.
+  const summary = usePictureSummary({
+    workspace: "today",
+    words: phone && timezone ? { id: dateIn(zone, new Date()), title: "Today" } : null,
+    menu:
+      phone && atmosphere.sky.source === "time"
+        ? [
+            {
+              id: "weather",
+              label: "Use local weather",
+              icon: "location",
+              disabled: atmosphere.busy,
+              onPress: () => void atmosphere.requestLocation(),
+            },
+          ]
+        : [],
+  });
   if (!timezone)
     return (
       <Screen chrome>
@@ -476,10 +510,10 @@ export default function TodayHome() {
       };
   const checklist = glance ? distinctChecklist(glance) : [];
   const { weather, sky } = atmosphere;
-  // The sky's own quiet color is a shade light for small words on the brightest part of a day.
-  const quiet = sky.inkOnDark || Platform.OS === "web" ? sky.secondary : "#393c49";
+  const outside =
+    weather && `${Math.round(weather.temperatureF)}° and ${weather.condition.toLowerCase()}`;
   const today = [
-    Platform.OS === "web" && !wide
+    !phone && !wide
       ? null
       : new Intl.DateTimeFormat("en-US", {
           timeZone: glance?.timeZone ?? timezone,
@@ -487,7 +521,7 @@ export default function TodayHome() {
           month: "long",
           day: "numeric",
         }).format(new Date()),
-    weather && `${Math.round(weather.temperatureF)}° and ${weather.condition.toLowerCase()}`,
+    outside,
   ];
   return (
     <Screen
@@ -496,16 +530,18 @@ export default function TodayHome() {
       fadingScrollbar
       onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
-        const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
+        const { y } = nativeEvent.contentOffset;
+        summary.atTop.current = y <= 8;
+        const visible = y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
-        reportHero.current(visible);
+        reportHero.current(visible, y > 8);
       }}
     >
       <Stack.Screen
         options={{
           statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
-          // iOS shades the top edge in the app's appearance, a dark smudge on a daytime sky.
-          scrollEdgeEffects: { top: heroVisible ? "hidden" : "automatic" },
+          // The header draws its own blur, in the color of the page or of the sky.
+          scrollEdgeEffects: { top: "hidden" },
         }}
       />
       <View
@@ -530,65 +566,89 @@ export default function TodayHome() {
             paddingHorizontal: 18,
             paddingTop: (wide ? 0 : headerInset) + spacing.lg,
             paddingBottom: wide ? spacing.lg : 44,
+            // As much sky as the drawings at the top of the other workspaces.
+            ...(phone && {
+              minHeight: headerInset + 64 + summaryArtHeight * Math.min(width / pictureWidth, 1.4),
+              justifyContent: "space-between" as const,
+            }),
             ...(wide ? { borderRadius: spacing.lg, overflow: "hidden" as const } : {}),
           }}
         >
           <TodayHeroBackdrop />
-          <View>
-            {sky.source === "time" ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Use current location for the Today sky"
-                accessibilityHint="Requests foreground location for local weather; saved-location weather or a time-based sky remains available."
-                disabled={atmosphere.busy}
-                onPress={() => void atmosphere.requestLocation()}
-                hitSlop={{ top: 14, bottom: 12 }}
-              >
-                <Text
-                  maxFontSizeMultiplier={1.6}
-                  style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
-                >
-                  {[...today, "Use local weather"].filter(Boolean).join(" · ")}
-                </Text>
-              </Pressable>
-            ) : (
-              <Text
-                maxFontSizeMultiplier={1.6}
-                style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
-              >
-                {today.filter(Boolean).join(" · ")}
-              </Text>
-            )}
-            {/* The day's answer pops in; the rows below it only fade. */}
-            <KeyElement
-              ready={!!glance || data.loadFailed}
-              // Room for the sentence to come, so the page below barely moves when it does.
-              style={glance || data.loadFailed ? undefined : { minHeight: 96 }}
+          {phone ? (
+            <Text
+              accessibilityRole="header"
+              accessibilityLabel={today[0] || undefined}
+              maxFontSizeMultiplier={1.6}
+              style={{
+                color: sky.ink,
+                fontSize: 33,
+                lineHeight: 36,
+                fontWeight: "700",
+                letterSpacing: -0.9,
+              }}
             >
-              <Text
-                accessibilityRole="header"
-                maxFontSizeMultiplier={1.6}
-                style={{
-                  color: sky.ink,
-                  fontSize: 28,
-                  fontWeight: "700",
-                  letterSpacing: -0.7,
-                  lineHeight: 32,
-                  marginTop: 4,
-                }}
-              >
-                {headline.title}
-              </Text>
-              {!!headline.detail && (
+              {new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(
+                new Date(),
+              )}
+            </Text>
+          ) : (
+            <View>
+              {sky.source === "time" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Use current location for the Today sky"
+                  accessibilityHint="Requests foreground location for local weather; saved-location weather or a time-based sky remains available."
+                  disabled={atmosphere.busy}
+                  onPress={() => void atmosphere.requestLocation()}
+                  hitSlop={{ top: 14, bottom: 12 }}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
+                  >
+                    {[...today, "Use local weather"].filter(Boolean).join(" · ")}
+                  </Text>
+                </Pressable>
+              ) : (
                 <Text
                   maxFontSizeMultiplier={1.6}
-                  style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+                  style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
                 >
-                  {headline.detail}
+                  {today.filter(Boolean).join(" · ")}
                 </Text>
               )}
-            </KeyElement>
-          </View>
+              {/* The day's answer pops in; the rows below it only fade. */}
+              <KeyElement
+                ready={!!glance || data.loadFailed}
+                // Room for the sentence to come, so the page below barely moves when it does.
+                style={glance || data.loadFailed ? undefined : { minHeight: 96 }}
+              >
+                <Text
+                  accessibilityRole="header"
+                  maxFontSizeMultiplier={1.6}
+                  style={{
+                    color: sky.ink,
+                    fontSize: 28,
+                    fontWeight: "700",
+                    letterSpacing: -0.7,
+                    lineHeight: 32,
+                    marginTop: 4,
+                  }}
+                >
+                  {headline.title}
+                </Text>
+                {!!headline.detail && (
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.secondary, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+                  >
+                    {headline.detail}
+                  </Text>
+                )}
+              </KeyElement>
+            </View>
+          )}
           {/* The due ritual closes the header. It does not depend on the glance, so it still shows
               when the glance could not load, and it renders nothing when no ritual is due. */}
           <TodayRitualCard
@@ -620,6 +680,32 @@ export default function TodayHome() {
           }}
         >
           <PageProblems />
+          {summary.open && (
+            // The day's answer pops in; the rows below it only fade.
+            <KeyElement
+              ready={!!glance || data.loadFailed}
+              // Room for the sentence to come, so the page below barely moves when it does.
+              style={glance || data.loadFailed ? undefined : { minHeight: 50 }}
+            >
+              <Text
+                accessibilityRole="header"
+                style={{
+                  color: t.ink,
+                  fontSize: 20,
+                  lineHeight: 25,
+                  fontWeight: "600",
+                  letterSpacing: -0.3,
+                }}
+              >
+                {headline.title}
+              </Text>
+              {(outside || headline.detail) && (
+                <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22, marginTop: 3 }}>
+                  {[outside && `${outside}.`, headline.detail].filter(Boolean).join(" ")}
+                </Text>
+              )}
+            </KeyElement>
+          )}
           {!glance && !data.loadFailed && <TodayLoading />}
           {data.loadFailed && !glance && (
             <TodayAlert
@@ -630,33 +716,25 @@ export default function TodayHome() {
           )}
           {glance && (
             <>
-              {setupFlow.step && setupFlow.setup ? (
-                <TodaySetupPanel
-                  glance={glance}
-                  setup={setupFlow.setup}
-                  step={setupFlow.step}
-                  onStep={setupFlow.onStep}
-                />
-              ) : (
-                <SourceAlert
-                  glance={glance}
-                  data={data}
-                  otherwise={
-                    setupFlow.askOrder ? (
-                      <AgentOrderQuestion
-                        first={glance.needsYou.find((item) => item.kind !== "decision")?.title}
-                        onAnswer={setupFlow.answerOrder}
-                      />
-                    ) : null
-                  }
-                />
+              <Decisions
+                glance={glance}
+                data={data}
+                setup={setupDecisions}
+                replies={ready.replies}
+                payday={payday}
+                computers={computers.data}
+                cloud={storage.data}
+              />
+              {/* What couldn't be read is not a question, so it never sits above one. */}
+              {!setupFlow.step && sourceAlert && (
+                <SourceAlert key={sourceAlert.key} alert={sourceAlert} data={data} />
               )}
-              <Decisions glance={glance} data={data} computer={computer} cloud={cloud} />
               <NeedsYou
                 key={`needs-${data.owner}`}
                 glance={glance}
                 data={data}
                 bleed={wide ? 0 : pageSide}
+                asked={[...(payday.length ? [paydayRowPrefix] : []), ...ready.asked]}
               />
               {Platform.OS === "web" ? (
                 <BriefingBoard

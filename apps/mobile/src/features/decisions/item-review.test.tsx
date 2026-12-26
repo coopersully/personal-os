@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { lastAnnouncement } from "../../components/feedback-store";
 import { ItemReview, MailQuestionsReview, readWorkItems, reviewExit } from "./item-review";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -45,6 +46,10 @@ vi.mock("../finances/data", () => ({
   useFinance: () => ({ api: h, owner: "demo", currentSession: () => h.live }),
 }));
 vi.mock("../links/pending", () => ({ offerLink: h.offerLink }));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({ session: { api: () => h }, state: { user: { id: "demo" } } }),
+}));
 vi.mock("sonner-native", () => ({ toast: Object.assign(vi.fn(), h.toast) }));
 
 const id = "10000000-0000-4000-8000-000000000001";
@@ -86,9 +91,21 @@ const openQuestion = {
   ],
 };
 
+const questionPage = (items: unknown[], nextCursor: string | null = null) => ({
+  items,
+  nextCursor,
+  total: items.length,
+});
+
 const freshClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 function show(children: ReactNode, client = freshClient()) {
   return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>);
+}
+
+/** Everything besides the two answers waits behind "…". */
+async function fromMenu(label: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "More decision actions" }));
+  fireEvent.click(screen.getByText(label));
 }
 
 /** Action results reach Sonner only; nothing on the card reports them. */
@@ -149,7 +166,7 @@ it("focuses an attention item, resolves it with Undo and closes to the page it o
   expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
   expect(screen.getByText("The invoice is due Friday.")).toBeVisible();
   expect(screen.getByText("$120")).toBeVisible();
-  const resolve = screen.getByRole("button", { name: "Mark resolved" });
+  const resolve = screen.getByRole("button", { name: "Mark resolved: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   fireEvent.click(resolve);
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks?view=today"));
@@ -190,7 +207,7 @@ it("reports a changed attention item and keeps the review open", async () => {
     new ApiClientError({ code: "conflict", message: "changed", status: 409 }),
   );
   show(<ItemReview workspace="calendar" item={`attention:${id}`} />);
-  const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+  const dismiss = await screen.findByRole("button", { name: "Dismiss: Pay the plumber" });
   await waitFor(() => expect(dismiss).toBeEnabled());
   fireEvent.click(dismiss);
   await waitFor(() =>
@@ -209,15 +226,15 @@ it("reports a changed attention item and keeps the review open", async () => {
 
 it("answers a Mail question by its choice and leaves for the Mail decisions", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   h.answerMailQuestion.mockResolvedValue({});
   show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
   expect(await screen.findByText("Is this a receipt?")).toBeVisible();
   // The work item's summary names internal ids, so the card shows the question's own reason.
   expect(screen.queryByText(/Account/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+  await fromMenu("Read it");
   expect(h.push).toHaveBeenCalledWith(`/mail?thread=${thread}`);
-  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes: Is this a receipt?" }));
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
   expect(h.answerMailQuestion).toHaveBeenCalledWith(id, {
     answer: "yes",
@@ -231,22 +248,22 @@ it("answers a Mail question by its choice and leaves for the Mail decisions", as
 
 it("sends a typed answer and reports a failure without leaving", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
-  h.getMailQuestion.mockResolvedValue({ ...openQuestion, options: [] });
+  h.listMailQuestions.mockResolvedValue(questionPage([{ ...openQuestion, options: [] }]));
   h.answerMailQuestion.mockRejectedValueOnce(
     new ApiClientError({ code: "not_found", message: "gone", status: 404 }),
   );
   show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
-  const send = await screen.findByRole("button", { name: "Send answer" });
+  const send = await screen.findByRole("button", { name: "Send answer: Is this a receipt?" });
   expect(send).toBeDisabled();
   fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), {
     target: { value: " Keep it " },
   });
   fireEvent.click(send);
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t send answer", {
-      id: "toast",
-      description: "This question is no longer available.",
-    }),
+    expect(h.toast.info).toHaveBeenCalledWith(
+      "The decision changed. Check the latest proposal.",
+      expect.objectContaining({ id: "toast" }),
+    ),
   );
   expect(h.answerMailQuestion).toHaveBeenCalledWith(id, {
     answer: "Keep it",
@@ -301,13 +318,15 @@ it("leaves a Mail rule to the decision deck and opens other items' own screens",
   expect(screen.queryByRole("heading")).toBeNull();
   view.unmount();
   show(<ItemReview workspace="mail" item={`reconnect:mail:${id}`} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reconnect: Reconnect Work for Mail" }),
+  );
   expect(h.push).toHaveBeenCalledWith("/settings?page=connections");
-  fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  fireEvent.click(screen.getByRole("button", { name: "Later: Reconnect Work for Mail" }));
   expect(h.replace).toHaveBeenCalledWith("/mail/decisions");
 });
 
-it("shows a blocked Mail turn with its open questions", async () => {
+it("opens a blocked Mail turn as the questions it asked", async () => {
   const run = {
     ...question,
     id: `mail-run:${id}`,
@@ -316,17 +335,15 @@ it("shows a blocked Mail turn with its open questions", async () => {
     action: { label: "Review Mail", to: "/mail/review" },
   };
   h.listAgentAccessWorkItems.mockResolvedValue(page([run, question]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   show(<ItemReview workspace="mail" item={`mail-run:${id}`} />);
-  expect(await screen.findByRole("heading", { name: "Mail needs your input" })).toBeVisible();
   expect(await screen.findByText("Is this a receipt?")).toBeVisible();
-  // Its own action is the Mail decisions this review already sits on.
-  expect(screen.queryByRole("button", { name: "Review Mail" })).toBeNull();
+  expect(screen.queryByText("Mail needs your input")).toBeNull();
 });
 
 it("lists the open Mail questions and leaves when none are waiting", async () => {
   h.listAgentAccessWorkItems.mockResolvedValueOnce(page([question, attention]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   const view = show(<MailQuestionsReview />);
   expect(await screen.findByText("Is this a receipt?")).toBeVisible();
   expect(screen.queryByText("Pay the plumber")).toBeNull();
@@ -347,7 +364,7 @@ it("reports an Undo that lost to a newer change and a failed update", async () =
     .mockRejectedValueOnce(new ApiClientError({ code: "conflict", message: "x", status: 409 }))
     .mockRejectedValueOnce(Error("offline"));
   show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
-  const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+  const dismiss = await screen.findByRole("button", { name: "Dismiss: Pay the plumber" });
   await waitFor(() => expect(dismiss).toBeEnabled());
   fireEvent.click(dismiss);
   await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
@@ -363,7 +380,7 @@ it("reports an Undo that lost to a newer change and a failed update", async () =
       action: undefined,
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Mark resolved" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark resolved: Pay the plumber" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t update this item", {
       id: "toast",
@@ -376,7 +393,7 @@ it("reports an Undo that lost to a newer change and a failed update", async () =
 it("drops the result of an answer that lands after the account changed", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(page([attention, question]));
   h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   h.updateAttentionItem.mockImplementationOnce(async () => {
     h.live = false;
     return { id, version: 3 };
@@ -386,14 +403,14 @@ it("drops the result of an answer that lands after the account changed", async (
     throw Error("offline");
   });
   const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   fireEvent.click(resolve);
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
   view.unmount();
   h.live = true;
   show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
-  fireEvent.click(await screen.findByRole("button", { name: "No" }));
+  fireEvent.click(await screen.findByRole("button", { name: "No: Is this a receipt?" }));
   await waitFor(() =>
     expect(h.toast.dismiss.mock.calls.filter(([toastId]) => toastId === "toast")).toHaveLength(2),
   );
@@ -402,14 +419,15 @@ it("drops the result of an answer that lands after the account changed", async (
   expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("answers from the question list and reads the list again", async () => {
+it("answers from the question list, reads it again and leaves with the last one", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   h.answerMailQuestion.mockResolvedValue({});
   show(<MailQuestionsReview />);
-  fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Yes: Is this a receipt?" }));
   await waitFor(() => expect(h.listAgentAccessWorkItems.mock.calls.length).toBeGreaterThan(1));
-  expect(h.replace).not.toHaveBeenCalled();
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.toast.info).not.toHaveBeenCalled();
 });
 
 it("shows an item without its own action as a card that can only wait", async () => {
@@ -417,7 +435,9 @@ it("shows an item without its own action as a card that can only wait", async ()
   h.listAgentAccessWorkItems.mockResolvedValue(page([bare]));
   show(<ItemReview workspace="tasks" item={`reconnect:tasks:${id}`} />);
   expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
-  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Later"]);
+  expect(screen.getByRole("button", { name: "Later: Pay the plumber" })).toBeEnabled();
+  // Its fields are in sight already, so there is no menu that would only offer to show them.
+  expect(screen.getAllByRole("button")).toHaveLength(1);
 });
 
 /** A client whose cache already holds a workspace's work items, read a moment ago. */
@@ -460,7 +480,7 @@ it("keeps the review open with Retry when the fresh read fails over a cached pag
 
 it("waits for a fresh read before saying no Mail questions are waiting", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   show(<MailQuestionsReview />, cachedClient("mail", []));
   expect(await screen.findByText("Is this a receipt?")).toBeVisible();
   expect(h.replace).not.toHaveBeenCalled();
@@ -489,17 +509,21 @@ it("offers Retry when an item's own details can't be read", async () => {
       action: { label: "Retry", onClick: expect.any(Function) },
     }),
   );
-  expect(screen.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Mark resolved: Pay the plumber" })).toBeDisabled();
   const [, options] = h.toast.error.mock.calls[0] as [string, { action: { onClick: () => void } }];
   options.action.onClick();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Mark resolved" })).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Mark resolved: Pay the plumber" })).toBeEnabled(),
+  );
   view.unmount();
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
-  h.getMailQuestion.mockRejectedValueOnce(Error("offline")).mockResolvedValue(openQuestion);
+  h.listMailQuestions
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValue(questionPage([openQuestion]));
   show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t load this question", {
-      id: `mail-question-demo-${id}`,
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t load these questions", {
+      id: "mail-questions-demo",
       action: { label: "Retry", onClick: expect.any(Function) },
     }),
   );
@@ -508,16 +532,16 @@ it("offers Retry when an item's own details can't be read", async () => {
     { action: { onClick: () => void } },
   ];
   retry.action.onClick();
-  expect(await screen.findByRole("button", { name: "Yes" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Yes: Is this a receipt?" })).toBeVisible();
   expectNoInlineResult();
 });
 
 it("opens the question's conversation through the native link opener on iPhone", async () => {
   Platform.OS = "ios";
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }));
+  await fromMenu("Read it");
   expect(h.offerLink).toHaveBeenCalledWith({ kind: "conversation", id: thread });
   expect(h.push).not.toHaveBeenCalled();
 });
@@ -553,8 +577,8 @@ it("keeps actions off until a reopened review has read the item's current versio
   const client = cachedClient("tasks", [attention]);
   client.setQueryData(["decisions", "demo", "attention", "tasks", id], [{ id, version: 1 }]);
   h.updateAttentionItem.mockResolvedValue({ id, version: 3 });
-  const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />, client);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} />, client);
+  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
   // The cached version 1 is on screen, but the read of the current one has not finished.
   expect(resolve).toBeDisabled();
   releaseAttention([{ id, version: 2 }]);
@@ -566,35 +590,34 @@ it("keeps actions off until a reopened review has read the item's current versio
       status: "resolved",
     }),
   );
-  view.unmount();
-  let releaseQuestion: (value: unknown) => void = () => {};
-  h.getMailQuestion.mockReturnValueOnce(new Promise((done) => (releaseQuestion = done)));
-  const mail = cachedClient("mail", [question]);
-  mail.setQueryData(["mail", "demo", "question", id], { ...openQuestion, version: 2 });
-  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />, mail);
-  expect(await screen.findByRole("button", { name: "Yes" })).toBeDisabled();
-  releaseQuestion(openQuestion);
-  await waitFor(() => expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled());
 });
 
-it("keeps the answer off until the reread after an unknown outcome settles", async () => {
+it("answers the current version after an outcome nobody could confirm", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
-  h.getMailQuestion.mockResolvedValueOnce(openQuestion);
-  h.answerMailQuestion.mockRejectedValueOnce(Error("timeout"));
-  let releaseReread: (value: unknown) => void = () => {};
-  h.getMailQuestion.mockReturnValueOnce(new Promise((done) => (releaseReread = done)));
+  h.listMailQuestions
+    .mockResolvedValueOnce(questionPage([openQuestion]))
+    .mockResolvedValue(questionPage([{ ...openQuestion, version: 4 }]));
+  h.answerMailQuestion.mockRejectedValueOnce(Error("timeout")).mockResolvedValue({});
   show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
-  const yes = await screen.findByRole("button", { name: "Yes" });
-  await waitFor(() => expect(yes).toBeEnabled());
-  fireEvent.click(yes);
+  fireEvent.click(await screen.findByRole("button", { name: "No: Is this a receipt?" }));
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t send answer", expect.anything()),
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t confirm this decision. You can retry.",
+      expect.anything(),
+    ),
   );
-  expect(screen.getByRole("button", { name: "Yes" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "No" })).toBeDisabled();
-  releaseReread({ ...openQuestion, version: 4 });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled());
-  expect(h.answerMailQuestion).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(h.listMailQuestions).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "No: Is this a receipt?" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "No: Is this a receipt?" }));
+  await waitFor(() =>
+    expect(h.answerMailQuestion).toHaveBeenLastCalledWith(id, {
+      answer: "no",
+      expectedVersion: 4,
+      generalize: false,
+    }),
+  );
 });
 
 it("navigates once: an answer that lands after Later or after the screen left stays put", async () => {
@@ -603,20 +626,20 @@ it("navigates once: an answer that lands after Later or after the screen left st
   let finish: (value: unknown) => void = () => {};
   h.updateAttentionItem.mockReturnValueOnce(new Promise((done) => (finish = done)));
   const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   fireEvent.click(resolve);
-  fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  await fromMenu("Later");
   expect(h.replace).toHaveBeenCalledTimes(1);
   finish({ id, version: 3 });
   await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
   expect(h.replace).toHaveBeenCalledTimes(1);
   view.unmount();
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   let answered: (value: unknown) => void = () => {};
   h.answerMailQuestion.mockReturnValueOnce(new Promise((done) => (answered = done)));
   const mail = show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
-  const yes = await screen.findByRole("button", { name: "Yes" });
+  const yes = await screen.findByRole("button", { name: "Yes: Is this a receipt?" });
   await waitFor(() => expect(yes).toBeEnabled());
   fireEvent.click(yes);
   mail.unmount();
@@ -644,13 +667,13 @@ it("closes a Mail turn quietly when this screen answered its last question", asy
     action: { label: "Review Mail", to: "/mail/review" },
   };
   h.listAgentAccessWorkItems.mockResolvedValue(page([run, question]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   h.answerMailQuestion.mockImplementationOnce(async () => {
     h.listAgentAccessWorkItems.mockResolvedValue(page([]));
     return {};
   });
   show(<ItemReview workspace="mail" item={`mail-run:${id}`} />);
-  const yes = await screen.findByRole("button", { name: "Yes" });
+  const yes = await screen.findByRole("button", { name: "Yes: Is this a receipt?" });
   await waitFor(() => expect(yes).toBeEnabled());
   fireEvent.click(yes);
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
@@ -662,7 +685,7 @@ it("reports an unreadable Mail source with Retry instead of an empty question li
   h.listAgentAccessWorkItems
     .mockResolvedValueOnce(page([], { unavailableDomains: ["mail"] }))
     .mockResolvedValue(page([question]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([openQuestion]));
   show(<MailQuestionsReview />);
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check Mail questions", {
@@ -707,30 +730,25 @@ const filing = (n: number, answer = "reference") => ({
   },
   suggestion: { answer, reason: "It came from an automated address." },
 });
-const questionPage = (items: unknown[], nextCursor: string | null = null) => ({
-  items,
-  nextCursor,
-  total: items.length,
-});
 
 it("shows filing questions as one card at a time and saves the suggested place", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(page([stackItem]));
-  // Every page is read, and other kinds of question are not filed here.
+  // Every page is read, and other kinds of question wait their turn in the same stack.
   h.listMailQuestions
     .mockResolvedValueOnce(questionPage([filing(1)], "next"))
     .mockResolvedValueOnce(questionPage([filing(2), { ...filing(3), kind: "needs_owner" }]))
     .mockResolvedValue(questionPage([filing(2)]));
   h.answerMailQuestion.mockResolvedValue({});
   show(<MailQuestionsReview />);
-  expect(await screen.findByRole("heading", { name: "Subject 1" })).toBeVisible();
-  expect(screen.getByText(/Sender 1 · /)).toBeVisible();
+  expect(await screen.findByText("Subject 1")).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Subject 1 · Sender 1 · .*Read it$/ })).toBeVisible();
   expect(screen.getByText("It came from an automated address.")).toBeVisible();
   expect(screen.queryByText("Subject 2")).toBeNull();
-  expect(screen.getByText("1 of 2")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+  expect(screen.getByText("1 of 3")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /Read it$/ }));
   expect(h.push).toHaveBeenCalledWith(`/mail?thread=${filing(1).threadId}`);
-  fireEvent.click(screen.getByRole("button", { name: "Keep for reference: Subject 1" }));
-  expect(await screen.findByRole("heading", { name: "Subject 2" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Yes: Keep for reference?" }));
+  expect(await screen.findByText("Subject 2")).toBeVisible();
   expect(h.answerMailQuestion).toHaveBeenCalledWith(filing(1).id, {
     answer: "reference",
     expectedVersion: 1,
@@ -750,9 +768,9 @@ it("accepts every suggestion at once, with the place the person picked instead",
     skipped: [],
   });
   show(<MailQuestionsReview />);
-  fireEvent.click(await screen.findByRole("button", { name: "Choose another place" }));
+  await fromMenu("Another place");
   fireEvent.click(screen.getByRole("radio", { name: "Not important" }));
-  expect(screen.getByRole("button", { name: "Not important: Subject 1" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Yes: Not important?" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Accept all 2 suggestions" }));
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
   expect(h.answerMailQuestions).toHaveBeenCalledTimes(1);
@@ -807,14 +825,12 @@ it("opens a linked question on top, and leaves once every card is left for later
   h.listAgentAccessWorkItems.mockResolvedValue(page([stackItem]));
   h.listMailQuestions.mockResolvedValue(questionPage([filing(1), filing(2)]));
   show(<ItemReview workspace="mail" item={`mail-question:${filing(2).id}`} returnTo="/mail" />);
-  fireEvent.click(await screen.findByRole("button", { name: "Later: Subject 2" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Later: / }));
   // The batch covers only what still shows, and one card needs no batch.
-  expect(await screen.findByRole("heading", { name: "Subject 1" })).toBeVisible();
+  expect(await screen.findByText("Subject 1")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Later: Subject 1" })).toBeEnabled(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Later: Subject 1" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Later: / })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: /^Later: / }));
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail"));
   expect(h.answerMailQuestion).not.toHaveBeenCalled();
 });
@@ -828,8 +844,9 @@ it("keeps the card design for the last question and finishes without a notice", 
     return {};
   });
   show(<MailQuestionsReview />);
-  fireEvent.click(await screen.findByRole("button", { name: "Keep for reference: Subject 1" }));
-  const last = await screen.findByRole("button", { name: "Keep for reference: Subject 2" });
+  fireEvent.click(await screen.findByRole("button", { name: "Yes: Keep for reference?" }));
+  await screen.findByText("Subject 2");
+  const last = screen.getByRole("button", { name: "Yes: Keep for reference?" });
   expect(screen.getByText("It came from an automated address.")).toBeVisible();
   await waitFor(() => expect(last).toBeEnabled());
   fireEvent.click(last);
@@ -843,12 +860,11 @@ it("asks any other question after the stack, one at a time", async () => {
   h.listAgentAccessWorkItems.mockResolvedValue(
     page([stackItem, other, { ...other, id: "mail-question:second" }]),
   );
-  h.listMailQuestions.mockResolvedValue(questionPage([filing(1)]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([filing(1), openQuestion]));
   show(<MailQuestionsReview />);
-  fireEvent.click(await screen.findByRole("button", { name: "Later: Subject 1" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Later: / }));
   expect(await screen.findByText("Is this a receipt?")).toBeVisible();
-  expect(screen.getByText("1 more waiting")).toBeVisible();
+  expect(screen.queryByText("Keep for reference?")).toBeNull();
   expect(h.replace).not.toHaveBeenCalled();
 });
 
@@ -856,16 +872,15 @@ it("leaves once the other questions are answered and the filing cards were left 
   const other = { ...question, id: `mail-question:${id}` };
   let items = [stackItem, other];
   h.listAgentAccessWorkItems.mockImplementation(async () => page(items));
-  h.listMailQuestions.mockResolvedValue(questionPage([filing(1)]));
-  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.listMailQuestions.mockResolvedValue(questionPage([filing(1), openQuestion]));
   h.answerMailQuestion.mockImplementation(async () => {
     items = [stackItem];
     return {};
   });
   show(<MailQuestionsReview />);
-  fireEvent.click(await screen.findByRole("button", { name: "Later: Subject 1" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Later: / }));
   await screen.findByText("Is this a receipt?");
-  const choice = screen.getByRole("button", { name: openQuestion.options[0]?.label ?? "" });
+  const choice = screen.getByRole("button", { name: "Yes: Is this a receipt?" });
   await waitFor(() => expect(choice).toBeEnabled());
   fireEvent.click(choice);
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
@@ -884,7 +899,7 @@ it("reports a changed or unconfirmed card, and stays quiet after the account cha
       return {};
     });
   show(<MailQuestionsReview />);
-  const yes = await screen.findByRole("button", { name: "Keep for reference: No subject" });
+  const yes = await screen.findByRole("button", { name: "Yes: Keep for reference?" });
   fireEvent.click(yes);
   await waitFor(() =>
     expect(h.toast.info).toHaveBeenCalledWith(

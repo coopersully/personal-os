@@ -278,7 +278,7 @@ function HeaderMenu({ menu }: { menu: readonly RowAction[] }) {
     <Stack.Screen
       options={{
         statusBarStyle: t.dark ? "light" : "dark",
-        scrollEdgeEffects: { top: "automatic" },
+        scrollEdgeEffects: { top: "hidden" },
       }}
     />
   );

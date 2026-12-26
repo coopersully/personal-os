@@ -420,7 +420,7 @@ shadow.
 
 ### Interface copy
 
-Lead each decision title with its workspace icon. Keep all cards on the same horizontal centerline. Only the cards behind the active one have a slight resting rotation. In manager chat, a clear typed answer invokes the same choice as the visible card. Bind it to the decision visible when typing began. Questions and qualified replies continue the conversation.
+Every decision uses the one card in [decisions](decisions.md). In manager chat, a clear typed answer invokes the same choice as the visible card. Bind it to the decision visible when typing began. Questions and qualified replies continue the conversation.
 
 Flatten workspace reviews into swipeable decisions wherever the user can choose between two concrete outcomes. Show the evidence needed to decide on the card. For a proposed mail rule, show its condition, account scope, actions, timing and current match count. Let the user inspect individual matches inline. Swiping right accepts the reviewed rule and swiping left declines it. Give buttons and typed chat answers the same semantics. On Mac, keep the active question, alternate category and answer controls in the chat dock. Opening a decision must preserve the reply draft and work the same way in the sidebar and picture-in-picture.
 

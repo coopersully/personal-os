@@ -289,7 +289,14 @@ it("opens on today's sky, with the next event as the sentence and every control 
   ).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Next" })).toBeNull();
   expect(screen.getByText("5 hr free")).toBeVisible();
-  // The headline already names it, so it isn't a row; the menu opens it.
+  // The page keeps its name under the summary, which already names the event.
+  expect(screen.getByRole("heading", { name: "Wednesday" })).toBeVisible();
+  press("Open event");
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/calendar-event",
+    params: { id: "id-Weekly 1:1" },
+  });
+  // The summary already names it, so it isn't a row; the menu opens it.
   expect(screen.queryByRole("button", { name: /^Weekly 1:1/ })).toBeNull();
   press("Menu: Open Weekly 1:1");
   expect(h.push).toHaveBeenCalledWith({
@@ -311,7 +318,7 @@ it("opens on today's sky, with the next event as the sentence and every control 
   expect(screen.queryByText(/^Weekly 1:1 in/)).toBeNull();
 });
 
-it("puts Directions and Join call on the sky only when the event has them", async () => {
+it("offers to join the call, or else directions, on the summary", async () => {
   const next = occurrence("Weekly 1:1", "2026-12-09T15:30:00.000Z", "2026-12-09T16:00:00.000Z", {
     location: "12 Example Street",
     conferenceUrl: "https://meet.example.test/weekly",
@@ -322,11 +329,14 @@ it("puts Directions and Join call on the sky only when the event has them", asyn
   h.api.getEvent.mockResolvedValue(next.event);
   mount(<CalendarRoute />);
   await heading("Weekly 1:1 in 30 minutes");
-  const names = screen.getAllByRole("button").map((button) => button.textContent);
-  expect(names.indexOf("Directions")).toBeLessThan(names.indexOf("Join call"));
+  // One button: the call comes first, and the event has the other link.
+  expect(screen.queryByRole("button", { name: "Directions" })).toBeNull();
   press("Join call");
   await waitFor(() => expect(h.openURL).toHaveBeenCalledWith("https://meet.example.test/weekly"));
-  press("Directions");
+  cleanup();
+  next.event.conferenceUrl = null;
+  mount(<CalendarRoute />);
+  fireEvent.click(await screen.findByRole("button", { name: "Directions" }));
   await waitFor(() =>
     expect(h.openURL).toHaveBeenLastCalledWith(expect.stringContaining("12%20Example%20Street")),
   );
@@ -345,7 +355,7 @@ it("moves on by itself, and names the event in progress without repeating its li
   appState("background");
   expect(screen.getByRole("heading", { name: "Call until 10:20 AM" })).toBeVisible();
   appState("active");
-  expect(await heading("Nothing else today")).toBeVisible();
+  expect(await screen.findByText(/^Nothing else today\./)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Join call" })).toBeNull();
 });
 
@@ -373,7 +383,7 @@ it("asks again once the day has changed", async () => {
   );
   vi.setSystemTime(new Date("2026-12-10T05:01:00.000Z"));
   appState("active");
-  expect(await heading("Nothing else today")).toBeVisible();
+  expect(await screen.findByText(/^Nothing else today\./)).toBeVisible();
 });
 
 it.each([
@@ -385,12 +395,12 @@ it.each([
   h.api.getCalendarToday.mockClear().mockImplementation(reply);
   vi.setSystemTime(new Date("2026-12-10T05:01:00.000Z"));
   appState("active");
-  expect(await heading("Couldn’t load your day")).toBeVisible();
+  expect(await screen.findByText(/^Couldn’t load your day\./)).toBeVisible();
   await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
   expect(h.api.getCalendarToday).toHaveBeenCalledTimes(1);
   h.api.getCalendarToday.mockResolvedValue(answer({ date: "2026-12-10", next: null, later: [] }));
   press("Try again");
-  expect(await heading("Nothing else today")).toBeVisible();
+  expect(await screen.findByText(/^Nothing else today\./)).toBeVisible();
 });
 
 it("draws this morning's time of a repeating event as finished", async () => {
@@ -420,7 +430,7 @@ it("offers a retry on a plain sky, and says when earlier events are missing", as
   h.api.listEvents.mockRejectedValue(new Error("offline"));
   h.api.getCalendarToday.mockRejectedValueOnce(new Error("offline"));
   mount(<CalendarRoute />);
-  expect(await heading("Couldn’t load your day")).toBeVisible();
+  expect(await screen.findByText(/^Couldn’t load your day\./)).toBeVisible();
   expect(screen.queryByLabelText(/Your day as a sky/)).toBeNull();
   press("Try again");
   expect(await heading("Weekly 1:1 in 30 minutes")).toBeVisible();
@@ -433,7 +443,7 @@ it.each([
 ])("says plainly: %s", async (title, list) => {
   h.api.listCalendars.mockResolvedValue(list);
   mount(<CalendarRoute />);
-  expect(await heading(title)).toBeVisible();
+  expect(await screen.findByText(new RegExp(`^${title}\\.`))).toBeVisible();
   press("Calendars");
   expect(h.push).toHaveBeenCalledWith("/settings/calendar");
 });

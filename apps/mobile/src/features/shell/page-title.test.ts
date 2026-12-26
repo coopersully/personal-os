@@ -14,6 +14,12 @@ it("names shared pages plainly in a browser and qualifies them in the Mac app", 
   expect(shellPageTitle("/calendar/decisions", false)).toBe("Decisions");
 });
 
+it("names the detailed Finance pages the web host draws", () => {
+  expect(shellPageTitle("/finances/cashflow", false)).toBe("Cash flow");
+  expect(shellPageTitle("/finances/setup", false)).toBe("Financial profile");
+  expect(shellPageTitle("/finances/automations", true)).toBe("Finances Automations");
+});
+
 it("titles workspaces without pages and leaves editors and detail screens untitled", () => {
   expect(shellPageTitle("/", false)).toBe("Today");
   expect(shellPageTitle("/today", true)).toBe("Today");

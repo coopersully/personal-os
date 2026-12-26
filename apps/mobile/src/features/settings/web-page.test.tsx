@@ -40,6 +40,9 @@ vi.mock("../../components/settings-accent", () => ({
   ),
   useSettingsAccent: () => "#123456",
 }));
+vi.mock("../shell/web-page", () => ({
+  WebPage: ({ user }: { user: { id: string } }) => <p>{`web page for ${user.id}`}</p>,
+}));
 vi.mock("../shell/desktop-host", () => ({ isDesktopHost: () => h.desktop }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { id: "u", canManageInvitations: h.canInvite } } }),
@@ -273,10 +276,11 @@ describe("the browser Settings page", () => {
     expect(selected()).toBe("Profile");
   });
 
-  it("falls back to the list for a query the web host keeps", () => {
+  it("draws the Mac app's own pages beside the list", () => {
     h.params = { page: "desktop" };
     render(<SettingsWebPage />);
-    expect(screen.getByText("Settings list")).toBeTruthy();
+    expect(screen.getByText("web page for u")).toBeTruthy();
+    expect(selected()).toBe("Desktop App");
   });
 });
 

@@ -1,6 +1,12 @@
 import type { FinanceAccount, FinanceQuestion } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
-import { encodeFinanceAnswer, financeAnswerOptions } from "./question-fields.js";
+import {
+  encodeFinanceAnswer,
+  financeAnswerFields,
+  financeAnswerLabel,
+  financeAnswerOptions,
+  financeReimbursementDescription,
+} from "./question-fields.js";
 
 const question: FinanceQuestion = {
   actionKind: "profile",
@@ -54,7 +60,7 @@ describe("Finance answer encoding", () => {
   it.each([
     ["object", "[]"],
     ["number", "1e3000"],
-    ["number", "7".repeat(50000) + "!"],
+    ["number", `${"7".repeat(50000)}!`],
     ["number", "2.5.6"],
     ["string", ""],
     ["string_array", "A,"],
@@ -177,4 +183,95 @@ it("reads an amount typed with thousands commas and refuses any other comma", ()
     expect(owed(amount), amount).toBeUndefined();
     expect(encodeFinanceAnswer(ask("number"), { value: amount }), amount).toBeUndefined();
   }
+});
+
+describe("what a Finance question shows", () => {
+  const field = (
+    name: string,
+    type: FinanceQuestion["expectedAnswer"][number]["type"] = "string",
+  ) => ({ name, type, nullable: false, required: true }) as const;
+  const context = {
+    kind: "credit",
+    description: "Transfer from Sam",
+    currencyCode: "USD",
+    availableCents: 5_000,
+    claims: [{ id: "claim", description: "Dinner", remainingCents: 2_500 }],
+  } as unknown as NonNullable<FinanceQuestion["reimbursement"]>;
+  const reimbursement = (change: object = {}): FinanceQuestion => ({
+    ...question,
+    actionKind: "reimbursement",
+    expectedAnswer: [field("answer", "object")],
+    reimbursement: { ...context, ...change } as typeof context,
+  });
+
+  it("names each answer in plain words", () => {
+    expect(financeAnswerLabel(field("payAccountId"))).toBe("Pay account");
+    expect(financeAnswerLabel(field("accountId"))).toBe("Account");
+    expect(financeAnswerLabel(field("nextPayDate"))).toBe("Next Pay Date");
+    expect(financeAnswerLabel(field("merchantId"))).toBe("Merchant ID");
+    const asked = reimbursement();
+    expect(
+      ["claim", "decision", "amount", "rationale", "payer"].map((name) =>
+        financeAnswerLabel(field(name), asked),
+      ),
+    ).toEqual([
+      "Amount for Dinner · USD 25.00 outstanding",
+      "Reimbursement",
+      "Amount owed (USD)",
+      "Reason",
+      "Payer",
+    ]);
+    expect(financeReimbursementDescription(asked)).toBe(
+      "Transfer from Sam · USD 50.00 left to match",
+    );
+    expect(financeReimbursementDescription(reimbursement({ kind: "expense" }))).toBe(
+      "Transfer from Sam · USD 50.00",
+    );
+    expect(financeReimbursementDescription(question)).toBeNull();
+  });
+
+  it("offers choices only where a question has them", () => {
+    expect(financeAnswerOptions(question, field("keep", "boolean"))).toEqual([
+      { label: "Yes", value: "true" },
+      { label: "No", value: "false" },
+    ]);
+    expect(financeAnswerOptions(question, field("amount", "number"))).toBeUndefined();
+    expect(financeAnswerOptions(question, field("note"))).toBeUndefined();
+    const choices = [{ value: "a_b", label: "First" }];
+    expect(
+      financeAnswerOptions({ ...question, choices }, { ...field("pick"), choices: ["a_b", "c_d"] }),
+    ).toEqual([
+      { value: "a_b", label: "First" },
+      { value: "c_d", label: "c d" },
+    ]);
+    expect(
+      financeAnswerOptions(
+        { ...question, choices, expectedAnswer: [field("pick")] },
+        field("pick"),
+      ),
+    ).toEqual(choices);
+  });
+
+  it("shows only the fields of the branch that was chosen", () => {
+    const names = (asked: FinanceQuestion, decision?: string) =>
+      financeAnswerFields(asked, decision ? { decision } : {}).map((item) => item.name);
+    const expense = reimbursement({ kind: "expense" });
+    expect(names(expense)).toEqual(["decision"]);
+    expect(names(expense, "entirely_personal")).toEqual(["decision", "rationale"]);
+    expect(names(expense, "reimbursable")).toEqual([
+      "decision",
+      "amount",
+      "payer",
+      "dueDate",
+      "rationale",
+    ]);
+    expect(names(reimbursement(), "match")).toEqual(["decision", "claim"]);
+    expect(financeAnswerFields(reimbursement({ claims: [] }), {})[0]?.choices).toEqual([
+      "not_reimbursement",
+    ]);
+    const { reimbursement: _, ...unread } = reimbursement();
+    expect(financeAnswerFields(unread, {})).toEqual([]);
+    expect(encodeFinanceAnswer(unread, { decision: "match" })).toBeUndefined();
+    expect(financeAnswerFields(ask("number"), {})).toHaveLength(1);
+  });
 });

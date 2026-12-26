@@ -11,8 +11,7 @@ import {
 } from "./url.js";
 
 /**
- * Settings destination. Canonical: `/settings?page=<page>[&subpage=<child>][&review=]`, the form
- * the web Settings page rewrites every link into (`apps/web/src/app.tsx`, `SettingsPageContent`).
+ * Settings destination. Canonical: `/settings?page=<page>[&subpage=<child>][&review=]`.
  * Legacy: `?section=<id>`, the section aliases (`account`, `calendars`, `agents`, `automations`,
  * `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, and the top-level `/activity`,
  * `/goals`, `/motives` and `/automations` paths. `?section=reviews` is the decision queue.

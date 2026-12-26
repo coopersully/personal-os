@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveSpendingPeriod, spendingPeriod, spendingToday } from "./spending-period";
+import { spendingPeriod, spendingToday } from "./spending-period";
 
 describe("Spending calendar periods", () => {
   it("uses saved time zone around a UTC date boundary", () => {
@@ -13,13 +13,6 @@ describe("Spending calendar periods", () => {
     expect(spendingPeriod("week", "2026-11-01", "sunday")).toEqual({
       from: "2026-11-01",
       through: "2026-11-07",
-    });
-  });
-  it("moves month ends without skipping February", () => {
-    expect(moveSpendingPeriod("month", "2028-01-31", 1)).toBe("2028-02-01");
-    expect(spendingPeriod("month", "2028-02-01", "monday")).toEqual({
-      from: "2028-02-01",
-      through: "2028-02-29",
     });
   });
   it("retains exact custom date-only boundaries", () => {

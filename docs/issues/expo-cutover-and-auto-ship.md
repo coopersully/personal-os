@@ -49,8 +49,10 @@ Pages the Expo shell still loads from `apps/web` stay.
 - [x] Run the browser matrix on the Expo export (details below).
 - [x] Delete the Vite app entry, its build and its comparison tools. `pnpm dev` starts Metro. The old
   worker's client stays as a frozen fixture, so the upgrade rehearsal still covers old browsers.
-- [ ] Port the pages the shell still loads from `apps/web`, then delete them. Several files there
-  already have no importer.
+- [x] Delete the old pages the shell no longer opens, with their styles and packages. See the
+  [cleanup checklist](codebase-cleanup.md).
+- [ ] Port what the shell still loads from `apps/web`: downloads, the Mac app's Settings and the detailed
+  Finance tools.
 
 ### What the browser tests cover now
 

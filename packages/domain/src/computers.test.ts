@@ -293,3 +293,16 @@ it("clears only a named list, and takes a list for nothing else", () => {
     true,
   );
 });
+
+it("says how every action ended, by name", () => {
+  const said = (kind: string, status: string, extra: object = {}) =>
+    actionResult(
+      { kind, status, bytes: null, label: null, ...extra } as Parameters<typeof actionResult>[0],
+      "Mac Mini",
+    );
+  expect(said("clear", "done")).toMatch(/^Cleared files on /);
+  expect(said("clear", "done", { label: "old backups" })).toMatch(/^Cleared old backups on /);
+  expect(said("clear", "failed")).toMatch(/couldn’t clear the files$/);
+  expect(said("wake", "failed")).toMatch(/didn’t wake up$/);
+  expect(said("restart", "waiting")).toBeNull();
+});

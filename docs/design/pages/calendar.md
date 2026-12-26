@@ -55,8 +55,8 @@ cells stay pinned to the leading edge during horizontal scrolling. Its all-day e
 lanes belong to the day columns: their fades remain below the date rail and never
 paint the time gutter. This separation preserves grid context without coloring the axes.
 
-Implementation: `DayCalendarView`, `WeekCalendarView`, `MonthCalendarView`, and `TimeAxis` in
-`apps/web/src/app.tsx`; shared axis tokens and `[data-calendar-axis]` rules in
+Implementation: `week-grid.web.tsx` and `month-grid.web.tsx` in
+`apps/mobile/src/features/calendar`; shared axis tokens and `[data-calendar-axis]` rules in
 `apps/web/src/styles.css`. When adding a view, identify its axes, apply these markers,
 and verify matching computed backgrounds and column alignment in both themes.
 

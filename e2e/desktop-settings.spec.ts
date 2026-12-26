@@ -129,9 +129,10 @@ for (const width of [390, 1100, 1440]) {
           .getByRole("region", { name: /Workspace notifications/i })
           .getByRole("link", { name: workspace, exact: true })
           .click();
-        await expect(page).toHaveURL(new RegExp(`page=${workspace.toLowerCase()}&field=`));
+        await expect(page).toHaveURL(new RegExp(`workspace=${workspace.toLowerCase()}$`));
+        await expect(page.getByRole("heading", { level: 1, name: workspace })).toBeVisible();
         const heading = page.getByRole("heading", { name: "Notifications", exact: true });
-        await expect(heading).toBeFocused();
+        await expect(heading).toBeVisible();
         const box = await heading.boundingBox();
         expect(box!.y).toBeGreaterThanOrEqual(0);
         expect(box!.y).toBeLessThan(844);

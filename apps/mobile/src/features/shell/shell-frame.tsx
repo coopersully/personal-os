@@ -39,6 +39,8 @@ import { ShellSidebar, sidebarWidth } from "./sidebar";
 export const wideShellWidth = 768;
 /** Wide enough to dock the manager conversation beside the page, as the web shell does. */
 export const dockedManagerWidth = 1024;
+/** The detailed Finance tables need this much before the conversation fits beside them. */
+export const detailedDockWidth = 1536;
 
 /** The workspace a location belongs to: `index` (Today), a workspace id, or null. */
 export function shellOwner(path: string): string | null {
@@ -198,12 +200,15 @@ function useDesktopActions(capture: boolean) {
 /** A window command leaves the open editor and any reply written in an open Mail conversation. */
 const leave = (proceed: () => void) => leaveEditor(() => leaveConversation(proceed));
 
-export function ShellFrame({ children }: PropsWithChildren) {
+export function ShellFrame({
+  detailed = false,
+  children,
+}: PropsWithChildren<{ detailed?: boolean }>) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
   const path = usePathname();
   const wide = width >= wideShellWidth;
-  const docked = width >= dockedManagerWidth;
+  const docked = width >= (detailed ? detailedDockWidth : dockedManagerWidth);
   const owner = shellOwner(path);
   const showDock = !wide && hasWorkspaceDock(path);
   const access = useWorkspaceAccess();

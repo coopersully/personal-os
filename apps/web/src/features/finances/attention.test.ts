@@ -1,9 +1,5 @@
 import type { FinanceAccount } from "@personal-os/domain";
-import {
-  financeAccountNeedsAttention,
-  financeAccountNeedsConnectionAttention,
-  financeProfileNeedsAttention,
-} from "./attention";
+import { financeAccountNeedsAttention, financeAccountNeedsConnectionAttention } from "./attention";
 
 const now = Date.parse("2026-10-06T12:00:00Z");
 const account = {
@@ -39,8 +35,6 @@ it("flags disconnected, never-synced, and older-than-24-hour bank connections", 
     ),
   ).toBe(false);
 });
-it("does not treat a missing profile as completed", () =>
-  expect(financeProfileNeedsAttention(null)).toBe(true));
 
 it("includes manual account completeness and duplicate concerns in attention", () => {
   const manual = {

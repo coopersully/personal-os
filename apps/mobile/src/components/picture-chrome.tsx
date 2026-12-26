@@ -5,11 +5,7 @@ import { useTheme } from "../theme";
 import { useHeaderRoom } from "./header-room";
 import { pictureOverlap } from "./picture";
 import type { PicturePalette } from "./picture-palette";
-import {
-  useWorkspaceHeaderInset,
-  WorkspaceHeroTone,
-  workspaceHeaderHeight,
-} from "./workspace-header-inset";
+import { useWorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
 
 /** Pages with a drawing are on iPhone. The browser and the Mac keep their own layout. */
 export const hasPictures = Platform.OS !== "web";

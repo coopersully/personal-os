@@ -50,8 +50,19 @@ it("says the page is ready when the curtain is gone or the animation fails", asy
   await gone?.(Promise.resolve());
   expect(h.animate).not.toHaveBeenCalled();
   // Leaving the page while the mark still pulses.
-  const left = (await load()).startLandingIntro();
-  await left?.(Promise.resolve().then(() => curtain()?.remove()));
+  let answer = () => {};
+  const left = (await load()).startLandingIntro()?.(
+    new Promise<void>((done) => {
+      answer = done;
+    }),
+  );
+  await vi.waitFor(() => expect(h.animate).toHaveBeenCalledTimes(2));
+  const pulse = h.animate.mock.results[1]?.value;
+  curtain()?.remove();
+  answer();
+  await left;
+  expect(pulse.stop).toHaveBeenCalledOnce();
+  expect(h.animate).toHaveBeenCalledTimes(2);
   expect(document.querySelector("[data-revealing]")).toBeNull();
   h.animate.mockImplementation(() => Promise.reject(new Error("unsupported")));
   const failed = (await load()).startLandingIntro();
@@ -66,7 +77,21 @@ it("waits for the hero's pictures, even one that can't be decoded", async () => 
   const root = document.createElement("div");
   root.innerHTML = '<h1 class="site-hero-title"></h1><div class="site-stage"><img><img></div>';
   const [broken] = root.querySelectorAll("img");
-  Object.assign(broken as HTMLImageElement, { decode: () => Promise.reject(new Error("broken")) });
-  await expect(heroReady(root)).resolves.toBeUndefined();
+  let fail = () => {};
+  const decode = vi.fn(
+    () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("broken"));
+      }),
+  );
+  Object.assign(broken as HTMLImageElement, { decode });
+  const ready = vi.fn();
+  const waiting = heroReady(root).then(ready);
+  await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  await new Promise((done) => setTimeout(done));
+  expect(ready).not.toHaveBeenCalled();
+  fail();
+  await waiting;
+  expect(ready).toHaveBeenCalledOnce();
   await expect(heroReady(document.createElement("div"))).resolves.toBeUndefined();
 });

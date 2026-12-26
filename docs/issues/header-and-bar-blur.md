@@ -11,7 +11,9 @@ December 25, 2026.
 - [x] The web and Mac app bar uses it, and pages scroll behind it
 - [x] Today's header and the pages with a picture blur once the picture scrolls away
 - [x] Looked at in the browser: phone and desktop widths, light and dark, at rest and scrolled
-- [ ] Looked at on an iPhone simulator, with pushed pages and sheets
+- [x] Looked at on an iPhone simulator, with pushed pages and sheets (PR 826, December 26)
+- [ ] Pages above a workspace blur over their drawing, and a focused field stays clear of the header:
+      looked at on the simulator (PR 819)
 
 ## Solid icons
 

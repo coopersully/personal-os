@@ -142,6 +142,7 @@ vi.mock("../../components/workspace-header-inset", async () => {
   const { createContext } = await import("react");
   return {
     useWorkspaceHeaderInset: () => 80,
+    WorkspaceHeaderInset: createContext(80),
     WorkspaceHeroVisibility: createContext({ current: h.hero }),
   };
 });

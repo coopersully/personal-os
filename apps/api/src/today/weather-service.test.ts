@@ -329,7 +329,7 @@ describe("weather service", () => {
 
   it("keeps forecast conditions available when the optional air-quality request fails to transport", async () => {
     const fetch = vi.fn((url: RequestInfo | URL) => {
-      if (String(url).includes("air-quality-api.open-meteo.com")) {
+      if (new URL(String(url)).hostname === "air-quality-api.open-meteo.com") {
         return Promise.reject(new TypeError("Network unavailable"));
       }
       return Promise.resolve(json({ current: { temperature_2m: 80, weather_code: 0 } }));

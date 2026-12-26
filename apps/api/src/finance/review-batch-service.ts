@@ -52,7 +52,8 @@ import {
 } from "./maintenance-work-selection.js";
 import { ownerTransactionColumns } from "./posting-day.js";
 import { lockReimbursementTopology } from "./reimbursement-locks.js";
-import { type createFinanceService, isProviderTransfer } from "./service.js";
+import { isProviderTransfer } from "./service/support.js";
+import type { createFinanceService } from "./service.js";
 import { effectiveSynchronization } from "./status-service.js";
 import { readTransferPairEvidence } from "./transfer-pair-evidence.js";
 

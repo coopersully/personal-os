@@ -14,7 +14,7 @@ import type { FinanceTransaction } from "./context.js";
 import { assertTransferLegsAvailable } from "./ledger-relationships.js";
 import { ownerTransactionColumns } from "./posting-day.js";
 import { lockReimbursementTopology } from "./reimbursement-locks.js";
-import { isSoFiVaultTransfer } from "./service.js";
+import { isSoFiVaultTransfer } from "./service/support.js";
 
 /** Exact candidate evidence; owner confirmation is required before treating a candidate as a transfer. */
 export async function readTransferPairEvidence(

@@ -25,7 +25,7 @@ import type { Principal } from "../types.js";
 import { financeCandidateActionFingerprint } from "./action-identity.js";
 import type { FinanceExecutionFence } from "./execution-binding.js";
 import type { FinanceDerivedCompletionClaim } from "./execution-claim-fence.js";
-import type { FinanceSyncBatchResult } from "./service.js";
+import type { FinanceSyncBatchResult } from "./provider-item-sync-service.js";
 
 export const financeMaintenanceSteps = [
   "preflight",

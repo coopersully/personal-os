@@ -69,7 +69,8 @@ import { reviewedLegs } from "./link-evidence.test-support.js";
 import { issueDirectLinkIntent } from "./plaid-link-intent.js";
 import { providerHistoryGaps } from "./provider-history-gaps.js";
 import { createFinanceProviderItemService } from "./provider-item-service.js";
-import { createFinanceService, financeCsvImportErrorMessage } from "./service.js";
+import { financeCsvImportErrorMessage } from "./service/support.js";
+import { createFinanceService } from "./service.js";
 import { createFinanceStatusService } from "./status-service.js";
 import { lockFinanceTransactionRevision } from "./transaction-revision-lock.js";
 

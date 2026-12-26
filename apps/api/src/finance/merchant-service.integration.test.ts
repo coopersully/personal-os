@@ -16,8 +16,9 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, eq, sql } from "drizzle-orm";
 import type { Principal } from "../types.js";
 import type { FinanceMutationContext } from "./context.js";
+import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
 import { createFinanceMerchantService } from "./merchant-service.js";
-import { createFinanceService, normalizedMerchant, titleCaseMerchant } from "./service.js";
+import { createFinanceService } from "./service.js";
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Merchant fixture was not created.");

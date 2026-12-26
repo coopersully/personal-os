@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { isCreditCardPaymentMovement } from "./card-payment.js";
+import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
 import {
   budgetImpact,
   budgetPaceDates,
@@ -15,18 +17,15 @@ import {
   financeCsvImportErrorMessage,
   formatCurrency,
   isCardPayment,
-  isCreditCardPaymentMovement,
   isProviderTransfer,
   isRefundOrReversal,
   isSoFiVaultTransfer,
   legacyCategorySlug,
   nextMonth,
   normalizeCandidateDraft,
-  normalizedMerchant,
   providerConfidence,
   providerNeedsReview,
-  titleCaseMerchant,
-} from "./service.js";
+} from "./service/support.js";
 
 describe("Finance service deterministic helpers", () => {
   it("creates collision-safe legacy category slugs", () => {

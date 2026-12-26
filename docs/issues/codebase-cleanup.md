@@ -19,6 +19,8 @@ about 107,000 lines of code and 96,000 of tests that nothing opened.
   single-choice institution filter; choosing several at once existed only there.
 - [x] Freeze the design kit's component examples as a snapshot, since their sources are gone.
 - [x] Point the ownership map, route inventory and design pages at the Expo files.
+- [x] Test the shared code directly that only the old pages' tests used to reach: Today's rows, private
+  Mail search, account setup, notes, weather, the ritual preview and the detailed Finance page.
 
 ## 2. One owner for shared code
 
@@ -40,5 +42,6 @@ about 107,000 lines of code and 96,000 of tests that nothing opened.
 
 ## Evidence
 
-- [PR 833](https://github.com/coopersully/personal-os/pull/833): section 1. Browser specs and side-by-side screenshots of every page the shell
-  still loads, and the web and mobile unit tests.
+- [PR 833](https://github.com/coopersully/personal-os/pull/833), section 1: every unit test shard,
+  the four browser acceptance shards and the coverage gate passed on `889350e5`. GitHub had no Mac free
+  for the desktop build in that run.

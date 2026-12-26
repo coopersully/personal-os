@@ -53,6 +53,8 @@ saved still says what happened. While the next question loads, its place on the 
   `DecisionStack`. Never draw another card.
 - `quiet`: the owner reports the result itself. `still`: both answers open something first.
 - `behind`: questions another owner asks next, so the count and the edges are right.
+- A pushed iPhone page with a stack spreads `sideSwipes` into its screen options. Otherwise iOS takes the
+  swipe to the right as a swipe back.
 - Keep the stack mounted while it is empty, or the last answer loses its Undo.
 - A picture is never the only place something is said. `detail` says it to VoiceOver.
 

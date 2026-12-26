@@ -22,6 +22,7 @@ import {
   financeReferenceOptions,
   newRecordOptions,
   pictureOptions,
+  sideSwipes,
   taskBrowserOptions,
 } from "../navigation/own-header";
 import { useTheme } from "../theme";
@@ -99,7 +100,7 @@ function AppRoutes() {
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "Today" }} />
             <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
-            <Stack.Screen name="reviews" options={{ title: "Decisions" }} />
+            <Stack.Screen name="reviews" options={{ title: "Decisions", ...sideSwipes }} />
             <Stack.Screen
               name="finance-cashflow"
               options={cashflowOptions({ title: "Cash flow" })}
@@ -131,22 +132,31 @@ function AppRoutes() {
               }}
             />
             <Stack.Screen name="today-widgets" options={{ title: "Widgets" }} />
-            <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
-            <Stack.Screen name="finances/payday" options={{ title: "Payday" }} />
-            <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
-            <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
+            <Stack.Screen
+              name="finances/decisions"
+              options={{ title: "Decisions", ...sideSwipes }}
+            />
+            <Stack.Screen name="finances/payday" options={{ title: "Payday", ...sideSwipes }} />
+            <Stack.Screen name="tasks/decisions" options={{ title: "Decisions", ...sideSwipes }} />
+            <Stack.Screen
+              name="calendar/decisions"
+              options={{ title: "Decisions", ...sideSwipes }}
+            />
             <Stack.Screen name="calendar/agent" options={{ title: "Calendar agent" }} />
-            <Stack.Screen name="tasks/plan" options={pictureOptions({ title: "Your week" })} />
-            <Stack.Screen name="tasks/agent" options={{ title: "Tasks agent" }} />
+            <Stack.Screen
+              name="tasks/plan"
+              options={pictureOptions({ title: "Your week", ...sideSwipes })}
+            />
+            <Stack.Screen name="tasks/agent" options={{ title: "Tasks agent", ...sideSwipes }} />
             <Stack.Screen name="mail/managed" options={{ title: "Mail" }} />
-            <Stack.Screen name="mail/decisions" options={{ title: "Decisions" }} />
-            <Stack.Screen name="messages" options={{ title: "Messages" }} />
-            <Stack.Screen name="agent-chat" options={{ title: "Coordinator" }} />
+            <Stack.Screen name="mail/decisions" options={{ title: "Decisions", ...sideSwipes }} />
+            <Stack.Screen name="messages" options={{ title: "Messages", ...sideSwipes }} />
+            <Stack.Screen name="agent-chat" options={{ title: "Coordinator", ...sideSwipes }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="calendar-event" options={pictureOptions({ title: "" })} />
             <Stack.Screen name="calendar-event-edit" options={{ title: "Event" }} />
             <Stack.Screen name="calendar-event-blocks" options={{ title: "Block time" }} />
-            <Stack.Screen name="memory" options={{ title: "Memory" }} />
+            <Stack.Screen name="memory" options={{ title: "Memory", ...sideSwipes }} />
             <Stack.Screen name="finance-budget-category" options={{ title: "Category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"
@@ -157,7 +167,10 @@ function AppRoutes() {
               name="finance-chat-reference"
               options={financeReferenceOptions({ title: "Finance reference" })}
             />
-            <Stack.Screen name="finance-account" options={pictureOptions({ title: "Account" })} />
+            <Stack.Screen
+              name="finance-account"
+              options={pictureOptions({ title: "Account", ...sideSwipes })}
+            />
             <Stack.Screen name="finance-account-edit" options={{ title: "Edit account" }} />
             <Stack.Screen
               name="finance-account-duplicate"
@@ -176,8 +189,11 @@ function AppRoutes() {
               options={{ title: "Register automation" }}
             />
             <Stack.Screen name="task-preferences" options={{ title: "Task preferences" }} />
-            <Stack.Screen name="task-browser" options={taskBrowserOptions({ title: "Tasks" })} />
-            <Stack.Screen name="task-containers" options={{ title: "Tasks" }} />
+            <Stack.Screen
+              name="task-browser"
+              options={taskBrowserOptions({ title: "Tasks", ...sideSwipes })}
+            />
+            <Stack.Screen name="task-containers" options={{ title: "Tasks", ...sideSwipes }} />
             <Stack.Screen
               name="task-new"
               options={{

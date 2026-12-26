@@ -681,6 +681,45 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     expect(await reader.files()).toMatchObject({ files: [] });
   });
 
+  it("starts Google's list over when Google forgot where it was", async () => {
+    const owner = await person();
+    const page = (name: string, nextPageToken: string | null) => ({
+      credentials: { ...credentials(""), accessToken: "renewed" },
+      value: {
+        files: [
+          {
+            id: name,
+            name,
+            isFolder: false,
+            parentId: null,
+            size: GB,
+            modifiedAt: "2026-11-01T10:00:00Z",
+            openedAt: null,
+          },
+        ],
+        nextPageToken,
+      },
+    });
+    google.listDriveFiles
+      .mockResolvedValueOnce(page("gone.txt", "two"))
+      .mockRejectedValueOnce(
+        new ConnectorError({
+          category: "not_found",
+          code: "test",
+          disposition: "operator",
+          message: "Invalid page token.",
+          status: 400,
+        }),
+      )
+      .mockResolvedValueOnce(page("kept.txt", null));
+    await connect(owner, "google", "files");
+    later(1000);
+    await pass();
+    expect(google.listDriveFiles.mock.calls.map(([, token]) => token)).toEqual([null, "two", null]);
+    expect((await owner.files()).files.map(({ name }) => name)).toContain("kept.txt");
+    expect(await only(owner)).toMatchObject({ status: "ready" });
+  });
+
   async function dropboxWithFiles(owner: Person) {
     const files = [file("id:a", "/scan.pdf", 1000), file("id:b", "/old.zip", 3 * GB)];
     held = new Map(files.map((each) => [each.id, each]));
@@ -815,6 +854,61 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
       credentials,
       value: settle(from, to),
     }));
+  });
+
+  it("moves several files in order and puts them back in reverse", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    const before = dropbox.moveFile.mock.calls.length;
+    const { change } = await owner.change("/changes", {
+      accountId: id,
+      reason: "Tidy",
+      files: [
+        { id: "id:a", moveTo: "/One/scan.pdf" },
+        { id: "id:b", moveTo: "/Two/old.zip" },
+      ],
+    });
+    await pass();
+    expect((await owner.change(`/changes/${change.id}/undo`)).status).toBe(202);
+    await pass();
+    expect(dropbox.moveFile.mock.calls.slice(before).map(([, , to]) => to)).toEqual([
+      "/One/scan.pdf",
+      "/Two/old.zip",
+      "/old.zip",
+      "/scan.pdf",
+    ]);
+    expect((await owner.all()).changes[0]).toMatchObject({ status: "undone" });
+  });
+
+  it("says when to sign in again, and what it can no longer find", async () => {
+    const owner = await person();
+    const { id } = await dropboxWithFiles(owner);
+    dropbox.moveFile.mockRejectedValueOnce(failure("reconnect"));
+    await owner.change("/changes", {
+      accountId: id,
+      reason: "Tidy",
+      files: [{ id: "id:a", moveTo: "/a.pdf" }],
+    });
+    await pass();
+    expect((await owner.all()).changes[0]).toMatchObject({
+      status: "failed",
+      files: [{ problem: "Sign in to Dropbox again first." }],
+    });
+    const gone = await owner.change("/changes", {
+      accountId: id,
+      reason: "Tidy",
+      files: [
+        { id: "id:x", trash: true },
+        { id: "id:y", trash: true },
+      ],
+    });
+    expect(gone.error?.message).toMatch(/^2 files are no longer there/);
+    expect((await owner.send(`/accounts/${id}/file?file=id:x`)).status).toBe(404);
+    expect((await owner.send(`/changes/${crypto.randomUUID()}`)).status).toBe(404);
+    expect((await owner.files(`?accountId=${id}`)).files).toHaveLength(2);
+    expect((await owner.files(`?accountId=${crypto.randomUUID()}`)).files).toEqual([]);
+    // How much nohmi sees at Dropbox is Dropbox's to grant.
+    expect((await owner.send(`/accounts/${id}`, "PATCH", { detail: "totals" })).status).toBe(400);
   });
 
   it("recognizes a change whose answer was lost, and leaves files alone that moved since", async () => {
@@ -1058,6 +1152,7 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
       const service = createICloudService({ db: database.db, now: () => clock });
       return {
         id: mac.id,
+        token,
         work: async (results: Parameters<typeof service.work>[2] = [], able = true) => {
           return service.work(mac, able, results);
         },
@@ -1154,6 +1249,96 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
       await mac.work([{ ...answer, undo: true, path: "/scan.pdf" }]);
       expect((await owner.all()).changes).toMatchObject([{ status: "undone" }]);
       expect((await owner.files("?q=scan")).files).toMatchObject([{ folder: "" }]);
+    });
+
+    it("does all of it through the Mac's own reports", async () => {
+      const owner = await person();
+      const { id, mac } = await icloudWithFiles(owner);
+      const report = async (more: object) => {
+        const response = await app.request("/v1/computer-reports", {
+          method: "POST",
+          headers: { authorization: `Computer ${mac.token}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            reporter: "2",
+            can: [],
+            wake: [],
+            results: [],
+            icloudFiles: true,
+            icloudResults: [],
+            reading: {
+              osVersion: "macOS 27.2",
+              uptimeSeconds: 86_400,
+              processorPercent: 12,
+              memory: { usedBytes: 9 * GB, totalBytes: 16 * GB, tight: false },
+              disk: { totalBytes: 250 * GB, freeBytes: 100 * GB },
+              heat: "normal",
+              battery: null,
+              updates: [],
+              copy: { set: true, lastAt: null },
+              nohmi: null,
+            },
+            ...more,
+          }),
+        });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      // With nothing to do, the reply doesn't mention iCloud at all.
+      expect(
+        await report({
+          icloud: { remainingBytes: 20 * GB, driveBytes: null, driveFiles: null },
+        }),
+      ).toEqual({ orders: [] });
+      expect(await only(owner)).toMatchObject({ freeBytes: 20 * GB, readBy: "MacBook" });
+      await owner.change("/changes", {
+        accountId: id,
+        reason: "Tidy",
+        files: [{ id: "1", moveTo: "/Taxes/scan.pdf" }],
+      });
+      const { icloud } = await report({});
+      expect(icloud).toMatchObject({ list: null, changes: [{ to: "/Taxes/scan.pdf" }] });
+      await report({
+        icloudResults: [{ id: icloud.changes[0].id, undo: false, ok: false, reason: "" }],
+      });
+      expect((await owner.all()).changes[0]).toMatchObject({
+        status: "failed",
+        files: [{ problem: "Your Mac couldn’t do it." }],
+      });
+    });
+
+    it("sends undos first and backwards, then new changes in the order they were asked", async () => {
+      const owner = await person();
+      const { id, mac } = await icloudWithFiles(owner);
+      const move = async (files: { id: string; moveTo: string }[]) => {
+        later(1000);
+        const { change, status } = await owner.change("/changes", {
+          accountId: id,
+          reason: "Tidying up.",
+          files,
+        });
+        expect(status).toBe(202);
+        return change.id;
+      };
+      const order = async () =>
+        (await mac.work()).changes.map(({ file, to, undo }) => ({ file, to, undo }));
+      const both = await move([
+        { id: "1", moveTo: "/One/scan.pdf" },
+        { id: "2", moveTo: "/Two/notes.txt" },
+      ]);
+      const { changes } = await mac.work();
+      expect(changes.map(({ file }) => file)).toEqual(["1", "2"]);
+      await mac.work(changes.map(({ id, to }) => ({ id, undo: false, ok: true, path: to })));
+      const third = await move([{ id: "1", moveTo: "/Three/scan.pdf" }]);
+      expect(await order()).toEqual([{ file: "1", to: "/Three/scan.pdf", undo: false }]);
+      const [row] = (await owner.all()).changes.filter((change) => change.id === third);
+      expect(row).toMatchObject({ status: "waiting" });
+      later(6 * 60_000);
+      expect((await owner.change(`/changes/${both}/undo`)).status).toBe(202);
+      expect(await order()).toEqual([
+        { file: "2", to: "/Old/notes.txt", undo: true },
+        { file: "1", to: "/scan.pdf", undo: true },
+        { file: "1", to: "/Three/scan.pdf", undo: false },
+      ]);
     });
 
     it("waits for the person before the trash, and says why the Mac couldn't", async () => {

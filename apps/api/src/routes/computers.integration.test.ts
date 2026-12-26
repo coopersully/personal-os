@@ -457,6 +457,89 @@ describe.sequential("computers", { timeout: 30_000 }, () => {
     });
   });
 
+  it("says why it can't do something, and what became of what nobody picked up", async () => {
+    const owner = await person("refused");
+    const mini = await add(owner, "Mac Mini", "mini");
+    await mini.report(report());
+    const id = await mini.id();
+    const refusal = async (body: unknown) => {
+      const response = await owner.call("POST", `computers/${id}/actions`, body);
+      expect(response.status).toBe(409);
+      return ((await response.json()) as { error: { message: string } }).error.message;
+    };
+    expect(await refusal({ kind: "wake" })).toBe("The Mac Mini is already on.");
+    expect(await refusal({ kind: "restart" })).toBe("The Mac Mini isn’t set up to do that.");
+    const can: ComputerReport["can"] = ["restart", "restart_nohmi", "clear"];
+    const last = async () => (await owner.list()).computers[0]?.actions[0];
+    await mini.report(report({ can }));
+    await owner.run(id, { kind: "restart" });
+    later(4 * minute);
+    expect(await last()).toMatchObject({
+      status: "failed",
+      reason: "The Mac Mini didn’t pick it up.",
+    });
+    for (const [kind, reason] of [
+      ["restart_nohmi", "It didn’t say it came back."],
+      ["restart", "It hasn’t come back yet."],
+    ] as const) {
+      await mini.report(report({ can }));
+      await owner.run(id, { kind });
+      expect((await mini.report(report({ can }))).orders).toMatchObject([{ kind }]);
+      later(20 * minute);
+      expect(await last()).toMatchObject({ kind, status: "failed", reason });
+    }
+    expect(await refusal({ kind: "restart" })).toBe("The Mac Mini is off.");
+    expect(await refusal({ kind: "wake" })).toBe("Nothing that is on can wake the Mac Mini now.");
+    await mini.report(report({ can, cleanup }));
+    await owner.run(id, { kind: "clear", digest });
+    const { orders } = await mini.report(report({ can, cleanup }));
+    await mini.report(
+      report({ can, cleanup, results: [{ id: orders[0]?.id ?? "", ok: false, reason: "" }] }),
+    );
+    expect(await last()).toMatchObject({
+      kind: "clear",
+      status: "failed",
+      reason: "The computer couldn’t do it.",
+    });
+  });
+
+  it("believes a computer only about its own work, and lets a question run out", async () => {
+    const owner = await person("answers");
+    const mini = await add(owner, "Mac Mini", "mini");
+    const can: ComputerReport["can"] = ["restart_nohmi"];
+    await mini.report(report({ can }));
+    const id = await mini.id();
+    await owner.run(id, { kind: "restart_nohmi" });
+    const { orders } = await mini.report(report({ can }));
+    await mini.report(report({ can, results: [{ id: randomUUID(), ok: true }] }));
+    const last = async () => (await owner.list()).computers[0]?.actions[0];
+    expect(await last()).toMatchObject({ status: "running" });
+    await mini.report(report({ can, results: [{ id: orders[0]?.id ?? "", ok: true }] }));
+    expect(await last()).toMatchObject({ status: "done" });
+
+    const app = await agent(owner.userId, "Claude");
+    await owner.call("PUT", `computers/${id}/access`, {
+      connectionId: app.connectionId,
+      level: "run",
+    });
+    later(minute);
+    expect((await app.run(id, { kind: "restart_nohmi" })).action.status).toBe("asked");
+    later(day + minute);
+    expect(await last()).toMatchObject({ status: "declined", reason: "Nobody answered in a day." });
+  });
+
+  it("changes only what the person changed about a computer", async () => {
+    const owner = await person("renames");
+    const mini = await add(owner, "Mac Mini", "mini");
+    const id = await mini.id();
+    const change = async (body: unknown) => {
+      expect((await owner.call("PATCH", `computers/${id}`, body)).status).toBe(200);
+      return (await owner.list()).computers[0];
+    };
+    expect(await change({ name: "Studio" })).toMatchObject({ name: "Studio", alwaysOn: true });
+    expect(await change({ alwaysOn: false })).toMatchObject({ name: "Studio", alwaysOn: false });
+  });
+
   it("turns a yes into one task and remembers a no", async () => {
     const owner = await person("asks");
     const mac = await add(owner, "MacBook", "laptop");

@@ -13,7 +13,9 @@ import { CloudChangeScreen } from "./cloud-change";
 import { CloudFilesScreen } from "./cloud-files";
 import {
   changeLine,
+  cloudHill,
   cloudLine,
+  cloudPriceLong,
   cloudReachOf,
   cloudRoomLine,
   cloudSentence,
@@ -359,9 +361,24 @@ describe("what an account says", () => {
     });
     expect(old.title).toMatch(/^Last read /);
     expect(old.detail).toBe("It had 1.9 TB free then.");
+    expect(
+      said({
+        readAt: new Date(Date.now() - 9 * 86_400_000).toISOString(),
+        freeBytes: null,
+        totalBytes: null,
+      }).detail,
+    ).toBe("It had 60 GB in it then.");
     expect(said({ status: "waiting" }).detail).toBe("This takes a minute.");
     expect(said({ status: "waiting" }, icloud).detail).toContain("Your Mac reads it");
     expect(said({ status: "reconnect" }).title).toBe("Sign in again");
+  });
+  it("says a yearly price, and draws no hill without numbers", () => {
+    expect(cloudPriceLong({ amountCents: 9999, currency: "USD", cadence: "yearly" })).toBe(
+      "$99.99 a year",
+    );
+    const size = { width: 300, height: 100 };
+    expect(cloudHill(account({ totalBytes: null }), today, size)).toBeNull();
+    expect(cloudHill(account({ usedBytes: null }), today, size)).toBeNull();
   });
   it("keeps small things right", () => {
     expect(cloudRoomLine(account({ freeBytes: null }))).toBe("60 GB used");
@@ -540,6 +557,21 @@ describe("Cloud storage", () => {
     expect(screen.queryByText("Lately")).toBeNull();
     await press(/^Put in the trash/);
     await waitFor(() => expect(h.api.answerCloudChange).toHaveBeenCalledWith("batch-2", true));
+  });
+  it("puts a request back when what it asked about is gone", async () => {
+    const asked = question({
+      accountId: "dropbox-1",
+      kind: "clean_up",
+      provider: "dropbox",
+      yesLabel: "Put in the trash",
+      noLabel: "Keep",
+      url: null,
+      batchId: null,
+    });
+    show(<CloudStorageScreen />, storage({ questions: [asked] }));
+    await press(/^Keep/);
+    await waitFor(() => expect(h.toast.info).toHaveBeenCalled());
+    expect(h.api.answerCloudChange).not.toHaveBeenCalled();
   });
   it("undoes what an agent did", async () => {
     show(<CloudStorageScreen />, storage({ changes: [change()] }));
@@ -866,6 +898,25 @@ describe("what agents can do", () => {
       expect(h.api.connectCloud).toHaveBeenCalledWith({ provider: "dropbox", reach: "change" }),
     );
     expect(h.api.updateCloudAccount).not.toHaveBeenCalled();
+  });
+  it("says that agents wait for the Mac, and that more access brings file names", async () => {
+    h.params = { id: "icloud-1" };
+    show(
+      <CloudAccessScreen />,
+      storage({
+        accounts: [{ ...icloud, detail: "files", grantedAccess: "change", agentAccess: "read" }],
+      }),
+    );
+    expect(await screen.findByText(/Your Mac makes the changes, so they wait/)).toBeTruthy();
+    cleanup();
+    h.params = { id: "dropbox-1" };
+    show(
+      <CloudAccessScreen />,
+      storage({
+        accounts: [account({ detail: "totals", grantedAccess: "off", agentAccess: "off" })],
+      }),
+    );
+    expect(await screen.findByText(/nohmi then reads file names too/)).toBeTruthy();
   });
   it("offers no choice where there is none", async () => {
     h.params = { id: "google-1" };

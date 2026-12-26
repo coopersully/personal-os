@@ -235,12 +235,12 @@ describe("the Mac reporter", () => {
 
   it("keeps the last size of what it couldn't measure, and tries again the same day", () => {
     const sizes: [RegExp, string | (() => string)][] = [
-      [/^ls -1A/, "code\n"],
+      [/^ls -1A/, () => home],
       [/sam\/code/, () => projects],
       [/\/Applications/, "30000000\ttotal"],
       [/^df -k \/ /, "/dev/disk3s1 240000000 12000000 40000000"],
     ];
-    let projects = "";
+    let [home, projects] = ["code\n", ""];
     const one = mac({ can: [] }, [{}, {}, {}], sizes);
     const stored = () => JSON.parse(one.files.get("measured.json") ?? "");
     const names = () => one.sent.at(-1)?.storage?.items.map(({ name }) => name);
@@ -252,9 +252,15 @@ describe("the Mac reporter", () => {
 
     projects = "90000000\ttotal";
     reporter.measure(one.host, now);
-    projects = "";
-    reporter.measure(one.host, now + day / 2);
-    expect(stored()).toMatchObject({ again: true, missed: [] });
+    // Neither a scan that was ended nor a home that can't be read may replace a good size.
+    for (const [ls, du] of [
+      ["code\n", ""],
+      ["", "90000000\ttotal"],
+    ] as const) {
+      [home, projects] = [ls, du];
+      reporter.measure(one.host, now + day / 2);
+      expect(stored()).toMatchObject({ again: true, missed: [] });
+    }
     reporter.tick(one.host, now + day / 2);
     expect(names()).toEqual(["Projects and tools", "Your files and the rest", "Apps", "macOS"]);
     expect(one.commands.filter((command) => command.includes("nohup"))).toHaveLength(2);

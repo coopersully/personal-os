@@ -241,22 +241,29 @@ function measure(host, now) {
   const before = read(host)("measured.json", {}).items ?? [];
   const missed = [];
   const size = (name, paths, rule = {}) => {
-    if (!paths.length) return 0;
+    if (paths?.length === 0) return 0;
     const total = /^(\d+)\s+total$/.exec(
-      tried(
-        `${asUser(rule)}/usr/bin/nice -n 19 du -skxc ${paths.map(quoted).join(" ")} 2>/dev/null | tail -1; true`,
-      ).trim(),
+      paths &&
+        tried(
+          `${asUser(rule)}/usr/bin/nice -n 19 du -skxc ${paths.map(quoted).join(" ")} 2>/dev/null | tail -1; true`,
+        ).trim(),
     );
     if (total) return Number(total[1]) * 1024;
     missed.push(name);
     return null;
   };
   const last = (name) => before.find((item) => item.name === name)?.bytes ?? 0;
-  const partsOf = (place, rule = {}) =>
-    tried(`${asUser(rule)}ls -1A ${quoted(place)}`)
+  // No home is empty, so an empty answer means it couldn't be read.
+  const partsOf = (place, rule = {}) => {
+    const names = tried(`${asUser(rule)}ls -1A ${quoted(place)}`)
       .split("\n")
-      .filter((name) => name && !guarded.includes(name) && !name.startsWith(".Trash"))
-      .map((name) => `${place}/${name}`);
+      .filter(Boolean);
+    return names.length
+      ? names
+          .filter((name) => !guarded.includes(name) && !name.startsWith(".Trash"))
+          .map((name) => `${place}/${name}`)
+      : null;
+  };
   // Another account's home has the same guarded folders, so it is measured part by part too.
   const measurable = ({ path }) => /^\/./.test(path ?? "") && !/^\/Users\/*$/.test(path);
   const placesOf = (rule) =>
@@ -268,10 +275,11 @@ function measure(host, now) {
     path: rule.path,
     bytes: size(rule.name, placesOf(rule), rule) ?? last(rule.name),
   }));
-  const mine = [...partsOf(home), `${home}/Library/Developer`, "/opt", "/usr/local"];
+  const parts = partsOf(home);
+  const mine = parts && [...parts, `${home}/Library/Developer`, "/opt", "/usr/local"];
   // A folder with a name of its own isn't counted a second time with the rest of the home it is in.
   const counted = named
-    .filter(({ path }) => mine.some((part) => path === part || path.startsWith(`${part}/`)))
+    .filter(({ path }) => mine?.some((part) => path === part || path.startsWith(`${part}/`)))
     .reduce((sum, { bytes }) => sum + bytes, 0);
   const projects = "Projects and tools";
   const all = size(projects, mine);

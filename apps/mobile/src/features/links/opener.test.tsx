@@ -2,6 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { finishConnection } from "./finish-connection";
 import { LinkOpener } from "./opener";
 import { offerLink, pendingLink, takeLink } from "./pending";
 
@@ -270,4 +271,22 @@ it("opens no page for a connection that a newer link replaced", async () => {
   await act(async () => done("/settings/cloud-storage?connected=one"));
   expect(h.invalidate).toHaveBeenCalled();
   expect(h.navigate).not.toHaveBeenCalled();
+});
+
+it("waits for a connection that is still being finished", async () => {
+  h.finishConnection.mockResolvedValue("/settings?section=connections&connection_attempt=one");
+  h.getAttempt.mockResolvedValueOnce({ provider: "google", status: "pending", retryable: false });
+  h.getAttempt.mockResolvedValue({ provider: "google", status: "connected", retryable: false });
+  const api = {
+    finishConnection: h.finishConnection,
+    getConnectorAuthorizationAttempt: h.getAttempt,
+  };
+  const wait = vi.fn(async () => {});
+  await finishConnection(api, answer, vi.fn(), () => true, wait);
+  expect(wait).toHaveBeenCalledOnce();
+  expect(toastText(h.toast.success.mock.lastCall)).toContain("Google connected");
+
+  h.getAttempt.mockResolvedValue({ provider: "google", status: "pending", retryable: false });
+  await finishConnection(api, answer, vi.fn(), () => true, wait);
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Couldn’t confirm the connection");
 });

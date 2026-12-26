@@ -5,6 +5,9 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { connectionReturn } from "../settings/connection-return";
 import { connectionOutcome } from "../settings/use-connection-return";
 
+const pollMs = 1_000;
+const pendingReads = 30;
+
 /** Finishes a sign-in this app started at a provider, over whatever page is open. */
 export async function finishConnection(
   api: Pick<PersonalOsApiClient, "finishConnection" | "getConnectorAuthorizationAttempt">,
@@ -12,6 +15,7 @@ export async function finishConnection(
   changed: () => void,
   /** False once a newer link replaced this one: the result is still said, but no page opens. */
   current: () => boolean,
+  wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
 ) {
   const id = actionToast("Finishing your connection…").loading();
   try {
@@ -30,7 +34,13 @@ export async function finishConnection(
     }
     const back = connectionReturn(search);
     if (back?.kind !== "attempt") throw new Error("The connection has no result.");
-    const view = connectionOutcome(await api.getConnectorAuthorizationAttempt(back.id));
+    let outcome = await api.getConnectorAuthorizationAttempt(back.id);
+    for (let reads = 1; outcome.status === "pending" && reads < pendingReads; reads += 1) {
+      await wait(pollMs);
+      outcome = await api.getConnectorAuthorizationAttempt(back.id);
+    }
+    if (outcome.status === "pending") throw new Error("The connection is still finishing.");
+    const view = connectionOutcome(outcome);
     const toast = actionToast(view.title);
     if (view.connected) toast.unseen({ id, description: view.description });
     else toast.error({ id, description: view.description });

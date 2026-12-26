@@ -4,6 +4,7 @@ import {
   cloudAgentAccessSchema,
   cloudProviderNames,
 } from "@personal-os/domain";
+import { type Href, router } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { RowTile, rowTone } from "../../components/forms/row-look";
@@ -21,6 +22,7 @@ const levels = [
   { value: "change", label: "Change" },
 ] as const satisfies readonly { value: CloudAgentAccess; label: string }[];
 const order = cloudAgentAccessSchema.options;
+const reachPath = "/settings/cloud-storage/reach";
 
 export function CloudAccessScreen() {
   const { account, instead, key } = useOneCloud();
@@ -39,7 +41,8 @@ function Access({ account }: { account: CloudAccount }) {
     if (level === shown) return;
     // More than the last sign-in allowed needs a new one, on the provider's own page.
     if (order.indexOf(level) > order.indexOf(grantedAccess)) {
-      if (provider === "dropbox" && level !== "off")
+      if (provider === "icloud") router.push(`${reachPath}?provider=icloud&id=${id}` as Href);
+      else if (provider === "dropbox" && level !== "off")
         await change.signIn({ provider, reach: level });
       return;
     }
@@ -48,18 +51,12 @@ function Access({ account }: { account: CloudAccount }) {
     setChoice(null);
   };
   const back = { label: name, href: cloudAccountPath(id) as string };
-  if (provider !== "dropbox")
+  if (provider === "google")
     return (
       <PhonePage refreshScope={["settings"]}>
         <PageBar title="What agents can do" back={back} />
         <PageTitle title={`Agents can’t use ${name} files yet`} />
-        <PageNote
-          text={
-            provider === "google"
-              ? "Google is changing its rules for apps that show files to AI. nohmi keeps your Google files to itself until those are clear."
-              : "Apple gives other apps no way in. Moving iCloud files through your Mac comes later."
-          }
-        />
+        <PageNote text="Google is changing its rules for apps that show files to AI. nohmi keeps your Google files to itself until those are clear." />
       </PhonePage>
     );
   return (
@@ -113,15 +110,17 @@ function Access({ account }: { account: CloudAccount }) {
       <PageNote
         text={
           grantedAccess === "change"
-            ? "This is the most any app can do here. Under Agents you can give one app less."
-            : `Choosing more opens ${name}, where you sign in once more to allow it.${detail === "totals" ? " nohmi then reads file names too." : ""}`
+            ? `This is the most any app can do here. Under Agents you can give one app less.${provider === "icloud" ? " Your Mac makes the changes, so they wait until it’s awake." : ""}`
+            : provider === "icloud"
+              ? "Choosing more first asks whether nohmi may see file names."
+              : `Choosing more opens ${name}, where you sign in once more to allow it.${detail === "totals" ? " nohmi then reads file names too." : ""}`
         }
       />
       <SectionTitle title="They just do it" />
       <RowGroup>
         <PageRow
           leading={<RowTile icon="search" color={rowTone.ink} />}
-          title="Find and open files"
+          title={provider === "icloud" ? "Find files" : "Find and open files"}
           detail="With Read or Change"
         />
         <PageRow

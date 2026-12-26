@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-25 — iCloud Drive through the person's Mac
+
+- With file names turned on, one of the person's Macs lists iCloud Drive every 6 hours. macOS asks on
+  that Mac first. nohmi downloads and opens no file.
+- Agents can move, rename and trash iCloud files under the account's Off, Read or Change. The Mac acts
+  only on a file that is still the same, never replaces one, and undoes from where it landed.
+- Changes wait up to a week for a sleeping Mac. Details and evidence:
+  [checklist](../issues/cloud-storage.md).
+
 ## 2026-12-25 — Notes, a fifth workspace
 
 - Write pages made of blocks, with Markdown marks or `/`. Put pages inside pages, or turn a set of them into

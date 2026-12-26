@@ -1,5 +1,5 @@
 import { type Href, router, Stack } from "expo-router";
-import { Linking, Text } from "react-native";
+import { Linking } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { DetailsBody } from "../../components/forms/details-body";
 import { RowTile, rowTone } from "../../components/forms/row-look";

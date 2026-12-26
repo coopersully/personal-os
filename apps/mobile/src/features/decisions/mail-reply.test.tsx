@@ -4,7 +4,7 @@ import { updateManagedMailDecisionSchema } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, type PropsWithChildren } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as storage from "../mail/send-storage";
 import { type FinanceDecisionReply, WorkspaceDecisions } from "./finance-decisions";
 import { replyDelivery } from "./managed-reply-delivery";
@@ -959,4 +959,82 @@ it("never brings the card back between saving a reply and holding it", async () 
   await act(async () => list([]));
   await held();
   expect(screen.queryByRole("heading", { name: ask })).toBeNull();
+});
+
+describe("once another session is signed in", () => {
+  const signsOut = async () => {
+    h.epoch++;
+  };
+  /** Nothing but progress was said, and the progress went away. */
+  const quiet = async () => {
+    await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
+    for (const said of [h.toast.success, h.toast.error, h.toast.info])
+      expect(said).not.toHaveBeenCalled();
+  };
+
+  it.each([
+    ["saved", async () => jo],
+    ["failed", () => Promise.reject(new Error("offline"))],
+  ])("says nothing about an answer that %s", async (_name, result) => {
+    serve(jo);
+    h.updateManagedMailDecision.mockImplementationOnce(async () => {
+      await signsOut();
+      return result();
+    });
+    mount();
+    await press(/^Not now: /);
+    await quiet();
+    expect(h.updateManagedMailDecision).toHaveBeenCalledOnce();
+  });
+
+  it("goes no further once changed words are saved", async () => {
+    serve(jo);
+    h.updateManagedMailDecision.mockImplementationOnce(async () => {
+      await signsOut();
+      return { ...jo, version: 2 };
+    });
+    mount();
+    await press(letter);
+    fireEvent.change(await screen.findByLabelText("Reply text"), { target: { value: "Maybe." } });
+    fireEvent.click(button("Close"));
+    await press(/^Not now: /);
+    await quiet();
+    expect(h.updateManagedMailDecision).toHaveBeenCalledOnce();
+  });
+
+  /** A reply handed over earlier from this device, with nothing in Mail to show for it. */
+  async function unsettled() {
+    serve(marked);
+    await replyDelivery("demo", "thread", 1).mark();
+    mount();
+    await screen.findByRole("heading", { name: lost });
+  }
+
+  it("says nothing about a delivery check", async () => {
+    await unsettled();
+    h.listMailDrafts.mockImplementationOnce(async () => {
+      await signsOut();
+      return [];
+    });
+    await press(/Check again/);
+    await quiet();
+  });
+
+  it.each(["read", "save", "failure"])("stops cancelling a send after the %s", async (step) => {
+    await unsettled();
+    if (step === "read")
+      h.listMailDrafts.mockImplementationOnce(async () => {
+        await signsOut();
+        return [];
+      });
+    else
+      h.updateManagedMailDecision.mockImplementationOnce(async () => {
+        await signsOut();
+        if (step === "failure") throw new Error("offline");
+        return { ...marked, version: 2 };
+      });
+    await press(/Cancel send/);
+    await quiet();
+    expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(step === "read" ? 0 : 1);
+  });
 });

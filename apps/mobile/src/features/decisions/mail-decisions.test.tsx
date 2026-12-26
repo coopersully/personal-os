@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   listMailDrafts: vi.fn(),
   listMailQuestions: vi.fn(),
   answerMailQuestion: vi.fn(),
+  answerMailQuestions: vi.fn(),
+  signedIn: true,
   getMailSenderScreening: vi.fn(),
   screenMailSender: vi.fn(),
   push: vi.fn(),
@@ -71,7 +73,7 @@ vi.mock("expo-router", () => ({
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 vi.mock("../finances/data", () => ({
-  useFinance: () => ({ api: h, owner: "demo", currentSession: () => true }),
+  useFinance: () => ({ api: h, owner: "demo", currentSession: () => h.signedIn }),
 }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
@@ -165,6 +167,7 @@ const leave = () =>
 
 beforeEach(() => {
   h.epoch = 0;
+  h.signedIn = true;
   h.active = true;
   h.agentFailed = false;
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-18", deferred: [] });
@@ -450,4 +453,55 @@ it("says nothing about an answer once another session is signed in", async () =>
   await waitFor(() => expect(h.updateManagedMailDecision).toHaveBeenCalled());
   await act(async () => undefined);
   expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("sorts every suggestion at once, and says how many had changed", async () => {
+  const questions = ["one", "two", "three"].map((id) => ({ ...place, id, threadId: id }));
+  h.listMailQuestions.mockResolvedValue({ items: questions, nextCursor: null });
+  h.answerMailQuestions.mockResolvedValueOnce({ answered: [questions[0]] });
+  client(<MailDecisions />);
+  await press("Accept all 3 suggestions");
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenCalledWith(
+      "1 of 3 conversations sorted",
+      expect.objectContaining({
+        description: "The rest changed since they loaded. Check what still waits.",
+      }),
+    ),
+  );
+  expect(await heading("2 decisions")).toBeVisible();
+});
+
+it.each(["sorted", "failed"])(
+  "says nothing about conversations that %s for someone else",
+  async (end) => {
+    const questions = ["one", "two"].map((id) => ({ ...place, id, threadId: id }));
+    h.listMailQuestions.mockResolvedValue({ items: questions, nextCursor: null });
+    h.answerMailQuestions.mockImplementationOnce(async () => {
+      h.signedIn = false;
+      if (end === "failed") throw new Error("offline");
+      return { answered: questions };
+    });
+    client(<MailDecisions />);
+    await press("Accept all 2 suggestions");
+    await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalled());
+    expect(h.toast.success).not.toHaveBeenCalled();
+    expect(h.toast.error).not.toHaveBeenCalled();
+  },
+);
+
+it("asks about mail with no subject, and about mail it can no longer show", async () => {
+  const about = place.conversation as NonNullable<MailStewardshipQuestion["conversation"]>;
+  h.listMailQuestions.mockResolvedValue({
+    items: [
+      { ...place, conversation: { ...about, subject: " " } },
+      { ...place, id: "gone", threadId: "gone", conversation: undefined, reason: "Which one?" },
+    ],
+    nextCursor: null,
+  });
+  client(<MailDecisions />);
+  expect(await screen.findByText("No subject")).toBeVisible();
+  await press("Later: Archive?");
+  await waitFor(() => expect(screen.queryByText("No subject")).toBeNull());
+  expect(await heading("Archive?")).toBeVisible();
 });

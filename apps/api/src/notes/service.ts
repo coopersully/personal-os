@@ -1,0 +1,693 @@
+import {
+  auditEvents,
+  type Database,
+  noteLinks,
+  notePages,
+  noteVersions,
+} from "@personal-os/database";
+import {
+  applyNoteEdits,
+  type createNoteInputSchema,
+  type editNoteInputSchema,
+  htmlToBlocks,
+  markdownToBlocks,
+  type Note,
+  type NoteBlock,
+  NoteEditError,
+  type NoteField,
+  type NoteList,
+  type NoteProperties,
+  type NoteRecordRef,
+  type NoteSummary,
+  type NoteValue,
+  type NoteVersion,
+  type NoteVersionPage,
+  noteBlocksSchema,
+  type noteListQuerySchema,
+  noteRecords,
+  noteText,
+  noteValueProblem,
+  noteViewSchema,
+  plainInline,
+  sameBlocks,
+  type saveNoteInputSchema,
+  takeTitle,
+  type updateNoteInputSchema,
+} from "@personal-os/domain";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import type { z } from "zod";
+import { auditValues } from "../audit.js";
+import { requireDatabaseRecord } from "../database.js";
+import { AppError } from "../errors.js";
+import type { Principal } from "../types.js";
+import { likePattern, visiblePages } from "./records.js";
+
+type MutationContext = { principal: Principal; requestId: string };
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type Reader = Database | Transaction;
+type Row = typeof notePages.$inferSelect;
+
+/** A version is kept at most this often while one writer is typing. */
+const versionGapMs = 10 * 60_000;
+const versionsKept = 50;
+const previewLength = 160;
+const previewBlocks = 10;
+const notFound = () => new AppError("not_found", "The page was not found.");
+const personOnly = (what: string) =>
+  new AppError("forbidden", `Only the person can ${what}. Ask them to do it in nohmi.`);
+
+const summaryColumns = {
+  id: notePages.id,
+  parentId: notePages.parentId,
+  kind: notePages.kind,
+  title: notePages.title,
+  icon: notePages.icon,
+  color: notePages.color,
+  private: notePages.private,
+  pinnedAt: notePages.pinnedAt,
+  properties: notePages.properties,
+  editedBy: notePages.editedBy,
+  trashedAt: notePages.trashedAt,
+  createdAt: notePages.createdAt,
+  updatedAt: notePages.updatedAt,
+  preview: sql<string>`left(${notePages.searchText}, ${sql.raw(String(previewLength))})`,
+};
+/** A page's own column inside a subquery, where a bare name would mean the inner page's. */
+const outer = (column: "id" | "user_id" | "parent_id" | "trashed_at") =>
+  sql.raw(`"note_pages"."${column}"`);
+/** Counts only what the caller could open, so a private page leaves no trace. */
+const childCount = (principal: Principal) =>
+  sql<number>`(select count(*)::int from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is not distinct from ${outer("trashed_at")}${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
+
+type SummaryRow = Omit<Pick<Row, keyof NoteSummary & keyof Row>, never> & {
+  preview: string;
+  childCount: number;
+};
+const summary = (row: SummaryRow): NoteSummary => ({
+  id: row.id,
+  parentId: row.parentId,
+  kind: row.kind,
+  title: row.title,
+  icon: row.icon,
+  color: row.color,
+  private: row.private,
+  pinnedAt: row.pinnedAt?.toISOString() ?? null,
+  preview: row.preview.replace(/\s+/g, " ").trim(),
+  properties: row.properties,
+  childCount: row.childCount,
+  editedBy: row.editedBy,
+  trashedAt: row.trashedAt?.toISOString() ?? null,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+const writer = (principal: Principal) => (principal.actorType === "user" ? "user" : "agent");
+const words = (blocks: readonly NoteBlock[]) =>
+  noteText(blocks)
+    .split("\n")
+    .map((line) => plainInline(line))
+    .join("\n");
+/** The first words of a version, read from no more of it than a list shows. */
+const opening = (blocks: readonly NoteBlock[]) => {
+  let found = "";
+  for (const block of blocks) {
+    if (found.length >= previewLength) break;
+    found += ` ${plainInline(noteText([block]).slice(0, previewLength * 4))}`;
+  }
+  return found.replace(/\s+/g, " ").trim().slice(0, previewLength);
+};
+
+export function createNotesService({ db, now }: { db: Database; now: () => Date }) {
+  /** One page the caller may see. A page they may not see does not exist. */
+  async function find(tx: Reader, principal: Principal, id: string, lock = false): Promise<Row> {
+    const query = tx
+      .select()
+      .from(notePages)
+      .where(and(visiblePages(principal), eq(notePages.id, id)));
+    const [row] = await (lock ? query.for("update") : query);
+    if (!row) throw notFound();
+    return row;
+  }
+  async function editable(tx: Transaction, principal: Principal, id: string) {
+    const row = await find(tx, principal, id, true);
+    if (row.trashedAt)
+      throw new AppError("conflict", "This page is in Trash. Restore it to change it.");
+    return row;
+  }
+  /** The page and everything under it, whoever may see it. */
+  async function branch(tx: Reader, userId: string, id: string) {
+    const rows = await tx.execute<{ id: string; private: boolean }>(sql`
+      with recursive below as (
+        select id, private from ${notePages} where user_id = ${userId}::uuid and id = ${id}::uuid
+        union
+        select p.id, p.private from ${notePages} p join below b on p.parent_id = b.id
+        where p.user_id = ${userId}::uuid
+      ) select id, private from below`);
+    return rows.rows;
+  }
+  /** Works out again who sees a page and everything under it, after one of them changed. */
+  const applyPrivacy = (tx: Transaction, userId: string, id: string, parentPrivate: boolean) =>
+    tx.execute(sql`
+      with recursive below as (
+        select id, (hidden or ${parentPrivate}::boolean) as private
+        from ${notePages} where user_id = ${userId}::uuid and id = ${id}::uuid
+        union all
+        select p.id, (p.hidden or b.private) from ${notePages} p join below b on p.parent_id = b.id
+        where p.user_id = ${userId}::uuid
+      )
+      update ${notePages} as page set private = below.private from below
+      where page.id = below.id and page.private <> below.private`);
+  async function above(tx: Reader, principal: Principal, parentId: string | null) {
+    const path: Note["path"] = [];
+    const seen = new Set<string>();
+    for (let at = parentId; at && !seen.has(at) && path.length < 50; ) {
+      seen.add(at);
+      const [row] = await tx
+        .select({
+          id: notePages.id,
+          title: notePages.title,
+          kind: notePages.kind,
+          parentId: notePages.parentId,
+        })
+        .from(notePages)
+        .where(and(visiblePages(principal), eq(notePages.id, at)));
+      if (!row) break;
+      path.unshift({ id: row.id, title: row.title, kind: row.kind });
+      at = row.parentId;
+    }
+    return path;
+  }
+  async function view(tx: Reader, principal: Principal, row: Row): Promise<Note> {
+    const [counted] = await tx
+      .select({ childCount: childCount(principal) })
+      .from(notePages)
+      .where(and(eq(notePages.userId, row.userId), eq(notePages.id, row.id)));
+    return {
+      ...summary({
+        ...row,
+        preview: row.searchText.slice(0, previewLength),
+        childCount: counted?.childCount ?? 0,
+      }),
+      blocks: row.blocks,
+      fields: row.fields,
+      view: noteViewSchema.parse(row.view ?? {}),
+      revision: row.revision,
+      path: await above(tx, principal, row.parentId),
+    };
+  }
+  async function audit(
+    tx: Transaction,
+    context: MutationContext,
+    action: string,
+    row: Pick<Row, "id" | "revision">,
+    detail: Record<string, unknown> = {},
+  ) {
+    // Ids and revisions only: the audit log never holds a page's words or its title.
+    await tx.insert(auditEvents).values(
+      auditValues({
+        action: `note.${action}`,
+        before: null,
+        after: { revision: row.revision, ...detail },
+        entityId: row.id,
+        entityType: "note",
+        ...context,
+      }),
+    );
+  }
+  /** The pages of one person move one at a time, so two moves cannot close a loop together. */
+  const lockTree = (tx: Transaction, userId: string) =>
+    tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`notes:${userId}`}, 0))`);
+
+  async function relink(tx: Transaction, row: Pick<Row, "id" | "userId">, blocks: NoteBlock[]) {
+    await tx.delete(noteLinks).where(eq(noteLinks.pageId, row.id));
+    const links = noteRecords(blocks);
+    if (links.length)
+      await tx.insert(noteLinks).values(
+        links.map(({ kind, id }) => ({
+          userId: row.userId,
+          pageId: row.id,
+          targetKind: kind,
+          targetId: id,
+        })),
+      );
+  }
+  /** Keeps the page as it is, before it changes. Returns whether it did. */
+  async function keepVersion(tx: Transaction, row: Row, principal: Principal, always = false) {
+    if (!row.blocks.length && !row.title) return false;
+    const [last] = await tx
+      .select({ createdAt: noteVersions.createdAt })
+      .from(noteVersions)
+      .where(eq(noteVersions.pageId, row.id))
+      .orderBy(desc(noteVersions.revision))
+      .limit(1);
+    const due =
+      always ||
+      !last ||
+      row.editedBy !== writer(principal) ||
+      now().getTime() - last.createdAt.getTime() > versionGapMs;
+    if (!due) return false;
+    await tx
+      .insert(noteVersions)
+      .values({
+        userId: row.userId,
+        pageId: row.id,
+        revision: row.revision,
+        title: row.title,
+        blocks: row.blocks,
+        editedBy: row.editedBy,
+        createdAt: now(),
+      })
+      .onConflictDoNothing();
+    await tx
+      .delete(noteVersions)
+      .where(
+        and(
+          eq(noteVersions.pageId, row.id),
+          sql`${noteVersions.id} not in (select v.id from ${noteVersions} v where v.page_id = ${row.id}::uuid order by v.revision desc limit ${sql.raw(String(versionsKept))})`,
+        ),
+      );
+    return true;
+  }
+  /** Writes a page's words: its version, its links and its next revision, together. */
+  async function write(
+    tx: Transaction,
+    row: Row,
+    next: { title: string; blocks: NoteBlock[] },
+    context: MutationContext,
+    options: { action?: string } = {},
+  ): Promise<Row> {
+    if (row.title === next.title && sameBlocks(row.blocks, next.blocks)) return row;
+    const kept = await keepVersion(tx, row, context.principal, !!options.action);
+    const updated = requireDatabaseRecord(
+      (
+        await tx
+          .update(notePages)
+          .set({
+            ...next,
+            searchText: words(next.blocks),
+            revision: row.revision + 1,
+            editedBy: writer(context.principal),
+            updatedAt: now(),
+          })
+          .where(eq(notePages.id, row.id))
+          .returning()
+      )[0],
+      "The page",
+    );
+    await relink(tx, updated, next.blocks);
+    // One entry for each kept version, not one for every pause in typing.
+    if (kept || options.action) await audit(tx, context, options.action ?? "edited", updated);
+    return updated;
+  }
+  async function parentOf(tx: Transaction, principal: Principal, id: string | null) {
+    if (!id) return null;
+    const row = await find(tx, principal, id);
+    if (row.trashedAt) throw new AppError("conflict", "That page is in Trash.");
+    return row;
+  }
+  function checkValues(
+    fields: readonly NoteField[],
+    values: Record<string, NoteValue | null | undefined>,
+  ) {
+    for (const [id, value] of Object.entries(values)) {
+      if (value === null || value === undefined) continue;
+      const field = fields.find((item) => item.id === id);
+      if (!field)
+        throw new AppError("invalid_request", `The collection has no field with the id ${id}.`);
+      const problem = noteValueProblem(field, value);
+      if (problem) throw new AppError("invalid_request", problem);
+    }
+  }
+  const read = async (principal: Principal, row: Row) => view(db, principal, row);
+
+  return {
+    async list(
+      principal: Principal,
+      query: z.output<typeof noteListQuerySchema>,
+    ): Promise<NoteList> {
+      const terms = (query.q ?? "").split(/\s+/).filter(Boolean).slice(0, 12);
+      const matches = terms.map(
+        (term) =>
+          sql`(${notePages.title} ilike ${likePattern(term)} or ${notePages.searchText} ilike ${likePattern(term)})`,
+      );
+      const parentIsTrashed = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.trashed_at = ${outer("trashed_at")})`;
+      const order: SQL[] =
+        query.view === "all"
+          ? [asc(sql`lower(${notePages.title})`), asc(notePages.id)]
+          : query.view === "trash"
+            ? [desc(notePages.trashedAt), asc(notePages.id)]
+            : [desc(notePages.updatedAt), asc(notePages.id)];
+      const rows = await db
+        .select({ ...summaryColumns, childCount: childCount(principal) })
+        .from(notePages)
+        .where(
+          and(
+            visiblePages(principal),
+            // Trash lists what was moved there, not every page that went with it.
+            query.view === "trash"
+              ? and(isNotNull(notePages.trashedAt), sql`not ${parentIsTrashed}`)
+              : isNull(notePages.trashedAt),
+            query.view === "collections" ? eq(notePages.kind, "collection") : undefined,
+            query.parentId === "none"
+              ? isNull(notePages.parentId)
+              : query.parentId
+                ? eq(notePages.parentId, query.parentId)
+                : undefined,
+            ...matches,
+          ),
+        )
+        .orderBy(
+          ...(terms.length
+            ? [
+                sql`case when ${and(...terms.map((term) => sql`${notePages.title} ilike ${likePattern(term)}`))} then 0 else 1 end`,
+              ]
+            : []),
+          ...order,
+        )
+        .limit(query.limit + 1)
+        .offset(query.offset);
+      return {
+        pages: rows.slice(0, query.limit).map(summary),
+        nextOffset: rows.length > query.limit ? query.offset + query.limit : null,
+      };
+    },
+
+    async get(principal: Principal, id: string): Promise<Note> {
+      return read(principal, await find(db, principal, id));
+    },
+
+    /** The pages that point at a record, newest first. */
+    async about(principal: Principal, ref: NoteRecordRef): Promise<NoteSummary[]> {
+      const rows = await db
+        .select({ ...summaryColumns, childCount: childCount(principal) })
+        .from(notePages)
+        .innerJoin(
+          noteLinks,
+          and(eq(noteLinks.userId, notePages.userId), eq(noteLinks.pageId, notePages.id)),
+        )
+        .where(
+          and(
+            visiblePages(principal),
+            isNull(notePages.trashedAt),
+            eq(noteLinks.targetKind, ref.kind),
+            eq(noteLinks.targetId, ref.id),
+          ),
+        )
+        .orderBy(desc(notePages.updatedAt))
+        .limit(100);
+      return rows.map(summary);
+    },
+
+    async create(
+      input: z.output<typeof createNoteInputSchema>,
+      context: MutationContext,
+    ): Promise<Note> {
+      const { principal } = context;
+      if (input.private && principal.actorType !== "user") throw personOnly("make a page private");
+      const from = input.markdown ?? input.html;
+      const source =
+        input.blocks ??
+        (input.markdown !== undefined
+          ? markdownToBlocks(input.markdown)
+          : htmlToBlocks(input.html ?? ""));
+      const parsed = noteBlocksSchema.safeParse(source);
+      if (!parsed.success)
+        throw new AppError("invalid_request", parsed.error.issues[0]?.message ?? "Invalid page.");
+      // A whole document's own heading is its title.
+      const taken =
+        from !== undefined && !input.title
+          ? takeTitle(parsed.data)
+          : { title: input.title, blocks: parsed.data };
+      const row = await db.transaction(async (tx) => {
+        await lockTree(tx, principal.userId);
+        const parent = await parentOf(tx, principal, input.parentId);
+        checkValues(parent?.fields ?? [], input.properties);
+        const [created] = await tx
+          .insert(notePages)
+          .values({
+            ...(input.id ? { id: input.id } : {}),
+            userId: principal.userId,
+            parentId: parent?.id ?? null,
+            kind: input.kind,
+            title: taken.title,
+            icon: input.icon,
+            color: input.color,
+            private: input.private || (parent?.private ?? false),
+            hidden: input.private,
+            blocks: taken.blocks,
+            fields: input.fields,
+            view: input.view ?? null,
+            properties: input.properties,
+            searchText: words(taken.blocks),
+            editedBy: writer(principal),
+            createdAt: now(),
+            updatedAt: now(),
+          })
+          .onConflictDoNothing({ target: notePages.id })
+          .returning();
+        // A retry finds the page it made. Someone else's id stays unknown to the caller.
+        if (!created) return find(tx, principal, input.id ?? "");
+        await relink(tx, created, taken.blocks);
+        await audit(tx, context, "created", created);
+        return created;
+      });
+      return read(principal, row);
+    },
+
+    /** Saves a page's words. The caller merges and saves again when the page has moved on. */
+    async save(
+      id: string,
+      input: z.output<typeof saveNoteInputSchema>,
+      context: MutationContext,
+    ): Promise<Note> {
+      const row = await db.transaction(async (tx) => {
+        const before = await editable(tx, context.principal, id);
+        if (before.revision !== input.baseRevision)
+          throw new AppError("conflict", "This page changed somewhere else.", {
+            revision: before.revision,
+          });
+        return write(tx, before, { title: input.title, blocks: input.blocks }, context);
+      });
+      return read(context.principal, row);
+    },
+
+    /** Changes blocks by id under a lock, so no stale copy of the page is written back. */
+    async edit(
+      id: string,
+      input: z.output<typeof editNoteInputSchema>,
+      context: MutationContext,
+    ): Promise<Note> {
+      const row = await db.transaction(async (tx) => {
+        const before = await editable(tx, context.principal, id);
+        try {
+          const parsed = noteBlocksSchema.safeParse(applyNoteEdits(before.blocks, input.edits));
+          if (!parsed.success)
+            throw new NoteEditError(parsed.error.issues[0]?.message ?? "Invalid page.");
+          return await write(tx, before, { title: before.title, blocks: parsed.data }, context);
+        } catch (error) {
+          if (error instanceof NoteEditError) throw new AppError("invalid_request", error.message);
+          throw error;
+        }
+      });
+      return read(context.principal, row);
+    },
+
+    async update(
+      id: string,
+      input: z.output<typeof updateNoteInputSchema>,
+      context: MutationContext,
+    ): Promise<Note> {
+      const { principal } = context;
+      if (input.private !== undefined && principal.actorType !== "user")
+        throw personOnly("change who sees a page");
+      const row = await db.transaction(async (tx) => {
+        if (input.parentId !== undefined || input.private !== undefined)
+          await lockTree(tx, principal.userId);
+        let page = await editable(tx, principal, id);
+        const parent = await parentOf(
+          tx,
+          principal,
+          input.parentId === undefined ? page.parentId : input.parentId,
+        );
+        const placed = input.parentId !== undefined || input.private !== undefined;
+        const below = placed ? await branch(tx, principal.userId, id) : [];
+        if (input.parentId && below.some((item) => item.id === input.parentId))
+          throw new AppError("conflict", "A page can’t go inside itself or a page under it.");
+        if (input.private === false && parent?.private)
+          throw new AppError(
+            "conflict",
+            "The page above this one is private, so this one is too. Move it out first.",
+          );
+        const { properties: values, pinned, private: hidden, title, ...rest } = input;
+        const properties: NoteProperties = { ...page.properties };
+        if (values) {
+          checkValues(parent?.fields ?? [], values);
+          for (const [field, value] of Object.entries(values)) {
+            if (value === null) delete properties[field];
+            else properties[field] = value;
+          }
+        }
+        if (title !== undefined)
+          page = await write(tx, page, { title, blocks: page.blocks }, context);
+        // A page moved out of a private one stays hidden until the person shows it.
+        const kept = input.parentId !== undefined && page.private && !parent?.private;
+        const own = hidden ?? (kept || page.hidden);
+        const updated = requireDatabaseRecord(
+          (
+            await tx
+              .update(notePages)
+              .set({
+                ...rest,
+                properties,
+                ...(pinned === undefined ? {} : { pinnedAt: pinned ? now() : null }),
+                ...(placed ? { hidden: own, private: own || (parent?.private ?? false) } : {}),
+                // Pinning or moving a page is not an edit of it.
+                updatedAt: values || input.fields ? now() : page.updatedAt,
+              })
+              .where(eq(notePages.id, id))
+              .returning()
+          )[0],
+          "The page",
+        );
+        if (below.length > 1)
+          await applyPrivacy(tx, principal.userId, id, parent?.private ?? false);
+        await audit(tx, context, "updated", updated, { changed: Object.keys(input).sort() });
+        return updated;
+      });
+      return read(principal, row);
+    },
+
+    /** Moves a page and the pages under it to Trash. */
+    async trash(id: string, context: MutationContext): Promise<Note> {
+      const { principal } = context;
+      const row = await db.transaction(async (tx) => {
+        await lockTree(tx, principal.userId);
+        const page = await find(tx, principal, id, true);
+        if (page.trashedAt) return page;
+        const below = await branch(tx, principal.userId, id);
+        if (principal.actorType !== "user" && below.some((item) => item.private))
+          throw personOnly("move this page to Trash");
+        const at = now();
+        await tx
+          .update(notePages)
+          .set({ trashedAt: at })
+          .where(
+            and(
+              isNull(notePages.trashedAt),
+              inArray(
+                notePages.id,
+                below.map((item) => item.id),
+              ),
+            ),
+          );
+        await audit(tx, context, "trashed", page, { pages: below.length });
+        return { ...page, trashedAt: at };
+      });
+      return read(principal, row);
+    },
+
+    /** Brings back a page and what went to Trash with it. */
+    async restore(id: string, context: MutationContext): Promise<Note> {
+      const { principal } = context;
+      const row = await db.transaction(async (tx) => {
+        await lockTree(tx, principal.userId);
+        const page = await find(tx, principal, id, true);
+        if (!page.trashedAt) return page;
+        const below = await branch(tx, principal.userId, id);
+        const [parent] = page.parentId
+          ? await tx
+              .select({ trashedAt: notePages.trashedAt })
+              .from(notePages)
+              .where(and(eq(notePages.userId, principal.userId), eq(notePages.id, page.parentId)))
+          : [];
+        await tx
+          .update(notePages)
+          .set({ trashedAt: null })
+          .where(
+            and(
+              eq(notePages.trashedAt, page.trashedAt),
+              inArray(
+                notePages.id,
+                below.map((item) => item.id),
+              ),
+            ),
+          );
+        // The page it was in is still in Trash, so it comes back on its own.
+        if (parent?.trashedAt)
+          await tx
+            .update(notePages)
+            .set({ parentId: null, hidden: page.private })
+            .where(eq(notePages.id, id));
+        await audit(tx, context, "restored", page, { pages: below.length });
+        return find(tx, principal, id);
+      });
+      return read(principal, row);
+    },
+
+    /** Deletes a page in Trash and everything under it, for good. */
+    async remove(id: string, context: MutationContext): Promise<void> {
+      const { principal } = context;
+      if (principal.actorType !== "user") throw personOnly("delete a page forever");
+      await db.transaction(async (tx) => {
+        await lockTree(tx, principal.userId);
+        const page = await find(tx, principal, id, true);
+        if (!page.trashedAt)
+          throw new AppError("conflict", "Move this page to Trash before you delete it.");
+        await tx.delete(notePages).where(eq(notePages.id, id));
+        await audit(tx, context, "deleted", page);
+      });
+    },
+
+    async versions(principal: Principal, id: string): Promise<NoteVersion[]> {
+      await find(db, principal, id);
+      const rows = await db
+        .select({
+          id: noteVersions.id,
+          revision: noteVersions.revision,
+          title: noteVersions.title,
+          editedBy: noteVersions.editedBy,
+          createdAt: noteVersions.createdAt,
+          first: sql<
+            NoteBlock[]
+          >`jsonb_path_query_array(${noteVersions.blocks}, '$[0 to ${sql.raw(String(previewBlocks - 1))}]')`,
+        })
+        .from(noteVersions)
+        .where(and(eq(noteVersions.userId, principal.userId), eq(noteVersions.pageId, id)))
+        .orderBy(desc(noteVersions.revision));
+      return rows.map(({ first, createdAt, ...row }) => ({
+        ...row,
+        preview: opening(first),
+        createdAt: createdAt.toISOString(),
+      }));
+    },
+
+    async version(principal: Principal, id: string, versionId: string): Promise<NoteVersionPage> {
+      const page = await find(db, principal, id);
+      const [row] = await db
+        .select()
+        .from(noteVersions)
+        .where(and(eq(noteVersions.pageId, page.id), eq(noteVersions.id, versionId)));
+      if (!row) throw new AppError("not_found", "That version was not found.");
+      return {
+        id: row.id,
+        revision: row.revision,
+        title: row.title,
+        preview: "",
+        editedBy: row.editedBy,
+        createdAt: row.createdAt.toISOString(),
+        blocks: row.blocks,
+      };
+    },
+
+    /** Puts an earlier version back. The page as it is now is kept first, so this can be undone. */
+    async restoreVersion(id: string, versionId: string, context: MutationContext): Promise<Note> {
+      const { title, blocks } = await this.version(context.principal, id, versionId);
+      const row = await db.transaction(async (tx) =>
+        write(tx, await editable(tx, context.principal, id), { title, blocks }, context, {
+          action: "version_restored",
+        }),
+      );
+      return read(context.principal, row);
+    },
+  };
+}
+export type NotesService = ReturnType<typeof createNotesService>;

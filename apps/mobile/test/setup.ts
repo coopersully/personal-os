@@ -31,3 +31,5 @@ vi.mock("sonner-native", () => ({
 }));
 // So does the clipboard. A file that asserts what was copied mocks its own.
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+// And the maker of new ids. A file that asserts an id mocks its own.
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));

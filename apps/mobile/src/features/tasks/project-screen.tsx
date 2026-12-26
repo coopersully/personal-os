@@ -14,6 +14,7 @@ import { useLooks } from "../appearance/data";
 import { standardColor } from "../appearance/look-colors";
 import { containerLook } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
+import { NotesAbout } from "../notes/about";
 import { AvatarStack } from "../sharing/avatars";
 import { usePeople, useSharedProject } from "../sharing/data";
 import { useContainerActions } from "./container-actions";
@@ -199,6 +200,8 @@ export function ProjectScreen({
             })}
           </RowGroup>
         )}
+        {/* Someone else's project is not a record of this person's own to write about. */}
+        {project && <NotesAbout record={{ kind: "project", id: projectId }} />}
         {/* The last task ends above the round button. The bar's own page already leaves that room. */}
         {writable && !docked && <View testID="add-space" style={{ height: 72 }} />}
       </PictureScreen>

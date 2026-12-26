@@ -153,6 +153,7 @@ App
 ├── Calendar
 ├── Mail
 ├── Finances
+├── Notes
 └── Account menu
     ├── About you / Your context
     ├── Settings
@@ -198,6 +199,7 @@ Every object has `id`, owner, origin/provider, creator/actor, timestamps, access
 | Mail conversation/message | Account/mailbox/labels, participants, headers, body/attachments safe representation, importance/category, thread state, provider revision, derived commitments. |
 | Calendar/event | Calendar, organizer/attendees/RSVP, title, notes, location, conferencing, attachment references, start/end/timezone/all-day, recurrence, visibility, transparency, event type, travel/buffer relationship, source/block relationship. |
 | Task List | Persistent organizational context; one protected system Inbox per person; normalized unique name, availability, local source, revision, and soft-deletion state. |
+| Note page | Title, blocks in order, parent page, icon, color, whether agents can see it, revision, history and Trash state. Records on it are references by kind and id. |
 | Task Project | Finite outcome inside one List; lifecycle, availability, target date, notes, optional `why`, local source, revision, and explicit child-resolution behavior. |
 | Task | One independently completable action; exactly one List, optional same-List Project, title, notes, optional `why`, priority, estimate, tags, independent deadline and reserved time, lifecycle, local source, revision, and recoverable Trash state. Recurrence remains future work. |
 | Reminder | A currently separate lightweight actionable record and compatibility surface. The target model treats reminder delivery as a Prompt attached to a Task or Tracking check-in, but Prompt persistence and Reminder migration are not implemented. |

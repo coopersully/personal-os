@@ -24,9 +24,22 @@ stack. Cooper asked for this and approved the mockups on December 25, 2026. The 
 - `features/decisions/*.test.tsx`, and each workspace's own suite.
 - The demo account in Chromium at phone width, light and dark: every main place a decision shows.
 
+- Mail reads conflicts through the shared `isConflict`, and Finance reviews ask the shared
+  `useCurrentSession` whether they are still open, after main sorted those helpers.
+
+## Ships with
+
+One release, because each app build needs room on the Mac mini:
+
+- [Mail pages and the shared summary](mail-inbox-sorted-summary.md), PR 818, and the fix for Sorted
+  not scrolling, PR 825.
+- [The see-through header and app bar](header-and-bar-blur.md), PR 819.
+- [Workspace summaries](workspace-summaries.md), PR 820.
+
 ## Left
 
-- [ ] A Release build for iPhone, then a look at the swipe and larger text.
+- [ ] A Release build for iPhone of the combined code, then a look at the swipe, a reply opened from
+  its picture, larger text, and Sorted scrolling. The result goes in the pull request.
 
 ## Left as they are
 

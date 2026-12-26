@@ -689,7 +689,8 @@ function Conversation({
       <View
         style={{
           // A landscape phone with its keyboard open has no room to share with the transcript.
-          maxHeight: linked && !shortWindow ? "65%" : undefined,
+          // On a small phone it still leaves room for a whole decision card and its title.
+          maxHeight: linked && !shortWindow ? "75%" : undefined,
           flexShrink: 1,
           minHeight: 0,
           // Anything that still cannot fit is cut from the top, never the message box.

@@ -12,7 +12,6 @@ import {
   ResponsiveDialogHeader,
   ResponsiveDialogTitle,
 } from "@/components/responsive-dialog";
-import { hasGlass } from "@/features/desktop/glass";
 import { ManualAccountEditor } from "./accounts-page";
 import { PlaidConnectButton } from "./plaid-connect";
 import { refreshFinancePosition } from "./position-material";
@@ -44,7 +43,6 @@ export function FinanceCreateButton({
     <>
       <Button
         className="floating-actions__button"
-        data-mac-action={hasGlass() ? "Add" : undefined}
         aria-label={
           kind === "account"
             ? "Add account"

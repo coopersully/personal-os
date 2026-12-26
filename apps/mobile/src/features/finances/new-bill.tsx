@@ -1,5 +1,6 @@
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  addDays,
   type FinanceAccount,
   type FinanceSetupAddBillCadence,
   type FinanceTransaction,
@@ -17,8 +18,8 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useTheme } from "../../theme";
 import { BigInput } from "../tasks/create-page";
 import { chipWrap, PageChip } from "../tasks/page-parts";
-import { useCurrentSession } from "./budget-write";
 import { MoneyCreatePage } from "./create-page";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { wholeMoney } from "./money-pictures";
 import { confirmedRejection, rejectionReason } from "./mutations";
@@ -172,9 +173,7 @@ export function NewBill({
     const timer = setTimeout(() => setTerm(text.trim()), 300);
     return () => clearTimeout(timer);
   }, [text]);
-  const from = new Date(Date.parse(`${asOf}T00:00:00Z`) - 366 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  const from = addDays(asOf, -366);
   const search = useQuery({
     queryKey: ["finances", owner, "bill-search", term],
     queryFn: () =>

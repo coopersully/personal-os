@@ -41,8 +41,8 @@ import {
   type FinanceMutationContext,
   requireFinanceExecution,
 } from "./context.js";
-
 import { providerHistoryGaps } from "./provider-history-gaps.js";
+import { completedResult } from "./tool-result.js";
 
 type AccountChange = {
   expectedUpdatedAt?: string | undefined;
@@ -64,21 +64,6 @@ function editsAccountStructure(change: AccountChange) {
   return (
     change.role !== undefined || change.kind !== undefined || change.parentAccountId !== undefined
   );
-}
-
-function result<T>(
-  data: T,
-  headline: string,
-  changes: FinanceToolResult<T>["changes"] = [],
-): FinanceToolResult<T> {
-  return {
-    changes,
-    communication: { headline, optionalDetails: [], requiredDisclosures: [] },
-    data,
-    outcome: "completed",
-    remainingWork: { categories: [], count: 0 },
-    schemaVersion: 1,
-  };
 }
 
 function accountAudit(row: typeof financeAccounts.$inferSelect) {
@@ -516,7 +501,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           requestId: context.requestId,
           userId: context.userId,
         });
-        return result(
+        return completedResult(
           serializeFinanceAccount(updated, undefined, now()),
           closed
             ? "Account marked closed; ledger history was preserved."
@@ -579,7 +564,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         )
         .limit(1);
       if (!row) throw new AppError("not_found", "The account connection was not found.");
-      return result(connection(row, includeHandoff, now()), "Account connection loaded.");
+      return completedResult(connection(row, includeHandoff, now()), "Account connection loaded.");
     },
 
     async update(
@@ -719,7 +704,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             requestId: context.requestId,
             userId: context.userId,
           });
-          return result(serialized, "Account updated.", [
+          return completedResult(serialized, "Account updated.", [
             {
               affectedEntityId: id,
               description: "Updated the account details.",
@@ -755,7 +740,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         const keptAccount = serialized.find((row) => row.id === keepAccountId);
         if (!redundantAccount || !keptAccount)
           throw new AppError("not_found", "The financial account was not found.");
-        return result(
+        return completedResult(
           {
             keptAccount,
             redundantAccount,

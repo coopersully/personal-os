@@ -17,7 +17,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { expect, it, vi } from "vitest";
 import { errorResponse } from "../errors.js";
-import { loadQaFixtures, qaFixtureAccounts } from "../qa-fixtures.js";
+import { loadQaFixtures, qaFixtureAccounts } from "../qa/fixtures.js";
 import type { AppEnv } from "../types.js";
 import { registerDecisionDeferrals } from "./decision-deferrals.js";
 

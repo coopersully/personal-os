@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { ApiClientError } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -15,7 +17,6 @@ import {
 } from "./goal-progress";
 import { FinanceGoalProgress } from "./goal-progress-editor";
 import { FinanceGoalScreen, FinanceGoals } from "./goals";
-import { localToday } from "./mutations";
 import { formatMoney } from "./presentation";
 
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
@@ -1077,7 +1078,7 @@ it("records a progress statement for the version that was opened", async () => {
   expect(screen.getAllByText("Confirm progress").length).toBe(1);
   expect(screen.getByText("Summer trip")).toBeTruthy();
   expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "", headerBackVisible: false });
-  const today = localToday("America/New_York");
+  const today = dateIn("America/New_York");
   expect(screen.getByLabelText("As of (ISO date/time)")).toHaveProperty("value", today);
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "");
   expect(save()).toHaveProperty("disabled", true);
@@ -1128,7 +1129,7 @@ it("accepts zero and offers the currency of the last statement", async () => {
   expect(sent()).toMatchObject({
     progressAmountCents: 0,
     currencyCode: "USD",
-    asOf: localToday("America/New_York"),
+    asOf: dateIn("America/New_York"),
     expectedVersion: 3,
   });
 });

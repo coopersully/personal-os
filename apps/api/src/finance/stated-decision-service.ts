@@ -22,7 +22,6 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import { assertSimpleClassification, clearActiveAllocations } from "./ledger-allocations.js";
@@ -30,6 +29,7 @@ import {
   findUnverifiedLegacyFinanceEffects,
   isStatedOwnerDecision,
 } from "./legacy-maintenance-evidence.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 import { nextFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
 type Context = { principal: Principal; requestId: string };

@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { expect, it } from "vitest";
 import {
   appliedTransaction,
@@ -6,7 +7,6 @@ import {
   describeTally,
   financeUndo,
   financeWriteFailure,
-  localToday,
   parseAmount,
   parseBalance,
   rejectionReason,
@@ -78,8 +78,8 @@ it("rejects a negative amount in every spelling; direction carries the sign", ()
 });
 it("uses the planning timezone's calendar date, not the device's or UTC's", () => {
   const lateEvening = new Date("2026-11-04T03:30:00Z");
-  expect(localToday("America/New_York", lateEvening)).toBe("2026-11-03");
-  expect(localToday("Asia/Tokyo", lateEvening)).toBe("2026-11-04");
+  expect(dateIn("America/New_York", lateEvening)).toBe("2026-11-03");
+  expect(dateIn("Asia/Tokyo", lateEvening)).toBe("2026-11-04");
 });
 it("never counts an unreported or unapplied categorization as applied", () => {
   const result = (transactionId: string, status: string, applied: boolean, code?: string) => ({

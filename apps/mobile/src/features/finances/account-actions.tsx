@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import { type FinanceAccount, financeAccountRepairAvailable } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -123,7 +123,7 @@ function useAccountMenu(
       } catch (error) {
         if (active.current !== owner) return void dismissToast(id);
         actionToast(
-          error instanceof ApiClientError && error.status === 409
+          isConflict(error)
             ? "This account can’t be removed because a schedule, reimbursement or other record depends on it. You can exclude it under Planning instead."
             : confirmedRejection(error)
               ? "Couldn’t remove this account. Nothing was changed."

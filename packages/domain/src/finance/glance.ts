@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import { addDays, dayNumber } from "../time.js";
 import {
   type FinanceInboxCase,
   financeCategoryProposal,
@@ -204,8 +205,6 @@ const unknownReasons: Record<Extract<FinanceSetupVerdict, { state: "unknown" }>[
     incomplete_history: "Review missing statement dates",
     balance_review: "Check which payments your balance includes",
   };
-
-const dayNumber = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
 
 /** "today", "tomorrow", a weekday within the week ahead, otherwise "Dec 18". */
 export function financeGlanceDayWords(date: string, asOf: string): string {
@@ -485,7 +484,7 @@ export function selectFinanceGlanceNextBill(
   asOf: string,
   billCurrencies: ReadonlyMap<string, string | null>,
 ): FinanceGlance["nextBill"] {
-  const horizon = new Date((dayNumber(asOf) + 400) * 86_400_000).toISOString().slice(0, 10);
+  const horizon = addDays(asOf, 400);
   const next = leftToSpend.bills
     .filter((bill) => bill.status === "active" && bill.kind !== "savings")
     .flatMap((bill) => {

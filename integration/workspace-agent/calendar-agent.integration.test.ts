@@ -26,9 +26,9 @@ import {
   coordinatorHostScopes,
 } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { recordMailCalendarCommitmentIntakes } from "../../apps/api/src/mail-calendar-intake.js";
+import * as chat from "../../apps/api/src/agents/workspace-chat.js";
+import { recordMailCalendarCommitmentIntakes } from "../../apps/api/src/mail/calendar-intake.js";
 import { encryptJson } from "../../apps/api/src/security.js";
-import * as chat from "../../apps/api/src/workspace-chat.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
 

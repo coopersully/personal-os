@@ -1,14 +1,12 @@
 import {
   FinanceWorkspaceAccess,
-  RendererHeaderControls,
   RendererLink,
   useRendererLocation,
-  useRendererPageHeader,
 } from "@personal-os/web/renderer";
 import { Navigator, Slot } from "expo-router";
 import { useContext } from "react";
 import { View } from "react-native";
-import { FinanceBrowserFrame } from "../../../features/finances/browser-frame";
+import { FinanceBrowserAction } from "../../../features/finances/browser-action";
 import { expandedFinanceRoute } from "../../../features/finances/web-route";
 import { WebWorkspaceActive } from "../../../navigation/web-workspace-slot";
 import { useTheme } from "../../../theme";
@@ -21,7 +19,6 @@ export default function FinanceLayout() {
 function FinanceContent() {
   const location = useRendererLocation();
   const theme = useTheme();
-  const shellTitle = useRendererPageHeader();
   const detailed = expandedFinanceRoute(location.pathname, location.search);
   const action = detailed ? (
     <RendererLink
@@ -42,16 +39,11 @@ function FinanceContent() {
   ) : null;
   return (
     <FinanceWorkspaceAccess>
-      {shellTitle && action && (
-        <RendererHeaderControls label="Finance view">{action}</RendererHeaderControls>
-      )}
-      <FinanceBrowserFrame.Provider
-        value={{ shellTitle, inlineAction: shellTitle ? null : action }}
-      >
+      <FinanceBrowserAction.Provider value={action}>
         <View style={{ flex: 1, minHeight: 0 }}>
           <Slot />
         </View>
-      </FinanceBrowserFrame.Provider>
+      </FinanceBrowserAction.Provider>
     </FinanceWorkspaceAccess>
   );
 }

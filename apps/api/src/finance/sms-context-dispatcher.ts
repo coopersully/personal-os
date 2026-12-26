@@ -10,9 +10,9 @@ import {
 } from "@personal-os/database";
 import { financeContextTextSchema } from "@personal-os/domain";
 import { and, asc, eq, gt, notExists, or } from "drizzle-orm";
-import { FinanceClaimReconciliationError } from "../finance-reconciliation-errors.js";
-import { bindInboundReply } from "../texting-reply-binding.js";
+import { bindInboundReply } from "../texting/reply-binding.js";
 import { createFinanceContextService } from "./context-service.js";
+import { FinanceClaimReconciliationError } from "./reconciliation-errors.js";
 
 /** Explicit Finance prefix captures verbatim context; no amount, recipient or purpose is inferred. */
 export function createFinanceSmsContextDispatcher(options: {

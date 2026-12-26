@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeAccounts,
@@ -15,9 +14,10 @@ import {
 } from "@personal-os/database";
 import { financeProvenanceSchema, type LinkFinanceTransactionsInput } from "@personal-os/domain";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceMutationContext, FinanceTransaction } from "./context.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 import { editRevision, transactionAllocation } from "./transaction-edit.js";
 import { lockFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
@@ -331,7 +331,7 @@ export async function linkLedgerTransactions(
       "conflict",
       "These amounts are already tracked by a reimbursement. Correct it before linking them.",
     );
-  const stableKey = input.relationship + ":" + createHash("sha256").update(key).digest("hex");
+  const stableKey = input.relationship + ":" + sha256(key);
   const [event] = eventId
     ? await tx
         .select()

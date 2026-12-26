@@ -1,4 +1,4 @@
-import { ApiClientError, financeRegistrationIntent } from "@personal-os/api-client";
+import { financeRegistrationIntent, isConflict } from "@personal-os/api-client";
 import type { AutomationHostScheduleCreateInput } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -12,7 +12,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useAuth } from "../auth/context";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
@@ -72,7 +72,7 @@ export function useAutomationWrite(): {
       outcome = "saved";
       if (current()) actionToast(message).success({ id });
     } catch (error) {
-      const conflict = error instanceof ApiClientError && error.status === 409;
+      const conflict = isConflict(error);
       // The write may have landed; it is not sent again. The read below looks for it.
       if (!conflict && !confirmedRejection(error)) outcome = landed ? "unchecked" : "unknown";
       if (current() && outcome === "not_saved")

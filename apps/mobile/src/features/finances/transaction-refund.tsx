@@ -1,5 +1,6 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction, FinanceTransactionQuery } from "@personal-os/domain";
+import { addDays } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
@@ -22,12 +23,6 @@ export function canBeRefund(item: FinanceTransaction) {
     !linked(item)
   );
 }
-
-const daysBefore = (date: string, days: number) => {
-  const day = new Date(`${date}T12:00:00Z`);
-  day.setUTCDate(day.getUTCDate() - days);
-  return day.toISOString().slice(0, 10);
-};
 
 const linked = (item: FinanceTransaction) =>
   item.reconciliationStatus === "matched" || item.reconciliationStatus === "confirmed";
@@ -70,7 +65,7 @@ export function RefundSuggestion({ record }: { record: FinanceTransaction }) {
     {
       ...(record.merchantId ? { merchantIds: [record.merchantId] } : { search: shop }),
       maxAmount: record.amount,
-      from: daysBefore(record.date, 90),
+      from: addDays(record.date, -90),
     },
     canBeRefund(record),
   );
@@ -110,7 +105,7 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
     record,
     record.merchantId ? { merchantIds: [record.merchantId] } : { search: shop },
   );
-  const recent = usePurchases(record, { from: daysBefore(record.date, 90) });
+  const recent = usePurchases(record, { from: addDays(record.date, -90) });
   const shown = new Set(same.items.map((item) => item.id));
   const others = recent.items.filter((item) => !shown.has(item.id));
 
@@ -147,7 +142,7 @@ export function TransactionRefund({ record }: { record: FinanceTransaction }) {
       if (active.current !== owner) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "One of these is already linked or has changed. Nothing was marked."
           : confirmedRejection(error)
             ? "Couldn’t mark this as a refund. Nothing changed."

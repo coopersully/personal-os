@@ -56,7 +56,6 @@ import {
   connectorSyncResultSchema,
 } from "@personal-os/domain";
 import { createActiveReminderApiClient } from "./features/active-reminders.js";
-
 import { createAgentAccountApi } from "./features/agent-accounts.js";
 import { createAgentSetupApi } from "./features/agent-setup.js";
 import { createAppearancesApiClient } from "./features/appearances.js";
@@ -98,6 +97,7 @@ import { createTasksAgentApiClient } from "./features/tasks-agent.js";
 import { createTextingApiClient } from "./features/texting.js";
 import { createTodayGlanceApi } from "./features/today-glance.js";
 import { createWeekPlanApi } from "./features/week-plan.js";
+import { toQuery } from "./request.js";
 
 export class ApiClientError extends Error {
   public readonly code: string;
@@ -120,6 +120,10 @@ export class ApiClientError extends Error {
     this.status = options.status;
   }
 }
+
+/** Whether the server refused a change because the record moved on since it was read. */
+export const isConflict = (error: unknown): error is ApiClientError =>
+  error instanceof ApiClientError && error.status === 409;
 
 type ClientOptions = {
   baseUrl: string;
@@ -806,15 +810,6 @@ export function createApiClient(options: ClientOptions) {
       return response.user;
     },
   };
-}
-
-function toQuery(value: object): string {
-  const parameters = new URLSearchParams();
-  for (const [key, item] of Object.entries(value)) {
-    if (item === undefined || item === null || item === "") continue;
-    parameters.set(key, Array.isArray(item) ? item.join(",") : String(item));
-  }
-  return parameters.toString();
 }
 
 export type PersonalOsApiClient = ReturnType<typeof createApiClient>;

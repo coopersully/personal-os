@@ -31,6 +31,6 @@ conversation with no recorded place became a question. Only 2 of the 75 were abo
 
 ## Evidence
 
-- `apps/api/src/mail-assessment.test.ts`: the limit, the order, old mail and what closes.
-- `apps/api/src/mail-stewardship-service.integration.test.ts`: closing in the database, and a second
+- `apps/api/src/mail/assessment.test.ts`: the limit, the order, old mail and what closes.
+- `apps/api/src/mail/stewardship-service.integration.test.ts`: closing in the database, and a second
   pass that asks nothing new.

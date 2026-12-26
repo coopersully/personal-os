@@ -1,5 +1,5 @@
 import { type Database, sessions } from "@personal-os/database";
-import { getAccountEntitlements } from "../account-entitlements.js";
+import { getAccountEntitlements } from "../auth/account-entitlements.js";
 import type { Principal } from "../types.js";
 
 // Isolated route harnesses supply scopes directly. Give each owner a durable

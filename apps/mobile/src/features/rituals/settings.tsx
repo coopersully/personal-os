@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type RitualDefinition,
   type RitualDefinitionInput,
@@ -372,7 +372,7 @@ function RitualEditor({
       permitDismiss();
       close();
     } catch (error) {
-      if (error instanceof ApiClientError && error.status === 409) setConflict(true);
+      if (isConflict(error)) setConflict(true);
       actionToast("Couldn’t save this ritual").error({ id, description: plainReason(error) });
     } finally {
       setPending(false);

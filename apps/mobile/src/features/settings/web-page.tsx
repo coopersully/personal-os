@@ -17,6 +17,7 @@ import {
   RitualTemplateEditor,
 } from "../rituals/settings";
 import { isDesktopHost } from "../shell/desktop-host";
+import { WebPage } from "../shell/web-page";
 import { ActivitySettingsScreen } from "./activity";
 import { AgentReachScreen } from "./agent-reach";
 import { AgentsDeskScreen } from "./agents-overview";
@@ -73,13 +74,9 @@ const browserHrefs: Readonly<Partial<Record<SettingsDestinationId, string>>> = {
   tour: "/settings/workspace-tour",
 };
 
-/**
- * Settings pages Expo has no screen for; the compatibility web host renders them. The Mac app
- * keeps its desktop pages there too.
- */
-function webHostPages(): readonly { label: string; page: string; icon: IconName }[] {
-  // In a browser the web page sends Wallpaper to Profile and Pet and Notifications to Desktop
-  // App (inventory W-23), so only Desktop App is listed there.
+/** The Mac app's own Settings pages, which the web host draws inside this frame. */
+function desktopAppPages(): readonly { label: string; page: string; icon: IconName }[] {
+  // A browser has only the download page; the others lead to it.
   return isDesktopHost()
     ? [
         { label: "Desktop App", page: "desktop", icon: "home" },
@@ -99,13 +96,14 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
   const t = useTheme();
   const room = useHeaderRoom();
   const [query, setQuery] = useState("");
+  const { page: openPage } = useLocalSearchParams<{ page?: string }>();
   const access = useWorkspaceAccess();
   const available = Object.keys(browserHrefs) as SettingsDestinationId[];
   const rows = searchSettings(
     query,
     available.filter((id) => opensSettings(access, id)),
   );
-  const extra = webHostPages().filter(
+  const extra = desktopAppPages().filter(
     (page) =>
       access.opens(`/settings?page=${page.page}`) &&
       page.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
@@ -139,12 +137,13 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
           return section(group, [
             ...groupRows.map((row) => <ListRow key={row.id} row={row} selected={selected} />),
             ...extra.map((page) => (
-              <SettingsRow
-                key={page.page}
-                label={page.label}
-                icon={page.icon}
-                onPress={() => router.push(`/settings?page=${page.page}` as Href)}
-              />
+              <CurrentRow key={page.page} current={page.page === openPage}>
+                <SettingsRow
+                  label={page.label}
+                  icon={page.icon}
+                  onPress={() => router.push(`/settings?page=${page.page}` as Href)}
+                />
+              </CurrentRow>
             )),
           ]);
         }
@@ -159,6 +158,19 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
   );
 }
 
+/** One row of the list, marked while its page is open. */
+function CurrentRow({ current, children }: PropsWithChildren<{ current: boolean }>) {
+  const t = useTheme();
+  return (
+    <View
+      aria-current={current ? "page" : undefined}
+      style={current ? { backgroundColor: t.line } : undefined}
+    >
+      {children}
+    </View>
+  );
+}
+
 function ListRow({
   row,
   selected,
@@ -166,13 +178,9 @@ function ListRow({
   row: ReturnType<typeof searchSettings>[number];
   selected: SettingsDestinationId | undefined;
 }) {
-  const t = useTheme();
   const href = browserHrefs[row.id];
   return (
-    <View
-      aria-current={row.id === selected ? "page" : undefined}
-      style={row.id === selected ? { backgroundColor: t.line } : undefined}
-    >
+    <CurrentRow current={row.id === selected}>
       <SettingsRow
         label={row.label}
         icon={row.icon}
@@ -180,7 +188,7 @@ function ListRow({
         selected={row.id === selected}
         onPress={() => href && router.push(href as Href)}
       />
-    </View>
+    </CurrentRow>
   );
 }
 
@@ -271,6 +279,8 @@ function TargetScreen({ target }: { target: ExpoSettingsTarget }) {
       return <FinanceSettingsScreen />;
     case "texting":
       return <TextingSettingsScreen />;
+    case "desktop-app":
+      return state.user ? <WebPage user={state.user} /> : null;
     case "redirect":
       return <Redirect href={target.href as Href} />;
   }

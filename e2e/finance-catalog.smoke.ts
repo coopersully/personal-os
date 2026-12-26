@@ -11,7 +11,7 @@ import {
   setupPaySources,
 } from "@personal-os/domain";
 import { expect, type Page, test } from "@playwright/test";
-import { type QaFixtureAccount, qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { type QaFixtureAccount, qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import { webUrl } from "./renderer.js";
 
 // A newly registered persona must get its own expectation. Never silently skip an account

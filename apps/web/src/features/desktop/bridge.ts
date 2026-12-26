@@ -184,8 +184,6 @@ export const desktopFetch: typeof fetch = async (input, init) => {
   });
 };
 
-export const previewPetScale = (scale: number) => invoke("desktop_preview_pet_scale", { scale });
-
 export type PetAppearanceSession = {
   sessionId: string;
   serverUrl: string;

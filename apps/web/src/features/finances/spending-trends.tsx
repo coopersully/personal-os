@@ -4,6 +4,7 @@ import type {
   FinanceSpendingDrillDown,
   FinanceSpendingScope,
 } from "@personal-os/domain";
+import { addDays, daysInRange } from "@personal-os/domain";
 import type { ReactNode } from "react";
 import {
   Area,
@@ -45,12 +46,8 @@ import {
 import { formatCalendarDate } from "@/lib/date-format";
 import { formatMoney } from "./format";
 
-const dayMs = 86_400_000;
 const date = (value: string) => new Date(`${value}T12:00:00Z`);
 const iso = (value: Date) => value.toISOString().slice(0, 10);
-const shift = (value: string, days: number) => iso(new Date(date(value).getTime() + days * dayMs));
-const daysBetween = (from: string, through: string) =>
-  Math.round((date(through).getTime() - date(from).getTime()) / dayMs) + 1;
 
 export function spendingComparisonScopes(
   scope: FinanceSpendingScope,
@@ -70,27 +67,27 @@ export function spendingComparisonScopes(
         ? today
         : scope.through,
   };
-  const count = daysBetween(current.from, current.through);
-  let previousFrom = shift(current.from, -count);
-  let previousThrough = shift(current.from, -1);
+  const count = daysInRange(current.from, current.through);
+  let previousFrom = addDays(current.from, -count);
+  let previousThrough = addDays(current.from, -1);
   let label = "Previous equal-length period";
   if (periodKind === "today") label = "Previous day";
   if (periodKind === "week") {
-    previousFrom = shift(scope.from, -7);
-    previousThrough = shift(previousFrom, count - 1);
+    previousFrom = addDays(scope.from, -7);
+    previousThrough = addDays(previousFrom, count - 1);
     label = count < 7 ? "Previous week · equal elapsed days" : "Previous week";
   }
   if (periodKind === "month") {
     const start = date(scope.from);
     previousFrom = iso(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() - 1, 1, 12)));
-    const previousEnd = shift(scope.from, -1);
+    const previousEnd = addDays(scope.from, -1);
     previousThrough =
       current.through === scope.through
         ? previousEnd
-        : shift(previousFrom, Math.min(count, daysBetween(previousFrom, previousEnd)) - 1);
+        : addDays(previousFrom, Math.min(count, daysInRange(previousFrom, previousEnd)) - 1);
     label =
       current.through < scope.through ? "Previous month · equal elapsed days" : "Previous month";
-    if (current.through < scope.through && daysBetween(previousFrom, previousThrough) < count)
+    if (current.through < scope.through && daysInRange(previousFrom, previousThrough) < count)
       label += " · capped at month end";
   }
   return { current, previous: { ...scope, from: previousFrom, through: previousThrough }, label };
@@ -116,7 +113,7 @@ export function spendingBinStatus(bin: FinanceSpendingDailyBin): string {
 
 export function spendingTrendBins(dashboard: FinanceSpendingDashboard) {
   const { snapshot } = dashboard;
-  const length = daysBetween(snapshot.scope.from, snapshot.scope.through);
+  const length = daysInRange(snapshot.scope.from, snapshot.scope.through);
   const grain = length <= 31 ? "Daily" : length <= 180 ? "Weekly" : "Monthly";
   const groups = new Map<string, FinanceSpendingDailyBin[]>();
   for (const bin of snapshot.bins) {
@@ -125,9 +122,9 @@ export function spendingTrendBins(dashboard: FinanceSpendingDashboard) {
         ? bin.date
         : grain === "Monthly"
           ? bin.date.slice(0, 7)
-          : shift(
+          : addDays(
               snapshot.scope.from,
-              Math.floor((daysBetween(snapshot.scope.from, bin.date) - 1) / 7) * 7,
+              Math.floor((daysInRange(snapshot.scope.from, bin.date) - 1) / 7) * 7,
             );
     groups.set(key, [...(groups.get(key) ?? []), bin]);
   }
@@ -159,7 +156,7 @@ export function spendingTrendBins(dashboard: FinanceSpendingDashboard) {
             grain === "Weekly"
               ? bins.length < 7
               : grain === "Monthly"
-                ? from.slice(8) !== "01" || shift(through, 1).slice(8) !== "01"
+                ? from.slice(8) !== "01" || addDays(through, 1).slice(8) !== "01"
                 : false,
           drillDown:
             grain === "Daily"

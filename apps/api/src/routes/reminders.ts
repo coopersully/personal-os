@@ -10,7 +10,7 @@ import {
   upsertReminderAttentionItemInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createReminderService } from "../reminder-service.js";
+import type { createReminderService } from "../tasks/reminder-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, parseOptionalBody, requireFeatureAccess } from "./support.js";
 

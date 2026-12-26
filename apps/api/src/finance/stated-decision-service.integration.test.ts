@@ -19,10 +19,10 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createFinanceStatusService } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
 import { findUnverifiedLegacyFinanceEffects } from "./legacy-maintenance-evidence.js";
 import { createFinanceStatedDecisionService } from "./stated-decision-service.js";
+import { createFinanceStatusService } from "./status-service.js";
 
 const legacyAt = new Date("2026-07-15T12:00:00Z");
 const nowAt = new Date("2026-12-15T12:00:00Z");

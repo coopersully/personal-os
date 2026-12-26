@@ -5,10 +5,10 @@ import {
   type AgentAccessWorkItemKind,
   agentAccessDomains,
 } from "@personal-os/domain";
-import { projectCalendarWork } from "../calendar-review-projection.js";
+import { projectCalendarWork } from "../calendar/review-projection.js";
 import { createFinanceWorkReaders, projectFinanceWork } from "../finance/work-item-projection.js";
-import { createMailReviewReaders, projectMailWork } from "../mail-review-projection.js";
-import { projectTaskWork } from "../task-review-projection.js";
+import { createMailReviewReaders, projectMailWork } from "../mail/review-projection.js";
+import { projectTaskWork } from "../tasks/review-projection.js";
 import type { ProjectionInput, ReviewProjection, SourceKey, SourceReaders } from "./contract.js";
 import { createSharedProjectionReaders } from "./helpers.js";
 

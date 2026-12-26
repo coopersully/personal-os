@@ -4,7 +4,6 @@ import type { FinanceOutcome } from "@personal-os/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "../errors.js";
-import type { PlaidAccountIdentityMetadata } from "../finance-provider-item-service.js";
 import { decryptJson, encryptJson } from "../security.js";
 import type { RequestLog } from "../types.js";
 import type { createFinanceAccountService } from "./account-service.js";
@@ -15,6 +14,7 @@ import {
   requireFinanceExecution,
 } from "./context.js";
 import { markDirectLinkRetained, pruneDirectLinks } from "./plaid-link-intent.js";
+import type { PlaidAccountIdentityMetadata } from "./provider-item-service.js";
 
 // The same deadline column switches from hosted URL expiry to retained
 // credential expiry only after the hosted URL is cleared.

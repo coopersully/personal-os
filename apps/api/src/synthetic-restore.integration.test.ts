@@ -10,12 +10,12 @@ import {
 } from "@personal-os/database";
 import { createMailDraftInputSchema, knowledgeReceiptSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { createAuthService } from "./auth-service.js";
-import type { ConnectedMailGateway } from "./connector-service.js";
+import { createAuthService } from "./auth/service.js";
+import type { ConnectedMailGateway } from "./connectors/service.js";
 import { createKnowledgeExportService } from "./knowledge/export-service.js";
 import { createKnowledgeLifecycleService } from "./knowledge/lifecycle-service.js";
 import { createKnowledgeRecordService } from "./knowledge/record-service.js";
-import { createMailService } from "./mail-service.js";
+import { createMailService } from "./mail/service.js";
 import { hashToken } from "./security.js";
 
 // F7 exercises services only against data created here. Never start them on a production dump.

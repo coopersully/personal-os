@@ -1,4 +1,5 @@
 import {
+  dateIn,
   type FinanceAccount,
   type FinanceProfile,
   type FinanceProfileVersion,
@@ -8,8 +9,6 @@ import {
   financeAccountEligibleForPreference,
   financeSetupPlanningSchema,
   financialProfileChangesSchema,
-  localDateAt,
-  localDateToIso,
   type UpdateFinancialProfileInput,
   updateFinanceProfileInputSchema,
   updateFinancialProfileInputSchema,
@@ -984,8 +983,7 @@ export function payrollInput(
   return updateFinanceProfileInputSchema.parse({
     ...initial,
     expectedUpdatedAt: initial?.updatedAt ?? null,
-    effectiveDate:
-      initial?.effectiveDate ?? localDateToIso(localDateAt(new Date(), planningTimezone)),
+    effectiveDate: initial?.effectiveDate ?? dateIn(planningTimezone),
     ...Object.fromEntries(
       Object.entries(draft).map(([key, value]) => [
         key,

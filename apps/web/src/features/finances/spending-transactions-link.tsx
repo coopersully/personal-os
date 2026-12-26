@@ -1,11 +1,11 @@
-import { getDefaultWorkspacePreferences } from "@personal-os/domain";
+import { dateIn, getDefaultWorkspacePreferences } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { useWorkspacePreferences } from "../workspace-settings/preferences";
-import { type SpendingPeriod, spendingPeriod, spendingToday } from "./spending-period";
+import { type SpendingPeriod, spendingPeriod } from "./spending-period";
 
 const periods: readonly SpendingPeriod[] = ["today", "week", "month", "custom"];
 
@@ -54,7 +54,7 @@ export function SpendingTransactionsLink() {
   const timezone = user.data.planningTimezone;
   let today: string;
   try {
-    today = spendingToday(timezone, now);
+    today = dateIn(timezone, now);
   } catch {
     today = now.toISOString().slice(0, 10);
   }

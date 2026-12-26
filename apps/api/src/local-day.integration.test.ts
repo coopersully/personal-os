@@ -22,14 +22,14 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createCalendarAgentService } from "./calendar-agent-service.js";
-import { createCalendarService } from "./calendar-service.js";
+import { createCalendarAgentService } from "./calendar/agent-service.js";
+import { createCalendarService } from "./calendar/service.js";
+import { createFinanceActionService } from "./finance/action-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
+import { createFinanceService } from "./finance/service.js";
 import { createSetupService } from "./finance/setup-service.js";
-import { createFinanceActionService } from "./finance-action-service.js";
-import { createFinanceService } from "./finance-service.js";
-import { createMailService } from "./mail-service.js";
+import { createMailService } from "./mail/service.js";
 import type { Principal } from "./types.js";
 
 /** The server clock is UTC, so an American evening is already the next date there. */

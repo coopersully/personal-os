@@ -1,20 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard } from "react-native";
+import { createListeners } from "../lib/listeners";
 
 /** iOS refuses to present anything while a sheet is still sliding away. */
 export const modalLeaveMs = 600;
 
 let open = 0;
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 const change = (by: number) => {
   open += by;
-  for (const listener of listeners) listener();
-};
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  notify();
 };
 
 /** Counts one open modal until the returned function is called and it has finished leaving. */

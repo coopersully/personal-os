@@ -4,6 +4,7 @@ import type {
   FinanceSpendingDrillDown,
   FinanceSpendingScope,
 } from "@personal-os/domain";
+import { addDays, dateIn, daysInRange } from "@personal-os/domain";
 import { formatMoney } from "./presentation";
 
 /**
@@ -13,31 +14,16 @@ import { formatMoney } from "./presentation";
 export type SpendingPeriod = "today" | "week" | "month" | "custom";
 export type WeekStart = "sunday" | "monday";
 
-const dayMs = 86_400_000;
 const date = (value: string) => new Date(`${value}T12:00:00Z`);
 const iso = (value: Date) => value.toISOString().slice(0, 10);
-export const shiftDate = (value: string, days: number) =>
-  iso(new Date(date(value).getTime() + days * dayMs));
-export const daysBetween = (from: string, through: string) =>
-  Math.round((date(through).getTime() - date(from).getTime()) / dayMs) + 1;
 
 export function isCalendarDay(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && iso(date(value)) === value;
 }
 
-/** The local calendar day in the account timezone, never the device's. */
-export function spendingToday(timezone: string, now = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-}
-
 /** The account's current calendar month as the API's `YYYY-MM` value. */
 export const spendingMonth = (timezone: string, now = new Date()) =>
-  spendingToday(timezone, now).slice(0, 7);
+  dateIn(timezone, now).slice(0, 7);
 
 export function spendingRange(
   period: SpendingPeriod,
@@ -49,20 +35,20 @@ export function spendingRange(
   if (period === "today") return { from: today, through: today };
   if (period === "week") {
     const day = date(today).getUTCDay();
-    const from = shiftDate(today, -((day - (weekStartsOn === "monday" ? 1 : 0) + 7) % 7));
-    return { from, through: shiftDate(from, 6) };
+    const from = addDays(today, -((day - (weekStartsOn === "monday" ? 1 : 0) + 7) % 7));
+    return { from, through: addDays(from, 6) };
   }
   const from = `${today.slice(0, 7)}-01`;
   const start = date(from);
   const next = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1, 12));
-  return { from, through: shiftDate(iso(next), -1) };
+  return { from, through: addDays(iso(next), -1) };
 }
 
 /** A custom range the API accepts: real days, in order, within its 3660-day limit. */
 export function customRangeProblem(from: string, through: string) {
   if (!isCalendarDay(from) || !isCalendarDay(through)) return "Choose a start and an end date.";
   if (from > through) return "The start date must be on or before the end date.";
-  if (daysBetween(from, through) > 3660) return "Choose a range of ten years or less.";
+  if (daysInRange(from, through) > 3660) return "Choose a range of ten years or less.";
   return null;
 }
 
@@ -77,27 +63,27 @@ export function spendingComparisonScopes(
     through:
       period !== "custom" && scope.from <= today && today < scope.through ? today : scope.through,
   };
-  const count = daysBetween(current.from, current.through);
-  let previousFrom = shiftDate(current.from, -count);
-  let previousThrough = shiftDate(current.from, -1);
+  const count = daysInRange(current.from, current.through);
+  let previousFrom = addDays(current.from, -count);
+  let previousThrough = addDays(current.from, -1);
   let label = "Previous equal-length period";
   if (period === "today") label = "Previous day";
   if (period === "week") {
-    previousFrom = shiftDate(scope.from, -7);
-    previousThrough = shiftDate(previousFrom, count - 1);
+    previousFrom = addDays(scope.from, -7);
+    previousThrough = addDays(previousFrom, count - 1);
     label = count < 7 ? "Previous week · equal elapsed days" : "Previous week";
   }
   if (period === "month") {
     const start = date(scope.from);
     previousFrom = iso(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() - 1, 1, 12)));
-    const previousEnd = shiftDate(scope.from, -1);
+    const previousEnd = addDays(scope.from, -1);
     previousThrough =
       current.through === scope.through
         ? previousEnd
-        : shiftDate(previousFrom, Math.min(count, daysBetween(previousFrom, previousEnd)) - 1);
+        : addDays(previousFrom, Math.min(count, daysInRange(previousFrom, previousEnd)) - 1);
     label =
       current.through < scope.through ? "Previous month · equal elapsed days" : "Previous month";
-    if (current.through < scope.through && daysBetween(previousFrom, previousThrough) < count)
+    if (current.through < scope.through && daysInRange(previousFrom, previousThrough) < count)
       label += " · capped at month end";
   }
   return { current, previous: { ...scope, from: previousFrom, through: previousThrough }, label };
@@ -110,7 +96,7 @@ export function spendingComparisonScopes(
 export function earlierMonthScopes(scope: FinanceSpendingScope, today: string) {
   const { current } = spendingComparisonScopes(scope, "month", today);
   const whole = current.through === scope.through;
-  const days = daysBetween(current.from, current.through);
+  const days = daysInRange(current.from, current.through);
   return [2, 3].map((back) => {
     const start = date(scope.from);
     const at = (month: number, day: number) =>
@@ -120,7 +106,7 @@ export function earlierMonthScopes(scope: FinanceSpendingScope, today: string) {
     return {
       ...scope,
       from,
-      through: whole ? end : shiftDate(from, Math.min(days, daysBetween(from, end)) - 1),
+      through: whole ? end : addDays(from, Math.min(days, daysInRange(from, end)) - 1),
     };
   });
 }
@@ -187,7 +173,7 @@ function combine(
     negativeAdjustmentCents: sum((day) => day.negativeAdjustmentCents),
     pendingCents: sum((day) => day.pendingCents),
     coverage:
-      days.length === daysBetween(from, through) && days.every((day) => day.coverage === "complete")
+      days.length === daysInRange(from, through) && days.every((day) => day.coverage === "complete")
         ? "complete"
         : days.every((day) => day.coverage === "unknown")
           ? "unknown"
@@ -241,21 +227,21 @@ const monthBounds = (day: string) => {
 /** Trends: days up to a month, weeks counted from the range start up to half a year, then months. */
 export function spendingTrendBins(dashboard: FinanceSpendingDashboard) {
   const { from, through } = dashboard.snapshot.scope;
-  const length = daysBetween(from, through);
+  const length = daysInRange(from, through);
   const grain = length <= 31 ? "Daily" : length <= 180 ? "Weekly" : "Monthly";
   return {
     grain,
     bins: grouped(dashboard, (day) => {
       if (grain === "Daily") return { start: day, end: day };
       if (grain === "Monthly") return monthBounds(day);
-      const start = shiftDate(from, Math.floor((daysBetween(from, day) - 1) / 7) * 7);
-      return { start, end: shiftDate(start, 6) };
+      const start = addDays(from, Math.floor((daysInRange(from, day) - 1) / 7) * 7);
+      return { start, end: addDays(start, 6) };
     }),
   } as const;
 }
 
 export function rhythmGrain(from: string, through: string) {
-  const days = daysBetween(from, through);
+  const days = daysInRange(from, through);
   return days === 1
     ? "Hourly"
     : days <= 62
@@ -275,11 +261,11 @@ export function spendingRhythmBins(dashboard: FinanceSpendingDashboard, weekStar
     grain,
     bins: grouped(dashboard, (day) => {
       if (grain === "Weekly") {
-        const start = shiftDate(
+        const start = addDays(
           day,
           -((date(day).getUTCDay() + (weekStartsOn === "monday" ? 6 : 0)) % 7),
         );
-        return { start, end: shiftDate(start, 6) };
+        return { start, end: addDays(start, 6) };
       }
       if (grain === "Monthly") return monthBounds(day);
       if (grain === "Yearly")

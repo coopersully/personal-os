@@ -6,7 +6,7 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import type { createRitualService } from "../ritual-service.js";
+import type { createRitualService } from "../today/ritual-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, personOrDirectedAgent, requireHuman, requireScope } from "./support.js";
 export function registerRitualRoutes({

@@ -1222,7 +1222,7 @@ function DesktopSettingsContent({
                       <WorkspaceIcon workspace={workspace.id} size="sm" />
                     ) : null
                   }
-                  to={`${settingsPath(workspace.id)}&field=${workspace.id}:notifications`}
+                  to={`${settingsPath("notifications")}&workspace=${workspace.id}`}
                 />
               ))}
           </div>

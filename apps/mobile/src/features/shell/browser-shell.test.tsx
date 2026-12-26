@@ -173,19 +173,15 @@ vi.mock("@personal-os/web/expo-host", () => ({
   },
   ExpoWebHost: ({
     router,
-    workspace,
+    user,
   }: {
     router: { location: string; navigate: (href: string, options: { replace: boolean }) => void };
-    workspace: { manager(): unknown; onSignedOut(): void };
+    user?: { id: string };
   }) => (
-    <section aria-label="web host" data-location={router.location}>
+    <section aria-label="web host" data-location={router.location} data-user={user?.id}>
       <button type="button" onClick={() => router.navigate("/today", { replace: false })}>
         web link
       </button>
-      <button type="button" onClick={() => workspace.onSignedOut()}>
-        web sign out
-      </button>
-      {workspace.manager() as React.ReactNode}
     </section>
   ),
 }));
@@ -503,21 +499,19 @@ it("sends an unfinished account to setup, which the shell draws and saves on the
   expect(h.toast.error).not.toHaveBeenCalled();
 });
 
-it("renders a web-only location in the lazily loaded web host under Expo Router's history", async () => {
+it("draws a detailed Finance tool in the frame, under Expo Router's history", async () => {
   h.me = () => json(200, { user: account() });
-  h.path = "/settings";
-  h.params = { page: "desktop" };
+  h.path = "/finances/transactions";
+  h.params = { layout: "expanded" };
   const view = shell();
   const host = await screen.findByRole("region", { name: "web host" });
-  expect(host).toHaveAttribute("data-location", "/settings?page=desktop");
+  expect(host).toHaveAttribute("data-location", "/finances/transactions?layout=expanded");
   expect(screen.queryByText("routed screen")).toBeNull();
+  // Its tables need the width the conversation takes in this window.
+  expect(h.width).toBeLessThan(1536);
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
   // The Expo navigators stay registered under it, or Expo Router would reset them to Today.
   expect(screen.getByTestId("navigators")).toBeInTheDocument();
-  // The web host's manager pane is the shell's Expo conversation.
-  expect(screen.getByRole("textbox", { name: "Message agent" })).toHaveAttribute(
-    "data-embedded",
-    "true",
-  );
   // Its navigations go through Expo Router and the central dispatch.
   fireEvent.click(screen.getByRole("button", { name: "web link" }));
   expect(h.push).toHaveBeenCalledWith("/today");
@@ -530,8 +524,8 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
     </ExpoBrowserShell>,
   );
   expect(await screen.findByText("routed screen")).toBeInTheDocument();
-  h.path = "/settings";
-  h.params = { page: "pet" };
+  h.path = "/finances/transactions";
+  h.params = { import: "1" };
   view.rerender(
     <ExpoBrowserShell>
       <p>routed screen</p>
@@ -542,19 +536,30 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
   expect(h.webClear).not.toHaveBeenCalled();
 });
 
-it("re-reads the account when the web host signs out, and clears the web cache", async () => {
+it("draws downloads without a frame or an account", async () => {
+  h.me = unauthorized;
+  h.path = "/downloads";
+  shell();
+  const host = await screen.findByRole("region", { name: "web host" });
+  expect(host).toHaveAttribute("data-location", "/downloads");
+  expect(host).not.toHaveAttribute("data-user");
+  expect(screen.queryByRole("textbox", { name: "Message agent" })).toBeNull();
+});
+
+it("clears the web cache when the session ends", async () => {
   h.me = () => json(200, { user: account() });
-  h.path = "/settings";
-  h.params = { page: "desktop" };
+  h.path = "/finances/transactions";
+  h.params = { layout: "expanded" };
   shell();
   await screen.findByRole("region", { name: "web host" });
   h.me = unauthorized;
-  fireEvent.click(screen.getByRole("button", { name: "web sign out" }));
-  await waitFor(() => expect(h.resetDraft).toHaveBeenCalled());
-  expect(h.webClear).toHaveBeenCalled();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(h.webClear).toHaveBeenCalled());
   await waitFor(() =>
     expect(h.replace).toHaveBeenCalledWith(
-      `/login?next=${encodeURIComponent("/settings?page=desktop")}`,
+      `/login?next=${encodeURIComponent("/finances/transactions?layout=expanded")}`,
     ),
   );
 });
@@ -986,8 +991,8 @@ it("opens the full conversation from the app bar on a narrow window", async () =
 
 it("clears the web cache when another account signs in", async () => {
   h.me = () => json(200, { user: account() });
-  h.path = "/settings";
-  h.params = { page: "desktop" };
+  h.path = "/finances/transactions";
+  h.params = { layout: "expanded" };
   shell();
   await screen.findByRole("region", { name: "web host" });
   h.me = () => json(200, { user: account({ id: "other" }) });

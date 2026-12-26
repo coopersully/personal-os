@@ -6,7 +6,7 @@ import {
   workspaceSearchQuerySchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
+import type { createAgentAccessWorkItemService } from "../agents/access-work-items.js";
 import { workspaceSearchBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
 import { createWorkspaceSearchService } from "../workspace-search/service.js";

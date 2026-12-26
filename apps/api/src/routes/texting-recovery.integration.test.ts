@@ -13,7 +13,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
 import { encryptJson } from "../security.js";
-import { createTextingRecoveryService } from "../texting-recovery-service.js";
+import { createTextingRecoveryService } from "../texting/recovery-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerTextingRecoveryRoutes } from "./texting-recovery.js";
 

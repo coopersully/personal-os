@@ -1,8 +1,8 @@
 import { agentAccessChoiceSchema, idSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
-import type { createAgentAccountService } from "../agent-account-service.js";
-import type { createConnectionAccessService } from "../connection-access-service.js";
+import type { createAgentAccountService } from "../agents/account-service.js";
+import type { createConnectionAccessService } from "../auth/connection-access-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman } from "./support.js";
 export function registerAgentAccountRoutes({

@@ -82,11 +82,9 @@ it("opens a fresh transaction form from another Finance page and reports the cho
   );
 });
 
-it("closes the add chooser on Escape and labels the macOS action", async () => {
-  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+it("closes the add chooser on Escape", async () => {
   mount("/finances");
   const add = screen.getByRole("button", { name: "Add in Finances" });
-  expect(add).toHaveAttribute("data-mac-action", "Add");
   await userEvent.click(add);
   expect(screen.getByRole("dialog")).toBeVisible();
   await userEvent.keyboard("{Escape}");

@@ -7,6 +7,7 @@
 import { readableText } from "./readable-text.js";
 import {
   addLocalDays,
+  dateIn,
   type LocalDate,
   localDateAt,
   localDateTimeToUtc,
@@ -264,9 +265,7 @@ export function detectMailEvent(input: {
       ...(address && { place: address.place }),
     });
   }
-  const days = new Set(
-    found.map(({ startsAt, zone: at }) => localDateToIso(localDateAt(startsAt, at))),
-  );
+  const days = new Set(found.map(({ startsAt, zone: at }) => dateIn(at, startsAt)));
   // An email listing several days, such as a newsletter, is not about one event.
   const labels = found.filter((candidate) => candidate.named);
   const chosen = days.size === 1 ? (labels[0] ?? found[0]) : labels.length === 1 && labels[0];

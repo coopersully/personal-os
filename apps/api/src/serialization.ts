@@ -22,7 +22,7 @@ import type {
   TaskProject,
   User,
 } from "@personal-os/domain";
-import { repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
+import { repairCalendarAllDayRange } from "./calendar/all-day-repair.js";
 
 type UserRow = typeof users.$inferSelect;
 type AttentionItemRow = typeof attentionItems.$inferSelect;

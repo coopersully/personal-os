@@ -1,8 +1,7 @@
 import {
+  dateIn,
   type Goal,
   type GoalMeasure,
-  localDateAt,
-  localDateToIso,
   type TaskWorkspaceItem,
   type TrackedHabit,
 } from "@personal-os/domain";
@@ -243,8 +242,7 @@ const underPace = (habit: TrackedHabit) =>
 export function habitBehind(habit: TrackedHabit) {
   return (
     daysOver(habit) >= 3 &&
-    localDateToIso(localDateAt(new Date(habit.createdAt), habit.week.timeZone)) <
-      habit.week.start &&
+    dateIn(habit.week.timeZone, new Date(habit.createdAt)) < habit.week.start &&
     underPace(habit)
   );
 }

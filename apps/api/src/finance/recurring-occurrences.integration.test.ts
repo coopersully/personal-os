@@ -26,9 +26,9 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import { captureFinanceBatchEffect, restoreFinanceBatchEffect } from "./batch-effect-state.js";
 import { type FinanceMutationContext, loadFinanceAuthorization } from "./context.js";
+import { createFinanceService } from "./service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 describe.sequential("recurring schedule actual matching and explicit balance basis", () => {

@@ -8,7 +8,7 @@ import {
   startAgentRunSchema,
 } from "@personal-os/domain";
 import type { Hono } from "hono";
-import type { createAgentSetupService } from "../agent-setup-service.js";
+import type { createAgentSetupService } from "../agents/setup-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman } from "./support.js";
 

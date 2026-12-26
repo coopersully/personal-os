@@ -7,21 +7,18 @@ import {
   keepNotices,
   SEND_WINDOW_MS,
 } from "../../components/action-toast";
+import { createListeners } from "../../lib/listeners";
 import { senderName } from "./logic";
 
 /** Drafts on their way out, so no screen offers one as unsent mail meanwhile. */
 let held: ReadonlySet<string> = new Set();
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 const mark = (id: string, on: boolean) => {
   const next = new Set(held);
   if (on) next.add(id);
   else next.delete(id);
   held = next;
-  for (const listener of listeners) listener();
-};
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
+  notify();
 };
 const snapshot = () => held;
 export const useHeldSends = () => useSyncExternalStore(subscribe, snapshot, snapshot);

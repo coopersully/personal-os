@@ -26,9 +26,9 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
+import { createFinanceService } from "./service.js";
 import { createFinanceSetupDraftService, readFinancePlanningDate } from "./setup-draft-service.js";
 
 const now = new Date("2026-12-06T16:00:00Z");

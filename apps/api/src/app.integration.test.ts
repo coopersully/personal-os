@@ -47,16 +47,19 @@ import type { Task, TaskListQuery } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { createApp, type PersonalOsApp } from "./app.js";
-import { createAuthService } from "./auth-service.js";
-import { createDailyBriefService } from "./daily-brief-service.js";
+import { createAuthService } from "./auth/service.js";
+import {
+  createWaitlist,
+  purgeWaitlistChallenges,
+  sealLegacySignupPhones,
+} from "./auth/waitlist.js";
+import { GooglePubSubAuthError } from "./connectors/google-pubsub-auth.js";
 import type { EmailMessage } from "./email-delivery.js";
-import { GooglePubSubAuthError } from "./google-pubsub-auth.js";
-import { DEMO_QA_PASSWORD, loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
+import { DEMO_QA_PASSWORD, loadQaFixtures, qaFixtureAccounts } from "./qa/fixtures.js";
 import { createRuntimeLifecycle, type RuntimeLifecycle } from "./runtime-lifecycle.js";
 import { decryptJson, encryptJson, hashToken, verifyPassword } from "./security.js";
-import { textingPhoneFingerprint } from "./texting-security.js";
-
-import { createWaitlist, purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
+import { textingPhoneFingerprint } from "./texting/security.js";
+import { createDailyBriefService } from "./today/daily-brief-service.js";
 
 const invalidLowercasePassword = ["alllowercase", "123", "!"].join("");
 

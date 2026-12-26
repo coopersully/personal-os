@@ -1,4 +1,4 @@
-import { localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
+import { dateIn, localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -341,11 +341,9 @@ function PetContent() {
   const events =
     snapshot?.events.filter((event) => {
       if (event.allDay) {
-        const today = localDateToIso(localDateAt(now, snapshot.timeZone));
-        const start = localDateToIso(localDateAt(new Date(event.startsAt), eventDateZone(event)));
-        const end = localDateToIso(
-          localDateAt(new Date(new Date(event.endsAt).getTime() - 1), eventDateZone(event)),
-        );
+        const today = dateIn(snapshot.timeZone, now);
+        const start = dateIn(eventDateZone(event), new Date(event.startsAt));
+        const end = dateIn(eventDateZone(event), new Date(new Date(event.endsAt).getTime() - 1));
         return start <= today && today <= end;
       }
       return (

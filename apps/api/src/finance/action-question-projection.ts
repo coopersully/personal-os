@@ -6,7 +6,7 @@ import {
 } from "@personal-os/database";
 import { applyFinanceCategorizationsInputSchema, financeQuestionSchema } from "@personal-os/domain";
 import { and, eq, inArray } from "drizzle-orm";
-import { financeActionFingerprint } from "../finance-action-identity.js";
+import { financeActionFingerprint } from "./action-identity.js";
 import { reimbursementAnswerContext } from "./reimbursement-question.js";
 
 /** Include the full stored contract and inputs. A linked question can change in place. */

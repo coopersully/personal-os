@@ -347,3 +347,33 @@ describe("person fact contracts", () => {
     ).toEqual({ missingPersonFacts: [], unavailableEvidence: [] });
   });
 });
+
+describe("schedules the inference can't trust", () => {
+  const rent = bill("Rent", 150_000, "2026-12-15");
+  it("answers nothing when a bill is in another currency or has no steady date", () => {
+    expect(
+      inferFinanceCommitments({ ...base, obligations: [{ ...rent, currencyCode: "EUR" }] }),
+    ).toBeNull();
+    expect(inferFinanceCommitments({ ...base, obligations: [bill("Tips", 100, null)] })).toBeNull();
+  });
+  it.each([
+    [null, "no steady payday"],
+    [[15, 1], "no steady payday"],
+    [[0, 15], "no steady payday"],
+    [[1, 15], "before the next payday on 2026-12-15"],
+  ])("reads twice-a-month pay days %j", (payCalendarDays, words) => {
+    const result = inferFinanceCommitments({
+      ...base,
+      incomeStreams: [
+        {
+          status: "active",
+          cadence: "semimonthly",
+          nextExpectedDate: "2026-12-01",
+          payCalendarDays,
+        },
+      ],
+      obligations: [rent],
+    });
+    expect(result?.basis).toContain(words);
+  });
+});

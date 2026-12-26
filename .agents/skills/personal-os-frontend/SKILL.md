@@ -80,7 +80,7 @@ already-open editors and drafts, and allow nested repair dialogs inside the reco
 - Do not repeat a workspace name between the switcher and its contextual
   navigation, and do not mark internal routes with external-link glyphs.
 - Let the app shell own routing, global navigation, Today, the generic Add menu,
-  and modal composition. Keep new domain behavior out of `app.tsx` unless it is
+  and modal composition. Keep new domain behavior out of the shell unless it is
   necessary composition wiring.
 - Keep page-wide orientation, search, filters, freshness actions, and the
   primary create action in the app frame. When the frame exposes them, begin

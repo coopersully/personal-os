@@ -1,18 +1,14 @@
+import type { User } from "@personal-os/domain";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Suspense, useState } from "react";
-import { BrowserRouter } from "react-router-dom";
-import { currentApiOrigin } from "./api-origin.js";
-import { App } from "./app.js";
+import { BrowserRouter, useInRouterContext } from "react-router-dom";
 import { lazyPage } from "./components/lazy-page.js";
 import { MotionProvider } from "./components/motion-provider.js";
-import { queryWindowFocusPolicy } from "./features/desktop/query-policy.js";
-import { DesktopStartupGate } from "./features/desktop/updates.js";
 import { RitualOverlay } from "./features/tracking/ritual-overlay.js";
-import { createAppQueryClient } from "./lib/query-client.js";
+import { createWebQueryClient } from "./lib/web-query-client.js";
 import { ControlledRouter, type RendererLocation } from "./renderer.js";
-import { isDesktopShell, prepareWebDocument } from "./web-document.js";
-
-export { isDesktopShell, prepareWebDocument };
+import { isDesktopShell } from "./web-document.js";
+import { WebPages } from "./web-pages.js";
 
 // The desktop pet window only exists in the Tauri shell; browsers never load it.
 const PetOverlay = lazyPage(
@@ -20,31 +16,22 @@ const PetOverlay = lazyPage(
   true,
 );
 
-export function createWebQueryClient() {
-  return createAppQueryClient(
-    {
-      queries: {
-        refetchOnWindowFocus: queryWindowFocusPolicy(isDesktopShell(), window.location.hash),
-        retry: false,
-        staleTime: 15_000,
-      },
-    },
-    { origin: currentApiOrigin },
-  );
-}
-
 /**
- * The complete signed-in and public web UI, independent of the bundler that hosts it. A host
- * that owns the browser history passes `router`; a host that keeps one web cache across mounts
- * passes `queryClient`.
+ * The DOM pages and Mac app overlay windows the Expo shell hosts. The shell passes `router`
+ * because it owns the browser history, `queryClient` to keep one web cache across mounts, and the
+ * signed-in `user`; an overlay window passes none of them.
  */
 export function WebRoot({
   router,
   queryClient: hostClient,
+  user,
 }: {
   router?: RendererLocation | undefined;
   queryClient?: QueryClient | undefined;
+  user?: User | undefined;
 } = {}) {
+  // An Expo route, such as Settings, already sits in the shell's router and follows it.
+  const routed = useInRouterContext();
   const [ownClient] = useState(() => hostClient ?? createWebQueryClient());
   const queryClient = hostClient ?? ownClient;
   const desktop = isDesktopShell();
@@ -56,14 +43,14 @@ export function WebRoot({
     ) : desktop && window.location.hash === "#ritual" ? (
       <RitualOverlay />
     ) : (
-      <DesktopStartupGate>
-        <App />
-      </DesktopStartupGate>
+      <WebPages user={user} />
     );
   return (
     <MotionProvider>
       <QueryClientProvider client={queryClient}>
-        {router ? (
+        {routed ? (
+          content
+        ) : router ? (
           <ControlledRouter location={router.location} navigate={router.navigate}>
             {content}
           </ControlledRouter>

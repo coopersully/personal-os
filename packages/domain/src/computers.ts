@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { icloudReadingSchema, icloudResultSchema, icloudWorkSchema } from "./cloud-storage.js";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { dateFromDayNumber, dayNumber } from "./time.js";
 
 /** The person's own computers. The app calls them Devices. */
 export const computerPlatforms = ["macos", "windows"] as const;
@@ -312,9 +313,6 @@ export function byteWords(value: number) {
 export const roomNeeded = (totalBytes: number) =>
   Math.min(20 * gigabyte, Math.max(6 * gigabyte, totalBytes * 0.025));
 
-const dayNumber = (value: string) => Date.parse(`${value}T00:00:00Z`) / day;
-const dayText = (value: number) => new Date(value * day).toISOString().slice(0, 10);
-
 /**
  * How storage is going. The pace is a straight line through the days since the last big drop, so a
  * cleanup doesn't hide what came after it. Fewer than three days, or a pace that would take more
@@ -358,7 +356,8 @@ export function computerRoom(
     const bottom = since.reduce((sum, entry) => sum + (dayNumber(entry.day) - meanX) ** 2, 0);
     const pace = top / bottom;
     if (pace > 0 && freeBytes / pace <= 180) {
-      const on = (left: number) => dayText(dayNumber(today) + Math.max(0, Math.floor(left / pace)));
+      const on = (left: number) =>
+        dateFromDayNumber(dayNumber(today) + Math.max(0, Math.floor(left / pace)));
       fullOn = on(freeBytes);
       tightOn = on(freeBytes - needed);
     } else lasting = true;

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CreateMailDraftInput, MailDraft } from "@personal-os/domain";
 import { expect, type Page, test } from "@playwright/test";
-import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import { immutableCacheControl } from "./export-host.js";
 import { renderer } from "./renderer.js";
 import { submitSignIn } from "./session.js";

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeAccounts,
@@ -24,6 +23,7 @@ import {
   isFinanceExportProvider,
 } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import {
   effectiveFinanceAccountSync,
@@ -213,35 +213,31 @@ export function buildFinanceSpendingDashboard(
   const positiveAreaCents = groups.reduce((total, row) => total + row.positiveAreaCents, 0);
   return financeSpendingDashboardSchema.parse({
     monthlyBudget,
-    referenceRevision: createHash("sha256")
-      .update(
-        JSON.stringify({
-          scope: snapshot.scope,
-          sources: metadata.transactions
-            .filter((row) => relevant.has(row.id))
-            .map((row) => ({ id: row.id, updatedAt: row.updatedAt }))
-            .sort((a, b) => a.id.localeCompare(b.id)),
-          relationships: evidence.relationships
-            .filter((row) => relevant.has(row.id))
-            .sort((a, b) => a.id.localeCompare(b.id))
-            .map((row) => [row.id, row.relationship, row.transactionIds]),
-          ownership: evidence.accounts
-            .filter((row) => relevant.has(row.id))
-            .sort((a, b) => a.id.localeCompare(b.id))
-            .map((row) => [
-              row.id,
-              row.includeInPlanning,
-              row.ownershipType,
-              row.ownershipShareBps,
-              row.currencyCode,
-            ]),
-          contributions: [...snapshot.contributions].sort((a, b) => a.id.localeCompare(b.id)),
-          groups: groups
-            .map((row) => ({ id: row.id, categoryIds: [...row.categoryIds].sort() }))
-            .sort((a, b) => a.id.localeCompare(b.id)),
-        }),
-      )
-      .digest("hex"),
+    referenceRevision: sha256Json({
+      scope: snapshot.scope,
+      sources: metadata.transactions
+        .filter((row) => relevant.has(row.id))
+        .map((row) => ({ id: row.id, updatedAt: row.updatedAt }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+      relationships: evidence.relationships
+        .filter((row) => relevant.has(row.id))
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((row) => [row.id, row.relationship, row.transactionIds]),
+      ownership: evidence.accounts
+        .filter((row) => relevant.has(row.id))
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((row) => [
+          row.id,
+          row.includeInPlanning,
+          row.ownershipType,
+          row.ownershipShareBps,
+          row.currencyCode,
+        ]),
+      contributions: [...snapshot.contributions].sort((a, b) => a.id.localeCompare(b.id)),
+      groups: groups
+        .map((row) => ({ id: row.id, categoryIds: [...row.categoryIds].sort() }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    }),
     schemaVersion: 1,
     snapshot,
     effectiveGrouping,
@@ -460,9 +456,10 @@ export function createFinanceSpendingService(input: {
             budgetEvidence,
           );
           if (ledger)
-            dashboard.referenceRevision = createHash("sha256")
-              .update(JSON.stringify([dashboard.referenceRevision, ledger.revision]))
-              .digest("hex");
+            dashboard.referenceRevision = sha256Json([
+              dashboard.referenceRevision,
+              ledger.revision,
+            ]);
           if (dashboard.snapshot.coverage === "complete")
             dashboard.source.reasons = dashboard.source.reasons.filter(
               (reason) => reason !== "historical_coverage_not_certified",
@@ -504,7 +501,7 @@ export function selectFinanceSpendingReferences(
       (ids === null || ids.has(row.id)) && row.date >= filter.from && row.date <= filter.through,
   );
   const transactionIds = [...new Set(contributions.map((row) => row.transactionId))].sort();
-  const cursorRevision = createHash("sha256").update(JSON.stringify(filter)).digest("hex");
+  const cursorRevision = sha256Json(filter);
   let offset = 0;
   if (cursor) {
     const match = /^([a-f0-9]{64}):(\d+)$/.exec(cursor);

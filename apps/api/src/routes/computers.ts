@@ -12,7 +12,7 @@ import {
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
-import type { createComputerService } from "../computer-service.js";
+import type { createComputerService } from "../computers/service.js";
 import { AppError } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, personOrDirectedAgent, requireHuman } from "./support.js";

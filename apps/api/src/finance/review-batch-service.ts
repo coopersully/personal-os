@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import * as databaseSchema from "@personal-os/database";
 import {
   accessTokens,
@@ -33,10 +32,8 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool, PoolClient, QueryConfig, QueryResultRow } from "pg";
 import { z } from "zod";
+import { sha256Json } from "../digest.js";
 import { AppError, isUniqueViolation } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
-import { type createFinanceService, isProviderTransfer } from "../finance-service.js";
-import { effectiveSynchronization } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import {
@@ -54,6 +51,10 @@ import {
   selectFinanceMaintenanceWork,
 } from "./maintenance-work-selection.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
+import { isProviderTransfer } from "./service/support.js";
+import type { createFinanceService } from "./service.js";
+import { effectiveSynchronization } from "./status-service.js";
 import { readTransferPairEvidence } from "./transfer-pair-evidence.js";
 
 type Context = { principal: Principal; requestId: string; signal?: AbortSignal };
@@ -750,7 +751,7 @@ export function createFinanceReviewBatchService({
               pairFingerprint: checked?.pairFingerprint,
             });
           }
-          const fingerprint = `sha256:${createHash("sha256").update(JSON.stringify(items)).digest("hex")}`;
+          const fingerprint = `sha256:${sha256Json(items)}`;
           const [row] = await tx
             .insert(financeReviewBatchRuns)
             .values({

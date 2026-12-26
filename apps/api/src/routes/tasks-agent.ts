@@ -13,7 +13,7 @@ import { z } from "zod";
 import type {
   createTasksAgentHostService,
   createTasksAgentService,
-} from "../tasks-agent-service.js";
+} from "../tasks/agent-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 

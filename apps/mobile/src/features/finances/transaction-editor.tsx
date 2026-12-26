@@ -1,8 +1,8 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { type ComponentProps, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -12,11 +12,13 @@ import { EntityPicker } from "../../components/forms/entity-picker";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { CategoryCreate } from "./category-create";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
+import { useCurrentSession } from "./current-session";
 import { CurrentTransaction } from "./current-transaction";
 import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { ManualCreationGate } from "./manual-creation";
@@ -61,15 +63,8 @@ function TransactionForm({
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
+  const current = useCurrentSession();
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
   const close = () =>
     edited && !submitted
@@ -100,7 +95,7 @@ function TransactionForm({
         expectedEditRevision: snapshot.editRevision,
         expectedTransactionUpdatedAt: snapshot.updatedAt,
       });
-      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !current()) {
         dismissToast(id);
         return;
       }
@@ -115,7 +110,7 @@ function TransactionForm({
         return;
       }
       await refresh();
-      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !current()) {
         dismissToast(id);
         return;
       }
@@ -158,22 +153,21 @@ function TransactionForm({
         );
       router.back();
     } catch (error) {
-      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !current()) {
         dismissToast(id);
         return;
       }
-      if (error instanceof ApiClientError && error.status === 409)
+      if (isConflict(error))
         void client.invalidateQueries({
           queryKey: ["finances", owner, "transaction", snapshot.id],
         });
       actionToast("Couldn’t save transaction").error({
         id,
-        description:
-          error instanceof ApiClientError && error.status === 409
-            ? "This transaction changed elsewhere. Review the latest details before saving again."
-            : confirmedRejection(error)
-              ? error.message
-              : "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
+        description: isConflict(error)
+          ? "This transaction changed elsewhere. Review the latest details before saving again."
+          : confirmedRejection(error)
+            ? error.message
+            : "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
       });
     } finally {
       lock.current = false;

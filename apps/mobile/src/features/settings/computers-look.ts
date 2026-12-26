@@ -1,9 +1,6 @@
 import type { Computer, ComputerDay, ComputerQuestion, ComputerRoom } from "@personal-os/domain";
-import { byteWords, localDateAt, localDateToIso } from "@personal-os/domain";
+import { byteWords, dateIn, dayNumber } from "@personal-os/domain";
 import { type PicturePalette, picturePalette } from "../../components/picture-palette";
-
-const day = 86_400_000;
-const daysTo = (value: string) => Date.parse(`${value}T00:00:00Z`) / day;
 
 export type ComputerTone = "okay" | "tight" | "fog";
 /** The sky behind a computer: night when it is fine, amber when it is filling up, gray when off. */
@@ -20,8 +17,7 @@ export const storageShare = (room: ComputerRoom | null) =>
   room ? Math.min(1, Math.max(0, room.usedBytes / room.totalBytes)) : 0;
 
 /** The day it is in the person's time zone, as the server writes days, wherever this device is. */
-export const localDay = (now: Date, timeZone?: string) =>
-  localDateToIso(localDateAt(now, timeZone ?? deviceTimeZone()));
+export const localDay = (now: Date, timeZone?: string) => dateIn(timeZone ?? deviceTimeZone(), now);
 const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** "December 19", for a number that is no longer fresh. */
 export const longDay = (value: string) =>
@@ -63,19 +59,19 @@ export function storageHill(
   today: string,
   { width, height }: { width: number; height: number },
 ): StorageHill | null {
-  const at = daysTo(today);
+  const at = dayNumber(today);
   const past = days
-    .filter((entry) => at - daysTo(entry.day) >= 0 && at - daysTo(entry.day) < 30)
+    .filter((entry) => at - dayNumber(entry.day) >= 0 && at - dayNumber(entry.day) < 30)
     .slice()
     .sort((a, b) => (a.day < b.day ? -1 : 1));
   const [first] = past;
   if (!first || past.length < 3) return null;
-  const sinceDays = at - daysTo(first.day);
+  const sinceDays = at - dayNumber(first.day);
   const now = Math.round(width * 0.77);
   const oneDay = now / Math.max(sinceDays, 1);
   const y = (bytes: number) =>
     Math.round((height - 62 - Math.min(1, bytes / room.totalBytes) * (height - 100)) * 10) / 10;
-  const x = (value: string) => Math.round((now - (at - daysTo(value)) * oneDay) * 10) / 10;
+  const x = (value: string) => Math.round((now - (at - dayNumber(value)) * oneDay) * 10) / 10;
   const dotY = y(room.usedBytes);
   const outline = [
     `M0 ${y(first.usedBytes)}`,
@@ -84,7 +80,7 @@ export function storageHill(
   ].join("");
   let ahead: StorageHill["ahead"] = null;
   if (room.fullOn) {
-    const left = Math.max(0.5, daysTo(room.fullOn) - at);
+    const left = Math.max(0.5, dayNumber(room.fullOn) - at);
     const shown = Math.min(left, (width - now) / oneDay);
     ahead = {
       x: now + shown * oneDay,

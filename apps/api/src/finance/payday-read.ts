@@ -10,7 +10,9 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import {
+  addDays,
   classifyFinanceSpendingAccounts,
+  dateIn,
   type FinanceBudgetResource,
   type FinanceLeftToSpend,
   type FinanceRecurringOccurrencesView,
@@ -23,20 +25,18 @@ import {
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
   isAwaitedPay,
-  localDateAt,
-  localDateToIso,
   nextPayCalendarDate,
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { readFinanceBalanceReconciliation } from "./balance-evidence.js";
 import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
+import { forecastCashflow } from "./cashflow.js";
 import { readPaydayHolds } from "./payday-holds.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
@@ -256,7 +256,7 @@ async function awaitedPayMayHaveArrived(
 ) {
   for (const row of awaited) {
     if (!row.accountId || !row.nextDate) return true;
-    const from = new Date(Date.parse(row.nextDate) - 3 * 86_400_000).toISOString().slice(0, 10);
+    const from = addDays(row.nextDate, -3);
     const [deposit] = await tx
       .select({ id: financeTransactions.id })
       .from(financeTransactions)
@@ -315,7 +315,7 @@ async function billReadStarts(
     const first = version.anchor > version.effectiveFrom ? version.anchor : version.effectiveFrom;
     const prior = coverage.get(version.id);
     if (!prior || first < prior) coverage.set(version.id, first);
-    const recorded = localDateToIso(localDateAt(version.recordedAt, version.timezone));
+    const recorded = dateIn(version.timezone, version.recordedAt);
     const start = [version.effectiveFrom, version.anchor, recorded].sort()[2] as string;
     if (start < (starts.get(version.id) ?? today)) starts.set(version.id, start);
   }

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   addLocalDays,
+  dateIn,
   type LocalDate,
   localDateAt,
   localDateTimeToUtc,
@@ -106,7 +107,7 @@ function monthStep(start: LocalDate, months: number): LocalDate {
  */
 function occurrenceInstant(rule: TaskRecurrenceRule, date: LocalDate, minute: number): string {
   const instant = localDateTimeToUtc(date, minute, rule.timeZone);
-  if (localDateToIso(localDateAt(instant, rule.timeZone)) === localDateToIso(date)) {
+  if (dateIn(rule.timeZone, instant) === localDateToIso(date)) {
     return instant.toISOString();
   }
   return new Date(instant.getTime() + 60 * 60_000).toISOString();
@@ -241,7 +242,7 @@ export function previewTaskRecurrence(
   count = 3,
 ): TaskOccurrence[] {
   const rule = taskRecurrenceRuleSchema.parse(input);
-  const today = localDateToIso(localDateAt(now, rule.timeZone));
+  const today = dateIn(rule.timeZone, now);
   if (rule.basis === "completion") return completionTaskOccurrences(rule, today, count);
   return calendarTaskOccurrences(rule, today, count);
 }
@@ -277,7 +278,7 @@ export function nextTaskOccurrence(
   taken: readonly string[] = [],
 ): TaskOccurrence | null {
   const rule = taskRecurrenceRuleSchema.parse(input);
-  const today = localDateToIso(localDateAt(completedAt, rule.timeZone));
+  const today = dateIn(rule.timeZone, completedAt);
   if (rule.basis === "completion") {
     const finished = currentDate ? [...taken, currentDate] : taken;
     return completionTaskOccurrences(rule, today, 1, finished)[0] ?? null;

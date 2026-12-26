@@ -8,8 +8,8 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import type { createCloudStorageFilesService } from "../cloud-storage-files-service.js";
-import type { createCloudStorageService } from "../cloud-storage-service.js";
+import type { createCloudStorageFilesService } from "../cloud-storage/files-service.js";
+import type { createCloudStorageService } from "../cloud-storage/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, personOrDirectedAgent, requireHuman } from "./support.js";
 

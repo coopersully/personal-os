@@ -10,7 +10,6 @@ const root = resolve(__dirname, "../../../../..");
 const personFacing = [
   "apps/mobile/src/features/mail",
   "apps/mobile/src/components/workspace-chat-queue.tsx",
-  "apps/web/src/features/mail",
 ];
 // "manage Mail" as a plain verb is fine; the retired name is the capitalized feature name.
 const retiredName = (text: string) =>

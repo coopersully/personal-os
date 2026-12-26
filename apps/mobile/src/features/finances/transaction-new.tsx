@@ -1,7 +1,8 @@
 import type { FinanceCategory } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -12,6 +13,7 @@ import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
@@ -21,7 +23,7 @@ import { categoryLabel } from "./category-presentation";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { useFinance, useFinanceRead } from "./data";
 import { useManualCreation } from "./manual-creation";
-import { localToday, parseAmount } from "./mutations";
+import { parseAmount } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 const directions = [
@@ -43,7 +45,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
   const [merchant, setMerchant] = useState("");
   const [amountText, setAmountText] = useState("");
   const [direction, setDirection] = useState<"expense" | "income">("expense");
-  const [date, setDate] = useState<string | null>(() => (timezone ? localToday(timezone) : null));
+  const [date, setDate] = useState<string | null>(() => (timezone ? dateIn(timezone) : null));
   const [chosenAccount, setChosenAccount] = useState<string | null>(preset ?? null);
   const [category, setCategory] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
@@ -55,13 +57,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
   const { submitted, uncertain: unconfirmed } = creation;
   const lock = useRef(false);
   const latestSave = useRef<(choice: CreationChoice) => void>(() => {});
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);

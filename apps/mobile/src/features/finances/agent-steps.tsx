@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type {
   FinanceAgentStepOverlay,
   FinanceAgentSteps,
@@ -15,7 +15,7 @@ import { SettingDetail, SettingLabel } from "../../components/settings-row-conte
 import { useSwitchColors } from "../../components/switch-colors";
 import { spacing, useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { rejectionReason } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
@@ -173,7 +173,7 @@ export function FinanceAgentStepsScreen() {
       after?.();
     } catch (error) {
       if (!current()) return;
-      const conflict = error instanceof ApiClientError && error.status === 409;
+      const conflict = isConflict(error);
       actionToast("Steps not saved").error(
         conflict
           ? "They changed elsewhere. The latest steps are shown."

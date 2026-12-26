@@ -31,12 +31,12 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { onTestFinished } from "vitest";
-import { createCalendarService } from "../calendar-service.js";
-import { readCalendarWeek } from "../calendar-week-handoff.js";
+import { createCalendarService } from "../calendar/service.js";
+import { readCalendarWeek } from "../calendar/week-handoff.js";
 import { errorResponse } from "../errors.js";
-import { loadQaFixtures, qaFixtureAccounts } from "../qa-fixtures.js";
-import { createSharingService } from "../sharing-service.js";
-import { createTaskService } from "../task-service.js";
+import { loadQaFixtures, qaFixtureAccounts } from "../qa/fixtures.js";
+import { createTaskService } from "../tasks/service.js";
+import { createSharingService } from "../tasks/sharing-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerDecisionDeferrals } from "./decision-deferrals.js";
 import { listPendingScheduleProposals, registerScheduleProposals } from "./schedule-proposals.js";

@@ -1,7 +1,7 @@
 import { type AgentAccount, accessScopeSchema } from "@personal-os/domain";
 import { Hono } from "hono";
-import { createAgentAccountService } from "../agent-account-service.js";
-import type { createConnectionAccessService } from "../connection-access-service.js";
+import { createAgentAccountService } from "../agents/account-service.js";
+import type { createConnectionAccessService } from "../auth/connection-access-service.js";
 import { AppError, errorResponse } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerAgentAccountRoutes } from "./agent-accounts.js";

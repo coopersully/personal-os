@@ -5,7 +5,7 @@ import {
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { FinanceMutationContext } from "../finance/context.js";
-import type { createFinanceOnboardingService } from "../finance-onboarding-service.js";
+import type { createFinanceOnboardingService } from "../finance/onboarding-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireScope } from "./support.js";
 

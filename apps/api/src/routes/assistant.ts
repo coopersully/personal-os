@@ -14,11 +14,11 @@ import {
   upsertMailProfileInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
-import type { createAssistantService } from "../assistant-service.js";
+import type { createAgentAccessWorkItemService } from "../agents/access-work-items.js";
+import type { createAssistantService } from "../agents/assistant-service.js";
+import type { createExecutionPolicyService } from "../agents/execution-policy-service.js";
+import { missingScope } from "../auth/google-agent-access.js";
 import { AppError } from "../errors.js";
-import type { createExecutionPolicyService } from "../execution-policy-service.js";
-import { missingScope } from "../google-agent-access.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman } from "./support.js";
 

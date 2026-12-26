@@ -18,10 +18,10 @@ import {
 import type { FinancePayday, FinancePaydayDecision } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceActionService } from "../finance-action-service.js";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
+import { createFinanceActionService } from "./action-service.js";
 import { createFinancePaydayService } from "./payday-service.js";
+import { createFinanceService } from "./service.js";
 
 // Friday, December 11, 2026 in New York: the paycheck posted this morning, the next is the 25th.
 const payFriday = new Date("2026-12-11T17:00:00Z");

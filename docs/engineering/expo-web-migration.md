@@ -708,6 +708,14 @@ worklet read the binding before initialization. `patches/sonner-native@0.28.0.pa
 `elasticResistance` before its first worklet user. Drop the patch when sonner-native or the
 worklets plugin fixes the order; the smoke start catches a regression.
 
+**Frozen pages on iPhone (react-native-screens 4.31.0).** Coming back to a kept page
+(`dangerouslySingular` in `workspace-tabs.tsx`) reorders the stack, which unmounts and mounts the
+same screen. The library covers a screen with a snapshot when it is unmounted and never removed it on
+the way back, so the page looked right but did not scroll or open rows.
+`patches/react-native-screens@4.31.0.patch` removes the snapshot when the screen is mounted again.
+Drop it when the library does the same. Only an iPhone build shows this: open Inbox, Sorted, Inbox
+and Sorted, then scroll.
+
 What the Vite renderer gave the Mac app, and where it lives now:
 
 | Vite renderer dependency | Expo shell |

@@ -276,3 +276,67 @@ describe("applying a wallpaper", () => {
     expect(mocks.api.recordPinterestWallpaperApplied).not.toHaveBeenCalled();
   });
 });
+
+describe("wallpaper edges", () => {
+  it("moves one edge at a time once unlinked, then brings them together again", async () => {
+    saved = { ...initial, paddingLinked: false, layout: "stack", paddingTop: 40 };
+    commands.desktop_preview_environment = () => ({ ...mac, platform: "linux" });
+    const browser = userEvent.setup();
+    mount();
+    for (const [name, key] of [
+      ["Top padding", "paddingTop"],
+      ["Bottom padding", "paddingBottom"],
+      ["Start padding", "paddingStart"],
+      ["End padding", "paddingEnd"],
+    ] as const) {
+      const before = saved[key];
+      const slider = await screen.findByRole("slider", { name });
+      slider.focus();
+      await browser.keyboard("{ArrowRight}");
+      await waitFor(() => expect(saved[key]).toBe(before + 4));
+    }
+    expect(screen.getByText(/^Tile spacing/)).toBeInTheDocument();
+    await browser.click(screen.getByRole("switch", { name: "Link edge padding" }));
+    await waitFor(() =>
+      expect(saved).toMatchObject({
+        paddingLinked: true,
+        paddingTop: 44,
+        paddingBottom: 44,
+        paddingStart: 44,
+        paddingEnd: 44,
+      }),
+    );
+    const all = screen.getByRole("slider", { name: "Edge padding" });
+    all.focus();
+    await browser.keyboard("{ArrowRight}");
+    await waitFor(() => expect(saved).toMatchObject({ paddingTop: 48, paddingEnd: 48 }));
+    const overlay = screen.getByRole("switch", { name: "Show desktop safe areas" });
+    await browser.click(overlay);
+    expect(overlay).not.toBeChecked();
+  }, 15_000);
+
+  it.each([
+    ["https://www.pinterest.com/", "Pinterest"],
+    ["https://www.pinterest.com/example/slow_sunday-mornings/", "Slow Sunday Mornings"],
+  ])("names the board at %s", async (boardUrl, boardLabel) => {
+    saved = { ...initial, boardUrl };
+    const browser = userEvent.setup();
+    mount();
+    await waitFor(async () => expect(await refreshButton()).toBeEnabled(), { timeout: 5_000 });
+    await browser.click(await refreshButton());
+    await browser.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(invoked("apply_pinterest_wallpaper")).toEqual([
+        expect.objectContaining({ boardLabel }),
+      ]),
+    );
+  });
+
+  it("offers no refresh without a board", async () => {
+    saved = { ...initial, boardUrl: null };
+    mount();
+    expect(await refreshButton()).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Refresh every day" })).toBeDisabled();
+    expect(mocks.api.listPinterestPins).not.toHaveBeenCalled();
+  });
+});

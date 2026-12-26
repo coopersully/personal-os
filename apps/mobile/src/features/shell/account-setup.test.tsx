@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   openDesktop: vi.fn(),
   confirm: vi.fn((_title: string) => true),
   desktop: false,
+  bank: false,
+  link: { pending: false, start: vi.fn() },
   toast: {
     loading: vi.fn(() => "toast-id"),
     success: vi.fn(),
@@ -49,9 +51,9 @@ vi.mock("expo-router", () => ({ router: { replace: h.replace } }));
 vi.mock("sonner-native", () => ({ toast: Object.assign(vi.fn(), h.toast) }));
 vi.mock("../../components/icons", () => ({ Icon: ({ name }: { name: string }) => <i>{name}</i> }));
 vi.mock("../finances/bank-link", () => ({
-  useBankLink: () => ({ pending: false, start: vi.fn() }),
+  useBankLink: () => h.link,
 }));
-vi.mock("../finances/plaid-link", () => ({ canLinkBank: () => false }));
+vi.mock("../finances/plaid-link", () => ({ canLinkBank: () => h.bank }));
 vi.mock("../tasks/ui", () => ({
   confirm: (title: string, _message: string, accept: () => void) => {
     if (h.confirm(title)) accept();
@@ -110,6 +112,8 @@ function TestQueryClient({ children }: PropsWithChildren) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.desktop = false;
+  h.bank = false;
+  h.link = { pending: false, start: vi.fn() };
   h.confirm.mockReturnValue(true);
   h.api.listConnectors.mockResolvedValue([]);
   h.api.getFinanceOverview.mockResolvedValue({ accounts: [] });
@@ -472,4 +476,128 @@ it("starts a Finances-only account over when an older app saved another workspac
   );
   expect(screen.getByText(/^Hi, /)).toBeInTheDocument();
   expect(h.api.listConnectors).not.toHaveBeenCalled();
+});
+
+it("continues past a connected provider without asking and names what each account brings", async () => {
+  h.api.listConnectors.mockResolvedValue([
+    { id: "a", provider: "google", email: "sam@example.test", mailEnabled: true },
+    { id: "b", provider: "google", email: null, label: "Work", calendarEnabled: true },
+    { id: "c", provider: "google", email: null, label: "Old" },
+  ]);
+  saving(() => person({ currentStep: "icloud", selectedWorkspaces: ["mail"] }));
+  render(<Harness initial={person({ currentStep: "google", selectedWorkspaces: ["mail"] })} />);
+  expect(await screen.findByText("sam@example.test")).toBeVisible();
+  expect(screen.getByText("Work")).toBeVisible();
+  expect(screen.getByText("Connected")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add another Google account" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(h.api.updateAccountSetup).toHaveBeenCalled());
+  expect(h.confirm).not.toHaveBeenCalled();
+});
+
+it("moves on once the email is verified, and says so when the check itself fails", async () => {
+  const waiting = person(
+    { currentStep: "verify_email", selectedWorkspaces: ["mail"] },
+    { emailVerified: false },
+  );
+  h.api.getMe
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValue(person({ currentStep: "verify_email", selectedWorkspaces: ["mail"] }));
+  h.api.resendEmailVerification.mockRejectedValue(new Error("down"));
+  saving(() => person({ currentStep: "google", selectedWorkspaces: ["mail"] }));
+  render(<Harness initial={waiting} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send another email" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t send the email", expect.anything()),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check your email", expect.anything()),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(
+    await screen.findByRole("heading", { name: "Connect your Google accounts" }),
+  ).toBeVisible();
+  expect(h.api.updateAccountSetup).toHaveBeenCalledWith({
+    action: "progress",
+    currentStep: "google",
+    selectedWorkspaces: ["mail"],
+  });
+});
+
+it("reports a provider it could not open or connect and keeps what was typed", async () => {
+  h.api.getGoogleAuthorizationUrl.mockRejectedValue(new Error("down"));
+  const google = render(
+    <Harness initial={person({ currentStep: "google", selectedWorkspaces: ["mail"] })} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Connect Google" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t open Google", expect.anything()),
+  );
+  google.unmount();
+
+  h.api.connectICloud.mockRejectedValue(new Error("wrong password"));
+  render(<Harness initial={person({ currentStep: "icloud", selectedWorkspaces: ["mail"] })} />);
+  const email = screen.getByLabelText("Apple Account email");
+  fireEvent.change(email, { target: { value: "sam@icloud.com" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Connect Apple" }));
+  expect(screen.getByText("Enter the app-specific password you created with Apple.")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("App-specific password"), {
+    target: { value: "abcd-efgh-ijkl-mnop" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Connect Apple" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t connect Apple", expect.anything()),
+  );
+  expect(email).toHaveValue("sam@icloud.com");
+});
+
+it("opens Apple's password page in the right browser", async () => {
+  h.openURL.mockRejectedValueOnce(new Error("no browser"));
+  render(<Harness initial={person({ currentStep: "icloud", selectedWorkspaces: ["mail"] })} />);
+  const link = screen.getByRole("link", { name: "Create one with Apple" });
+  fireEvent.click(link);
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Open page", expect.anything()));
+  h.desktop = true;
+  fireEvent.click(link);
+  expect(h.openDesktop).toHaveBeenCalledWith("https://account.apple.com/account/manage");
+  expect(h.openURL).toHaveBeenCalledTimes(1);
+});
+
+it("reads the banks again once a bank connection settles, then counts them at the end", async () => {
+  h.bank = true;
+  h.api.getFinanceOverview.mockResolvedValue({
+    accounts: [{ id: "bank", name: "Checking", institution: null }],
+  });
+  saving(() => person({ currentStep: "ready", selectedWorkspaces: ["finances"] }));
+  const initial = person({ currentStep: "finances", selectedWorkspaces: ["finances"] });
+  const view = render(<Harness initial={initial} />);
+  expect(await screen.findByText("Checking")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Connect with Plaid" }));
+  expect(h.link.start).toHaveBeenCalledOnce();
+  const reads = h.api.getFinanceOverview.mock.calls.length;
+  h.link = { ...h.link, pending: true };
+  view.rerender(<Harness initial={initial} />);
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Connect with Plaid" })).toBeDisabled(),
+  );
+  h.link = { ...h.link, pending: false };
+  view.rerender(<Harness initial={initial} />);
+  await waitFor(() => expect(h.api.getFinanceOverview.mock.calls.length).toBeGreaterThan(reads));
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("1 account connected")).toBeVisible();
+});
+
+it("goes back a step, and leaves without finishing when setup is skipped", async () => {
+  saving((input) =>
+    input.action === "dismiss"
+      ? person({ status: "dismissed" })
+      : person({ currentStep: "welcome" }, { displayName: " " }),
+  );
+  render(<Harness initial={person({ currentStep: "workspaces" })} />);
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByRole("heading", { name: "Hi, there." })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Exit setup" }));
+  await waitFor(() => expect(h.navigate).toHaveBeenCalled());
+  expect(h.api.updateAccountSetup).toHaveBeenLastCalledWith({ action: "dismiss" });
 });

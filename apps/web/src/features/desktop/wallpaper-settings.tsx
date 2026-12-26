@@ -34,19 +34,8 @@ import { api } from "../../api.js";
 
 async function applyPinterestWallpaper(
   settings: PinterestWallpaperSettings,
-  selectedPins?: PinterestPin[],
+  pins: PinterestPin[],
 ): Promise<string[]> {
-  const pins =
-    selectedPins ??
-    (await api.listPinterestPins(
-      12,
-      isTauri()
-        ? localDateToIso(localDateAt(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
-        : undefined,
-    ));
-  if (!pins.length) {
-    throw new Error("This board has no usable image Pins. Your wallpaper has not changed.");
-  }
   if (!isTauri()) {
     throw new Error("Pinterest wallpaper is available in the nohmi desktop app.");
   }
@@ -85,6 +74,9 @@ function pinterestBoardLabel(boardUrl: string | null): string {
     .map((word) => `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`)
     .join(" ");
 }
+
+/** A slider reports one value per handle, and every slider here has one handle. */
+const only = ([value = 0]: number[]) => value;
 
 type DesktopPreviewEnvironment = {
   hasNotch: boolean;
@@ -357,9 +349,9 @@ export function WallpaperSettings() {
               aria-label="Image size"
               max={100}
               min={0}
-              onValueChange={(next) => setTileSize(32 + Math.round((next[0] ?? 50) * 0.64))}
+              onValueChange={(next) => setTileSize(32 + Math.round(only(next) * 0.64))}
               onValueCommit={(next) =>
-                update.mutate({ tileSize: 32 + Math.round((next[0] ?? 50) * 0.64) })
+                update.mutate({ tileSize: 32 + Math.round(only(next) * 0.64) })
               }
               step={100 / 64}
               value={[((tileSize - 32) / 64) * 100]}
@@ -375,8 +367,8 @@ export function WallpaperSettings() {
               aria-label="Rotation"
               max={16}
               min={0}
-              onValueChange={(next) => setRotationDegrees(next[0] ?? 0)}
-              onValueCommit={(next) => update.mutate({ rotationDegrees: next[0] ?? 0 })}
+              onValueChange={(next) => setRotationDegrees(only(next))}
+              onValueCommit={(next) => update.mutate({ rotationDegrees: only(next) })}
               step={1}
               value={[rotationDegrees]}
             />
@@ -393,8 +385,8 @@ export function WallpaperSettings() {
               aria-label="Image spacing"
               max={72}
               min={0}
-              onValueChange={(next) => setFrameSpacing(next[0] ?? 16)}
-              onValueCommit={(next) => update.mutate({ frameSpacing: next[0] ?? 16 })}
+              onValueChange={(next) => setFrameSpacing(only(next))}
+              onValueCommit={(next) => update.mutate({ frameSpacing: only(next) })}
               step={2}
               value={[frameSpacing]}
             />
@@ -413,8 +405,8 @@ export function WallpaperSettings() {
               aria-label="Image corners"
               max={80}
               min={0}
-              onValueChange={(next) => setCornerRadius(next[0] ?? 0)}
-              onValueCommit={(next) => update.mutate({ cornerRadius: next[0] ?? 0 })}
+              onValueChange={(next) => setCornerRadius(only(next))}
+              onValueCommit={(next) => update.mutate({ cornerRadius: only(next) })}
               step={2}
               value={[cornerRadius]}
             />
@@ -462,13 +454,13 @@ export function WallpaperSettings() {
                 max={240}
                 min={0}
                 onValueChange={(next) => {
-                  const nextPadding = next[0] ?? 16;
+                  const nextPadding = only(next);
                   setPaddingTop(nextPadding);
                   setPaddingBottom(nextPadding);
                   setPaddingStart(nextPadding);
                   setPaddingEnd(nextPadding);
                 }}
-                onValueCommit={(next) => updatePadding("top", next[0] ?? 16)}
+                onValueCommit={(next) => updatePadding("top", only(next))}
                 step={4}
                 value={[paddingTop]}
               />
@@ -496,19 +488,13 @@ export function WallpaperSettings() {
                     max={240}
                     min={0}
                     onValueChange={(next) => {
-                      const value = next[0] ?? 16;
+                      const value = only(next);
                       if (edge === "top") setPaddingTop(value);
                       if (edge === "bottom") setPaddingBottom(value);
                       if (edge === "start") setPaddingStart(value);
                       if (edge === "end") setPaddingEnd(value);
-                      if (paddingLinked) {
-                        setPaddingTop(value);
-                        setPaddingBottom(value);
-                        setPaddingStart(value);
-                        setPaddingEnd(value);
-                      }
                     }}
-                    onValueCommit={(next) => updatePadding(edge, next[0] ?? 16)}
+                    onValueCommit={(next) => updatePadding(edge, only(next))}
                     step={4}
                     value={[padding]}
                   />
@@ -526,9 +512,7 @@ export function WallpaperSettings() {
               <FieldContent>
                 <FieldLabel htmlFor="pinterest-desktop-overlay">Show desktop safe areas</FieldLabel>
                 <FieldDescription>
-                  {desktopEnvironment.data
-                    ? `${desktopEnvironment.data.platform === "macos" ? "Mac" : desktopEnvironment.data.platform} menu and dock areas appear over the preview.`
-                    : "The desktop app measures your system’s menu and taskbar area for this preview."}
+                  {`${desktopEnvironment.data.platform === "macos" ? "Mac" : desktopEnvironment.data.platform} menu and dock areas appear over the preview.`}
                 </FieldDescription>
               </FieldContent>
             </Field>

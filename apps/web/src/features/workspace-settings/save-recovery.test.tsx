@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
-import { SettingsSaveRecovery } from "./save-recovery";
+import { preferenceValueLabel, SettingsSaveRecovery } from "./save-recovery";
 
 it("explains each decision and requires review before either choice can apply", () => {
   const refresh = vi.fn();
@@ -34,4 +34,35 @@ it("explains each decision and requires review before either choice can apply", 
   fireEvent.click(keep);
   expect(accept).toHaveBeenCalledOnce();
   expect(apply).not.toHaveBeenCalled();
+});
+
+it("says what is known about a change that was not confirmed", () => {
+  const props = {
+    title: "Review your settings",
+    rows: [{ label: "View", attempted: "Day", current: "Week" }],
+    pending: false,
+    reviewed: false,
+    onRefresh: vi.fn(),
+    onAccept: vi.fn(),
+    onReapply: vi.fn(),
+  };
+  const { rerender } = render(<SettingsSaveRecovery {...props} outcome="uncertain" />);
+  expect(screen.getByText(/^The change may have been saved\./)).toBeInTheDocument();
+  rerender(<SettingsSaveRecovery {...props} outcome="rejected" />);
+  expect(screen.getByText(/^The change could not be applied\./)).toBeInTheDocument();
+});
+
+it.each([
+  [null, "defaultCaptureListId", "Inbox (product default)"],
+  [null, "financeGlanceCategoryIds", "Largest spending budgets (default)"],
+  [null, "cashAccountIds", "All eligible accounts (including newly added accounts)"],
+  [true, "showWeekends", "Enabled"],
+  [false, "showWeekends", "Disabled"],
+  [[], "pinnedListIds", "None selected"],
+  [["Home", "Work"], "pinnedListIds", "Home, Work"],
+  ["split", "mailConversationLayout", "Split view"],
+  ["last_seen", "taskSort", "last seen"],
+  [undefined, "taskSort", "Unavailable"],
+])("writes the saved value %j of %s in words", (value, key, words) => {
+  expect(preferenceValueLabel(value, key)).toBe(words);
 });

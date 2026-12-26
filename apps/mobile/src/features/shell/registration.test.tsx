@@ -243,3 +243,83 @@ describe("an invitation emailed to someone from the waitlist", () => {
     expect(screen.queryByLabelText("Verification code")).toBeNull();
   });
 });
+
+it.each([
+  [429, "Too many attempts. Please try again later."],
+  [400, "Check your invitation and details, then try again."],
+  [500, "Check your connection and try again."],
+])("says what to do when creating the account fails with %s", async (status, description) => {
+  h.register.mockRejectedValue(
+    new ApiClientError({ code: "invalid_request", status, message: "No" }),
+  );
+  render(<RegisterScreen session={session} />);
+  complete();
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t create your account", {
+      id: "create",
+      description,
+    }),
+  );
+});
+
+it("checks the invitation when its field is left, and again only after a failed check", async () => {
+  h.invitationDetails.mockRejectedValueOnce(new Error("offline"));
+  render(<RegisterScreen session={session} />);
+  const field = screen.getByLabelText("Invitation code");
+  fireEvent.blur(field);
+  expect(screen.getByText("Enter all eight characters from your invitation.")).toBeVisible();
+  expect(h.invitationDetails).not.toHaveBeenCalled();
+  enter("Invitation code", "abcd 1234");
+  fireEvent.blur(field);
+  expect(await screen.findByText("Couldn’t check this invitation. Try again.")).toBeVisible();
+  h.invitationDetails.mockResolvedValue({ valid: false });
+  fireEvent.blur(field);
+  expect(await screen.findByText("This invitation is invalid or expired.")).toBeVisible();
+  fireEvent.blur(field);
+  expect(h.invitationDetails).toHaveBeenCalledTimes(2);
+  complete();
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect(h.register).not.toHaveBeenCalled();
+});
+
+it("names every missing detail beside its field and starts with the first", () => {
+  render(<RegisterScreen session={session} />);
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByLabelText("Invitation code")).toHaveFocus();
+  for (const message of [
+    "Enter your name.",
+    "Enter an email address in the format name@example.com.",
+    "Passwords must match.",
+  ])
+    expect(screen.getByText(message)).toBeVisible();
+});
+
+it.each([
+  [503, "Phone verification is unavailable right now. Try again later."],
+  [400, "Check your invitation and phone number, then try again."],
+  [500, "Check your connection and try again."],
+])("explains a verification code that failed with %s", async (status, description) => {
+  h.invitationDetails.mockResolvedValue({
+    valid: true,
+    waitlist: { email: "invitee@example.test", displayName: "Alex Rivera" },
+  });
+  h.verifyInvitationPhone.mockRejectedValue(
+    new ApiClientError({ code: "invalid_request", status, message: "No" }),
+  );
+  render(<RegisterScreen session={session} />);
+  enter("Invitation code", "ABCD2345");
+  fireEvent.blur(screen.getByLabelText("Invitation code"));
+  await screen.findByLabelText("Phone number");
+  enter("Phone number", "12");
+  fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+  expect(h.verifyInvitationPhone).not.toHaveBeenCalled();
+  enter("Phone number", "(202) 555-0123");
+  fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t send a verification code", {
+      id: "create",
+      description,
+    }),
+  );
+});

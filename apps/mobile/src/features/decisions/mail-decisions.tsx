@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -61,6 +61,10 @@ export function MailDecisions({
       (queued > 0 ||
         ((!queues || state === "empty" || state === "failed") && !questions.isLoading)),
   );
+  // While an answer saves, the next sender isn't known yet. Its card's place stays, so the page
+  // below doesn't jump up and back down.
+  const senderHeight = useRef(0);
+  const arriving = !!next && !sender && senders > 0 && front === undefined;
   const total = (queues ? queued : 0) + asking + senders;
   // An all-clear needs every answer; a count needs only one question.
   const clear =
@@ -102,16 +106,23 @@ export function MailDecisions({
         />
       )}
       {front === "senders" && sender && (
-        <NewSenderStack
-          key={sender.address}
-          sender={sender}
-          pending={senders}
-          screen={screen}
-          open={openConversation}
-          enters={enters}
-          behind={[...cards(queued, "queued"), ...cards(asking, "question")]}
-        />
+        <View
+          onLayout={({ nativeEvent }) => {
+            senderHeight.current = nativeEvent.layout.height;
+          }}
+        >
+          <NewSenderStack
+            key={sender.address}
+            sender={sender}
+            pending={senders}
+            screen={screen}
+            open={openConversation}
+            enters={enters}
+            behind={[...cards(queued, "queued"), ...cards(asking, "question")]}
+          />
+        </View>
       )}
+      {arriving && <View testID="next-sender" style={{ height: senderHeight.current }} />}
     </>
   );
 }

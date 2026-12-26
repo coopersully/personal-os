@@ -295,9 +295,12 @@ it("never says everything is decided while the rest of the senders wait for an a
   client(<MailDecisions />);
   await press("Let in: Let Pat Rivera in?");
   expect(await heading("4 decisions")).toBeVisible();
+  // The card's place stays until the next sender is known, so the page doesn't jump.
+  expect(screen.getByTestId("next-sender")).toBeInTheDocument();
   h.getMailSenderScreening.mockResolvedValue({ next: sam, pending: 4 });
   await act(async () => save());
   expect(await heading("Let sam@new.example in?")).toBeVisible();
+  expect(screen.queryByTestId("next-sender")).toBeNull();
 });
 
 const problem = (title: string) =>

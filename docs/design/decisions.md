@@ -44,7 +44,8 @@ Ask these in order. The first no means it isn't a decision card.
 A reply names everyone it goes to, on the card and while it waits to leave.
 
 After an answer the next card comes forward ([motion](loading-and-motion.md)), VoiceOver moves to its
-question, and Undo shows wherever the answer can be reversed.
+question, and Undo shows wherever the answer can be reversed. A card that leaves before its answer is
+saved still says what happened. While the next question loads, its place on the page stays.
 
 ## In code
 

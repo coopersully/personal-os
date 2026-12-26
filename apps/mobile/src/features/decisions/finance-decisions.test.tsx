@@ -125,6 +125,7 @@ const h = vi.hoisted(() => ({
   getAssistantSetupStatus: vi.fn(),
   getMailSetupContext: vi.fn(),
   activateMailRule: vi.fn(),
+  updateMailRule: vi.fn(),
   deferWorkspaceDecision: vi.fn(),
   answerScheduleProposal: vi.fn(),
   getScheduleProposal: vi.fn(),
@@ -577,7 +578,24 @@ it("requires the reviewed Mail preview and an active profile before enabling a r
     "rule",
     expect.objectContaining({ expectedVersion: 3, expectedCandidateIds: ["t"] }),
   );
-  expect(h.success).toHaveBeenCalledWith("Rule enabled", { id: "toast" });
+  // Nothing left on the page shows the rule, so the toast says it and can take it back.
+  expect(h.success).toHaveBeenCalledWith("Rule turned on", {
+    id: "toast",
+    action: { label: "Undo", onClick: expect.any(Function) },
+  });
+  h.updateMailRule.mockImplementation(async () => {
+    h.listMailRules.mockResolvedValue([{ ...rule, version: 5 }]);
+  });
+  const undo = h.success.mock.lastCall?.[1].action.onClick;
+  await act(async () => {
+    undo();
+    undo();
+  });
+  expect(h.updateMailRule).toHaveBeenCalledExactlyOnceWith("rule", {
+    enabled: false,
+    expectedVersion: 4,
+  });
+  expect(await screen.findByRole("heading", { name: "Turn on “Receipts”?" })).toBeVisible();
 });
 
 it("offers inbox review when the server has no managed endpoint and no pending rule", async () => {
@@ -761,7 +779,7 @@ it("moves a calendar event by typed reply and says when the proposal changed fir
   });
 });
 
-it("only dismisses a decision's toast when its answer lands after the queue closed", async () => {
+it("says what an answer did even when it lands after the queue closed", async () => {
   h.listScheduleProposals.mockResolvedValue([{ ...moveProposal, workspace: "tasks" }]);
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
   let answer: (value: unknown) => void = () => {};
@@ -786,9 +804,7 @@ it("only dismisses a decision's toast when its answer lands after the queue clos
     answer(undefined);
     expect(await running).toBe("applied");
   });
-  const { toast } = await import("sonner-native");
-  expect(toast.dismiss).toHaveBeenCalledWith("toast");
-  expect(h.success).not.toHaveBeenCalled();
+  expect(h.success).toHaveBeenCalledWith("Schedule updated", { id: "toast" });
 });
 
 it("keeps a Mail rule a review link named in the deck after it was deferred", async () => {

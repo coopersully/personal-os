@@ -10,13 +10,19 @@ import {
 } from "@personal-os/api-client/decisions";
 import {
   isPreparedManagedReply,
+  type MailRule,
   type ManagedMailDecision,
   type WorkspaceDecisionRef,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Text } from "react-native";
-import { actionToast, dismissToast } from "../../components/action-toast";
+import {
+  actionToast,
+  confirmWithUndo,
+  dismissToast,
+  type UndoOutcome,
+} from "../../components/action-toast";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import type { RowAction } from "../../components/row-action-button";
 import { dayAndTimeInSentence } from "../../components/when";
@@ -39,6 +45,7 @@ import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence, ruleWords } from "./mail-rule";
 import { scheduleFace } from "./schedule-card";
 import { decisionSourceFailure, sourceSettled } from "./source-feedback";
+import { undoOutcome } from "./undo-outcome";
 
 export {
   answerFinanceDecisionReply,
@@ -497,7 +504,19 @@ function QueueCard({
       scope.current = undefined;
     };
   }, [owner]);
-  async function run(side: "accept" | "decline", financeReply = false) {
+  /** Turns the rule off again, as Settings does. That makes it a proposal, so its card comes back. */
+  async function turnOff({ id, version }: MailRule): Promise<UndoOutcome> {
+    try {
+      // Turning it on advanced the version once.
+      await api.updateMailRule(id, { enabled: false, expectedVersion: version + 1 });
+      return "undone";
+    } catch (error) {
+      return undoOutcome(error);
+    } finally {
+      if (currentSession()) await refresh();
+    }
+  }
+  async function run(side: "accept" | "decline") {
     if (
       !owner ||
       scope.current !== owner ||
@@ -515,22 +534,27 @@ function QueueCard({
           : card.workspace === "mail"
             ? await applyMailDecision(api, card.rule, preview.data, side)
             : await applyScheduleDecision(api, card, side);
-      // A typed Finance reply follows the Manager draft across navigation.
-      // Other closed cards still dismiss their own feedback.
-      const signedIn = currentSession();
-      if (!signedIn || (!financeReply && scope.current !== owner)) {
+      // The card or its page can be gone by now. The person who answered still hears what happened.
+      if (!currentSession()) {
         dismissToast(id);
-        return signedIn ? outcome : ("unconfirmed" as const);
+        return "unconfirmed" as const;
       }
-      if (outcome === "applied")
+      if (outcome === "applied" && rule && side === "accept")
+        confirmWithUndo(
+          "Rule turned on",
+          { id },
+          {
+            current: currentSession,
+            revert: () => turnOff(rule),
+          },
+        );
+      else if (outcome === "applied")
         actionToast(
           side === "decline"
             ? "Proposal declined"
-            : rule
-              ? "Rule enabled"
-              : "schedule" in card
-                ? "Schedule updated"
-                : "Category accepted",
+            : "schedule" in card
+              ? "Schedule updated"
+              : "Category accepted",
         ).success({ id });
       else if (outcome === "denied")
         actionToast("Decision access required").error({
@@ -564,7 +588,7 @@ function QueueCard({
     ...("schedule" in card
       ? { verb: card.workspace === "calendar" ? ("move" as const) : ("schedule" as const) }
       : {}),
-    run: (side: "accept" | "decline") => run(side, card.workspace === "finances"),
+    run,
   }));
   const [finance] = useFinanceCards({
     owner,

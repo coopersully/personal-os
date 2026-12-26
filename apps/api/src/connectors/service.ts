@@ -4190,12 +4190,18 @@ export function createConnectorService({
     issuer?: string;
     requestId: string;
     state: string;
+    userId: string;
   }): Promise<{
     attemptId: string | null;
     returnPath: "/setup" | "/settings?section=connections";
     status: "pending" | "connected" | "cancelled" | "expired" | "permission_incomplete" | "failed";
   }> {
-    const consumed = await authorization.consume("google", input.state, input.requestId);
+    const consumed = await authorization.consume(
+      "google",
+      input.state,
+      input.requestId,
+      input.userId,
+    );
     if (consumed.kind === "invalid") {
       return {
         attemptId: null,
@@ -4433,11 +4439,12 @@ export function createConnectorService({
   }
 
   return {
-    async completeGoogleAuthorization(state: string, code: string) {
+    async completeGoogleAuthorization(userId: string, state: string, code: string) {
       const result = await handleGoogleAuthorizationCallback({
         code,
         requestId: randomUUID(),
         state,
+        userId,
       });
       if (result.status !== "connected" || !result.attemptId) {
         throw new AppError("invalid_request", "Google authorization could not be completed.");

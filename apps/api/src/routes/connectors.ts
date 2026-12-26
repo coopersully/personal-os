@@ -2,26 +2,25 @@ import {
   cloudStoragePath,
   connectICloudInputSchema,
   connectImapInputSchema,
+  type FinishConnectionInput,
+  finishConnectionInputSchema,
+  finishConnectionPath,
   startGoogleAuthorizationInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { createCloudStorageService } from "../cloud-storage/service.js";
+import { connectionNotFound } from "../connectors/authorization-service.js";
 import { GooglePubSubAuthError } from "../connectors/google-pubsub-auth.js";
 import type { createConnectorService } from "../connectors/service.js";
 import type { createXBookmarksService } from "../connectors/x-bookmarks-service.js";
+import { AppError } from "../errors.js";
 import { readBoundedRequestBody } from "../request-body.js";
 import type { AppDependencies, AppEnv, Principal } from "../types.js";
 import { parseBody } from "./support.js";
 
 type ConnectorService = ReturnType<typeof createConnectorService>;
 
-const authorizationCallbackSchema = z.object({
-  code: z.string().min(1).optional(),
-  error: z.string().min(1).optional(),
-  iss: z.string().min(1).optional(),
-  state: z.string().min(1),
-});
 const gmailPushEnvelopeSchema = z.object({
   message: z.object({
     data: z.string().min(1).max(16_384),
@@ -45,23 +44,16 @@ const GMAIL_PUSH_BODY_LIMIT_BYTES = 32_768;
 /** What Google, Dropbox and X call back: finished sign-ins and change notices. No session. */
 export function registerConnectorCallbackRoutes({
   app,
-  cloudStorage,
   config,
   connectors,
   log,
-  readCloudStorage,
   verifyGooglePubSubToken,
-  xBookmarks,
 }: {
   app: Hono<AppEnv>;
-  cloudStorage: ReturnType<typeof createCloudStorageService>;
   config: AppDependencies["config"];
   connectors: ConnectorService;
   log: AppDependencies["log"];
-  /** Reads a newly connected account without holding up the redirect. */
-  readCloudStorage: () => void;
   verifyGooglePubSubToken: AppDependencies["verifyGooglePubSubToken"] | null;
-  xBookmarks: ReturnType<typeof createXBookmarksService>;
 }) {
   const observeRejectedNotification = (
     requestId: string,
@@ -79,99 +71,33 @@ export function registerConnectorCallbackRoutes({
       status,
       subscriptionKind,
     });
-  function connectorCallbackRedirect(
+  /**
+   * Nothing is connected here, because this address knows no one. The answer goes on to the app,
+   * where the person who started the sign-in finishes it from their own session.
+   */
+  function handOver(
     context: Context<AppEnv>,
-    returnPath: "/setup" | "/settings?section=connections",
-    attemptId: string | null,
+    provider: FinishConnectionInput["provider"],
+    unusable: string,
   ): Response {
-    const location = new URL(returnPath, config.appBaseUrl);
-    if (attemptId) location.searchParams.set("connection_attempt", attemptId);
-    else location.searchParams.set("connection_result", "restart_required");
-    return callbackRedirect(context, location);
-  }
-  function callbackRedirect(context: Context<AppEnv>, location: URL): Response {
+    const answer = finishConnectionInputSchema.safeParse({ ...context.req.query(), provider });
+    const location = new URL(answer.success ? finishConnectionPath : unusable, config.appBaseUrl);
+    if (answer.success)
+      for (const [key, value] of Object.entries(answer.data))
+        if (value) location.searchParams.set(key, value);
     context.header("Cache-Control", "no-store");
     context.header("Pragma", "no-cache");
     context.header("Referrer-Policy", "no-referrer");
     context.header("X-Content-Type-Options", "nosniff");
     return context.redirect(location.toString(), 303);
   }
-  async function completeConnectorCallback(
-    context: Context<AppEnv>,
-    provider: "google" | "x",
-    operation: () => Promise<{
-      attemptId: string | null;
-      returnPath: "/setup" | "/settings?section=connections";
-    }>,
-  ): Promise<Response> {
-    try {
-      const result = await operation();
-      return connectorCallbackRedirect(context, result.returnPath, result.attemptId);
-    } catch {
-      log?.({
-        durationMs: 0,
-        event: "connector_authorization_callback_failed",
-        method: "GET",
-        path: context.req.path,
-        provider,
-        requestId: context.get("requestId"),
-        status: 503,
-      });
-      return connectorCallbackRedirect(context, "/settings?section=connections", null);
-    }
-  }
-  async function completeCloudCallback(
-    context: Context<AppEnv>,
-    provider: "dropbox" | "google",
-    query: z.infer<typeof authorizationCallbackSchema>,
-  ): Promise<Response> {
-    const location = new URL(cloudStoragePath, config.appBaseUrl);
-    try {
-      const result = await cloudStorage.finishConnecting(provider, {
-        ...(query.code ? { code: query.code } : {}),
-        ...(query.error ? { error: query.error } : {}),
-        ...(query.iss ? { issuer: query.iss } : {}),
-        requestId: context.get("requestId"),
-        state: query.state,
-      });
-      if ("accountId" in result) {
-        location.searchParams.set("connected", result.accountId);
-        readCloudStorage();
-      } else location.searchParams.set("problem", result.problem);
-    } catch {
-      log?.({
-        durationMs: 0,
-        event: "connector_authorization_callback_failed",
-        method: "GET",
-        path: context.req.path,
-        provider,
-        requestId: context.get("requestId"),
-        status: 503,
-      });
-      location.searchParams.set("problem", "failed");
-    }
-    return callbackRedirect(context, location);
-  }
+  const restart = "/settings?section=connections&connection_result=restart_required";
 
-  app.get("/v1/connectors/google/callback", async (context) => {
-    const parsed = authorizationCallbackSchema.safeParse(context.req.query());
-    if (!parsed.success) {
-      return connectorCallbackRedirect(context, "/settings?section=connections", null);
-    }
-    const query = parsed.data;
-    // Google sends every sign-in to this one address, and the state says what it was for.
-    if (await cloudStorage.startedGoogle(query.state).catch(() => false))
-      return completeCloudCallback(context, "google", query);
-    return completeConnectorCallback(context, "google", () =>
-      connectors.handleGoogleAuthorizationCallback({
-        ...(query.code ? { code: query.code } : {}),
-        ...(query.error ? { error: query.error } : {}),
-        ...(query.iss ? { issuer: query.iss } : {}),
-        requestId: context.get("requestId"),
-        state: query.state,
-      }),
-    );
-  });
+  app.get("/v1/connectors/google/callback", (context) => handOver(context, "google", restart));
+  app.get("/v1/x-bookmarks/callback", (context) => handOver(context, "x", restart));
+  app.get("/v1/cloud-storage/callback/dropbox", (context) =>
+    handOver(context, "dropbox", `${cloudStoragePath}?problem=failed`),
+  );
   app.post("/v1/connectors/google/gmail/notifications", async (context) => {
     if (
       !config.googleGmailPushEnabled ||
@@ -255,40 +181,58 @@ export function registerConnectorCallbackRoutes({
       return context.body(null, 503);
     }
   });
-  app.get("/v1/cloud-storage/callback/dropbox", async (context) => {
-    const parsed = authorizationCallbackSchema.safeParse(context.req.query());
-    if (parsed.success) return completeCloudCallback(context, "dropbox", parsed.data);
-    const location = new URL(cloudStoragePath, config.appBaseUrl);
-    location.searchParams.set("problem", "failed");
-    return callbackRedirect(context, location);
-  });
-  app.get("/v1/x-bookmarks/callback", async (context) => {
-    const parsed = authorizationCallbackSchema.safeParse(context.req.query());
-    if (!parsed.success) {
-      return connectorCallbackRedirect(context, "/settings?section=connections", null);
-    }
-    const query = parsed.data;
-    return completeConnectorCallback(context, "x", () =>
-      xBookmarks.handleAuthorizationCallback({
-        ...(query.code ? { code: query.code } : {}),
-        ...(query.error ? { error: query.error } : {}),
-        requestId: context.get("requestId"),
-        state: query.state,
-      }),
-    );
-  });
 }
 
 /** A person's connected accounts. Who may call each one is decided in the composition root. */
 export function registerConnectorRoutes({
   app,
+  cloudStorage,
   connectors,
+  log,
   mutationContext,
+  readCloudStorage,
+  xBookmarks,
 }: {
   app: Hono<AppEnv>;
+  cloudStorage: ReturnType<typeof createCloudStorageService>;
   connectors: ConnectorService;
+  log: AppDependencies["log"];
   mutationContext: (context: Context<AppEnv>) => { principal: Principal; requestId: string };
+  /** Reads a newly connected account without holding up the answer. */
+  readCloudStorage: () => void;
+  xBookmarks: ReturnType<typeof createXBookmarksService>;
 }) {
+  /** Finishes a provider's sign-in for the person who started it. Returns where to go next. */
+  async function finishConnection(
+    userId: string,
+    requestId: string,
+    { provider, state, code, error, iss }: FinishConnectionInput,
+  ): Promise<string> {
+    const input = {
+      ...(code ? { code } : {}),
+      ...(error ? { error } : {}),
+      ...(iss ? { issuer: iss } : {}),
+      requestId,
+      state,
+      userId,
+    };
+    // Google sends every sign-in to one address, and the state says what it was for.
+    if (
+      provider === "dropbox" ||
+      (provider === "google" && (await cloudStorage.startedGoogle(userId, state)))
+    ) {
+      const result = await cloudStorage.finishConnecting(provider, input);
+      if ("problem" in result) return `${cloudStoragePath}?problem=${result.problem}`;
+      readCloudStorage();
+      return `${cloudStoragePath}?connected=${result.accountId}`;
+    }
+    const { attemptId, returnPath } = await (provider === "google"
+      ? connectors.handleGoogleAuthorizationCallback(input)
+      : xBookmarks.handleAuthorizationCallback(input));
+    if (!attemptId) throw connectionNotFound();
+    return `${returnPath}${returnPath.includes("?") ? "&" : "?"}connection_attempt=${attemptId}`;
+  }
+
   app.get("/v1/connectors", async (context) =>
     context.json({ accounts: await connectors.listAccounts(context.get("principal").userId) }),
   );
@@ -300,6 +244,26 @@ export function registerConnectorRoutes({
       ),
     }),
   );
+  app.post("/v1/connectors/authorization-attempts/finish", async (context) => {
+    const input = await parseBody(context, finishConnectionInputSchema);
+    const requestId = context.get("requestId");
+    try {
+      const returnTo = await finishConnection(context.get("principal").userId, requestId, input);
+      return context.json({ returnTo });
+    } catch (error) {
+      if (!(error instanceof AppError))
+        log?.({
+          durationMs: 0,
+          event: "connector_authorization_callback_failed",
+          method: "POST",
+          path: context.req.path,
+          provider: input.provider,
+          requestId,
+          status: 503,
+        });
+      throw error;
+    }
+  });
   app.post("/v1/connectors/google/start", async (context) => {
     const input = startGoogleAuthorizationInputSchema.parse({
       ...(context.req.query("accountId") ? { accountId: context.req.query("accountId") } : {}),

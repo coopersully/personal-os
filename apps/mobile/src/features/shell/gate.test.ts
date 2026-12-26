@@ -151,6 +151,17 @@ describe("shellGate", () => {
   });
 });
 
+describe("a provider sending someone back", () => {
+  const answer = "/settings/connections/finish?provider=google&state=a&code=b";
+  it("waits in a browser that is not signed in, and comes before setup in one that is", () => {
+    expect(shellGate({ status: "signedOut" } as never, at(answer)).kind).toBe(
+      "connection-signed-out",
+    );
+    expect(shellGate(signedIn("in_progress"), at(answer)).kind).toBe("connection");
+    expect(shellGate(signedIn(), at(answer)).kind).toBe("connection");
+  });
+});
+
 describe("an app asking to sign in", () => {
   const request = "/connect?request=Y2xpZW50X2lkPWE";
   it("goes through sign-in and comes back with the whole request", () => {

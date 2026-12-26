@@ -1157,13 +1157,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerSignInRoutes({ app, accountEmails, auth, config: dependencies.config, invitePhone, now });
   registerConnectorCallbackRoutes({
     app,
-    cloudStorage,
     config: dependencies.config,
     connectors,
     log: dependencies.log,
-    readCloudStorage: () => kickCloudStorage(cloudStorage.readDue),
     verifyGooglePubSubToken,
-    xBookmarks,
   });
   const computers = createComputerService({
     apiBaseUrl: dependencies.config.apiBaseUrl,
@@ -1392,7 +1389,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerAccountRoutes({ app, accountDeletion, accountEmails, auth, dependencies, email, now });
   registerOAuthApprovalRoutes({ app, db: dependencies.db, grants: resourceGrants });
 
-  registerConnectorRoutes({ app, connectors, mutationContext });
+  registerConnectorRoutes({
+    app,
+    cloudStorage,
+    connectors,
+    log: dependencies.log,
+    mutationContext,
+    readCloudStorage: () => kickCloudStorage(cloudStorage.readDue),
+    xBookmarks,
+  });
   registerXBookmarkRoutes(app, xBookmarks);
   registerPinterestRoutes(app, pinterest);
   registerDailyBriefRoutes({ app, auth, dailyBrief, weather });

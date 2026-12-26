@@ -782,6 +782,8 @@ function apiFetch() {
     if (url.pathname === `/v1/motives/${id}`) return json({ motive });
     if (url.pathname === "/v1/connectors/google/start")
       return json({ url: "https://accounts.google.com/o/oauth2/v2/auth" });
+    if (url.pathname === "/v1/connectors/authorization-attempts/finish")
+      return Response.json({ returnTo: "/setup?connection_attempt=a" });
     if (url.pathname === `/v1/connectors/authorization-attempts/${id}`)
       return json({
         attempt: {
@@ -3026,6 +3028,9 @@ describe("Personal OS API client", () => {
         },
       }),
     ]);
+    await expect(
+      api.finishConnection({ provider: "google", state: "state", code: "code" }),
+    ).resolves.toBe("/setup?connection_attempt=a");
     await expect(api.getConnectorAuthorizationAttempt(id)).resolves.toEqual({
       accountId,
       provider: "google",

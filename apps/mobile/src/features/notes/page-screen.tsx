@@ -320,8 +320,7 @@ function PageView({
           automaticallyAdjustKeyboardInsets={false}
           // In a browser any scroll would take the caret, also the one that keeps it in view.
           {...(web && { keyboardDismissMode: "none" as const })}
-          contentInsetAdjustmentBehavior={inset > 0 ? "never" : "automatic"}
-          scrollIndicatorInsets={{ top: inset + room.top }}
+          {...room.scroll}
           contentContainerStyle={{
             width: "100%",
             maxWidth: kind === "collection" ? 1000 : 760,

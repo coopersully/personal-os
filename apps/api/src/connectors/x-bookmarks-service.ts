@@ -228,12 +228,13 @@ export function createXBookmarksService({
     error?: string;
     requestId: string;
     state: string;
+    userId: string;
   }): Promise<{
     attemptId: string | null;
     returnPath: "/settings?section=connections";
     status: "pending" | "connected" | "cancelled" | "expired" | "failed";
   }> {
-    const consumed = await authorization.consume("x", input.state, input.requestId);
+    const consumed = await authorization.consume("x", input.state, input.requestId, input.userId);
     if (consumed.kind === "invalid") {
       return {
         attemptId: null,
@@ -334,11 +335,12 @@ export function createXBookmarksService({
   }
 
   return {
-    async completeAuthorization(state: string, code: string) {
+    async completeAuthorization(userId: string, state: string, code: string) {
       const callback = await handleAuthorizationCallback({
         code,
         requestId: randomUUID(),
         state,
+        userId,
       });
       if (callback.status !== "connected" || !callback.attemptId) {
         throw new AppError("invalid_request", "The X authorization could not be completed.");

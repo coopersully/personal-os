@@ -193,6 +193,7 @@ describe.sequential("events on a connected calendar", () => {
       services: ["calendar"],
     });
     ({ accountId } = await connector.completeGoogleAuthorization(
+      userId,
       String(new URL(url).searchParams.get("state")),
       "code",
     ));

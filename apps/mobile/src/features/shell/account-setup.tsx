@@ -4,6 +4,7 @@ import {
   type AccountSetupStep,
   type AccountSetupWorkspace,
   connectICloudInputSchema,
+  finishConnectionPath,
   type UpdateAccountSetupInput,
   type User,
 } from "@personal-os/domain";
@@ -28,7 +29,7 @@ import { useBankLink } from "../finances/bank-link";
 import { canLinkBank } from "../finances/plaid-link";
 import { useConnectionReturn } from "../settings/use-connection-return";
 import { confirm } from "../tasks/ui";
-import { isDesktopHost, openDesktopUrl } from "./desktop-host";
+import { isDesktopHost, openDesktopUrl, receiveDesktopActions } from "./desktop-host";
 import { shellNavigate } from "./navigate";
 import {
   adjacentStep,
@@ -162,6 +163,19 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
   useConnectionReturn(
     { pathname: "/setup", search },
     () => void client.invalidateQueries({ queryKey: ["setup", user.id, "connectors"] }),
+  );
+
+  // Google can send the person back to a browser that is not signed in, which returns here.
+  useEffect(
+    () =>
+      receiveDesktopActions({
+        run: (action) => {
+          if (action.action === "open" && action.path.startsWith(finishConnectionPath))
+            shellNavigate(action.path);
+        },
+        failed: () => {},
+      }),
+    [],
   );
 
   // Leave only once the saved account says setup is over, or the shell would send it back.

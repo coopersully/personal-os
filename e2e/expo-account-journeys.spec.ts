@@ -132,6 +132,21 @@ test("a Google return lands in setup, and exiting setup opens Today", async ({ p
 });
 
 /** An app that registered itself and opens nohmi to sign in. */
+test("a provider's return waits for the person who started it", async ({ page }, info) => {
+  const errors = pageErrors(page);
+  await page.goto("/settings/connections/finish?provider=google&state=never-started&code=a");
+  await expect(page.getByText("Finish connecting Google", { exact: true })).toBeVisible();
+  // The iPhone's browser offers the app, where the sign-in may have started.
+  if (info.project.name === "mobile-chromium")
+    await expect(page.getByRole("button", { name: "Open nohmi", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^Sign in/ }).click();
+  await signIn(page, fixture("demo-full"));
+  await expect(page.getByText("This isn’t your connection", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^(Close|Stay here)$/ }).click();
+  await expect(page).toHaveURL(/\/today$/);
+  expect(errors).toEqual([]);
+});
+
 async function appSignIn(page: Page) {
   const api = `http://127.0.0.1:${apiPort}`;
   const redirectUri = "https://client.example.com/callback";

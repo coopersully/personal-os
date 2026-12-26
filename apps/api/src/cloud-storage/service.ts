@@ -45,7 +45,10 @@ import {
 import { and, asc, eq, gte, inArray, isNotNull, lte, max, ne, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { KEEP_REVOKING_MS } from "../auth/account-deletion-service.js";
-import { createConnectorAuthorizationService } from "../connectors/authorization-service.js";
+import {
+  connectionNotFound,
+  createConnectorAuthorizationService,
+} from "../connectors/authorization-service.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError } from "../errors.js";
 import { decryptJson, encryptJson } from "../security.js";
@@ -473,19 +476,28 @@ export function createCloudStorageService(options: {
     },
 
     /** Google has one callback address, so the state says whether a sign-in was for storage. */
-    startedGoogle: (state: string) => authorization.started("google_storage", state),
+    startedGoogle: (userId: string, state: string) =>
+      authorization.started("google_storage", state, userId),
 
     /** Only saves the sign-in. The first reading happens right after, outside this request. */
     async finishConnecting(
       provider: "dropbox" | "google",
-      input: { code?: string; error?: string; issuer?: string; requestId: string; state: string },
+      input: {
+        code?: string;
+        error?: string;
+        issuer?: string;
+        requestId: string;
+        state: string;
+        userId: string;
+      },
     ): Promise<{ accountId: string } | { problem: CloudConnectProblem }> {
       const consumed = await authorization.consume(
         provider === "google" ? "google_storage" : "dropbox",
         input.state,
         input.requestId,
+        input.userId,
       );
-      if (consumed.kind === "invalid") return { problem: "failed" };
+      if (consumed.kind === "invalid") throw connectionNotFound();
       if (consumed.kind === "expired") return { problem: "expired" };
       const { attempt } = consumed;
       if (consumed.kind !== "ready")

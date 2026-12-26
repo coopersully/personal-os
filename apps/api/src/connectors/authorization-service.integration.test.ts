@@ -143,8 +143,8 @@ describe.sequential("connector authorization attempt service", () => {
     });
 
     const results = await Promise.all([
-      service().consume("x", created.state, "request-one"),
-      service().consume("x", created.state, "request-two"),
+      service().consume("x", created.state, "request-one", ownerId),
+      service().consume("x", created.state, "request-two", ownerId),
     ]);
 
     expect(results.filter((result) => result.kind === "ready")).toHaveLength(1);
@@ -152,6 +152,27 @@ describe.sequential("connector authorization attempt service", () => {
     const ready = results.find((result) => result.kind === "ready");
     if (ready?.kind !== "ready") throw new Error("No attempt consumer won the claim.");
     expect(ready.codeVerifier).toBe(created.codeVerifier);
+  });
+
+  it("finds no attempt for anyone but the person who started it", async () => {
+    const created = await service().create({
+      provider: "google",
+      redirectUri: "https://api.example.com/v1/connectors/google/callback",
+      requestedServices: ["mail"],
+      returnPath: "/settings?section=connections",
+      targetAccountId: null,
+      userId: ownerId,
+    });
+    const other = "99999999-9999-4999-8999-999999999999";
+
+    expect(await service().started("google", created.state, other)).toBe(false);
+    expect(await service().consume("google", created.state, "theirs", other)).toEqual({
+      kind: "invalid",
+    });
+    // Their try leaves the attempt as it was, for its owner to finish.
+    expect(await service().consume("google", created.state, "mine", ownerId)).toMatchObject({
+      kind: "ready",
+    });
   });
 
   it("closes recognized expiry and stale processing without replaying provider work", async () => {
@@ -164,7 +185,12 @@ describe.sequential("connector authorization attempt service", () => {
       userId: ownerId,
     });
     now = new Date("2026-08-06T12:31:00.000Z");
-    const expiredResult = await service().consume("google", expired.state, "expired-request");
+    const expiredResult = await service().consume(
+      "google",
+      expired.state,
+      "expired-request",
+      ownerId,
+    );
     expect(expiredResult).toMatchObject({ kind: "expired", attempt: { status: "expired" } });
 
     now = initialNow;
@@ -176,11 +202,18 @@ describe.sequential("connector authorization attempt service", () => {
       targetAccountId: null,
       userId: ownerId,
     });
-    expect(await service().consume("google", interrupted.state, "first-request")).toMatchObject({
+    expect(
+      await service().consume("google", interrupted.state, "first-request", ownerId),
+    ).toMatchObject({
       kind: "ready",
     });
     now = new Date("2026-08-06T12:03:00.000Z");
-    const staleResult = await service().consume("google", interrupted.state, "recovery-request");
+    const staleResult = await service().consume(
+      "google",
+      interrupted.state,
+      "recovery-request",
+      ownerId,
+    );
     expect(staleResult).toMatchObject({
       kind: "closed",
       attempt: { outcomeCode: "authorization_interrupted", status: "failed" },
@@ -196,7 +229,9 @@ describe.sequential("connector authorization attempt service", () => {
       targetAccountId: null,
       userId: ownerId,
     });
-    expect(await service().consume("google", created.state, "callback-request")).toMatchObject({
+    expect(
+      await service().consume("google", created.state, "callback-request", ownerId),
+    ).toMatchObject({
       kind: "ready",
     });
     await service().close({
@@ -237,7 +272,7 @@ describe.sequential("connector authorization attempt service", () => {
       retryable: false,
       status: "pending",
     });
-    expect(await service().consume("x", created.state, "callback-request")).toMatchObject({
+    expect(await service().consume("x", created.state, "callback-request", ownerId)).toMatchObject({
       kind: "ready",
     });
     expect(await service().publicOutcome(ownerId, created.attemptId)).toMatchObject({
@@ -267,7 +302,9 @@ describe.sequential("connector authorization attempt service", () => {
       targetAccountId: null,
       userId: ownerId,
     });
-    expect(await service().consume("google", created.state, "callback-request")).toMatchObject({
+    expect(
+      await service().consume("google", created.state, "callback-request", ownerId),
+    ).toMatchObject({
       kind: "ready",
     });
 
@@ -304,7 +341,9 @@ describe.sequential("connector authorization attempt service", () => {
       .set({ encryptedVerifier: null })
       .where(eq(oauthStates.id, created.attemptId));
 
-    expect(await service().consume("google", created.state, "callback-request")).toMatchObject({
+    expect(
+      await service().consume("google", created.state, "callback-request", ownerId),
+    ).toMatchObject({
       kind: "closed",
       attempt: {
         outcomeCode: "authorization_verifier_missing",
@@ -314,7 +353,7 @@ describe.sequential("connector authorization attempt service", () => {
   });
 
   it("distinguishes invalid, active, and closed callback replays", async () => {
-    expect(await service().consume("google", "oauth_unknown", "unknown-request")).toEqual({
+    expect(await service().consume("google", "oauth_unknown", "unknown-request", ownerId)).toEqual({
       kind: "invalid",
     });
 
@@ -326,10 +365,14 @@ describe.sequential("connector authorization attempt service", () => {
       targetAccountId: null,
       userId: ownerId,
     });
-    expect(await service().consume("google", created.state, "first-request")).toMatchObject({
+    expect(
+      await service().consume("google", created.state, "first-request", ownerId),
+    ).toMatchObject({
       kind: "ready",
     });
-    expect(await service().consume("google", created.state, "active-replay")).toMatchObject({
+    expect(
+      await service().consume("google", created.state, "active-replay", ownerId),
+    ).toMatchObject({
       kind: "processing",
     });
     await service().close({
@@ -338,7 +381,9 @@ describe.sequential("connector authorization attempt service", () => {
       outcomeCode: "authorization_denied",
       status: "cancelled",
     });
-    expect(await service().consume("google", created.state, "closed-replay")).toMatchObject({
+    expect(
+      await service().consume("google", created.state, "closed-replay", ownerId),
+    ).toMatchObject({
       kind: "closed",
       attempt: { status: "cancelled" },
     });
@@ -368,7 +413,9 @@ describe.sequential("connector authorization attempt service", () => {
       encryptionKey,
       now: () => initialNow,
     });
-    await expect(closedExpiry.consume("google", "oauth_state", "request-id")).resolves.toEqual({
+    await expect(
+      closedExpiry.consume("google", "oauth_state", "request-id", ownerId),
+    ).resolves.toEqual({
       attempt: concurrentlyClosed,
       kind: "closed",
     });
@@ -381,7 +428,9 @@ describe.sequential("connector authorization attempt service", () => {
       encryptionKey,
       now: () => initialNow,
     });
-    await expect(removedExpiry.consume("google", "oauth_state", "request-id")).resolves.toEqual({
+    await expect(
+      removedExpiry.consume("google", "oauth_state", "request-id", ownerId),
+    ).resolves.toEqual({
       kind: "invalid",
     });
 
@@ -400,9 +449,9 @@ describe.sequential("connector authorization attempt service", () => {
       encryptionKey,
       now: () => initialNow,
     });
-    await expect(changedProcessing.consume("google", "oauth_state", "request-id")).resolves.toEqual(
-      { attempt: closedProcessing, kind: "closed" },
-    );
+    await expect(
+      changedProcessing.consume("google", "oauth_state", "request-id", ownerId),
+    ).resolves.toEqual({ attempt: closedProcessing, kind: "closed" });
 
     const removedProcessing = createConnectorAuthorizationService({
       db: scriptedAuthorizationDatabase({
@@ -412,9 +461,9 @@ describe.sequential("connector authorization attempt service", () => {
       encryptionKey,
       now: () => initialNow,
     });
-    await expect(removedProcessing.consume("google", "oauth_state", "request-id")).resolves.toEqual(
-      { kind: "invalid" },
-    );
+    await expect(
+      removedProcessing.consume("google", "oauth_state", "request-id", ownerId),
+    ).resolves.toEqual({ kind: "invalid" });
   });
 
   it("fails safely when attempt persistence returns no record", async () => {
@@ -469,7 +518,9 @@ describe.sequential("connector authorization attempt service", () => {
       targetAccountId: null,
       userId: ownerId,
     });
-    expect(await service().consume("google", created.state, "callback-request")).toMatchObject({
+    expect(
+      await service().consume("google", created.state, "callback-request", ownerId),
+    ).toMatchObject({
       kind: "ready",
     });
     await service().close({

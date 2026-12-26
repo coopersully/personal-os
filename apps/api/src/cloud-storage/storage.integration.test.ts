@@ -191,6 +191,7 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     return {
+      authorization,
       send,
       get: async (path: string) => app.request(path, { headers: { authorization } }),
       all: async () => cloudStorageSchema.parse(await (await send("")).json()) as CloudStorage,
@@ -226,16 +227,32 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     const response = await owner.send("/connect", "POST", { provider, reach });
     expect(response.status).toBe(200);
     const state = new URL((await response.json()).url).searchParams.get("state") as string;
-    return callback(provider, { state, ...answer });
+    return callback(owner, provider, { state, ...answer });
   }
-  async function callback(provider: "dropbox" | "google", query: Record<string, string>) {
+  /** The provider's return: its address hands the answer to the app, and the person finishes it. */
+  async function finish(by: Person, provider: "dropbox" | "google", query: Record<string, string>) {
     const path =
       provider === "google"
         ? "/v1/connectors/google/callback"
         : "/v1/cloud-storage/callback/dropbox";
     const response = await app.request(`${path}?${new URLSearchParams(query)}`);
     expect(response.status).toBe(303);
-    const location = new URL(response.headers.get("location") as string);
+    const handed = new URL(response.headers.get("location") as string);
+    expect(handed.pathname).toBe("/settings/connections/finish");
+    return app.request("/v1/connectors/authorization-attempts/finish", {
+      body: JSON.stringify(Object.fromEntries(handed.searchParams)),
+      headers: { authorization: by.authorization, "content-type": "application/json" },
+      method: "POST",
+    });
+  }
+  async function callback(
+    by: Person,
+    provider: "dropbox" | "google",
+    query: Record<string, string>,
+  ) {
+    const response = await finish(by, provider, query);
+    expect(response.status).toBe(200);
+    const location = new URL((await response.json()).returnTo, "https://app.example.test");
     expect(location.pathname).toBe("/settings/cloud-storage");
     return location.searchParams;
   }
@@ -357,24 +374,44 @@ describe.sequential("cloud storage", { timeout: 30_000 }, () => {
     ).toBe("failed");
     dropbox.exchangeCode.mockRejectedValueOnce(failure("retry"));
     expect(await problem(owner, "dropbox", "files")).toBe("failed");
-    expect((await callback("dropbox", { state: "never-started", code: "x" })).get("problem")).toBe(
-      "failed",
+    expect((await finish(owner, "dropbox", { state: "never-started", code: "x" })).status).toBe(
+      404,
     );
-    expect((await callback("dropbox", {})).get("problem")).toBe("failed");
+    const unusable = await app.request("/v1/cloud-storage/callback/dropbox");
+    expect(unusable.headers.get("location")).toMatch(/\/settings\/cloud-storage\?problem=failed$/);
 
     const response = await owner.send("/connect", "POST", { provider: "dropbox", reach: "files" });
     const state = new URL((await response.json()).url).searchParams.get("state") as string;
     later(HOUR);
-    expect((await callback("dropbox", { state, code: "files" })).get("problem")).toBe("expired");
+    expect((await callback(owner, "dropbox", { state, code: "files" })).get("problem")).toBe(
+      "expired",
+    );
     expect((await owner.all()).accounts).toEqual([]);
   });
+
+  it.each(["dropbox", "google"] as const)(
+    "connects %s storage only for the person who started, whoever approved it",
+    async (provider) => {
+      const [owner, other] = [await person(), await person()];
+      const response = await owner.send("/connect", "POST", { provider });
+      const state = new URL((await response.json()).url).searchParams.get("state") as string;
+      const answer = { state, code: "totals" };
+
+      expect((await finish(other, provider, answer)).status).toBe(404);
+      expect((await owner.all()).accounts).toEqual([]);
+      expect((await other.all()).accounts).toEqual([]);
+
+      expect((await callback(owner, provider, answer)).get("connected")).toBeTruthy();
+      expect((await other.all()).accounts).toEqual([]);
+    },
+  );
 
   it("answers a repeated callback the same way and shows one account for two sign-ins", async () => {
     const owner = await person();
     const response = await owner.send("/connect", "POST", { provider: "dropbox" });
     const state = new URL((await response.json()).url).searchParams.get("state") as string;
-    const first = await callback("dropbox", { state, code: "totals" });
-    const again = await callback("dropbox", { state, code: "totals" });
+    const first = await callback(owner, "dropbox", { state, code: "totals" });
+    const again = await callback(owner, "dropbox", { state, code: "totals" });
     expect(again.get("connected")).toBe(first.get("connected"));
     expect(dropbox.exchangeCode).toHaveBeenCalledTimes(1);
     await connect(owner, "dropbox", "change");

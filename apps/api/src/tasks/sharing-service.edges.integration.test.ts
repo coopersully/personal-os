@@ -549,17 +549,32 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
     expect(await sharing.listPendingInvites(ids.friend)).toEqual([]);
   });
 
-  it("keeps a person's block when whoever they blocked blocks them back", async () => {
+  it.each([
+    ["joiner", "visitor"],
+    ["visitor", "joiner"],
+  ] as const)("keeps each person's own block when %s lifts theirs first", async (first, second) => {
     await sharing.block(ids.visitor, as("joiner"));
     await sharing.block(ids.joiner, as("visitor"));
-    await expect(sharing.unblock(ids.joiner, as("visitor"))).rejects.toMatchObject({
-      code: "not_found",
-    });
+    // Blocking twice changes nothing.
+    await sharing.block(ids.visitor, as("joiner"));
     expect((await sharing.listFriends(ids.joiner)).blocked).toMatchObject([
       { userId: ids.visitor },
     ]);
-    await sharing.unblock(ids.visitor, as("joiner"));
-    expect((await sharing.listFriends(ids.joiner)).blocked).toEqual([]);
+    expect((await sharing.listFriends(ids.visitor)).blocked).toMatchObject([
+      { userId: ids.joiner },
+    ]);
+
+    await sharing.unblock(ids[second], as(first));
+    expect((await sharing.listFriends(ids[first])).blocked).toEqual([]);
+    expect((await sharing.listFriends(ids[second])).blocked).toMatchObject([
+      { userId: ids[first] },
+    ]);
+    await expect(sharing.unblock(ids[second], as(first))).rejects.toMatchObject({
+      code: "not_found",
+    });
+
+    await sharing.unblock(ids[first], as(second));
+    expect((await sharing.listFriends(ids[second])).blocked).toEqual([]);
   });
 
   it("does not assign a Task outside a Project or block an unknown person", async () => {

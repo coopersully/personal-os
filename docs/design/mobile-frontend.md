@@ -28,6 +28,8 @@ The header at the top and the bar at the bottom blur what passes behind them in 
 header, the iPhone's system headers and the web and Mac app bar. Never give a header its own gradient,
 an opaque strip or a system material. A page that scrolls calls `useHeaderRoom()` so its content
 starts below the header and scrolls up behind it; a page that doesn't call it sits below the header.
+Spread its `scroll` on the scrolled view and add its `top` to the content's padding. Never leave that
+space to iOS, which skips it on some pages and hides their first rows.
 Controls that sit under a header, such as a back link or Mail's filters, set the room to 0 for the
 page beneath them.
 

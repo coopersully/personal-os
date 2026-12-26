@@ -2,7 +2,6 @@ import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useContext, useId, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { useTheme } from "../theme";
-import { useHeaderRoom } from "./header-room";
 import { pictureOverlap } from "./picture";
 import type { PicturePalette } from "./picture-palette";
 import { useWorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
@@ -13,8 +12,6 @@ export const hasPictures = Platform.OS !== "web";
 /** Whether the drawing is still behind the header, for any page that scrolls one. */
 export function usePictureScroll() {
   const inset = useWorkspaceHeaderInset();
-  // Above the workspace the page passes under the system bar, which the drawing leaves first.
-  const under = -useHeaderRoom().up.marginTop;
   const height = useRef(Number.POSITIVE_INFINITY);
   const [visible, setVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
@@ -25,7 +22,7 @@ export function usePictureScroll() {
     onScroll: ({ nativeEvent }: { nativeEvent: { contentOffset: { y: number } } }) => {
       const { y } = nativeEvent.contentOffset;
       // The header blurs in the sky's color, so it lets go as the light sheet reaches it.
-      setVisible(y < height.current - pictureOverlap - inset - under);
+      setVisible(y < height.current - pictureOverlap - inset);
       setScrolled(y > 8);
     },
     /** Of the view around the drawing. */

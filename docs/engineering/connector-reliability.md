@@ -97,7 +97,7 @@ trigger commit together. Connector callbacks do not launch in-memory fire-and-fo
 
 Google and X authorization starts use a random hashed state and S256 PKCE. The encrypted verifier,
 exact redirect URI, selected capabilities, safe return path, and thirty-minute expiry live in one
-durable attempt row before the browser leaves nohmi. A callback claims that attempt atomically and is
+durable attempt row before the browser leaves nohmi. Finishing claims that attempt atomically and is
 idempotent under provider or browser replay. An authenticated outcome read atomically closes a
 processing claim that outlives its two-minute provider window, so process loss becomes a retryable
 failure instead of leaving the browser pending indefinitely.
@@ -105,11 +105,18 @@ failure instead of leaving the browser pending indefinitely.
 Token exchange uses the redirect URI stored with that authorization attempt. An in-flight callback
 therefore remains valid while a rolling deployment changes the configured URI for new attempts.
 
-Every callback branch returns a `303` to an allowlisted nohmi path with cache disabled, a no-referrer
-policy, and either an opaque attempt UUID or the fixed `restart_required` result. Provider error
-text, response bodies, codes, scopes, identities, state, and PKCE material never enter a redirect,
-public response, account description, or log. Authenticated clients can read only the provider,
-status, retryability, and connected account UUID for their own attempt for twenty-four hours.
+A callback knows no signed-in person, so it claims nothing. It returns a `303`, with cache disabled
+and a no-referrer policy, to `/settings/connections/finish` with the provider's one-use answer: its
+state and either its code or its error code. A malformed callback goes to the fixed
+`restart_required` result instead. That address is the only one that carries an answer, and neither
+the gateway nor the web server logs it.
+
+The app then finishes through `POST /v1/connectors/authorization-attempts/finish`. The attempt is
+claimed only for the signed-in person who started it; anyone else gets a `404`. The answer to that
+request is an allowlisted nohmi path with an opaque attempt UUID. Provider error text, response
+bodies, scopes, identities and PKCE material never enter a redirect, public response, account
+description, or log. Authenticated clients can read only the provider, status, retryability, and
+connected account UUID for their own attempt for twenty-four hours.
 
 Google enables a selected capability only when the token response contains every authority needed
 for that capability. Partial consent closes as `permission_incomplete` without creating, changing,

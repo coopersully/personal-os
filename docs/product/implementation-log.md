@@ -42,6 +42,13 @@
 - Migration 0297 indexes 13 references, so clearing old email is quicker. See the
   [checklist](../issues/codebase-cleanup.md).
 
+## 2026-12-26 — Connections finish where they started
+
+- Connecting Google, Dropbox or X finishes in the account that started it. After approving, a browser that is
+  not signed in offers **Open nohmi** or **Sign in here**; a signed-in one finishes by itself.
+- When two people block each other, each block lasts until its owner lifts it (migration 0298). See the
+  [checklist](../issues/account-security.md).
+
 ## 2026-12-25 — Toasts you can read on iPhone
 
 - Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a

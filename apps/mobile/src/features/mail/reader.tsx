@@ -734,17 +734,36 @@ function ConversationReader({
                 <View style={{ gap: spacing.xs }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                     <SenderAvatar from={message.from} size={32} />
-                    <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
-                      {senderName(message.from)}
-                    </Text>
-                    <Text style={{ color: t.secondary, fontSize: 13 }}>
-                      {new Date(message.receivedAt).toLocaleString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </Text>
+                    {/* At a large text size the time takes its own line, so the name keeps its width. */}
+                    <View
+                      style={{
+                        flex: 1,
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        columnGap: spacing.sm,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          flexGrow: 1,
+                          flexShrink: 1,
+                          color: t.ink,
+                          fontSize: 17,
+                          fontWeight: "600",
+                        }}
+                      >
+                        {senderName(message.from)}
+                      </Text>
+                      <Text style={{ color: t.secondary, fontSize: 13 }}>
+                        {new Date(message.receivedAt).toLocaleString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </Text>
+                    </View>
                   </View>
                   {Boolean(message.from.name?.trim()) && (
                     <Text selectable style={{ color: t.secondary, fontSize: 14 }}>

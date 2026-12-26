@@ -41,9 +41,13 @@ Measured in production on December 25 (3:03 to 4:09 PM ET, 3,346 requests, read-
 - Mail search on 59,000 messages with 4.5 KB of text each: "invoice" went from 2,620 ms to 130 ms with the same
   conversations. "the", which is in nearly all of them, still takes about 3 s there.
 - `workspace-search/service.integration.test.ts` covers the index build, a build cut short, and the shorter answer.
+- First hour in production after the deploy (7:04 to 8:02 PM ET, 860 requests, little use): Today's glance 1.8 s, Mail's
+  glance 0.43 s, 95 of 100 requests under 0.06 s, no server errors.
 
 ## Remaining
 
-- [ ] Confirm the search index was built in production, then time "invoice" and a word that matches nothing.
+- [x] The search index was built in production on December 25, two minutes after the deploy (437 MB).
+- [ ] Time Mail search in production once it always uses the index. Left to choose, PostgreSQL still read every
+  message for "invoice" (11 to 12 s); made to use the index it took 0.26 to 0.53 s and found the same 823.
 - [ ] Measure production again once this is live, with the same routes.
 - [ ] Open every workspace on Cooper's account and time it.

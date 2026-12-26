@@ -17,6 +17,7 @@ const account = (over: Partial<CloudAccount> = {}): CloudAccount => ({
   status: "ready",
   readAt: `${today}T12:00:00.000Z`,
   readBy: null,
+  names: null,
   totalBytes: 2048 * GB,
   totalIsGuess: false,
   usedBytes: 60 * GB,

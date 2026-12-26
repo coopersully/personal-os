@@ -63,9 +63,12 @@ export function recordLostConnection(waiting, now) {
   return { ...waiting, lost, retryAt: now + Math.min(5 * 2 ** (lost - 1), 60) * minute };
 }
 
-/** Reads one export's output: true when the network failed, not the signing setup. */
+/**
+ * Reads one export's output: true when Apple was out of reach, not when the signing setup is wrong.
+ * Offline, Xcode only says it can't log in; half awake with the lid closed, it says "No Accounts".
+ */
 export function lostAppleConnection(output) {
-  return /NSURLErrorDomain|network connection was lost|Internet connection appears to be offline/i.test(
+  return /NSURLErrorDomain|network connection was lost|Internet connection appears to be offline|Unable to log in with account|No Accounts/i.test(
     output,
   );
 }

@@ -141,6 +141,12 @@ function Account({ account, storage }: { account: CloudAccount; storage: CloudSt
       {status === "waiting" && provider === "icloud" && (
         <PageNote text="Apple gives other apps no way in, so a Mac you added under Devices reads the number. nohmi never asks for your Apple password." />
       )}
+      {account.names === "waiting" && (
+        <PageNote text="Your Mac reads the file names once it’s awake. If nothing shows up in an hour, add the Mac again under Devices, so it gets nohmi’s newest version." />
+      )}
+      {account.names === "blocked" && (
+        <PageNote text="macOS doesn’t let nohmi see the file names. On your Mac, open System Settings, then Privacy & Security, then Files & Folders. Turn on iCloud Drive for osascript, then pull down here." />
+      )}
       {stale && (
         <PageNote
           text={
@@ -158,7 +164,7 @@ function Account({ account, storage }: { account: CloudAccount; storage: CloudSt
       <Uses account={account} />
       {account.detail === "files" && <Biggest account={account} />}
       <Source account={account} />
-      {provider !== "icloud" && <Reach account={account} />}
+      <Reach account={account} />
       <Lately changes={storage.changes.filter(({ accountId }) => accountId === id)} />
     </>
   );

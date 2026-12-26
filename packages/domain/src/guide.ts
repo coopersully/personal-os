@@ -241,7 +241,7 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
         lines: [
           "It shows how full each account is, what it costs and the day it fills up.",
           "Let it read file names too, and one search covers all of them.",
-          "iCloud has no way in for other apps, so a Mac you added under Devices reads how much room is left.",
+          "iCloud has no way in for other apps, so a Mac you added under Devices reads how much room is left. It can list and move your files too, once you turn file names on.",
         ],
       },
       {
@@ -249,13 +249,15 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
         lines: [
           "You decide for each account whether agents may read files or change them. They start switched off.",
           "Moving and renaming happen right away. Putting files in the trash waits for your yes. Both can be undone for 30 days.",
+          "In iCloud your Mac makes the changes, so they wait until it’s awake. After a week nohmi gives up on them.",
+          "If another Mac takes over iCloud, agents are off until you let them in again.",
           "Agents can’t use Google files in nohmi yet.",
         ],
       },
     ],
     forAgents: [
       "get_cloud_storage lists the accounts you may use. An account that isn’t there is switched off for agents.",
-      "search_cloud_files finds files by name, largest or untouched longest. open_cloud_file reads one.",
+      "search_cloud_files finds files by name, largest or untouched longest. open_cloud_file reads one, except in iCloud.",
       "organize_cloud_files moves, renames or trashes files. Put one cleanup in one request, so the person answers once.",
       "Report a change as done only when its status says so. undo_cloud_change reverses a whole request.",
     ],

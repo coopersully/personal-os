@@ -395,6 +395,13 @@ describe.sequential("workspace discovery and account preferences", () => {
       workspaceSearchQuerySchema.parse({ q: "older reply" }),
     );
     expect(page.items.map(({ title }) => title)).toEqual(["A conversation"]);
+    // Left to its own estimate, PostgreSQL reads every message here instead of asking the index.
+    await vi.waitFor(async () => {
+      const { rows } = await database.pool.query<{ scans: number }>(
+        "SELECT idx_scan::int AS scans FROM pg_stat_user_indexes WHERE indexrelname = 'mail_messages_search_idx'",
+      );
+      expect(rows[0]?.scans).toBeGreaterThan(0);
+    });
   });
 
   it.each(["calendar", "tasks", "mail", "finances"] as SearchableWorkspace[])(

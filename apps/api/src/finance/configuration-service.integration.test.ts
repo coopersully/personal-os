@@ -16,7 +16,7 @@ import {
 import { updateFinanceProfileInputSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
+import { createFinanceService } from "./service.js";
 
 describe.sequential("Finance configuration ownership and read purity", () => {
   let container: StartedPostgreSqlContainer;

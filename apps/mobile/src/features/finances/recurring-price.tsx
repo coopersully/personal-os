@@ -1,14 +1,9 @@
 import type { FinanceRecurringObligation } from "@personal-os/domain";
+import { addDays } from "@personal-os/domain";
 import { cashflowPage } from "./cashflow-data";
 import { useFinanceRead } from "./data";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { FinanceRow } from "./ui";
-
-const shift = (date: string, days: number) => {
-  const day = new Date(`${date}T12:00:00Z`);
-  day.setUTCDate(day.getUTCDate() + days);
-  return day.toISOString().slice(0, 10);
-};
 
 /** Asks about a charge that looks like a confirmed bill at another price. The bill keeps waiting
  * for the old price until the person answers. */
@@ -21,7 +16,7 @@ export function PriceSuggestion({ item }: { item: FinanceRecurringObligation }) 
     item.cadence !== "irregular" &&
     !!item.accountId &&
     !!due;
-  const from = due ? shift(due, -3) : "";
+  const from = due ? addDays(due, -3) : "";
   const monthly = ["monthly", "quarterly", "yearly"].includes(item.cadence);
   const query = useFinanceRead(
     ["bill-price", item.id, item.revision, due],
@@ -34,9 +29,9 @@ export function PriceSuggestion({ item }: { item: FinanceRecurringObligation }) 
           pending: false,
           from:
             item.lastObservedDate && item.lastObservedDate >= from
-              ? shift(item.lastObservedDate, 1)
+              ? addDays(item.lastObservedDate, 1)
               : from,
-          to: shift(due as string, monthly ? 7 : 3),
+          to: addDays(due as string, monthly ? 7 : 3),
           limit: 50,
         })
         // Only a hint: failing to load it must not hold back the page's own actions.

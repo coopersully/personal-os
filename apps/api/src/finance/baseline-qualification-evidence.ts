@@ -12,7 +12,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq, getTableColumns, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { financeActionFingerprint } from "../finance-action-identity.js";
+import { financeActionFingerprint } from "./action-identity.js";
 import type { FinanceTransaction } from "./context.js";
 
 export function baselinePeriod(month: string, timezone: string) {

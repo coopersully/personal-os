@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   createTaskListInputSchema,
   createTaskProjectInputSchema,
@@ -124,7 +124,7 @@ function ContainerForm({
       initializeListId(active.find((row) => row.kind === "inbox")?.id ?? active[0].id);
   }, [active, listId, initializeListId]);
   const fail = (error: unknown) => {
-    if (error instanceof ApiClientError && error.status === 409) {
+    if (isConflict(error)) {
       const parsed = taskOrganizationConflictSchema.safeParse(error.details);
       if (parsed.success) setConflict(parsed.data);
       else setStale(true);

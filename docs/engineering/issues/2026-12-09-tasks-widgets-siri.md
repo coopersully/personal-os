@@ -79,7 +79,7 @@ The corrected tests reject the switch and yield +15 minutes on both dates.
 - The shared verification runner returned exit 75 before starting the local PostgreSQL test
   and API type check. The earlier [hosted run](https://github.com/coopersully/personal-os/actions/runs/49000777902)
   passed the six Node shards and Node quality. Local results remain unverified.
-  - [ ] Run `pnpm exec vitest run --maxWorkers=1 apps/api/src/sharing-service.integration.test.ts`
+  - [ ] Run `pnpm exec vitest run --maxWorkers=1 apps/api/src/tasks/sharing-service.integration.test.ts`
     and `pnpm --filter @personal-os/api typecheck` under shared admission when available.
 - The published implementation at `3cf5a746` matched the local 14-file diff against
   `409f1dad`. GitGuardian passed. The [CI run](https://github.com/coopersully/personal-os/actions/runs/48999508922)

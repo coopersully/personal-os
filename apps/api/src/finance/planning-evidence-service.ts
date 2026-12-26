@@ -9,13 +9,12 @@ import {
   users,
 } from "@personal-os/database";
 import {
+  dateIn,
   type FinancePlanningEvidence,
   financeConfirmGoalPlanningEvidenceInputSchema,
   financeConfirmObligationPlanningEvidenceInputSchema,
   financePlanningEvidenceSchema,
   idSchema,
-  localDateAt,
-  localDateToIso,
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
@@ -108,7 +107,7 @@ export function createFinancePlanningEvidenceService({
       .for("share");
     if (!owner) throw new AppError("not_found", "Account not found.");
     try {
-      return localDateToIso(localDateAt(now(), owner.planningTimezone));
+      return dateIn(owner.planningTimezone, now());
     } catch {
       throw new AppError(
         "invalid_request",

@@ -1,8 +1,8 @@
 import { financeAccounts, financeTransactions, workspaceChatMessages } from "@personal-os/database";
 import { and, eq } from "drizzle-orm";
+import { workspaceChat } from "../../apps/api/src/agents/workspace-chat.js";
 import { drainFinanceChannelOutbox } from "../../apps/api/src/finance/channel-outbox.js";
 import { insertFinanceChatMessages } from "../../apps/api/src/finance/chat-messages.js";
-import { workspaceChat } from "../../apps/api/src/workspace-chat.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 describe("Shared workspace channel", () => {

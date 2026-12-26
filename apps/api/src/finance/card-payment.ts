@@ -1,3 +1,5 @@
+import { dayNumber } from "@personal-os/domain";
+
 const creditCardPaymentCategory = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 /** Categories that agree with the provider's label: a payment or a transfer, not a purchase. */
 const paymentCategories = new Set(["LOAN_PAYMENTS", "Transfers"]);
@@ -61,8 +63,6 @@ type CardPaymentRow = {
   transactionDate: string;
 };
 
-const day = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00Z`) / 86_400_000;
-
 /** A payment and the one card receipt it settled. */
 export type CardPaymentPair = { payment: string; receipt: string };
 
@@ -97,7 +97,7 @@ export function settleCardPayments(
   const compatible = (payment: CardPaymentRow, receipt: CardPaymentRow) =>
     payment.currencyCode === receipt.currencyCode &&
     receipt.amount === payment.amount &&
-    Math.abs(day(receipt.transactionDate) - day(payment.transactionDate)) <= windowDays;
+    Math.abs(dayNumber(receipt.transactionDate) - dayNumber(payment.transactionDate)) <= windowDays;
   for (const payment of funding) {
     const matches = receipts.filter((receipt) => compatible(payment, receipt));
     const receipt = matches[0];

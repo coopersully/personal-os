@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addDays } from "../time.js";
 
 /**
  * Whether an account's posted transactions explain the bank's own balance. The balance the bank
@@ -55,13 +56,9 @@ export type FinanceBalanceMovementInput = {
   pending: boolean;
 };
 
-const dayMs = 86_400_000;
-const shiftDay = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * dayMs).toISOString().slice(0, 10);
-
 /** The first day whose snapshots a reconciliation on `today` reads. */
 export function financeBalanceReconciliationStart(today: string) {
-  return shiftDay(today, -financeBalanceReconciliationWindowDays);
+  return addDays(today, -financeBalanceReconciliationWindowDays);
 }
 
 /** The last snapshot of each day stands for that day's closing balance. */
@@ -142,7 +139,7 @@ export function reconcileFinanceAccountBalance(input: {
   if (input.accountKind !== "cash" && input.accountKind !== "debt")
     return unverifiable("unsupported_kind");
   const start = financeBalanceReconciliationStart(input.today);
-  const settled = shiftDay(input.today, -financeBalanceReconciliationSettleDays);
+  const settled = addDays(input.today, -financeBalanceReconciliationSettleDays);
   const days = dailyCloses(input.snapshots, start, settled);
   const first = days[0];
   const last = days.at(-1);
@@ -202,14 +199,14 @@ export const financePeriodBalanceMarginDays = 10;
 /** The days whose snapshots and movements can prove a period. */
 export function financePeriodBalanceWindow(period: { from: string; through: string }) {
   return {
-    from: shiftDay(period.from, -financePeriodBalanceMarginDays),
-    through: shiftDay(period.through, financePeriodBalanceMarginDays),
+    from: addDays(period.from, -financePeriodBalanceMarginDays),
+    through: addDays(period.through, financePeriodBalanceMarginDays),
   };
 }
 
 /** The first planning day a period ending on `through` can be proven from bank balances. */
 export function financePeriodProvableOn(through: string) {
-  return shiftDay(through, 2 * financeBalanceReconciliationSettleDays);
+  return addDays(through, 2 * financeBalanceReconciliationSettleDays);
 }
 
 /**
@@ -239,13 +236,13 @@ export function reconcileFinanceBalancePeriod<T extends FinanceBalanceSnapshotIn
   const window = financePeriodBalanceWindow(input);
   const usable = (row: T) =>
     row.balanceCents !== null && !!input.currencyCode && row.currencyCode === input.currencyCode;
-  const openings = dailyCloses(input.snapshots, window.from, shiftDay(input.from, -1))
+  const openings = dailyCloses(input.snapshots, window.from, addDays(input.from, -1))
     .filter(usable)
     .toReversed();
-  const settled = shiftDay(input.today, -financeBalanceReconciliationSettleDays);
+  const settled = addDays(input.today, -financeBalanceReconciliationSettleDays);
   const closings = dailyCloses(
     input.snapshots,
-    shiftDay(input.through, financeBalanceReconciliationSettleDays),
+    addDays(input.through, financeBalanceReconciliationSettleDays),
     settled < window.through ? settled : window.through,
   )
     .filter(usable)

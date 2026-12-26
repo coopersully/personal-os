@@ -1287,14 +1287,14 @@ test("focused tests follow directories, API integration owners and dependent cli
   assert.deepEqual(
     featurePlan([
       "apps/web/src/features/calendar/event.tsx",
-      "apps/api/src/task-workspace-service.ts",
+      "apps/api/src/tasks/workspace-service.ts",
       "docs/issues/today/01.md",
     ]),
     {
       packages: ["api", "mobile", "web"],
       filters: [
-        "apps/api/src/sharing-service.integration.test.ts",
-        "apps/api/src/task-workspace-service.integration.test.ts",
+        "apps/api/src/tasks/sharing-service.integration.test.ts",
+        "apps/api/src/tasks/workspace-service.integration.test.ts",
         "apps/web/src/features/calendar/",
       ],
     },
@@ -1302,11 +1302,11 @@ test("focused tests follow directories, API integration owners and dependent cli
   for (const path of [
     "apps/mobile/src/features/auth/login.tsx",
     "apps/web/src/features/tasks/access.ts",
-    "apps/api/src/task-sharing-access.ts",
+    "apps/api/src/tasks/sharing-access.ts",
     "apps/api/src/task-new.ts",
-    "apps/api/src/task-service.ts",
-    "apps/api/src/task-project-service.ts",
-    "apps/api/src/finance-service.ts",
+    "apps/api/src/tasks/service.ts",
+    "apps/api/src/tasks/project-service.ts",
+    "apps/api/src/finance/service.ts",
     "apps/api/src/config.ts",
     "apps/api/src/task-migration.ts",
     "apps/mobile/src/features/tasks/../auth/login.ts",

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   financeAccounts,
   financeContextualQuestions,
@@ -17,6 +16,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { FinanceTransaction } from "./context.js";
 import {
@@ -30,9 +30,7 @@ import {
 } from "./contextual-question-store.js";
 import { lockFinanceExecutionOwner } from "./execution-owner-guard.js";
 import { resolveMaintenanceReviewQuestion } from "./review-action-service.js";
-
 import { minimalSmsQuestionPrompt } from "./review-prompt.js";
-
 import { resolveActionNotification, resolveSmsApproval } from "./sms-approval-service.js";
 
 const batchSchema = z.array(financeHumanWorkRefSchema).min(1).max(100);
@@ -236,9 +234,7 @@ export function financeRunAttentionWork(
   resolutionId: string | null = null,
 ): FinanceHumanWorkRef {
   const scope = maintenanceScopeSchema.parse(run.scope);
-  const digest = createHash("sha256")
-    .update(JSON.stringify(["finance-attention:v1", run.userId, scope]))
-    .digest("hex");
+  const digest = sha256Json(["finance-attention:v1", run.userId, scope]);
   const variant = ((Number.parseInt(digest[16] ?? "0", 16) & 3) | 8).toString(16);
   const id = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-${variant}${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
   const basis = attentionBasis(run);
@@ -247,16 +243,12 @@ export function financeRunAttentionWork(
     kind: "repair",
     id,
     revision: run.id,
-    actionRevision: `sha256:${createHash("sha256")
-      .update(
-        JSON.stringify([
-          "finance-attention-action:v2",
-          basis.recovery,
-          resolutionId,
-          basis.targets,
-        ]),
-      )
-      .digest("hex")}`,
+    actionRevision: `sha256:${sha256Json([
+      "finance-attention-action:v2",
+      basis.recovery,
+      resolutionId,
+      basis.targets,
+    ])}`,
   };
 }
 

@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import {
   type FinanceAccount,
   type FinancePayrollChange,
@@ -19,7 +19,8 @@ import { actionToast, dismissToast, type ToastId } from "../../components/action
 import { byDisplayName } from "../../lib/display-order";
 import { spacing } from "../../theme";
 import { Field } from "../tasks/ui";
-import { amountCents, useCurrentSession } from "./budget-write";
+import { amountCents } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { wholeMoney } from "./money-pictures";
 import { formatLocalDate } from "./presentation";
@@ -236,7 +237,7 @@ function SalaryEditor({
       setEditing(false);
       actionToast("Gross salary saved").success({ id });
     } catch (error) {
-      if (current() && error instanceof ApiClientError && error.status === 409) {
+      if (current() && isConflict(error)) {
         setConflict("reload");
         await reload(id);
         return;

@@ -2,19 +2,19 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { createApp, type PersonalOsApp } from "./app.js";
+import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./auth/waitlist.js";
 import { loadConfig } from "./config.js";
-import { financeReconciliationDiagnostic } from "./finance-reconciliation-errors.js";
+import { financeReconciliationDiagnostic } from "./finance/reconciliation-errors.js";
 import { jobFailureLine } from "./job-failure.js";
 import { knowledgePurgeFailureLine } from "./knowledge/purge-service.js";
-import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa-fixture-clock.js";
+import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa/fixture-clock.js";
 import {
   closeNodeHttpServer,
   createRuntimeLifecycle,
   shutdownApiRuntime,
 } from "./runtime-lifecycle.js";
-import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
 import { ensureMailSearchIndex } from "./workspace-search/mail-index.js";
 
 const config = loadConfig(process.env);
@@ -35,7 +35,7 @@ let lastFixtureDay: string | undefined;
 async function refreshLocalDemo(): Promise<void> {
   if (!qaFixtureClockEnabled(process.env, config.databaseUrl)) return;
   const now = new Date();
-  const day = localDateToIso(localDateAt(now, "America/New_York"));
+  const day = dateIn("America/New_York", now);
   if (lastFixtureDay === day) return;
   try {
     const result = await refreshQaFinanceFixtures(database.db, now);

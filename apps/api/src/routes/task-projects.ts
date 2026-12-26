@@ -9,7 +9,7 @@ import {
   updateTaskProjectInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createTaskProjectService } from "../task-project-service.js";
+import type { createTaskProjectService } from "../tasks/project-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
 

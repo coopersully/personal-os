@@ -1,5 +1,5 @@
 import type { CalendarEvent, UpdateEventInput } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import type { CalendarDestination, CalendarView } from "../navigation/calendar.js";
 
 /*
@@ -9,7 +9,7 @@ import type { CalendarDestination, CalendarView } from "../navigation/calendar.j
  * keep the revision they opened with, send only what the person changed, and return to the
  * date and occurrence they were editing.
  *
- * Server behavior this contract relies on (apps/api/src/calendar-service.ts):
+ * Server behavior this contract relies on (apps/api/src/calendar/service.ts):
  * - `expectedUpdatedAt` is a compare-and-set on the event record; a mismatch is 409 `conflict`
  *   with `details.currentUpdatedAt`. `expectedBlockUpdatedAtById` does the same for every busy
  *   block the save would rewrite.
@@ -136,7 +136,7 @@ export function calendarOccurrenceDate(
   timeZone: string,
 ) {
   if (occurrence.allDay && occurrence.provider !== "local") return occurrence.startsAt.slice(0, 10);
-  return localDateToIso(localDateAt(new Date(occurrence.startsAt), timeZone));
+  return dateIn(timeZone, new Date(occurrence.startsAt));
 }
 
 /**

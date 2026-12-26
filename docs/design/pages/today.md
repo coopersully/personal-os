@@ -68,7 +68,7 @@ inbox. The morning and evening charts remain voluntary rituals.
 
 ### Glance selection in the first P9 slice
 
-The [glance service](../../../apps/api/src/today-glance-service.ts) orders distinct rows from
+The [glance service](../../../apps/api/src/today/glance-service.ts) orders distinct rows from
 the current workspace reads before taking five. Mail supplies a limited list and a separate
 reply count. A coordinator may explain the selected rows and reorder ties. An invalid or
 missing ranking leaves the fixed order intact. With an agent, the response includes all

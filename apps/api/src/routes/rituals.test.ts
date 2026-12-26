@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { AppError } from "../errors.js";
-import type { createRitualService } from "../ritual-service.js";
+import type { createRitualService } from "../today/ritual-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerRitualRoutes } from "./rituals.js";
 

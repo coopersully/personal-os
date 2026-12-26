@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -22,6 +21,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError, isUniqueViolation } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -48,9 +48,7 @@ const tagWriteScopes: AccessScope[] = ["knowledge:read", "knowledge:write"];
 const defaultIndexLimit = 100;
 
 function tagRequestHash(principal: Principal, operation: string, input: unknown) {
-  return createHash("sha256")
-    .update(JSON.stringify({ actorId: principal.actorId, operation, input }))
-    .digest("hex");
+  return sha256Json({ actorId: principal.actorId, operation, input });
 }
 
 async function findTag(tx: KnowledgeTransaction, userId: string, name: string) {

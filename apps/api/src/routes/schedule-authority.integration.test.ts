@@ -11,7 +11,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
 import { createApp } from "../app.js";
-import { createAuthService } from "../auth-service.js";
+import { createAuthService } from "../auth/service.js";
 import { loadConfig } from "../config.js";
 
 describe.sequential("schedule authority at settlement", () => {

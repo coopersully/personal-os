@@ -1,13 +1,15 @@
 import type { FinanceCategory, FinanceScenarioResult } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, PaddedSurfaceRows, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
 import {
@@ -19,8 +21,8 @@ import {
   scenarioInput,
   scenarioMoneyFields,
 } from "./cashflow-rules";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
-import { localToday } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 /** Scenario amounts carry no currency of their own, so none is shown beside them. */
@@ -265,14 +267,14 @@ function ScenarioResult({
 
 /** Compares fixed monthly assumptions side by side. Nothing here changes the live plan. */
 export function FinanceScenarios() {
-  const { api, owner, timezone } = useFinance();
+  const { api, timezone } = useFinance();
   const keyboardOffset = useFormKeyboardOffset();
   const categories = useFinanceRead(["categories"], (client) => client.getFinanceCategories());
   const [drafts, setDrafts] = useState(() => [
     newScenarioDraft(randomUUID(), "Current assumptions"),
     newScenarioDraft(randomUUID(), "Alternative"),
   ]);
-  const [asOf, setAsOf] = useState<string | null>(timezone ? localToday(timezone) : null);
+  const [asOf, setAsOf] = useState<string | null>(timezone ? dateIn(timezone) : null);
   const [horizon, setHorizon] = useState("12");
   const [pending, setPending] = useState(false);
   const [compared, setCompared] = useState<{
@@ -281,15 +283,8 @@ export function FinanceScenarios() {
     result: FinanceScenarioResult;
   } | null>(null);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
+  const current = useCurrentSession();
   const prepared = scenarioInput(drafts, asOf, horizon);
   const signature = JSON.stringify({ drafts, asOf, horizon });
   async function compare() {
@@ -300,11 +295,11 @@ export function FinanceScenarios() {
     const sent = signature;
     try {
       const result = await api.compareFinanceScenarios(prepared.input);
-      if (!active.current || currentOwner.current !== owner) return void dismissToast(id);
+      if (!current()) return void dismissToast(id);
       setCompared({ signature: sent, horizon: prepared.input.horizonMonths, result });
       actionToast("Comparison ready").success({ id });
     } catch {
-      if (!active.current || currentOwner.current !== owner) return void dismissToast(id);
+      if (!current()) return void dismissToast(id);
       actionToast("Couldn’t compare these scenarios. Your entries are still here.").error({ id });
     } finally {
       lock.current = false;

@@ -24,9 +24,9 @@ Follows the [December 25 bug sweep](bug-sweep-2026-12-25.md). Cooper asked for t
 
 ## Evidence
 
-- `apps/api/src/account-email.integration.test.ts`: missing, wrong and right password; the notice through an
+- `apps/api/src/auth/account-email.integration.test.ts`: missing, wrong and right password; the notice through an
   outage; an unconfirmed address; a late reset link; the sign-in limit, its exception and its reset.
-- `apps/api/src/auth-entitlements.integration.test.ts`: reset limits, and agents ended only when asked.
+- `apps/api/src/auth/entitlements.integration.test.ts`: reset limits, and agents ended only when asked.
 - `apps/mobile`: `profile-mounted.test.tsx` and `session-screens.test.tsx`. The reset page was also looked at
   in a browser at phone and desktop size.
 

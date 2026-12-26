@@ -5,9 +5,7 @@ import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Copy as SharedCopy } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
-import { Arrive } from "../../components/motion";
 import { Segments as SharedSegments } from "../../components/segments";
-import { radius, spacing, useTheme } from "../../theme";
 import { eventPlace, eventTimeLabel, fallbackEventColor } from "./logic";
 import { rememberOccurrence } from "./opened-occurrence";
 
@@ -53,22 +51,7 @@ export function CalendarDot({ color }: { color: string }) {
   );
 }
 
-export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
-  const t = useTheme();
-  return (
-    <Arrive
-      style={{
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: rows ? 2 : spacing.lg,
-        gap: rows ? 0 : spacing.md,
-      }}
-    >
-      {children}
-    </Arrive>
-  );
-}
+export { Card } from "../../components/card";
 
 export function Copy({ children }: PropsWithChildren) {
   return <SharedCopy secondary>{children}</SharedCopy>;

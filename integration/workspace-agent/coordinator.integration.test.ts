@@ -1,7 +1,7 @@
 import { automationHostSchedules, reminders, workspaceChatMessages } from "@personal-os/database";
 import { coordinatorHostScopes, specialistWorkspaceSchema } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
-import { createCoordinatorHostService } from "../../apps/api/src/coordinator-host-service.js";
+import { createCoordinatorHostService } from "../../apps/api/src/agents/coordinator-host-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 describe("Coordinator host", () => {

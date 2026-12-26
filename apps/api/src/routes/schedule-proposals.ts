@@ -30,8 +30,8 @@ import {
   accountEntitlementFields,
   accountEntitlements,
   unrestricted,
-} from "../account-entitlements.js";
-import { readCalendarAvailability } from "../calendar-availability.js";
+} from "../auth/account-entitlements.js";
+import { readCalendarAvailability } from "../calendar/availability.js";
 import {
   bindCalendarProposal,
   fixedRepairReason,
@@ -44,11 +44,11 @@ import {
   repairCurrent,
   type StoredProposal,
   slotHasPassed,
-} from "../calendar-repair.js";
-import type { createCalendarService } from "../calendar-service.js";
+} from "../calendar/repair.js";
+import type { createCalendarService } from "../calendar/service.js";
 import { AppError } from "../errors.js";
-import type { createTaskService } from "../task-service.js";
-import { projectIsShared } from "../task-sharing-access.js";
+import type { createTaskService } from "../tasks/service.js";
+import { projectIsShared } from "../tasks/sharing-access.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, parseOptionalBody, personOrDirectedAgent, requireScope } from "./support.js";
 

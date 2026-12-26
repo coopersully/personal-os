@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { financeActionFingerprint } from "../finance-action-identity.js";
 import type { Principal } from "../types.js";
+import { financeActionFingerprint } from "./action-identity.js";
 import {
   isActiveBudgetAction,
   requireActiveBudgetAuthority,

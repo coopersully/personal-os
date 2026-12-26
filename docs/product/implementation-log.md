@@ -21,6 +21,15 @@
 - Agents read and write pages with `notes:read` and `notes:write`, and never see a page hidden from them.
 - Needs a new iPhone build. See the [checklist](../issues/notes-workspace.md).
 
+## 2026-12-26 — The codebase by area
+
+- The old web interface is gone. `apps/web` keeps the site, downloads, the Mac app's own Settings and the
+  detailed Finance tools.
+- The API, its routes and the database schema each have a folder per area, and the Finance service is 22
+  parts instead of one file. Nothing a person sees changes.
+- Migration 0297 indexes 13 references, so clearing old email is quicker. See the
+  [checklist](../issues/codebase-cleanup.md).
+
 ## 2026-12-25 — Toasts you can read on iPhone
 
 - Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a

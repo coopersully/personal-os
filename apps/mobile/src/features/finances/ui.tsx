@@ -12,6 +12,7 @@ import {
 import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Card } from "../../components/card";
 import { Chevron } from "../../components/chevron";
 import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
@@ -23,7 +24,7 @@ import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
 import { useShown } from "../../navigation/shown";
-import { radius, spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { FinanceBrowserAction } from "./browser-action";
 import { useFinanceRefresh } from "./data";
 
@@ -190,22 +191,7 @@ export function Section({
     </Arrive>
   );
 }
-export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
-  const t = useTheme();
-  return (
-    <Arrive
-      style={{
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: rows ? 2 : spacing.lg,
-        gap: rows ? 0 : spacing.md,
-      }}
-    >
-      {children}
-    </Arrive>
-  );
-}
+export { Card };
 export function FinanceRow({
   title,
   subtitle,

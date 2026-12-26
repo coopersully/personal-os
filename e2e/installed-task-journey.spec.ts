@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import {
   assertJourneyStart,
   assertSingleCompletion,

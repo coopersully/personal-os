@@ -46,7 +46,7 @@ Owner: Cooper. Approved in full December 25, 2026, from the
 - Rules and wording: `packages/domain/src/computers.test.ts`.
 - Pairing, reports, actions, access and answers against PostgreSQL:
   `apps/api/src/routes/computers.integration.test.ts`.
-- Both reporters: `apps/api/src/computer-reporter.test.ts`. They run with stand-ins for macOS and Windows,
+- Both reporters: `apps/api/src/computers/reporter.test.ts`. They run with stand-ins for macOS and Windows,
   so they do not prove a real computer. The Windows ones are skipped where PowerShell is missing.
 - Two independent reviews of the first candidate, December 25, 2026. They found that no Mac could send a
   wake-up, no PC could report, and that a question could show other files than the ones it cleared. All

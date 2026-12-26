@@ -17,9 +17,8 @@ import type {
 } from "@personal-os/domain";
 import {
   calendarShowsTasksAndRemindersByDefault,
+  dateIn,
   getDefaultWorkspacePreferences,
-  localDateAt,
-  localDateToIso,
   parseLocalDate,
 } from "@personal-os/domain";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -144,7 +143,7 @@ export function useToday(timeZone: string | undefined): LocalDate | null {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     if (!timeZone) return;
-    const day = (at: Date) => localDateToIso(localDateAt(at, timeZone));
+    const day = (at: Date) => dateIn(timeZone, at);
     // Read every minute, not timed for midnight: a timer stands still while a Mac sleeps.
     const timer = setInterval(
       () => setNow((read) => (day(read) === day(new Date()) ? read : new Date())),
@@ -158,7 +157,7 @@ export function useToday(timeZone: string | undefined): LocalDate | null {
     });
     return () => listener.remove();
   }, []);
-  const iso = timeZone ? localDateToIso(localDateAt(now, timeZone)) : null;
+  const iso = timeZone ? dateIn(timeZone, now) : null;
   // A stable object per calendar date keeps dependent memos and query keys quiet.
   return useMemo(() => (iso ? parseLocalDate(iso) : null), [iso]);
 }

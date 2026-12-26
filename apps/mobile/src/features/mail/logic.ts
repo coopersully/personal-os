@@ -8,9 +8,9 @@ import type {
 } from "@personal-os/domain";
 import {
   addLocalDays,
+  dateIn,
   localDateAt,
   localDateTimeToUtc,
-  localDateToIso,
   sameLocalDate,
   wordList,
 } from "@personal-os/domain";
@@ -257,7 +257,7 @@ export function planningZone(stored: string | null | undefined) {
 
 /** The planning time zone's calendar day at a moment, as the date picker holds it. */
 export function pickerDay(date: Date, timeZone: string) {
-  return localDateToIso(localDateAt(date, timeZone));
+  return dateIn(timeZone, date);
 }
 
 /**

@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { renderMailMime } from "@personal-os/connectors";
 import type { Pool } from "pg";
 import { expect } from "vitest";
+import { sha256 } from "../digest.js";
 import {
   cancelMailDelivery,
   type MailDeliveryCurrent,
@@ -57,20 +58,19 @@ export async function invoiceDeliveryJourney(
     await a.query(
       `CREATE TABLE ${table} (kind text, id text, record jsonb, current jsonb, PRIMARY KEY(kind,id))`,
     );
-    const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
     const descriptor = (bytes: Buffer, revision: string) => ({
       id: "invoice",
       ownerId: selected.ownerId,
       objectRevision: revision,
       size: bytes.length,
-      contentHash: digest(bytes),
+      contentHash: sha256(bytes),
       filename: "invoice.pdf",
       contentType: "application/pdf",
       uploadComplete: true,
     });
     const parentEvidence = await selected.readParent();
     const parentRevision = (value: InvoiceParentEvidence) =>
-      digest(Buffer.from(JSON.stringify(value)));
+      sha256(Buffer.from(JSON.stringify(value)));
     const transport = (value: InvoiceParentEvidence) => ({
       providerRevision: value.providerRevision,
       rfcMessageId: value.rfcMessageId,

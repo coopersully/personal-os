@@ -7,12 +7,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Button } from "../../components/detail-content";
 import { hasPictures } from "../../components/picture-screen";
-import {
-  BudgetReviewPhone,
-  refreshReferenceData,
-  useBudgetReview,
-  useMountedReference,
-} from "./budget-review";
+import { useMounted } from "../../lib/use-mounted";
+import { BudgetReviewPhone, refreshReferenceData, useBudgetReview } from "./budget-review";
 
 import { useCategoryIcon } from "./category-look";
 import { ContextualQuestionReference } from "./contextual-answer";
@@ -211,7 +207,7 @@ function BatchReference({ id }: { id: string }) {
             (item.kind === "review" && item.action === "recategorize")) &&
           !categories.data?.some((category) => category.id === item.categoryId),
       ));
-  const active = useMountedReference();
+  const active = useMounted();
   const blocker = batch ? financeReviewBatchApprovalBlocker(batch) : null;
   const cancellation = useRef<AbortController | null>(null);
   const busy = useRef(false);

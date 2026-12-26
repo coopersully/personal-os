@@ -12,9 +12,9 @@ import {
 } from "@personal-os/database";
 import { automationHostScheduleSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { workspaceChat } from "../agents/workspace-chat.js";
 import { migrationsWithout } from "../test-migrations.js";
 import type { Principal } from "../types.js";
-import { workspaceChat } from "../workspace-chat.js";
 import { createFinanceConversationService } from "./conversation-persistence.js";
 import { recordFinanceConversationAcceptedAnswer } from "./conversation-service.js";
 import { createFinanceConversationUnreadService } from "./conversation-unread-service.js";

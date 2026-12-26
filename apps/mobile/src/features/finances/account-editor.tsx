@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import {
   type FinanceAccount,
   type FinanceAccountKind,
@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, type TextInputProps, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -18,11 +18,13 @@ import { EnumChoice } from "../../components/forms/enum-choice";
 import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingLabel } from "../../components/settings-row-content";
+import { useMounted } from "../../lib/use-mounted";
 import { spacing, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { type CsvProvider, csvFed, csvProviders } from "./csv-import";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { ManualCreationGate } from "./manual-creation";
 import { confirmedRejection, parseBalance } from "./mutations";
@@ -132,16 +134,8 @@ function AccountForm({
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -219,7 +213,7 @@ function AccountForm({
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This account changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
             ? "Couldn’t save this account. Your draft is still here."

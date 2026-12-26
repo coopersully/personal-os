@@ -1,4 +1,5 @@
 import type { FinanceSpendingDailyBin, FinanceSpendingDashboard } from "@personal-os/domain";
+import { addDays } from "@personal-os/domain";
 
 /** Only source timestamps can establish an hour; date-only records stay unassigned. */
 export function spendingHourlyBins(dashboard: FinanceSpendingDashboard) {
@@ -45,7 +46,6 @@ export function spendingHourlyBins(dashboard: FinanceSpendingDashboard) {
 const dayMs = 86_400_000;
 const date = (value: string) => new Date(`${value}T12:00:00Z`);
 const iso = (value: Date) => value.toISOString().slice(0, 10);
-const shift = (value: string, days: number) => iso(new Date(date(value).getTime() + days * dayMs));
 export function rhythmGrain(from: string, through: string) {
   const days = Math.round((date(through).getTime() - date(from).getTime()) / dayMs) + 1;
   return days === 1
@@ -77,7 +77,7 @@ export function spendingRhythmBins(
     const current = date(bin.date);
     const start =
       grain === "Weekly"
-        ? shift(bin.date, -((current.getUTCDay() + (weekStartsOn === "monday" ? 6 : 0)) % 7))
+        ? addDays(bin.date, -((current.getUTCDay() + (weekStartsOn === "monday" ? 6 : 0)) % 7))
         : grain === "Monthly"
           ? `${bin.date.slice(0, 7)}-01`
           : grain === "Yearly"
@@ -85,7 +85,7 @@ export function spendingRhythmBins(
             : bin.date;
     const end =
       grain === "Weekly"
-        ? shift(start, 6)
+        ? addDays(start, 6)
         : grain === "Monthly"
           ? iso(new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 0, 12)))
           : grain === "Yearly"

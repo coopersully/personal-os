@@ -447,7 +447,7 @@ notices). Native push allows `NATIVE_PUSH_HOURLY_LIMIT` (4) per hour and `NATIVE
 per-person `native_push_charges` ledger so logout or re-enrollment never resets it; a delivery
 over the ceiling ends `suppressed` with `push_budget_exhausted` and is never sent later, so a
 backlog held by quiet hours cannot arrive as a burst. SMS, agent texts and nohmi notices together,
-allows `SMS_LIMITS` in `apps/api/src/texting-service.ts`: 5 per minute, 6 per hour, 15 per rolling
+allows `SMS_LIMITS` in `apps/api/src/texting/service.ts`: 5 per minute, 6 per hour, 15 per rolling
 day and 40 segments per day. Setting `NATIVE_PUSH_ENABLED=false` or `TEXTING_ENABLED=false` and
 restarting the API stops each channel outright; disconnecting Texting in Settings or through the
 `disconnect_texting` MCP tool stops SMS for one person without a deploy. Read the Dec 18 incident
@@ -548,7 +548,7 @@ providers and local PostgreSQL have exercised it.
 ## Computers and their reporter
 
 A script on each of the person's computers calls nohmi; nohmi never connects to a computer. Code:
-`apps/api/reporter/`, `apps/api/src/computer-service.ts` and `apps/api/src/routes/computers.ts`.
+`apps/api/reporter/`, `apps/api/src/computers/service.ts` and `apps/api/src/routes/computers.ts`.
 
 | Concern | Answer |
 | --- | --- |

@@ -3,6 +3,7 @@ import { type Database, users } from "@personal-os/database";
 import {
   classifyFinanceReviewBacklog,
   countFinanceReviewBacklogItem,
+  dateIn,
   emptyFinanceReviewBacklogCounts,
   type FinanceReviewBacklogAssessment,
   type FinanceReviewBacklogItem,
@@ -13,11 +14,10 @@ import {
   financeReviewBacklogPageSchema,
   financeReviewBacklogPeriod,
   financeReviewBacklogQuerySchema,
-  localDateAt,
-  localDateToIso,
 } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { financeSpendingLocalDate } from "./spending-local-date.js";
@@ -60,7 +60,6 @@ const cursorSchema = z
   })
   .strict();
 type Row = { key: string; transaction: string | null; review: string | null };
-const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
 function itemValue(row: Row, month: string, timezone: string): FinanceReviewBacklogItem {
   const transaction = row.transaction ? transactionSchema.parse(JSON.parse(row.transaction)) : null;
@@ -171,12 +170,12 @@ function itemValue(row: Row, month: string, timezone: string): FinanceReviewBack
       : null,
     // Full database JSON text retains timestamp microseconds and all decision-relevant fields.
     // Version the hashing contract; never substitute a contextual revision alone.
-    fingerprint: digest(
+    fingerprint: sha256(
       JSON.stringify(["finance-review-backlog:v1", row.key, row.transaction, row.review]),
     ),
     provenance: {
-      transactionFingerprint: row.transaction ? digest(row.transaction) : null,
-      reviewFingerprint: row.review ? digest(row.review) : null,
+      transactionFingerprint: row.transaction ? sha256(row.transaction) : null,
+      reviewFingerprint: row.review ? sha256(row.review) : null,
       expectedTransactionUpdatedAt: transaction
         ? new Date(transaction.updated_at).toISOString()
         : null,
@@ -234,7 +233,7 @@ export function createFinanceReviewBacklogService(
         const timezone = owner.planningTimezone;
         let month: string;
         try {
-          month = localDateToIso(localDateAt(asOf, timezone)).slice(0, 7);
+          month = dateIn(timezone, asOf).slice(0, 7);
         } catch {
           throw new AppError(
             "invalid_request",

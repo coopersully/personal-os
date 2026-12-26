@@ -1,9 +1,10 @@
+import { dateIn } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
-import { spendingPeriod, spendingToday } from "./spending-period";
+import { spendingPeriod } from "./spending-period";
 
 describe("Spending calendar periods", () => {
   it("uses saved time zone around a UTC date boundary", () => {
-    expect(spendingToday("America/New_York", new Date("2026-03-09T01:00:00Z"))).toBe("2026-03-08");
+    expect(dateIn("America/New_York", new Date("2026-03-09T01:00:00Z"))).toBe("2026-03-08");
   });
   it("keeps local calendar weeks across DST with configured week start", () => {
     expect(spendingPeriod("week", "2026-03-08", "monday")).toEqual({

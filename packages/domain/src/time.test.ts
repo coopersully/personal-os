@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDays,
+  dateIn,
+  daysBetween,
+  daysInRange,
   finalDayOfMonth,
   formatDateWithOrdinal,
   localDateToIso,
@@ -50,4 +54,25 @@ it.each([
   ["2026-12", "2026-12-31"],
 ])("ends %s on %s", (month, expected) => {
   expect(finalDayOfMonth(month)).toBe(expected);
+});
+
+describe("ISO calendar date math", () => {
+  it("moves across months, leap days and daylight saving changes", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
+    expect(addDays("2026-03-07", 2)).toBe("2026-03-09");
+  });
+
+  it("counts days between dates, and separately with both ends included", () => {
+    expect(daysBetween("2026-02-27", "2026-03-01")).toBe(2);
+    expect(daysBetween("2026-03-01", "2026-02-27")).toBe(-2);
+    expect(daysInRange("2026-02-27", "2026-03-01")).toBe(3);
+    expect(daysInRange("2026-02-27", "2026-02-27")).toBe(1);
+  });
+
+  it("reads the date where the person is, not in UTC", () => {
+    const lateEvening = new Date("2026-11-04T03:30:00Z");
+    expect(dateIn("America/New_York", lateEvening)).toBe("2026-11-03");
+    expect(dateIn("Asia/Tokyo", lateEvening)).toBe("2026-11-04");
+  });
 });

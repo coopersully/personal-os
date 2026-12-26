@@ -6,7 +6,7 @@ import {
   removeMemberInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createSharingService } from "../sharing-service.js";
+import type { createSharingService } from "../tasks/sharing-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireFeatureAccess } from "./support.js";
 

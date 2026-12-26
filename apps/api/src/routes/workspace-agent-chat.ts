@@ -6,10 +6,10 @@ import {
   workspaceChatTurnSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
+import type { createWorkspaceAgentHostService } from "../agents/workspace-agent-host-service.js";
+import { missingScope } from "../auth/google-agent-access.js";
 import { AppError } from "../errors.js";
-import { missingScope } from "../google-agent-access.js";
 import type { AppEnv } from "../types.js";
-import type { createWorkspaceAgentHostService } from "../workspace-agent-host-service.js";
 import { parseBody, requireScope } from "./support.js";
 
 type ChannelHost = {

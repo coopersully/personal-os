@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type ConfirmFinanceSetupDraftInput,
   type FinanceBudgetVersion,
@@ -29,8 +29,9 @@ import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { Field } from "../tasks/ui";
 import { accountStructure, accountsInOrder } from "./account-kind";
-import { amountCents, monthName, useCurrentSession, writeFailure } from "./budget-write";
+import { amountCents, monthName, writeFailure } from "./budget-write";
 import { cashflowPage } from "./cashflow-data";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -1226,7 +1227,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     if (uncertain) void recovery.refetch();
     else {
       if (intent) setResolvedAttempt(intent.approve);
-      if (error instanceof ApiClientError && error.status === 409) reviewChangedBudget(versionId);
+      if (isConflict(error)) reviewChangedBudget(versionId);
     }
     actionToast(
       !uncertain && confirmedRejection(error)

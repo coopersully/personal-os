@@ -7,7 +7,7 @@ import {
   updateHabitInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createHabitService } from "../habit-service.js";
+import type { createHabitService } from "../tasks/habit-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { assertDirectedAgent, parseBody, personOrDirectedAgent, requireScope } from "./support.js";
 

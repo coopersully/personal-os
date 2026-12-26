@@ -27,15 +27,15 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq, sql } from "drizzle-orm";
 import { createApp } from "../app.js";
 import { loadConfig } from "../config.js";
-import { createFinanceNotificationDispatcher } from "../finance-notification-runtime.js";
 import { encryptJson } from "../security.js";
-import { bindInboundReply, createTextReplyBindings } from "../texting-reply-binding.js";
-import { createTextingService } from "../texting-service.js";
-import { createSmsAdmission, isTextingSmsRetryableError } from "../texting-sms-admission.js";
+import { bindInboundReply, createTextReplyBindings } from "../texting/reply-binding.js";
+import { createTextingService } from "../texting/service.js";
+import { createSmsAdmission, isTextingSmsRetryableError } from "../texting/sms-admission.js";
 import type { Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
 import { createInboxService } from "./inbox-service.js";
+import { createFinanceNotificationDispatcher } from "./notification-runtime.js";
 import {
   issueMaintenanceReviewQuestion,
   resolveMaintenanceReviewQuestion,

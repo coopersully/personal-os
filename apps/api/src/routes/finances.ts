@@ -81,12 +81,17 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
+import type { createFinanceActionService, SupportedActionKind } from "../finance/action-service.js";
 import type { createFinanceBudgetBaselineQualificationService } from "../finance/baseline-qualification-service.js";
 import type { createFinanceBudgetPolicyService } from "../finance/budget-policy-service.js";
+import type { FinanceChallengeService } from "../finance/challenge-service.js";
 import { loadFinanceAuthorization } from "../finance/context.js";
 import type { createFinanceContextualQuestionService } from "../finance/contextual-question-service.js";
 import type { createFinanceDiagnosticsService } from "../finance/diagnostics-service.js";
 import type { createFinanceMaintenanceIntentService } from "../finance/maintenance-intent-service.js";
+import type { FinanceMaintenanceService } from "../finance/maintenance-service.js";
+import type { FinancePeriodReviewService } from "../finance/period-review-service.js";
+import type { createFinancePlaybookService } from "../finance/playbook-service.js";
 import type { createFinancePositionService } from "../finance/position-service.js";
 import {
   buildFinancePeriodReviewResult,
@@ -94,16 +99,11 @@ import {
 } from "../finance/presentation-service.js";
 import type { createFinanceReviewBacklogService } from "../finance/review-backlog-service.js";
 import type { createFinanceReviewBatchService } from "../finance/review-batch-service.js";
+import { compareFinanceScenarios } from "../finance/scenario-service.js";
+import type { createFinanceService } from "../finance/service.js";
 import type { createFinanceSpendingService } from "../finance/spending-service.js";
+import type { FinanceStatusService } from "../finance/status-service.js";
 import { requireEditRevision } from "../finance/transaction-edit.js";
-import type { createFinanceActionService, SupportedActionKind } from "../finance-action-service.js";
-import type { FinanceChallengeService } from "../finance-challenge-service.js";
-import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
-import type { FinancePeriodReviewService } from "../finance-period-review-service.js";
-import type { createFinancePlaybookService } from "../finance-playbook-service.js";
-import { compareFinanceScenarios } from "../finance-scenario-service.js";
-import type { createFinanceService } from "../finance-service.js";
-import type { FinanceStatusService } from "../finance-status-service.js";
 import type { KnowledgeWorkflowMemory } from "../knowledge/workflow-memory.js";
 import { hashToken } from "../security.js";
 import type { AppEnv, Principal } from "../types.js";

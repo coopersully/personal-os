@@ -1,3 +1,5 @@
+import { dayNumber } from "@personal-os/domain";
+
 type ReturnedPaymentRow = {
   accountId: string;
   amount: number;
@@ -17,7 +19,6 @@ export type ReturnedPaymentPair = { payment: string; returned: string };
 
 const returnedWording =
   /\breturn(?:ed)?\b.*\b(?:wire|ach|transfer|payment)\b|\b(?:wire|ach|transfer|payment)\s+return(?:ed)?\b/i;
-const day = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00Z`) / 86_400_000;
 const direction = (row: ReturnedPaymentRow) => row.providerDirection ?? row.direction;
 
 /**
@@ -37,7 +38,7 @@ export function returnedPaymentPairs(
     (row) => direction(row) === "expense" && row.providerCategory === "TRANSFER_OUT",
   );
   const compatible = (payment: ReturnedPaymentRow, credit: ReturnedPaymentRow) => {
-    const days = day(credit.transactionDate) - day(payment.transactionDate);
+    const days = dayNumber(credit.transactionDate) - dayNumber(payment.transactionDate);
     return (
       payment.accountId === credit.accountId &&
       payment.amount === credit.amount &&

@@ -1,6 +1,6 @@
 ---
 name: personal-os-database
-description: Safely evolve nohmi PostgreSQL storage with Drizzle. Use when modifying `packages/database/src/schema.ts`, adding SQL migrations, changing repositories or persistence models, or reviewing migration safety.
+description: Safely evolve nohmi PostgreSQL storage with Drizzle. Use when modifying the tables in `packages/database/src/schema/`, adding SQL migrations, changing repositories or persistence models, or reviewing migration safety.
 ---
 
 # personal-os database
@@ -14,7 +14,7 @@ generated SQL, and migration journal must describe the same release transition.
 ## Make a safe change
 
 1. Model the invariant in `packages/domain` when it is shared beyond storage.
-2. Update `packages/database/src/schema.ts` and create one atomic migration for
+2. Update the owning file in `packages/database/src/schema/` (`schema.ts` only lists them) and create one atomic migration for
    the independently deployable integrity change.
 3. Review generated SQL for locking, casts, defaults, foreign-key order,
    indexes, and preservation of existing values.

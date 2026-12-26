@@ -11,20 +11,17 @@ import {
   formatStorage,
 } from "@personal-os/domain";
 import { type Href, router, useLocalSearchParams } from "expo-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Pressable, Text, View } from "react-native";
-import Svg from "react-native-svg";
 import { actionToast } from "../../components/action-toast";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import type { RowAction } from "../../components/row-action-button";
-import { Screen } from "../../components/screen";
 import { relativeTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { DecisionStack } from "../decisions/decision-stack";
 import { PageRow, RowButton, RowGroup, SectionTitle } from "../tasks/page-parts";
-import { SkyButton } from "./agents-overview";
 import { MarkTile } from "./app-tile";
 import { CloudSky, cloudPlaces } from "./cloud-art";
 import {
@@ -46,6 +43,7 @@ import {
   wholeDate,
 } from "./cloud-look";
 import { useComputerDay } from "./computers-data";
+import { DeskColumns, DeskPage } from "./desk-page";
 import { LoadState, PageBar, PageButton, PageNote } from "./phone-page";
 
 const base = "/settings/cloud-storage";
@@ -291,138 +289,68 @@ export function Lately({ changes }: { changes: readonly CloudChange[] }) {
   );
 }
 
-const side = 28;
 /** The same page beside the sidebar: the clouds across the window, then a column for each one. */
 function Desk() {
-  const t = useTheme();
   const home = useCloudHome();
-  const [width, setWidth] = useState(0);
-  const { data, palette, some, today } = home;
-  const wide = width >= 700;
-  const inner = Math.max(0, width - side * 2);
-  const { scale } = cloudPlaces(data?.accounts.length ?? 1, inner, 1.8);
-  const rest = Math.round(66 * scale) + 20;
+  const { data, some, today } = home;
   return (
-    <Screen edgeToEdge onRefresh={home.refresh}>
-      <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
-        <View
-          style={{
-            paddingTop: 26,
-            paddingBottom: 40,
-            paddingHorizontal: side,
-            backgroundColor: palette.top,
-            experimental_backgroundImage: `linear-gradient(${palette.top}, ${palette.bottom})`,
-          }}
-        >
-          <View
-            style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 12 }}
-          >
-            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 300 }}>
-              <Text
-                accessibilityRole="header"
-                style={{
-                  color: palette.ink,
-                  fontSize: wide ? 40 : 33,
-                  lineHeight: wide ? 44 : 36,
-                  fontWeight: "700",
-                  letterSpacing: -1,
-                }}
-              >
-                {home.title}
-              </Text>
-              {home.detail && (
-                <Text style={{ color: palette.ink, fontSize: 17, lineHeight: 24, marginTop: 6 }}>
-                  {home.detail}
-                </Text>
-              )}
-            </View>
-            {data && (
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                {home.menu.map(({ id, label, onPress }) => (
-                  <SkyButton key={id} solid={id === "add"} label={label} onPress={onPress} />
-                ))}
+    <DeskPage
+      onRefresh={home.refresh}
+      palette={home.palette}
+      title={home.title}
+      detail={home.detail}
+      actions={data ? home.menu : []}
+      drawing={
+        some && data
+          ? (width) => {
+              const { scale } = cloudPlaces(data.accounts.length, width, 1.8);
+              const rest = Math.round(66 * scale) + 20;
+              return {
+                height: rest + 54,
+                label: home.drawing,
+                children: (
+                  <CloudSky
+                    accounts={data.accounts}
+                    today={today}
+                    width={width}
+                    base={rest}
+                    largest={1.8}
+                  />
+                ),
+              };
+            }
+          : null
+      }
+    >
+      {(width) =>
+        !data ? (
+          <LoadState query={home.query} label="Loading storage" />
+        ) : some ? (
+          <>
+            {data.questions.length > 0 && (
+              <View style={{ maxWidth: 560, width: "100%" }}>
+                <CloudQuestions questions={data.questions} />
               </View>
             )}
-          </View>
-          {some && data && inner > 0 && (
-            <View
-              accessible
-              accessibilityRole="image"
-              accessibilityLabel={home.drawing}
-              style={{ marginTop: 18 }}
-            >
-              <Svg width={inner} height={rest + 54} viewBox={`0 0 ${inner} ${rest + 54}`}>
-                <CloudSky
-                  accounts={data.accounts}
+            <DeskColumns width={width}>
+              {data.accounts.map((account) => (
+                <AccountColumn
+                  key={account.id}
+                  account={account}
+                  name={cloudName(account, data.accounts)}
                   today={today}
-                  width={inner}
-                  base={rest}
-                  largest={1.8}
                 />
-              </Svg>
+              ))}
+            </DeskColumns>
+            <View style={{ maxWidth: 680, width: "100%", gap: 12 }}>
+              <Lately changes={data.changes} />
             </View>
-          )}
-        </View>
-        <View
-          style={{
-            marginTop: -26,
-            borderTopLeftRadius: 26,
-            borderTopRightRadius: 26,
-            backgroundColor: t.canvas,
-            paddingHorizontal: wide ? side : 18,
-            paddingVertical: 20,
-            gap: 24,
-          }}
-        >
-          {!data ? (
-            <LoadState query={home.query} label="Loading storage" />
-          ) : some ? (
-            <>
-              {data.questions.length > 0 && (
-                <View style={{ maxWidth: 560, width: "100%" }}>
-                  <CloudQuestions questions={data.questions} />
-                </View>
-              )}
-              <Columns width={inner}>
-                {data.accounts.map((account) => (
-                  <AccountColumn
-                    key={account.id}
-                    account={account}
-                    name={cloudName(account, data.accounts)}
-                    today={today}
-                  />
-                ))}
-              </Columns>
-              <View style={{ maxWidth: 680, width: "100%", gap: 12 }}>
-                <Lately changes={data.changes} />
-              </View>
-            </>
-          ) : (
-            <PageNote text={whatCloudReads} />
-          )}
-        </View>
-      </View>
-    </Screen>
-  );
-}
-
-function Columns({ width, children }: { width: number; children: readonly ReactNode[] }) {
-  const across = Math.max(1, Math.min(children.length, 4, Math.floor((width + side) / 300)));
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: side }}>
-      {children.map((child, index) => (
-        <View
-          // biome-ignore lint/suspicious/noArrayIndexKey: the child inside has its own key.
-          key={index}
-          style={{
-            width: across > 1 ? (width - side * (across - 1)) / across - 0.5 : "100%",
-            gap: 12,
-          }}
-        >
-          {child}
-        </View>
-      ))}
-    </View>
+          </>
+        ) : (
+          <PageNote text={whatCloudReads} />
+        )
+      }
+    </DeskPage>
   );
 }
 

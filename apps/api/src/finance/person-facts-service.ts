@@ -8,6 +8,7 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import {
+  addDays,
   classifyFinanceSpendingAccounts,
   type FinanceMoneyFact,
   type FinancePersonFact,
@@ -197,11 +198,7 @@ export function createFinancePersonFactsService({
         account.ownershipType === "unknown" ? null : account.ownershipShareBps,
       ]),
     );
-    const from = new Date(
-      Date.parse(`${today}T00:00:00Z`) - (financeProtectionHistoryDays - 1) * 86_400_000,
-    )
-      .toISOString()
-      .slice(0, 10);
+    const from = addDays(today, 1 - financeProtectionHistoryDays);
     const snapshots = await tx
       .select({
         accountId: financeBalanceSnapshots.accountId,

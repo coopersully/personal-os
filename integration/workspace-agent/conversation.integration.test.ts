@@ -1,7 +1,7 @@
 import { createApiClient } from "@personal-os/api-client";
 import { financeConversationReadCursors, workspaceMaintenanceRuns } from "@personal-os/database";
 import { eq, sql } from "drizzle-orm";
-import { createAuthService } from "../../apps/api/src/auth-service.js";
+import { createAuthService } from "../../apps/api/src/auth/service.js";
 import {
   captureFinanceConversationBatch,
   postgresConversationBatchStore,

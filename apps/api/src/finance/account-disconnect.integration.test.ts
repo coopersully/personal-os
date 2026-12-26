@@ -13,11 +13,11 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
-import { createFinanceProviderItemService } from "../finance-provider-item-service.js";
-import { createFinanceProviderItemSyncService } from "../finance-provider-item-sync-service.js";
 import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { loadFinanceAuthorization } from "./context.js";
+import { createFinanceProviderItemService } from "./provider-item-service.js";
+import { createFinanceProviderItemSyncService } from "./provider-item-sync-service.js";
 import { createFinanceWorkReaders } from "./work-item-projection.js";
 
 describe.sequential("Finance account disconnection", () => {

@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type {
   FinanceReimbursement,
   FinanceReimbursementMatch,
@@ -7,15 +7,17 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { isCalendarDate } from "./goal-progress";
@@ -276,16 +278,8 @@ function CorrectionForm({
   const [uncertain, setUncertain] = useState(false);
   const attempt = useRef<Correction | null>(null);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const locked = pending || submitted || uncertain;
   const set = (write: (value: string) => void) => (value: string) => {
     if (locked) return;
@@ -355,7 +349,7 @@ function CorrectionForm({
       router.back();
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      const conflict = error instanceof ApiClientError && error.status === 409;
+      const conflict = isConflict(error);
       if (conflict && retrying && /already in progress/i.test(error.message)) {
         // The first send is still running on the server; its outcome stays unknown.
         actionToast(

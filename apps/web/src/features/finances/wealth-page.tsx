@@ -1,10 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
-import {
-  type FinanceGoal,
-  localDateAt,
-  localDateToIso,
-  type ManageFinanceGoalInput,
-} from "@personal-os/domain";
+import { dateIn, type FinanceGoal, type ManageFinanceGoalInput } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ActionButton as Button } from "@/components/action-button";
@@ -86,7 +81,7 @@ export function FinanceWealthPage() {
   let todayLocalDate: string | null = null;
   if (me.data?.planningTimezone) {
     try {
-      todayLocalDate = localDateToIso(localDateAt(new Date(), me.data.planningTimezone));
+      todayLocalDate = dateIn(me.data.planningTimezone);
     } catch {
       /* An unknown planning timezone cannot authorize a confirmation date. */
     }

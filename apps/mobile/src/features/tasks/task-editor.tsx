@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   staleTaskDestinationRecovery,
   type TaskDestination,
@@ -398,7 +398,7 @@ function TaskEditor({
     };
   };
   const handleError = (error: unknown) => {
-    if (error instanceof ApiClientError && error.status === 409) setConflict(true);
+    if (isConflict(error)) setConflict(true);
     if (
       !persisted &&
       (!(error instanceof ApiClientError) || error.status >= 500) &&

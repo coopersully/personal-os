@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import type { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
-import type { createAssistantService } from "../assistant-service.js";
+import type { createAgentAccessWorkItemService } from "../agents/access-work-items.js";
+import type { createAssistantService } from "../agents/assistant-service.js";
+import type { createExecutionPolicyService } from "../agents/execution-policy-service.js";
 import { errorResponse } from "../errors.js";
-import type { createExecutionPolicyService } from "../execution-policy-service.js";
 import type { AppEnv } from "../types.js";
 import { registerAssistantRoutes } from "./assistant.js";
 

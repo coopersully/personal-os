@@ -60,16 +60,6 @@ export function parseAmount(text: string): number | undefined {
   return amount > 0 ? amount : undefined;
 }
 
-/** Today's calendar date in the account planning timezone, as the API's date-only value. */
-export function localToday(timezone: string, now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-}
-
 export interface CategorizationTally {
   applied: number;
   review: number;

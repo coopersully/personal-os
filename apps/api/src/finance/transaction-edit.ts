@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -7,6 +6,7 @@ import {
 } from "@personal-os/database";
 import type { FinanceTransaction, FinanceTransactionAllocation } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 
 // The database generations detect ABA even if updated_at is unchanged. Replacing a
@@ -15,25 +15,21 @@ export function editRevision(
   row: typeof financeTransactions.$inferSelect,
   allocations: FinanceTransactionAllocation[],
 ) {
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        row.id,
-        String(row.contextualRevision),
-        String(row.reimbursementRelationshipRevision),
-        allocations
-          .filter((item) => item.state === "active")
-          .map((item) => [
-            item.id,
-            item.revision,
-            item.amount,
-            item.categoryId,
-            item.treatment,
-            item.allocationOrder,
-          ]),
+  return sha256Json([
+    row.id,
+    String(row.contextualRevision),
+    String(row.reimbursementRelationshipRevision),
+    allocations
+      .filter((item) => item.state === "active")
+      .map((item) => [
+        item.id,
+        item.revision,
+        item.amount,
+        item.categoryId,
+        item.treatment,
+        item.allocationOrder,
       ]),
-    )
-    .digest("hex");
+  ]);
 }
 
 export function requireEditRevision(input: {

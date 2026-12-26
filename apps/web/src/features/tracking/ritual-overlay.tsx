@@ -1,8 +1,7 @@
 import {
+  dateIn,
   defaultRitualReminderTime,
   latestRitualResponses,
-  localDateAt,
-  localDateToIso,
   nextRitualReminderAt,
   type RitualActionInput,
   type RitualActionResult,
@@ -531,9 +530,7 @@ export function RitualChecklist({
     ? nextRitualReminderAt(occurrence.definition, reminderTime, new Date().toISOString())
     : null;
   const reminderDay =
-    reminderAt &&
-    localDateToIso(localDateAt(new Date(reminderAt), occurrence.timeZone)) !==
-      localDateToIso(localDateAt(new Date(), occurrence.timeZone))
+    reminderAt && dateIn(occurrence.timeZone, new Date(reminderAt)) !== dateIn(occurrence.timeZone)
       ? "Tomorrow"
       : "Today";
   const optionalTotal = occurrence.definition.steps.length - required.length;

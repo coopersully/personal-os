@@ -9,6 +9,7 @@ import {
   financeEvidenceLabels,
   financeReimbursementDescription,
   isAccountAnswer,
+  isConflict,
   loadCompleteFinanceReview,
   needsFinanceManifest,
 } from "@personal-os/api-client";
@@ -20,7 +21,9 @@ import { TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
 import { financeLabel } from "./presentation";
@@ -190,7 +193,7 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
     } catch (error) {
       if (!live.current) return void dismissToast(id);
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This question changed. Check the current fields before answering."
           : "Couldn’t confirm your answer. Check the latest question before trying again.",
       ).error({ id });
@@ -304,16 +307,8 @@ function ActionReviewCard({
   // After an outcome nobody confirmed, the card waits for a fresh read of the reviews.
   const [unconfirmed, setUnconfirmed] = useState(false);
   const busy = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const title = reviewTitle(review);
   const [showAll, setShowAll] = useState(false);
   // How many reads had succeeded when the outcome was found unconfirmed. Only a read that

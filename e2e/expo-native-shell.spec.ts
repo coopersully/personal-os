@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import { submitSignIn } from "./session.js";
 
 // Captures the signed-in shell at desktop and phone widths for the Expo-native shell (NOH-140).

@@ -1,5 +1,5 @@
 import type { Calendar, CalendarToday } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useEffect, useMemo } from "react";
 import { shownIn } from "../calendar/away";
 import { useAnsweredEvents, useCalendarScope, useCalendarToday, useNow } from "../calendar/data";
@@ -59,8 +59,7 @@ export function useTodaySchedule(enabled: boolean): TodaySchedule {
     () => new Map((known?.calendars ?? []).map((calendar) => [calendar.id, calendar])),
     [known],
   );
-  const current =
-    known && known.today.date === localDateToIso(localDateAt(now, known.today.timeZone));
+  const current = known && known.today.date === dateIn(known.today.timeZone, now);
   const today = current
     ? nextOnYourDay(
         withoutEvents(

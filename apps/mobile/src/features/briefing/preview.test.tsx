@@ -4,7 +4,6 @@ import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import Monitoring from "../../app/monitoring";
 import Profile from "../../app/profile";
-import { WorkspacePage } from "../../components/workspace-page";
 import { PreviewProvider } from "./context";
 
 vi.mock("react", async () => {
@@ -44,11 +43,6 @@ it("changes the preview scenario without reading accounts and returns to the bri
     fireEvent.click(button);
   expect(h.back).toHaveBeenCalledTimes(2);
 });
-it("renders a plain workspace page heading", () => {
-  render(<WorkspacePage title="planning" />);
-  expect(screen.getByRole("heading", { name: "planning" })).toBeVisible();
-});
-
 vi.mock("../auth/context", () => ({ useOptionalAuth: () => null }));
 
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));

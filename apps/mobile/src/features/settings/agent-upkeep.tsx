@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type {
   AgentOverviewAgent,
   FinanceAgentStepOverlay,
@@ -337,8 +337,6 @@ export function rebaseSteps(
   const missing = draft.filter((step) => !find(saved, step.id) && !same(step, find(base, step.id)));
   return [...kept, ...missing];
 }
-const changedElsewhere = (error: unknown) =>
-  error instanceof ApiClientError && error.status === 409;
 const complete = (step: AddedStep) => !!step.title.trim() && !!step.text.trim();
 
 function FinanceSteps({
@@ -385,7 +383,7 @@ function FinanceSteps({
           });
         } catch (error) {
           // The latest steps go under the draft, so the next Save has the version it needs.
-          if (changedElsewhere(error)) await refetch();
+          if (isConflict(error)) await refetch();
           throw error;
         }
         await refetch();
@@ -395,7 +393,7 @@ function FinanceSteps({
       "Steps saved",
       "Saving…",
       (error) =>
-        changedElsewhere(error)
+        isConflict(error)
           ? "Not saved: the steps changed elsewhere. Your edits are still here, so save again."
           : errorMessage(error),
     );

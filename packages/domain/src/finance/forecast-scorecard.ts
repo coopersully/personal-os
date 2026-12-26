@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addDays } from "../time.js";
 
 /**
  * Scores a recorded Safe to spend forecast once its period has ended. The forecast said the
@@ -12,10 +13,6 @@ export type FinanceForecastOutcome = z.infer<typeof financeForecastOutcomeSchema
 
 /** A closing balance is carried forward over at most this many days without a sync. */
 export const financeForecastCarryForwardDays = 3;
-
-const dayMs = 86_400_000;
-const shiftDay = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * dayMs).toISOString().slice(0, 10);
 
 export function scoreFinanceForecast(input: {
   predictedLowestCents: number;
@@ -48,7 +45,7 @@ export function scoreFinanceForecast(input: {
   const latest = new Map<string, { day: string; cents: number }>();
   let cursor = 0;
   let lowest: number | null = null;
-  for (let day = input.recordedOn; day <= input.untilDate; day = shiftDay(day, 1)) {
+  for (let day = input.recordedOn; day <= input.untilDate; day = addDays(day, 1)) {
     for (; cursor < ordered.length && (ordered[cursor]?.observedOn ?? "") <= day; cursor += 1) {
       const row = ordered[cursor];
       if (!row) continue;
@@ -58,7 +55,7 @@ export function scoreFinanceForecast(input: {
     let total = 0;
     for (const account of input.accounts) {
       const close = latest.get(account.accountId);
-      if (!close || close.day < shiftDay(day, -financeForecastCarryForwardDays)) return unmeasured;
+      if (!close || close.day < addDays(day, -financeForecastCarryForwardDays)) return unmeasured;
       total += Math.round((close.cents * account.shareBps) / 10_000);
     }
     lowest = lowest === null ? total : Math.min(lowest, total);

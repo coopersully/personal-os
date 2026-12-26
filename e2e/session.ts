@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import { todayHeading } from "./today.js";
 
 /** Types an account into the sign-in form and submits it. */

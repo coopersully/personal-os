@@ -1,6 +1,7 @@
 import type { CalendarEvent } from "./calendar.js";
 import {
   addLocalDays,
+  dateIn,
   type LocalDate,
   localDateAt,
   localDateRange,
@@ -29,7 +30,7 @@ export function providerAllDayDate(value: string, timezone: string) {
   const instant = new Date(value);
   const iso = instant.toISOString();
   if (iso.endsWith("T00:00:00.000Z")) return iso.slice(0, 10);
-  return localDateToIso(localDateAt(instant, timezone));
+  return dateIn(timezone, instant);
 }
 
 /**
@@ -44,8 +45,7 @@ export function providerAllDayEndDate(value: string, timezone: string) {
   const day = localDateAt(instant, timezone);
   // The first valid instant of a local day (midnight, or later where a transition skips it)
   // is already an exclusive end. Anything later keeps its last day.
-  const startsDay =
-    localDateToIso(localDateAt(new Date(instant.getTime() - 1), timezone)) !== localDateToIso(day);
+  const startsDay = dateIn(timezone, new Date(instant.getTime() - 1)) !== localDateToIso(day);
   return localDateToIso(startsDay ? day : addLocalDays(day, 1));
 }
 

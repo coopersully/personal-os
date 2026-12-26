@@ -431,7 +431,6 @@
   "apps/mobile/src/features/manager/conversation-draft.test.ts": 0,
   "apps/mobile/src/features/manager/conversation.test.tsx": 2.1,
   "apps/mobile/src/features/manager/message-body.test.tsx": 0.3,
-  "apps/mobile/src/features/manager/workspace-link.test.ts": 0,
   "apps/mobile/src/features/notifications/finance-notification.test.tsx": 0.6,
   "apps/mobile/src/features/notifications/finance-push-provider.test.tsx": 0.6,
   "apps/mobile/src/features/notifications/finance-push.test.ts": 0,

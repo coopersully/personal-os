@@ -1,4 +1,3 @@
-import Constants from "expo-constants";
 import { type Href, router, Stack } from "expo-router";
 import { Linking, Text } from "react-native";
 import { actionToast } from "../../components/action-toast";
@@ -6,11 +5,11 @@ import { DetailsBody } from "../../components/forms/details-body";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { opensTour } from "../../navigation/tour-access";
-import { useTheme } from "../../theme";
 import { AppIconPicker } from "../appearance/app-icon-picker";
 import { useAuth } from "../auth/context";
 import { MorningBriefingSettings } from "../briefing/morning-settings";
 import { PageRow, RowGroup } from "../tasks/page-parts";
+import { AppVersion } from "./app-version";
 import { opensSettings, settingsPath } from "./navigation";
 import { accountRows, Initials } from "./phone-home";
 import { PageNote, PhonePage } from "./phone-page";
@@ -18,7 +17,6 @@ import { settingsScreens } from "./settings-screen";
 
 /** The person's account, and every setting that has no row of its own on the Settings page. */
 export function PhoneAccountScreen() {
-  const t = useTheme();
   const access = useWorkspaceAccess();
   const { user } = useAuth().state;
   const rows = accountRows.filter(
@@ -48,10 +46,7 @@ export function PhoneAccountScreen() {
           />
         ))}
       </RowGroup>
-      <Text selectable style={{ color: t.secondary, textAlign: "center", fontSize: 13 }}>
-        nohmi {Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "Development"} · Build{" "}
-        {Constants.nativeBuildVersion ?? Constants.expoConfig?.ios?.buildNumber ?? "Development"}
-      </Text>
+      <AppVersion />
     </PhonePage>
   );
 }

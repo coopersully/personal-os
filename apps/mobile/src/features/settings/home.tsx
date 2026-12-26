@@ -1,4 +1,3 @@
-import Constants from "expo-constants";
 import type { Href } from "expo-router";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -7,6 +6,7 @@ import type { SettingsWorkspace } from "../../components/settings-accent";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { opensTour } from "../../navigation/tour-access";
 import { useTheme } from "../../theme";
+import { AppVersion } from "./app-version";
 import {
   opensSettings,
   type SettingsDestinationId,
@@ -71,10 +71,7 @@ export function SettingsHome() {
           </View>
         ) : null;
       })}
-      <Text selectable style={{ color: t.secondary, textAlign: "center", fontSize: 13 }}>
-        nohmi {Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "Development"} · Build{" "}
-        {Constants.nativeBuildVersion ?? Constants.expoConfig?.ios?.buildNumber ?? "Development"}
-      </Text>
+      <AppVersion />
       {destinations.length === 0 && (
         <Text style={{ color: t.secondary, textAlign: "center" }}>No settings found</Text>
       )}

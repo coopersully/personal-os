@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { managerWorkspaceLink } from "./workspace-link";
+import { managerWorkspaceLink } from "./workspace-link.js";
 
 it("opens only a known workspace from a trailing manager link", () => {
   expect(managerWorkspaceLink("Here are your tasks.\n[[workspace:tasks]]")).toEqual({

@@ -8,6 +8,8 @@ multiple attempts". Production stayed on 739d75a5. The Intel job in the same run
 
 - [x] Run `Desktop (macos-15)` on `macos-15-intel`: the same steps, tests and job name. Compiled Rust is
   cached per chip.
-- [ ] The job passes on Intel, on this change and then on main.
+- [ ] The job passes on Intel on [#851](https://github.com/coopersully/personal-os/pull/851). It carries
+  `ci:full`, because a pull request otherwise leaves this job to main.
+- [ ] The job passes on Intel on main, and production deploys.
 - Known gap: the desktop app's debug build and tests no longer run on Apple silicon in CI. `release.yml`
   still builds and packages for it. Go back to `macos-15` when GitHub's queue is normal again.

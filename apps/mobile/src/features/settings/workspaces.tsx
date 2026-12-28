@@ -730,8 +730,6 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
     </View>
   );
 }
-/** The iPhone and desktop apps have notification settings; a browser only offers the download. */
-const hasNotifications = () => Platform.OS !== "web" || isDesktopHost();
 
 function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, "tasks"> }) {
   // The iPhone and desktop apps have notification settings; a browser only offers the download.

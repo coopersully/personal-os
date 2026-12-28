@@ -19,6 +19,13 @@ export function brandViolations(name, source) {
   const violations = [];
   if (formerBrand.test(name)) violations.push(`${name} uses the former name in its path`);
   for (const [line, content] of source.split("\n").entries()) {
+    if (
+      name === "apps/api/src/auth/transactional-email.ts" &&
+      (/\bpersonal[ -]os\b|\bcoopersully\.me\b/i.test(content) ||
+        content.match(/\bnohmi\b/gi)?.some((word) => word !== "nohmi"))
+    ) {
+      violations.push(`${name}:${line + 1} must use lowercase nohmi and current public domains`);
+    }
     if (formerBrand.test(content)) {
       violations.push(`${name}:${line + 1} uses the former product name`);
     }

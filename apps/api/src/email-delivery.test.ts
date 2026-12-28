@@ -14,11 +14,7 @@ describe("email delivery", () => {
 
     await delivery.send(message);
 
-    expect(log).toHaveBeenCalledWith({
-      event: "email_delivery_skipped",
-      recipient: message.to,
-      subject: message.subject,
-    });
+    expect(log.mock.calls).toEqual([[{ event: "email_delivery_skipped" }]]);
   });
 
   it("sends the transactional message through Resend", async () => {

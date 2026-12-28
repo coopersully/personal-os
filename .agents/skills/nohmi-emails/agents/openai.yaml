@@ -1,0 +1,4 @@
+interface:
+  display_name: "nohmi emails"
+  short_description: "Design and test accessible nohmi account emails"
+  default_prompt: "Use $nohmi-emails to write, render and check a transactional email for nohmi."

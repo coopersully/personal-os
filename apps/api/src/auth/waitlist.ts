@@ -13,6 +13,7 @@ import { createFixedWindowRateLimiter } from "../rate-limit.js";
 import { encryptJson, generateToken, hashToken } from "../security.js";
 import { textingPhoneFingerprint } from "../texting/security.js";
 import type { AppDependencies } from "../types.js";
+import { transactionalEmail } from "./transactional-email.js";
 
 // PostgreSQL text cannot store NUL; reject it as invalid input before any send or insert.
 const storableText = (max: number) =>
@@ -87,15 +88,10 @@ export function createWaitlist(deps: AppDependencies, email: EmailDelivery, now:
         tokenHash: hashToken(token),
         expiresAt: new Date(current.getTime() + 30 * 60_000),
       });
-      const url = new URL("/welcome/", deps.config.appBaseUrl);
-      url.hash = "waitlist-confirm=" + token;
       try {
-        await email.send({
-          to: entry.email,
-          subject: "Confirm your nohmi waitlist request",
-          text: `Confirm your email to join the nohmi waitlist. This link expires in 30 minutes.\n\n${url.href}`,
-          html: `<p><a href="${url.href}">Confirm your waitlist request</a></p><p>This link expires in 30 minutes.</p>`,
-        });
+        await email.send(
+          transactionalEmail(deps.config.appBaseUrl, entry.email, { kind: "waitlist", token }),
+        );
       } catch {
         await deps.db
           .delete(waitlistEmailChallenges)

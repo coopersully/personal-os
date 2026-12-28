@@ -14,7 +14,7 @@ export type EmailDelivery = {
 
 type EmailDeliveryOptions = {
   from: string;
-  log?: (entry: { event: "email_delivery_skipped"; recipient: string; subject: string }) => void;
+  log?: (entry: { event: "email_delivery_skipped" }) => void;
   resendApiKey: string;
 };
 
@@ -23,11 +23,7 @@ export function createEmailDelivery(options: EmailDeliveryOptions): EmailDeliver
   return {
     async send(message) {
       if (!options.from || !options.resendApiKey) {
-        options.log?.({
-          event: "email_delivery_skipped",
-          recipient: message.to,
-          subject: message.subject,
-        });
+        options.log?.({ event: "email_delivery_skipped" });
         return;
       }
       const response = await providerFetch(globalThis.fetch, "https://api.resend.com/emails", {

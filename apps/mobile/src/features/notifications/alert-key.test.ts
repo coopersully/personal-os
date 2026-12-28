@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { alertKey, forgetAlerts, showWorkspace } from "./alert-key.ios";
+import { alertKey, forgetAlertKey, showWorkspace } from "./alert-key.ios";
 
 const h = vi.hoisted(() => ({
   saved: new Map<string, string>(),
   options: vi.fn(),
-  native: { dress: vi.fn(async () => {}), forgetSenders: vi.fn(async () => {}) },
+  native: { dress: vi.fn(async () => {}) },
 }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => h.native }));
 vi.mock("expo-constants", () => ({
@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-it("makes one key the locked extension can read, and forgets it with the senders", async () => {
+it("makes one key the locked extension can read, and forgets it at sign-out", async () => {
   const key = await alertKey();
   expect(key).toBe("0a".repeat(32));
   expect(await alertKey()).toBe(key);
@@ -34,9 +34,8 @@ it("makes one key the locked extension can read, and forgets it with the senders
     accessGroup: "TEAM.app.example",
     keychainAccessible: "after-first-unlock",
   });
-  await forgetAlerts();
+  await forgetAlertKey();
   expect(h.saved.size).toBe(0);
-  expect(h.native.forgetSenders).toHaveBeenCalledOnce();
 });
 
 it("leaves scheduled alerts plain when iOS refuses the icon", async () => {

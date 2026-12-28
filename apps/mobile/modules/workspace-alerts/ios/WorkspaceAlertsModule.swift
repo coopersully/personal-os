@@ -1,5 +1,4 @@
 import ExpoModulesCore
-import Intents
 import UserNotifications
 
 // Pushes get their workspace icon from targets/notifications. A notification the app schedules
@@ -17,9 +16,7 @@ public final class WorkspaceAlertsModule: Module {
       let waiting = await center.pendingNotificationRequests()
         .filter { fireTimes[$0.identifier] != nil }
       for request in waiting {
-        // Nothing has arrived yet, so there is no incoming message to tell iOS about.
-        let content = try await AlertDressing.dress(
-          request.content, from: .workspace(workspace), donate: false)
+        let content = try AlertDressing.dress(request.content, from: .workspace(workspace))
         guard let fireTime = fireTimes[request.identifier] else { continue }
         let wait = Date(timeIntervalSince1970: fireTime / 1000).timeIntervalSinceNow
         guard wait > 2 else { continue }
@@ -28,11 +25,6 @@ public final class WorkspaceAlertsModule: Module {
             identifier: request.identifier, content: content,
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
       }
-    }
-
-    // At sign-out, forgets who wrote to the person who was signed in.
-    AsyncFunction("forgetSenders") { () async throws -> Void in
-      try await INInteraction.deleteAll()
     }
   }
 }

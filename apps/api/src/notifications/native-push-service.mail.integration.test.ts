@@ -17,7 +17,7 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../types.js";
 import { createNativePushService, enqueueNativePushEvent } from "./native-push-service.js";
 import type { NativePushProviderResult } from "./native-push-transport.js";
@@ -255,6 +255,22 @@ describe.sequential("native Mail message and reply pushes", () => {
     await arrive("message-2");
     await arrive("message-3");
     expect((await dispatchedEventId()).sender).toBeUndefined();
+
+    // Failing to learn who wrote must not cost the person the alert itself.
+    transport.mockClear();
+    await arrive("message-4");
+    await database.db.execute(
+      sql`ALTER TABLE mail_messages RENAME COLUMN from_address TO from_gone`,
+    );
+    try {
+      const plain = await dispatchedEventId();
+      expect(plain.workspace).toBe("mail");
+      expect(plain.sender).toBeUndefined();
+    } finally {
+      await database.db.execute(
+        sql`ALTER TABLE mail_messages RENAME COLUMN from_gone TO from_address`,
+      );
+    }
   });
 
   it("opens a sent-reply push on its thread only while the sent draft exists", async () => {

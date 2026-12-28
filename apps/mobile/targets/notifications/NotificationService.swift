@@ -47,15 +47,24 @@ final class NotificationService: UNNotificationServiceExtension {
       let sender = AlertSender.open(sealed, key: key, eventId: eventId),
       let named = content.mutableCopy() as? UNMutableNotificationContent
     {
+      let picture = await SenderPicture.image(for: sender)
+      // Someone who signed out while the picture loaded has taken the key back.
+      guard AlertKey.read() == key else { return plain(content, workspace) }
       // iOS puts the sender's name in the title, so the workspace moves to the second line.
       named.title = sender.name
       named.subtitle = workspace.name
       named.body = "Sent you an email."
       let voice = AlertVoice(
         id: "personal-os.mail.\(sender.address.lowercased())", name: sender.name,
-        emailAddress: sender.address, picture: await SenderPicture.image(for: sender))
-      return (try? await AlertDressing.dress(named, from: voice)) ?? named
+        emailAddress: sender.address, picture: picture)
+      return (try? AlertDressing.dress(named, from: voice)) ?? named
     }
-    return (try? await AlertDressing.dress(content, from: .workspace(workspace))) ?? content
+    return plain(content, workspace)
+  }
+
+  private static func plain(_ content: UNNotificationContent, _ workspace: AlertWorkspace)
+    -> UNNotificationContent
+  {
+    (try? AlertDressing.dress(content, from: .workspace(workspace))) ?? content
   }
 }

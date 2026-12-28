@@ -32,11 +32,13 @@ struct AlertVoice {
 /// iOS shows a picture other than the app's own icon only on a communication notification, so the
 /// workspace or person stands as the sender of an incoming message. iOS keeps a small nohmi icon in
 /// the corner. https://developer.apple.com/documentation/usernotifications/implementing-communication-notifications
+///
+/// Apple's guide also donates each message to Siri. nohmi doesn't, because iOS would keep a history
+/// of who wrote and suggest workspaces as people.
 enum AlertDressing {
-  /// `donate` tells iOS about the message on this device, as Apple asks before an update.
-  static func dress(
-    _ content: UNNotificationContent, from voice: AlertVoice, donate: Bool = true
-  ) async throws -> UNNotificationContent {
+  static func dress(_ content: UNNotificationContent, from voice: AlertVoice) throws
+    -> UNNotificationContent
+  {
     let sender = INPerson(
       // An address lets iOS match a contact; a workspace is nobody in Contacts.
       personHandle: INPersonHandle(
@@ -47,12 +49,6 @@ enum AlertDressing {
       recipients: nil, outgoingMessageType: .outgoingMessageText, content: content.body,
       speakableGroupName: nil, conversationIdentifier: voice.id, serviceName: nil, sender: sender,
       attachments: nil)
-    if donate {
-      let interaction = INInteraction(intent: intent, response: nil)
-      interaction.direction = .incoming
-      // Without the donation the picture may still show, so a refusal is no reason to lose it.
-      try? await interaction.donate()
-    }
     return try content.updating(from: intent)
   }
 }

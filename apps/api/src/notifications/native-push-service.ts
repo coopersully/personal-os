@@ -1096,7 +1096,6 @@ export function createNativePushService(options: {
               return;
             }
           }
-          const from = await alertSender(tx, row.event, row.device.id);
           let result: Awaited<ReturnType<NativePushTransport>>;
           try {
             const { token, alertKey } = decryptJson<{ token: string; alertKey?: string }>(
@@ -1104,6 +1103,12 @@ export function createNativePushService(options: {
               options.encryptionKey,
             );
             const workspace = alertWorkspace(row.event.sourceType);
+            // In a savepoint, because an alert that can't say who wrote still has to go out.
+            const from = alertKey
+              ? await tx
+                  .transaction((lookup) => alertSender(lookup, row.event, row.device.id))
+                  .catch(() => null)
+              : null;
             const route = {
               version: 1 as const,
               kind: workspace === "finances" ? ("finance" as const) : workspace,

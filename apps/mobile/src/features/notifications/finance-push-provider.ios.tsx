@@ -10,7 +10,7 @@ import { ownReason } from "../../lib/plain-reason";
 import { mobileApiOrigin, useAuth } from "../auth/context";
 import { originStorageScope } from "../auth/origin";
 import { Section, ToggleRow } from "../tasks/ui";
-import { alertKey, forgetAlerts } from "./alert-key";
+import { alertKey, forgetAlertKey } from "./alert-key";
 import { alertsWanted, onAlertPermissionChange, syncNotice } from "./events";
 import { createFinancePush, financePushPayload } from "./finance-push";
 
@@ -82,7 +82,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
   const [controller, setController] = useState<ReturnType<typeof createFinancePush> | null>(null);
   const signedOut = state.status === "signedOut";
   useEffect(() => {
-    if (signedOut) void forgetAlerts();
+    if (signedOut) void forgetAlertKey();
   }, [signedOut]);
   useEffect(() => {
     setEnabled(false);

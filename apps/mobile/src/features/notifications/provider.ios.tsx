@@ -107,35 +107,40 @@ export function NotificationProvider({ children }: PropsWithChildren) {
         dueAt: request.content.data?.dueAt,
         look: request.content.data?.look,
       })),
+      Date.now(),
     );
     for (const identifier of changes.cancel) {
       if (ownerRef.current !== id || !enabledRef.current) return;
       await Notifications.cancelScheduledNotificationAsync(identifier);
     }
-    for (const alert of changes.schedule) {
-      if (ownerRef.current !== id || !enabledRef.current) return;
-      if (Date.parse(alert.dueAt) <= Date.now()) continue;
-      await Notifications.scheduleNotificationAsync({
-        identifier: alert.identifier,
-        content: {
-          title: "Tasks",
-          body: alert.kind === "task" ? "A task is due." : "A reminder is due.",
-          sound: "default",
-          data: { ...alert },
-          threadIdentifier: "personal-os-tasks",
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: new Date(alert.dueAt),
-        },
-      });
+    const scheduled: Record<string, number> = {};
+    try {
+      for (const alert of changes.schedule) {
+        if (ownerRef.current !== id || !enabledRef.current) return;
+        if (Date.parse(alert.dueAt) <= Date.now()) {
+          // Its time came while others were scheduled: don't leave one with an older time behind.
+          await Notifications.cancelScheduledNotificationAsync(alert.identifier);
+          continue;
+        }
+        await Notifications.scheduleNotificationAsync({
+          identifier: alert.identifier,
+          content: {
+            title: "Tasks",
+            body: alert.kind === "task" ? "A task is due." : "A reminder is due.",
+            sound: "default",
+            data: { ...alert },
+            threadIdentifier: "personal-os-tasks",
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: new Date(alert.dueAt),
+          },
+        });
+        scheduled[alert.identifier] = Date.parse(alert.dueAt);
+      }
+    } finally {
+      await showWorkspace(scheduled, "tasks");
     }
-    await showWorkspace(
-      Object.fromEntries(
-        changes.schedule.map((alert) => [alert.identifier, Date.parse(alert.dueAt)]),
-      ),
-      "tasks",
-    );
   }
   const syncRef = useRef(sync);
   syncRef.current = sync;

@@ -10,7 +10,6 @@ const account = "current";
 /** modules/workspace-alerts. Missing in a build made before it existed. */
 const native = requireOptionalNativeModule<{
   dress(fireTimes: Record<string, number>, workspace: string): Promise<void>;
-  forgetSenders(): Promise<void>;
 }>("WorkspaceAlerts");
 
 function options(): SecureStore.SecureStoreOptions | null {
@@ -45,12 +44,13 @@ export async function alertKey(): Promise<string | undefined> {
 }
 
 /** At sign-out: an alert still on its way can no longer name who wrote. */
-export async function forgetAlerts(): Promise<void> {
+export async function forgetAlertKey(): Promise<void> {
   const store = options();
-  await Promise.allSettled([
-    store ? SecureStore.deleteItemAsync(account, store) : undefined,
-    native?.forgetSenders(),
-  ]);
+  if (!store) return;
+  // One more try, because a key left behind would keep naming who wrote.
+  await SecureStore.deleteItemAsync(account, store)
+    .catch(() => SecureStore.deleteItemAsync(account, store))
+    .catch(() => undefined);
 }
 
 /**

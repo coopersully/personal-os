@@ -61,17 +61,20 @@ export function alertTarget(data: Record<string, unknown>, owner: string | null)
 export function notificationChanges(
   desired: DueAlert[],
   existing: { identifier: string; dueAt?: unknown; look?: unknown }[],
+  now: number,
 ) {
   const same = (alert: DueAlert, request: (typeof existing)[number]) =>
     alert.identifier === request.identifier &&
     alert.dueAt === request.dueAt &&
-    alert.look === request.look;
+    // Replacing one about to fire just for its look could lose it.
+    (alert.look === request.look || Date.parse(alert.dueAt) - now < 60_000);
   return {
+    // iOS swaps an alert scheduled again under its own identifier, so it is never missing between.
     cancel: existing
       .filter(
         (request) =>
           request.identifier.startsWith(notificationPrefix) &&
-          !desired.some((alert) => same(alert, request)),
+          !desired.some((alert) => alert.identifier === request.identifier),
       )
       .map((request) => request.identifier),
     schedule: desired.filter((alert) => !existing.some((request) => same(alert, request))),

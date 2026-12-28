@@ -11,6 +11,7 @@ import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { useMounted } from "../../lib/use-mounted";
@@ -72,6 +73,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
   const invalidAmount = !!amountText.trim() && amount === undefined;
   const invalid = !merchant.trim() || amount === undefined || !date || !accountId;
   const locked = pending || submitted;
+  useKeepEdits(edited && !locked);
   const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
   const close = () => {
     if (!edited || submitted) return router.back();

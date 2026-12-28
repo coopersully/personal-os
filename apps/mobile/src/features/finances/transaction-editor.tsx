@@ -11,6 +11,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
@@ -62,6 +63,7 @@ function TransactionForm({
   const [choosing, setChoosing] = useState(field === "category" && !split);
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  useKeepEdits(edited && !pending && !submitted);
   const lock = useRef(false);
   const active = useMounted();
   const current = useCurrentSession();

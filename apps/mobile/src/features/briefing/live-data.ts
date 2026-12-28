@@ -19,7 +19,7 @@ import { useShown, useShownInterval } from "../../navigation/shown";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import type { DecisionResult } from "../decisions/decision-stack";
-import { nativeLink } from "../links/parse";
+import { nativeLink, reminderPath } from "../links/parse";
 import { offerLink } from "../links/pending";
 import { refreshDueAlerts } from "../notifications/events";
 import { errorMessage, refreshTaskReads, useTaskAction } from "../tasks/data";
@@ -82,7 +82,7 @@ export function distinctChecklist(glance: TodayGlance) {
  * opener, so there a record route is pushed directly and Mail opens the thread from its own URL.
  */
 export function openGlancePath(path: string) {
-  const link = nativeLink(`${mobileAppOrigin}${path}`, mobileAppOrigin);
+  const link = nativeLink(`${mobileAppOrigin}${reminderPath(path)}`, mobileAppOrigin);
   if (link && Platform.OS === "web") {
     if (link.kind === "screen") return router.push(link.href);
     if (link.kind === "conversation") return router.push(path as Href);

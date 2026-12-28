@@ -94,3 +94,7 @@ export function nativeLink(url: string, appOrigin: string): NativeLink | null {
   const id = ids[0];
   return ids.length === 1 && id && recordId.test(id) ? route.open(id, link) : null;
 }
+
+/** Today writes a reminder as `/tasks?reminder=<id>`; its own page opens it. */
+export const reminderPath = (path: string) =>
+  path.replace(/^\/tasks\?reminder=([^&#]+)$/, "/reminders?reminder=$1");

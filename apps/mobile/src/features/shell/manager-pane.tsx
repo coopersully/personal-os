@@ -15,6 +15,7 @@ import { DockedConversation } from "../finances/conversation";
 import { ManagerConversation } from "../manager/conversation";
 import { ManagerPaneVisibility } from "../manager/pane-visibility";
 import { floatingChatKey, useFloatingChat } from "./floating-chat";
+import { leavePage } from "./leave-page";
 import { macGlassBridge } from "./mac-window";
 import { shellNavigate } from "./navigate";
 import { readFlag, saveFlag } from "./persisted-flag";
@@ -114,7 +115,9 @@ export function ManagerPaneToggle({ docked }: { docked: boolean }) {
       aria-expanded={docked ? expanded : undefined}
       aria-controls={expanded ? "agent-chat-pane" : undefined}
       onPress={() =>
-        docked ? pane.toggle() : shellNavigate(access.full ? "/messages" : "/finances/chat")
+        docked
+          ? pane.toggle()
+          : leavePage(() => shellNavigate(access.full ? "/messages" : "/finances/chat"))
       }
       style={({ pressed }) => [
         styles.toggle,

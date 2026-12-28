@@ -1,6 +1,6 @@
 import type { MailDraft } from "@personal-os/domain";
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import {
@@ -53,11 +53,17 @@ import { MailThreadList } from "./thread-list";
  */
 export function MailboxesScreen({
   draftsOnly = false,
+  beside = false,
+  onWriting,
   inlineDrafts = false,
   accountIds = [],
   search = "",
 }: {
   draftsOnly?: boolean;
+  /** There is room for an open draft beside the list. */
+  beside?: boolean;
+  /** Told when a draft opens or closes. */
+  onWriting?: (writing: boolean) => void;
   inlineDrafts?: boolean;
   accountIds?: string[];
   search?: string;
@@ -93,6 +99,8 @@ export function MailboxesScreen({
   // A draft is not opened until the device's record of unsettled sends is back.
   const restored = useUnconfirmedSendsRestored();
   const [composing, setComposing] = useState<ComposeStart | null>(null);
+  const writing = !!composing;
+  useEffect(() => onWriting?.(writing), [onWriting, writing]);
   // In the browser the list stays beside an open draft, so another draft asks that one first,
   // and so does leaving Drafts.
   const composerGuard = useRef<ComposerGuard | null>(null);
@@ -192,12 +200,19 @@ export function MailboxesScreen({
         {composer}
       </>
     );
+  // Only the browser shows Drafts alone. An open draft takes the list's place, or sits beside it.
   if (draftsOnly)
     return (
-      <Screen chrome onRefresh={() => confirmMailRead(drafts.refetch())}>
-        {draftSection}
-        {composer}
-      </Screen>
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+        {(!composer || beside) && (
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Screen chrome onRefresh={() => confirmMailRead(drafts.refetch())}>
+              {draftSection}
+            </Screen>
+          </View>
+        )}
+        {composer && <View style={{ flex: 2, minWidth: 0 }}>{composer}</View>}
+      </View>
     );
   return (
     <Screen

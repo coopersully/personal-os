@@ -60,7 +60,7 @@ import { requirePlanningConfirmation } from "../planning-evidence-service.js";
 import { ownerTransactionColumns } from "../posting-day.js";
 import { appendFinanceProfile } from "../profile-writer.js";
 import { lockReimbursementTopology } from "../reimbursement-locks.js";
-import { carrySchedule } from "../schedule-revision.js";
+import { carrySchedule, carryThroughStatus } from "../schedule-revision.js";
 import type { FinanceCashflowIntelligence } from "./cashflow-intelligence.js";
 import type { FinanceRecords } from "./records.js";
 import type { FinanceSubservices } from "./subservices.js";
@@ -710,7 +710,9 @@ export function createFinancePlanningRecords(
           source: context.principal.actorType === "user" ? "user" : before.source,
           status: input.status,
           ...corrected,
-          scheduleCarry: carrySchedule(before, { status: input.status, ...corrected }, !!changed),
+          scheduleCarry: corrected
+            ? carrySchedule(before, { status: input.status, ...corrected }, !!changed)
+            : carryThroughStatus(before, input.status, today),
           ...(context.principal.actorType === "user" && input.status === "active"
             ? {
                 confidence: 10_000,
@@ -811,6 +813,11 @@ export function createFinancePlanningRecords(
         .set({
           source: context.principal.actorType === "user" ? "user" : before.source,
           status: input.status,
+          scheduleCarry: carryThroughStatus(
+            before,
+            input.status,
+            await planningDate(context.principal.userId, executor),
+          ),
           revision: sql`${financeRecurringObligations.revision} + 1`,
           updatedAt: now(),
         })

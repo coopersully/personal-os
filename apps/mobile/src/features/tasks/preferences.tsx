@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -48,6 +49,7 @@ function Preferences({
   const action = useTaskAction();
   const [initial, setInitial] = useState(opened);
   const [edited, setEdited] = useState(false);
+  useKeepEdits(edited && !action.pending);
   const [needsReview, setNeedsReview] = useState(false);
   const [draft, setDraft] = useState(initial.preferences);
   const update = <K extends keyof TasksWorkspacePreferences>(

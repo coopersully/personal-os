@@ -19,9 +19,8 @@ import { useWorkspaceAccess } from "../../navigation/access";
 import { workspaceOrder } from "../../navigation/workspace-order";
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
-import { leaveConversation } from "../mail/composer-guard";
 import { type DesktopAction, receiveDesktopActions } from "./desktop-host";
-import { leaveEditor } from "./leave-guard";
+import { leavePage } from "./leave-page";
 import {
   type MacWindowControls,
   macDestinations,
@@ -76,7 +75,7 @@ function RailLink({
       accessibilityRole="link"
       accessibilityLabel={label}
       aria-current={active ? "page" : undefined}
-      onPress={() => shellNavigate(href)}
+      onPress={() => leavePage(() => shellNavigate(href))}
       style={({ pressed }) => [
         styles.railLink,
         (active || pressed) && { backgroundColor: t.pressed },
@@ -181,9 +180,9 @@ function useDesktopActions(capture: boolean) {
   const run = useRef((action: DesktopAction) => {
     if (action.action === "capture" && !captures.current)
       actionToast("Quick action").error("This account opens Finances only.");
-    else if (action.action === "open") leaveEditor(() => shellNavigate(action.path));
+    else if (action.action === "open") leavePage(() => shellNavigate(action.path));
     else if (action.action === "capture")
-      leaveEditor(() => router.push(macCaptureRoutes[action.kind] as Href));
+      leavePage(() => router.push(macCaptureRoutes[action.kind] as Href));
     else actionToast("Quick action").error("The desktop action failed. Try again from nohmi.");
   });
   useEffect(
@@ -198,9 +197,6 @@ function useDesktopActions(capture: boolean) {
     [],
   );
 }
-
-/** A window command leaves the open editor and any reply written in an open Mail conversation. */
-const leave = (proceed: () => void) => leaveEditor(() => leaveConversation(proceed));
 
 export function ShellFrame({
   detailed = false,
@@ -247,11 +243,11 @@ export function ShellFrame({
     } else if (command === "compose") return runMacCompose();
     else if (Object.hasOwn(macCaptureRoutes, command)) {
       if (!access.full) return false;
-      leave(() => router.push(macCaptureRoutes[command] as Href));
+      leavePage(() => router.push(macCaptureRoutes[command] as Href));
     } else if (Object.hasOwn(macDestinations, command)) {
       const destination = macDestinations[command as keyof typeof macDestinations];
       if (!access.opens(destination)) return false;
-      leave(() => shellNavigate(destination));
+      leavePage(() => shellNavigate(destination));
     } else return false;
     return true;
   });

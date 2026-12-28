@@ -33,6 +33,7 @@ export function CopyLine({ label, text }: { label: string; text: string }) {
         accessibilityLabel={`${label}: ${text}`}
         style={{
           flex: 1,
+          minWidth: 0,
           paddingVertical: 11,
           color: t.ink,
           fontFamily: mono,

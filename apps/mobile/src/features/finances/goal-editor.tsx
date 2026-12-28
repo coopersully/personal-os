@@ -17,6 +17,7 @@ import {
 } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useMounted } from "../../lib/use-mounted";
@@ -43,7 +44,12 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
   const look = useRecordLook("finance_goal", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
+  const permitDismiss = useDirtyDismiss(edited, pending);
   useUnsavedWarning(edited || pending);
+  const leave = () => {
+    permitDismiss();
+    router.back();
+  };
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   // A create whose outcome is unknown: the payload it was sent with and the name to look for.
@@ -68,9 +74,9 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           cancel: "Keep editing",
           accept: "Discard",
           destructive: true,
-          onAccept: () => router.back(),
+          onAccept: leave,
         })
-      : router.back();
+      : leave();
   /** Reports a write the server answered; returns whether it was applied. */
   const applied = (
     result: { outcome: string; communication: { headline: string } },
@@ -110,7 +116,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
         actionToast(
           `Your earlier attempt already added “${earlier.name}”. Open that goal to change it.`,
         ).info({ id });
-        router.back();
+        leave();
         return;
       }
       unconfirmed.current = null;
@@ -142,7 +148,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     await refresh();
     if (!current()) return void dismissToast(id);
     actionToast("Goal added").success({ id });
-    router.back();
+    leave();
   }
 
   async function update(goal: FinanceGoal, targetAmount: number, id: string | number) {
@@ -154,7 +160,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     };
     if (!Object.keys(changes).length) {
       actionToast("No changes to save").info({ id });
-      router.back();
+      leave();
       return;
     }
     const input = { goalId: goal.id, expectedVersion: goal.version, changes };
@@ -172,7 +178,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       await refresh();
       if (!current()) return void dismissToast(id);
       actionToast("Goal updated").success({ id });
-      router.back();
+      leave();
     } catch (error) {
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;

@@ -142,6 +142,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
+  usePreventRemove: () => () => {},
   router: h,
   useLocalSearchParams: () => h.params,
   useFocusEffect: () => undefined,

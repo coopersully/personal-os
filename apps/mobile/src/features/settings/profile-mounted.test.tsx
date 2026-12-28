@@ -269,13 +269,13 @@ const show = () =>
 it("persists the minimal Profile patch through real settings/auth hooks and resets the saved baseline", async () => {
   show();
   expect((screen.getByText("Save changes") as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jamie" } });
-  fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Rivera" } });
+  // A first name of two words stays one name.
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Mary Ann Reed " } });
   fireEvent.click(screen.getByText("Save changes"));
-  await waitFor(() => expect(h.update).toHaveBeenCalledWith({ displayName: "Jamie Rivera" }));
+  await waitFor(() => expect(h.update).toHaveBeenCalledWith({ displayName: "Mary Ann Reed" }));
   await waitFor(() =>
     expect(h.accept).toHaveBeenCalledWith(
-      expect.objectContaining({ displayName: "Jamie Rivera" }),
+      expect.objectContaining({ displayName: "Mary Ann Reed" }),
       1,
     ),
   );
@@ -405,11 +405,11 @@ it("retains the selected home place on failed search and only clears it after an
 it("retains user drafts when a server denies Save or account ownership changes during it", async () => {
   h.update.mockRejectedValueOnce(new Error("Offline"));
   show();
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jamie" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jamie" } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.success).not.toHaveBeenCalled();
-  expect((screen.getByLabelText("First name") as HTMLInputElement).value).toBe("Jamie");
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Jamie");
   expect(screen.queryByText("Offline")).toBeNull();
 });
 it("keeps invalid typed time visible and represents only valid midnight/end-of-day values", () => {
@@ -538,7 +538,7 @@ it("rereads today, due dates and free time when the timezone or work hours chang
     ["calendar", "tasks"].map((root) => load.mock.calls.filter(([name]) => name === root).length);
   await waitFor(() => expect(reads()).toEqual([1, 1]));
   // A new name changes no day, so nothing is read again.
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jamie" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jamie" } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.success).toHaveBeenCalledTimes(1));
   expect(reads()).toEqual([1, 1]);
@@ -553,7 +553,7 @@ it("rereads today, due dates and free time when the timezone or work hours chang
 
 it("does not expose a prior Profile draft after a sign-out transition", () => {
   const view = show();
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Private draft" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Private draft" } });
   h.signedIn = false;
   h.epoch = 2;
   view.rerender(
@@ -561,7 +561,7 @@ it("does not expose a prior Profile draft after a sign-out transition", () => {
       <ProfileSettingsScreen />
     </MobileDataProvider>,
   );
-  expect(screen.queryByLabelText("First name")).toBeNull();
+  expect(screen.queryByLabelText("Name")).toBeNull();
   expect(screen.queryByText("Private draft")).toBeNull();
   expect(h.update).not.toHaveBeenCalled();
 });

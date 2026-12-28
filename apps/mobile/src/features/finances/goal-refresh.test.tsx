@@ -15,6 +15,7 @@ vi.mock("react-native", async () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "id" }));
 vi.mock("expo-router", () => ({
+  usePreventRemove: () => () => {},
   router: { back: vi.fn() },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({}),

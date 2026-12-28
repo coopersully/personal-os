@@ -7,6 +7,7 @@ import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { showInvalid } from "../../components/forms/show-invalid";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
@@ -35,8 +36,7 @@ export function ProfileSettingsScreen() {
 export function profilePatch(
   initial: User,
   draft: {
-    first: string;
-    last: string;
+    name: string;
     email: string;
     timezone: string;
     start: number;
@@ -45,7 +45,7 @@ export function profilePatch(
   },
 ) {
   const values = {
-    displayName: [draft.first.trim(), draft.last.trim()].filter(Boolean).join(" "),
+    displayName: draft.name.trim(),
     // The account keeps its email in lowercase, so capitals alone are not a change.
     email: draft.email.trim().toLowerCase(),
     planningTimezone: draft.timezone,
@@ -79,8 +79,7 @@ function Profile({ initial }: { initial: User }) {
   }, [action.run, session]);
   const [baseline, setBaseline] = useState(initial);
   const [draft, setDraft] = useState({
-    first: initial.displayName.split(" ")[0] ?? "",
-    last: initial.displayName.split(" ").slice(1).join(" "),
+    name: initial.displayName,
     email: initial.email,
     timezone: initial.planningTimezone,
     start: initial.workdayStartMinute,
@@ -91,6 +90,7 @@ function Profile({ initial }: { initial: User }) {
   const patch = profilePatch(baseline, draft);
   const movesEmail = "email" in patch;
   const edited = Object.keys(patch).length > 0;
+  useKeepEdits(edited && !userSettings.pending);
   const update = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const timezoneOptions = planningTimezoneChoices(draft.timezone).map((value) => ({
@@ -117,24 +117,18 @@ function Profile({ initial }: { initial: User }) {
       />
       <FormBody>
         <Section title="Identity">
+          {/* One field: where a first name ends is not ours to guess. */}
           <Field
-            label="First name"
-            placeholder="Alex"
-            value={draft.first}
-            onChangeText={(value) => update("first", value)}
-            autoComplete="given-name"
-          />
-          <Field
-            label="Last name"
-            placeholder="Morgan"
-            value={draft.last}
-            onChangeText={(value) => update("last", value)}
-            autoComplete="family-name"
+            label="Name"
+            placeholder="Your name"
+            value={draft.name}
+            onChangeText={(value) => update("name", value)}
+            autoComplete="name"
           />
           <Field
             label="Email"
             icon="mail"
-            placeholder="alex@example.com"
+            placeholder="you@example.com"
             value={draft.email}
             onChangeText={(value) => update("email", value)}
             keyboardType="email-address"
@@ -252,6 +246,13 @@ function Profile({ initial }: { initial: User }) {
       <FormSave
         disabled={!edited || userSettings.pending}
         onPress={() => {
+          const untimed = !Number.isFinite(draft.start)
+            ? "Day starts"
+            : !Number.isFinite(draft.end) && "Day ends";
+          if (untimed) {
+            actionToast(`${untimed} needs a time such as 09:00.`).error();
+            return;
+          }
           if (draft.start >= draft.end) {
             actionToast("Day end must be after day start.").error();
             return;
@@ -262,7 +263,7 @@ function Profile({ initial }: { initial: User }) {
           if (!parsed.success) {
             showInvalid(
               parsed.error,
-              { displayName: "First name", email: "Email", currentPassword: "Password" },
+              { displayName: "Name", email: "Email", currentPassword: "Password" },
               "Check your profile fields.",
             );
             return;

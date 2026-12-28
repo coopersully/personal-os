@@ -16,6 +16,7 @@ import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { hasPictures } from "../../components/picture-chrome";
 import { wordLabel } from "../../presentation-words";
@@ -93,7 +94,12 @@ function ContainerForm({
   const list = kind === "list" ? (initial as TaskList | undefined) : undefined;
   const project = kind === "project" ? (initial as TaskProject | undefined) : undefined;
   const [edited, setEdited] = useState(false);
+  const permitDismiss = useDirtyDismiss(edited, action.pending);
   useUnsavedWarning(edited || action.pending);
+  const leave = () => {
+    permitDismiss();
+    router.back();
+  };
   const markEdited = () => setEdited(true);
   const [name, setName] = useDraftField(initial?.name ?? "", markEdited);
   const [notes, setNotes] = useDraftField(project?.notes ?? list?.description ?? "", markEdited);
@@ -177,7 +183,7 @@ function ContainerForm({
             })
           : withLook(api.createTaskProject(values));
       },
-      () => router.back(),
+      leave,
       fail,
     );
   const saveAsTemplate = () => {
@@ -229,7 +235,7 @@ function ContainerForm({
             : {}),
         });
       },
-      () => router.back(),
+      leave,
       fail,
     );
   // Each of these leaves the editor, and none of them saves what was typed first.
@@ -246,13 +252,8 @@ function ContainerForm({
             disabled: action.pending,
             onPress: () =>
               edited
-                ? confirm(
-                    "Discard draft?",
-                    "Unsaved changes will be lost.",
-                    () => router.back(),
-                    true,
-                  )
-                : router.back(),
+                ? confirm("Discard draft?", "Unsaved changes will be lost.", leave, true)
+                : leave(),
           }),
           ...editorOppositeActionsOptions(
             "Record actions",
@@ -356,7 +357,10 @@ function ContainerForm({
                 label="Start from a template"
                 icon="views"
                 disabled={edited}
-                onPress={() => router.replace("/task-templates")}
+                onPress={() => {
+                  permitDismiss();
+                  router.replace("/task-templates");
+                }}
               />
             </Section>
           )}
@@ -441,7 +445,7 @@ function ContainerForm({
                       expectedRevision: project.revision,
                       previewToken: preview.previewToken,
                     }),
-                  () => router.back(),
+                  leave,
                   fail,
                 )
               }
@@ -504,12 +508,8 @@ function ContainerForm({
             <Action label="Keep unchanged" onPress={() => setConflict(null)} />
           </Section>
         )}
-        {stale && (
-          <Action label="Close and reopen to load current version" onPress={() => router.back()} />
-        )}
-        {uncertain && (
-          <Action label="Review containers before creating again" onPress={() => router.back()} />
-        )}
+        {stale && <Action label="Close and reopen to load current version" onPress={leave} />}
+        {uncertain && <Action label="Review containers before creating again" onPress={leave} />}
         {!available && (
           <Text style={{ color: t.secondary }}>This container is archived and read-only.</Text>
         )}

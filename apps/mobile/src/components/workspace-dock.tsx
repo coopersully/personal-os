@@ -1,10 +1,12 @@
 import * as Haptics from "expo-haptics";
-import { router, usePathname } from "expo-router";
+import { type Href, router, usePathname } from "expo-router";
 import { type ComponentRef, type PropsWithChildren, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMailDecisionCount } from "../features/decisions/mail-asking";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
+import { leavePage } from "../features/shell/leave-page";
+import { dispatch } from "../navigation/dispatch";
 import { useStablePan } from "../navigation/use-stable-pan";
 import {
   selectedPage,
@@ -82,14 +84,23 @@ export function Dock({
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
+  const selected = selectedPage(path);
   // Mail's Chat needs an agent, so it arrives with one. So does Decisions, or with a new sender.
+  // Decisions stays while it is open, so answering the last one leaves a way back to the Inbox.
   const destinations = agentPages
     ? workspacePages[owner]
-    : workspacePages[owner]?.filter((p) => p.name !== "chat" && (asking || p.name !== "review"));
+    : workspacePages[owner]?.filter(
+        (p) => p.name !== "chat" && (asking || p.name !== "review" || selected === "review"),
+      );
   const pages = (destinations as readonly WorkspacePageDefinition[] | undefined)?.filter(
     (page) => (Platform.OS !== "ios" || !page.apart) && (Platform.OS !== "web" || !page.phone),
   );
-  const selected = selectedPage(path);
+  const open = (page: string) =>
+    leavePage(() => {
+      const href = page === "index" ? `/${owner}` : `/${owner}/${page}`;
+      // A page's browser address can differ, as Decisions' does.
+      router.navigate((Platform.OS === "web" ? dispatch(href).href : href) as Href);
+    });
   const row = useRef<ComponentRef<typeof View>>(null);
   const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });
   const candidate = useRef<string | null>(null);
@@ -123,8 +134,7 @@ export function Dock({
       const target = candidate.current;
       setDragged(null);
       candidate.current = null;
-      if (target && target !== (path.split("/")[2] || "index"))
-        router.navigate(target === "index" ? `/${owner}` : `/${owner}/${target}`);
+      if (target && target !== (path.split("/")[2] || "index")) open(target);
     },
     onPanResponderTerminate: () => {
       candidate.current = null;
@@ -174,9 +184,7 @@ export function Dock({
                   // Tapping Inbox on the Inbox goes back to the whole of it.
                   owner === "mail" && page.name === "index" && selected === "index"
                     ? router.navigate({ pathname: "/mail", params: { mailView: "all" } })
-                    : router.navigate(
-                        page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`,
-                      )
+                    : open(page.name)
                 }
                 style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
               >

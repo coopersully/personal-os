@@ -1,6 +1,6 @@
 import type { NoteListQuery, NoteSummary } from "@personal-os/domain";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Text, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { Placeholder } from "../../components/placeholder";
@@ -16,16 +16,7 @@ import { NoteRow, TrashedRow } from "./note-rows";
 import { newNote } from "./open";
 import { useNotes } from "./queries";
 import { useNoteSearch } from "./search";
-
-/** The search text once typing has paused. */
-function useSettled(text: string) {
-  const [settled, setSettled] = useState(text);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(text.trim()), 200);
-    return () => clearTimeout(timer);
-  }, [text]);
-  return settled;
-}
+import { useSettled } from "./use-settled";
 
 /** Asks for the next hundred when there are more. */
 function useList(query: NoteListQuery) {

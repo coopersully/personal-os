@@ -1,6 +1,7 @@
 import { type Href, router, usePathname } from "expo-router";
 import { useAuth } from "../features/auth/context";
 import { workspaceSettingsPath } from "../features/settings/navigation";
+import { leavePage } from "../features/shell/leave-page";
 import { useWorkspaceAccess } from "../navigation/access";
 import { useMenuWorkspaces, workspaceAt } from "./current-workspace";
 import type { DropdownGroup } from "./dropdown";
@@ -41,7 +42,7 @@ export function useAccountMenu(): DropdownGroup[] {
           id,
           label,
           icon,
-          onPress: () => router.navigate(path as Href),
+          onPress: () => leavePage(() => router.navigate(path as Href)),
         })),
     },
     {

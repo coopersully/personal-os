@@ -1752,11 +1752,8 @@ export function createCalendarService({
         const changes = all.flatMap(({ account, calendar }) => {
           const value = target.get(calendarIdentity(calendar));
           if (value === undefined) return [];
-          if (
-            !account.calendarEnabled ||
-            connectionHealthForAccount(account, "calendar").state !== "ready"
-          )
-            throw changed();
+          // Showing or hiding is nohmi's own choice, so an account that needs reconnecting allows it.
+          if (!account.calendarEnabled) throw changed();
           return value === calendar.isSelected ? [] : [{ calendar, value }];
         });
         if (!changes.length) return visible;

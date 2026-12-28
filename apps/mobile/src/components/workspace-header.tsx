@@ -1,6 +1,7 @@
 import { usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { NoteSearchResults } from "../features/notes/search-results";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
 import { useWorkspaceAccess } from "../navigation/access";
@@ -165,6 +166,10 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
       <NohmiAvatar size={30} />
     </Dropdown>
   );
+  const closeResults = () => {
+    setQuery("");
+    Keyboard.dismiss();
+  };
   return (
     <View style={styles.layer}>
       {overlay && (
@@ -217,16 +222,13 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
         ) : null}
         {compact.account ? account : null}
       </View>
-      {!inPage && overlay && (
-        <WorkspaceSearchResults
-          scope={searchScope}
-          query={query}
-          onOpen={() => {
-            setQuery("");
-            Keyboard.dismiss();
-          }}
-        />
-      )}
+      {!inPage &&
+        overlay &&
+        (current.id === "notes" ? (
+          <NoteSearchResults query={query} onOpen={closeResults} />
+        ) : (
+          <WorkspaceSearchResults scope={searchScope} query={query} onOpen={closeResults} />
+        ))}
     </View>
   );
 }

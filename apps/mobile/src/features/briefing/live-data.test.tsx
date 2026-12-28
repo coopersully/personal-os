@@ -990,3 +990,17 @@ it("asks for the day where the phone is as soon as nohmi opens after landing", a
   expect(h.api.getTodayGlance).toHaveBeenCalledExactlyOnceWith("America/Chicago");
   landed.mockRestore();
 });
+
+it("opens a reminder Today lists on the reminder itself", () => {
+  h.push.mockClear();
+  h.platform.OS = "web";
+  try {
+    openGlancePath(`/tasks?reminder=${reminderId}`);
+    expect(h.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/task-editor",
+      params: expect.objectContaining({ id: reminderId, kind: "reminder" }),
+    });
+  } finally {
+    h.platform.OS = "ios";
+  }
+});

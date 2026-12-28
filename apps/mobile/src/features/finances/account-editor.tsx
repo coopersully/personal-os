@@ -17,6 +17,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { SettingLabel } from "../../components/settings-row-content";
 import { useMounted } from "../../lib/use-mounted";
 import { spacing, useTheme } from "../../theme";
@@ -64,6 +65,8 @@ export function TextRow({
           {...input}
           style={{
             flex: 1,
+            // A browser's field is never narrower than about 20 letters unless told it may be.
+            minWidth: 0,
             minHeight: 32,
             padding: 0,
             textAlign: "right",
@@ -132,6 +135,7 @@ function AccountForm({
   const look = useRecordLook("finance_account", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
+  useKeepEdits(edited && !pending);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   const active = useMounted();

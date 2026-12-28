@@ -12,6 +12,7 @@ import { FieldProblem } from "../../components/feedback-places";
 import { clearFormProblems } from "../../components/feedback-store";
 import { Action, Actions, insetRow } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { Icon } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -158,6 +159,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  useKeepEdits(edited && !pending && !submitted);
   const lock = useRef(false);
   const active = useMounted();
   const current = useCurrentSession();

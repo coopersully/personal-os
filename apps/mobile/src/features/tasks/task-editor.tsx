@@ -23,6 +23,7 @@ import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
@@ -30,7 +31,6 @@ import { useAuth } from "../auth/context";
 import { NotesAbout } from "../notes/about";
 import { SharedTaskSection } from "../sharing/assign";
 import { useSharedProject } from "../sharing/data";
-import { useLeaveGuard } from "../shell/leave-guard";
 import { type CaptureSuggestion, captureSuggestions, titleWithoutHint } from "./capture-review";
 import { CaptureSuggestions } from "./capture-suggestions";
 import { useContainerOption } from "./container-options";
@@ -200,10 +200,7 @@ function TaskEditor({
   const [persisted, setPersisted] = useState(initial);
   const task = kind === "task" ? (persisted as Task | undefined) : undefined;
   const [edited, setEdited] = useState(!initial && !!params.title);
-  // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
-  useLeaveGuard(edited, (proceed) =>
-    confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
-  );
+  const permitDismiss = useDirtyDismiss(edited, busy);
   useUnsavedWarning(edited || busy);
   const markEdited = () => setEdited(true);
   const [title, setTitle] = useDraftField(initial?.title ?? params.title ?? "", markEdited);
@@ -406,7 +403,10 @@ function TaskEditor({
     )
       setUncertain(true);
   };
-  const finish = () => leaveTaskEditor(router, destination, { close });
+  const finish = () => {
+    permitDismiss();
+    leaveTaskEditor(router, destination, { close });
+  };
   /** What to correct before anything is sent. Nothing is uncertain, so the form stays open. */
   const refusal = () => {
     if (!timezone) return "Your account time zone is unavailable. Reopen nohmi to refresh it.";
@@ -862,9 +862,10 @@ function TaskEditor({
                   ]}
                   disabled={action.pending || uncertain}
                   onChange={(value) =>
-                    confirm("Change item type?", "The current draft will be discarded.", () =>
-                      router.replace({ pathname: "/task-editor", params: { kind: value } }),
-                    )
+                    confirm("Change item type?", "The current draft will be discarded.", () => {
+                      permitDismiss();
+                      router.replace({ pathname: "/task-editor", params: { kind: value } });
+                    })
                   }
                 />
               </Section>
@@ -893,11 +894,13 @@ function TaskEditor({
               onPress={
                 kind === "task"
                   ? save
-                  : () =>
+                  : () => {
+                      permitDismiss();
                       router.replace({
                         pathname: "/task-browser",
                         params: { kind: "reminder", view: "all", title: "Reminders" },
-                      })
+                      });
+                    }
               }
             />
           </Section>

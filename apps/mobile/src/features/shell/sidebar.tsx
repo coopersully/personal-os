@@ -18,6 +18,7 @@ import { noteTitle, useNotes } from "../notes/queries";
 import { containerDirectory } from "../tasks/container-directory";
 import { useTaskResources } from "../tasks/data";
 import { browseScopes, useItemCounts } from "../tasks/navigation-counts";
+import { leavePage } from "./leave-page";
 import { shellNavigate } from "./navigate";
 import { usePersistedFlag } from "./persisted-flag";
 
@@ -69,7 +70,7 @@ function useDestination(owner: WorkspaceWithPages, { label, href, count, badge }
       accessibilityRole: "link" as const,
       accessibilityLabel: spoken ? `${label}, ${spoken}` : label,
       "aria-current": selected ? ("page" as const) : undefined,
-      onPress: () => shellNavigate(href),
+      onPress: () => leavePage(() => shellNavigate(href)),
     },
   };
 }

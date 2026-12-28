@@ -1,6 +1,6 @@
 import { finishConnectionPath } from "@personal-os/domain";
 import { connectionAnswer } from "../settings/finish-connection";
-import { isHandoffLink, isWebLink, nativeLink } from "./parse";
+import { isHandoffLink, isWebLink, nativeLink, reminderPath } from "./parse";
 import { offerLink } from "./pending";
 
 const appScheme = /^personal-os:\/\/\/?/i;
@@ -12,10 +12,7 @@ const appScheme = /^personal-os:\/\/\/?/i;
  */
 export function schemeRecordLink(path: string, appOrigin: string) {
   if (!appScheme.test(path)) return null;
-  // Today emits /tasks?reminder=<id>. Keep the web association and its strict parser unchanged.
-  const route = path
-    .replace(appScheme, "/")
-    .replace(/^\/tasks\?reminder=([^&#]+)$/, "/reminders?reminder=$1");
+  const route = reminderPath(path.replace(appScheme, "/"));
   if (route.startsWith(`${finishConnectionPath}?`)) {
     const answer = connectionAnswer(route.slice(finishConnectionPath.length));
     return answer ? { kind: "connection" as const, answer } : null;

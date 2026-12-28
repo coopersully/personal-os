@@ -45,6 +45,7 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { stableFinanceActionInput } from "./action-identity.js";
 import { decimalToCents } from "./amounts.js";
+import { applyApprovedCategoryLimits } from "./approved-category-limits.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { requireBudgetApproval } from "./budget-authority.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
@@ -930,7 +931,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                 { code: "approval_input_changed", recovery: "refresh_plan" },
               );
             }
-            await tx
+            const replaced = await tx
               .update(financeBudgetVersions)
               .set({ status: "retired", updatedAt: approvedAt })
               .where(
@@ -939,7 +940,8 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                   eq(financeBudgetVersions.effectiveFrom, version.effectiveFrom),
                   eq(financeBudgetVersions.status, "active"),
                 ),
-              );
+              )
+              .returning({ id: financeBudgetVersions.id });
             const [active] = await tx
               .update(financeBudgetVersions)
               .set({
@@ -952,6 +954,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
               .where(eq(financeBudgetVersions.id, version.id))
               .returning();
             if (!active) throw new AppError("internal_error", "The budget was not activated.");
+            await applyApprovedCategoryLimits(tx, active, replaced, approvedAt);
             await tx.insert(auditEvents).values(
               auditValues({
                 action:

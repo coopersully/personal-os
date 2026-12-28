@@ -105,6 +105,7 @@ vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => false,
 }));
 vi.mock("expo-router", () => ({
+  usePreventRemove: () => () => {},
   router: { back: h.back, replace: vi.fn(), canGoBack: () => true },
   useLocalSearchParams: () => h.params,
   usePathname: () => "/task-editor",

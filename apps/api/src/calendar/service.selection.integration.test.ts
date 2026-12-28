@@ -254,32 +254,38 @@ describe("Atomic Calendar selection", () => {
     expect(await other.audit()).toEqual([]);
   });
 
-  it.each(["disabled", "reconnect"])(
-    "rejects an unchanged display when backing access is %s",
-    async (mode) => {
-      const f = await fixture();
-      await database.db
-        .update(calendarAccounts)
-        .set(
-          mode === "disabled"
-            ? { calendarEnabled: false }
-            : {
-                syncRecovery: "reconnect",
-                syncStatus: "error",
-                syncError: "Reconnect",
-                syncErrorCode: "auth",
-                syncErrorCategory: "authorization",
-                syncFailureCount: 1,
-              },
-        )
-        .where(eq(calendarAccounts.id, f.backingAccount));
-      expect(await f.current()).toEqual(f.input.expected);
-      const before = await f.rows();
-      await expect(f.apply()).rejects.toMatchObject({ code: "conflict" });
-      expect(await f.rows()).toEqual(before);
-      expect(await f.audit()).toEqual([]);
-    },
-  );
+  it("rejects an unchanged display when a backing account was turned off", async () => {
+    const f = await fixture();
+    await database.db
+      .update(calendarAccounts)
+      .set({ calendarEnabled: false })
+      .where(eq(calendarAccounts.id, f.backingAccount));
+    expect(await f.current()).toEqual(f.input.expected);
+    const before = await f.rows();
+    await expect(f.apply()).rejects.toMatchObject({ code: "conflict" });
+    expect(await f.rows()).toEqual(before);
+    expect(await f.audit()).toEqual([]);
+  });
+
+  it("still shows and hides calendars while an account needs reconnecting", async () => {
+    const f = await fixture();
+    await database.db
+      .update(calendarAccounts)
+      .set({
+        syncRecovery: "reconnect",
+        syncStatus: "error",
+        syncError: "Reconnect",
+        syncErrorCode: "auth",
+        syncErrorCategory: "authorization",
+        syncFailureCount: 1,
+      })
+      .where(eq(calendarAccounts.id, f.backingAccount));
+    await f.apply();
+    expect((await f.rows()).filter((row) => row.isSelected).map((row) => row.id)).toEqual([
+      f.local,
+    ]);
+    expect(await f.audit()).toHaveLength(3);
+  });
 
   it("rolls back every selected row when PostgreSQL rejects the audit", async () => {
     const f = await fixture();

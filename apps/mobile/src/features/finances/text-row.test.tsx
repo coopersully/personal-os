@@ -17,6 +17,9 @@ vi.mock("react-native", async () => {
     Text: ({ children, style }: PropsWithChildren<{ style?: unknown }>) => (
       <span data-style={JSON.stringify(flat(style))}>{children}</span>
     ),
+    TextInput: ({ accessibilityLabel, style }: { accessibilityLabel: string; style: unknown }) => (
+      <input aria-label={accessibilityLabel} data-style={JSON.stringify(flat(style))} />
+    ),
   };
 });
 vi.mock("expo-router", () => ({
@@ -51,4 +54,11 @@ it("keeps a field's label as wide as its words", () => {
     flexShrink: 0,
     flexBasis: "auto",
   });
+});
+
+it("lets a field shrink to the room its label leaves", () => {
+  render(<TextRow label="Baseline monthly debt payment" value="" onChangeText={() => {}} />);
+  // A browser's field otherwise keeps a width of its own and runs off a phone's screen.
+  const field = screen.getByLabelText("Baseline monthly debt payment");
+  expect(JSON.parse(field.dataset.style ?? "{}")).toMatchObject({ flex: 1, minWidth: 0 });
 });

@@ -71,7 +71,7 @@ struct HabitsProvider: TimelineProvider {
     let identity = WidgetSource.identity
     let read = await WidgetSource.reader("habits", closed: { WidgetSource.habitsClosed }) {
       try HabitWeek.decode(await WidgetSource.send("GET", "/v1/habits", as: $0))
-    }.load()
+    }.load(for: identity)
     return HabitsEntry(date: Date(), read: read, identity: identity)
   }
 }

@@ -79,11 +79,13 @@ struct WidgetReader<Value: Codable> {
   /// Must send as exactly this person, and throw when they are no longer the one signed in.
   let fetch: (_ identity: String) async throws -> Value
 
-  func load() async -> WidgetRead<Value> {
+  /// `expected` is who the answer will be labelled with, so it is never read as anyone else.
+  func load(for expected: String?) async -> WidgetRead<Value> {
     guard let person = identity() else {
       cache?.clear()
       return .failed(.signedOut)
     }
+    guard person == expected else { return .failed(.signedOut) }
     if let closed = closed() {
       cache?.remove(name)
       return .failed(closed)

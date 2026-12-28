@@ -30,21 +30,21 @@ final class WidgetPagesTests: XCTestCase {
       if let failure { throw failure }
       return ["for \(who)"]
     }
-    var read = await reader.load()
+    var read = await reader.load(for: reader.identity())
     XCTAssertEqual(show(read), "for ana")
     failure = .unavailable
-    read = await reader.load()
+    read = await reader.load(for: reader.identity())
     XCTAssertEqual(show(read), "for ana old")
     person = "ben"
-    read = await reader.load()
+    read = await reader.load(for: reader.identity())
     XCTAssertEqual(show(read), "unavailable")
     // Losing access removes what was kept.
     person = "ana"
     failure = .noAccess
-    read = await reader.load()
+    read = await reader.load(for: reader.identity())
     XCTAssertEqual(show(read), "noAccess")
     failure = .unavailable
-    read = await reader.load()
+    read = await reader.load(for: reader.identity())
     XCTAssertEqual(show(read), "unavailable")
   }
 
@@ -55,7 +55,7 @@ final class WidgetPagesTests: XCTestCase {
     let read = await WidgetReader<[String]>(name: "notes", identity: { nil }, cache: cache) { _ in
       XCTFail("Nobody to read for")
       return []
-    }.load()
+    }.load(for: nil)
     XCTAssertEqual(show(read), "signedOut")
     XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)
   }
@@ -67,7 +67,7 @@ final class WidgetPagesTests: XCTestCase {
       who in
       person = "ben"
       return [who]
-    }.load()
+    }.load(for: "ana")
     XCTAssertEqual(show(read), "signedOut")
     XCTAssertNil(cache.read("notes", identity: "ana") as [String]?)
   }
@@ -81,10 +81,18 @@ final class WidgetPagesTests: XCTestCase {
       person = "ben"
       try cache.write(["for ben"], "notes", identity: "ben")
       return [who]
-    }.load()
+    }.load(for: "ana")
     XCTAssertEqual(show(read), "signedOut")
     XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)
     XCTAssertEqual(cache.read("notes", identity: "ben"), ["for ben"])
+  }
+
+  func testAnAnswerIsNeverReadAsSomeoneElse() async {
+    let read = await WidgetReader<[String]>(name: "notes", identity: { "ben" }, cache: cache()) {
+      XCTFail("Read for \($0), to be shown as Ana's")
+      return []
+    }.load(for: "ana")
+    XCTAssertEqual(show(read), "signedOut")
   }
 
   func testAWorkspaceTurnedOffForWidgetsIsNeitherReadNorKept() async throws {
@@ -99,13 +107,13 @@ final class WidgetPagesTests: XCTestCase {
       isOff = true
       return ["fresh"]
     }
-    var read = await reader.load()
+    var read = await reader.load(for: reader.identity())
     XCTAssertEqual(show(read), "turnedOff")
     XCTAssertEqual(asked, 0)
     XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)
     // Turned off while the answer was on its way.
     isOff = false
-    read = await reader.load()
+    read = await reader.load(for: reader.identity())
     XCTAssertEqual(show(read), "turnedOff")
     XCTAssertEqual(asked, 1)
     XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)

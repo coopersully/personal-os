@@ -36,10 +36,10 @@ struct CheckNoteLineIntent: AppIntent {
 }
 
 enum NotesReader {
-  static func list() async -> WidgetRead<NoteList> {
+  static func list(for identity: String?) async -> WidgetRead<NoteList> {
     await WidgetSource.reader("notes") {
       try NoteList.decode(await WidgetSource.send("GET", NoteList.path, as: $0))
-    }.load()
+    }.load(for: identity)
   }
   /// For choosing a note, so nothing is kept.
   static func search(_ words: String) async throws -> NoteList {
@@ -47,11 +47,11 @@ enum NotesReader {
     return try NoteList.decode(
       await WidgetSource.send("GET", NoteList.path(matching: words), as: identity))
   }
-  static func page(_ id: String) async -> WidgetRead<NotePage> {
+  static func page(_ id: String, for identity: String?) async -> WidgetRead<NotePage> {
     guard UUID(uuidString: id) != nil else { return .failed(.notFound) }
     return await WidgetSource.reader("note-\(id)") {
       try NotePage.decode(await WidgetSource.send("GET", NotePage.path(id), as: $0))
-    }.load()
+    }.load(for: identity)
   }
 }
 
@@ -84,7 +84,7 @@ struct RecentNotesProvider: TimelineProvider {
   }
   private func entry() async -> RecentNotesEntry {
     let identity = WidgetSource.identity
-    return RecentNotesEntry(date: Date(), read: await NotesReader.list(), identity: identity)
+    return RecentNotesEntry(date: Date(), read: await NotesReader.list(for: identity), identity: identity)
   }
 }
 
@@ -174,7 +174,9 @@ struct NoteEntity: AppEntity {
 /// The latest notes to choose from, and a search for the older ones.
 struct NoteQuery: EntityStringQuery {
   private func notes() async -> [NoteEntity] {
-    guard case .ready(let list, _) = await NotesReader.list() else { return [] }
+    guard case .ready(let list, _) = await NotesReader.list(for: WidgetSource.identity) else {
+      return []
+    }
     // The person is choosing, so their private pages are here too.
     return list.pages.map { NoteEntity(id: $0.id, name: $0.name) }
   }
@@ -184,7 +186,7 @@ struct NoteQuery: EntityStringQuery {
     for id in identifiers {
       if let listed = all.first(where: { $0.id == id }) {
         chosen.append(listed)
-      } else if case .ready(let page, _) = await NotesReader.page(id) {
+      } else if case .ready(let page, _) = await NotesReader.page(id, for: WidgetSource.identity) {
         chosen.append(NoteEntity(id: id, name: page.name))
       } else {
         // Still the one they chose, even when it can't be read now.
@@ -233,13 +235,13 @@ struct OneNoteProvider: AppIntentTimelineProvider {
     let identity = WidgetSource.identity
     var read: WidgetRead<NotePage>
     if let chosen = configuration.note {
-      read = await NotesReader.page(chosen.id)
+      read = await NotesReader.page(chosen.id, for: identity)
     } else {
-      switch await NotesReader.list() {
+      switch await NotesReader.list(for: identity) {
       case .failed(let failure): read = .failed(failure)
       case .ready(let list, let stale):
         if let first = list.first {
-          read = await NotesReader.page(first.id)
+          read = await NotesReader.page(first.id, for: identity)
           // An old list may point at a page that isn't the latest anymore.
           if stale, case .ready(let page, _) = read { read = .ready(page, stale: true) }
         } else {

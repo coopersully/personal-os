@@ -398,14 +398,19 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       // Work set for today needs no row in Needs you, and the checklist shows only three of it.
       ...openTasks(tasks?.ok ? tasks.value : []),
       ...standingEvents(calendar?.ok ? calendar.value.events : []),
-      ...openTasks(tasksWithin(upcomingTasks?.ok ? upcomingTasks.value : [], nextDay)),
+      ...openTasks(tasksWithin(upcomingTasks?.ok ? upcomingTasks.value : [], nextDay, timeZone)),
       ...standingEvents(upcoming?.ok ? upcoming.value : []),
     ]);
     // By day the line may already look at tomorrow (“due before 9:30 tomorrow”). Tomorrow is read
-    // then only when the line names something today does not hold.
+    // then only when the line names something today does not hold. The morning briefing only counts.
     const unseen = (kind: string) =>
       !!ranking?.day?.about.some((id) => id.startsWith(`${kind}:`) && !known.has(id));
-    if (!tomorrow && ranking?.day && Date.parse(ranking.day.until) > +current) {
+    if (
+      origin === "request" &&
+      !tomorrow &&
+      ranking?.day &&
+      Date.parse(ranking.day.until) > +current
+    ) {
       const [events, later] = await Promise.all([
         unseen("event") && readable("calendar")
           ? read("calendar", () => options.listEvents(userId, nextDay))
@@ -417,8 +422,12 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
             )
           : null,
       ]);
-      for (const id of standingEvents(events?.ok ? events.value : [])) known.add(id);
-      for (const id of openTasks(tasksWithin(later?.ok ? later.value : [], nextDay))) known.add(id);
+      // A repeating event can share one id, so tomorrow's never vouches for the one that ended today.
+      const heldToday = new Set((calendar?.ok ? calendar.value.events : []).map(({ id }) => id));
+      const nextDayOnly = (events?.ok ? events.value : []).filter(({ id }) => !heldToday.has(id));
+      for (const id of standingEvents(nextDayOnly)) known.add(id);
+      for (const id of openTasks(tasksWithin(later?.ok ? later.value : [], nextDay, timeZone)))
+        known.add(id);
     }
     // A line that names nothing could still say something this reader may not see.
     const shareable =
@@ -793,14 +802,21 @@ function eventsAhead(events: readonly CalendarEvent[], current: Date, range: Tod
 }
 
 /** Tasks planned or due in the range, so one moved further out no longer counts. */
-function tasksWithin(tasks: readonly TodayGlanceCommitment[], range: TodayGlanceRange) {
-  return tasks.filter((task) =>
-    [task.scheduledAt, task.dueAt].some(
-      (at) =>
-        at !== null &&
-        Date.parse(at) >= Date.parse(range.from) &&
-        Date.parse(at) < Date.parse(range.to),
-    ),
+function tasksWithin(
+  tasks: readonly TodayGlanceCommitment[],
+  range: TodayGlanceRange,
+  zone: string,
+) {
+  const date = dateIn(zone, new Date(range.from));
+  return tasks.filter(
+    (task) =>
+      task.workDay === date ||
+      [task.scheduledAt, task.dueAt].some(
+        (at) =>
+          at !== null &&
+          Date.parse(at) >= Date.parse(range.from) &&
+          Date.parse(at) < Date.parse(range.to),
+      ),
   );
 }
 

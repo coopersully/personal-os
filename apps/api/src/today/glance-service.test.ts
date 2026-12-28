@@ -871,8 +871,10 @@ describe("createTodayGlanceService", () => {
   it("keeps a daytime line that names something tomorrow, and reads tomorrow only for it", async () => {
     const listEvents = vi.fn(async (_user: string, range: { from: string }) =>
       range.from === today.from
-        ? [event(30, "2026-12-07T18:00:00.000Z")]
+        ? [event(30, "2026-12-07T18:00:00.000Z"), event(31, "2026-12-07T10:00:00.000Z")]
         : [
+            // The same repeating event, which already ended today.
+            event(31, "2026-12-08T10:00:00.000Z"),
             event(41, "2026-12-08T14:30:00.000Z"),
             event(42, "2026-12-08T15:30:00.000Z", { status: "cancelled" }),
           ],
@@ -880,6 +882,7 @@ describe("createTodayGlanceService", () => {
     const listUpcomingTasks = vi.fn(async () => [
       task(6, "2026-12-08T22:00:00.000Z"),
       task(7, "2026-12-15T22:00:00.000Z"),
+      { ...task(8, null), workDay: "2026-12-08" },
     ]);
     const day = {
       scheduleId: uuid(90),
@@ -899,8 +902,10 @@ describe("createTodayGlanceService", () => {
     expect(listUpcomingTasks).not.toHaveBeenCalled();
     const named = await read([`event:${uuid(41)}`, `task:${uuid(6)}`]);
     expect(named.day).toEqual({ sentence: day.sentence });
+    expect((await read([`task:${uuid(8)}`])).day).toEqual({ sentence: day.sentence });
     // The page itself still says nothing about tomorrow before the evening.
     expect(named).not.toHaveProperty("tomorrow");
+    expect((await read([`event:${uuid(31)}`])).day).toBeUndefined();
     // Cancelled, or moved further out than tomorrow.
     expect((await read([`event:${uuid(42)}`])).day).toBeUndefined();
     expect((await read([`task:${uuid(7)}`])).day).toBeUndefined();

@@ -146,7 +146,28 @@ describe("App Shortcuts", () => {
     expect(bundle).toMatch(/MailNeedsYouWidget\(\)\s*TodayWidget\(\)/);
     const today = readFileSync(join(widgets, "TodayWidget.swift"), "utf8");
     expect(today.replace(/\s+/g, " ")).toContain(
-      ".supportedFamilies([ .systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular, .accessoryCircular, ])",
+      '.description("Your day in a sentence. Check things off without opening nohmi.") .supportedFamilies(.everySize)',
     );
+  });
+  it("gives every workspace two widgets in every size", () => {
+    const widgets = join(root, "targets/widgets");
+    const every = readdirSync(widgets)
+      .filter((file) => file.endsWith(".swift"))
+      .flatMap((file) =>
+        [
+          ...readFileSync(join(widgets, file), "utf8").matchAll(
+            /struct (\w+Widget): Widget \{(?:(?!\nstruct )[\s\S])*?\.supportedFamilies\(\.everySize\)/g,
+          ),
+        ].map((found) => found[1]),
+      );
+    const workspaces = {
+      Today: ["TodayWidget", "WorkspacesWidget"],
+      Tasks: ["TodayChecklistWidget", "HabitsWidget"],
+      Calendar: ["CalendarNextWidget", "CalendarNowWidget"],
+      Mail: ["MailNeedsYouWidget", "MailWaitingOnWidget"],
+      Finances: ["FinanceVerdictWidget", "FinanceLeftToSpendWidget"],
+      Notes: ["RecentNotesWidget", "OneNoteWidget"],
+    };
+    expect(every.sort()).toEqual(Object.values(workspaces).flat().sort());
   });
 });

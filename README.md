@@ -19,7 +19,7 @@ The [six-epic master plan](docs/issues/master-plan/README.md) maps the remaining
 
 ## Run locally
 
-Install Node.js 22 or later and the pnpm version pinned in [package.json](package.json). Start Docker with Compose v2. Run these commands from the root of a clean Git checkout with no commits outside `origin/main`.
+Install Node.js 22.12 or later and the pnpm version pinned in [package.json](package.json). Start Docker with Compose v2. Run these commands from the root of a clean Git checkout with no commits outside `origin/main`.
 
 ```sh
 bash ./.codex/scripts/environment.sh setup

@@ -59,11 +59,13 @@ pub fn safe_route(path: &str) -> bool {
     [
         "/today",
         "/tasks",
+        "/task-habit",
         "/reminders",
         "/calendar",
         "/settings",
         "/finances",
         "/mail",
+        "/notes",
         "/goals",
         "/motives",
         "/reviews",
@@ -630,6 +632,8 @@ mod tests {
     fn route_validation() {
         assert!(safe_route("/calendar?day=2026-09-08"));
         assert!(safe_route("/reviews"));
+        assert!(safe_route("/notes/page?id=1"));
+        assert!(safe_route("/task-habit?id=1"));
         for path in ["//evil.test", "/settings/../x", "/unknown", "/mail\\evil"] {
             assert!(!safe_route(path));
         }

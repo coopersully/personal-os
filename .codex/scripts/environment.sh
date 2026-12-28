@@ -22,10 +22,13 @@ fi
 
 check_node_toolchain() {
   require_command git; require_command node; require_command pnpm
-  local node_major pnpm_major
+  local node_major node_minor pnpm_major
   node_major="$(node -e 'process.stdout.write(process.versions.node.split(".")[0])')"
+  node_minor="$(node -e 'process.stdout.write(process.versions.node.split(".")[1])')"
   pnpm_major="$(pnpm --version | cut -d. -f1)"
-  ((node_major >= 22)) || die "Node 22 or newer is required; found $(node --version)."
+  # plist@5 is ESM-only and Expo tooling loads it with require(), enabled by default in 22.12.
+  ((node_major > 22 || (node_major == 22 && node_minor >= 12))) ||
+    die "Node 22.12 or newer is required; found $(node --version)."
   ((pnpm_major >= 11)) || die "pnpm 11 or newer is required; found $(pnpm --version)."
 }
 

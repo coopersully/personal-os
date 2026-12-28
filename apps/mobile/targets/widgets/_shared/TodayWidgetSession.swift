@@ -63,14 +63,18 @@ enum NohmiWidgetAPI {
     return (session, try await request("POST", path, body: body, as: session))
   }
 
-  /// One request as `owner`, by default the person signed in now.
+  /// One request as `owner`, by default the person signed in now. A read that is refused ends the
+  /// widgets' session, except where an account may simply not have that workspace.
   static func request(
-    _ method: String, _ path: String, body: [String: Any]? = nil, as owner: TodaySession? = nil
+    _ method: String, _ path: String, body: [String: Any]? = nil, as owner: TodaySession? = nil,
+    refusalEndsSession: Bool = true
   ) async throws -> Data {
     guard let session = owner ?? current else { throw Failure.signedOut }
     switch MailWidgetSession.read(expecting: session.identity) {
     case .signedIn(let credentials):
-      return try await send(method, path, body: body, owner: session, credentials: credentials)
+      return try await send(
+        method, path, body: body, owner: session, credentials: credentials,
+        refusalEndsSession: refusalEndsSession)
     case .signedOut: throw Failure.signedOut
     case .locked: throw Failure.locked
     case .unavailable: throw Failure.unavailable
@@ -79,7 +83,8 @@ enum NohmiWidgetAPI {
 
   static func send(
     _ method: String, _ path: String, body: [String: Any]? = nil,
-    owner: TodaySession, credentials: MailWidgetSession.Credentials
+    owner: TodaySession, credentials: MailWidgetSession.Credentials,
+    refusalEndsSession: Bool = true
   ) async throws -> Data {
     guard path.hasPrefix("/v1/"), let url = URL(string: credentials.origin + path) else {
       throw NativeError.message("Invalid nohmi server")
@@ -106,7 +111,9 @@ enum NohmiWidgetAPI {
     guard let response = response as? HTTPURLResponse else {
       throw NativeError.message("nohmi did not respond")
     }
-    if response.statusCode == 401 || (method == "GET" && response.statusCode == 403) {
+    if response.statusCode == 401
+      || (method == "GET" && response.statusCode == 403 && refusalEndsSession)
+    {
       defaults?.set(owner.generation, forKey: "todayRejectedGeneration")
       WidgetCenter.shared.reloadAllTimelines()
       throw Failure.signedOut

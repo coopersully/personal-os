@@ -285,6 +285,8 @@ final class NativeTests: XCTestCase {
     XCTAssertNil(filtered.financeSummary)
     // Finances in the pet alone does not open the ambient gate the widgets and menu bar share.
     XCTAssertEqual(filtered.financesVisible, false)
+    XCTAssertEqual(filtered.tasksVisible, true)
+    XCTAssertEqual(snapshot().filtered(workspaces: ["calendar"]).tasksVisible, false)
     XCTAssertFalse(NativeSnapshot.financesVisible(in: settings.ambientWorkspaces))
     XCTAssertTrue(NativeSnapshot.financesVisible(in: ["tasks", "finances"]))
   }

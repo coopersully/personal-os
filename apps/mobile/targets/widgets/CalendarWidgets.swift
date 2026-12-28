@@ -1,8 +1,8 @@
 import SwiftUI
 import WidgetKit
 
-// Calendar on the iPhone: "next" (Home Screen small, Lock Screen inline and rectangular) and "now"
-// (Home Screen medium). Both read Calendar's redacted today answer, so private events are "Busy";
+// Calendar on the iPhone: "next" is the one event, and "now" all that is left of the day, each in
+// every size. Both read Calendar's redacted today answer, so private events are "Busy";
 // with "Hide titles on the Lock Screen" on, a locked iPhone shows every event as Busy. What they say
 // and draw is decided in CalendarStory (WidgetStory.swift), shared with the Mac. No agent content.
 
@@ -64,7 +64,7 @@ private func time(_ date: Date?) -> String {
 }
 
 /// Messages for every state but a ready answer.
-private func message(_ state: CalendarEntry.State) -> String? {
+func calendarMessage(_ state: CalendarEntry.State) -> String? {
   switch state {
   case .ready: return nil
   case .signedOut: return "Sign in to see your day"
@@ -79,6 +79,7 @@ private func story(_ today: CalendarNow, stale: Bool, now: Date) -> CalendarStor
 
 struct CalendarHomeView: View {
   let entry: CalendarEntry
+  let kind: CalendarWidgetKind
   let family: WidgetFamily
   @Environment(\.redactionReasons) private var redaction
   var body: some View {
@@ -86,11 +87,12 @@ struct CalendarHomeView: View {
       let hidden = redaction.contains(.privacy) && entry.hideLockScreenTitles
       let today = hidden ? read.busyTitles : read
       let moment = today.at(entry.date)
+      let joined = moment.next ?? moment.current
       CalendarPicture(
-        story: story(today, stale: stale, now: entry.date).story(medium: family == .systemMedium),
-        family: family, join: calendarJoinURL((moment.next ?? moment.current)?.joinUrl))
+        calendar: story(today, stale: stale, now: entry.date), kind: kind, family: family,
+        join: calendarJoinURL(joined?.joinUrl).map { (joined?.id ?? "", $0) }, url: calendarURL)
     } else {
-      WidgetPicture(story: .message(message(entry.state) ?? "", nil), family: family)
+      WidgetPicture(story: .message(calendarMessage(entry.state) ?? "", nil), family: family)
     }
   }
 }
@@ -121,7 +123,7 @@ struct CalendarInlineView: View {
         Text(m.noNextLabel)
       }
     } else {
-      Text(message(entry.state) ?? "")
+      Text(calendarMessage(entry.state) ?? "")
     }
   }
 }
@@ -142,7 +144,7 @@ struct CalendarRectangularView: View {
         marks: WidgetArt.Lock.day(from: from, to: from + 10, now: hour, bars: calendar.bars),
         isPrivate: !hidden && !entry.hideLockScreenTitles)
     } else {
-      WidgetLockRectangle(title: "Calendar", detail: message(entry.state))
+      WidgetLockRectangle(title: "Calendar", detail: calendarMessage(entry.state))
     }
   }
 }
@@ -155,7 +157,8 @@ struct CalendarNextView: View {
       switch family {
       case .accessoryInline: CalendarInlineView(entry: entry)
       case .accessoryRectangular: CalendarRectangularView(entry: entry)
-      default: CalendarHomeView(entry: entry, family: .systemSmall)
+      case .accessoryCircular: CalendarNextCircle(entry: entry)
+      default: CalendarHomeView(entry: entry, kind: .next, family: family)
       }
     }
     .widgetURL(calendarURL)
@@ -168,8 +171,23 @@ struct CalendarNextWidget: Widget {
     StaticConfiguration(kind: kind, provider: CalendarProvider()) { CalendarNextView(entry: $0) }
       .configurationDisplayName("Calendar next")
       .description("Your next event, on a picture of the hours ahead.")
-      .supportedFamilies([.systemSmall, .accessoryInline, .accessoryRectangular])
+      .supportedFamilies(.everySize)
       .contentMarginsDisabled()
+  }
+}
+
+struct CalendarNowView: View {
+  let entry: CalendarEntry
+  @Environment(\.widgetFamily) private var family
+  var body: some View {
+    Group {
+      if family.isOnLockScreen {
+        CalendarNowLock(entry: entry, family: family)
+      } else {
+        CalendarHomeView(entry: entry, kind: .now, family: family)
+      }
+    }
+    .widgetURL(calendarURL)
   }
 }
 
@@ -177,11 +195,11 @@ struct CalendarNowWidget: Widget {
   let kind = "app.personal-os.mobile.calendar-now"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: CalendarProvider()) { entry in
-      CalendarHomeView(entry: entry, family: .systemMedium).widgetURL(calendarURL)
+      CalendarNowView(entry: entry)
     }
     .configurationDisplayName("Calendar now")
-    .description("Your next event, the rest of today and its free time, with a way to join.")
-    .supportedFamilies([.systemMedium])
+    .description("All that is left of today and its free time, with a way to join.")
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }

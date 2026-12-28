@@ -270,6 +270,9 @@ struct NativeSnapshot: Codable {
   /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
   /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
   var financesVisible: Bool? = nil
+  /// Whether that filter includes Tasks, for the Habits widget, which reads its own page. Nil until
+  /// this build has published once.
+  var tasksVisible: Bool? = nil
   /// Local to widget storage. Retain only versions the host is still replaying.
   var completedChecklistVersions: Set<String>? = nil
   /// Issued by the App Group store for one uninterrupted period of opt-in.
@@ -316,6 +319,7 @@ struct NativeSnapshot: Codable {
     }
     if !workspaces.contains("finances") { copy.financeSummary = nil }
     copy.financesVisible = Self.financesVisible(in: workspaces)
+    copy.tasksVisible = workspaces.contains("tasks")
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
     let day = calendar.dateInterval(of: .day, for: now)!
     func prioritized(_ items: [WorkItem]) -> [WorkItem] {

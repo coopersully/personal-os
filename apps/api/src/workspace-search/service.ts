@@ -11,9 +11,9 @@ import { AppError } from "../errors.js";
 import { type SearchSource, workspaceSearchSources } from "./sources.js";
 
 /** A trigram index can look a word up only by three letters or digits in a row. */
-const indexedWord = /[\p{L}\p{N}]{3}/u;
+export const indexedWord = /[\p{L}\p{N}]{3}/u;
 
-function timedOut(error: unknown): boolean {
+export function timedOut(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return ("code" in error && error.code === "57014") || timedOut(error.cause);
 }

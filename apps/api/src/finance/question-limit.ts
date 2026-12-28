@@ -104,19 +104,39 @@ export function merchantQuestions<T extends { id: string; impactAmount: number }
     .map((group) => group.first);
 }
 
+/** Older charges are hard to remember, so upkeep asks about these last few months first. */
+const recentQuestionDays = 90;
+export const recentQuestionSince = (at: Date) =>
+  new Date(at.getTime() - recentQuestionDays * 86_400_000).toISOString().slice(0, 10);
+
 /**
- * The most useful questions first: one per merchant by total impact, then the largest others.
- * Payments to people never get a second place, because they all carry the payment app's name.
+ * The most useful questions first: recent charges, one per merchant by total impact, then the
+ * largest others. Older history follows with one question per merchant at a time. Payments to
+ * people never get a second place, because they all carry the payment app's name.
  */
-export function nextUpkeepQuestions<T extends { id: string; impactAmount: number }>(
-  rows: T[],
-  merchant: (row: T) => string,
-  slots: number,
-): T[] {
-  const first = merchantQuestions(rows, merchant, slots);
+export function nextUpkeepQuestions<
+  T extends { id: string; impactAmount: number; recent?: boolean },
+>(rows: T[], merchant: (row: T) => string, slots: number): T[] {
+  const free = Math.max(0, slots);
+  const recent = rows.filter((row) => row.recent !== false);
+  const first = merchantQuestions(recent, merchant, free);
   const chosen = new Set(first.map((row) => row.id));
-  const rest = rows
+  const rest = recent
     .filter((row) => !chosen.has(row.id) && !paymentApp(merchant(row)))
     .toSorted((a, b) => Math.abs(b.impactAmount) - Math.abs(a.impactAmount));
-  return [...first, ...rest].slice(0, Math.max(0, slots));
+  const key = (row: T) => normalizedMerchant(merchant(row));
+  const asked = new Set(recent.map(key));
+  const older = rows.filter((row) => row.recent === false && !asked.has(key(row)));
+  return [...first, ...rest, ...merchantQuestions(older, merchant, free)].slice(0, free);
+}
+
+/** Waiting questions beyond the limit. None while the limit holds, whoever they are about. */
+export function surplusUpkeepQuestions<
+  T extends { id: string; impactAmount: number; recent?: boolean },
+>(rows: T[], merchant: (row: T) => string): T[] {
+  if (rows.length <= upkeepQuestionLimit) return [];
+  const kept = new Set(
+    nextUpkeepQuestions(rows, merchant, upkeepQuestionLimit).map((row) => row.id),
+  );
+  return rows.filter((row) => !kept.has(row.id));
 }

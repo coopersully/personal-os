@@ -1,0 +1,19 @@
+{
+  "background_color": "#18181b",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/brand/home-screen/notes.png",
+      "type": "image/png"
+    }
+  ],
+  "id": "/open/notes/",
+  "lang": "en",
+  "name": "Notes",
+  "scope": "/open/notes/",
+  "short_name": "Notes",
+  "start_url": "/open/notes/",
+  "theme_color": "#18181b"
+}

@@ -107,16 +107,27 @@ EB Garamond, upright, plain italic and large variants are retired; don't use the
 | Website header, covers, manifesto, sign-in masthead | The Baskervville wordmark |
 | Product screens | Neither, unless the person needs to identify the app. The content is the brand. |
 
-**Icons you can pick.** On iPhone, Settings, Look offers 16 app icons. Graphite stays the default and
+**Icons you can pick.** On iPhone, Settings, Look offers 24 app icons. Graphite stays the default and
 the only mark nohmi uses for itself; the rest are the person's choice for their own Home Screen, so
-they never appear in the App Store listing, on the website or in the product. Cooper asked for them on
-December 25, 2026, creative but close to the simple brand. Each one is the n with a single idea in
-two or three colors, not a recolor and not a scene, and it has to hold up at 60 points. A material
-such as paper or walnut may show light and shadow; everything else stays flat. The workspace icons
-turn the n into something from the workspace: an @, a checkbox, today's date, a currency sign.
+they never appear in the App Store listing or stand for nohmi on the website or in the product. Cooper asked for them on
+December 25, 2026, creative but close to the simple brand. Twelve are the n with a single idea in
+two or three colors, not a recolor and not a scene, and they have to hold up at 60 points. A material
+such as paper or walnut may show light and shadow; everything else stays flat.
 Draw a new one in
 `apps/mobile/app-icons/artwork.mjs`, name it in `catalog.json` there, then run
 `pnpm --filter @personal-os/mobile app-icons`.
+
+**Workspace icons.** The other twelve are the six workspaces in two sets. Cooper chose both from
+[three directions](https://claude.ai/artifact/Jd6BB7u1MDjiMNzjXLGoXD) on December 28, 2026, so that a
+workspace looks like an app of its own.
+
+- **Solid** is the default: one white shape on the workspace's color, with a see-through partner.
+- **Sun** is the other choice: the app's own skies, with the amber sun as a working part of each
+  object, such as the seal on a letter, today on a calendar or the clasp of a wallet.
+
+They stand for a workspace outside the app: on the Home Screen and, later, in notifications. Keep
+what matters inside a centered circle, because those places may crop the square. Inside the app a
+workspace keeps its [line or solid glyph](system.md). Draw them in `app-icons/workspaces.mjs`.
 
 Give the tile at least a quarter tile of clear space. Give a mark-only link the accessible name of
 its destination, and give a decorative mark empty alternative text.

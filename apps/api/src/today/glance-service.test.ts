@@ -847,6 +847,11 @@ describe("createTodayGlanceService", () => {
     // Something it names is done or gone.
     expect((await read({}, { listTasks: async () => [] })).day).toBeUndefined();
     expect((await read({ about: ["event:gone"] })).day).toBeUndefined();
+    // A task set for later today is only in the checklist, or below its three rows.
+    const later = [2, 3, 4, 5].map((n) => task(n, null, `2026-12-07T2${n - 2}:00:00.000Z`));
+    const planned = await read({ about: [`task:${uuid(5)}`] }, { listTasks: async () => later });
+    expect(planned.checklist.map((item) => item.recordId)).not.toContain(uuid(5));
+    expect(planned.day).toEqual({ sentence: written.sentence });
     // A workspace could not be read, so a line about the whole day may be wrong.
     expect(
       (await read({ about: [] }, { listCalendars: async () => Promise.reject(new Error("down")) }))
@@ -1019,7 +1024,7 @@ describe("createTodayGlanceService", () => {
     expect(JSON.stringify(fixed)).not.toContain("actBy");
   });
 
-  it("rejects a partial ranking, invalid reason or swap across live cutoffs", async () => {
+  it("rejects a partial or repeated ranking or an invalid reason, and never swaps live cutoffs", async () => {
     const shared = {
       agentConnected: async () => true,
       listTasks: async () => [task(1, "2026-12-07T16:00:00Z"), task(2, "2026-12-07T17:00:00Z")],
@@ -1027,10 +1032,35 @@ describe("createTodayGlanceService", () => {
     const fixed = await glance(shared);
     const first = { id: `task:${uuid(1)}`, reason: "Sooner" };
     const second = { id: `task:${uuid(2)}`, reason: "Later" };
-    for (const rows of [[first], [first, { ...second, reason: " " }], [second, first]]) {
+    for (const rows of [[first], [first, first], [first, { ...second, reason: " " }]]) {
       const result = await glance({ ...shared, coordinator: async () => ({ rows }) });
       expect(result.needsYou).toEqual(fixed.needsYou);
     }
+    const swapped = await glance({
+      ...shared,
+      coordinator: async () => ({ rows: [second, first] }),
+    });
+    expect(swapped.needsYou).toEqual([
+      { ...fixed.needsYou[0], reason: first.reason },
+      { ...fixed.needsYou[1], reason: second.reason },
+    ]);
+  });
+
+  it("keeps the coordinator's order inside a kind when it moves a row past a more urgent one", async () => {
+    const result = await glance({
+      agentConnected: async () => true,
+      listTasks: async () => [
+        task(1, "2026-12-01T16:00:00Z"),
+        task(2, "2026-12-02T16:00:00Z"),
+        task(3, "2026-12-07T17:00:00Z"),
+      ],
+      coordinator: async () => ({
+        rows: [2, 3, 1].map((n) => ({ id: `task:${uuid(n)}`, reason: `Why ${n}` })),
+      }),
+    });
+    const order = result.needsYou.map((row) => row.reason);
+    expect(order.indexOf("Why 2")).toBeLessThan(order.indexOf("Why 1"));
+    expect([...order].sort()).toEqual(["Why 1", "Why 2", "Why 3"]);
   });
 
   it("counts repeated rows once and excludes reservations only for matching pending choices", async () => {

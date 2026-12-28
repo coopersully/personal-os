@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
+import { DropdownSurface } from "../../components/dropdown";
 import { Placeholder } from "../../components/placeholder";
 import { useTheme } from "../../theme";
 import { Action } from "../tasks/ui";
@@ -13,7 +14,7 @@ export function NoteSearchResults({ query, onOpen }: { query: string; onOpen: ()
   const found = useNotes({ view: "recent", limit: 20, ...(q && { q }) });
   const pages = found.data?.pages ?? [];
   return (
-    <View style={[styles.results, { backgroundColor: t.canvas }]}>
+    <DropdownSurface style={styles.results}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -29,7 +30,7 @@ export function NoteSearchResults({ query, onOpen }: { query: string; onOpen: ()
           <Text style={[styles.none, { color: t.secondary }]}>No notes match</Text>
         )}
       </ScrollView>
-    </View>
+    </DropdownSurface>
   );
 }
 const styles = StyleSheet.create({
@@ -39,7 +40,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     maxHeight: 460,
-    borderRadius: 20,
     overflow: "hidden",
   },
   content: { padding: 14, gap: 4 },

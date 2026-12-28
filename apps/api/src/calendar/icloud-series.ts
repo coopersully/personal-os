@@ -160,6 +160,10 @@ export function icloudSeriesOccurrences(
     for (let index = 0; index < maximumIterations; index += 1) {
       const next = iterator.next();
       if (!next) return result;
+      // Most series began years ago. No zone is more than a day from UTC, so an occurrence that
+      // ends days before the range is passed over without working out its zone.
+      const about = Date.UTC(next.year, next.month - 1, next.day, next.hour, next.minute);
+      if (about + (end - start) < range.from - 2 * 86_400_000) continue;
       const from = toInstant(next, zone, planningZone);
       if (from >= range.to + (allDay ? 86_400_000 : 0)) return result;
       if (

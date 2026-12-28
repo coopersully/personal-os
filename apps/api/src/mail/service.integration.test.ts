@@ -1306,6 +1306,50 @@ describe.sequential("mail service", () => {
     }
   });
 
+  it("looks a word up in the index when reading the newest conversations takes too long", async () => {
+    const [message] = await database.db
+      .insert(mailMessages)
+      .values({
+        threadId,
+        remoteMessageId: "looked-up",
+        bodyText: "Receipt for the Lisbon trip",
+        from: { name: 'Bo "Books" \\ Co', address: "books@example.test" },
+        receivedAt: new Date("2026-05-02T00:00:00Z"),
+      })
+      .returning({ id: mailMessages.id });
+    if (!message) throw new Error("Missing message");
+    // Holds every read of a message until the first try has run out of time.
+    const searchHeldUp = async (query: string) => {
+      const holder = await database.pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("LOCK TABLE mail_messages IN ACCESS EXCLUSIVE MODE");
+        const found = service.listThreads(userId, { query, limit: 10 });
+        const waiting = async () =>
+          (
+            await database.pool.query<{ since: Date }>(
+              "SELECT xact_start AS since FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+            )
+          ).rows[0]?.since.getTime();
+        const first = await vi.waitUntil(waiting);
+        await vi.waitUntil(async () => ((await waiting()) ?? first) !== first, { timeout: 5_000 });
+        await holder.query("COMMIT");
+        return (await found).map((thread) => [thread.id, thread.match?.from.address]);
+      } finally {
+        await holder.query("ROLLBACK");
+        holder.release();
+      }
+    };
+    try {
+      const match = [[threadId, "books@example.test"]];
+      expect(await searchHeldUp("lisbon TRIP")).toEqual(match);
+      expect(await searchHeldUp('Bo "Books" \\ Co')).toEqual(match);
+      expect(await searchHeldUp("Lisbon_trip")).toEqual([]);
+    } finally {
+      await database.db.delete(mailMessages).where(eq(mailMessages.id, message.id));
+    }
+  }, 20_000);
+
   it("resolves Mail search filters to a unique enabled account inside the selected set", async () => {
     const [duplicate] = await database.db
       .insert(calendarAccounts)

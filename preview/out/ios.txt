@@ -1,4 +1,4 @@
-dev.preview.widgets: 6128
+dev.preview.widgets: 5389
 daysizes.png
 done
 edges.png

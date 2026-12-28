@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { brandViolations, formerName } from "./check-public-brand-contract.mjs";
 
+test("keeps transactional emails on brand and on the current domain", () => {
+  const file = "apps/api/src/auth/transactional-email.ts";
+  for (const text of ["Personal OS", "Nohmi", "NOHMI", "https://nohmi.coopersully.me/"]) {
+    assert.equal(brandViolations(file, text).length, 1);
+  }
+  assert.deepEqual(brandViolations(file, "https://app.nohmi.xyz/"), []);
+});
+
 test("rejects former names in source, paths, and built product output", () => {
   const upper = formerName.toUpperCase();
   const pascal = formerName[0].toUpperCase() + formerName.slice(1);

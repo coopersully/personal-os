@@ -20,6 +20,7 @@ import {
   type invitationPhoneVerification,
 } from "../auth/invitation-phone.js";
 import type { createAuthService } from "../auth/service.js";
+import { transactionalEmail } from "../auth/transactional-email.js";
 import type { createEmailDelivery } from "../email-delivery.js";
 import { AppError } from "../errors.js";
 import { createFixedWindowRateLimiter } from "../rate-limit.js";
@@ -251,14 +252,13 @@ export function registerAccountRoutes({
       if (invitation.email && (await auth.invitationDetails(invitation.code)).waitlist) {
         if (!dependencies.email && !(config.emailFrom && config.resendApiKey))
           throw new AppError("service_unavailable", "Invitation email is unavailable.");
-        const url = new URL("/signup", config.appBaseUrl);
-        url.hash = new URLSearchParams({ inviteCode: invitation.code }).toString();
-        await email.send({
-          to: invitation.email,
-          subject: "Your nohmi invitation",
-          text: `Create your nohmi account: ${url.href}`,
-          html: `<p><a href="${url.href}">Create your nohmi account</a></p>`,
-        });
+        await email.send(
+          transactionalEmail(config.appBaseUrl, invitation.email, {
+            kind: "invitation",
+            code: invitation.code,
+            expiresAt: invitation.expiresAt,
+          }),
+        );
       }
     } catch (error) {
       await auth.revokeUndeliveredInvitation(invitation.id);

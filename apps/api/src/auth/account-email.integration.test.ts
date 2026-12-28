@@ -160,7 +160,11 @@ describe.sequential("verification email delivery", () => {
     clock = new Date(clock.getTime() + 60_000);
     expect(await app.sendAccountEmails()).toEqual({ failed: 0, expired: 0 });
     expect(sent.at(-1)).toMatchObject({ subject: "Your nohmi email was changed", to: owner });
-    expect(sent.at(-1)?.text).not.toContain(email);
+    const notice = sent.at(-1);
+    expect(notice?.text).not.toContain(email);
+    expect(notice?.html).not.toContain(email);
+    expect(notice?.html).toContain('href="http://localhost:8081/support"');
+    expect(notice?.html).toContain('<html lang="en">');
     expect(await database.db.select().from(accountEmails)).toEqual([]);
 
     // This address was never confirmed, so nobody at it is told.

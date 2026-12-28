@@ -5,6 +5,9 @@ import { pathToFileURL } from "node:url";
 // GitHub allows 50 attempts. Each one waits about 15 minutes for a machine.
 export const MAX_ATTEMPTS = 40;
 
+// Source verification fails along with the jobs it reports on, and the package isn't required.
+const REPORTS = ["Source verification", "macOS package (Intel, unsigned)"];
+
 // A job that GitHub never gave a machine is cancelled with no runner and no steps, so nothing was
 // tested and running it again hides nothing. Any job that ran and failed keeps its result.
 export function neverStarted(job) {
@@ -15,8 +18,7 @@ export function shouldRetry(run, jobs) {
   if (run?.status !== "completed" || run.conclusion !== "failure") return false;
   if (run.run_attempt >= MAX_ATTEMPTS) return false;
   const unsuccessful = jobs.filter((job) => !["success", "skipped"].includes(job.conclusion));
-  // Source verification only reports what the other jobs did, so it fails along with them.
-  const causes = unsuccessful.filter((job) => job.name !== "Source verification");
+  const causes = unsuccessful.filter((job) => !REPORTS.includes(job.name));
   return causes.length > 0 && causes.every(neverStarted);
 }
 

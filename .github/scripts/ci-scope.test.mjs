@@ -1060,6 +1060,8 @@ test("readiness full-source inventory matches workflow names and both complete m
     }
     if (/^ {2}desktop-package:\n/.test(block)) {
       assert.doesNotMatch(workflow, /^ {6}- desktop-package$/m);
+      // Until it is required it must not fail the run, because production needs a successful one.
+      assert.match(block, /^ {4}continue-on-error: true$/m);
       continue;
     }
     if (block.startsWith("  browser:\n")) {

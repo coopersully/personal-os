@@ -587,8 +587,9 @@ This tests recovery within the export. The old-tab rollback uses a simulated wri
 builds. Rollback across identified candidates remains open.
 
 **macOS package (Intel, unsigned)** packages the separate Expo desktop export with
-`tauri build --bundles app --no-sign`. It remains a reporting job. Promotion requires
-a green history and adding the job to `jobIds` in `.github/scripts/ci-scope.mjs` and
+`tauri build --bundles app --no-sign`. It remains a reporting job: its result shows,
+but doesn't fail the run that production deploys from. Promotion requires
+a green history, removing `continue-on-error` and adding the job to `jobIds` in `.github/scripts/ci-scope.mjs` and
 the ship-it `FULL_SOURCE_JOBS`. Signed packaging stays in `release.yml`.
 
 **Windows.** `release-windows.yml` (manual dispatch, signed NSIS) and the CI desktop matrix build

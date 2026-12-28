@@ -11,7 +11,11 @@ even after multiple attempts". Production stayed on 739d75a5. Other projects rep
   that ran and failed keeps its result.
 - [x] Start it from the CI failure. Its first version only had a 10-minute schedule, and GitHub didn't run that
   once in 100 minutes. (`outside-check.yml` has the same problem: every 15 minutes became every 4 to 11 hours.)
-- [ ] Watch it bring a real main run back, and production deploy.
+- [x] Watch it bring a real main run back: it started f667122a again by itself at 20:49 UTC, right after GitHub
+  dropped the job.
+- [x] Stop the Intel package from holding up a deploy. It isn't required, but 9b18199c passed everything that is
+  and still didn't deploy, because the package job failed on a download and then got no machine.
+- [ ] Production deploys a commit after 853.
 
 Tried and dropped: running the job on GitHub's Intel Macs
 ([run](https://github.com/coopersully/personal-os/actions/runs/52345606269/job/161900052359)). The builds

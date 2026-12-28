@@ -24,6 +24,12 @@ test("a job that ran and failed, or was stopped part way, keeps its result", () 
   assert.equal(shouldRetry(run, [noMachine, { ...failed, name: "Node quality" }]), false);
 });
 
+test("a failed package, which isn't required, doesn't stop the retry", () => {
+  const failed = { ...passed, name: "macOS package (Intel, unsigned)", conclusion: "failure" };
+  assert.equal(shouldRetry(run, [noMachine, failed, verification]), true);
+  assert.equal(shouldRetry(run, [failed]), false);
+});
+
 test("a run that verification alone rejected is not tried again", () => {
   assert.equal(shouldRetry(run, [passed, verification]), false);
 });

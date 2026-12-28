@@ -549,6 +549,8 @@ jobs:
   desktop-package:
     name: macOS package (Intel, unsigned)
     needs: [changes]
+    # Production deploys only from a successful run, so a job that isn't required must not fail it.
+    continue-on-error: true
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'desktop') }}
     runs-on: macos-15-intel
     timeout-minutes: 60

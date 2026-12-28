@@ -176,7 +176,7 @@ each sweep continues after the last run it checked. Once their blockers clear, a
 in place when its saved evidence still applies and, for a host-bound run, its schedule and
 connection grant are still live. Otherwise it closes as superseded and the next canonical start
 opens a fresh run; its recovery names that next step (`restart_with_current_evidence` when evidence
-changed, `restore_missing_evidence` with `unavailableFacts` when a restart would fail the same way,
+changed, `restore_missing_evidence` with the `unavailableFacts` the run lacked, which must be back before a restart helps,
 `needs_confirmation`, `restart_under_current_rulebook`, `reauthorize_host_schedule`, or `needs_person_facts` with the
 missing fact ids for a run parked only on owner-only facts). A Mail run is superseded by a queued successor; a host-bound Mail run is left for
 its host's exact-run retry. Each transition records a system audit event, and status reports the

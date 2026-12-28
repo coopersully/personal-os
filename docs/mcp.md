@@ -683,7 +683,9 @@ Do not ask from historical gaps or replay suppressed questions (see Commitments 
 A run that could not work out what is left to spend, because the balance may or may not include a
 payment, settles `completed_with_questions` with `recovery: "needs_confirmation"` and
 `confirmations`. `explain_finance_upkeep_blocker` lists one `needs_confirmation:<confirmation>` item;
-read `get_finance_glance` for whether it is still needed. Only the person confirms it. `get_finance_status` exposes readiness, freshness, questions, and recovery.
+read `get_finance_glance` for whether it is still needed. Its `balance_review` reason means it is; without
+a payday the glance can't tell. The person confirms it in Cash Flow. The API also accepts it from an agent
+with `finances:execute` and review bypass on. `get_finance_status` exposes readiness, freshness, questions, and recovery.
 `get_finance_guided_setup` supplies domain-guidance and readiness context alongside setup.
 
 Old `/maintenance/protocol` payloads, including direct judgment and audit submissions, are

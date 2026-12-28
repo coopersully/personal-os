@@ -547,7 +547,7 @@ export function createFinanceDiagnosticsService({
         message: confirmationMessages[confirmation],
         count: 1,
         nextStep: step(
-          "Read whether this is still needed. If it is, the person confirms it in Cash Flow; only they can. Upkeep keeps running meanwhile.",
+          "Read whether this is still needed: a balance_review reason means it is, and without a payday the glance can't tell. The person confirms it in Cash Flow. Upkeep keeps running meanwhile.",
           "get_finance_glance",
         ),
       });

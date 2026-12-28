@@ -1,6 +1,7 @@
 import type { SearchableWorkspace } from "@personal-os/domain";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { DropdownSurface } from "../../components/dropdown";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
@@ -32,7 +33,7 @@ export function WorkspaceSearchResults({
   const failed = search.groups.filter((group) => group.status === "failed");
   const answered = search.groups.filter((group) => group.status === "ready");
   return (
-    <View style={[styles.results, { backgroundColor: t.canvas }]}>
+    <DropdownSurface style={styles.results}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -95,7 +96,7 @@ export function WorkspaceSearchResults({
           />
         )}
       </ScrollView>
-    </View>
+    </DropdownSurface>
   );
 }
 const styles = StyleSheet.create({
@@ -105,7 +106,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     maxHeight: 460,
-    borderRadius: 20,
     overflow: "hidden",
   },
   content: { padding: 14, gap: 4 },

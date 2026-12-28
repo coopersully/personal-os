@@ -47,7 +47,23 @@ Measured in production on December 25 (3:03 to 4:09 PM ET, 3,346 requests, read-
 ## Remaining
 
 - [x] The search index was built in production on December 25, two minutes after the deploy (437 MB).
-- [ ] Time Mail search in production once it always uses the index. Left to choose, PostgreSQL still read every
-  message for "invoice" (11 to 12 s); made to use the index it took 0.26 to 0.53 s and found the same 823.
-- [ ] Measure production again once this is live, with the same routes.
-- [ ] Open every workspace on Cooper's account and time it.
+- [x] The search over every workspace answers "invoice" from the index in production (2.3 s on December 28; it
+  used to fail after 8 s).
+- [x] Measured production again, December 27 9:36 PM to December 28 9:57 AM ET, 4,224 requests without health
+  checks: half took under 25 ms and 95 of 100 under 120 ms (5,120 ms on December 25), with no server errors.
+  Today's glance: 1.8 s typically, 3.0 s at most (4.7 s and 33.9 s). The only requests over 3 s were Mail searches.
+- [x] Opened every workspace on Cooper's account in the Mac app, December 28. All of them load. Two problems:
+  - Mail's own search box didn't use the index. "invoice" in the Inbox took about 30 s. It now reads the newest
+    conversations for half a second, then looks the word up: 21 s to 0.65 s on the 51,000-conversation test copy,
+    with the same results for every search tried.
+  - The search results in the header had the page's own color and no edge, so they looked like a hole in Calendar.
+    They are now drawn like a menu.
+- [ ] Try Mail's search box again on Cooper's account once this is live.
+- [x] Found why today's calendar takes 1 s and Today's glance 1.8 s. The queries for today's calendar take 61 ms;
+  the rest was walking 39 repeating iCloud events from their first day, up to 13 years ago, and making new date
+  formatters at each step. Old occurrences are now passed over and formatters are kept: 1.5 s to 0.06 s for 39
+  such events in the cloud container. Mail's new-sender check read all conversations once per candidate (266 ms of Today); it
+  now reads them once.
+- [ ] Measure Today and today's calendar again once this is live.
+- The activity log takes 2.4 s because each page checks the whole log for late entries. It is rarely opened and the
+  check is deliberate, so it stays.

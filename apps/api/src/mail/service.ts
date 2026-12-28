@@ -132,6 +132,7 @@ import {
 } from "../serialization.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
+import { indexedWord, timedOut } from "../workspace-search/service.js";
 import { createMailBriefService } from "./brief-service.js";
 import { managedWaitDetailsSql, managedWaitingSql, waitingThreadIdsSql } from "./follow-up.js";
 import { createMailLearningService } from "./learning-service.js";
@@ -153,6 +154,10 @@ const MAIL_DRAFT_SEND_CLAIM_TIMEOUT_MS = 2 * 60 * 1_000;
  * and iCloud SMTP phases), so a resend inside it could race the original call.
  */
 const MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1_000;
+
+/** How long Mail search reads conversations newest first, then looks the word up in the index. */
+const MAIL_SEARCH_NEWEST_MS = 500;
+const MAIL_SEARCH_LOOKUP_MS = 4_000;
 
 /**
  * Search the authenticated owner's projection. A filename on one reply and a
@@ -236,8 +241,27 @@ function mailSearchSql(userId: string, query: string, accountIds?: string[]) {
             ? sql`not exists(select 1 from mail_messages m where m.thread_id=mail_threads.id)`
             : undefined,
         );
-  const condition = messages.length ? and(accountScope, or(matching, fallback)) : accountScope;
-  return { condition, match, reply };
+  const word = indexedWord.test(text) ? text : undefined;
+  const quoted = (value: string) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
+  // Every conversation the search can find, looked up in mail_messages_search_idx, plus some it
+  // can't: `matching` still decides.
+  const candidates = word
+    ? sql`${mailThreads.id} in (
+        select t.id from mail_threads t where t.user_id=${userId} and (
+          ${contains(sql`t.subject`, word)} or ${contains(sql`t.snippet`, word)}
+          or ${sender(sql`t.from_address`, word)})
+        union all
+        select m.thread_id from mail_messages m where m.body_text ilike ${quoted(word)}
+          or m.from_address::text ilike ${quoted(JSON.stringify(word).slice(1, -1))}
+      )`
+    : undefined;
+  return {
+    accountScope,
+    candidates,
+    match,
+    matching: messages.length ? or(matching, fallback) : undefined,
+    reply,
+  };
 }
 
 export function createMailService({
@@ -1169,14 +1193,15 @@ export function createMailService({
             where ${mailSenderScreens.userId} = ${userId}
               and ${mailSenderScreens.address} = ${sender}
           )`,
-          sql`not exists (
-            select 1 from mail_threads earlier
+          // These two lists are read once for all candidates, not once for each.
+          sql`${sender} not in (
+            select lower(trim(earlier.from_address->>'address'))
+            from mail_threads earlier
             where earlier.user_id = ${userId}
-              and lower(trim(earlier.from_address->>'address')) = ${sender}
               and earlier.received_at < ${since}
+              and earlier.from_address->>'address' is not null
           )`,
           // Anyone the person has written to, from any connected account, is never screened.
-          // The uncorrelated subquery is computed once for the whole list, not per candidate.
           sql`${sender} not in (
             select lower(trim(recipient->>'address'))
             from mail_messages sent
@@ -3592,7 +3617,7 @@ export function createMailService({
         userId,
         allWaiting ? { ...query, mailboxRole: undefined } : query,
       );
-      if (search?.condition) conditions.push(search.condition);
+      if (search) conditions.push(search.accountScope);
       if (search?.reply) {
         const views = await ruleViews(userId, now(), query.accountIds, query.snoozed);
         conditions.push(...(search.reply === "needed" ? views.needReply : views.waiting));
@@ -3606,15 +3631,45 @@ export function createMailService({
           sql`(${mailThreads.receivedAt}, ${mailThreads.id}) < (${new Date(cursor.beforeReceivedAt)}, ${cursor.beforeId})`,
         );
       }
-      const records = await db
-        .select({
-          thread: mailThreads,
-          match: search?.match ?? sql<null>`null`,
-        })
-        .from(mailThreads)
-        .where(and(...conditions))
-        .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
-        .limit(query.limit);
+      const read = (executor: Pick<Database, "select">, where: SQL | undefined) =>
+        executor
+          .select({
+            thread: mailThreads,
+            match: search?.match ?? sql<null>`null`,
+          })
+          .from(mailThreads)
+          .where(where)
+          .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
+          .limit(query.limit);
+      // PostgreSQL doesn't count the work of unpacking a message, so it reads every body before the
+      // folder. CASE fixes the order: only a conversation that passes everything else is read.
+      const passing = search?.matching
+        ? sql`case when ${and(...conditions)} then ${search.matching} else false end`
+        : and(...conditions);
+      const inOrder = and(eq(mailThreads.userId, userId), passing);
+      const candidates = search?.candidates;
+      const within = (timeoutMs: number, where: SQL | undefined, lookUp: boolean) =>
+        db
+          .transaction(async (tx) => {
+            await tx.execute(sql.raw(`SET LOCAL statement_timeout = '${timeoutMs}ms'`));
+            if (lookUp) {
+              // For the same reason it would rather read every message than ask the index.
+              await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+              await tx.execute(sql`SET LOCAL work_mem = '32MB'`);
+            }
+            return read(tx, where);
+          })
+          .catch((error: unknown) => {
+            if (!timedOut(error)) throw error;
+            return null;
+          });
+      // The newest conversations soon hold a page of a common word, and the index soon finds a rare
+      // one. What neither finds in time is a common word in a folder with little mail.
+      const records =
+        (candidates &&
+          ((await within(MAIL_SEARCH_NEWEST_MS, inOrder, false)) ??
+            (await within(MAIL_SEARCH_LOOKUP_MS, and(candidates, inOrder), true)))) ??
+        (await read(db, inOrder));
       const ids = await mailboxMap(userId);
       const threads = records.map(({ thread, match }) => ({
         ...serializeMailThread(thread, ids),

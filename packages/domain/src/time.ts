@@ -47,11 +47,28 @@ export function finalDayOfMonth(month: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per zone and shape: making one costs far more than using it. */
+function zoneFormatter(
+  shape: string,
+  timeZone: string,
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${shape}/${timeZone}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function localDateAt(instant: Date, timeZone: string): LocalDate {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = zoneFormatter("date", timeZone, "en-CA", {
     day: "2-digit",
     month: "2-digit",
-    timeZone,
     year: "numeric",
   }).formatToParts(instant);
   const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
@@ -114,17 +131,17 @@ export function localDateTimeToUtc(date: LocalDate, minuteOfDay: number, timeZon
   const hour = Math.floor(minuteOfDay / 60);
   const minute = minuteOfDay % 60;
   let instant = new Date(Date.UTC(date.year, date.month - 1, date.day, hour, minute));
+  const formatter = zoneFormatter("time", timeZone, "en-US", {
+    day: "2-digit",
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    month: "2-digit",
+    second: "2-digit",
+    year: "numeric",
+  });
   for (let iteration = 0; iteration < 3; iteration += 1) {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      day: "2-digit",
-      hour: "2-digit",
-      hour12: false,
-      minute: "2-digit",
-      month: "2-digit",
-      second: "2-digit",
-      timeZone,
-      year: "numeric",
-    }).formatToParts(instant);
+    const parts = formatter.formatToParts(instant);
     const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
     const asUtc = Date.UTC(
       Number(value.year),

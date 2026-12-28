@@ -1,6 +1,9 @@
 import { type PropsWithChildren, useState } from "react";
-import { Modal, Pressable, Text } from "react-native";
+import { Modal, Pressable, Text, View } from "react-native";
 import type { Anchor, DropdownGroup } from "../src/components/dropdown";
+
+/** The surface a menu is drawn on, without its look. */
+export const DropdownSurface = View;
 
 /** The menu without its place or motion, for suites about what its rows do. */
 export function Dropdown({

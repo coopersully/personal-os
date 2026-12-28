@@ -26,3 +26,10 @@ it("claims record links only on an HTTPS web origin baked into the build", () =>
 it("lets the app show the due ritual as a Live Activity", () => {
   expect(config().ios?.infoPlist?.NSSupportsLiveActivities).toBe(true);
 });
+
+it("lets notifications show a workspace's icon or a sender's picture", () => {
+  expect(config().ios?.infoPlist?.NSUserActivityTypes).toEqual(["INSendMessageIntent"]);
+  expect(config().ios?.entitlements?.["com.apple.developer.usernotifications.communication"]).toBe(
+    true,
+  );
+});

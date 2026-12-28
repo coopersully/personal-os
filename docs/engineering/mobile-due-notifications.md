@@ -15,8 +15,9 @@ server-delivery implementation or a verified TestFlight release.
   deadline. Reconciliation fetches bounded pages, stops at the nearest 50 eligible alerts, and checks
   a 45-second elapsed budget between requests. OS calls use the native notification center.
 - **Commit/delivery:** OS scheduling acceptance is not proof of banner display. iOS Focus, Summary,
-  permission changes and device state determine presentation. Alerts use generic private-content
-  text and standard sound; foreground presentation is quiet in Notification Center.
+  permission changes and device state determine presentation. Alerts are titled Tasks, show the
+  Tasks icon (`modules/workspace-alerts` adds it to the scheduled request) and use generic
+  private-content text and standard sound; foreground presentation is quiet in Notification Center.
 - **Lifecycle:** stable owner/kind/id identifiers prevent duplicate scheduling. Due-date changes
   replace pending requests; completion, cancellation, deletion and unavailable containers remove them
   on reconciliation. Successful app mutations, foreground entry and a foreground minute timer refresh

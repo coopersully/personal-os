@@ -262,7 +262,7 @@ describe.sequential("daily morning briefing notification", () => {
     await tick();
     expect(transport).toHaveBeenCalledTimes(1);
     const payload = transport.mock.calls[0]?.[0].payload;
-    expect(payload?.aps.alert).toEqual({ title: "nohmi", body: "You're clear" });
+    expect(payload?.aps.alert).toEqual({ title: "Today", body: "You're clear" });
     expect(payload?.kind).toBe("today");
     const [event] = await database.db.select().from(nativePushEvents);
     expect(event).toMatchObject({ sourceType: "today_briefing", sourceRevision: "2026-12-07" });

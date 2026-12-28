@@ -455,9 +455,20 @@ in `docs/issues/notification-flood-guardrails.md` before raising a ceiling.
 
 HTTP/2 over TLS/443 to `api.push.apple.com` (or explicitly selected development sandbox) is bounded
 to ten seconds, one request at a time and 25 delivery claims per pass. ES256 provider JWTs are cached
-for 30 minutes. Notification payloads contain only generic text and opaque event/audience IDs, never
-financial records, transcripts, tokens or provider error bodies. APNs may retain a generic alert for up to one hour for an offline phone; expiry prevents
-indefinite delayed presentation. A delivered alert remains generic and its tap must pass current authorization. APNs acceptance proves provider acceptance, not phone presentation.
+for 30 minutes. Notification payloads contain only generic text, the workspace's
+name and opaque event/audience IDs, never financial records, transcripts, tokens or provider error
+bodies. A new-mail alert may also carry who wrote, encrypted with a key that iPhone made
+(`apps/api/src/notifications/alert-sender.ts`), so Apple relays it without reading it. The key sits
+in the iPhone's Keychain, readable after the first unlock because most alerts arrive on a locked
+phone, and is deleted at sign-out; the server stores it with the encrypted device token. An alert
+that speaks for several emails names nobody.
+The routing fields are repeated under `body`, the only key of a direct APNs payload that
+`expo-notifications` passes to the app on a tap. The iPhone extension in
+`apps/mobile/targets/notifications` adds the picture: the workspace's icon, or the sender's company
+icon (from DuckDuckGo's icon cache, by domain, as Mail does) or initial. If it fails or runs out of
+time, iOS shows the alert as the server sent it. These are iOS communication notifications, which
+by default skip the scheduled notification summary; the ceilings above are unchanged. APNs may retain a generic alert for up to one hour for an offline phone; expiry prevents
+indefinite delayed presentation. A tap on a delivered alert must pass current authorization. APNs acceptance proves provider acceptance, not phone presentation.
 
 The reply transaction commits a deduplicated native event and device-specific delivery outbox.
 Bounded rotating canonical discovery repairs actionable-work publication without holding financial

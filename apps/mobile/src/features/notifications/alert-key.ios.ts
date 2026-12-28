@@ -1,0 +1,59 @@
+import { requireOptionalNativeModule } from "expo";
+import Constants from "expo-constants";
+import { getRandomBytesAsync } from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
+
+// The Swift reader is targets/notifications/AlertSender.swift; keep these names in step with it.
+const service = "app.personal-os.alert-key";
+const account = "current";
+
+/** modules/workspace-alerts. Missing in a build made before it existed. */
+const native = requireOptionalNativeModule<{
+  dress(identifiers: string[], workspace: string): Promise<void>;
+  forgetSenders(): Promise<void>;
+}>("WorkspaceAlerts");
+
+function options(): SecureStore.SecureStoreOptions | null {
+  const ios = Constants.expoConfig?.ios;
+  if (!ios?.bundleIdentifier || !ios.appleTeamId) return null;
+  return {
+    keychainService: service,
+    accessGroup: `${ios.appleTeamId}.${ios.bundleIdentifier}`,
+    // Most notifications arrive while the iPhone is locked. The key opens a sender's name only.
+    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+  };
+}
+
+/**
+ * The key the server encrypts a sender's name with, so Apple carries it without reading it. Without
+ * one, alerts still arrive and name only the workspace.
+ */
+export async function alertKey(): Promise<string | undefined> {
+  const store = options();
+  if (!store || !native) return undefined;
+  try {
+    const saved = await SecureStore.getItemAsync(account, store);
+    if (saved) return saved;
+    const key = Array.from(await getRandomBytesAsync(32), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    await SecureStore.setItemAsync(account, key, store);
+    return key;
+  } catch {
+    return undefined;
+  }
+}
+
+/** At sign-out: an alert still on its way can no longer name who wrote. */
+export async function forgetAlerts(): Promise<void> {
+  const store = options();
+  await Promise.allSettled([
+    store ? SecureStore.deleteItemAsync(account, store) : undefined,
+    native?.forgetSenders(),
+  ]);
+}
+
+/** Shows the workspace's icon on notifications this iPhone has scheduled; otherwise they stay plain. */
+export async function showWorkspace(identifiers: string[], workspace: "tasks"): Promise<void> {
+  if (identifiers.length) await native?.dress(identifiers, workspace).catch(() => undefined);
+}

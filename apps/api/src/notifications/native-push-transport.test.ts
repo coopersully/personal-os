@@ -21,9 +21,18 @@ describe("direct APNs boundary", () => {
     id: "12345678-1234-1234-1234-123456789000",
     payload: {
       aps: {
-        alert: { title: "nohmi", body: "You have a Finance update." },
+        alert: { title: "Finances", body: "You have a Finance update." },
         sound: "default" as const,
         "filter-criteria": "finance" as const,
+        "thread-id": "personal-os-finances",
+        "mutable-content": 1 as const,
+      },
+      workspace: "finances" as const,
+      body: {
+        version: 1 as const,
+        kind: "finance" as const,
+        eventId: "event",
+        audience: "audience",
       },
       version: 1 as const,
       kind: "finance" as const,

@@ -16,6 +16,7 @@ import { ownReason } from "../../lib/plain-reason";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
+import { showWorkspace } from "./alert-key";
 import { alertsWanted, onAlertPermissionChange, onDueAlertsRefresh } from "./events";
 import { FinancePushProvider, FinancePushSettings } from "./finance-push-provider";
 import { loadAlertItems } from "./load-items";
@@ -104,6 +105,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       existing.map((request) => ({
         identifier: request.identifier,
         dueAt: request.content.data?.dueAt,
+        look: request.content.data?.look,
       })),
     );
     for (const identifier of changes.cancel) {
@@ -116,11 +118,8 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       await Notifications.scheduleNotificationAsync({
         identifier: alert.identifier,
         content: {
-          title: "nohmi",
-          body:
-            alert.kind === "task"
-              ? "A task is due. Open nohmi to review it."
-              : "A reminder is due. Open nohmi to review it.",
+          title: "Tasks",
+          body: alert.kind === "task" ? "A task is due." : "A reminder is due.",
           sound: "default",
           data: { ...alert },
           threadIdentifier: "personal-os-tasks",
@@ -131,6 +130,10 @@ export function NotificationProvider({ children }: PropsWithChildren) {
         },
       });
     }
+    await showWorkspace(
+      changes.schedule.map((alert) => alert.identifier),
+      "tasks",
+    );
   }
   const syncRef = useRef(sync);
   syncRef.current = sync;
@@ -278,7 +281,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
             await Notifications.scheduleNotificationAsync({
               identifier: `${notificationPrefix}${owner}.test`,
               content: {
-                title: "nohmi",
+                title: "Tasks",
                 body: "Your test notification.",
                 sound: "default",
                 data: { owner },
@@ -288,6 +291,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
                 date: new Date(Date.now() + 5000),
               },
             });
+            await showWorkspace([`${notificationPrefix}${owner}.test`], "tasks");
           })
             .then(() =>
               actionToast(

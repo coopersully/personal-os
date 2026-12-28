@@ -54,7 +54,7 @@ describe("device due alerts", () => {
   it("does not reschedule unchanged alerts and cancels completed items without touching other features", () => {
     const desired = planAlerts("owner", [task()], now);
     const existing = [
-      { identifier: desired[0].identifier, dueAt: desired[0].dueAt },
+      { identifier: desired[0].identifier, dueAt: desired[0].dueAt, look: desired[0].look },
       { identifier: "another-feature" },
     ];
     expect(notificationChanges(desired, existing)).toEqual({ cancel: [], schedule: [] });

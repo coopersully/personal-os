@@ -7,6 +7,7 @@ export interface FinancePushApi {
     environment: "sandbox" | "production";
     financeEnabled: boolean;
     mailEnabled?: boolean;
+    alertKey?: string;
   }): Promise<{ audience: string }>;
   disableNativePushDevice(installationId: string): Promise<unknown>;
   getNativePushEvent(
@@ -24,6 +25,8 @@ export interface FinancePushPorts {
   permission: (request: boolean) => Promise<boolean>;
   token: () => Promise<string>;
   installationId: () => Promise<string>;
+  /** Encrypts who wrote in a Mail alert; undefined when this build cannot show it. */
+  alertKey?: () => Promise<string | undefined>;
   mail?: {
     read: () => Promise<boolean>;
     save: (value: boolean) => Promise<void>;
@@ -100,12 +103,15 @@ export function createFinancePush(ports: FinancePushPorts) {
     check();
     const installationId = await ports.installationId();
     check();
+    const alertKey = mailEnabled ? await ports.alertKey?.() : undefined;
+    check();
     const registration = await ports.api.registerNativePushDevice({
       installationId,
       token,
       environment: ports.environment,
       financeEnabled: enabled,
       ...(mailEnabled ? { mailEnabled: true } : {}),
+      ...(alertKey ? { alertKey } : {}),
     });
     check();
     audience = registration.audience;

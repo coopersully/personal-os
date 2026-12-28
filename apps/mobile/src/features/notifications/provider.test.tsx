@@ -147,8 +147,8 @@ it("requests standard permission only on opt-in and schedules privacy-preserving
   });
   expect(h.setItem).toHaveBeenCalledWith("personal-os.due-alerts.v1.owner", "enabled");
   expect(h.schedule.mock.calls.map(([value]) => value.content.body)).toEqual([
-    "A reminder is due. Open nohmi to review it.",
-    "A task is due. Open nohmi to review it.",
+    "A reminder is due.",
+    "A task is due.",
   ]);
   expect(JSON.stringify(h.schedule.mock.calls)).not.toContain("Private subject");
   await waitFor(() =>

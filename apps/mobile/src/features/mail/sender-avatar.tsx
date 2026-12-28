@@ -1,38 +1,11 @@
 import type { MailAddress } from "@personal-os/domain";
+import { senderIconUrl } from "@personal-os/domain/sender-icon";
 import { useContext, useState } from "react";
 import { Image, Text, View } from "react-native";
-import { parse } from "tldts";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import { InboxControls } from "./inbox-controls";
 import { senderInitial } from "./logic";
-
-const personalDomains = new Set([
-  "gmail.com",
-  "googlemail.com",
-  "icloud.com",
-  "me.com",
-  "mac.com",
-  "yahoo.com",
-  "aol.com",
-  "hotmail.com",
-  "outlook.com",
-  "live.com",
-  "msn.com",
-  "proton.me",
-  "protonmail.com",
-  "fastmail.com",
-  "hey.com",
-]);
-
-/** Only the public registrable organization domain reaches the icon cache. */
-export function senderIconUrl(address: string) {
-  const parts = address.trim().toLowerCase().split("@");
-  if (parts.length !== 2 || !parts[0] || !/^[a-z0-9.-]+$/.test(parts[1] ?? "")) return;
-  const { domain, isIcann } = parse(parts[1]);
-  if (!domain || !isIcann || personalDomains.has(domain)) return;
-  return `https://icons.duckduckgo.com/ip3/${domain}.ico`;
-}
 
 /** A sender's own color, the same everywhere they appear. */
 export function senderColor(address: string, t: ReturnType<typeof useTheme>) {

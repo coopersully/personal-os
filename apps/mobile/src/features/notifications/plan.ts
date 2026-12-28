@@ -6,7 +6,10 @@ export type DueAlert = {
   id: string;
   kind: "task" | "reminder";
   dueAt: string;
+  look: number;
 };
+/** Raise this when an alert should look different, so ones already scheduled are replaced. */
+const currentLook = 1;
 /** Reserve capacity for other app notifications. Never replay overdue items. */
 export function planAlerts(
   owner: string,
@@ -34,6 +37,7 @@ export function planAlerts(
       id: record.id,
       kind: item.kind,
       dueAt: record.dueAt,
+      look: currentLook,
     });
   }
   return [...unique.values()]
@@ -56,23 +60,20 @@ export function alertTarget(data: Record<string, unknown>, owner: string | null)
 }
 export function notificationChanges(
   desired: DueAlert[],
-  existing: { identifier: string; dueAt?: unknown }[],
+  existing: { identifier: string; dueAt?: unknown; look?: unknown }[],
 ) {
+  const same = (alert: DueAlert, request: (typeof existing)[number]) =>
+    alert.identifier === request.identifier &&
+    alert.dueAt === request.dueAt &&
+    alert.look === request.look;
   return {
     cancel: existing
       .filter(
         (request) =>
           request.identifier.startsWith(notificationPrefix) &&
-          !desired.some(
-            (alert) => alert.identifier === request.identifier && alert.dueAt === request.dueAt,
-          ),
+          !desired.some((alert) => same(alert, request)),
       )
       .map((request) => request.identifier),
-    schedule: desired.filter(
-      (alert) =>
-        !existing.some(
-          (request) => request.identifier === alert.identifier && request.dueAt === alert.dueAt,
-        ),
-    ),
+    schedule: desired.filter((alert) => !existing.some((request) => same(alert, request))),
   };
 }

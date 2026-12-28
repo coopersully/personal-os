@@ -43,6 +43,18 @@ describe("native Finance push", () => {
     });
     expect(ports.saveEnabled).toHaveBeenCalledWith(true);
   });
+  it("shares the alert key only while Mail alerts are on", async () => {
+    const { ports } = setup();
+    ports.mail = { read: async () => false, save: async () => {}, update: () => {} };
+    ports.alertKey = vi.fn(async () => "key");
+    const push = createFinancePush(ports);
+    await push.change(true);
+    expect(ports.alertKey).not.toHaveBeenCalled();
+    await push.change(true, "mail");
+    expect(ports.api.registerNativePushDevice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mailEnabled: true, alertKey: "key" }),
+    );
+  });
   it("denial unregisters and does not persist opt-in", async () => {
     const { ports, push } = setup();
     vi.mocked(ports.permission).mockResolvedValue(false);

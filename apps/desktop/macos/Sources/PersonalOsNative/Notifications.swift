@@ -191,6 +191,17 @@ final class MailDeliveryOutbox {
 enum NotificationCategories {
   static func identifier(_ kind: String) -> String { "personal-os." + kind }
 
+  /// The workspace a notification belongs to, shown on its second line.
+  static func workspace(_ kind: String) -> String {
+    switch kind {
+    case "mail": return "Mail"
+    case "event", "meeting": return "Calendar"
+    case "task", "reminder", "active-reminder": return "Tasks"
+    case "summary": return "Today"
+    default: return ""
+    }
+  }
+
   static func registration(
     existing: Set<UNNotificationCategory>, requests: [UNNotificationRequest]
   ) -> Set<UNNotificationCategory> {
@@ -252,6 +263,7 @@ enum PendingNotificationPolicy {
     c.categoryIdentifier = NotificationCategories.identifier(
       validMeetingURL(info["conferenceUrl"] as? String) == nil ? kind : "meeting")
     c.userInfo["fireAt"] = fire.timeIntervalSince1970
+    c.subtitle = NotificationCategories.workspace(kind)
     c.sound = p.sound ? NotificationSound.softClick : nil
     if !p.preview {
       c.title =
@@ -516,6 +528,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
   ) {
     let content = UNMutableNotificationContent()
     content.title = alert.title
+    content.subtitle = NotificationCategories.workspace(alert.kind)
     content.body = alert.body
     content.categoryIdentifier = NotificationCategories.identifier(
       alert.conferenceURL == nil ? alert.kind : "meeting")
@@ -612,6 +625,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
         mailSubmissions.insert(requestID)
         let c = UNMutableNotificationContent()
         c.title = preferences.preview ? first.title : "New mail"
+        c.subtitle = NotificationCategories.workspace("mail")
         c.body = "Open nohmi to view your inbox"
         c.categoryIdentifier = NotificationCategories.identifier("mail")
         if preferences.sound { c.sound = NotificationSound.softClick }
@@ -748,6 +762,7 @@ extension NotificationController {
     inventory: ActiveReminderInventory, preferences p: NotificationPreferences, fire: Date) -> UNNotificationRequest {
     let content = UNMutableNotificationContent()
     content.title = alert.title; content.body = alert.body
+    content.subtitle = NotificationCategories.workspace("active-reminder")
     content.categoryIdentifier = NotificationCategories.identifier("active-reminder")
     if p.sound { content.sound = NotificationSound.softClick }
     content.userInfo = ["kind": item.kind, "id": item.id, "path": alert.path, "serverUrl": inventory.serverUrl,

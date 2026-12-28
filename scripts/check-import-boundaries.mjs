@@ -3,7 +3,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
-const pureLibraries = new Set(["zod", "libphonenumber-js"]);
+const pureLibraries = new Set(["zod", "libphonenumber-js", "tldts"]);
 const extensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
 function testSource(path) {

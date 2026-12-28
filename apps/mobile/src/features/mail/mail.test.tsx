@@ -3485,7 +3485,7 @@ it("shows Reply and Got it on iPhone, with Forward behind Reply's menu, in the r
 });
 
 it("looks up organization icons by public domain without sending a person's mailbox or subdomain", async () => {
-  const { senderIconUrl } = await import("./sender-avatar");
+  const { senderIconUrl } = await import("@personal-os/domain/sender-icon");
   expect(senderIconUrl("billing@alerts.example.co.uk")).toBe(
     "https://icons.duckduckgo.com/ip3/example.co.uk.ico",
   );

@@ -366,9 +366,6 @@ importers:
       sucrase:
         specifier: 3.35.1
         version: 3.35.1
-      tldts:
-        specifier: 6.1.86
-        version: 6.1.86
     devDependencies:
       '@tailwindcss/postcss':
         specifier: ^4.3.5
@@ -586,6 +583,9 @@ importers:
       libphonenumber-js:
         specifier: ^1.13.18
         version: 1.13.18
+      tldts:
+        specifier: 6.1.86
+        version: 6.1.86
       zod:
         specifier: 4.6.7
         version: 4.6.7

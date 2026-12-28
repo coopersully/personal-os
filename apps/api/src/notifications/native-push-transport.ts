@@ -3,17 +3,30 @@ import { connect } from "node:http2";
 
 export type NativePushProviderResult =
   "accepted" | "invalid_token" | "retryable" | "failed" | "uncertain";
-export type NativePushPayload = {
+/** The workspace a notification belongs to; the iPhone shows that workspace's icon and name. */
+export type NativePushWorkspace = "finances" | "mail" | "today";
+type NativePushRoute = {
+  version: 1;
+  kind: "finance" | "mail" | "today";
+  eventId: string;
+  audience: string;
+};
+export type NativePushPayload = NativePushRoute & {
   aps: {
     alert: { title: string; body: string };
     sound: "default";
     /** Matched on the device by the iPhone Mail Focus filter; see MailFocus.swift. */
     "filter-criteria": NativePushFilterCriteria;
+    /** Groups a workspace's notifications together in Notification Center. */
+    "thread-id": string;
+    /** Lets targets/notifications add the picture before iOS shows the alert. */
+    "mutable-content": 1;
   };
-  version: 1;
-  kind: "finance" | "mail" | "today";
-  eventId: string;
-  audience: string;
+  workspace: NativePushWorkspace;
+  /** Who wrote, encrypted for this iPhone only; see alert-sender.ts. */
+  sender?: string;
+  /** expo-notifications hands the app only this key of a direct APNs payload when it is tapped. */
+  body: NativePushRoute;
 };
 export type NativePushFilterCriteria = "finance" | "mail.agent" | "mail.new" | "mail.summary";
 export type ApnsConfig = {

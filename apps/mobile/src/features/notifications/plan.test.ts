@@ -54,21 +54,30 @@ describe("device due alerts", () => {
   it("does not reschedule unchanged alerts and cancels completed items without touching other features", () => {
     const desired = planAlerts("owner", [task()], now);
     const existing = [
-      { identifier: desired[0].identifier, dueAt: desired[0].dueAt },
+      { identifier: desired[0].identifier, dueAt: desired[0].dueAt, look: desired[0].look },
       { identifier: "another-feature" },
     ];
-    expect(notificationChanges(desired, existing)).toEqual({ cancel: [], schedule: [] });
-    expect(notificationChanges([], existing)).toEqual({
+    expect(notificationChanges(desired, existing, now)).toEqual({ cancel: [], schedule: [] });
+    expect(notificationChanges([], existing, now)).toEqual({
       cancel: [desired[0].identifier],
+      schedule: [],
+    });
+  });
+  it("gives alerts their new look, but never replaces one about to fire for it", () => {
+    const [alert] = planAlerts("owner", [task()], now);
+    const plain = [{ identifier: alert.identifier, dueAt: alert.dueAt }];
+    expect(notificationChanges([alert], plain, now)).toEqual({ cancel: [], schedule: [alert] });
+    expect(notificationChanges([alert], plain, Date.parse(alert.dueAt) - 5000)).toEqual({
+      cancel: [],
       schedule: [],
     });
   });
   it("replaces changed dates and old-owner schedules", () => {
     const old = planAlerts("owner", [task()], now)[0];
     const next = planAlerts("owner", [task("a", "2026-11-06T15:00:00Z")], now);
-    expect(notificationChanges(next, [old])).toEqual({ cancel: [old.identifier], schedule: next });
+    expect(notificationChanges(next, [old], now)).toEqual({ cancel: [], schedule: next });
     const other = planAlerts("other", [task()], now);
-    expect(notificationChanges(other, [old])).toEqual({
+    expect(notificationChanges(other, [old], now)).toEqual({
       cancel: [old.identifier],
       schedule: other,
     });

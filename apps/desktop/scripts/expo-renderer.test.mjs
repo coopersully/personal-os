@@ -38,10 +38,7 @@ test("the release CSP lets Mail show the sender icons it asks for", () => {
     .split(";")
     .map((directive) => directive.trim().split(" "))
     .find(([name]) => name === "img-src");
-  const avatar = readFileSync(
-    resolve(desktop, "../mobile/src/features/mail/sender-avatar.tsx"),
-    "utf8",
-  );
+  const avatar = readFileSync(resolve(desktop, "../../packages/domain/src/sender-icon.ts"), "utf8");
   const [, origin] = avatar.match(/return `(https:\/\/[^/`]+)\//);
   assert.ok(images.includes(origin), `${origin} is missing from img-src`);
 });

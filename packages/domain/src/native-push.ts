@@ -7,6 +7,11 @@ export const nativePushDeviceInputSchema = z
     environment: z.enum(["sandbox", "production"]),
     financeEnabled: z.boolean(),
     mailEnabled: z.boolean().optional(),
+    /** A 256-bit key made on the iPhone, so an alert can carry who wrote without Apple reading it. */
+    alertKey: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
   .strict();
 export type NativePushDeviceInput = z.infer<typeof nativePushDeviceInputSchema>;

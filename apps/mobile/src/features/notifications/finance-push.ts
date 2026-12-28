@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type { NativePushEventDestination } from "@personal-os/domain";
 /** Native APNs lifecycle. Async results are fenced by owner and session epoch. */
 export interface FinancePushApi {
@@ -7,6 +8,7 @@ export interface FinancePushApi {
     environment: "sandbox" | "production";
     financeEnabled: boolean;
     mailEnabled?: boolean;
+    alertKey?: string;
   }): Promise<{ audience: string }>;
   disableNativePushDevice(installationId: string): Promise<unknown>;
   getNativePushEvent(
@@ -24,6 +26,8 @@ export interface FinancePushPorts {
   permission: (request: boolean) => Promise<boolean>;
   token: () => Promise<string>;
   installationId: () => Promise<string>;
+  /** Encrypts who wrote in a Mail alert; undefined when this build cannot show it. */
+  alertKey?: () => Promise<string | undefined>;
   mail?: {
     read: () => Promise<boolean>;
     save: (value: boolean) => Promise<void>;
@@ -100,13 +104,23 @@ export function createFinancePush(ports: FinancePushPorts) {
     check();
     const installationId = await ports.installationId();
     check();
-    const registration = await ports.api.registerNativePushDevice({
+    const alertKey = mailEnabled ? await ports.alertKey?.() : undefined;
+    check();
+    const device = {
       installationId,
       token,
       environment: ports.environment,
       financeEnabled: enabled,
       ...(mailEnabled ? { mailEnabled: true } : {}),
-    });
+    };
+    const registration = await ports.api
+      .registerNativePushDevice({ ...device, ...(alertKey ? { alertKey } : {}) })
+      .catch((error: unknown) => {
+        // A server from before alert keys refuses one; alerts matter more than who wrote.
+        if (!alertKey || !(error instanceof ApiClientError) || error.status !== 400) throw error;
+        check();
+        return ports.api.registerNativePushDevice(device);
+      });
     check();
     audience = registration.audience;
   }

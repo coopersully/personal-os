@@ -74,6 +74,16 @@ A person picks Solid or Sun there. A row opens `/open/<workspace>/?add`, or
 the Home Screen: a page with that workspace's icon that opens `personal-os://<workspace>`. The pages are `apps/web/src/features/public-site/home-screen.ts`, and
 `pnpm app-icons` draws their icons too.
 
+## Notifications
+
+Every notification names its workspace and shows that workspace's Solid icon; one new email shows
+who wrote instead. iOS allows another picture only on a communication notification and keeps a small
+nohmi icon in its corner. `targets/notifications` is the extension that dresses pushes before iOS
+shows them, and `modules/workspace-alerts` does the same for the due alerts the app schedules. Both
+need the Communication Notifications capability, which `app.config.ts` adds and automatic signing
+registers. `pnpm app-icons` draws the pictures. Delivery, privacy and limits are in
+`docs/engineering/external-boundary-reliability.md`.
+
 ## Widgets and Siri
 
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated

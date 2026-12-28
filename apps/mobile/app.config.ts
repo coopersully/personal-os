@@ -31,12 +31,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         PersonalOsKeychainAccessGroup: keychainGroup,
         // The due ritual's Live Activity (modules/ritual-activity, drawn by targets/widgets).
         NSSupportsLiveActivities: true,
+        // Notifications that show a workspace's icon or a sender (targets/notifications).
+        NSUserActivityTypes: ["INSendMessageIntent"],
       },
       entitlements: {
         ...config.ios?.entitlements,
         "com.apple.security.application-groups": [appGroup],
         // The app's own identifier group, so its existing Keychain items keep their default group.
         "keychain-access-groups": [keychainGroup],
+        "com.apple.developer.usernotifications.communication": true,
         ...(environment
           ? { "aps-environment": environment === "sandbox" ? "development" : "production" }
           : {}),

@@ -34,7 +34,23 @@ available too.
 - [x] A Solid or Sun choice on the Workspace icons page, and both sets on `/home-screen/`
 - [x] `/open/<workspace>/` wears Solid, so an address someone already added still works
 - [ ] In a build on Cooper's iPhone
-- [ ] Next, once Cooper says go: notifications that name their workspace and show its icon
+
+## Notifications that name their workspace
+
+Cooper asked for these with the icons and said "Ship it and continue" on December 28, 2026.
+
+- [x] iPhone pushes are titled Mail, Finances or Today and carry that workspace's icon
+- [x] One new email shows who wrote, with their company's icon or their initial. The name is encrypted
+  for that iPhone, and an alert that speaks for several emails names nobody
+- [x] Due task and reminder alerts are titled Tasks and carry its icon
+- [x] Mac notifications name their workspace on the second line. Their picture stays nohmi's icon
+- [x] The payload has the `body` key expo-notifications reads, so a tap reaches the right page
+- [x] No more notifications than before: the hourly and daily ceilings are unchanged
+- [x] Independent review: no blocking defects; its four smaller findings are fixed
+- [x] Nothing is donated to Siri, so iOS keeps no history of who wrote. Apple's guide does donate, so
+  the simulator check must show the picture without it
+- [ ] Seen on a simulator or an iPhone, locked and unlocked
+- [ ] In a build on Cooper's iPhone, after production serves the new payload
 
 ## Acceptance
 

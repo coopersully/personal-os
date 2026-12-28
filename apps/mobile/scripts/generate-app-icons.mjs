@@ -3,6 +3,7 @@
 //   assets/app-icons/<id>.png   180px, the picture in the picker
 //   apps/web/public/brand/home-screen/<page>.png        512px, for the pages that put a workspace
 //                               on the Home Screen (apps/web/src/features/public-site/home-screen.ts)
+//   targets/notifications/assets/workspace-<name>.png   192px, on that workspace's notifications
 // Graphite is the app's own icon (assets/icon.png), so it only needs the small picture.
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -46,6 +47,10 @@ try {
       [`assets/app-icons/${id}.png`, 180],
       ...(workspaceIcons[id]
         ? [[`../web/public/brand/home-screen/${workspaceIcons[id]}.png`, 512]]
+        : []),
+      // Notifications use the Solid set, which is the default.
+      ...(workspaceIcons[id] && !id.endsWith("Sun")
+        ? [[`targets/notifications/assets/workspace-${workspaceIcons[id]}.png`, 192]]
         : []),
     ]) {
       const page = await browser.newPage({ viewport: { width: size, height: size } });

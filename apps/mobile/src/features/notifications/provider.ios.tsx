@@ -16,6 +16,7 @@ import { ownReason } from "../../lib/plain-reason";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
+import { showWorkspace } from "./alert-key";
 import { alertsWanted, onAlertPermissionChange, onDueAlertsRefresh } from "./events";
 import { FinancePushProvider, FinancePushSettings } from "./finance-push-provider";
 import { loadAlertItems } from "./load-items";
@@ -104,32 +105,41 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       existing.map((request) => ({
         identifier: request.identifier,
         dueAt: request.content.data?.dueAt,
+        look: request.content.data?.look,
       })),
+      Date.now(),
     );
     for (const identifier of changes.cancel) {
       if (ownerRef.current !== id || !enabledRef.current) return;
       await Notifications.cancelScheduledNotificationAsync(identifier);
     }
-    for (const alert of changes.schedule) {
-      if (ownerRef.current !== id || !enabledRef.current) return;
-      if (Date.parse(alert.dueAt) <= Date.now()) continue;
-      await Notifications.scheduleNotificationAsync({
-        identifier: alert.identifier,
-        content: {
-          title: "nohmi",
-          body:
-            alert.kind === "task"
-              ? "A task is due. Open nohmi to review it."
-              : "A reminder is due. Open nohmi to review it.",
-          sound: "default",
-          data: { ...alert },
-          threadIdentifier: "personal-os-tasks",
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: new Date(alert.dueAt),
-        },
-      });
+    const scheduled: Record<string, number> = {};
+    try {
+      for (const alert of changes.schedule) {
+        if (ownerRef.current !== id || !enabledRef.current) return;
+        if (Date.parse(alert.dueAt) <= Date.now()) {
+          // Its time came while others were scheduled: don't leave one with an older time behind.
+          await Notifications.cancelScheduledNotificationAsync(alert.identifier);
+          continue;
+        }
+        await Notifications.scheduleNotificationAsync({
+          identifier: alert.identifier,
+          content: {
+            title: "Tasks",
+            body: alert.kind === "task" ? "A task is due." : "A reminder is due.",
+            sound: "default",
+            data: { ...alert },
+            threadIdentifier: "personal-os-tasks",
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: new Date(alert.dueAt),
+          },
+        });
+        scheduled[alert.identifier] = Date.parse(alert.dueAt);
+      }
+    } finally {
+      await showWorkspace(scheduled, "tasks");
     }
   }
   const syncRef = useRef(sync);
@@ -275,19 +285,21 @@ export function NotificationProvider({ children }: PropsWithChildren) {
               throw new Error("Your notification settings changed.");
             if (!permitted(await Notifications.getPermissionsAsync()))
               throw new Error("Allow notifications in iOS Settings first.");
+            const at = Date.now() + 5000;
             await Notifications.scheduleNotificationAsync({
               identifier: `${notificationPrefix}${owner}.test`,
               content: {
-                title: "nohmi",
+                title: "Tasks",
                 body: "Your test notification.",
                 sound: "default",
                 data: { owner },
               },
               trigger: {
                 type: Notifications.SchedulableTriggerInputTypes.DATE,
-                date: new Date(Date.now() + 5000),
+                date: new Date(at),
               },
             });
+            await showWorkspace({ [`${notificationPrefix}${owner}.test`]: at }, "tasks");
           })
             .then(() =>
               actionToast(
@@ -333,7 +345,7 @@ export function NotificationSettings() {
         {tasks && (
           <SectionNote>
             {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
-            reopen nohmi. Focus and Scheduled Summary may delay delivery.
+            reopen nohmi. Focus may delay delivery.
           </SectionNote>
         )}
         {state.enabled && (

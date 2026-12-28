@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createDecipheriv, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
   calendarAccounts,
@@ -7,6 +7,7 @@ import {
   desktopMailActivity,
   mailboxes,
   mailDrafts,
+  mailMessages,
   mailThreads,
   mailWorkspaceSettings,
   migrateDatabase,
@@ -16,7 +17,7 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../types.js";
 import { createNativePushService, enqueueNativePushEvent } from "./native-push-service.js";
 import type { NativePushProviderResult } from "./native-push-transport.js";
@@ -192,6 +193,84 @@ describe.sequential("native Mail message and reply pushes", () => {
     await expect(
       service().resolve(principal, payload.eventId, input.installationId),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("names who wrote to the iPhone that asked, but not when the alert speaks for more mail", async () => {
+    const principal = await owner();
+    const input = await registerMailDevice(principal);
+    const alertKey = "cd".repeat(32);
+    await service().register(principal, { ...input, alertKey });
+    const { account, thread } = await mailFixture(principal.userId);
+    const arrive = async (id: string) => {
+      await database.db.insert(mailMessages).values({
+        bodyText: "Private body",
+        from: { address: "dana@example.com", name: "Private Dana" },
+        receivedAt: clock,
+        remoteMessageId: id,
+        threadId: thread.id,
+      });
+      const [activity] = await database.db
+        .insert(desktopMailActivity)
+        .values({
+          accountId: account.id,
+          eligible: true,
+          receivedAt: clock,
+          remoteMessageId: id,
+          threadId: thread.id,
+          userId: principal.userId,
+        })
+        .returning();
+      if (!activity) throw new Error("missing activity");
+      await database.db.transaction((tx) =>
+        enqueueNativePushEvent(tx, {
+          userId: principal.userId,
+          sourceId: thread.id,
+          sourceRevision: activity.sequence.toString(),
+          sourceType: "mail_message",
+          kind: "activity",
+          createdAt: clock,
+        }),
+      );
+    };
+    await arrive("message-1");
+    const named = await dispatchedEventId();
+    expect(named).toMatchObject({
+      aps: { alert: { title: "Mail", body: "You have new mail." }, "mutable-content": 1 },
+      workspace: "mail",
+      body: { version: 1, kind: "mail", eventId: named.eventId, audience: named.audience },
+    });
+    expect(JSON.stringify(named)).not.toContain("Private");
+    const box = Buffer.from(named.sender ?? "", "base64");
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      Buffer.from(alertKey, "hex"),
+      box.subarray(0, 12),
+    );
+    decipher.setAAD(Buffer.from(named.eventId));
+    decipher.setAuthTag(box.subarray(-16));
+    const text = Buffer.concat([decipher.update(box.subarray(12, -16)), decipher.final()]);
+    expect(JSON.parse(text.toString())).toMatchObject({ name: "Private Dana" });
+
+    transport.mockClear();
+    await arrive("message-2");
+    await arrive("message-3");
+    expect((await dispatchedEventId()).sender).toBeUndefined();
+
+    // Failing to learn who wrote must not cost the person the alert itself.
+    transport.mockClear();
+    await arrive("message-4");
+    await database.db.execute(
+      sql`ALTER TABLE mail_messages RENAME COLUMN from_address TO from_gone`,
+    );
+    try {
+      const plain = await dispatchedEventId();
+      expect(plain.workspace).toBe("mail");
+      expect(plain.sender).toBeUndefined();
+    } finally {
+      await database.db.execute(
+        sql`ALTER TABLE mail_messages RENAME COLUMN from_gone TO from_address`,
+      );
+    }
   });
 
   it("opens a sent-reply push on its thread only while the sent draft exists", async () => {

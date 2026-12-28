@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
   type Database,
+  desktopMailActivity,
   financeAgentActionReviews,
   financeChatMessages,
   financeContextualQuestions,
   financeReviewCases,
+  mailMessages,
   mailWorkspaceSettings,
   nativePushCharges,
   nativePushDeliveries,
@@ -33,10 +35,12 @@ import { AppError } from "../errors.js";
 import { decryptJson, encryptJson, hashToken } from "../security.js";
 import type { TodayBriefingRead } from "../today/morning-briefing.js";
 import type { Principal, RequestLog } from "../types.js";
+import { sealAlertSender } from "./alert-sender.js";
 import type {
   ApnsConfig,
   NativePushFilterCriteria,
   NativePushTransport,
+  NativePushWorkspace,
 } from "./native-push-transport.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -155,6 +159,59 @@ async function handledSince(tx: Store, event: typeof nativePushEvents.$inferSele
   if (!handled) return false;
   const result = await tx.execute<{ handled: boolean }>(sql`SELECT EXISTS(${handled}) AS handled`);
   return result.rows[0]?.handled === true;
+}
+const workspaceNames: Record<NativePushWorkspace, string> = {
+  finances: "Finances",
+  mail: "Mail",
+  today: "Today",
+};
+function alertWorkspace(source: string): NativePushWorkspace {
+  if (isToday(source)) return "today";
+  return mailAlert(source) ? "mail" : "finances";
+}
+/**
+ * Who wrote the email a new-mail alert is about, or null when the alert should not name anyone:
+ * it speaks for other waiting mail too, or the message is gone.
+ */
+async function alertSender(
+  tx: Store,
+  event: typeof nativePushEvents.$inferSelect,
+  deviceId: string,
+) {
+  if (event.sourceType !== "mail_message") return null;
+  const [other] = await tx
+    .select({ id: nativePushEvents.id })
+    .from(nativePushDeliveries)
+    .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushDeliveries.eventId))
+    .where(
+      and(
+        eq(nativePushDeliveries.deviceId, deviceId),
+        eq(nativePushDeliveries.state, "pending"),
+        ne(nativePushDeliveries.eventId, event.id),
+        eq(nativePushEvents.userId, event.userId),
+        eq(nativePushEvents.sourceType, "mail_message"),
+      ),
+    )
+    .limit(1);
+  if (other) return null;
+  const [message] = await tx
+    .select({ from: mailMessages.from })
+    .from(desktopMailActivity)
+    .innerJoin(
+      mailMessages,
+      and(
+        eq(mailMessages.threadId, desktopMailActivity.threadId),
+        eq(mailMessages.remoteMessageId, desktopMailActivity.remoteMessageId),
+      ),
+    )
+    .where(
+      and(
+        eq(desktopMailActivity.userId, event.userId),
+        eq(desktopMailActivity.threadId, event.sourceId),
+        sql`${desktopMailActivity.sequence} = ${event.sourceRevision}::bigint`,
+      ),
+    );
+  return message?.from ?? null;
 }
 /** How long a claimed delivery owns its submission before a later pass calls it uncertain. */
 const SUBMISSION_LEASE_MS = 60_000;
@@ -625,7 +682,13 @@ export function createNativePushService(options: {
         const values = {
           userId: principal.userId,
           sessionId: principal.sessionId as string,
-          encryptedToken: encryptJson({ token: input.token.toLowerCase() }, options.encryptionKey),
+          encryptedToken: encryptJson(
+            {
+              token: input.token.toLowerCase(),
+              ...(input.alertKey ? { alertKey: input.alertKey } : {}),
+            },
+            options.encryptionKey,
+          ),
           tokenFingerprint: fingerprint,
           environment: input.environment,
           financeEnabled: input.financeEnabled,
@@ -1035,30 +1098,43 @@ export function createNativePushService(options: {
           }
           let result: Awaited<ReturnType<NativePushTransport>>;
           try {
-            const { token } = decryptJson<{ token: string }>(
+            const { token, alertKey } = decryptJson<{ token: string; alertKey?: string }>(
               row.device.encryptedToken,
               options.encryptionKey,
             );
+            const workspace = alertWorkspace(row.event.sourceType);
+            // In a savepoint, because an alert that can't say who wrote still has to go out.
+            const from = alertKey
+              ? await tx
+                  .transaction((lookup) => alertSender(lookup, row.event, row.device.id))
+                  .catch(() => null)
+              : null;
+            const route = {
+              version: 1 as const,
+              kind: workspace === "finances" ? ("finance" as const) : workspace,
+              eventId: row.event.id,
+              audience: row.device.audience,
+            };
             result = await options.transport({
               token,
               id: claimed.id,
               payload: {
                 aps: {
                   alert: {
-                    title: "nohmi",
+                    title: workspaceNames[workspace],
                     body,
                   },
                   sound: "default",
                   "filter-criteria": mailAlert(row.event.sourceType)?.criteria ?? "finance",
+                  "thread-id": `personal-os-${workspace}`,
+                  "mutable-content": 1,
                 },
-                version: 1,
-                kind: isToday(row.event.sourceType)
-                  ? "today"
-                  : mailAlert(row.event.sourceType)
-                    ? "mail"
-                    : "finance",
-                eventId: row.event.id,
-                audience: row.device.audience,
+                workspace,
+                ...(alertKey && from
+                  ? { sender: sealAlertSender(from, alertKey, row.event.id) }
+                  : {}),
+                ...route,
+                body: route,
               },
             });
           } catch {

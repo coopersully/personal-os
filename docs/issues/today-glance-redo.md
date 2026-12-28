@@ -39,7 +39,12 @@ a glance. [Mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep). The rule
       in light and dark.
 - [x] All browser acceptance, the web release and the Windows and Intel Mac builds passed on `36a4be9`. The
       Apple silicon job was cancelled before a runner picked it up, so it runs on main.
-- [ ] The [ritual changes](https://github.com/coopersully/personal-os/pull/765) edit the same page and merge
+- [x] The [ritual changes](https://github.com/coopersully/personal-os/pull/765) edit the same page and merge
       onto this.
-- [ ] After the [shared motion change](https://github.com/coopersully/personal-os/pull/773): the sentence pops
+- [x] After the [shared motion change](https://github.com/coopersully/personal-os/pull/773): the sentence pops
       each time Today opens, and Today only polls while it is shown.
+- [x] Checked on production on December 28: the coordinator writes the sentence, and planned tasks, letters
+      and events arrive. The sentence was dropped when it named a task set for later today that is only in
+      the checklist; every open task on Today's list now counts as something it can rest on.
+- [x] The coordinator's order and reasons were dropped as a whole when it moved one row past a more urgent
+      one, which happened on December 28. Now its order counts between rows that tie, and its reasons stay.

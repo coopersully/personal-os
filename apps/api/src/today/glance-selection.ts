@@ -22,15 +22,17 @@ export function selectToday(items: readonly TodayGlanceItem[], assisted: boolean
   function applyRanking(ranking: Pick<CoordinatorRanking, "rows"> | null) {
     const parsed = coordinatorRankingSchema.shape.rows.safeParse(ranking?.rows);
     if (!parsed.success || parsed.data.length !== preview.length) return preview;
-    const ranked: TodayGlanceItem[] = [];
-    for (const [index, row] of parsed.data.entries()) {
-      const item = unique.get(row.id);
-      const existing = preview[index];
-      if (!item || !existing || !preview.includes(item) || !sameDayRank(item, existing, clock))
-        return preview;
-      ranked.push({ ...item, reason: row.reason });
+    const waiting: TodayGlanceItem[] = [];
+    for (const row of parsed.data) {
+      const item = preview.find(({ id }) => id === row.id);
+      if (!item || waiting.some(({ id }) => id === row.id)) return preview;
+      waiting.push({ ...item, reason: row.reason });
     }
-    return ranked;
+    // Each place keeps its own rank, and the suggested order decides only between rows that tie.
+    return preview.map((place) => {
+      const next = waiting.findIndex((item) => sameDayRank(item, place, clock));
+      return waiting.splice(next, 1)[0] ?? place;
+    });
   }
 
   return {

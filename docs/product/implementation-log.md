@@ -21,6 +21,14 @@
 - Changes wait up to a week for a sleeping Mac. Details and evidence:
   [checklist](../issues/cloud-storage.md).
 
+## 2026-12-28 — Fixes from testing the web app by hand
+
+- Lists, bars and menus around a page ask before unsaved edits are lost. Drafts open on their own page or
+  beside the list. Mail's Decisions tab opens Decisions.
+- Pausing and resuming a bill keeps its confirmed dates, so the amount left until payday stays. Approving a
+  budget sets that month's category limits.
+- A profile has one name field. See the [checklist](../issues/app-test-2026-12-27.md).
+
 ## 2026-12-25 — Notes, a fifth workspace
 
 - Write pages made of blocks, with Markdown marks or `/`. Put pages inside pages, or turn a set of them into

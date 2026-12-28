@@ -25,7 +25,7 @@ import { useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { containerLook } from "../appearance/record-icon";
-import { useTaskAction, useTaskApi, useTaskResources } from "./data";
+import { takenName, useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
@@ -78,6 +78,8 @@ function ContainerEditorRecord({ params }: { params: { id?: string; kind?: strin
     );
   return <ContainerForm key={`${kind}:${params.id ?? "new"}`} kind={kind} initial={query.data} />;
 }
+const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
+
 function ContainerForm({
   kind,
   initial: loaded,
@@ -130,10 +132,16 @@ function ContainerForm({
       initializeListId(active.find((row) => row.kind === "inbox")?.id ?? active[0].id);
   }, [active, listId, initializeListId]);
   const fail = (error: unknown) => {
+    // Another name is all it takes, so the draft can still be saved.
+    if (takenName(error)) return;
     if (isConflict(error)) {
       const parsed = taskOrganizationConflictSchema.safeParse(error.details);
-      if (parsed.success) setConflict(parsed.data);
-      else setStale(true);
+      if (parsed.success) {
+        // The choices this opens are the answer.
+        setConflict(parsed.data);
+        return true;
+      }
+      setStale(true);
     } else if (
       !initial &&
       (!(error instanceof ApiClientError) || error.status >= 500) &&
@@ -431,7 +439,7 @@ function ContainerForm({
         {preview && project && (
           <Section title="Move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
-              {preview.affectedTaskCount} tasks will move with this project.
+              {count(preview.affectedTaskCount, "task")} will move with this project.
             </Text>
             <Action
               label="Confirm move"
@@ -454,10 +462,16 @@ function ContainerForm({
           </Section>
         )}
         {conflict && (
-          <Section title="Resolve open contents">
+          <Section title="What happens to its tasks?">
             <Text style={{ color: t.ink, padding: 12 }}>
-              {conflict.openContentCounts.tasks} open tasks · {conflict.openContentCounts.projects}{" "}
-              open projects
+              {[
+                conflict.openContentCounts.tasks &&
+                  count(conflict.openContentCounts.tasks, "open task"),
+                conflict.openContentCounts.projects &&
+                  count(conflict.openContentCounts.projects, "open project"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
             <SearchableChoice
               entity="list"
@@ -497,7 +511,7 @@ function ContainerForm({
                   disabled={action.pending || (value.startsWith("move_") && !destination)}
                   onPress={() =>
                     confirm(
-                      "Apply to open contents?",
+                      "Apply to its open tasks?",
                       wordLabel(value),
                       () => lifecycle(list ? "archive" : "complete", value),
                       true,
@@ -509,9 +523,11 @@ function ContainerForm({
           </Section>
         )}
         {stale && <Action label="Close and reopen to load current version" onPress={leave} />}
-        {uncertain && <Action label="Review containers before creating again" onPress={leave} />}
+        {uncertain && (
+          <Action label={`Check your ${kind}s before adding it again`} onPress={leave} />
+        )}
         {!available && (
-          <Text style={{ color: t.secondary }}>This container is archived and read-only.</Text>
+          <Text style={{ color: t.secondary }}>This {kind} is archived and read-only.</Text>
         )}
       </FormBody>
       {available && <FormSaveSpace always />}

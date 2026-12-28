@@ -162,7 +162,7 @@ it("checks off a task at the tap and opens the circle again once it has settled"
   await act(async () => settle());
   expect(circle).not.toBeChecked();
   fireEvent.click(screen.getByText("4 more in Tasks"));
-  expect(h.navigate).toHaveBeenCalledWith("/tasks");
+  expect(h.navigate).toHaveBeenCalledWith("/tasks?view=today");
 });
 
 it("counts the rest when an older server cannot say where they are", () => {

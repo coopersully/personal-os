@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { Action } from "../../components/forms/form-rows";
 import { GlassButton } from "../../components/glass-button";
 import type { IconName } from "../../components/icons";
 import { useSettingsAccent } from "../../components/settings-accent";
@@ -306,21 +307,17 @@ function Workspace({ destination }: { destination: MailDestination }) {
     return (
       <View style={{ padding: spacing.page }}>
         <Text style={{ color: t.ink }}>Search expired. Clear it to search again.</Text>
-        <button
-          type="button"
-          onClick={() => go({ q: null, thread: null, compose: null }, { replace: true })}
-        >
-          Clear search
-        </button>
+        <Action
+          label="Clear search"
+          onPress={() => go({ q: null, thread: null, compose: null }, { replace: true })}
+        />
       </View>
     );
   if (awaitingAccounts)
     return accounts.isError ? (
       <View style={{ padding: spacing.page }}>
         <Text style={{ color: t.ink }}>Couldn’t check the selected inbox.</Text>
-        <button type="button" onClick={() => void accounts.refetch()}>
-          Try again
-        </button>
+        <Action label="Try again" onPress={() => void accounts.refetch()} />
       </View>
     ) : (
       <ActivityIndicator accessibilityLabel="Checking inboxes" />
@@ -380,14 +377,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
             <Text style={{ color: t.secondary }}>
               {stale ? (staleNotice ?? "Conversation unavailable.") : "Conversation unavailable."}
             </Text>
-            {!stale && (
-              <button type="button" onClick={() => void selected.refetch()}>
-                Try again
-              </button>
-            )}
-            <button type="button" onClick={close}>
-              Return to mailbox
-            </button>
+            {!stale && <Action label="Try again" onPress={() => void selected.refetch()} />}
+            <Action label="Return to mailbox" onPress={close} />
           </View>
         )}
         {scope === "drafts" ? (

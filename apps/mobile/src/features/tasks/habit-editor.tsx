@@ -7,6 +7,7 @@ import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { Actions } from "../../components/forms/form-rows";
 import { MoreOptions } from "../../components/forms/more-options";
+import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
@@ -20,8 +21,10 @@ import { useTaskAction, useTaskApi } from "./data";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useHabitLog, useHabits } from "./habit-data";
 import {
+  canTime,
   dayAmount,
   dayLabel,
+  dayMinutes,
   habitChanges,
   habitDraft,
   habitKinds,
@@ -249,7 +252,9 @@ function WeekSection({ habit }: { habit: TrackedHabit }) {
   const [chosen, setChosen] = useState<string>();
   const [amount, setAmount] = useState("");
   const past = habit.week.days.filter((day) => day.state !== "upcoming").reverse();
-  const value = parseAmount(amount);
+  const parsed = parseAmount(amount);
+  const tooLong = canTime(habit) && parsed !== null && parsed > dayMinutes;
+  const value = tooLong ? null : parsed;
   const amounts = habit.kind !== "yes_no";
   const openDate = chosen ?? (amounts ? today : undefined);
   return (
@@ -284,6 +289,7 @@ function WeekSection({ habit }: { habit: TrackedHabit }) {
                 value={amount}
                 onChangeText={setAmount}
               />
+              {tooLong && <SectionNote>A day has 1,440 minutes.</SectionNote>}
               <Actions>
                 <Action
                   label="Log"

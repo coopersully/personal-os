@@ -11,6 +11,8 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 
+vi.mock("react-native", () => import("../../../test/native"));
+
 const work = "f1000000-0000-4000-8000-0000000000a1";
 const shared = "f1000000-0000-4000-8000-0000000000a2";
 const meeting = "f1000000-0000-4000-8000-0000000000c1";

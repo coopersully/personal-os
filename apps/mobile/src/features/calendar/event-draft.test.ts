@@ -381,9 +381,9 @@ it("rejects skipped minutes without changing the entered grid slot", () => {
     endTime: "04:00",
   });
   expect(wallTimeChoices(skipped.startDate, skipped.startTime, zone)).toEqual([]);
-  expect(draftProblem(skipped, zone)).toContain("start time does not exist");
+  expect(draftProblem(skipped, zone)).toContain("The clocks skip the start time");
   expect(draftSpan(skipped, "local", zone)).toBeNull();
-  expect(() => eventTimes(skipped, "local", zone)).toThrow("does not exist");
+  expect(() => eventTimes(skipped, "local", zone)).toThrow("The clocks skip");
   expect(
     newEventDraft("2026-03-08", new Date("2026-03-01T12:00Z"), zone, 30, "02:30"),
   ).toMatchObject({ startTime: "02:30" });
@@ -611,7 +611,7 @@ it("uses the originating overlap and gap rules despite a different account zone"
   const first = withOccurrence(opened, "start", "2026-11-01T05:15:00.000Z", "Europe/London");
   expect(eventTimes(first, "google", "Europe/London").timezone).toBe(zone);
   const gap = withStart(opened, { startDate: "2026-03-08", startTime: "02:30" }, "Europe/London");
-  expect(draftProblem(gap, "Europe/London")).toContain("does not exist in America/New_York");
+  expect(draftProblem(gap, "Europe/London")).toContain("The clocks skip");
 });
 
 it("matches a timed create by its instants when the provider reads back another zone and date", () => {

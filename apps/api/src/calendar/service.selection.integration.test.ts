@@ -133,6 +133,21 @@ describe("Atomic Calendar selection", () => {
     expect(await f.audit()).toHaveLength(3);
   });
 
+  it("keeps the account's name on a calendar that is shown, hidden or renamed", async () => {
+    const f = await fixture();
+    const shown = await f.service.setSelected(f.local, true, f.context);
+    expect(shown.source?.accountLabel).toBe("Private");
+    const listed = await f.service.list(f.context.principal.userId);
+    expect(listed.find(({ id }) => id === f.local)?.source).toEqual(shown.source);
+  });
+
+  it("answers that an event is missing for an address that names none", async () => {
+    const f = await fixture();
+    await expect(f.service.getEvent("nope", f.context.principal.userId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
   it("repairs divergent backing rows even when the representative is already selected", async () => {
     const f = await fixture();
     await database.db

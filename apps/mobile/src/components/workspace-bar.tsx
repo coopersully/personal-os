@@ -118,7 +118,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
     },
     {
       id: "header-logout",
-      label: "Log out",
+      label: "Sign out",
       icon: "logout" as const,
       destructive: true,
       disabled: signingOut,

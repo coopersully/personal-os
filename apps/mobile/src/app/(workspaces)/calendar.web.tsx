@@ -61,9 +61,14 @@ export default function BrowserCalendar() {
             accessibilityRole="button"
             accessibilityLabel="Close event"
             onPress={close}
-            style={{ padding: 12 }}
+            style={{
+              alignSelf: "flex-start",
+              minHeight: 44,
+              justifyContent: "center",
+              padding: 12,
+            }}
           >
-            <Text style={{ color: theme.ink }}>Close event</Text>
+            <Text style={{ color: theme.ink }}>Back to Calendar</Text>
           </Pressable>
           <HeaderRoom value={0}>
             <CalendarEventRecord key={eventId} id={eventId} close={close} />

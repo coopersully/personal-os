@@ -1220,7 +1220,14 @@ export function MailThreadList({
                   ) : (
                     <>
                       <Icon name={query ? "search" : "inbox"} size={36} color={t.secondary} />
-                      <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                      <Text
+                        style={{
+                          color: t.ink,
+                          fontSize: 20,
+                          fontWeight: "600",
+                          textAlign: "center",
+                        }}
+                      >
                         {query
                           ? partial
                             ? "No matches in synced mail"
@@ -1229,11 +1236,13 @@ export function MailThreadList({
                             ? `No conversations in ${list.title}`
                             : unconnected
                               ? "Your inbox starts here"
-                              : scope.kind === "inbox"
-                                ? "Nothing needs you"
-                                : snoozed
-                                  ? "Nothing is snoozed"
-                                  : `No messages in ${title}`}
+                              : filedView
+                                ? "Nothing is filed"
+                                : scope.kind === "inbox"
+                                  ? "Nothing needs you"
+                                  : snoozed
+                                    ? "Nothing is snoozed"
+                                    : `No messages in ${title}`}
                       </Text>
                       <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
                         {query
@@ -1243,13 +1252,19 @@ export function MailThreadList({
                           : list
                             ? "Choose another list or inbox."
                             : unconnected
-                              ? "Connect a mailbox in Settings to see your messages."
-                              : scope.kind === "inbox"
-                                ? "New messages will appear here."
-                                : snoozed
-                                  ? "Conversations you snooze wait here until they return."
-                                  : "Messages in this mailbox will appear here."}
+                              ? "Connect a mailbox to see your messages."
+                              : filedView
+                                ? "Mail your rules take out of the inbox appears here."
+                                : scope.kind === "inbox"
+                                  ? "New messages will appear here."
+                                  : snoozed
+                                    ? "Conversations you snooze wait here until they return."
+                                    : "Messages in this mailbox will appear here."}
                       </Text>
+                      {unconnected &&
+                        !query &&
+                        !list &&
+                        link("Connect a mailbox", () => router.push("/settings/connections"))}
                     </>
                   )}
                 </View>

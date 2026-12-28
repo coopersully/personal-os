@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { type ModalProps, Modal as NativeModal } from "react-native";
+import type { ModalProps } from "react-native";
 import { HeaderRoom } from "./header-room";
 import { trackModal } from "./open-modals";
+import { Sheet } from "./sheet";
 import { WorkspaceHeaderInset } from "./workspace-header-inset";
 
 /**
@@ -15,7 +16,7 @@ export function Modal(props: ModalProps) {
     // Neither header of the page behind is above a modal.
     <WorkspaceHeaderInset value={0}>
       <HeaderRoom value={0}>
-        <NativeModal {...props} />
+        <Sheet {...props} />
       </HeaderRoom>
     </WorkspaceHeaderInset>
   );

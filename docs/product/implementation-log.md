@@ -28,6 +28,8 @@
 - Pausing and resuming a bill keeps its confirmed dates, so the amount left until payday stays. Approving a
   budget sets that month's category limits.
 - A profile has one name field. See the [checklist](../issues/app-test-2026-12-27.md).
+- About 65 smaller fixes from the same test. In a wide browser window, sheets are a panel in the middle and
+  menus open beside their value; notices show above them. Dates in another year say the year.
 
 ## 2026-12-25 — Notes, a fifth workspace
 

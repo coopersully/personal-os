@@ -41,7 +41,7 @@ function ScopeDetails({
         <FinanceRow
           title="Period"
           subtitle={scope.period.timezone}
-          value={`${scope.period.from} – ${scope.period.through}`}
+          value={`${day(scope.period.from, "UTC")} – ${day(scope.period.through, "UTC")}`}
           icon="calendar"
         />
         <FinanceRow title="Currency" value={scope.currency} icon="finances" />

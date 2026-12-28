@@ -7,6 +7,7 @@ import { Placeholder } from "../../components/placeholder";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { Screen } from "../../components/screen";
+import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useTheme } from "../../theme";
 import { PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
@@ -188,7 +189,11 @@ export function CollectionsPage() {
         )}
       </Rows>
       {!list.pages.length && !q && list.data && (
-        <Action label="New collection" onPress={() => newNote({ kind: "collection" })} />
+        <SettingsAccentProvider workspace="notes">
+          <View style={{ alignItems: "center" }}>
+            <Action label="New collection" onPress={() => newNote({ kind: "collection" })} />
+          </View>
+        </SettingsAccentProvider>
       )}
     </ListPage>
   );

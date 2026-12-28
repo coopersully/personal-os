@@ -393,7 +393,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
                     : "monitor",
                 evidence: [
                   `${observed.details.closeReadiness.uncategorized} uncategorized transactions`,
-                  `${observed.details.reimbursements.outstanding} outstanding reimbursements`,
+                  `${observed.details.reimbursements.outstanding.toFixed(2)} still owed to you`,
                   ...(questionReview
                     ? [
                         `Candidate revision: ${candidate.revision}`,

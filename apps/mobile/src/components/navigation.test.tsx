@@ -690,14 +690,14 @@ it("holds logout pending, reports a failure without claiming success, and allows
   );
   render(<Shell />);
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  expect(screen.getByRole("button", { name: "Log out" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
   await act(async () => reject(new Error("offline")));
   expect(h.error).toHaveBeenCalledWith("Couldn’t sign out. Check your connection and try again.", {
     id: "session-toast",
   });
-  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("session-toast"));
   expect(h.logout).toHaveBeenCalledTimes(2);
 });

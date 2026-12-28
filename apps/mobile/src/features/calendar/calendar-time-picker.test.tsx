@@ -85,5 +85,5 @@ it("keeps a valid future 02:30 clock on today's New York gap day", () => {
   expect(change).toHaveBeenCalledWith("02:45");
   expect(
     draftProblem({ ...draft, startDate: "2026-03-08", endDate: "2026-03-08" }, "Europe/London"),
-  ).toContain("does not exist");
+  ).toContain("The clocks skip");
 });

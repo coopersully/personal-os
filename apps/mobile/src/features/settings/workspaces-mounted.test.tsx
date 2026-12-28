@@ -181,6 +181,11 @@ vi.mock("./data", () => ({
   }),
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children, title }: PropsWithChildren<{ title?: string }>) => (
     <section aria-label={title}>{children}</section>
   ),
@@ -329,7 +334,7 @@ beforeEach(() => {
 it("groups shared presentation choices and disables snap sensitivity when following snap is off", async () => {
   const { rerender } = render(<MailSettingsScreen />);
   const search = within(screen.getByRole("region", { name: "Search" }));
-  const layout = within(screen.getByRole("region", { name: "Mail layout on other devices" }));
+  const layout = within(screen.getByRole("region", { name: "Mail layout on web and desktop" }));
   expect(search.getByLabelText("Include archived in search")).toBeVisible();
   expect(search.queryByLabelText("List density")).not.toBeInTheDocument();
   expect(layout.getByLabelText("List density")).toBeVisible();
@@ -337,7 +342,7 @@ it("groups shared presentation choices and disables snap sensitivity when follow
   h.domain = "calendar";
   rerender(<CalendarSettingsScreen />);
   const following = within(
-    screen.getByRole("region", { name: "Following today on other devices" }),
+    screen.getByRole("region", { name: "Following today on web and desktop" }),
   );
   expect(following.getByLabelText("Snap sensitivity")).toBeEnabled();
   await act(async () => fireEvent.click(following.getByLabelText("Snap to today")));
@@ -350,7 +355,7 @@ it("presents the Spending defaults as applying on iPhone too", () => {
   const defaults = within(screen.getByRole("region", { name: "Spending defaults" }));
   expect(defaults.getByText("These apply to Spending on iPhone, web and desktop.")).toBeVisible();
   expect(
-    screen.queryByRole("region", { name: "Spending defaults on other devices" }),
+    screen.queryByRole("region", { name: "Spending defaults on web and desktop" }),
   ).not.toBeInTheDocument();
   // The layout group says which of its choices the iPhone follows.
   const layout = within(screen.getByRole("region", { name: "Finance layout" }));
@@ -360,7 +365,7 @@ it("presents the Spending defaults as applying on iPhone too", () => {
     ),
   ).toBeVisible();
   expect(
-    screen.queryByRole("region", { name: "Finance layout on other devices" }),
+    screen.queryByRole("region", { name: "Finance layout on web and desktop" }),
   ).not.toBeInTheDocument();
 });
 it("offers no week for Spending on iPhone, where a saved week shows the month", () => {
@@ -458,7 +463,7 @@ it("says the week start applies on iPhone while the rest of the calendar layout 
   ).toBeVisible();
   expect(layout.getByLabelText("Week starts on")).toBeVisible();
   expect(
-    screen.queryByRole("region", { name: "Calendar layout on other devices" }),
+    screen.queryByRole("region", { name: "Calendar layout on web and desktop" }),
   ).not.toBeInTheDocument();
 });
 it("resets rejected numeric text only after reviewed reload and does not replay it on blur", async () => {

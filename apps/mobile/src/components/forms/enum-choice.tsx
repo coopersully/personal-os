@@ -20,6 +20,7 @@ function MenuChoice(props: EnumChoiceProps) {
       label={`${props.accessibilityLabel ?? label}, ${selected}`}
       menuLabel={label}
       disabled={!!disabled}
+      end={!props.stacked}
       groups={[
         {
           id: "options",

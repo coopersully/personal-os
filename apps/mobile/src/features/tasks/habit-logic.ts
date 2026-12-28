@@ -136,6 +136,9 @@ export function habitChanges(habit: TrackedHabit, draft: HabitDraft): UpdateHabi
   };
 }
 
+/** Minutes in a day: no session of a timed habit can be longer. */
+export const dayMinutes = 1_440;
+
 /** A positive amount, or null while the field cannot be logged. */
 export function parseAmount(text: string) {
   const value = Number(text.trim().replace(/,/g, ""));

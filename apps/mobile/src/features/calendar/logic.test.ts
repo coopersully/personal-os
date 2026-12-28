@@ -201,6 +201,16 @@ describe("calendar labels", () => {
     expect(eventWhenLabel(localDayOff, zone)).toBe("Friday, November 13 · All day");
   });
 
+  it("says the year only for a day in another one", () => {
+    const at = (year: number) => ({ year, month: 11, day: 13 });
+    expect(formatDay(at(2026), "short", at(2026))).toBe("Fri, Nov 13");
+    expect(formatDay(at(2026), "short", at(2027))).toBe("Fri, Nov 13, 2026");
+    expect(eventWhenLabel(standup, zone, at(2026))).toBe("Friday, November 13 · 9:00 AM – 9:30 AM");
+    expect(eventWhenLabel(standup, zone, at(2027))).toBe(
+      "Friday, November 13, 2026 · 9:00 AM – 9:30 AM",
+    );
+  });
+
   it("names the source and reports only the freshness it knows", () => {
     expect(calendarSourceLabel(calendar())).toBe("work@example.test");
     expect(calendarSourceLabel(calendar({ provider: "icloud", source: undefined }))).toBe("iCloud");

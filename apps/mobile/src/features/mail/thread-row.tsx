@@ -98,6 +98,7 @@ export function ThreadRow({
           accessibilityState={
             selecting ? { selected: marked } : active ? { selected: true } : undefined
           }
+          {...(selecting ? { "aria-selected": marked } : active && { "aria-selected": true })}
           onPress={selecting && onSelect ? onSelect : onOpen}
           style={({ pressed }) => ({
             minHeight: 60,

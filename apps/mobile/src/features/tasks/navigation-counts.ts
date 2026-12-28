@@ -1,6 +1,7 @@
 import type { TaskList, TaskProject, TaskWorkspaceQuery } from "@personal-os/domain";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { Platform } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import type { ContainerRow } from "./container-directory";
@@ -11,6 +12,7 @@ export type TaskScope = Partial<TaskWorkspaceQuery>;
 /** The Browse destinations. Each row opens, and counts, exactly this scope. */
 export const browseScopes = {
   all: { view: "all" },
+  today: { view: "today" },
   upcoming: { view: "upcoming" },
   scheduled: { view: "all", reserved: "scheduled", sort: "reserved" },
   reminders: { view: "all", kind: "reminder" },
@@ -36,10 +38,28 @@ export const containerScope = ({ kind, record }: ContainerRow, archived: boolean
     : { projectId: record.id, listId: (record as TaskProject).listId }),
 });
 
+/**
+ * The browser's own page for a scope, which keeps the Tasks frame around it. An archived or
+ * finished container has none here, because its page needs the scope itself.
+ */
+export function browserScopeHref({ listId, projectId, status, ...rest }: TaskScope) {
+  if (status) return null;
+  if (projectId) return `/tasks?project=${projectId}`;
+  if (listId) return `/tasks?list=${listId}`;
+  const params = new URLSearchParams(
+    Object.entries(rest).flatMap(([key, value]) => (value ? [[key, String(value)]] : [])),
+  );
+  return `/tasks?${params}`;
+}
+
 /** The status a view lists when neither the destination nor the person has chosen one. */
 export const viewStatus = (scope: TaskScope, showCompletedTasks: boolean | undefined) =>
   scope.status ??
-  (showCompletedTasks && scope.view !== "history" && scope.view !== "trash"
+  // The browser's views list open items; only its list and project pages follow the setting.
+  (showCompletedTasks &&
+  (Platform.OS !== "web" || scope.listId || scope.projectId) &&
+  scope.view !== "history" &&
+  scope.view !== "trash"
     ? ("open_and_completed" as const)
     : undefined);
 

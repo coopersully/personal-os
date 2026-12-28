@@ -426,7 +426,7 @@ it("opens each workspace that holds the rows it could not list", () => {
   fireEvent.click(screen.getByRole("button", { name: "3 more in Mail" }));
   expect(h.navigate).toHaveBeenLastCalledWith("/mail");
   fireEvent.click(screen.getByRole("button", { name: "2 more in Tasks" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks");
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks?view=today");
 });
 
 it("hides agent-only reasons and the decision stack until an agent is connected", async () => {
@@ -1282,8 +1282,8 @@ it("uses the shared card position and revision and reflects the saved pin", asyn
   );
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Cards" }));
-  fireEvent.click(screen.getByRole("button", { name: "Dock at 1 · Tasks & reminders" }));
-  await screen.findByRole("button", { name: "Unpin · Tasks & reminders" });
+  fireEvent.click(screen.getByRole("button", { name: "Dock at 1 · Daily checklist" }));
+  await screen.findByRole("button", { name: "Unpin · Daily checklist" });
   expect(h.api.updateTodayPreference).toHaveBeenCalledWith({
     card: "tasks",
     action: "pin",

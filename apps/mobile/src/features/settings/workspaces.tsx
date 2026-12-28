@@ -14,7 +14,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
@@ -28,8 +28,19 @@ import { useAuth } from "../auth/context";
 import { CalendarsPage } from "../calendar/calendars-page";
 import { useScreenSender } from "../mail/rules";
 import { MailPushSettings } from "../notifications/finance-push-provider";
+import { isDesktopHost } from "../shell/desktop-host";
 import { TaskPreferencesScreen } from "../tasks/preferences";
-import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
+import {
+  Action,
+  Choice,
+  confirm,
+  Field,
+  FormBody,
+  NavigationRow,
+  Section,
+  State,
+  ToggleRow,
+} from "../tasks/ui";
 import { CalendarWidgetSettings } from "../widgets/calendar-widget-settings";
 import { useSettingsAction, useSettingsListPublisher, useSettingsResource } from "./data";
 import { FinanceConfigurationSettings, requireCompletedFinanceResult } from "./finance-settings";
@@ -113,7 +124,7 @@ const preferenceGroups = [
   { title: "Text messages", keys: ["decisionTexts"] },
   { title: "Search", keys: ["includeArchivedInSearch"] },
   {
-    title: "Mail layout on other devices",
+    title: "Mail layout on web and desktop",
     keys: ["mailConversationLayout", "mailListDensity", "mailListWidth"],
     help: "These layout choices apply on web and desktop. The iPhone keeps its native Mail layout.",
   },
@@ -123,11 +134,11 @@ const preferenceGroups = [
     help: "Calendar view and weekends apply to the web and desktop calendar, not the iPhone agenda. Week start applies on iPhone too: it sets the Calendar week and where This week begins in Spending.",
   },
   {
-    title: "Following today on other devices",
+    title: "Following today on web and desktop",
     keys: ["autoFollowToday", "snapToFollow", "followSnapSensitivity"],
     help: "Following keeps today in view. Snapping returns the web timeline to following when you scroll close to today.",
   },
-  { title: "Event defaults on other devices", keys: ["defaultEventDurationMinutes"] },
+  { title: "Event defaults on web and desktop", keys: ["defaultEventDurationMinutes"] },
   {
     title: "Spending defaults",
     keys: [
@@ -156,7 +167,7 @@ const preferenceGroups = [
     help: "Your weekly budget pace starts on this day.",
   },
   {
-    title: "Transaction defaults on other devices",
+    title: "Transaction defaults on web and desktop",
     keys: ["financeManualVisibility", "financeTransactionGroup"],
   },
   {
@@ -719,7 +730,10 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
     </View>
   );
 }
+
 function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, "tasks"> }) {
+  // The iPhone and desktop apps have notification settings; a browser only offers the download.
+  const notifies = Platform.OS !== "web" || isDesktopHost();
   const settings = useSettingsResource(`workspace-${workspace}`, (api) =>
     api.getWorkspaceSettings(workspace),
   );
@@ -777,12 +791,24 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         {!guidance.isPending && !guidance.isError && !guidance.data && (
           <Action label="Open agent setup" onPress={() => router.push("/settings/agents")} />
         )}
-        <Section title="Related settings">
-          <Action label="Notifications" onPress={() => router.push("/settings/notifications")} />
-          {workspace !== "finances" && (
-            <Action label="Connections" onPress={() => router.push("/settings/connections")} />
-          )}
-        </Section>
+        {(notifies || workspace !== "finances") && (
+          <Section title="Related settings">
+            {notifies && (
+              <NavigationRow
+                label="Notifications"
+                icon="notification"
+                onPress={() => router.push("/settings/notifications")}
+              />
+            )}
+            {workspace !== "finances" && (
+              <NavigationRow
+                label="Connections"
+                icon="disconnected"
+                onPress={() => router.push("/settings/connections")}
+              />
+            )}
+          </Section>
+        )}
       </FormBody>
       {workspace === "calendar" && !hasPictures && (
         <>

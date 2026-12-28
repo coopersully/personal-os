@@ -3,12 +3,12 @@ import {
   RendererLink,
   useRendererLocation,
 } from "@personal-os/web/renderer";
-import { Navigator, Slot } from "expo-router";
+import { Navigator } from "expo-router";
 import { useContext } from "react";
 import { View } from "react-native";
 import { FinanceBrowserAction } from "../../../features/finances/browser-action";
 import { expandedFinanceRoute } from "../../../features/finances/web-route";
-import { WebWorkspaceActive } from "../../../navigation/web-workspace-slot";
+import { WebWorkspaceActive, WebWorkspaceSlot } from "../../../navigation/web-workspace-slot";
 import { useTheme } from "../../../theme";
 
 export default function FinanceLayout() {
@@ -41,7 +41,7 @@ function FinanceContent() {
     <FinanceWorkspaceAccess>
       <FinanceBrowserAction.Provider value={action}>
         <View style={{ flex: 1, minHeight: 0 }}>
-          <Slot />
+          <WebWorkspaceSlot />
         </View>
       </FinanceBrowserAction.Provider>
     </FinanceWorkspaceAccess>

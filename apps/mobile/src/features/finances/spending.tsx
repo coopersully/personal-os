@@ -728,10 +728,25 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     title: string;
     reference: FinanceSpendingReferenceFilter;
   } | null>(null);
-  const { period: routePeriod, mode: routeMode } = useLocalSearchParams<{
+  const {
+    period: routePeriod,
+    mode: routeMode,
+    from: routeFrom,
+    through: routeThrough,
+  } = useLocalSearchParams<{
     period?: string;
     mode?: string;
+    from?: string;
+    through?: string;
   }>();
+  // Custom dates stay in the address, so a refresh or a shared link opens the same days.
+  useEffect(() => {
+    if (routePeriod !== "custom" || !routeFrom || !routeThrough) return;
+    if (customRangeProblem(routeFrom, routeThrough)) return;
+    const range = { from: routeFrom, through: routeThrough };
+    setCustom(range);
+    setUsable(range);
+  }, [routePeriod, routeFrom, routeThrough]);
   useEffect(() => {
     if (isPeriod(routePeriod)) {
       setChosen(routePeriod);
@@ -890,7 +905,10 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const choosePeriod = (next: string) => {
     const value = isPeriod(next) ? next : "week";
     setChosen(value);
-    router.setParams({ period: value });
+    router.setParams({
+      period: value,
+      ...(value !== "custom" && { from: undefined, through: undefined }),
+    });
     setEvidence(null);
   };
   const chooseView = (next: SpendingView) => {
@@ -928,7 +946,10 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
       shown={mode === "Transactions" && problem ? listed : null}
       onChange={(from, through) => {
         setCustom({ from, through });
-        if (!customRangeProblem(from, through)) setUsable({ from, through });
+        if (!customRangeProblem(from, through)) {
+          setUsable({ from, through });
+          router.setParams({ from, through });
+        }
         setEvidence(null);
       }}
     />

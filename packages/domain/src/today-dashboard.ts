@@ -3,7 +3,7 @@ import { z } from "zod";
 export const todayCardLabels = {
   decisions: "Decisions",
   schedule: "Schedule",
-  tasks: "Tasks & reminders",
+  tasks: "Daily checklist",
   time: "Available time",
   mail: "Mail highlights",
   weather: "Weather",

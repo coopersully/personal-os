@@ -341,7 +341,7 @@ export function SpendingRhythm({
   return (
     <>
       <Card>
-        <Copy secondary>{grain} rhythm · a stronger colour is more spending</Copy>
+        <Copy secondary>{grain} rhythm · a stronger color is more spending</Copy>
         {daily && (
           <View style={{ flexDirection: "row", gap: spacing.xs }}>
             {weekdays.map((_, index) => (

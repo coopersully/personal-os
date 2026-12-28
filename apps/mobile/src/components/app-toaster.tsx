@@ -26,6 +26,7 @@ import { spacing, touchTarget, useTheme } from "../theme";
 import { dismissToast, type ToastId, useNoticesKept } from "./action-toast";
 import { Announcements } from "./feedback-places";
 import { formSaveGap, useFormKeyboardOffset } from "./forms/form-save";
+import { NoticeLayer } from "./notice-layer";
 import { captureGap, captureSize, dockBottomPadding, dockRowHeight } from "./workspace-clearance";
 
 /** Notices stop growing here, so the largest text still leaves room for the page. */
@@ -264,115 +265,119 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   return (
     <>
       {!editor && <Announcements />}
-      <Toaster
-        fullWindowOverlay={overlay}
-        {...(Platform.OS === "ios" && overlay ? { ToasterOverlayWrapper: ToastOverlay } : {})}
-        ToastWrapper={TimedToast}
-        theme={t.dark ? "light" : "dark"}
-        position="bottom-center"
-        swipeDirections={["bottom"]}
-        // In a browser, notices stay above the account recovery screen, whose only feedback they are.
-        positionerStyle={web ? windowPositioner(wide ? (width - layer) / 2 : 0, layer) : undefined}
-        // The same height on every page, with or without a dock. Only an open keyboard moves it, and
-        // then it clears the form's button, which rides on the keyboard too.
-        offset={
-          keyboard
-            ? keyboard + formSaveGap + captureSize + spacing.sm
-            : (web
-                ? insets.bottom + webDockRow
-                : dockBottomPadding(insets.bottom) + dockRowHeight) + buttonRow
-        }
-        // One notice at a time: a newer outcome replaces the last instead of piling up.
-        // A message waiting to send keeps its Undo, so others show beside it for those seconds.
-        visibleToasts={kept ? 20 : 1}
-        gap={spacing.sm}
-        // `TimedToast` ends them.
-        duration={Number.POSITIVE_INFINITY}
-        maxFontSizeMultiplier={maxNoticeText}
-        closeButton={false}
-        autoWiggleOnUpdate="never"
-        // Plain news is not a problem, so its words stand alone. The library shows both plain and
-        // info notices with this one.
-        icons={{
-          info: null,
-          // As wide as the mark that replaces it, so the words stay put when the work ends.
-          loading: (
-            <View style={{ width: markSize, height: markSize, justifyContent: "center" }}>
-              <ActivityIndicator color={inverse.foregroundSecondary} />
-            </View>
-          ),
-        }}
-        toastOptions={{
-          style: {
-            alignSelf: wide ? "center" : "flex-start",
-            maxWidth,
-            minHeight: noticeHeight,
-            marginHorizontal: side,
-            backgroundColor: inverse.canvas,
-            borderRadius: noticeHeight / 2,
-            paddingVertical: spacing.xs,
-            paddingLeft: 9,
-            paddingRight: 18,
-            shadowColor: "#000000",
-            shadowOpacity: 0.18,
-            shadowRadius: 16,
-            shadowOffset: { width: 0, height: 6 },
-          },
-          info: { paddingLeft: 18 },
-          toastContentStyle: { gap: 10, alignItems: "center" },
-          // The title and its button share one line; `stacked` puts them in a column instead.
-          textContainerStyle: {
-            // The library's `flex: 1` makes an iPhone read an "auto" basis as zero, which leaves the
-            // words no width at all. In a browser `flex: 0` would do the same.
-            ...(!web && { flex: 0 }),
-            flexGrow: 0,
-            flexShrink: 1,
-            flexBasis: "auto",
-            flexDirection: "row",
-            alignItems: "center",
-          },
-          titleStyle: {
-            color: inverse.foreground,
-            fontSize: 15,
-            lineHeight: wordsLine,
-            paddingVertical: wordsInset,
-            maxHeight: lines * line + wordsInset * 2,
-            fontWeight: "600",
-            flexShrink: 1,
-          },
-          descriptionStyle: {
-            color: inverse.foregroundSecondary,
-            fontSize: 14,
-            lineHeight: wordsLine,
-            marginTop: 0,
-            paddingBottom: wordsInset,
-            maxHeight: Math.max(2, lines - 2) * line + wordsInset,
-          },
-          buttonsStyle: { marginTop: 0, flexDirection: "row" },
-          actionButtonStyle: {
-            minHeight: 40,
-            minWidth: touchTarget,
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: 0,
-            borderRadius: 0,
-            borderLeftWidth: 1,
-            borderLeftColor: inverse.separator,
-            paddingVertical: 0,
-            marginLeft: spacing.md,
-            paddingLeft: spacing.md,
-            paddingRight: 0,
-            backgroundColor: "transparent",
-          },
-          actionButtonTextStyle: {
-            color: accent,
-            fontSize: 15,
-            fontWeight: "600",
-            alignSelf: "center",
-            textAlign: "center",
-          },
-        }}
-      />
+      <NoticeLayer>
+        <Toaster
+          fullWindowOverlay={overlay}
+          {...(Platform.OS === "ios" && overlay ? { ToasterOverlayWrapper: ToastOverlay } : {})}
+          ToastWrapper={TimedToast}
+          theme={t.dark ? "light" : "dark"}
+          position="bottom-center"
+          swipeDirections={["bottom"]}
+          // In a browser, notices stay above the account recovery screen, whose only feedback they are.
+          positionerStyle={
+            web ? windowPositioner(wide ? (width - layer) / 2 : 0, layer) : undefined
+          }
+          // The same height on every page, with or without a dock. Only an open keyboard moves it, and
+          // then it clears the form's button, which rides on the keyboard too.
+          offset={
+            keyboard
+              ? keyboard + formSaveGap + captureSize + spacing.sm
+              : (web
+                  ? insets.bottom + webDockRow
+                  : dockBottomPadding(insets.bottom) + dockRowHeight) + buttonRow
+          }
+          // One notice at a time: a newer outcome replaces the last instead of piling up.
+          // A message waiting to send keeps its Undo, so others show beside it for those seconds.
+          visibleToasts={kept ? 20 : 1}
+          gap={spacing.sm}
+          // `TimedToast` ends them.
+          duration={Number.POSITIVE_INFINITY}
+          maxFontSizeMultiplier={maxNoticeText}
+          closeButton={false}
+          autoWiggleOnUpdate="never"
+          // Plain news is not a problem, so its words stand alone. The library shows both plain and
+          // info notices with this one.
+          icons={{
+            info: null,
+            // As wide as the mark that replaces it, so the words stay put when the work ends.
+            loading: (
+              <View style={{ width: markSize, height: markSize, justifyContent: "center" }}>
+                <ActivityIndicator color={inverse.foregroundSecondary} />
+              </View>
+            ),
+          }}
+          toastOptions={{
+            style: {
+              alignSelf: wide ? "center" : "flex-start",
+              maxWidth,
+              minHeight: noticeHeight,
+              marginHorizontal: side,
+              backgroundColor: inverse.canvas,
+              borderRadius: noticeHeight / 2,
+              paddingVertical: spacing.xs,
+              paddingLeft: 9,
+              paddingRight: 18,
+              shadowColor: "#000000",
+              shadowOpacity: 0.18,
+              shadowRadius: 16,
+              shadowOffset: { width: 0, height: 6 },
+            },
+            info: { paddingLeft: 18 },
+            toastContentStyle: { gap: 10, alignItems: "center" },
+            // The title and its button share one line; `stacked` puts them in a column instead.
+            textContainerStyle: {
+              // The library's `flex: 1` makes an iPhone read an "auto" basis as zero, which leaves the
+              // words no width at all. In a browser `flex: 0` would do the same.
+              ...(!web && { flex: 0 }),
+              flexGrow: 0,
+              flexShrink: 1,
+              flexBasis: "auto",
+              flexDirection: "row",
+              alignItems: "center",
+            },
+            titleStyle: {
+              color: inverse.foreground,
+              fontSize: 15,
+              lineHeight: wordsLine,
+              paddingVertical: wordsInset,
+              maxHeight: lines * line + wordsInset * 2,
+              fontWeight: "600",
+              flexShrink: 1,
+            },
+            descriptionStyle: {
+              color: inverse.foregroundSecondary,
+              fontSize: 14,
+              lineHeight: wordsLine,
+              marginTop: 0,
+              paddingBottom: wordsInset,
+              maxHeight: Math.max(2, lines - 2) * line + wordsInset,
+            },
+            buttonsStyle: { marginTop: 0, flexDirection: "row" },
+            actionButtonStyle: {
+              minHeight: 40,
+              minWidth: touchTarget,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 0,
+              borderRadius: 0,
+              borderLeftWidth: 1,
+              borderLeftColor: inverse.separator,
+              paddingVertical: 0,
+              marginLeft: spacing.md,
+              paddingLeft: spacing.md,
+              paddingRight: 0,
+              backgroundColor: "transparent",
+            },
+            actionButtonTextStyle: {
+              color: accent,
+              fontSize: 15,
+              fontWeight: "600",
+              alignSelf: "center",
+              textAlign: "center",
+            },
+          }}
+        />
+      </NoticeLayer>
     </>
   );
 }

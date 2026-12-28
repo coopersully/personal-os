@@ -50,7 +50,7 @@ export function useAccountMenu(): DropdownGroup[] {
       items: [
         {
           id: "logout",
-          label: "Log out",
+          label: "Sign out",
           icon: "logout",
           destructive: true,
           disabled: signingOut,

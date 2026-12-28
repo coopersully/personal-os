@@ -16,11 +16,13 @@ vi.mock("@tanstack/react-query", async () => {
 });
 vi.mock("react-native", async () => import("../../../test/native"));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../finances/payday", () => ({ usePaycheckDecisions: () => h.pay }));
 vi.mock("../finances/ui", () => ({
   ReadState: ({ children }: { children: React.ReactNode }) => children,
 }));
 const h = vi.hoisted(() => ({
   owner: "demo",
+  pay: [] as unknown[],
   getFinanceInbox: vi.fn(),
   getFinancePayday: vi.fn(async (): Promise<unknown> => ({ paycheck: null, decisions: [] })),
   getFinanceCategories: vi.fn(),

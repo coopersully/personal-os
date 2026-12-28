@@ -1,6 +1,7 @@
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
 import { localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { useContext } from "react";
+import { useWindowDimensions } from "react-native";
 import { gridDayLabel, monthCellEvents } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
 import { formatDay, occurrenceKey } from "./logic";
@@ -34,6 +35,7 @@ export function MonthGrid({
   showDay: (day: LocalDate) => void;
 }) {
   const openEvent = useContext(CalendarEventNavigation);
+  const { width } = useWindowDimensions();
   return (
     <div
       data-workspace-scroll=""
@@ -72,7 +74,7 @@ export function MonthGrid({
                 flexDirection: "column",
                 gap: 2,
                 minWidth: 0,
-                padding: 4,
+                padding: width < 600 ? "4px 1px" : 4,
                 borderRight: `1px solid ${t.line}`,
                 borderBottom: `1px solid ${t.line}`,
                 backgroundColor: inMonth ? t.canvas : t.surface,
@@ -107,6 +109,7 @@ export function MonthGrid({
                   timeZone={timeZone}
                   calendars={calendars}
                   open={() => openEvent(event)}
+                  bare={width < 600}
                 />
               ))}
               {more > 0 && (

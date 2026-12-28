@@ -14,7 +14,9 @@ export function workspaceAt(path: string, available: readonly Workspace[]): Work
       (workspace) =>
         path === `/${workspace.id}` ||
         path.startsWith(`/${workspace.id}/`) ||
-        (workspace.id === "finances" && path.startsWith("/finance-")),
+        (workspace.id === "finances" && path.startsWith("/finance-")) ||
+        (workspace.id === "calendar" && path.startsWith("/calendar-event")) ||
+        (workspace.id === "tasks" && path.startsWith("/task-")),
     ) ??
     available[0] ??
     workspaces[0]

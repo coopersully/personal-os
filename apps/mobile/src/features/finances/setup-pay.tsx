@@ -148,7 +148,7 @@ export function SetupPaySummary({
             ? "Still estimating"
             : `About ${wholeMoney(monthlyCents / 100, currency)} a month`}
         </Lead>
-        <Hint>nohmi adds up the deposits you mark as your pay below.</Hint>
+        <Hint>nohmi adds up the deposits you mark as your pay.</Hint>
       </Question>
     </Stack>
   );

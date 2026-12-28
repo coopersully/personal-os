@@ -110,8 +110,8 @@ function draftInstant(draft: EventDraft, edge: "start" | "end", timeZone: string
   if (selected && choices.includes(selected)) return new Date(selected);
   throw new Error(
     choices.length
-      ? `Choose which ${edge} time to use: this hour repeats in ${timeZone}.`
-      : `The ${edge} time does not exist in ${timeZone}. Choose another time.`,
+      ? `Choose which ${edge} time to use: this hour happens twice that day.`
+      : `The clocks skip the ${edge} time that day. Choose another time.`,
   );
 }
 

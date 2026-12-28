@@ -36,6 +36,7 @@ export function Segments<T extends string>({
             key={option}
             accessibilityRole="button"
             accessibilityState={{ selected }}
+            aria-selected={selected}
             onPress={() => onChange(option)}
             style={{
               ...(stretch ? { flex: 1 } : { flexGrow: 1, paddingHorizontal: spacing.md }),

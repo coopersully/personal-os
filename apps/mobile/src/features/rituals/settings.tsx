@@ -23,6 +23,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { downloadText } from "../../lib/download";
 import { plainReason } from "../../lib/plain-reason";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
@@ -105,6 +106,11 @@ function RitualHome() {
         actionToast("Ritual data deleted").success({ id });
       } else {
         const data = await api.exportRitualData();
+        if (Platform.OS === "web") {
+          downloadText("nohmi-rituals.json", JSON.stringify(data, null, 2));
+          actionToast("Export downloaded").success({ id });
+          return;
+        }
         const file = new File(Paths.cache, `nohmi-rituals-${randomUUID()}.json`);
         file.write(JSON.stringify(data, null, 2));
         try {
@@ -345,6 +351,11 @@ function RitualEditor({
         request.current = null;
         dismissToast(id);
         actionToast("Latest revision loaded. Review your draft before saving.").message();
+        return;
+      }
+      const unnamed = draft.steps.findIndex((step) => !step.label.trim());
+      if (unnamed >= 0) {
+        actionToast(`Step ${unnamed + 1} needs a name.`).error({ id });
         return;
       }
       const serialized = JSON.stringify({

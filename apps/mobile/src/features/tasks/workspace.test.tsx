@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Platform } from "../../../test/native";
 import TaskPreferencesScreen from "../../app/task-preferences";
 import { MobileDataProvider } from "./data";
 import { TasksHub } from "./hub";
@@ -162,6 +163,7 @@ const project = (id: string, name: string, overrides: object = {}) => ({
   ...overrides,
 });
 beforeEach(() => {
+  Platform.OS = "web";
   vi.clearAllMocks();
   h.epoch = 1;
   h.items = [task("one")];
@@ -546,6 +548,7 @@ it("keeps pinned lists out of the directory, indicates permanent Inbox, and pers
   );
 });
 it("opens and edits active projects while keeping archived and deleted records separate", async () => {
+  Platform.OS = "ios";
   h.projects = [
     project("trip", "Trip", { targetDate: "2026-12-01" }),
     project("old", "Old", { availability: "archived" }),
@@ -727,6 +730,7 @@ it("explains an empty project status and keeps status chips off Lists", async ()
   expect(screen.queryByRole("button", { name: /^Active/ })).not.toBeInTheDocument();
 });
 it("keeps Upcoming and History prominent and routes storage and type views independently", async () => {
+  Platform.OS = "ios";
   render(
     <MobileDataProvider>
       <TasksHub mode="views" />
@@ -773,7 +777,7 @@ it("shows only archived containers and supports searching their names", async ()
     }),
   );
   expect(screen.queryByRole("button", { name: "Open Active" })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Search containers"), { target: { value: "Old list" } });
+  fireEvent.change(screen.getByLabelText("Search Archive"), { target: { value: "Old list" } });
   expect(screen.queryByRole("button", { name: "Open Inherited" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open Old list" })).toBeVisible();
 });
@@ -910,6 +914,7 @@ it.each(["list", "project"])(
   },
 );
 it("shows clear empty states and includes completed work only when preferences request it", async () => {
+  Platform.OS = "ios";
   h.items = [];
   h.preferences.showCompletedTasks = true;
   show();
@@ -1180,6 +1185,7 @@ it("recognizes an uncertain already-committed preference draft without sending i
 });
 
 it("closes untouched Task preferences, confirms dirty cancellation, and links notification controls without saving", async () => {
+  Platform.OS = "ios";
   render(
     <MobileDataProvider>
       <TaskPreferencesScreen />
@@ -1190,7 +1196,10 @@ it("closes untouched Task preferences, confirms dirty cancellation, and links no
   expect(h.back).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "iPhone notifications" }));
   expect(h.push).toHaveBeenCalledWith("/settings/notifications");
+  // A browser asks with its own dialog, and has no iPhone notifications to set.
+  Platform.OS = "web";
   fireEvent.click(screen.getByRole("switch", { name: "Show notes" }));
+  expect(screen.queryByRole("button", { name: "iPhone notifications" })).toBeNull();
   vi.mocked(globalThis.confirm).mockReturnValueOnce(false);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(h.back).toHaveBeenCalledOnce();
@@ -1922,6 +1931,7 @@ const hub = (mode: Parameters<typeof TasksHub>[0]["mode"]) =>
     </MobileDataProvider>,
   );
 it("shows each Browse destination's item count from the API total", async () => {
+  Platform.OS = "ios";
   h.lists = [
     list("inbox", "Inbox", { kind: "inbox" }),
     list("old", "Old", { availability: "archived" }),
@@ -1964,6 +1974,7 @@ it("shows each Browse destination's item count from the API total", async () => 
   expect(h.listTaskWorkspace).toHaveBeenCalledTimes(7);
 });
 it("counts what a destination will list when completed tasks are shown", async () => {
+  Platform.OS = "ios";
   h.preferences.showCompletedTasks = true;
   totals(() => 3);
   hub("views");
@@ -1992,6 +2003,7 @@ it("shows no count, never a zero, when the totals cannot be read, and reports it
   expect(h.error).toHaveBeenCalledTimes(1);
 });
 it("shows item counts on list rows and pinned cards, matching the list each one opens", async () => {
+  Platform.OS = "ios";
   h.lists = [list("inbox", "Inbox", { kind: "inbox" }), list("home", "Home"), list("work", "Work")];
   h.preferences.pinnedListIds = ["work"];
   totals((query) => (query.listId === "home" ? 1 : query.listId === "work" ? 8 : 0));
@@ -2077,6 +2089,7 @@ it("shows a project's why and target date above its tasks, and nothing for a pro
   expect(screen.queryByText("See the coast before winter")).not.toBeInTheDocument();
 });
 it("reads the count with the same filters the opened list sends", async () => {
+  Platform.OS = "ios";
   h.preferences.showCompletedTasks = true;
   h.lists = [list("inbox", "Inbox", { kind: "inbox" }), list("home", "Home")];
   totals(() => 2);
@@ -2251,6 +2264,7 @@ it("re-reads the counts after a task action and when the directory is returned t
   await within(row).findByText("5 items");
 });
 it("does not read the counts a second time on the first focus", async () => {
+  Platform.OS = "ios";
   totals(() => 1);
   hub("views");
   await within(screen.getByRole("button", { name: "Trash" })).findByText("1");

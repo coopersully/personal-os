@@ -584,76 +584,67 @@ function TaskEditor({
           }),
           ...editorOppositeActionsOptions(
             "Record actions",
-            !persisted
+            // A trashed record offers Restore in the page, with its name.
+            !persisted || deleted
               ? []
-              : deleted
-                ? [
-                    {
-                      id: "restore",
-                      label: "Restore",
-                      icon: "history",
-                      disabled: busy || readOnly || conflict,
-                      onPress: () => transition("restore"),
-                    },
-                  ]
-                : [
-                    {
-                      id: "complete",
-                      label: (task ? task.lifecycle !== "open" : !!persisted.completedAt)
-                        ? "Reopen"
-                        : "Complete",
-                      icon: "check",
-                      disabled: busy || readOnly || conflict,
-                      onPress: () =>
-                        transition(
-                          (task ? task.lifecycle !== "open" : !!persisted.completedAt)
-                            ? "reopen"
-                            : "complete",
-                        ),
-                    },
-                    ...(task?.lifecycle === "open" && !focus.timer
-                      ? [
-                          {
-                            id: "focus",
-                            label: "Start focus",
-                            icon: "clock" as const,
-                            disabled: busy || readOnly || conflict,
-                            onPress: () => setChoosingFocus(true),
-                          },
-                        ]
-                      : []),
-                    ...(task?.lifecycle === "open" && task.recurrence
-                      ? [
-                          {
-                            id: "skip",
-                            label: "Skip this one",
-                            icon: "calendar" as const,
-                            disabled: busy || readOnly || conflict || edited,
-                            onPress: () => skipOccurrence(task),
-                          },
-                        ]
-                      : []),
-                    ...(task?.lifecycle === "open"
-                      ? [
-                          {
-                            id: "cancel",
-                            destructive: true,
-                            label: "Cancel task",
-                            icon: "cancel" as const,
-                            disabled: busy || readOnly || conflict,
-                            onPress: () => transition("cancel"),
-                          },
-                        ]
-                      : []),
-                    {
-                      id: "trash",
-                      label: "Move to Trash",
-                      icon: "trash",
-                      destructive: true,
-                      disabled: busy || readOnly || conflict,
-                      onPress: () => transition("trash"),
-                    },
-                  ],
+              : [
+                  {
+                    id: "complete",
+                    label: (task ? task.lifecycle !== "open" : !!persisted.completedAt)
+                      ? "Reopen"
+                      : "Complete",
+                    icon: "check",
+                    disabled: busy || readOnly || conflict,
+                    onPress: () =>
+                      transition(
+                        (task ? task.lifecycle !== "open" : !!persisted.completedAt)
+                          ? "reopen"
+                          : "complete",
+                      ),
+                  },
+                  ...(task?.lifecycle === "open" && !focus.timer
+                    ? [
+                        {
+                          id: "focus",
+                          label: "Start focus",
+                          icon: "clock" as const,
+                          disabled: busy || readOnly || conflict,
+                          onPress: () => setChoosingFocus(true),
+                        },
+                      ]
+                    : []),
+                  ...(task?.lifecycle === "open" && task.recurrence
+                    ? [
+                        {
+                          id: "skip",
+                          label: "Skip this one",
+                          icon: "calendar" as const,
+                          disabled: busy || readOnly || conflict || edited,
+                          onPress: () => skipOccurrence(task),
+                        },
+                      ]
+                    : []),
+                  ...(task?.lifecycle === "open"
+                    ? [
+                        {
+                          id: "cancel",
+                          destructive: true,
+                          label: "Cancel task",
+                          icon: "cancel" as const,
+                          disabled: busy || readOnly || conflict,
+                          onPress: () => transition("cancel"),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: "trash",
+                    label: "Move to Trash",
+                    icon: "trash",
+                    destructive: true,
+                    disabled: busy || readOnly || conflict,
+                    onPress: () => transition("trash"),
+                  },
+                ],
             t,
           ),
         }}
@@ -678,7 +669,20 @@ function TaskEditor({
             }}
           />
         )}
-        <View pointerEvents={writable && !busy && !uncertain ? "auto" : "none"}>
+        {deleted && (
+          <Section>
+            <State empty={`This ${kind} is in Trash. Restore it to make changes.`} />
+            <Action
+              label="Restore"
+              disabled={busy || readOnly || conflict}
+              onPress={() => transition("restore")}
+            />
+          </Section>
+        )}
+        <View
+          pointerEvents={writable && !busy && !uncertain ? "auto" : "none"}
+          style={deleted ? { opacity: 0.6 } : undefined}
+        >
           <RecordIdentity
             icon={<Icon name={kind === "task" ? "check" : "clock"} color={t.ink} size={28} />}
             title={title}
@@ -687,10 +691,13 @@ function TaskEditor({
             onDescriptionChange={setNotes}
             placeholder={kind === "task" ? "Plan meals for the week" : "Water the balcony plants"}
             autoFocus={!persisted}
+            readOnly={!writable}
             descriptionPlaceholder={
-              kind === "task"
-                ? "Choose three dinners and make a grocery list."
-                : "Check the soil and water each pot if it feels dry."
+              persisted
+                ? "Add a description"
+                : kind === "task"
+                  ? "Choose three dinners and make a grocery list."
+                  : "Check the soil and water each pot if it feels dry."
             }
           />
           <CaptureSuggestions

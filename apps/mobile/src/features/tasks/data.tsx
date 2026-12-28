@@ -31,7 +31,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { clearPageProblem } from "../../components/feedback-store";
 import { useAuth } from "../auth/context";
 import {
@@ -66,6 +66,8 @@ export function createMobileQueryClient() {
         // A rejected session ends its scope once; scoped reads of it are discarded.
         if (error instanceof ApiClientError && error.status === 401)
           queryClientSession(client)?.reject();
+        if (query.meta?.showsNotFound && error instanceof ApiClientError && error.status === 404)
+          return;
         if (isReadFeedbackHeld(query)) ownReadFailure(error);
         else if (!query.meta?.scopedReadFeedback && !isOffScreen(query.queryKey))
           actionToast(errorMessage(error)).problem({
@@ -109,7 +111,11 @@ export const useTaskSearch = () => useContext(Search);
 export function useTaskApi() {
   return useAuth().session.api();
 }
+/** The server's own words when a list or project's name is already used. */
+export const takenName = (error: unknown) =>
+  isConflict(error) && /with that name already exists/.test(error.message);
 export function errorMessage(error: unknown) {
+  if (takenName(error)) return "That name is already used. Choose another.";
   if (isConflict(error))
     return "This changed elsewhere. Refresh the record before trying again; your draft is still here.";
   if (error instanceof ApiClientError && error.status < 500) return error.message;
@@ -168,7 +174,8 @@ export function useTaskAction() {
     label: string,
     action: () => Promise<T>,
     onSuccess?: (value: T) => void,
-    onError?: (error: unknown) => void,
+    /** Returns true when the page answers the failure itself, so no notice repeats it. */
+    onError?: (error: unknown) => unknown,
     /** `unseen` is for a result this page does not show, such as a saved template. */
     feedback?: (value: T) => { message: string; error?: boolean; unseen?: boolean },
     undo?: (value: T) => Promise<U>,
@@ -210,8 +217,8 @@ export function useTaskAction() {
       await refresh();
       return true;
     } catch (error) {
-      actionToast(errorMessage(error)).error({ id });
-      onError?.(error);
+      if (onError?.(error) === true) dismissToast(id);
+      else actionToast(errorMessage(error)).error({ id });
       return false;
     } finally {
       lock.current = false;

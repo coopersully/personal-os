@@ -165,7 +165,9 @@ export function Collection({
         <Board collection={id} pages={pages} field={group} readOnly={readOnly} />
       ) : !pages.length ? (
         <Text style={{ color: t.secondary, fontSize: 16, paddingVertical: 12 }}>
-          No pages here yet.
+          {page?.trashedAt
+            ? "Its pages are hidden while it is in Trash. Put it back to see them."
+            : "No pages here yet."}
         </Text>
       ) : layout.id === "table" ? (
         <Table pages={pages} fields={fields} />

@@ -174,6 +174,12 @@ it("opens under its control, lined up with the nearer side", () => {
   expect(left).toMatchObject({ right: false, style: { top: 250, left: 20 } });
 });
 
+it("opens at the end of a row that keeps its value there", () => {
+  const row = { x: 20, y: 200, width: 300, height: 44 };
+  expect(dropdownPlace(row, 200, 300, window, insets)).toMatchObject({ right: false });
+  expect(dropdownPlace(row, 200, 300, window, insets, true)).toMatchObject({ right: true });
+});
+
 it("opens above when only there it fits, and never past the safe area", () => {
   const up = dropdownPlace({ x: 380, y: 700, width: 44, height: 44 }, 300, 300, window, insets);
   expect(up).toMatchObject({ up: true, style: { bottom: 150, right: 12 } });

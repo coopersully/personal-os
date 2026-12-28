@@ -1,8 +1,8 @@
 import { selectTaskContainers, type TaskList, type TaskProject } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { router, useFocusEffect } from "expo-router";
+import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import { FlatList, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { PageProblems } from "../../components/feedback-places";
 import { FilterChip } from "../../components/filter-chip";
@@ -30,7 +30,13 @@ import {
 } from "./container-directory";
 import { ListRow, PinnedContainers, ProjectRow } from "./container-rows";
 import { useTaskAction, useTaskApi, useTaskResources, useTaskSearch } from "./data";
-import { browseScopes, containerScope, type TaskScope, useItemCounts } from "./navigation-counts";
+import {
+  browserScopeHref,
+  browseScopes,
+  containerScope,
+  type TaskScope,
+  useItemCounts,
+} from "./navigation-counts";
 import { itemCount, partitionPinned } from "./presentation";
 import { TasksDecisions } from "./task-decisions";
 import { TaskListScreen } from "./task-list";
@@ -96,8 +102,11 @@ export function TasksHub({
     filtered,
     mode === "archive" ? undefined : preferences,
   );
-  const go = (title: string, scope: TaskScope) =>
-    router.push({ pathname: "/task-browser", params: { title, ...scope } });
+  const go = (title: string, scope: TaskScope) => {
+    const address = Platform.OS === "web" && browserScopeHref(scope);
+    if (address) router.push(address as Href);
+    else router.push({ pathname: "/task-browser", params: { title, ...scope } });
+  };
   // A row opens and counts one scope, so its count is the total of the list it opens (before
   // any search narrows that list).
   const scopeOf = (row: ContainerRow) => containerScope(row, mode === "archive");
@@ -126,6 +135,10 @@ export function TasksHub({
     );
   };
   const browse: { label: string; icon: IconName; view: keyof typeof browseScopes }[] = [
+    // The browser's To-do opens on the Inbox, so today's tasks need a way in.
+    ...(Platform.OS === "web"
+      ? [{ label: "Today", icon: "today" as const, view: "today" as const }]
+      : []),
     { label: "All tasks & reminders", icon: "views", view: "all" },
     { label: "Upcoming", icon: "clock", view: "upcoming" },
     { label: "Scheduled", icon: "calendar", view: "scheduled" },
@@ -205,8 +218,8 @@ export function TasksHub({
             {titled && mode !== "archive" ? null : <Heading>{headings[mode]}</Heading>}
             {mode === "archive" && (
               <SearchField
-                accessibilityLabel="Search containers"
-                placeholder="Home"
+                accessibilityLabel="Search Archive"
+                placeholder="Search Archive"
                 placeholderTextColor={t.secondary}
                 value={search}
                 onChangeText={setSearch}
@@ -240,7 +253,11 @@ export function TasksHub({
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl }}
+                  contentContainerStyle={{
+                    flexGrow: 1,
+                    gap: spacing.md,
+                    paddingBottom: spacing.xl,
+                  }}
                 >
                   {links
                     .filter((link) => ["Upcoming", "History"].includes(link.label))
@@ -255,7 +272,10 @@ export function TasksHub({
                         }
                         onPress={link.press}
                         style={({ pressed }) => ({
-                          width: 160,
+                          // On a phone the two cards reach the edge that the rows below reach.
+                          flexGrow: 1,
+                          flexBasis: 160,
+                          maxWidth: 240,
                           minHeight: 104,
                           padding: spacing.lg,
                           gap: spacing.md,
@@ -288,7 +308,7 @@ export function TasksHub({
                 {[
                   {
                     title: "Task views",
-                    labels: ["All tasks & reminders", "Tasks", "Reminders", "Scheduled"],
+                    labels: ["Today", "All tasks & reminders", "Tasks", "Reminders", "Scheduled"],
                   },
                   { title: "Storage", labels: ["Archive", "Trash"] },
                 ].map((group) => (
@@ -393,7 +413,13 @@ export function TasksHub({
                   : undefined
               }
               empty={
-                mode === "projects" ? projectEmptyMessage(status, search) : "No matching lists."
+                mode === "projects"
+                  ? projectEmptyMessage(status, search)
+                  : mode === "archive"
+                    ? search.trim()
+                      ? "Nothing in Archive matches."
+                      : "Archive is empty."
+                    : "No matching lists."
               }
             />
           )

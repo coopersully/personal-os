@@ -4,9 +4,10 @@ import { readLedger } from "./ledger-url";
 import { readSpendingOrigin } from "./spending-origin";
 
 /**
- * Accepted values per query key: a fixed list, any single value (`true`), or a record id (`"id"`).
+ * Accepted values per query key: a fixed list, any single value (`true`), a
+ * record id (`"id"`) or a calendar day (`"day"`).
  */
-type Field = readonly string[] | true | "id";
+type Field = readonly string[] | true | "id" | "day";
 type View = { fields: Readonly<Record<string, Field>> };
 
 const views: Record<string, View> = {
@@ -17,6 +18,8 @@ const views: Record<string, View> = {
       origin: true,
       period: ["today", "week", "month", "custom"],
       mode: ["Summary", "Transactions"],
+      from: "day",
+      through: "day",
     },
   },
   "/finances/plan": { fields: { view: ["Budget", "Cash flow", "Wealth"] } },
@@ -54,7 +57,11 @@ export function expandedFinanceRoute(pathname: string, search: string) {
 
 const accepts = (field: Field | undefined, value: string) =>
   field === true ||
-  (field === "id" ? idSchema.safeParse(value).success : !!field && field.includes(value));
+  (field === "id"
+    ? idSchema.safeParse(value).success
+    : field === "day"
+      ? /^\d{4}-\d{2}-\d{2}$/.test(value)
+      : !!field && field.includes(value));
 
 export function isExpoFinanceRoute(path: string, search: string) {
   // The ledger owns its filter vocabulary (`ledger-url.ts`); imports, checks, exact spending

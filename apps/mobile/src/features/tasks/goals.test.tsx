@@ -395,7 +395,7 @@ it("names one goal under a task, directly or through its project", async () => {
 it("describes a goal plainly", () => {
   expect(goalDetail(goal({ targetDate: "2027-04-12" }), today)).toBe("April 12, 2027 · 15 weeks");
   expect(goalDetail(goal({ targetDate: "2026-12-23" }), today)).toBe("December 23 · tomorrow");
-  expect(goalDetail(goal({ targetDate: "2026-12-01" }), today)).toBe("December 1");
+  expect(goalDetail(goal({ targetDate: "2026-12-01" }), today)).toBe("Was due December 1");
   expect(
     goalDetail(
       goal({

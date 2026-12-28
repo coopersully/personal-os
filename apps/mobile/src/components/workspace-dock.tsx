@@ -7,6 +7,7 @@ import { useMailDecisionCount } from "../features/decisions/mail-asking";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
 import { leavePage } from "../features/shell/leave-page";
 import { dispatch } from "../navigation/dispatch";
+import { useHeldPath } from "../navigation/held-path";
 import { useStablePan } from "../navigation/use-stable-pan";
 import {
   selectedPage,
@@ -56,7 +57,8 @@ function FinanceDock() {
 /** The native page content clears the row, but the dock itself uses the physical inset. */
 export function DockInsets({ children, enabled = true }: PropsWithChildren<{ enabled?: boolean }>) {
   const insets = useSafeAreaInsets();
-  const path = usePathname();
+  // A record opened above a page leaves the page its room.
+  const path = useHeldPath();
   const bottom = enabled ? dockRowHeight + dockBottomPadding(insets.bottom) : insets.bottom;
   return (
     <SafeAreaInsetsContext.Provider value={{ ...insets, bottom }}>

@@ -10,8 +10,9 @@ import {
   type TodayGlanceTomorrowItem,
 } from "@personal-os/domain";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { Arrived } from "../../components/motion";
 import { itemKey } from "../tasks/data";
 import {
@@ -26,6 +27,7 @@ import { ritualSheet as c } from "./ritual-palette";
 import { RatingMoon } from "./ritual-scene";
 import { RitualSourceItems, useGlance, useRitualSource } from "./ritual-source-step";
 import { RitualTimerRing, useRitualTimer } from "./ritual-timer";
+import { largestWords, useLargeWords } from "./ritual-words";
 
 export type RitualStepProps = {
   step: RitualStep;
@@ -86,9 +88,10 @@ function Sheet({
         gap: 14,
       }}
     >
-      <ScrollView
+      {/* The page around it already makes room for the keyboard; this keeps the field in view. */}
+      <KeyboardScrollView
+        automaticallyAdjustKeyboardInsets={false}
         style={{ flexShrink: 1, flexGrow: 0 }}
-        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingTop: 24, paddingHorizontal: 16, gap: 16 }}
       >
         <View style={{ paddingHorizontal: 6, gap: 7 }}>
@@ -105,10 +108,14 @@ function Sheet({
           >
             {step.label}
           </Text>
-          {!!why && <Text style={quiet}>{why}</Text>}
+          {!!why && (
+            <Text maxFontSizeMultiplier={largestWords} style={quiet}>
+              {why}
+            </Text>
+          )}
         </View>
         {children}
-      </ScrollView>
+      </KeyboardScrollView>
       <View style={{ paddingHorizontal: 16 }}>
         {/* Once the ritual is over a step is only there to look at, so its button just closes it. */}
         <RitualButtons
@@ -154,6 +161,7 @@ function RowWords({
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text
+        maxFontSizeMultiplier={largestWords}
         style={{
           color: on ? c.onInk : struck ? c.secondary : c.ink,
           fontSize: 17,
@@ -165,7 +173,12 @@ function RowWords({
         {title}
       </Text>
       {!!detail && (
-        <Text style={{ color: on ? c.quietOnInk : c.secondary, fontSize: 14 }}>{detail}</Text>
+        <Text
+          maxFontSizeMultiplier={largestWords}
+          style={{ color: on ? c.quietOnInk : c.secondary, fontSize: 14 }}
+        >
+          {detail}
+        </Text>
       )}
     </View>
   );
@@ -189,6 +202,14 @@ function Mark({ fill, children }: { fill?: string | undefined; children?: ReactN
   );
 }
 
+/** The part of a line a row takes when something stands beside it. */
+const useShare = () => (useLargeWords() ? null : ({ flex: 1 } as const));
+/** A row and the button that goes with it: beside it, or under it once the words are large. */
+function RowWithButton({ children }: PropsWithChildren) {
+  const large = useLargeWords();
+  return <View style={{ flexDirection: large ? "column" : "row", gap: 8 }}>{children}</View>;
+}
+
 /** The small button beside a row that does something with it. */
 function RowButton({
   label,
@@ -203,6 +224,7 @@ function RowButton({
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const large = useLargeWords();
   return (
     <Pressable
       accessibilityRole="button"
@@ -211,7 +233,7 @@ function RowButton({
       disabled={!!disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        width: 108,
+        ...(!large && { width: 108 }),
         minHeight: 58,
         borderRadius: 20,
         alignItems: "center",
@@ -297,7 +319,9 @@ function PickStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProps
     >
       <View style={{ gap: 8 }}>
         {failed ? (
-          <Text style={quiet}>Couldn’t load To-do. You can still add something.</Text>
+          <Text maxFontSizeMultiplier={largestWords} style={quiet}>
+            Couldn’t load To-do. You can still add something.
+          </Text>
         ) : !items ? (
           <Waiting />
         ) : (
@@ -339,6 +363,7 @@ function PickStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProps
           })
         )}
         <TextInput
+          maxFontSizeMultiplier={largestWords}
           accessibilityLabel="Something new"
           placeholder="Add something new"
           placeholderTextColor={c.secondary}
@@ -357,6 +382,7 @@ function PickStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProps
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 function SortStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) {
+  const share = useShare();
   const { items, failed } = useRitualTasks("sort");
   const [choices, setChoices] = useState<Record<string, SortChoice>>({});
   const choose = (key: string, choice: SortChoice) =>
@@ -382,11 +408,15 @@ function SortStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) {
       main={{ label: "Done", disabled: !items || acts.pending, onPress: () => void save() }}
     >
       {failed ? (
-        <Text style={quiet}>Couldn’t load To-do. Try again in a moment.</Text>
+        <Text maxFontSizeMultiplier={largestWords} style={quiet}>
+          Couldn’t load To-do. Try again in a moment.
+        </Text>
       ) : !items ? (
         <Waiting />
       ) : !items.length ? (
-        <Text style={quiet}>Nothing is left for today.</Text>
+        <Text maxFontSizeMultiplier={largestWords} style={quiet}>
+          Nothing is left for today.
+        </Text>
       ) : (
         <View style={{ gap: 8 }}>
           {items.map((item) => {
@@ -395,14 +425,14 @@ function SortStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) {
             const done = choices[key] === "done";
             const drop = choices[key] === "drop";
             return (
-              <View key={key} style={{ flexDirection: "row", gap: 8 }}>
+              <RowWithButton key={key}>
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityLabel={title}
                   accessibilityState={{ checked: done, disabled: over }}
                   disabled={over}
                   onPress={() => choose(key, "done")}
-                  style={{ ...row, flex: 1, backgroundColor: c.field }}
+                  style={{ ...row, ...share, backgroundColor: c.field }}
                 >
                   <Mark fill={done ? c.ink : undefined}>
                     {done && <Icon name="save" size={16} color={c.onInk} />}
@@ -422,7 +452,7 @@ function SortStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) {
                     onPress={() => choose(key, "drop")}
                   />
                 )}
-              </View>
+              </RowWithButton>
             );
           })}
         </View>
@@ -432,6 +462,7 @@ function SortStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) {
 }
 
 function LookAheadStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) {
+  const share = useShare();
   const { data: glance, isError } = useGlance(true);
   const zone = glance?.timeZone ?? "UTC";
   const clock = (at: string) =>
@@ -463,8 +494,8 @@ function LookAheadStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) 
             const event = item.kind === "event";
             const does = event ? "Remind me" : "Move later";
             return (
-              <View key={item.recordId} style={{ flexDirection: "row", gap: 8 }}>
-                <View accessible style={{ ...row, flex: 1, backgroundColor: c.field }}>
+              <RowWithButton key={item.recordId}>
+                <View accessible style={{ ...row, ...share, backgroundColor: c.field }}>
                   <RowWords title={item.title} detail={line(item)} />
                 </View>
                 {item.kind !== "due" && (
@@ -476,18 +507,20 @@ function LookAheadStep({ step, acts, over, onAnswer, onBack }: RitualStepProps) 
                     onPress={() => void (event ? acts.remind(item) : acts.pushBack(item, clock))}
                   />
                 )}
-              </View>
+              </RowWithButton>
             );
           })}
         </View>
       ) : glance ? (
-        <Text style={quiet}>
+        <Text maxFontSizeMultiplier={largestWords} style={quiet}>
           {isTodayEvening(new Date(), zone)
             ? "Nothing is planned for tomorrow yet."
             : "Tomorrow shows up here from 6 PM."}
         </Text>
       ) : isError ? (
-        <Text style={quiet}>Couldn’t load tomorrow right now.</Text>
+        <Text maxFontSizeMultiplier={largestWords} style={quiet}>
+          Couldn’t load tomorrow right now.
+        </Text>
       ) : (
         <Waiting />
       )}
@@ -594,6 +627,8 @@ const destinations: Record<WriteTo, string> = {
 
 function WriteStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProps) {
   const [draft, setDraft] = useState(typeof value === "string" ? value : "");
+  const large = useLargeWords();
+  const share = useShare();
   const [to, setTo] = useState<WriteTo>("keep");
   const free = step.kind === "short_text";
   // "7:30" is how people write it; answers are stored as "07:30".
@@ -616,6 +651,7 @@ function WriteStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProp
       }}
     >
       <TextInput
+        maxFontSizeMultiplier={largestWords}
         accessibilityLabel={step.label}
         value={draft}
         editable={!over}
@@ -632,10 +668,13 @@ function WriteStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProp
       />
       {free && !over && (
         <View accessibilityRole="radiogroup" accessibilityLabel="Then what?" style={{ gap: 8 }}>
-          <Text style={{ color: c.ink, fontSize: 15, fontWeight: "600", paddingHorizontal: 6 }}>
+          <Text
+            maxFontSizeMultiplier={largestWords}
+            style={{ color: c.ink, fontSize: 15, fontWeight: "600", paddingHorizontal: 6 }}
+          >
             Then what?
           </Text>
-          <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flexDirection: large ? "column" : "row", gap: 8 }}>
             {(Object.keys(destinations) as WriteTo[]).map((key) => {
               const on = key === to;
               return (
@@ -646,7 +685,7 @@ function WriteStep({ step, value, acts, over, onAnswer, onBack }: RitualStepProp
                   accessibilityState={{ checked: on }}
                   onPress={() => setTo(key)}
                   style={{
-                    flex: 1,
+                    ...share,
                     minHeight: 64,
                     borderRadius: 20,
                     padding: 8,

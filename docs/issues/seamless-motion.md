@@ -74,14 +74,35 @@ switches in a row each way. Two things were left, fixed after that recording:
 
 ## Found while Mail was being checked, December 25
 
-- [ ] A kept page could freeze when the person came back to it: it looked right, but it didn't scroll or
+- [x] A kept page could freeze when the person came back to it: it looked right, but it didn't scroll or
   open rows. react-native-screens covers a screen with a picture of itself when it is unmounted, and
   reordering kept pages mounts the same screen again under that picture. The library is patched to
-  take the picture away. Tick this once a patched iPhone build has been used.
+  take the picture away. In a patched simulator build, pages scrolled and opened rows after 36 mixed
+  switches.
+
+## Last check in the simulator, December 28
+
+Revision `739d75a5`, the one on Cooper's iPhone, with demo data. Good: all 30 switches between the six
+workspaces, Reduce Motion, a drawing's first frame, three or four switches in a row 0.16 s apart, a tap
+during a fade, Back, and the drawings in dark mode. Fixed after it:
+
+- [ ] Going back up the menu, the old page turned pale for about 0.04 s, because iOS takes a few frames
+  to put the page under it back. It now stays solid for those frames.
+- [ ] Tasks and Finances left at their very bottom came back 50 or 34 points higher. The bar of the page
+  that was open changed the room below them. `KeptRoom` keeps the room a page had when it was last seen.
+- [ ] “Still loading…” pushed what was below it down. It now lies over the placeholder.
+- [ ] Finances' verdict placeholder stood above Next and moved it when it went. It now stands last.
+- [ ] Mail's Decisions tab arrived late and moved Inbox. The bar opens with the pages it had last time.
+- [ ] Ritual steps at the largest text size broke words, cut titles off, and hid the field being typed
+  in. Buttons now go under their row, tiles take the whole width, and the field scrolls into view.
+
+Left as they are:
+
+- On a slow first open, Mail's list can show for a moment before its summary opens over it. Holding the
+  list back would be a wait, and the summary is meant to lie over the page.
+- Finances' drawing needs the bills, so it can arrive after the words, in the space kept for it.
+- With many steps, “Add step” and “Save” float over a ritual's setup list until it is scrolled.
 
 ## Remaining
 
-- [ ] Look at three details in the simulator: going back with Reduce Motion, the first frame of a
-  drawing, and the loading fixes above.
-- [ ] A tap during a pop, Back, the scroll position on Tasks and Finances, and the drawings in dark mode.
-- [ ] Open a due ritual at the largest text size. Only its setup page has been seen that way.
+- [ ] See the six fixes above in the simulator, then merge.

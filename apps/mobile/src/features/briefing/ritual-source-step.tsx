@@ -17,6 +17,7 @@ import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import { InboxStack, type InboxWorkspace } from "../decisions/inbox-stack";
 import { glanceKey, openGlancePath } from "./live-data";
 import { ritualSheet } from "./ritual-palette";
+import { largestWords, useLargeWords } from "./ritual-words";
 
 /**
  * The choices a chart puts in front of the person. Morning keeps to what shapes the day; evening
@@ -121,18 +122,27 @@ export function RitualSourceItems({
   source: RitualSource;
   onOpen: (path: string) => void;
 }) {
+  const large = useLargeWords();
   return (
     <View style={{ gap: 8 }}>
       {answers && <InboxStack onWaiting={setWaiting} workspaces={answers} />}
       {failed ? (
-        <Text style={{ color: ritualSheet.secondary, fontSize: 17 }}>
+        <Text
+          maxFontSizeMultiplier={largestWords}
+          style={{ color: ritualSheet.secondary, fontSize: 17 }}
+        >
           Couldn’t load this right now.
         </Text>
       ) : !view ? (
         <ActivityIndicator accessibilityLabel="Loading" color={ritualSheet.ink} />
       ) : view.items.length === 0 ? (
         (!answers || waiting === 0) && (
-          <Text style={{ color: ritualSheet.secondary, fontSize: 17 }}>{view.empty}</Text>
+          <Text
+            maxFontSizeMultiplier={largestWords}
+            style={{ color: ritualSheet.secondary, fontSize: 17 }}
+          >
+            {view.empty}
+          </Text>
         )
       ) : (
         view.items.map((item) => (
@@ -155,13 +165,19 @@ export function RitualSourceItems({
           >
             <View style={{ flex: 1 }}>
               <Text
-                numberOfLines={2}
+                numberOfLines={large ? undefined : 2}
+                maxFontSizeMultiplier={largestWords}
                 style={{ color: ritualSheet.ink, fontSize: 17, fontWeight: "600" }}
               >
                 {item.title}
               </Text>
               {item.detail ? (
-                <Text style={{ color: ritualSheet.secondary, fontSize: 15 }}>{item.detail}</Text>
+                <Text
+                  maxFontSizeMultiplier={largestWords}
+                  style={{ color: ritualSheet.secondary, fontSize: 15 }}
+                >
+                  {item.detail}
+                </Text>
               ) : null}
             </View>
             {item.path ? <Chevron color={ritualSheet.secondary} /> : null}

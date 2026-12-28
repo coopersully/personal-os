@@ -25,6 +25,11 @@ vi.mock("../components/editor-header", () => ({
   stackChromeOptions: () => ({}),
   editorDismissOptions: (action: object) => ({ dismiss: action }),
 }));
+vi.mock("react-native-safe-area-context", async () => {
+  const { createContext, useContext } = await import("react");
+  const SafeAreaInsetsContext = createContext({ top: 0, bottom: 0 });
+  return { SafeAreaInsetsContext, useSafeAreaInsets: () => useContext(SafeAreaInsetsContext) };
+});
 const openSync = vi.hoisted(() => vi.fn());
 vi.mock("../features/auth/context", () => ({ useAuth: () => ({ state: { user: null } }) }));
 vi.mock("../features/finances/open-sync", () => ({ useFinanceOpenSync: openSync }));

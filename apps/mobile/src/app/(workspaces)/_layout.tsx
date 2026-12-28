@@ -6,6 +6,7 @@ import { hasWorkspaceDock } from "../../components/workspace-clearance";
 import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceStage } from "../../components/workspace-stage";
 import { TodaySkyProvider } from "../../features/briefing/sky-context";
+import { useHeldPath } from "../../navigation/held-path";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { useTheme } from "../../theme";
 
@@ -40,7 +41,7 @@ function WorkspaceFrame() {
 }
 
 function WorkspacePages({ localMail }: { localMail: boolean }) {
-  const docked = hasWorkspaceDock(usePathname());
+  const docked = hasWorkspaceDock(useHeldPath());
   return (
     <DockInsets enabled={docked && !localMail}>
       <View style={{ flex: 1, overflow: "hidden" }}>

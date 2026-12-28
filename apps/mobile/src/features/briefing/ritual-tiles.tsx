@@ -10,6 +10,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { Pop } from "../../components/motion";
 import { lookIcon } from "../appearance/record-icon";
 import { type RitualPalette, type RitualTint, ritualSheet, ritualTints } from "./ritual-palette";
+import { useLargeWords } from "./ritual-words";
 
 /** With more steps than this, tiles drop their icons so all of them fit on one screen. */
 export const roomySteps = 6;
@@ -61,8 +62,11 @@ export function RitualTiles({
   onStep: (step: RitualStep, done: boolean) => void;
 }) {
   const roomy = steps.length <= roomySteps;
-  const rows = Array.from({ length: Math.ceil(steps.length / 2) }, (_, index) =>
-    steps.slice(index * 2, index * 2 + 2),
+  // Large words get the whole width, and all the lines they need.
+  const large = useLargeWords();
+  const across = large ? 1 : 2;
+  const rows = Array.from({ length: Math.ceil(steps.length / across) }, (_, index) =>
+    steps.slice(index * across, (index + 1) * across),
   );
   const line = (step: RitualStep, done: boolean) => {
     if (step.id in unsaved) return "Not saved. Try again";
@@ -149,7 +153,7 @@ export function RitualTiles({
                 <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text
-                      numberOfLines={3}
+                      numberOfLines={large ? undefined : 3}
                       maxFontSizeMultiplier={1.6}
                       style={{
                         color: done ? ritualSheet.onInk : ritualSheet.ink,
@@ -162,7 +166,7 @@ export function RitualTiles({
                       {step.label}
                     </Text>
                     <Text
-                      numberOfLines={2}
+                      numberOfLines={large ? undefined : 2}
                       maxFontSizeMultiplier={1.6}
                       style={{
                         color: done ? palette.onDone : ritualSheet.secondary,

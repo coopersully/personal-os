@@ -236,7 +236,8 @@ function open(view = <FinanceOverviewScreen />) {
 
 it("opens on the verdict and the hill, and keeps every section below", async () => {
   open();
-  expect(screen.getByRole("progressbar", { name: "Checking your money" })).toBeTruthy();
+  // It goes when the verdict lands, so it stands last and moves nothing.
+  expect(screen.getAllByRole("progressbar").at(-1)).toHaveAccessibleName("Checking your money");
   await screen.findByRole("heading", { name: /^\$900 until payday/ });
   expect(screen.getByText(/^You’re okay\. That’s \$100 a day\./)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();

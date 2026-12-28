@@ -10,6 +10,7 @@ import { useTheme } from "../../theme";
 import { useMailDecisionCount } from "../decisions/mail-asking";
 import { useSettingsResource } from "../settings/data";
 import { inboxName } from "./account-identity";
+import { useBarPages } from "./bar-pages";
 import { MailComposer } from "./composer";
 import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
@@ -40,13 +41,15 @@ export function MailNavigation() {
 function MailPages() {
   const theme = useTheme();
 
-  const { agent, count: pending } = useMailDecisionCount();
+  const { agent, settled, count: pending } = useMailDecisionCount();
   const installed = agent.active;
   const mail = useMail();
   const client = useContext(QueryClientContext);
   const path = usePathname();
-  // The page stays in the bar while it is open, so its last answer doesn't take it away.
-  const asking = installed || pending > 0 || path === "/mail/review";
+  const bar = useBarPages(mail.owner, settled, {
+    chat: installed,
+    decisions: installed || pending > 0,
+  });
   const accountQuery = useMailAccounts();
   const accounts = accountQuery.data ?? [];
   const [folder, setFolder] = useState<ConversationFolder>("inbox");
@@ -204,8 +207,9 @@ function MailPages() {
       </DockInsets>
       {path.split("/")[1] === "mail" && (
         <Dock
-          agentPages={installed}
-          asking={asking}
+          agentPages={bar.chat}
+          // The page stays in the bar while it is open, so its last answer doesn't take it away.
+          asking={bar.decisions || path === "/mail/review"}
           // Only a real ask earns a badge; an unread count is not one (brand kit, No hooks).
           badges={{ review: mailBadge(pending, "pending") }}
         />

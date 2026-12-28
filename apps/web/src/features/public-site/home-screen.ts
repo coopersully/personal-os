@@ -89,7 +89,7 @@ export function homeScreenPage({ id, label, page }: (typeof homeScreenPages)[num
 <ol>
 <li>Tap Share in Safari. If you don’t see it, tap the menu button beside the address first.</li>
 <li>Tap Add to Home Screen. It may be under View More.</li>
-<li>Tap Add.</li>
+<li>Leave Open as Web App on, then tap Add.</li>
 </ol>
 <a href="/home-screen/">All workspace icons</a>
 </main>

@@ -496,7 +496,11 @@ describe("The pages behind Settings", () => {
         );
       }
     }
-    for (const step of ["Tap Share", "Tap Add to Home Screen", "Tap Add"])
+    for (const step of [
+      "Tap Share",
+      "Tap Add to Home Screen",
+      "Leave Open as Web App on, then tap Add",
+    ])
       expect(screen.getByText(step)).toBeVisible();
     h.openURL.mockRejectedValueOnce(new Error("no"));
     fireEvent.click(await row("Mail"));

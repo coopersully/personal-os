@@ -1,0 +1,38 @@
+# One-off unsigned Windows build of a released version. Uses no secrets and publishes no release.
+name: Windows build (unsigned)
+on:
+  push:
+    branches: [claude/windows-build-0.1.136]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 1dd8f52bed0a2999f2e86e131639f192ad4d1367
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Build NSIS installer
+        working-directory: apps/desktop
+        env:
+          VITE_API_BASE_URL: https://api.nohmi.xyz
+        run: pnpm exec tauri build --bundles nsis --ci
+      - name: Checksum
+        shell: pwsh
+        run: Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*.exe | Get-FileHash -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer-unsigned
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7

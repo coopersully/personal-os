@@ -1,24 +1,22 @@
 import { Stack } from "expo-router";
+import { useState } from "react";
 import { Image, Linking, Text, View } from "react-native";
-import calendar from "../../../assets/app-icons/Calendar.png";
-import finances from "../../../assets/app-icons/Finances.png";
-import mail from "../../../assets/app-icons/Mail.png";
-import today from "../../../assets/app-icons/Sunrise.png";
-import tasks from "../../../assets/app-icons/Tasks.png";
 import { actionToast } from "../../components/action-toast";
+import { EnumChoice } from "../../components/forms/enum-choice";
 import { publicDocumentUrl } from "../../lib/public-documents";
 import { useTheme, withAlpha } from "../../theme";
 import { PageNote, PhonePage } from "../settings/phone-page";
 import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
+import { appIcons } from "./app-icons";
 
-/** The pages are apps/web/src/features/public-site/home-screen.ts; the ids are their addresses. */
-const workspaces = [
-  { id: "today", label: "Today", picture: today },
-  { id: "mail", label: "Mail", picture: mail },
-  { id: "tasks", label: "Tasks", picture: tasks },
-  { id: "calendar", label: "Calendar", picture: calendar },
-  { id: "finances", label: "Finances", picture: finances },
-] as const;
+const workspaces = ["Today", "Mail", "Tasks", "Calendar", "Finances", "Notes"];
+
+/** Each set's ending, in its icons' names and in its pages' addresses (home-screen.ts in apps/web). */
+const sets = {
+  solid: { label: "Solid", icon: "", page: "" },
+  sun: { label: "Sun", icon: "Sun", page: "-sun" },
+};
+type IconSet = keyof typeof sets;
 
 const steps = [
   {
@@ -57,8 +55,9 @@ function StepNumber({ value }: { value: number }) {
  * each row opens that workspace's page there and the steps say what to tap.
  */
 export function WorkspaceIconsScreen() {
-  const add = (id: string) =>
-    void Linking.openURL(`${publicDocumentUrl(`open/${id}`)}?add`).catch(() =>
+  const [set, setSet] = useState<IconSet>("solid");
+  const add = (page: string) =>
+    void Linking.openURL(`${publicDocumentUrl(`open/${page}`)}?add`).catch(() =>
       actionToast("Couldn’t open the browser").error("Open nohmi.xyz/home-screen in Safari."),
     );
   return (
@@ -67,19 +66,26 @@ export function WorkspaceIconsScreen() {
       <PageNote text="Put a workspace beside your other apps. Its icon opens nohmi right there." />
       <SectionTitle title="Pick a workspace" />
       <RowGroup>
-        {workspaces.map(({ id, label, picture }) => (
+        <EnumChoice
+          pair
+          label="Style"
+          value={set}
+          options={Object.entries(sets).map(([value, { label }]) => ({ value, label }))}
+          onChange={(value) => setSet(value as IconSet)}
+        />
+        {workspaces.map((label) => (
           <PageRow
-            key={id}
+            key={label}
             leading={
               <Image
                 accessible={false}
-                source={picture}
+                source={appIcons.find(({ id }) => id === `${label}${sets[set].icon}`)?.picture}
                 style={{ width: 40, height: 40, borderRadius: 9 }}
               />
             }
             title={label}
             accessibilityHint="Opens the page to add in your browser"
-            onPress={() => add(id)}
+            onPress={() => add(`${label.toLowerCase()}${sets[set].page}`)}
           />
         ))}
       </RowGroup>

@@ -1,7 +1,9 @@
 // The artwork behind every alternate app icon, drawn on a 512 square with no rounded corners:
 // iOS applies its own mask. The names people see, and the order, are in catalog.json. Each icon is
 // the brand's n with one simple idea, in two or three colors, and holds up at 60 points
-// (docs/design/brand-kit.md, "Icons you can pick").
+// (docs/design/brand-kit.md, "Icons you can pick"). The workspace icons are in workspaces.mjs.
+
+import { drawWorkspaceIcons } from "./workspaces.mjs";
 
 const paper = "#f6f2ea";
 const ink = "#1c1a17";
@@ -23,7 +25,7 @@ const cut = (id, { x = 0, y = 7, blur = 7, color = "#000000", opacity = 0.35 } =
 
 /**
  * A doorway in the shape of an n: a square shoulder on the left, a round one on the right. Set
- * inside one another they make the n that the sky, line and workspace icons share.
+ * inside one another they make the n of Four lines.
  */
 const doorway = (radius, { foot = 540, center = 262, corner = 10 } = {}) => {
   const left = 256 - radius;
@@ -117,35 +119,7 @@ export function drawAppIcons({ serif, walnut }) {
       `<defs><clipPath id="moon"><circle cx="338" cy="188" r="112"/></clipPath></defs>${rect("#12142b")}` +
       `<circle cx="338" cy="188" r="112" fill="#f7eccb"/>${n('fill="#f7eccb"', { x: 232, y: 276 })}` +
       `<g clip-path="url(#moon)">${n('fill="#12142b"', { x: 232, y: 276 })}</g>`,
-    // An @ around the n: its last stroke runs on into the ring.
-    Mail:
-      `${rect("#d4005a")}<path transform="translate(238 250) scale(.38) translate(-260.7 221)" fill="#ffffff" d="${serif.replace(/Q433\.13.*$/, "L418 14L375.54 14Z")}"/>` +
-      `<path d="M286 326H352C400 326 426 296 426 252A170 170 0 1 0 346 402" fill="none" stroke="#ffffff" stroke-width="27"/><circle cx="346" cy="402" r="13.5" fill="#ffffff"/>`,
-    // A checkbox, with the n as its check.
-    Tasks:
-      `${rect("#7928ff")}<path d="M146 138A62 62 0 0 0 84 200V360A62 62 0 0 0 146 422H316A62 62 0 0 0 378 370" fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round"/>` +
-      n('fill="#ffffff"', { x: 298, y: 216, size: 0.54 }),
-    // Today, ringed in the month.
-    Calendar:
-      rect("#005be6") +
-      [
-        ["17", 72, 72],
-        ["18", 256, 72],
-        ["19", 440, 72],
-        ["24", 36, 256],
-        ["26", 476, 256],
-        ["31", 72, 440],
-        ["1", 256, 440],
-        ["2", 440, 440],
-      ]
-        .map(([day, x, y]) => number(day, x, y))
-        .join("") +
-      `<circle cx="256" cy="256" r="128" fill="#ffffff"/>${n('fill="#005be6"', { size: 0.33 })}`,
-    // Two bars through it, the way a letter becomes a currency.
-    Finances:
-      rect("#007f3d") +
-      n('fill="#ffffff"', { size: 0.66 }) +
-      `<path d="M74 228H438M74 294H438" stroke="#007f3d" stroke-width="46"/><path d="M74 228H438M74 294H438" stroke="#ffffff" stroke-width="24"/>`,
+    ...drawWorkspaceIcons(),
   };
 }
 
@@ -197,46 +171,4 @@ function drawInstrument() {
     [0, "#f0f0ed"],
     [1, "#d3d3cf"],
   ])}</defs>${rect("url(#metal)")}${holes.join("")}`;
-}
-
-/** Geist Medium figures, outlined (SIL OFL 1.1): each one's width and shape. */
-const figures = {
-  1: [406, "M189 0V506H39V593H100Q140 593 165 603Q190 614 201 640Q212 665 212 710H297V0Z"],
-  2: [
-    630,
-    "M59 0Q59 80 83 143Q107 206 165 260Q223 314 325 368Q374 393 403 415Q433 436 446 459Q459 482 459 515Q459 549 445 573Q430 598 402 613Q374 627 331 627Q263 627 224 591Q184 554 174 486L62 493Q74 600 143 663Q213 726 331 726Q407 726 461 700Q514 673 543 626Q571 579 571 517Q571 463 553 424Q535 385 493 351Q451 318 379 280Q287 231 240 183Q193 136 190 99H571V0Z",
-  ],
-  3: [
-    625,
-    "M309 -16Q186 -16 120 41Q53 98 48 191L159 197Q165 136 205 110Q246 83 309 83Q351 83 387 95Q422 106 443 133Q465 159 465 202Q465 266 422 297Q379 327 308 327H249V421H308Q365 421 403 444Q441 467 441 524Q441 574 409 601Q377 627 311 627Q247 627 214 602Q181 577 175 534L64 540Q74 624 138 675Q201 726 311 726Q387 726 441 702Q495 679 524 635Q553 591 553 532Q553 467 511 426Q470 385 390 370V388Q477 377 527 326Q577 276 577 198Q577 131 543 83Q509 34 449 9Q389 -16 309 -16Z",
-  ],
-  4: [629, "M386 0V148H28V240L373 710H494V246H581V148H494V0ZM151 246H386V560Z"],
-  6: [
-    604,
-    "M308 -16Q224 -16 166 21Q108 59 78 131Q48 202 48 304Q48 393 64 469Q79 546 113 603Q147 661 202 693Q256 726 335 726Q433 726 488 678Q542 631 563 552L456 543Q444 582 417 605Q389 628 335 628Q253 628 206 558Q159 488 155 344L136 348Q147 382 173 410Q200 439 239 456Q279 474 329 474Q400 474 454 444Q507 415 537 361Q566 307 566 235Q566 157 533 100Q501 44 443 14Q385 -16 308 -16ZM309 80Q374 80 415 122Q456 163 456 235Q456 280 438 313Q421 347 389 365Q358 383 316 383Q272 383 237 365Q202 347 182 313Q162 280 162 235Q162 190 180 155Q198 120 231 100Q264 80 309 80Z",
-  ],
-  7: [
-    531,
-    "M173 0Q173 110 203 217Q232 325 287 424Q341 524 417 611H20V710H531V618Q447 522 391 426Q336 331 310 226Q283 122 283 0Z",
-  ],
-  8: [
-    624,
-    "M312 -16Q231 -16 169 8Q107 32 73 79Q38 126 38 194Q38 272 85 323Q133 374 211 391L213 371Q149 386 111 426Q72 466 72 531Q72 588 101 632Q131 676 184 701Q238 726 312 726Q386 726 440 701Q494 676 523 632Q552 588 552 531Q552 466 514 426Q475 387 411 371L413 391Q492 374 539 323Q586 272 586 194Q586 126 552 79Q517 32 455 8Q394 -16 312 -16ZM312 83Q386 83 430 114Q474 144 474 205Q474 263 434 298Q394 333 312 333Q231 333 191 298Q150 263 150 205Q150 144 194 114Q238 83 312 83ZM312 422Q373 422 407 448Q440 473 440 526Q440 572 408 600Q375 628 312 628Q250 628 217 600Q184 572 184 526Q184 473 217 448Q251 422 312 422Z",
-  ],
-  9: [
-    606,
-    "M276 -16Q185 -16 127 28Q70 72 48 145L157 152Q169 119 199 100Q228 82 276 82Q360 82 404 148Q447 214 448 362L469 357Q443 294 393 261Q343 228 274 228Q205 228 152 258Q99 289 68 344Q38 399 38 472Q38 551 70 608Q103 664 160 695Q218 726 291 726Q383 726 442 685Q501 644 529 570Q558 495 558 391Q558 301 542 226Q527 151 494 97Q461 43 407 14Q354 -16 276 -16ZM289 321Q334 321 368 339Q402 357 421 390Q441 424 441 472Q441 518 423 553Q405 589 372 609Q339 630 293 630Q248 630 216 610Q184 590 166 555Q149 519 149 473Q149 426 167 392Q185 358 216 340Q247 321 289 321Z",
-  ],
-};
-
-/** A day of the month, centered on a point. */
-function number(day, x, y) {
-  const digits = [...day].map((digit) => figures[digit]);
-  let at = -digits.reduce((sum, [width]) => sum + width, 0) / 2;
-  const shapes = digits.map(([width, shape]) => {
-    const placed = `<path transform="translate(${at} 0)" d="${shape}"/>`;
-    at += width;
-    return placed;
-  });
-  return `<g transform="translate(${x} ${y + 39}) scale(.11 -.11)" fill="#7fb0ff">${shapes.join("")}</g>`;
 }

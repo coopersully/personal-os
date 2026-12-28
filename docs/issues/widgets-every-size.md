@@ -38,6 +38,6 @@ Lock Screen's line, rectangle and circle.
 ## Evidence
 
 - [x] Swift tests: `WidgetPagesTests` and `WidgetStoryTests`.
-- [ ] Each widget rendered in each size and looked at: light, tinted, locked, out of date and empty.
+- [x] Each widget rendered on macOS and in an iPhone simulator in each size and looked at: light, tinted, locked, out of date and empty.
 - [ ] Merged with the Mac and iPhone widget checks green.
 - [ ] Both apps built with these widgets.

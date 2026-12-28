@@ -15,3 +15,8 @@ Tried and dropped: running the job on GitHub's Intel Macs
 ([run](https://github.com/coopersully/personal-os/actions/runs/52345606269/job/161900052359)). The builds
 and Rust tests pass, but the Swift tests that draw the desktop pet crash there ("Target device
 architecture is nil"), and skipping them would lose coverage.
+
+Also held up deploys the same day: an advisory for `node-forge` below 1.5.0 (GHSA-4f24-j528-49r3, low) was
+published, and `Node build` fails on any advisory. Only the Expo command line uses it, to build.
+
+- [x] Raise the `node-forge` override to 1.5.0. `pnpm audit --prod` finds nothing.

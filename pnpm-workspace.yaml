@@ -6,7 +6,7 @@ packages:
 # publish dependency ranges that include the fixes.
 overrides:
   "terser@>=5.0.0 <5.51.3": "5.51.3"
-  "node-forge@>=1.0.0 <1.4.4": "1.4.4"
+  "node-forge@>=1.0.0 <1.5.0": "1.5.0"
   "@modelcontextprotocol/node@2.1.0>@hono/node-server": "2.1.6"
   "fast-uri@>=3.0.0 <3.1.9": "3.1.9"
   "protobufjs@>=7.0.0 <7.6.6": "7.6.6"

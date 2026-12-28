@@ -176,6 +176,8 @@ struct WidgetPicture<Extra: View>: View {
   var artHeight: Double? = nil
   /// How much of the drawing's foot is under that sheet.
   var artCovered = 0.0
+  /// How much of its right edge is.
+  var artBeside = 0.0
   @ViewBuilder var extra: (WidgetFrame) -> Extra
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
@@ -190,7 +192,7 @@ struct WidgetPicture<Extra: View>: View {
       let frame = WidgetFrame(size: proxy.size, scale: scale, plain: plain)
       let canvas = ArtCanvas(
         width: artWidth ?? Double(proxy.size.width) / scale, height: artHeight ?? design,
-        covered: artCovered)
+        covered: artCovered, beside: artBeside)
       ZStack(alignment: .topLeading) {
         // A placeholder has no answer yet, so it shows no drawing.
         if !redaction.contains(.placeholder) {
@@ -445,21 +447,35 @@ struct WidgetPerson: View {
   }
 }
 
-/// The rows of a medium or extra large widget, on the sheet beside its drawing.
+/// The rows of a medium widget, on the sheet beside its drawing.
 struct WidgetSideSheet<Rows: View>: View {
   let frame: WidgetFrame
   var left: Double = 150
-  /// Nil fills the widget. A shorter sheet is centered in it.
-  var height: Double? = nil
   @ViewBuilder var rows: () -> Rows
   var body: some View {
-    let full = frame.size.height - frame(24)
-    let tall = min(full, height.map { frame($0) } ?? full)
     VStack(spacing: 0) { rows() }
       .padding(.horizontal, frame(12))
-      .frame(width: frame.size.width - frame(left + 12), height: tall)
+      .frame(width: frame.size.width - frame(left + 12), height: frame.size.height - frame(24))
       .widgetSheet(frame.plain)
-      .offset(x: frame(left), y: (frame.size.height - tall) / 2)
+      .offset(x: frame(left), y: frame(12))
+  }
+}
+
+/// The rows of an extra large widget: the sheet is its whole right side, as it is a large one's foot.
+struct WidgetWideSheet<Rows: View>: View {
+  let frame: WidgetFrame
+  let left: Double
+  @ViewBuilder var rows: () -> Rows
+  var body: some View {
+    VStack(spacing: 0) { rows() }
+      .padding(.horizontal, frame(18))
+      .frame(width: frame.size.width - frame(left), height: frame.size.height)
+      .foregroundStyle(frame.plain ? .white : Color(art: .ink))
+      .background(
+        frame.plain ? Color.white.opacity(0.16) : WidgetSheet.paper,
+        in: UnevenRoundedRectangle(
+          topLeadingRadius: 22, bottomLeadingRadius: 22, style: .continuous))
+      .offset(x: frame(left))
   }
 }
 
@@ -487,11 +503,11 @@ struct WidgetBoard<Rows: View>: View {
         WidgetFootSheet(frame: frame, top: top) { rows(frame, frame(each)) }
       }
     } else if family == .systemExtraLarge {
-      let each = min(64, 340 / Double(shown))
-      WidgetPicture(story: story, family: family, wordsWidth: 350, artWidth: 356) { frame in
-        WidgetSideSheet(frame: frame, left: 356, height: Double(shown) * each + closing + 18) {
-          rows(frame, frame(each))
-        }
+      let each = min(64, (360 - closing) / Double(shown))
+      WidgetPicture(
+        story: story, family: family, wordsWidth: 350, artWidth: 356, artBeside: 22
+      ) { frame in
+        WidgetWideSheet(frame: frame, left: 356) { rows(frame, frame(each)) }
       }
     } else {
       WidgetPicture(story: story, family: family, wordsWidth: 147, artWidth: 152) { frame in

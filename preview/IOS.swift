@@ -57,11 +57,17 @@ import UIKit
     write("pages", pageShots(sml), to: dir)
     write("moneymail", moneyMailShots(sml), to: dir)
     write("edges", edgeShots(), to: dir)
-    write("daysizes", eachSize("today", sml) { AnyView(today($0)) } + eachSize("next", sml) { AnyView(cal($0)) }
-      + eachSize("now", sml) { AnyView(cal($0, kind: .now)) } + eachSize("tasks", sml) { AnyView(tasks($0, 8, 3)) }
-      + [Shot("tasks 2 L", pvL, tasks(.systemLarge, 2, 5)), Shot("now none L", pvL, cal(.systemLarge, over, kind: .now)),
-         Shot("next free L", pvL, cal(.systemLarge, free)), Shot("today clear L", pvL, today(.systemLarge, pvGlance(rows: 0))),
-         Shot("tasks done L", pvL, tasks(.systemLarge, 0, 7)), Shot("now stale L", pvL, cal(.systemLarge, stale: true, kind: .now))], to: dir)
+    var ds: [Shot] = eachSize("today", sml) { AnyView(today($0)) }
+    ds += eachSize("next", sml) { AnyView(cal($0)) }
+    ds += eachSize("now", sml) { AnyView(cal($0, kind: .now)) }
+    ds += eachSize("tasks", sml) { AnyView(tasks($0, 8, 3)) }
+    ds.append(Shot("tasks 2 L", pvL, tasks(.systemLarge, 2, 5)))
+    ds.append(Shot("now none L", pvL, cal(.systemLarge, over, kind: .now)))
+    ds.append(Shot("next free L", pvL, cal(.systemLarge, free)))
+    ds.append(Shot("today clear L", pvL, today(.systemLarge, pvGlance(rows: 0))))
+    ds.append(Shot("tasks done L", pvL, tasks(.systemLarge, 0, 7)))
+    ds.append(Shot("now stale L", pvL, cal(.systemLarge, stale: true, kind: .now)))
+    write("daysizes", ds, to: dir)
     let rect = CGSize(width: 172, height: 76), circ = CGSize(width: 76, height: 76)
     let money = FinanceEntry(date: pvNow, display: .ready(FinanceProvider.sample(now: pvNow), fromCache: false))
     let oldMoney = FinanceEntry(date: pvNow, display: .ready(FinanceProvider.sample(now: pvNow), fromCache: true))
@@ -90,20 +96,21 @@ import UIKit
     func three(_ name: String, _ make: (WidgetFamily) -> AnyView) -> [Shot] {
       [Shot(name + " rect", rect, make(.accessoryRectangular)), Shot(name + " c", circ, make(.accessoryCircular)), Shot(name + " line", line, make(.accessoryInline))]
     }
-    write("lock2",
-      three("habits") { AnyView(HabitsLock(entry: hab, family: $0)) }
-        + three("tasks") { f in AnyView(Group { if f == .accessoryCircular { TodayChecklistCircular(entry: check) } else { TodayChecklistLock(entry: check, family: f) } }) }
-        + three("recent notes") { AnyView(RecentNotesLock(entry: rec, family: $0)) }
-        + three("one note") { AnyView(OneNoteLock(entry: one, family: $0)) }
-        + three("waiting") { AnyView(MailWaitingOnLock(entry: wait, family: $0)) }
-        + three("waiting locked") { AnyView(MailWaitingOnLock(entry: wait, family: $0).redacted(reason: .privacy)) }
-        + three("cal next") { f in AnyView(Group { if f == .accessoryCircular { CalendarNextCircle(entry: ce) } else if f == .accessoryInline { CalendarInlineView(entry: ce) } else { CalendarRectangularView(entry: ce) } }) }
-        + three("cal now") { AnyView(CalendarNowLock(entry: ce, family: $0)) }
-        + three("left") { AnyView(FinanceLeftToSpendLock(entry: money, family: $0)) }
-        + three("left old") { AnyView(FinanceLeftToSpendLock(entry: oldMoney, family: $0)) }
-        + three("all") { AnyView(WorkspacesLock(glance: pvWorkGlance(), stale: false, now: pvNow, family: $0)) }
-        + three("all clear") { AnyView(WorkspacesLock(glance: pvWorkGlance(clear: true), stale: false, now: pvNow, family: $0)) }
-        + three("habits failed") { AnyView(HabitsLock(entry: .init(date: pvNow, read: .failed(.signedOut)), family: $0)) }, to: dir)
+    var l2: [Shot] = []
+    l2 += three("habits") { AnyView(HabitsLock(entry: hab, family: $0)) }
+    l2 += three("tasks") { f in AnyView(Group { if f == .accessoryCircular { TodayChecklistCircular(entry: check) } else { TodayChecklistLock(entry: check, family: f) } }) }
+    l2 += three("recent notes") { AnyView(RecentNotesLock(entry: rec, family: $0)) }
+    l2 += three("one note") { AnyView(OneNoteLock(entry: one, family: $0)) }
+    l2 += three("waiting") { AnyView(MailWaitingOnLock(entry: wait, family: $0)) }
+    l2 += three("waiting locked") { AnyView(MailWaitingOnLock(entry: wait, family: $0).redacted(reason: .privacy)) }
+    l2 += three("cal next") { f in AnyView(Group { if f == .accessoryCircular { CalendarNextCircle(entry: ce) } else if f == .accessoryInline { CalendarInlineView(entry: ce) } else { CalendarRectangularView(entry: ce) } }) }
+    l2 += three("cal now") { AnyView(CalendarNowLock(entry: ce, family: $0)) }
+    l2 += three("left") { AnyView(FinanceLeftToSpendLock(entry: money, family: $0)) }
+    l2 += three("left old") { AnyView(FinanceLeftToSpendLock(entry: oldMoney, family: $0)) }
+    l2 += three("all") { AnyView(WorkspacesLock(glance: pvWorkGlance(), stale: false, now: pvNow, family: $0)) }
+    l2 += three("all clear") { AnyView(WorkspacesLock(glance: pvWorkGlance(clear: true), stale: false, now: pvNow, family: $0)) }
+    l2 += three("habits failed") { AnyView(HabitsLock(entry: .init(date: pvNow, read: .failed(.signedOut)), family: $0)) }
+    write("lock2", l2, to: dir)
     try! "done".write(to: dir.appendingPathComponent("done"), atomically: true, encoding: .utf8)
   }
 }

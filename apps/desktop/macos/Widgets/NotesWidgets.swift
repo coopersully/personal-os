@@ -126,7 +126,7 @@ struct RecentNotesContent: View {
 }
 
 struct RecentNotesWidget: Widget {
-  static let kind = "app.personal-os.notes-recent"
+  nonisolated static let kind = "app.personal-os.notes-recent"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: Self.kind, provider: RecentNotesProvider()) {
       RecentNotesView(entry: $0)
@@ -272,9 +272,13 @@ struct OneNoteContent: View {
       family: family, wordsWidth: family == .systemMedium ? 147 : beside ? 300 : nil,
       artWidth: family == .systemMedium ? 152 : beside ? 306 : nil
     ) { frame in
-      if beside {
-        WidgetSideSheet(frame: frame, left: family == .systemMedium ? 152 : 306) {
+      if family == .systemMedium {
+        WidgetSideSheet(frame: frame, left: 152) {
           lines(page, frame, canPress: canPress).padding(.vertical, frame(12))
+        }
+      } else if beside {
+        WidgetWideSheet(frame: frame, left: 306) {
+          lines(page, frame, canPress: canPress).padding(.vertical, frame(20))
         }
       } else {
         WidgetFootSheet(frame: frame, top: family == .systemSmall ? 66 : 82) {
@@ -359,7 +363,7 @@ private struct NoteLineView: View {
 }
 
 struct OneNoteWidget: Widget {
-  static let kind = "app.personal-os.notes-one"
+  nonisolated static let kind = "app.personal-os.notes-one"
   var body: some WidgetConfiguration {
     AppIntentConfiguration(
       kind: Self.kind, intent: OneNoteConfiguration.self, provider: OneNoteProvider()

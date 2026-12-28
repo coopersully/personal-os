@@ -597,17 +597,18 @@ struct CalendarStory {
   }
 
   /// "Calendar now": all that is left of the day, and the time worth planning around.
-  func day() -> WidgetStory {
+  /// `short` leaves the free time to the drawing, where there is no room to say it.
+  func day(short: Bool = false) -> WidgetStory {
     var story = WidgetStory(title: "", note: checked, sky: stale ? .fog : .calendar)
     let count = events.filter(\.canBeNext).count
     if stale {
       story.title = "Your day may have changed"
     } else if count > 0 {
       story.title = left(count)
-      story.detail = also
+      story.detail = short ? nil : also
     } else if moment.hasCompleteAvailability {
       story.title = "Nothing left today"
-      story.detail = also
+      story.detail = short ? nil : also
     } else {
       story.title = "No more events shown"
       story.detail = "Some calendars aren\u{2019}t checked."

@@ -162,6 +162,8 @@ struct ArtCanvas: Equatable {
   /// How much of its foot runs on under a sheet. A sky fills it; nothing worth seeing stands in it.
   var covered = 0.0
   var floor: Double { height - covered }
+  /// How far a sky or a slope runs on past its right edge, under a sheet's round corners.
+  var beside = 0.0
   /// More room than a small or medium widget has.
   var isTall: Bool { height > 200 }
 }
@@ -244,9 +246,9 @@ enum WidgetArt {
       ]
       from = dot
     }
-    line.steps.append(.line(ArtPoint(c.width, from.y)))
+    line.steps.append(.line(ArtPoint(c.width + c.beside, from.y)))
     var area = line
-    area.steps += [.line(ArtPoint(c.width, c.height)), .line(ArtPoint(0, c.height)), .close]
+    area.steps += [.line(ArtPoint(c.width + c.beside, c.height)), .line(ArtPoint(0, c.height)), .close]
     var marks = sun(hill.sun.x, hill.sun.y)
     marks.append(
       ArtMark(
@@ -256,7 +258,7 @@ enum WidgetArt {
           to: ArtPoint(c.width, 0))))
     if let keep = hill.keep {
       marks.append(
-        .stroke(.lines([ArtPoint(0, keep), ArtPoint(c.width, keep)]), .white.faded(0.75), 2,
+        .stroke(.lines([ArtPoint(0, keep), ArtPoint(c.width + c.beside, keep)]), .white.faded(0.75), 2,
           dash: [0.1, 7]))
     }
     marks.append(.stroke(line, color, 3.2))
@@ -628,7 +630,7 @@ enum WidgetArt {
       let hours = [d.from] + skyStops.map(\.0).filter { $0 > d.from && $0 < d.to } + [d.to]
       marks.append(
         ArtMark(
-          shape: .fill(.rect(0, d.top, w, h - d.top)),
+          shape: .fill(.rect(0, d.top, w + c.beside, h - d.top)),
           paint: .gradient(
             hours.map { .init(($0 - d.from) / span, skyColor($0)) }, from: ArtPoint(0, 0),
             to: ArtPoint(w, 0)), fade: d.top...(d.top + (h - d.top) * 0.45)))

@@ -131,7 +131,7 @@ struct HabitsContent: View {
 }
 
 struct HabitsWidget: Widget {
-  static let kind = "app.personal-os.habits"
+  nonisolated static let kind = "app.personal-os.habits"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: Self.kind, provider: HabitsProvider()) { HabitsView(entry: $0) }
       .configurationDisplayName("Habits")

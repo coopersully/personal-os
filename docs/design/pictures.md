@@ -64,7 +64,12 @@ these drawings. Each widget is its page's drawing made small, so every rule abov
 a widget never animates.
 
 - One sky, one drawing, one sentence and at most one line of support. A widget never lists numbers.
-- Medium and large put the drawing beside or above a light sheet, which holds whatever can be pressed.
+- Medium and extra large put the drawing beside a light sheet, and large puts it above one. The sheet
+  holds whatever can be pressed, or the few things behind the sentence: 3 rows in medium, 5 in large,
+  7 in extra large. With nothing to list there is no sheet, and the drawing fills the widget.
+- A bigger size shows more of the same answer. It never adds a second question or a second drawing.
+- Each workspace has at least two widgets in every size: small, medium, large, extra large (Mac only),
+  and the Lock Screen's line, rectangle and circle (iPhone only).
 - A question is always the top card of a stack, one at a time, with No on the left and Yes on the right.
 - Out of date is gray, and says how old it is. It never says clear or okay.
 - Signed out, still loading and failed show words on a gray sky, never a sample drawing.
@@ -72,9 +77,13 @@ a widget never animates.
   payday, Today only the sun, and Mail no initials.
 - iOS and macOS can tint a widget or remove its background. Then everything is drawn in white, and
   shape alone has to carry the meaning: a stone is solid when it is done, and open when it isn't.
+- Notes has a sheet of paper on pale honey, with a line for each line the note starts with. Lists of
+  notes leave out private ones, and the Lock Screen counts notes and to-dos without naming any.
+- Habits are seven stones, one for each day, filled by the share done. An open day is never a miss.
 - The Lock Screen has one color. Its drawings are the same shapes in white with cut-outs.
 
 The words, sky and shapes of every widget are decided in `WidgetStory.swift` and `WidgetArt.swift`
-(`WidgetLockArt.swift` for the Lock Screen). They use Foundation only, so tests cover them, and the
+(`WidgetLockArt.swift` for the Lock Screen; `HabitWeek.swift`, `NotesGlance.swift`,
+`WorkspacesGlance.swift` and `WidgetPageArt.swift` for the widgets that came after the first set). They use Foundation only, so tests cover them, and the
 Mac and the iPhone tell the same story. `WidgetPicture.swift` paints them. Today's sentence mirrors
 `packages/domain/src/today-headline.ts`.

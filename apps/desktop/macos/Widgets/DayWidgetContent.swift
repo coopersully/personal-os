@@ -21,6 +21,7 @@ struct CalendarPicture: View {
     switch (kind, family) {
     // The medium one has always led with the next event, over the whole day.
     case (.now, .systemMedium): return calendar.story(medium: true)
+    case (.now, .systemSmall): return calendar.day(short: true)
     case (.now, _): return calendar.day()
     case (.next, .systemSmall): return calendar.story(medium: false)
     case (.next, _): return calendar.story(medium: true, hours: 9)
@@ -114,10 +115,7 @@ struct TasksPicture<Below: View, Rows: View>: View {
           if large {
             WidgetFootSheet(frame: frame, top: top) { rows(frame) }
           } else if wide {
-            WidgetSideSheet(
-              frame: frame, left: 356,
-              height: Double(rowCount) * WidgetRowHeight.tasks(family, rowCount) + 18
-            ) { rows(frame) }
+            WidgetWideSheet(frame: frame, left: 356) { rows(frame) }
           } else {
             WidgetSideSheet(frame: frame, left: 152) { rows(frame) }
           }

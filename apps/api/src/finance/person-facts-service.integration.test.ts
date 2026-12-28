@@ -209,7 +209,7 @@ describe.sequential("Finance person facts", () => {
     expect(after.protected).toMatchObject({ cents: 50_000, quality: "qualified" });
     expect(
       classifyFinancePositionGaps({ committed: after.committed, protected: after.protected }),
-    ).toEqual({ missingPersonFacts: [], unavailableEvidence: [] });
+    ).toEqual({ confirmations: [], missingPersonFacts: [], unavailableEvidence: [] });
     expect(after.spendingCash).toMatchObject({ cents: 300_000, quality: "verified" });
     // No transaction coverage yet: spendable keeps that qualification alongside the estimate.
     expect(after.spendable).toMatchObject({
@@ -218,6 +218,7 @@ describe.sequential("Finance person facts", () => {
     });
     expect(after.spendable.reasons).toContain("inferred_person_fact");
     expect(classifyFinancePositionGaps({ spendable: after.spendable, cash: after.cash })).toEqual({
+      confirmations: [],
       missingPersonFacts: [],
       unavailableEvidence: [],
     });

@@ -2128,8 +2128,97 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         superseded: 1,
       });
       const brokenRow = await runRow(broken);
-      expect(brokenRow.settledResult).toMatchObject({ recovery: "restart_with_current_evidence" });
+      // Restarting on the same evidence would fail again, so the recovery names what is missing.
+      expect(brokenRow.settledResult).toMatchObject({
+        recovery: "restore_missing_evidence",
+        unavailableFacts: ["cash"],
+      });
       expect(brokenRow.settledResult).not.toHaveProperty("missingFacts");
+    });
+
+    it.each([
+      [
+        "a parked run that only waits on a confirmation",
+        "finance_position_evidence_unavailable",
+        true,
+        { recovery: "needs_confirmation", confirmations: ["balance_payments"] },
+      ],
+      [
+        "a run with no saved position",
+        "finance_position_evidence_unavailable",
+        false,
+        { recovery: "restore_missing_evidence" },
+      ],
+      [
+        "a run whose budget evidence is missing",
+        "finance_budget_evaluation_unavailable",
+        false,
+        { recovery: "restore_missing_evidence" },
+      ],
+    ])("closes %s with a next step that can work", async (_name, code, withPosition, expected) => {
+      const f = await sweepClock();
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      const runId = await parkedPreflightRun(f.userId, "test-v1");
+      const known = { quality: "verified", reasons: [] };
+      const inferred = { quality: "qualified", reasons: ["inferred_person_fact"] };
+      const position = {
+        revision: `sha256:${"e".repeat(64)}`,
+        scope: { accountIds: [], from: "2026-12-01", through: "2026-12-31" },
+        facts: {
+          cash: known,
+          postedSpend: known,
+          pendingExposure: { quality: "qualified", reasons: ["pending_transactions"] },
+          committed: inferred,
+          protected: inferred,
+          spendable: {
+            quality: "unavailable",
+            reasons: ["incomplete_evidence", "inferred_person_fact", "pending_transactions"],
+          },
+          debt: known,
+          investments: known,
+          netWorth: known,
+        },
+      };
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ settledResult: { code, ...(withPosition ? { position } : {}) } })
+        .where(eq(workspaceMaintenanceRuns.id, runId));
+      await database.pool.query(
+        `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+        [runId],
+      );
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+        superseded: 1,
+      });
+      expect((await runRow(runId)).settledResult).toMatchObject({ code, ...expected });
+    });
+
+    it("sends the agent to the confirmation a finished run waits on", async () => {
+      const f = await fixture({ now });
+      const [run] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: f.userId,
+          domain: "finances",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "test-v1",
+          status: "completed_with_questions",
+          settledResult: {
+            code: "needs_confirmation",
+            confirmations: ["balance_payments"],
+            recovery: "needs_confirmation",
+          },
+        })
+        .returning();
+      const result = await f.service.maintainFinances(
+        { operation: "resume", runId: required(run).id },
+        f.principal,
+      );
+      expect(result).toMatchObject({
+        outcome: "user_input_required",
+        nextAction: { tool: "explain_finance_upkeep_blocker", arguments: {} },
+      });
+      expect(result.communication.headline).toContain("left to spend");
     });
 
     it.each(["correction", "expiration"])(

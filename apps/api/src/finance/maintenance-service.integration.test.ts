@@ -2612,6 +2612,95 @@ describe.sequential("Finance maintenance service", () => {
     expect((await personFacts.read(ownerId)).facts[0]).toMatchObject({ amountCents: 100_000 });
   });
 
+  it("finishes with a question when a pending payment hides what is left on inferred facts", async () => {
+    // Production, Dec 27: the first pending payment on a checking account failed every run.
+    const ownerId = await createUser("Pending payment on inferred facts");
+    const [checking] = await database.db
+      .insert(financeAccounts)
+      .values({
+        balance: 300_000,
+        currencyCode: "USD",
+        kind: "cash",
+        name: "Checking",
+        ownershipShareBps: 10_000,
+        ownershipType: "individual",
+        institution: "Credit union",
+        provider: "manual",
+        providerSubtype: "checking",
+        status: "connected",
+        userId: ownerId,
+      })
+      .returning();
+    if (!checking) throw new Error("Missing checking account");
+    await database.db.insert(financeRecurringObligations).values({
+      amountTolerance: 0,
+      cadence: "monthly",
+      confidence: 9000,
+      sourceCurrencyCode: "USD",
+      displayName: "Rent",
+      expectedAmount: 120_000,
+      kind: "bill",
+      merchant: "Landlord",
+      nextExpectedDate: "2026-08-20",
+      source: "user",
+      status: "active",
+      userId: ownerId,
+    });
+    const [payment] = await database.db
+      .insert(financeTransactions)
+      .values({
+        accountId: checking.id,
+        amount: 1_250,
+        currencyCode: "USD",
+        direction: "expense",
+        merchant: "Corner Store",
+        pending: true,
+        providerDirection: "expense",
+        providerTransactionId: `pending-${ownerId}`,
+        transactionDate: "2026-08-10",
+        userId: ownerId,
+      })
+      .returning();
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations({
+        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+      }),
+      maintenance: workspace,
+      now: () => now,
+      personFactQuestions: questions,
+      personFacts: createFinancePersonFactsService({ db: database.db, now: () => now, questions }),
+      position: createFinancePositionService({ db: database.db, now: () => now }),
+      status: { getFinanceStatus: async () => status() },
+    });
+
+    const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const settled = await completeQuestionRun(service, workspace, first.id);
+    expect(settled).toMatchObject({
+      status: "completed_with_questions",
+      settledResult: {
+        code: "needs_confirmation",
+        confirmations: ["balance_payments"],
+        inferredPersonFacts: { facts: ["commitments", "protection_policy"] },
+        questions: { created: 0 },
+        recovery: "needs_confirmation",
+      },
+    });
+    expect(deps.budget.evaluateMaintenance).toHaveBeenCalled();
+    expect(deps.periodReviews.createForRun).toHaveBeenCalledTimes(1);
+
+    // Once nothing is pending, the next run has nothing to ask about the balance.
+    if (!payment) throw new Error("Missing pending payment");
+    await database.db.delete(financeTransactions).where(eq(financeTransactions.id, payment.id));
+    const second = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const cleared = await completeQuestionRun(service, workspace, second.id);
+    expect(cleared?.status).toBe("completed");
+    expect(cleared?.settledResult).not.toHaveProperty("confirmations");
+  });
+
   it("degrades to questions when the projection finds only owner-only facts missing", async () => {
     const ownerId = await createUser("Projection owner facts");
     const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });

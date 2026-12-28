@@ -536,6 +536,9 @@ function missingPersonFactsOf(position: FinancePositionEvidenceCheckpoint): Fina
   return classifyFinancePositionGaps(position.facts).missingPersonFacts;
 }
 
+/** Recovery naming the next step when only what is left to spend waits on the person. */
+export const financeNeedsConfirmationCode = "needs_confirmation";
+
 /** Recovery naming the next step when only owner-only facts are missing. */
 export const financeNeedsPersonFactsCode = "needs_person_facts";
 
@@ -1126,11 +1129,28 @@ export function createFinanceMaintenanceService({
           });
         // Upkeep completed on nohmi's estimate of these facts; their questions stay open.
         const inferredPersonFacts = inferredPersonFactsUsed(records);
+        // A figure nohmi withholds until the person confirms something is a question, not a failure.
+        const { confirmations } = classifyFinancePositionGaps(
+          positionCheckpointFromRecords(records).facts,
+        );
         return maintenance.settle({
           claimId,
-          result: inferredPersonFacts ? { ...result, inferredPersonFacts } : result,
+          result: {
+            ...result,
+            ...(inferredPersonFacts ? { inferredPersonFacts } : {}),
+            ...(confirmations.length
+              ? {
+                  code: financeNeedsConfirmationCode,
+                  confirmations,
+                  recovery: financeNeedsConfirmationCode,
+                }
+              : {}),
+          },
           runId,
-          status: result.questions.total > 0 ? "completed_with_questions" : "completed",
+          status:
+            confirmations.length || result.questions.total > 0
+              ? "completed_with_questions"
+              : "completed",
         });
       }
       for (const step of financeCandidateMaintenanceSteps) {

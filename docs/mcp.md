@@ -679,7 +679,11 @@ qualified estimated and expired/suppressed facts do not create a person-input bl
 run remains visible. Each blocker's next step is `get_finance_person_facts`: read current values,
 revisions and eligible open question IDs before acting. A supported estimate may be recorded with
 basis and expectedRevision, remaining qualified; only authenticated owner confirmation verifies it.
-Do not ask from historical gaps or replay suppressed questions (see Commitments and protection floor). `get_finance_status` exposes readiness, freshness, questions, and recovery.
+Do not ask from historical gaps or replay suppressed questions (see Commitments and protection floor).
+A run that could not work out what is left to spend, because the balance may or may not include a
+payment, settles `completed_with_questions` with `recovery: "needs_confirmation"` and
+`confirmations`. `explain_finance_upkeep_blocker` lists one `needs_confirmation:<confirmation>` item;
+read `get_finance_glance` for whether it is still needed. Only the person confirms it. `get_finance_status` exposes readiness, freshness, questions, and recovery.
 `get_finance_guided_setup` supplies domain-guidance and readiness context alongside setup.
 
 Old `/maintenance/protocol` payloads, including direct judgment and audit submissions, are

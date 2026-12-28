@@ -11,8 +11,16 @@
   { "id": "Keycap", "label": "Keycap" },
   { "id": "Sunrise", "label": "Sunrise" },
   { "id": "Moon", "label": "Moon" },
+  { "id": "Today", "label": "Today" },
   { "id": "Mail", "label": "Mail" },
   { "id": "Tasks", "label": "Tasks" },
   { "id": "Calendar", "label": "Calendar" },
-  { "id": "Finances", "label": "Finances" }
+  { "id": "Finances", "label": "Finances" },
+  { "id": "Notes", "label": "Notes" },
+  { "id": "TodaySun", "label": "Today sun" },
+  { "id": "MailSun", "label": "Mail sun" },
+  { "id": "TasksSun", "label": "Tasks sun" },
+  { "id": "CalendarSun", "label": "Calendar sun" },
+  { "id": "FinancesSun", "label": "Finances sun" },
+  { "id": "NotesSun", "label": "Notes sun" }
 ]

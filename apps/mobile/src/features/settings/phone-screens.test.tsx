@@ -71,6 +71,7 @@ vi.mock("react-native", async () => ({
     },
   },
 }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("expo-router", () => ({
   router: h.router,
   useFocusEffect: (effect: () => void) => {
@@ -482,11 +483,18 @@ describe("The pages behind Settings", () => {
     cleanup();
     show(<WorkspaceIconsScreen />);
     expect(h.title).toBe("Workspace icons");
-    for (const name of ["Today", "Mail", "Tasks", "Calendar", "Finances"]) {
-      fireEvent.click(await row(name));
-      expect(h.openURL).toHaveBeenLastCalledWith(
-        `https://nohmi.xyz/open/${name.toLowerCase()}/?add`,
-      );
+    for (const [style, ending] of [
+      ["Solid", ""],
+      ["Sun", "-sun"],
+    ] as const) {
+      fireEvent.click(screen.getByRole("radio", { name: style }));
+      expect(screen.getByRole("radio", { name: style })).toHaveAttribute("aria-checked", "true");
+      for (const name of ["Today", "Mail", "Tasks", "Calendar", "Finances", "Notes"]) {
+        fireEvent.click(await row(name));
+        expect(h.openURL).toHaveBeenLastCalledWith(
+          `https://nohmi.xyz/open/${name.toLowerCase()}${ending}/?add`,
+        );
+      }
     }
     for (const step of ["Tap Share", "Tap Add to Home Screen", "Tap Add"])
       expect(screen.getByText(step)).toBeVisible();

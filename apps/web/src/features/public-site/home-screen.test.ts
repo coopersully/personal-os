@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import {
   homeScreenAsset,
   homeScreenPage,
+  homeScreenPages,
   homeScreenScript,
-  homeScreenWorkspaces,
 } from "./home-screen.js";
 
 const publicFile = (path: string) => new URL(`../../../public${path}`, import.meta.url);
@@ -72,19 +72,22 @@ describe("Home Screen workspace pages", () => {
     expect(page.location.href).toBe("");
   });
 
-  it.each(homeScreenWorkspaces)("gives $label its own icon, name and manifest", (workspace) => {
-    const { id, label } = workspace;
-    const html = homeScreenPage(workspace);
-    expect(html).toContain(`<link rel="apple-touch-icon" href="${homeScreenAsset(`${id}.png`)}">`);
+  it.each(homeScreenPages)("gives /open/$page/ its own icon, name and manifest", (entry) => {
+    const { id, label, page } = entry;
+    const html = homeScreenPage(entry);
+    expect(html).toContain(`href="personal-os://${id}"`);
+    expect(html).toContain(
+      `<link rel="apple-touch-icon" href="${homeScreenAsset(`${page}.png`)}">`,
+    );
     expect(html).toContain(`<meta name="apple-mobile-web-app-title" content="${label}">`);
     expect(html).toContain('<meta name="robots" content="noindex">');
     const manifest = JSON.parse(
-      readFileSync(publicFile(homeScreenAsset(`${id}.webmanifest`)), "utf8"),
+      readFileSync(publicFile(homeScreenAsset(`${page}.webmanifest`)), "utf8"),
     );
     expect(manifest).toMatchObject({
       name: label,
-      start_url: `/open/${id}/`,
-      scope: `/open/${id}/`,
+      start_url: `/open/${page}/`,
+      scope: `/open/${page}/`,
     });
     const icon = readFileSync(publicFile(manifest.icons[0].src));
     expect(icon.subarray(1, 4).toString()).toBe("PNG");
@@ -93,6 +96,6 @@ describe("Home Screen workspace pages", () => {
       new URL("../../../content/public/home-screen.html", import.meta.url),
       "utf8",
     );
-    expect(guide).toContain(`href="/open/${id}/?add"`);
+    expect(guide).toContain(`href="/open/${page}/?add"`);
   });
 });

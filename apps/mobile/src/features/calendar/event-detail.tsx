@@ -1,4 +1,4 @@
-import { readableText } from "@personal-os/domain";
+import { localDateAt, readableText } from "@personal-os/domain";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Text, View } from "react-native";
@@ -162,7 +162,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
         </Text>
         <Card rows>
           <RecordRow
-            title={eventWhenLabel(event, timeZone)}
+            title={eventWhenLabel(event, timeZone, localDateAt(new Date(), timeZone))}
             subtitle={[
               event.allDay ? null : `Times shown in ${timeZoneName(timeZone, event.startsAt)}`,
               !event.allDay && event.timezone !== timeZone

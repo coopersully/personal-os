@@ -84,7 +84,7 @@ export function SearchableChoice({
             <View style={{ paddingHorizontal: spacing.page }}>
               <SearchField
                 accessibilityLabel={`Search ${label.toLowerCase()}`}
-                placeholder="Home"
+                placeholder="Search"
                 value={search}
                 onChangeText={setSearch}
               />

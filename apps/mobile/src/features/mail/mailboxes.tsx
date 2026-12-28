@@ -252,7 +252,7 @@ export function MailboxesScreen({
           </View>
         ) : !accounts.data.length ? (
           <Text style={{ color: t.secondary, fontSize: 15 }}>
-            Connect a mailbox in Settings to see your messages.
+            Connect a mailbox to see your messages.
           </Text>
         ) : (
           <View>

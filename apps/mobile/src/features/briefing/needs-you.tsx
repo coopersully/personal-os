@@ -10,7 +10,7 @@ import {
 } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type PropsWithChildren, type RefObject, useEffect, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { Arrived } from "../../components/motion";
 import { useTheme } from "../../theme";
 import { LetterCard, letterWidth, sinceWords } from "../mail/letter-card";
@@ -203,7 +203,14 @@ export function NeedsYou({
               key={workspace}
               compact
               title={`${count} more in ${workspaceName[workspace]}`}
-              onPress={() => router.navigate(`/${workspace}`)}
+              onPress={() =>
+                // The tasks counted here are today's, which the browser lists on their own.
+                router.navigate(
+                  workspace === "tasks" && Platform.OS === "web"
+                    ? "/tasks?view=today"
+                    : `/${workspace}`,
+                )
+              }
             />
           ))}
           {uncounted > 0 && (

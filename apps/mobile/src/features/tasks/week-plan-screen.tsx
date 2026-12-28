@@ -511,7 +511,9 @@ export function WeekPlanScreen() {
                 </SectionNote>
               )
             )}
-            <Action label="Skip this week" disabled={busy} onPress={() => void skip()} />
+            {!planned.length && (
+              <Action label="Skip this week" disabled={busy} onPress={() => void skip()} />
+            )}
           </Section>
           {settled}
         </>

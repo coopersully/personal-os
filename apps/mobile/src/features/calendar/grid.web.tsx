@@ -43,7 +43,7 @@ import { MonthGrid } from "./month-grid.web";
 import type { CalendarsById } from "./ui";
 import { WeekGrid } from "./week-grid.web";
 
-const views = ["Day", "Agenda", "Week", "Month"] as const;
+const views = ["Day", "Agenda", "Next", "Week", "Month"] as const;
 const viewKeys: Record<string, (typeof views)[number]> = {
   d: "Day",
   a: "Agenda",
@@ -261,9 +261,7 @@ export function BrowserCalendarGrid({
               key={option}
               type="button"
               aria-pressed={option === view}
-              onClick={() =>
-                go({ view: option.toLowerCase() as "day" | "agenda" | "week" | "month" })
-              }
+              onClick={() => go({ view: option.toLowerCase() as Lowercase<typeof option> })}
               style={{
                 ...reset,
                 minHeight: 32,

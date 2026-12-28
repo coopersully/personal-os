@@ -91,7 +91,7 @@ export function AgendaDays({
           {!(dayInTitle && sameLocalDate(day, from)) && (
             <SheetHeading
               title={dayTitle(day, today)}
-              fact={formatDay(day, "short").replace(/^\w+, /, "")}
+              fact={formatDay(day, "short", today).replace(/^\w+, /, "")}
             />
           )}
           <AllDayStrip items={allDay} calendars={calendars} />

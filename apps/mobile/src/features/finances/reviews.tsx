@@ -71,7 +71,7 @@ export function ReviewDestinations() {
         />
         <FinanceRow
           title="Review history"
-          subtitle="Resolved reviews and their evidence"
+          subtitle="Every review and its evidence"
           icon="history"
           onPress={() => go("history")}
         />

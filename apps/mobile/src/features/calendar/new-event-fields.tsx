@@ -149,6 +149,7 @@ export function NewEventFields({
           <Dropdown
             label={`Calendar, ${calendarName}`}
             menuLabel="Calendar"
+            end
             disabled={locked}
             groups={[
               {

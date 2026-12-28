@@ -89,13 +89,13 @@ export function PeriodReview({ id }: { id: string }) {
                     <Copy>{item.recommendation}</Copy>
                     <Copy secondary>{financeLabel(item.disposition)}</Copy>
                     <Copy secondary>
-                      {`Evidence: ${item.evidence.join(" ") || "None recorded."}`}
+                      {`Evidence: ${item.evidence.join(" · ") || "None recorded."}`}
                     </Copy>
                     <Copy secondary>
-                      {`Assumptions: ${item.assumptions.join(" ") || "None recorded."}`}
+                      {`Assumptions: ${item.assumptions.join(" · ") || "None recorded."}`}
                     </Copy>
                     <Copy secondary>
-                      {`Tradeoffs: ${item.tradeoffs.join(" ") || "None recorded."}`}
+                      {`Tradeoffs: ${item.tradeoffs.join(" · ") || "None recorded."}`}
                     </Copy>
                   </Card>
                 ))

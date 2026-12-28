@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   Keyboard,
   type KeyboardEvent,
@@ -14,6 +14,7 @@ import { FormFeedback, usePressFeedback } from "../feedback-places";
 import { GlassButton, glassButtonSize } from "../glass-button";
 import { Icon, type IconName } from "../icons";
 import { roundButtonTone } from "../round-button";
+import { WorkspaceClearance } from "../workspace-clearance";
 /** Space between the action and an open keyboard. */
 export const formSaveGap = 12;
 /**
@@ -39,6 +40,7 @@ export function FormSave({
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const clearance = useContext(WorkspaceClearance);
   const defaultKeyboardOffset = useFormKeyboardOffset(keyboardOffset === undefined);
   const solid = Platform.OS === "ios";
   // The home indicator is under an open keyboard, so the button sits just above the keys.
@@ -49,7 +51,8 @@ export function FormSave({
       pointerEvents="box-none"
       style={{
         position: "absolute",
-        bottom: keyboardOffset ?? defaultKeyboardOffset,
+        // The browser paints the dock's fade over the page, so the button rests above it.
+        bottom: (keyboardOffset ?? defaultKeyboardOffset) + (Platform.OS === "web" ? clearance : 0),
         left: solid ? 18 : 20,
         right: solid ? 18 : 20,
         alignItems: "flex-end",

@@ -396,6 +396,7 @@ function TypeRow({
     <Dropdown
       label={`Type, ${fieldTypes[type].label}`}
       menuLabel="Type"
+      end
       groups={[
         {
           id: "types",

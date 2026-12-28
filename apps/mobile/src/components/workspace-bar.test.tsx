@@ -188,18 +188,18 @@ it("goes to a workspace, Memory, Agents or Settings from the menu under the name
 
 it("keeps everything the account menu had", async () => {
   render(<WorkspaceBar sky="dark" />);
-  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Log out"]);
+  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Sign out"]);
   press("Agent chat");
   expect(h.router.push).toHaveBeenLastCalledWith("/agent-chat");
   press("Tasks settings");
   expect(h.router.push).toHaveBeenLastCalledWith("/settings/tasks");
   h.logout.mockRejectedValueOnce(new Error("offline"));
-  await act(async () => press("Log out"));
+  await act(async () => press("Sign out"));
   expect(h.toast.error).toHaveBeenCalledWith(
     "Couldn’t sign out. Check your connection and try again.",
     expect.objectContaining({ id: "toast" }),
   );
-  await act(async () => press("Log out"));
+  await act(async () => press("Sign out"));
   expect(h.toast.dismiss).toHaveBeenCalledWith("toast");
 });
 
@@ -326,7 +326,7 @@ it("adds a page's rows and title, with its latest handlers, only while it is in 
     </>
   );
   const view = render(show(<Page onEdit={first} />));
-  expect(menu()).toEqual(["Edit", "Agent chat", "Tasks settings", "Log out"]);
+  expect(menu()).toEqual(["Edit", "Agent chat", "Tasks settings", "Sign out"]);
   view.rerender(show(<Page onEdit={latest} />));
   press("Edit");
   expect(first).not.toHaveBeenCalled();
@@ -340,7 +340,7 @@ it("adds a page's rows and title, with its latest handlers, only while it is in 
   expect(screen.getByText("People")).toBeVisible();
   expect(menu()).toEqual([]);
   view.rerender(show(null));
-  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Log out"]);
+  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Sign out"]);
   h.pageFocused = false;
   view.rerender(show(<Page onEdit={first} title="Behind" />));
   expect(screen.queryByText("Behind")).toBeNull();
@@ -357,7 +357,7 @@ it("names Memory and Agents, hides the stack's header there, and slides to a wor
     color: expect.stringMatching(/^#/),
     dark: "false",
   });
-  expect(menu()).toEqual(["Agent chat", "Settings", "Log out"]);
+  expect(menu()).toEqual(["Agent chat", "Settings", "Sign out"]);
   press("Memory, go to another workspace");
   press("Memory");
   expect(h.router.navigate).not.toHaveBeenCalled();

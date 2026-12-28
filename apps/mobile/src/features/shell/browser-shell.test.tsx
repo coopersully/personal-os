@@ -975,9 +975,9 @@ it("opens the account menu from the rail", async () => {
   const button = await screen.findByRole("button", { name: "Account menu" });
   await settled();
   fireEvent.click(button);
-  expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
-  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 });
 
 it("opens the full conversation from the app bar on a narrow window", async () => {

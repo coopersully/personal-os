@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { emailAddressSchema } from "@personal-os/domain";
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -27,7 +28,12 @@ export function SignIn() {
   const [checked, setChecked] = useState<"sign-in" | "recovery" | null>(null);
   const emailInput = useRef<TextInputInstance>(null);
   const passwordInput = useRef<TextInputInstance>(null);
-  const missingEmail = (value: string) => (value.trim() ? undefined : "Enter your email.");
+  const missingEmail = (value: string) =>
+    !value.trim()
+      ? "Enter your email."
+      : emailAddressSchema.safeParse(value.trim()).success
+        ? undefined
+        : "Enter a whole email address, like you@example.com.";
   const missingPassword = (value: string, recovery: boolean) =>
     recovery || value ? undefined : "Enter your password.";
   const emailError = checked ? missingEmail(email) : undefined;

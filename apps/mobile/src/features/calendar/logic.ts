@@ -91,6 +91,11 @@ export function dayTitle(day: LocalDate, today: LocalDate) {
   );
 }
 
+/** The same where only a few letters fit: "Today", or "Wed". */
+export function shortDayTitle(day: LocalDate, today: LocalDate) {
+  return sameLocalDate(day, today) ? "Today" : formatDay(day, "weekday");
+}
+
 /** Bounded instant range for `count` local days starting at `from`. */
 export function calendarRange(from: LocalDate, count: number, timeZone: string) {
   return localDateRange(from, addLocalDays(from, count), timeZone);
@@ -258,7 +263,12 @@ export function formatClock(value: string, timeZone: string) {
     .replace(/\u202f/g, " ");
 }
 
-export function formatDay(day: LocalDate, style: "long" | "short" | "weekday" = "long") {
+/** Given `today`, a day in another year says which. */
+export function formatDay(
+  day: LocalDate,
+  style: "long" | "short" | "weekday" = "long",
+  today?: LocalDate,
+) {
   return new Intl.DateTimeFormat(
     "en-US",
     style === "weekday"
@@ -268,6 +278,7 @@ export function formatDay(day: LocalDate, style: "long" | "short" | "weekday" = 
           month: style === "long" ? "long" : "short",
           timeZone: "UTC",
           weekday: style === "long" ? "long" : "short",
+          ...(today && today.year !== day.year && { year: "numeric" }),
         },
   ).format(new Date(Date.UTC(day.year, day.month - 1, day.day)));
 }
@@ -295,20 +306,22 @@ export function eventTimeLabel(event: CalendarEvent, day: LocalDate, timeZone: s
 export function eventWhenLabel(
   event: Pick<CalendarEvent, "allDay" | "provider" | "startsAt" | "endsAt">,
   timeZone: string,
+  /** Given, a day in another year says which. */
+  today?: LocalDate,
 ) {
   if (event.allDay) {
     const { first, last } = allDaySpan(event, timeZone);
     return sameLocalDate(first, last)
-      ? `${formatDay(first)} · All day`
-      : `${formatDay(first, "short")} – ${formatDay(last, "short")} · All day`;
+      ? `${formatDay(first, "long", today)} · All day`
+      : `${formatDay(first, "short", today)} – ${formatDay(last, "short", today)} · All day`;
   }
   const first = localDateAt(new Date(event.startsAt), timeZone);
   const last = localDateAt(new Date(event.endsAt), timeZone);
   const start = formatClock(event.startsAt, timeZone);
   const end = formatClock(event.endsAt, timeZone);
   return sameLocalDate(first, last)
-    ? `${formatDay(first)} · ${start} – ${end}`
-    : `${formatDay(first, "short")}, ${start} – ${formatDay(last, "short")}, ${end}`;
+    ? `${formatDay(first, "long", today)} · ${start} – ${end}`
+    : `${formatDay(first, "short", today)}, ${start} – ${formatDay(last, "short", today)}, ${end}`;
 }
 
 const reminderUnits = [

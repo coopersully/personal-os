@@ -234,11 +234,13 @@ export function snoozeChoices(now: Date, timeZone: string) {
     localDateTimeToUtc(addLocalDays(today, days), SNOOZE_MORNING, timeZone);
   // Monday of next week; on a Monday that is seven days on, never today.
   const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
-  return [
+  const choices = [
     { id: "hours", label: "In 3 hours", until: new Date(now.getTime() + 3 * HOUR) },
     { id: "tomorrow", label: "Tomorrow morning", until: morning(1) },
     { id: "week", label: "Next week", until: morning((8 - weekday) % 7 || 7) },
   ] as const;
+  // On a Sunday next week starts tomorrow, and one time needs one name.
+  return weekday === 0 ? choices.slice(0, 2) : choices;
 }
 
 /**

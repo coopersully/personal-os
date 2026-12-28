@@ -165,7 +165,7 @@ function Activity() {
         <View style={{ flex: 1 }}>
           <SearchField
             accessibilityLabel="Search activity"
-            placeholder="task"
+            placeholder="Search activity"
             value={search}
             onChangeText={setSearch}
           />

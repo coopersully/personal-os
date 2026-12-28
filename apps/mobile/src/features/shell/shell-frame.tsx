@@ -1,4 +1,4 @@
-import { type Href, router, usePathname } from "expo-router";
+import { type Href, router, usePathname, useUnstableGlobalHref } from "expo-router";
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useAccountMenu } from "../../components/account-menu";
@@ -7,6 +7,7 @@ import { Dropdown } from "../../components/dropdown";
 import { HeaderBackdrop } from "../../components/header-backdrop";
 import { HeaderRoom } from "../../components/header-room";
 import { Icon, type IconName } from "../../components/icons";
+import { SettingsAccentContext } from "../../components/settings-accent";
 import { ShellSidebarOpen, ShellTitle } from "../../components/shell-title";
 import {
   dockOverlap,
@@ -47,9 +48,14 @@ export const detailedDockWidth = 1536;
 export function shellOwner(path: string): string | null {
   if (path === "/today" || path === "/") return "index";
   if (path.startsWith("/finance-")) return "finances";
+  if (path.startsWith("/calendar-event")) return "calendar";
+  if (path.startsWith("/task-")) return "tasks";
   const first = path.split("/")[1] ?? "";
   return (workspaceOrder as readonly string[]).includes(first) ? first : null;
 }
+
+const accents = ["tasks", "mail", "calendar", "finances", "notes"] as const;
+const accentOf = (owner: string | null) => accents.find((id) => id === owner);
 
 const workspaceHref = (id: string) => (id === "index" ? "/today" : `/${id}`);
 /** The Go menu's Command-1 to Command-5 order. */
@@ -232,7 +238,8 @@ export function ShellFrame({
     compose,
   };
   const titleBar = useMacWindowControls(controls);
-  const title = shellPageTitle(path, mac);
+  const view = new URLSearchParams(useUnstableGlobalHref().split("?")[1]).get("view");
+  const title = shellPageTitle(path, mac, view ?? undefined);
   useDesktopActions(access.full);
   useMacWindowCommands((command) => {
     if (command === "rail" && controls.rail) toggleRail();
@@ -259,7 +266,8 @@ export function ShellFrame({
       <View style={styles.column}>
         <View role="banner" style={styles.appBar}>
           <HeaderBackdrop height={appBarHeight} />
-          {title ? (
+          {/* An open search needs the whole row of a phone. */}
+          {title && (wide || !searching) ? (
             <Text
               accessibilityRole="header"
               aria-level={1}
@@ -290,7 +298,10 @@ export function ShellFrame({
             <HeaderRoom value={appBarHeight}>
               <ShellTitle.Provider value={!!title}>
                 <ShellSidebarOpen.Provider value={controls.sidebarOpen}>
-                  {children}
+                  {/* Buttons and switches take the open workspace's color. */}
+                  <SettingsAccentContext.Provider value={accentOf(owner)}>
+                    {children}
+                  </SettingsAccentContext.Provider>
                 </ShellSidebarOpen.Provider>
               </ShellTitle.Provider>
             </HeaderRoom>

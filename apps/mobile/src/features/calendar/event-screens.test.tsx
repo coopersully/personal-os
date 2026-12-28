@@ -1152,7 +1152,7 @@ it("keeps a skipped-hour draft recoverable and reports validation through Sonner
   press("Create event");
   expect(h.api.createEvent).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith(
-    "The start time does not exist in America/New_York. Choose another time.",
+    "The clocks skip the start time that day. Choose another time.",
   );
   expectResultSaidOnce();
   expect(field("Start time").value).toBe("02:30");
@@ -1169,10 +1169,10 @@ it("asks which repeated hour to use and saves the chosen second occurrence", asy
   press("Create event");
   expect(h.api.createEvent).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith(
-    "Choose which start time to use: this hour repeats in America/New_York.",
+    "Choose which start time to use: this hour happens twice that day.",
   );
   expectResultSaidOnce();
-  expect(screen.getByText("Times are in America/New_York.")).toBeVisible();
+  expect(screen.getByText("Times are in Eastern Standard Time.")).toBeVisible();
   press("Repeated start time, Choose an occurrence");
   expect(screen.getByRole("radio", { name: "First · 01:30 GMT-4" })).toBeVisible();
   fireEvent.click(screen.getByRole("radio", { name: "Second · 01:30 GMT-5" }));

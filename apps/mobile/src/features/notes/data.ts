@@ -2,7 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { Note, NoteBlock, UpdateNoteInput } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { actionToast, confirmWithUndo, type ToastId } from "../../components/action-toast";
 import { plainReason } from "../../lib/plain-reason";
 import { useShownInterval } from "../../navigation/shown";
@@ -96,8 +96,13 @@ export function useNoteSession(id: string, start: { page: NewPage; blocks?: Note
     const app = AppState.addEventListener("change", (state) => {
       if (state !== "active") void session.save();
     });
+    // A refresh or a closed tab ends the page before its next write.
+    const page = Platform.OS === "web" ? globalThis.window : undefined;
+    const keep = () => session.keepNow();
+    page?.addEventListener("pagehide", keep);
     return () => {
       app.remove();
+      page?.removeEventListener("pagehide", keep);
       held.open -= 1;
       session.close();
       void session.save().then(() => {

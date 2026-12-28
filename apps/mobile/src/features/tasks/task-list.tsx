@@ -559,7 +559,7 @@ export function TaskListScreen({
         <SearchField
           autoFocus={inHeader}
           accessibilityLabel="Search tasks"
-          placeholder="Plan meals"
+          placeholder="Search tasks"
           placeholderTextColor={t.secondary}
           value={search}
           onChangeText={setSearch}
@@ -689,7 +689,9 @@ export function TaskListScreen({
             empty={
               debounced || Object.keys(filters).length
                 ? "No matches. Adjust your filters or search."
-                : "Nothing needs you here."
+                : scope.view === "trash"
+                  ? "Trash is empty."
+                  : "Nothing needs you here."
             }
           />
         }
@@ -929,7 +931,8 @@ export function TaskListScreen({
         scope.view !== "trash" &&
         !closedProject &&
         !closedList &&
-        (inHeader ? (
+        // Beside the browser's bottom bar this one rests above its fade.
+        (inHeader || Platform.OS === "web" ? (
           <RoundButton icon="add" workspace="tasks" label={addLabel} onPress={add} />
         ) : (
           <FloatingAdd workspace="tasks" label={addLabel} onPress={add} />

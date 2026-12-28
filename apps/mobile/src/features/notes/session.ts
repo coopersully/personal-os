@@ -352,6 +352,11 @@ export class NoteSession {
     this.stopped = true;
   }
 
+  /** The window may close now. Words go to the device without waiting for a pause in typing. */
+  keepNow() {
+    if (this.dirty) this.keep();
+  }
+
   /** The page is being left. Words are written to the device at once, then sent. */
   close() {
     if (this.dirty) {

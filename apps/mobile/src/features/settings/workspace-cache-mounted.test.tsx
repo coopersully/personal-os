@@ -72,6 +72,11 @@ vi.mock("./settings-row", () => ({
   SettingsDetailRow: () => null,
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children }: PropsWithChildren) => <section>{children}</section>,
   FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
   State: ({ retry, loading }: { retry?: () => void; loading?: boolean }) =>

@@ -1015,7 +1015,7 @@ it("lays a week's rhythm out under its weekdays and opens the chosen day", async
   mount(<FinanceSpendingScreen />);
   await screen.findByRole("button", { name: /Groceries/ });
   press("Rhythm");
-  expect(screen.getByText("Daily rhythm · a stronger colour is more spending")).toBeVisible();
+  expect(screen.getByText("Daily rhythm · a stronger color is more spending")).toBeVisible();
   expect(screen.getAllByTestId("rhythm-row")).toHaveLength(1);
   expect(screen.getByText("Choose a day to see its spending.")).toBeVisible();
   const day = screen.getByRole("button", { name: "Nov 17: $2.00, Spending" });
@@ -1141,13 +1141,13 @@ it("lays longer ranges out by week and by year, and says when a period has no sp
   fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2026-10-31" } });
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-08-05" } });
   press("Rhythm");
-  await screen.findByText("Weekly rhythm · a stronger colour is more spending");
+  await screen.findByText("Weekly rhythm · a stronger color is more spending");
   // Thirteen weeks in rows of four; a week is named by its first day.
   expect(screen.getAllByTestId("rhythm-row")).toHaveLength(4);
   expect(screen.getByRole("button", { name: "Aug 9 – Aug 15: $7.00, Spending" })).toBeVisible();
   expect(screen.getByText("Aug 9")).toBeVisible();
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2022-06-01" } });
-  await screen.findByText("Yearly rhythm · a stronger colour is more spending");
+  await screen.findByText("Yearly rhythm · a stronger color is more spending");
   expect(screen.getByText("2022")).toBeVisible();
 });
 

@@ -108,7 +108,10 @@ export function useDropdownSize(): DropdownSize {
   return Platform.OS === "web" && width >= 768 ? sizes.pointer : sizes.finger;
 }
 
-/** Below the trigger, or above it when only there it has room; lined up with its nearer side. */
+/**
+ * Below the trigger, or above it when only there it has room; lined up with its nearer side, or
+ * with the `end` a row keeps its value at.
+ */
 export function dropdownPlace(
   anchor: Anchor,
   tall: number,
@@ -116,6 +119,7 @@ export function dropdownPlace(
   wide: number,
   window: { width: number; height: number },
   insets: { top: number; bottom: number; left: number; right: number },
+  end = false,
 ) {
   const top = insets.top + edge;
   const bottom = window.height - insets.bottom - edge;
@@ -124,7 +128,7 @@ export function dropdownPlace(
   const below = bottom - under;
   const above = over - top;
   const up = tall > below && above > below;
-  const right = anchor.x + anchor.width / 2 >= window.width / 2;
+  const right = end || anchor.x + anchor.width / 2 >= window.width / 2;
   // As far in from one side as still leaves the widest menu whole at the other.
   const from = (side: number, near: number, far: number) =>
     Math.max(near + edge, Math.min(side, window.width - far - edge - wide));
@@ -183,12 +187,14 @@ export function DropdownMenu({
   anchor,
   label,
   groups,
+  end,
   onClose,
   onClosed,
 }: {
   anchor: Anchor | null;
   label: string;
   groups: readonly DropdownGroup[];
+  end?: boolean | undefined;
   onClose: () => void;
   /** The menu has left the screen, before a picked action runs. */
   onClosed?: () => void;
@@ -271,7 +277,7 @@ export function DropdownMenu({
     window.width - insets.left - insets.right - edge * 2,
     (detailed ? dropdownDetailWidth : 300) * Math.min(scale, 1.3),
   );
-  const place = last && dropdownPlace(last, tall, wide, window, insets);
+  const place = last && dropdownPlace(last, tall, wide, window, insets, end);
   const firstId = visible.flatMap(({ items }) => items).find((item) => !item.disabled)?.id;
   const pick = (item: DropdownItem) => (item.stays ? item.onPress() : close(item.onPress));
   return (
@@ -596,6 +602,7 @@ export function Dropdown({
   hint,
   disabled = false,
   groups,
+  end,
   onOpen,
   onClosed,
   style,
@@ -607,6 +614,8 @@ export function Dropdown({
   hint?: string;
   disabled?: boolean;
   groups: readonly DropdownGroup[];
+  /** The control is a row with its value at the end, so the menu opens there. */
+  end?: boolean;
   onOpen?: () => void;
   onClosed?: () => void;
   style?: ViewStyle;
@@ -640,6 +649,7 @@ export function Dropdown({
           anchor={anchor}
           label={menuLabel}
           groups={groups}
+          end={end}
           onClose={() => setAnchor(null)}
           onClosed={() => {
             onClosed?.();

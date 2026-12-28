@@ -491,7 +491,25 @@ export function createCalendarService({
     return record;
   }
 
+  /** The saved calendar as lists show it, with the name of the account it came from. */
+  async function withSource(calendar: CalendarRecord): Promise<Calendar> {
+    const [account] = await db
+      .select()
+      .from(calendarAccounts)
+      .where(
+        and(
+          eq(calendarAccounts.id, calendar.accountId),
+          eq(calendarAccounts.userId, calendar.userId),
+        ),
+      )
+      .limit(1);
+    return account ? serializeCalendarSource(calendar, account) : serializeCalendar(calendar);
+  }
+
   async function findActiveEvent(userId: string, id: string) {
+    // An address that names no event is "not found", never a failed query.
+    if (!idSchema.safeParse(id).success)
+      throw new AppError("not_found", "The calendar event was not found.");
     const [record] = await db
       .select()
       .from(calendarEvents)
@@ -2014,7 +2032,7 @@ export function createCalendarService({
         );
         return updated;
       });
-      return serializeCalendar(after);
+      return withSource(after);
     },
 
     async updateEventBlock(
@@ -2323,7 +2341,7 @@ export function createCalendarService({
         );
         return updated;
       });
-      return serializeCalendar(after);
+      return withSource(after);
     },
   };
   return service;

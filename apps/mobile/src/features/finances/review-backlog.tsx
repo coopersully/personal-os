@@ -181,7 +181,7 @@ function BacklogRecords({
   );
 }
 
-/** Reviews that were resolved or set aside, newest first. */
+/** Every review, open ones included, newest first. */
 export function ReviewHistory() {
   const { api, owner, timezone } = useFinance();
   const queryKey = ["finances", owner, "review-history"];

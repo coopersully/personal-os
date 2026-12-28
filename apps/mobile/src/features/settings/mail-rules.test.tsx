@@ -130,6 +130,11 @@ vi.mock("./settings-row", () => ({
   ),
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children, title }: PropsWithChildren<{ title?: string }>) => (
     <section aria-label={title}>{children}</section>
   ),

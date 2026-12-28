@@ -9,7 +9,7 @@ import { useAuth } from "../auth/context";
 import { formatFocusClock } from "./clock";
 import { useTaskAction, useTaskApi } from "./data";
 import { useHabitTimers } from "./habit-data";
-import { canTime, parseAmount, sessionMinutes } from "./habit-logic";
+import { canTime, dayMinutes, parseAmount, sessionMinutes } from "./habit-logic";
 import { Action, confirm, Field, Section, State } from "./ui";
 
 const STATUS_COPY: Record<TrackerSession["status"], string> = {
@@ -153,7 +153,7 @@ function StoppedSession({
   const action = useTaskAction();
   const [amount, setAmount] = useState(String(sessionMinutes(session)));
   const parsed = parseAmount(amount);
-  const minutes = parsed !== null && parsed <= 1440 ? parsed : null;
+  const minutes = parsed !== null && parsed <= dayMinutes ? parsed : null;
   const unit = minutes === 1 ? "minute" : "minutes";
   return (
     <View style={{ paddingTop: spacing.md }}>

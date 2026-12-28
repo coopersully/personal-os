@@ -53,6 +53,13 @@ const h = vi.hoisted(() => ({
       },
 }));
 
+vi.mock("../../components/forms/form-rows", () => ({
+  Action: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("react-native", () => ({
   View: ({
     children,

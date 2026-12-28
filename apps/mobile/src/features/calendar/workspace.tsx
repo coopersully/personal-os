@@ -2,7 +2,7 @@ import type { CalendarEvent, LocalDate, TaskWorkspaceItem } from "@personal-os/d
 import { addLocalDays, localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
@@ -43,6 +43,7 @@ import {
   localMinuteAt,
   occurrenceKey,
   overlapsAnother,
+  shortDayTitle,
   timelineHours,
   timelineTitleLines,
   weekDays,
@@ -87,6 +88,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
   const today = useToday(timeZone);
   const [nativePicked, setNativePicked] = useState<LocalDate | null>(null);
   const [nativeView, setNativeView] = useState<(typeof views)[number]>(calendarOpeningView);
+  const { width } = useWindowDimensions();
   const [choosing, setChoosing] = useState(false);
   const [jumping, setJumping] = useState(false);
   const picked = browser ? browser.day : nativePicked;
@@ -148,6 +150,9 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
       <Icon name="calendar" color={tint} />
     </Pressable>
   );
+  // Five buttons share the title's row, so a phone's width needs smaller words.
+  const tight = !next && width < 430;
+  const small = tight && width < 360;
   const notices = (
     <>
       {!!calendars.data && shown.length < calendars.data.length && (
@@ -193,7 +198,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
     <View style={{ flex: 1 }}>
       <Screen chrome onRefresh={refresh}>
         <View style={{ gap: spacing.lg, paddingTop: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: tight ? 0 : spacing.xs }}>
             <Pressable
               accessible={false}
               disabled={next}
@@ -202,11 +207,14 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
             >
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
+                accessibilityLabel={
+                  next ? `Today, ${formatDay(today)}` : formatDay(day, "long", today)
+                }
                 maxFontSizeMultiplier={1.6}
-                style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+                numberOfLines={1}
+                style={{ color: t.ink, fontSize: tight ? 21 : 28, fontWeight: "700" }}
               >
-                {next ? "Today" : dayTitle(day, today)}
+                {next ? "Today" : small ? shortDayTitle(day, today) : dayTitle(day, today)}
               </Text>
               {!next && (
                 <Text
@@ -214,7 +222,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
                   importantForAccessibility="no"
                   style={{ color: t.secondary, fontSize: 15 }}
                 >
-                  {formatDay(day, "short")}
+                  {formatDay(day, "short", today)}
                 </Text>
               )}
             </Pressable>
@@ -246,6 +254,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
                   checked: tasksInCalendar.shown,
                   disabled: !tasksInCalendar.ready,
                 }}
+                aria-checked={tasksInCalendar.shown}
                 disabled={!tasksInCalendar.ready}
                 onPress={() => void tasksInCalendar.toggle()}
                 style={styles.iconButton}
@@ -312,6 +321,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
                       .filter(Boolean)
                       .join(", ")}
                     accessibilityState={{ selected }}
+                    aria-selected={selected}
                     onPress={() => setPicked(date)}
                     style={{ flex: 1, minHeight: 60, alignItems: "center", gap: spacing.xs }}
                   >
@@ -585,12 +595,23 @@ function Timeline({
                   flex: 1,
                   overflow: "hidden",
                   borderRadius: radius.control,
-                  backgroundColor: `${color}33`,
+                  // Solid under the tint, so the hour lines never run through the words.
+                  backgroundColor: t.canvas,
                   paddingHorizontal: padding,
                   paddingVertical: 4,
                   opacity: event.status === "cancelled" ? 0.6 : 1,
                 }}
               >
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    left: 0,
+                    backgroundColor: `${color}33`,
+                  }}
+                />
                 <Text
                   numberOfLines={narrow ? timelineTitleLines(event.title, textWidth, height) : 1}
                   ellipsizeMode="tail"

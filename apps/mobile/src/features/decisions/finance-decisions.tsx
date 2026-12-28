@@ -253,12 +253,16 @@ function DecisionQueue({
   });
   // A reply the person already wrote only waits to be sent, so it comes first in Mail.
   // Elsewhere only one finished right here stays, so saving its words doesn't take it away.
-  const rows: Decision[] = [
+  const arrived: Decision[] = [
     ...prepared
       .filter((row) => (mailDeck && !replyRef) || row.threadId === localReply?.thread)
       .map(asReply),
     ...queued,
   ];
+  // The card that loaded first stays in front of the ones that arrive after it, and counts as first.
+  const [front, setFront] = useState<string>();
+  const ahead = arrived.find((row) => row.id === front);
+  const rows = ahead ? [ahead, ...arrived.filter((row) => row !== ahead)] : arrived;
   // A refresh can rank a new choice first. Keep the card being read until it is answered.
   const reading = useRef<string>(undefined);
   const chosen = rows.findIndex((row) => row.id === selected);
@@ -290,7 +294,8 @@ function DecisionQueue({
   const topId = focused || gathering ? undefined : top?.id;
   useLayoutEffect(() => {
     reading.current = topId;
-  }, [topId]);
+    if (topId && !ahead && !selected) setFront(topId);
+  }, [topId, ahead, selected]);
   const next =
     !focused && !requestedMailReply && rows.length > 1
       ? rows[(index + 1) % rows.length]

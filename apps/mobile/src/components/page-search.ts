@@ -43,7 +43,9 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   useEffect(() => {
     setTyped((value) => (value === address ? undefined : value));
   }, [address]);
-  const isTasks = workspace.id === "tasks";
+  // Planning the week, the agent's page and Decisions show no list to narrow.
+  const isTasks =
+    workspace.id === "tasks" && !["/tasks/plan", "/tasks/agent", "/tasks/decisions"].includes(path);
   const change = (value: string) => {
     if (address !== undefined) setTyped(value === address ? undefined : value);
     if (isFinanceAccounts) router.setParams({ accountSearch: value });

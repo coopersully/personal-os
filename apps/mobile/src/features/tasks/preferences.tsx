@@ -1,7 +1,7 @@
 import type { TasksWorkspacePreferences, WorkspaceSettings } from "@personal-os/domain";
 import { router, Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
 import { useKeepEdits } from "../../components/forms/use-keep-edits";
@@ -216,13 +216,16 @@ function Preferences({
             onChange={(value) => update("includeArchivedInSearch", value)}
           />
         </Section>
-        <Section title="Related settings">
-          <NavigationRow
-            label="iPhone notifications"
-            icon="notification"
-            onPress={() => router.push("/settings/notifications")}
-          />
-        </Section>
+        {/* A browser has no notifications of its own to set. */}
+        {Platform.OS !== "web" && (
+          <Section title="Related settings">
+            <NavigationRow
+              label="iPhone notifications"
+              icon="notification"
+              onPress={() => router.push("/settings/notifications")}
+            />
+          </Section>
+        )}
         {relatedSettings}
         {needsReview && (
           <Action

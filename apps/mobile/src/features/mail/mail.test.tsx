@@ -955,7 +955,7 @@ it("tells an empty inbox, an unconnected account and a failed read apart", async
   h.accounts.mockResolvedValue({ accounts: [] });
   render(wrap(<InboxRoute />));
   expect(await screen.findByText("Your inbox starts here")).toBeTruthy();
-  expect(screen.getByText("Connect a mailbox in Settings to see your messages.")).toBeTruthy();
+  expect(screen.getByText("Connect a mailbox to see your messages.")).toBeTruthy();
 
   cleanup();
   client.clear();
@@ -1403,9 +1403,7 @@ it("lists each account's mailboxes and switches between them", async () => {
 it("tells missing accounts, unsynced accounts and a failed mailbox read apart", async () => {
   h.accounts.mockResolvedValue({ accounts: [] });
   render(wrap(<MailboxesRoute />));
-  expect(
-    await screen.findByText("Connect a mailbox in Settings to see your messages."),
-  ).toBeTruthy();
+  expect(await screen.findByText("Connect a mailbox to see your messages.")).toBeTruthy();
 
   cleanup();
   client.clear();
@@ -1424,7 +1422,7 @@ it("tells missing accounts, unsynced accounts and a failed mailbox read apart", 
   h.accounts.mockResolvedValueOnce({ accounts });
   render(wrap(<MailboxesRoute />));
   expect(await screen.findByText("Mailboxes aren’t available")).toBeTruthy();
-  expect(screen.queryByText("Connect a mailbox in Settings to see your messages.")).toBeNull();
+  expect(screen.queryByText("Connect a mailbox to see your messages.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("button", { name: "Receipts" })).toBeTruthy();
 });

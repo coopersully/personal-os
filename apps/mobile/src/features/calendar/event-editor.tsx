@@ -392,9 +392,10 @@ function EventForm({
   const suggestion =
     event || locked ? null : titleSuggestion(draft.title, draft, new Date(), timeZone);
   const calendarOptions = useCalendarOptions(calendars);
-  const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
+  // A time that does not exist or runs backwards still has a zone with a name.
+  const startZone = timeZoneName(timeZone, span?.startsAt ?? new Date().toISOString());
   const zoneLabel =
-    span && timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
+    !span || timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
   const footnote = [
     draft.allDay ? null : `Times are in ${zoneLabel}.`,
     event?.recurrence.length ? "Changes apply to every occurrence." : null,

@@ -100,8 +100,18 @@ const standaloneNames: Record<string, string> = {
   "/mail/managed": "Mail",
 };
 
+const mailViews: Record<string, string> = {
+  unread: "Unread",
+  starred: "Starred",
+  snoozed: "Snoozed",
+  sent: "Sent",
+  drafts: "Drafts",
+};
+
 /** The title for a location, or null where the page draws its own (editors, detail screens). */
-export function shellPageTitle(path: string, mac: boolean): string | null {
+export function shellPageTitle(path: string, mac: boolean, view?: string): string | null {
+  // Mail keeps its folders at one address, told apart by `view`.
+  if (path === "/mail" && view && Object.hasOwn(mailViews, view)) return mailViews[view] as string;
   if (Object.hasOwn(standaloneNames, path)) return standaloneNames[path] as string;
   const [first = "", second] = path.split("/").filter(Boolean);
   const workspace = path === "/" ? "today" : first;

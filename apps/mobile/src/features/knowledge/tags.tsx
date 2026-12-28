@@ -121,7 +121,7 @@ export function MemoryTags({ api, access, retain, changed }: Props) {
                 label="Merge into"
                 value={into}
                 onChange={setInto}
-                placeholder="family"
+                placeholder="Tag name"
                 disabled={commands.busy}
               />
               <SettingsActionRow

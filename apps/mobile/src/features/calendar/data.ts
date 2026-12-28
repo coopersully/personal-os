@@ -499,6 +499,8 @@ export function useCalendarEvent(id: string | undefined) {
     queryKey: ["calendar", owner, epoch, "event", id],
     queryFn: () => api.getEvent(id as string),
     enabled: !!owner && !!id,
+    // The page itself says that the event is gone, and trying again can't bring it back.
+    meta: { showsNotFound: true },
     // A deleted event will not come back; other failures keep the client's usual retries.
     retry: (failures, error) => {
       if (isNotFound(error)) return false;

@@ -214,6 +214,7 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                       .join(", ")}
                     accessibilityHint={freshness.attention ? freshness.label : undefined}
                     accessibilityState={{ checked }}
+                    aria-checked={checked}
                     onPress={() =>
                       void show(
                         checked

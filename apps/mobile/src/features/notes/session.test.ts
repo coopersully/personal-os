@@ -64,6 +64,17 @@ afterEach(() => void vi.useRealTimers());
 const pause = (ms = saveAfterMs) => vi.advanceTimersByTimeAsync(ms);
 
 describe("saving", () => {
+  it("keeps the last letters on the device when the window closes mid-word", () => {
+    const { state, kept, open } = server(page());
+    const session = open({ note: page() });
+    session.keepNow();
+    expect(kept.size).toBe(0);
+    session.change({ blocks: [text("a", "one two")] }, "a");
+    session.keepNow();
+    expect(JSON.stringify(kept.get(id))).toContain("one two");
+    expect(state.saves).toBe(0);
+  });
+
   it("sends a pause in typing once and keeps the words on the device until then", async () => {
     const { state, kept, open } = server(page());
     const session = open({ note: page() });

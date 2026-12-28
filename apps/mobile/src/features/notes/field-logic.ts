@@ -64,7 +64,9 @@ export function sortPages(
       const at = field.options?.findIndex(({ id }) => id === value) ?? -1;
       return at < 0 ? null : at;
     }
-    return valueWords(field, value).toLocaleLowerCase("en-US") && String(value);
+    // Dates keep their own form, which sorts by time; words ignore capitals.
+    const words = valueWords(field, value).toLocaleLowerCase("en-US");
+    return words && (field.type === "date" ? String(value) : words);
   };
   const by = view.descending ? -1 : 1;
   return [...pages].sort((one, two) => {

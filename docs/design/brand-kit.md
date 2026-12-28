@@ -109,7 +109,7 @@ EB Garamond, upright, plain italic and large variants are retired; don't use the
 
 **Icons you can pick.** On iPhone, Settings, Look offers 24 app icons. Graphite stays the default and
 the only mark nohmi uses for itself; the rest are the person's choice for their own Home Screen, so
-they never appear in the App Store listing, on the website or in the product. Cooper asked for them on
+they never appear in the App Store listing or stand for nohmi on the website or in the product. Cooper asked for them on
 December 25, 2026, creative but close to the simple brand. Twelve are the n with a single idea in
 two or three colors, not a recolor and not a scene, and they have to hold up at 60 points. A material
 such as paper or walnut may show light and shadow; everything else stays flat.

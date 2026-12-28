@@ -24,7 +24,10 @@ const steps = [
     detail: "If you don’t see it, tap the menu button beside the address first.",
   },
   { title: "Tap Add to Home Screen", detail: "It may be under View More." },
-  { title: "Tap Add", detail: "Then come back here for the next one." },
+  {
+    title: "Leave Open as Web App on, then tap Add",
+    detail: "Then come back here for the next one.",
+  },
 ];
 
 function StepNumber({ value }: { value: number }) {
@@ -100,7 +103,7 @@ export function WorkspaceIconsScreen() {
           />
         ))}
       </RowGroup>
-      <PageNote text="The first time you tap a new icon, your iPhone may ask to open nohmi. Tap Open. To remove an icon, press and hold it." />
+      <PageNote text="With Open as Web App off, Safari asks each time before it opens nohmi. To remove an icon, press and hold it." />
     </PhonePage>
   );
 }

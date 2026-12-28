@@ -1,0 +1,17 @@
+# Keep deploys moving when GitHub has no Apple silicon Mac
+
+Outcome: a change merged to main deploys as soon as GitHub has a Mac, without anyone re-running CI.
+
+On December 28, 2026, six main CI runs in a row (05c4a546 to d0ad9acd) failed only because
+`Desktop (macos-15)` got no machine in 15 minutes: "The job was not acquired by Runner of type hosted
+even after multiple attempts". Production stayed on 739d75a5. Other projects report the same shortage.
+
+- [x] Every 10 minutes, `retry-missing-runner.yml` looks at the newest push to main. If the only
+  thing wrong is a job that never got a machine, it runs that job again. A job that ran and failed
+  keeps its result.
+- [ ] Watch it bring a real main run back, and production deploy.
+
+Tried and dropped: running the job on GitHub's Intel Macs
+([run](https://github.com/coopersully/personal-os/actions/runs/52345606269/job/161900052359)). The builds
+and Rust tests pass, but the Swift tests that draw the desktop pet crash there ("Target device
+architecture is nil"), and skipping them would lose coverage.

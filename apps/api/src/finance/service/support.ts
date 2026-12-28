@@ -50,7 +50,11 @@ import { payrollSourceLabel } from "../merchant-identity.js";
 import { oneQuestionPerPerson } from "../person-payment.js";
 import { isIncomeCategory } from "../planning.js";
 import type { createFinanceProviderItemService } from "../provider-item-service.js";
-import { freeUpkeepQuestionSlots, nextUpkeepQuestions } from "../question-limit.js";
+import {
+  freeUpkeepQuestionSlots,
+  nextUpkeepQuestions,
+  recentQuestionSince,
+} from "../question-limit.js";
 import type { loadRulePreviews } from "../rule-preview.js";
 
 export type MaintenanceMutationAttribution = {
@@ -634,6 +638,7 @@ export async function upkeepQuestionsToAsk(
   userId: string,
   candidateId: string,
   items: Array<typeof financeMaintenanceCandidateItems.$inferSelect>,
+  at: Date,
 ): Promise<ReadonlySet<string>> {
   const rows = items.flatMap((item) => {
     const payload = item.privatePayload as {
@@ -653,6 +658,7 @@ export async function upkeepQuestionsToAsk(
       amount: financeTransactions.amount,
       id: financeTransactions.id,
       merchant: financeTransactions.merchant,
+      date: financeTransactions.transactionDate,
     })
     .from(financeTransactions)
     .where(
@@ -686,12 +692,14 @@ export async function upkeepQuestionsToAsk(
   );
   const isWaiting = (row: (typeof rows)[number]) =>
     waitingQuestions.has(row.question) || askedTransactions.has(row.transactionId);
+  const since = recentQuestionSince(at);
   const fresh = rows
     .filter((row) => !isWaiting(row))
     .map((row) => ({
       id: row.id,
       impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,
       merchant: transactionById.get(row.transactionId)?.merchant ?? "",
+      recent: (transactionById.get(row.transactionId)?.date ?? since).slice(0, 10) >= since,
     }));
   const askedApps = await tx
     .selectDistinct({ merchant: financeTransactions.merchant })

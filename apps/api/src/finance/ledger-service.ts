@@ -21,6 +21,7 @@ import type {
 } from "@personal-os/domain";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { closeAnsweredReviews } from "./answered-reviews.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
@@ -443,6 +444,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
               await classifyOwnedTransaction(tx, before, category, context, classification, now),
             );
           }
+          await closeAnsweredReviews(tx, context.userId, now(), { ids });
           return completedResult(
             changed,
             `Classified ${changed.length} transactions.`,
@@ -541,6 +543,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
           );
           const { saved, allocations } = await save();
           const timestamp = now();
+          await closeAnsweredReviews(tx, context.userId, timestamp, { ids: [saved.id] });
           await tx.insert(financeTransactionRevisions).values({
             changes: {
               allocationIds: allocations.map((row) => row.id),

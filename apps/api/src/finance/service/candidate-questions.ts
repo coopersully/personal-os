@@ -164,7 +164,7 @@ export function createFinanceCandidateQuestions(
           )
           .orderBy(financeMaintenanceCandidateItems.ordinal);
         const activeReviewIds = new Set<string>();
-        const askable = await upkeepQuestionsToAsk(tx, input.userId, candidate.id, items);
+        const askable = await upkeepQuestionsToAsk(tx, input.userId, candidate.id, items, now());
         let deferred = 0;
         for (const item of items) {
           const payload = item.privatePayload as {

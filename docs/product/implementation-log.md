@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-28 — Finance stops keeping questions nobody needs to answer
+
+- When a person or an agent sorts a transaction, the question about what it was closes with it. Upkeep closes
+  the ones left open before this change.
+- The limit of 25 waiting upkeep questions now covers questions asked before the limit existed. Upkeep takes
+  back the rest and asks again as answers free places. The transactions stay marked for review.
+- Recent charges are asked about first, then older merchants once each. See the
+  [checklist](../issues/finance-review-backlog.md).
+
 ## 2026-12-28 — Upkeep finishes when a payment is pending
 
 - A pending payment on a checking account no longer fails Finance upkeep. The run finishes and names

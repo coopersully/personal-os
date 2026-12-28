@@ -10,7 +10,7 @@ workspace icons.
 - [x] Picker in Settings, Look, with a ring around the current icon
 - [x] Icon sets and their names added to the Xcode project on every prebuild
 - [x] Built in Xcode for the simulator, with every icon set in the app
-- [ ] Changed on a simulator
+- [x] Changed on a simulator, and back to Graphite; the ring is right after a relaunch
 - [ ] In a build on Cooper's iPhone
 
 ## Workspaces on the Home Screen
@@ -20,7 +20,21 @@ workspace icons.
 - [x] The same guide on the public site at `/home-screen/`
 - [x] Both paths kept on nohmi.xyz when the app moves to app.nohmi.xyz
 - [x] Mail added from Safari on iOS 27: right icon and name, and the steps name the buttons iOS shows
-- [ ] Opened from the Home Screen on a simulator, with "Open as Web App" on and off
+- [x] Opened from the Home Screen on a simulator, with "Open as Web App" on (no prompt) and off (Safari
+      asks each time)
+
+## Workspace icons that look like apps
+
+Cooper asked for these on December 28, 2026, and chose from
+[three directions](https://claude.ai/artifact/Jd6BB7u1MDjiMNzjXLGoXD): Solid is the default and Sun is
+available too.
+
+- [x] Solid and Sun drawn for Today, Mail, Tasks, Calendar, Finances and Notes
+- [x] Both sets in the app icon picker; Solid replaces the first Mail, Tasks, Calendar and Finances
+- [x] A Solid or Sun choice on the Workspace icons page, and both sets on `/home-screen/`
+- [x] `/open/<workspace>/` wears Solid, so an address someone already added still works
+- [ ] In a build on Cooper's iPhone
+- [ ] Next, once Cooper says go: notifications that name their workspace and show its icon
 
 ## Acceptance
 

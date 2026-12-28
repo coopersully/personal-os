@@ -972,6 +972,10 @@
 .public-prose a:focus-visible {
   background: var(--accent);
 }
+.public-prose h3:has(+ .public-home-icons) {
+  margin: 1.25rem 0 0;
+  font-weight: 600;
+}
 .public-prose .public-home-icons {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));

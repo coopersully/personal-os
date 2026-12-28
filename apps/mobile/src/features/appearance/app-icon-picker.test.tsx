@@ -99,6 +99,14 @@ it("has opaque 1024-point artwork and a picture for every icon", () => {
     expect(existsSync(join(root, "assets/app-icons", `${id}.png`))).toBe(true);
 });
 
+it("has a picture for every icon, and both sets of every workspace", async () => {
+  const { appIcons } = await import("./app-icons");
+  expect(appIcons.filter(({ picture }) => picture === undefined)).toEqual([]);
+  const ids = appIcons.map(({ id }) => id);
+  for (const workspace of ["Today", "Mail", "Tasks", "Calendar", "Finances", "Notes"])
+    expect(ids).toEqual(expect.arrayContaining([workspace, `${workspace}Sun`]));
+});
+
 it("adds an icon set for each one and lists every name", () => {
   const plugin = createRequire(import.meta.url)(join(root, "plugins/with-app-icons.cjs")) as {
     alternates: string[];

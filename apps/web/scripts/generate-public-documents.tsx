@@ -22,8 +22,8 @@ import { guideChapters, legacyGuideChapters } from "../src/features/public-site/
 import {
   homeScreenAsset,
   homeScreenPage,
+  homeScreenPages,
   homeScreenPaths,
-  homeScreenWorkspaces,
 } from "../src/features/public-site/home-screen.js";
 import { LandingPage } from "../src/features/public-site/landing-page.js";
 import { publicDocuments } from "../src/features/public-site/layout.js";
@@ -237,8 +237,7 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
       `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>The nohmi guide · nohmi</title><meta name="robots" content="noindex"><link rel="canonical" href="${origin}/docs/guide/"><meta http-equiv="refresh" content="0; url=${target}"></head><body><p><a href="${target}">This guide moved. Continue to the nohmi guide.</a></p></body></html>\n`,
     );
   }
-  for (const workspace of homeScreenWorkspaces)
-    pages.set(`open/${workspace.id}`, homeScreenPage(workspace));
+  for (const entry of homeScreenPages) pages.set(`open/${entry.page}`, homeScreenPage(entry));
   return pages;
 }
 
@@ -352,9 +351,9 @@ async function requiredStaticFiles(): Promise<string[]> {
     "/brand/og.jpg",
     `/${landingSlug}/index.html`,
     ...activeCardPreviewFiles,
-    ...homeScreenWorkspaces.flatMap(({ id }) => [
-      homeScreenAsset(`${id}.png`),
-      homeScreenAsset(`${id}.webmanifest`),
+    ...homeScreenPages.flatMap(({ page }) => [
+      homeScreenAsset(`${page}.png`),
+      homeScreenAsset(`${page}.webmanifest`),
     ]),
     ...manifest.icons.map((icon) => icon.src),
   ];

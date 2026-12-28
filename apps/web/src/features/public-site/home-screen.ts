@@ -1,17 +1,27 @@
-// Workspace icons for a person's Home Screen. Each `/open/<id>/` page wears that workspace's icon
+// Workspace icons for a person's Home Screen. Each `/open/<page>/` page wears that workspace's icon
 // and opens the nohmi iPhone app there, so adding the page puts the workspace beside other apps.
 // The guide that lists them is content/public/home-screen.html.
 
-/** `id` is both the page and the workspace's path, on the web and in the app. */
-export const homeScreenWorkspaces = [
+/** `id` is the workspace's path, on the web and in the app. */
+const workspaces = [
   { id: "today", label: "Today" },
   { id: "mail", label: "Mail" },
   { id: "tasks", label: "Tasks" },
   { id: "calendar", label: "Calendar" },
   { id: "finances", label: "Finances" },
+  { id: "notes", label: "Notes" },
 ] as const;
 
-export const homeScreenPaths = homeScreenWorkspaces.map(({ id }) => `open/${id}`);
+/**
+ * One page per icon, because iOS takes the icon from the page being added. Solid is the default and
+ * keeps the plain address, `/open/mail/`. Sun is `/open/mail-sun/` and opens the same workspace.
+ */
+export const homeScreenPages = [
+  ...workspaces.map((workspace) => ({ ...workspace, page: workspace.id as string })),
+  ...workspaces.map((workspace) => ({ ...workspace, page: `${workspace.id}-sun` })),
+];
+
+export const homeScreenPaths = homeScreenPages.map(({ page }) => `open/${page}`);
 
 /** Icons and manifests are committed; `pnpm app-icons` in apps/mobile draws the icons. */
 export const homeScreenAsset = (file: string) => `/brand/home-screen/${file}`;
@@ -56,8 +66,8 @@ a{color:var(--soft)}
 .launch{display:contents}`;
 
 /** One workspace's page: complete on its own, so it opens at once on a phone. */
-export function homeScreenPage({ id, label }: (typeof homeScreenWorkspaces)[number]): string {
-  const icon = homeScreenAsset(`${id}.png`);
+export function homeScreenPage({ id, label, page }: (typeof homeScreenPages)[number]): string {
+  const icon = homeScreenAsset(`${page}.png`);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -68,7 +78,7 @@ export function homeScreenPage({ id, label }: (typeof homeScreenWorkspaces)[numb
 <meta name="apple-mobile-web-app-title" content="${label}">
 <link rel="icon" href="${icon}" type="image/png">
 <link rel="apple-touch-icon" href="${icon}">
-<link rel="manifest" href="${homeScreenAsset(`${id}.webmanifest`)}">
+<link rel="manifest" href="${homeScreenAsset(`${page}.webmanifest`)}">
 <style>${styles}</style>
 <script>${homeScreenScript(id)}</script>
 </head>
@@ -79,7 +89,7 @@ export function homeScreenPage({ id, label }: (typeof homeScreenWorkspaces)[numb
 <ol>
 <li>Tap Share in Safari. If you don’t see it, tap the menu button beside the address first.</li>
 <li>Tap Add to Home Screen. It may be under View More.</li>
-<li>Tap Add.</li>
+<li>Leave Open as Web App on, then tap Add.</li>
 </ol>
 <a href="/home-screen/">All workspace icons</a>
 </main>

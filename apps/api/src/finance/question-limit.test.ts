@@ -27,6 +27,18 @@ describe("nextUpkeepQuestions", () => {
     expect(nextUpkeepQuestions(payments, (item) => item.merchant, 5)).toEqual([payments[0]]);
   });
 
+  it("asks about recent charges first, then about older merchants once each", () => {
+    const history = [
+      { ...row("old-large", "Dentist", 9_000), recent: false },
+      { ...row("old-again", "Dentist", 8_000), recent: false },
+      { ...row("old-known", "Market", 7_000), recent: false },
+      { ...row("new-small", "Market", 10), recent: true },
+      { ...row("new-again", "Market", 5), recent: true },
+    ];
+    const ids = nextUpkeepQuestions(history, (item) => item.merchant, 5).map((item) => item.id);
+    expect(ids).toEqual(["new-small", "new-again", "old-large"]);
+  });
+
   it("asks nothing when no place is free", () => {
     expect(pick(0)).toEqual([]);
     expect(pick(-4)).toEqual([]);

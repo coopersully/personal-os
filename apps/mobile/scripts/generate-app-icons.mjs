@@ -1,13 +1,14 @@
 // Draws the app icons a person can pick in Settings, Look, from app-icons/artwork.mjs:
 //   app-icons/<id>.png          1024px, opaque, for the asset catalog (plugins/with-app-icons.cjs)
 //   assets/app-icons/<id>.png   180px, the picture in the picker
-//   apps/web/public/brand/home-screen/<workspace>.png   512px, for the pages that put a workspace
+//   apps/web/public/brand/home-screen/<page>.png        512px, for the pages that put a workspace
 //                               on the Home Screen (apps/web/src/features/public-site/home-screen.ts)
 // Graphite is the app's own icon (assets/icon.png), so it only needs the small picture.
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { drawAppIcons } from "../app-icons/artwork.mjs";
+import { drawWorkspaceIcons } from "../app-icons/workspaces.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const mobile = resolve(root, "apps/mobile");
@@ -25,13 +26,10 @@ const catalog = JSON.parse(await readFile(resolve(mobile, "app-icons/catalog.jso
 const artwork = drawAppIcons({ serif, walnut });
 const graphite = await readFile(resolve(root, "apps/web/public/icon-maskable.svg"), "utf8");
 
-const workspaceIcons = {
-  Sunrise: "today",
-  Mail: "mail",
-  Tasks: "tasks",
-  Calendar: "calendar",
-  Finances: "finances",
-};
+/** A workspace's Home Screen page, by icon id: Mail is /open/mail/ and MailSun is /open/mail-sun/. */
+const workspaceIcons = Object.fromEntries(
+  Object.keys(drawWorkspaceIcons()).map((id) => [id, id.replace("Sun", "-sun").toLowerCase()]),
+);
 
 const browser = await chromium.launch(
   process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},

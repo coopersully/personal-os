@@ -107,15 +107,19 @@ extension WidgetArt {
     var color: ArtColor
   }
 
-  /// Two by two: a solid disc where something waits, an open one where nothing does, and a broken
-  /// one where nohmi couldn't look.
+  /// A solid disc where something waits, an open one where nothing does, and a broken one where
+  /// nohmi couldn't look, each over its name. Two by two, or in one row where there is room.
   static func discs(_ discs: [Disc], _ c: ArtCanvas, ink: ArtColor, plain: Bool) -> [ArtMark] {
-    let rows = (discs.count + 1) / 2
+    let columns = c.width > 250 ? max(1, discs.count) : 2
+    let rows = (discs.count + columns - 1) / columns
+    let r = c.isTall ? 24.0 : columns > 2 ? 17 : 12
+    let size = c.isTall ? 14.0 : columns > 2 ? 12.5 : 10.5
+    let foot = c.isTall ? c.height * 0.62 : c.height - (columns > 2 ? 30 : 13)
     return discs.enumerated().flatMap { index, disc -> [ArtMark] in
-      let x = 27 + Double(index % 2) * (c.width - 24) / 2
-      let y = c.height - 26 - Double(rows - 1 - index / 2) * 34
-      return mark(disc, x: x, y: y, r: 12, ink: ink, plain: plain) + [
-        .text(disc.name, x + 17, y + 4, 11, ink, anchor: .leading, width: c.width / 2 - 34)
+      let x = (Double(index % columns) + 0.5) * c.width / Double(columns)
+      let name = foot - Double(rows - 1 - index / columns) * 46
+      return mark(disc, x: x, y: name - size - 3 - r, r: r, ink: ink, plain: plain) + [
+        .text(disc.name, x, name, size, ink, width: c.width / Double(columns) - 8)
       ]
     }
   }

@@ -112,15 +112,19 @@ struct FinanceStory {
     var color: ArtColor
     var id: String { "\(route)" }
   }
-  /// What is left, the next bill and the goal. Nothing on a locked screen, or when nohmi can't tell.
+  /// What is left (unless the verdict just said it), the next bill and the goal. Nothing on a locked
+  /// screen, or when nohmi can't tell.
   var facts: [Fact] {
     guard !hidden, glance.state.showsAmounts else { return [] }
     var facts: [Fact] = []
-    if let left = glance.leftToSpend, glance.categories.contains(where: { $0.budgetCents > 0 }) {
+    if let left = glance.leftToSpend, glance.categories.contains(where: { $0.budgetCents > 0 }),
+      case let amount = FinanceMoney.leftOrOver(
+        cents: left.amountCents, currencyCode: glance.currencyCode, locale: locale),
+      verdict().detail?.hasPrefix(amount) != true
+    {
       facts.append(
         Fact(
-          title: FinanceMoney.leftOrOver(
-            cents: left.amountCents, currencyCode: glance.currencyCode, locale: locale),
+          title: amount,
           detail: FinanceGlanceText.untilPhrase(
             left, now: now, timeZone: timeZone, locale: locale), route: .budget,
           color: ArtColor(0x0fa06b)))

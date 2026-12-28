@@ -197,6 +197,12 @@ struct WidgetPicture<Extra: View>: View {
         // A placeholder has no answer yet, so it shows no drawing.
         if !redaction.contains(.placeholder) {
           WidgetArtView(marks: story.art(canvas, plain), scale: scale)
+            // A tinted sheet lets what is under it through, so there the drawing stops at its edge.
+            .frame(
+              width: plain && artBeside > 0 ? frame(canvas.width) : nil,
+              height: plain && artCovered > 0 ? frame(canvas.floor) : nil
+            )
+            .clipped()
             // Where the redaction is known, the story has already drawn what may be seen.
             .privacySensitive(
               (story.titleIsPrivate || story.detailIsPrivate) && !redaction.contains(.privacy))

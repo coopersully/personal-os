@@ -116,6 +116,29 @@ final class WidgetStoryTests: XCTestCase {
       FinanceMoney.shortLeftOrOver(cents: -1_201, currencyCode: "USD", locale: locale), "$13 over")
   }
 
+  func testALargeVerdictListsWhatIsBehindItOnce() {
+    // "$310 left until Jan 22" is already said over the hill.
+    XCTAssertEqual(finance().facts.map(\.title), ["Internet, $65", "Summer trip"])
+    let tight = finance(.headsUp) { $0.reason = "Rent lands before payday" }
+    XCTAssertEqual(tight.facts.map(\.title), ["$310 left", "Internet, $65", "Summer trip"])
+    XCTAssertTrue(finance(hidden: true).facts.isEmpty)
+    XCTAssertTrue(finance(.cantTell).facts.isEmpty)
+  }
+
+  func testATallSkyKeepsClearOfTheSheet() {
+    for canvas in [
+      ArtCanvas(width: 364, height: 220, covered: 22), ArtCanvas(width: 356, height: 382, beside: 22),
+    ] {
+      let sky = WidgetArt.daySky(
+        .init(from: 7, to: 23, now: 10, bars: [], free: [], top: 64, barLift: 58, barHeight: 30,
+          plain: false), canvas)
+      for mark in sky {
+        if case .text(let text) = mark.shape { XCTAssertLessThan(text.at.y, canvas.floor) }
+      }
+      XCTAssertFalse(sky.isEmpty)
+    }
+  }
+
   func testNextBillAndGoalWords() {
     XCTAssertEqual(finance().nextBill().title, "Internet, $65")
     XCTAssertEqual(finance().nextBill().detail, "Due Friday. You\u{2019}re covered.")

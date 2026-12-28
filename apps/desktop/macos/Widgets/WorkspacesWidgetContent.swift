@@ -16,7 +16,8 @@ struct WorkspacesContent: View {
 
   var body: some View {
     let lines = WorkspaceLine.lines(glance, now: now, stale: stale)
-    if family == .systemSmall || !showsWords || lines.isEmpty {
+    // With nothing checked there is nothing to list, only which ones are unknown.
+    if family == .systemSmall || !showsWords || lines.allSatisfy({ $0.count == nil }) {
       WidgetPicture(
         story: WorkspacesStory.small(lines, glance, now: now, stale: stale), family: family)
     } else {

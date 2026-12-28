@@ -231,6 +231,8 @@ func pvWorkGlance(clear: Bool = false) -> TodayGlance {
     Shot("all stale M", pvM, w(pvWorkGlance(), .systemMedium, stale: true)),
     Shot("all tinted M", pvM, tinted(w(pvWorkGlance(), .systemMedium))),
     Shot("all locked", pvS, w(pvWorkGlance(), .systemSmall, words: false).redacted(reason: .privacy)),
+    Shot("all locked M", pvM, w(pvWorkGlance(), .systemMedium, words: false).redacted(reason: .privacy)),
+    Shot("all stale L", pvL, w(pvWorkGlance(), .systemLarge, stale: true)),
     Shot("verdict L locked", pvL, fin(.verdict, .systemLarge).redacted(reason: .privacy)),
     Shot("left L locked", pvL, fin(.leftToSpend, .systemLarge).redacted(reason: .privacy)),
     Shot("habits L stale", pvL, h(.ready(habits, stale: true), .systemLarge)),

@@ -9,6 +9,7 @@ import {
   workspacePages,
 } from "../navigation/workspace-pages";
 import { motion } from "../theme";
+import { KeptRoom } from "./kept-room";
 
 /** Pages with no place in the bar that are there once, like the ones in it. */
 const once: Partial<Record<WorkspaceWithPages, readonly string[]>> = { mail: ["compose"] };
@@ -32,7 +33,9 @@ export function WorkspaceTabs({ workspace }: { workspace: WorkspaceWithPages }) 
       screenOptions={{ headerShown: false, animation: "fade", animationDuration: motion.fade }}
       screenLayout={({ route, children }: { route: { name: string }; children: ReactElement }) => (
         // Without a page of its own on screen, the workspace says whether this is shown.
-        <ShownPage shown={page === null || route.name === page}>{children}</ShownPage>
+        <ShownPage shown={page === null || route.name === page}>
+          <KeptRoom>{children}</KeptRoom>
+        </ShownPage>
       )}
     >
       {kept.map((name) => (

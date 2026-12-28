@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   /** The workspace the tabs themselves have open. */
   open: "index",
   fades: [] as { value: number; to: number; duration: number; delay?: number }[],
+  easing: undefined as undefined | ((t: number) => number),
 }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -40,16 +41,17 @@ vi.mock("react-native", async () => ({
   // This stage is only on iPhone.
   Platform: { OS: "ios" },
   AppState: h.app,
-  Easing: { out: () => 0, quad: 0 },
+  Easing: { out: () => (t: number) => t, quad: 0 },
   Animated: {
     Value: class {
       constructor(public value: number) {}
     },
     timing: (
       item: { value: number },
-      { toValue: to, duration, delay }: Record<string, number>,
+      { toValue: to, duration, delay, easing }: Record<string, number>,
     ) => ({
       start: () => {
+        if (duration) h.easing = easing as unknown as (t: number) => number;
         h.fades.push({
           value: item.value,
           to: to as number,
@@ -65,6 +67,11 @@ vi.mock("expo-router", () => ({
   router: { replace: h.replace, prefetch: h.prefetch },
   usePathname: () => h.path,
 }));
+vi.mock("react-native-safe-area-context", async () => {
+  const { createContext, useContext } = await import("react");
+  const SafeAreaInsetsContext = createContext({ top: 0, bottom: 0 });
+  return { SafeAreaInsetsContext, useSafeAreaInsets: () => useContext(SafeAreaInsetsContext) };
+});
 vi.mock("../navigation/access", () => ({
   grantedScreens:
     () =>
@@ -192,15 +199,17 @@ it("fades only the upper of the two pages, because iOS stacks them in menu order
   // A page that is still fading in when it becomes the lower one is made solid.
   expect(go("tasks")).toEqual([
     { from: 1, to: 1, duration: 0 },
-    { from: 1, to: 0, duration: 180 },
+    { from: 1, to: 0, duration: 230 },
   ]);
+  // It waits, still solid, for the few frames iOS needs to put the page under it back.
+  expect([0, 0.2, 1].map((time) => h.easing?.(time))).toEqual([0, 0, 1]);
   expect(all()).toEqual([1, 1, 0, 0, 0]);
   // Drawing the same page again fades nothing.
   expect(go("tasks")).toEqual([]);
   // The page that is left is still drawn when the fade ends.
   const kept = () =>
     tabs().screenOptions({ route: { name: "mail" } }).transitionSpec.config.duration;
-  expect(kept()).toBeGreaterThan(180);
+  expect(kept()).toBeGreaterThan(230);
   setMotionStill(true);
   // With Reduce Motion the tabs swap the pages, and the old one stays solid until it is gone.
   expect(go("index")).toEqual([

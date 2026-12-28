@@ -88,7 +88,7 @@ Anything else appears without motion.
 | Finances is opened for the first time and the answer takes a second | Gray-green sky with bars where the words go. Then the sky clears to green and the words pop |
 | Spending is opened again after ten minutes | The last numbers, at once. The new ones replace them |
 | A question might be waiting | Nothing until there is one |
-| A read takes five seconds | The placeholder, with “Still loading…” under it |
+| A read takes five seconds | The placeholder, with “Still loading…” over it, so nothing below moves |
 | A read fails | The plain gray sky or an alert with **Retry**, never an endless placeholder |
 
 ### Rules
@@ -123,7 +123,7 @@ Anything else appears without motion.
 
 | Moment | Use | Time |
 | --- | --- | --- |
-| Another workspace opens | `WorkspaceStage` fades the upper of the two pages: iOS stacks them in menu order, so the new page fades in over the last one, or the last one fades out over it | 180 ms |
+| Another workspace opens | `WorkspaceStage` fades the upper of the two pages: iOS stacks them in menu order, so the new page fades in over the last one, or the last one fades out over it | 180 ms, and 50 ms solid first when the last one fades out |
 | A page opens, or its answer arrives | `KeyElement`: up 12 points and from 90% with a slight overshoot | 340 ms, the drawing 60 ms after the words |
 | Content replaces a `Placeholder` | `Arrive` in place of the block’s outer `View`, a fade in place. Shared cards, sections and rows already do | 320 ms, 30 ms between blocks |
 | A placeholder waits | `Pulse`, inside `Placeholder` | After 150 ms, in over 200 ms, then a slow breath |

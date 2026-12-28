@@ -76,12 +76,22 @@ export function Placeholder({
         )}
       </Pulse>
       {long && (
-        <Text
-          maxFontSizeMultiplier={1.6}
-          style={{ color: t.secondary, fontSize: 14, textAlign: "center", marginTop: spacing.md }}
+        // Over the shape, not under it, so what is below it doesn't move.
+        <View
+          style={{
+            position: "absolute",
+            bottom: spacing.sm,
+            alignSelf: "center",
+            borderRadius: radius.panel,
+            paddingHorizontal: spacing.md,
+            paddingVertical: 4,
+            backgroundColor: t.canvas,
+          }}
         >
-          Still loading…
-        </Text>
+          <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 14 }}>
+            Still loading…
+          </Text>
+        </View>
       )}
     </View>
   );

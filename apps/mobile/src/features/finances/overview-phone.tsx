@@ -334,7 +334,6 @@ export function OverviewPicturePage() {
       summary={summary}
       refreshScope={financeReads}
     >
-      {!words && !picture.detail && <Placeholder label="Checking your money" shape="card" />}
       {glance.isError && <ReadState query={glance}>{null}</ReadState>}
       <FinishFinanceSetup />
       {tight && <WhatWouldHelp today={today} until={left.untilDate} short={-left.amountCents} />}
@@ -350,6 +349,8 @@ export function OverviewPicturePage() {
       )}
       <PaydayRow />
       <Next today={today} tight={tight} />
+      {/* The verdict lands on the sky or over the page, so nothing may move when this goes. */}
+      {!words && !picture.detail && <Placeholder label="Checking your money" shape="card" />}
     </PictureScreen>
   );
 }

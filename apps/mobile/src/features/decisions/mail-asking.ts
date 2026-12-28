@@ -56,6 +56,8 @@ export function useMailDecisionCount() {
   );
   return {
     agent,
+    /** nohmi has answered, so a count of nothing means nothing. */
+    settled: !!agent.query.data && (agent.active || !!screening.data),
     count:
       (queue.deferrals.data ? queue.rows.length + written.length : 0) +
       (questions.data?.length ?? 0) +

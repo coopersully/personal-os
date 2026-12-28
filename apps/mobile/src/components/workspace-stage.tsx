@@ -9,6 +9,7 @@ import { ShownPage } from "../navigation/shown";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { ownerOf, workspaceOrder } from "../navigation/workspace-order";
 import { motion, useTheme } from "../theme";
+import { KeptRoom } from "./kept-room";
 import { motionIsStill } from "./motion";
 import { useFreshWorkspace, usePreloadedWorkspaces } from "./workspace-preload";
 
@@ -25,6 +26,14 @@ const opacityUnder = (name: string, open: string) =>
 
 /** The tabs keep the last page drawn for as long as their own animation runs, so it outlasts the fade. */
 const lingering = 120;
+/**
+ * iOS takes a few frames to put a page back. Until then the page over it stays solid, or the bare
+ * canvas would show through.
+ */
+const returning = 50;
+const ease = Easing.out(Easing.quad);
+const held = returning / (motion.fade + returning);
+const easeOnceBack = (t: number) => (t <= held ? 0 : ease((t - held) / (1 - held)));
 /** With Reduce Motion, the tabs take a page away on their own. It turns clear well after that. */
 const cleared = 1_000;
 
@@ -54,7 +63,9 @@ export function WorkspaceStage() {
       backBehavior="history"
       tabBar={(props) => <Opener {...props} opacity={opacity} />}
       screenLayout={({ route, children }: { route: { name: string }; children: ReactElement }) => (
-        <ShownPage shown={route.name === active}>{granted({ route, children })}</ShownPage>
+        <ShownPage shown={route.name === active}>
+          <KeptRoom>{granted({ route, children })}</KeptRoom>
+        </ShownPage>
       )}
       screenOptions={({ route }) => ({
         headerShown: false,
@@ -96,14 +107,16 @@ function Opener({
       const seen = name === open || name === from;
       if (!changes && !seen) continue;
       const still = motionIsStill();
+      const fades = changes && seen && !still;
+      const away = fades && !toValue;
       Animated.timing(value, {
         toValue,
         // Only the upper page fades. The lower one turns solid at once, as a quick second switch can
         // find it still fading in, and a page between them changes unseen.
-        duration: changes && seen && !still ? motion.fade : 0,
+        duration: fades ? motion.fade + (away ? returning : 0) : 0,
         // Clearing it at once would show nothing until iOS has put the page under it back.
         delay: still && name === from && !toValue ? cleared : 0,
-        easing: Easing.out(Easing.quad),
+        easing: away ? easeOnceBack : ease,
         useNativeDriver: true,
       }).start();
     }

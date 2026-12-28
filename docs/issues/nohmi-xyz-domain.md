@@ -14,26 +14,30 @@ must keep serving the API until review ends and testers have a newer build.
 - [x] iPhone and Mac sessions carry over to builds that use the new API name.
 - [x] Independent review. Its findings on build 21 links, saved Mac records, cutover order and
       rollback are fixed or recorded below.
-- [ ] Complete verification.
+- [x] Complete verification.
 
 ## Cutover
 
 Follow [Move a running host](../../deploy/mac-mini/README.md#move-a-running-host).
 
-- [ ] Add DNS and tunnel ingress for `api.nohmi.xyz` and `mcp.nohmi.xyz`.
-- [ ] Unload the controller before the merge, back up the runtime configuration and install the reviewed controller and gateway.
-- [ ] Set the new origins, then point `nohmi.xyz` and `www` at the tunnel and retire the parking
+- [x] Add DNS and tunnel ingress for `api.nohmi.xyz` and `mcp.nohmi.xyz`.
+- [x] Unload the controller before the merge, back up the runtime configuration and install the reviewed controller and gateway.
+- [x] Set the new origins, then point `nohmi.xyz` and `www` at the tunnel and retire the parking
       redirect. Keep the mail records.
-- [ ] Confirm no mail send is unconfirmed. Device-only website preferences and drafts kept in the
+- [x] Confirm no mail send is unconfirmed. Device-only website preferences and drafts kept in the
       browser do not move; this loss is accepted.
-- [ ] Check health, sign-in, agent connections, app links and redirects on both sets of names.
+- [x] Check health, existing agent connections, app-link files and redirects on both sets of names.
+      Production switched on December 25, 2026 with `ab3d3d617`.
+- [ ] Sign in on the new website with a real account.
 - [ ] Remind testers that new nohmi.xyz links open Safari until they have a newer iPhone build.
-- [ ] Ship iPhone and Mac builds that use the new names.
+- [x] Ship iPhone and Mac builds that use the new names. Mac 0.1.136 was released on December 28,
+      2026, and iPhone builds made since the move call `api.nohmi.xyz`.
 
 ## Provider settings
 
-- [ ] Register `https://api.nohmi.xyz/v1/connectors/google/callback` with Google, and the X
-      callback if used. Until then the callbacks stay on the previous API name, which still serves them.
+- [x] Register `https://api.nohmi.xyz/v1/connectors/google/callback` with Google. Registered on
+      December 28, 2026; production uses it from the next deploy.
+- [ ] Register the X callback if X is used. It stays on the previous API name, which still serves it.
 - [ ] Point the Twilio inbound address at the new API name. Both are accepted.
 - [ ] Verify nohmi.xyz with the email sender, then change the From address.
 

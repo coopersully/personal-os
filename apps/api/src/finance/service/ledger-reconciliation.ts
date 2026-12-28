@@ -12,6 +12,7 @@ import { and, eq, gt, gte, inArray, isNull, like, lte, or, sql } from "drizzle-o
 import { auditValues } from "../../audit.js";
 import { requireDatabaseRecord } from "../../database.js";
 import { AppError } from "../../errors.js";
+import { tidyFinanceReviews } from "../answered-reviews.js";
 import { observesCardPurchases, settleCardPayments } from "../card-payment.js";
 import type { FinanceMutationContext } from "../context.js";
 import {
@@ -776,6 +777,16 @@ export function createFinanceLedgerReconciliation(
         await applyConfirmedRules(userId, context, onProgress);
         await onProgress?.();
         await countPersonPayments(userId, context);
+        await tidyFinanceReviews(
+          db,
+          userId,
+          now(),
+          async (tx) => {
+            await lockReimbursementTopology(tx, userId);
+            await assertMaintenanceClaim(tx, context);
+          },
+          onProgress,
+        );
         return { ...reconciled, paired: reconciled.paired + paired };
       },
       async repairHeuristicTransfersForUser(

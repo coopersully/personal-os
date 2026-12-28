@@ -1,0 +1,4 @@
+    |     `- warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode
+/tmp/pv/mac/HabitsWidget.swift:29:5: warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode
+/tmp/pv/mac/NotesWidgets.swift:32:5: warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode
+/tmp/pv/mac/NotesWidgets.swift:33:5: warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode

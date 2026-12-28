@@ -1,0 +1,6 @@
+    |     `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |     `- warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode
+/tmp/pv/ios/HabitsWidget.swift:29:5: warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode
+/tmp/pv/ios/NotesWidgets.swift:32:5: warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode
+/tmp/pv/ios/NotesWidgets.swift:33:5: warning: expression is 'async' but is not marked with 'await'; this is an error in the Swift 6 language mode
+preview/IOS.swift:93:5: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions

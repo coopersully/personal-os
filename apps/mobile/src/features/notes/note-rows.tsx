@@ -13,7 +13,16 @@ import { openNote } from "./open";
 import { noteTitle } from "./queries";
 
 /** One page in a list. Holding it offers what the page's own menu does most. */
-export function NoteRow({ page, detail }: { page: NoteSummary; detail?: string }) {
+export function NoteRow({
+  page,
+  detail,
+  onOpen,
+}: {
+  page: NoteSummary;
+  detail?: string;
+  /** Runs as the page opens, for a list that closes with it. */
+  onOpen?: () => void;
+}) {
   const changes = useNoteChanges();
   const [moving, setMoving] = useState(false);
   const title = noteTitle(page);
@@ -47,7 +56,10 @@ export function NoteRow({ page, detail }: { page: NoteSummary; detail?: string }
         accessibilityValue={line}
         detail={<Preview line={line} hidden={page.private} />}
         leading={<NoteIcon page={page} />}
-        onPress={() => openNote(page.id)}
+        onPress={() => {
+          onOpen?.();
+          openNote(page.id);
+        }}
         hold={[
           pin,
           {

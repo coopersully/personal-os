@@ -1000,6 +1000,41 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       }),
     ]);
   });
+  it("keeps a bill's confirmed dates through a pause and resume", async () => {
+    const f = await fixture(false, "2026-03-08");
+    const actor = {
+      principal: {
+        userId: f.user.id,
+        actorId: f.user.id,
+        actorType: "user" as const,
+        scopes: new Set(["finances:write" as const]),
+      },
+      requestId: randomUUID(),
+    };
+    const read = () =>
+      f.service.listFinanceRecurringOccurrences(f.user.id, {
+        from: "2026-03-08",
+        to: "2026-03-08",
+      });
+    const bill = async () =>
+      (await read()).occurrences.filter((row) => row.source.id === f.obligation.id);
+    expect(await bill()).toHaveLength(1);
+    const set = async (status: "active" | "paused") => {
+      const row = await database.db.query.financeRecurringObligations.findFirst({
+        where: eq(financeRecurringObligations.id, f.obligation.id),
+      });
+      await f.service.updateRecurringObligation(
+        f.obligation.id,
+        { status, expectedRevision: row?.revision ?? 0 },
+        actor,
+      );
+    };
+    await set("paused");
+    expect(await bill()).toHaveLength(0);
+    await set("active");
+    expect(await bill()).toHaveLength(1);
+    expect((await read()).unavailableSources).toEqual([]);
+  });
   it("leaves a bill's dates to the person when its schedule had already stopped applying", async () => {
     const f = await fixture();
     await database.db

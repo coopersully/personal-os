@@ -213,12 +213,12 @@ beforeEach(() => {
 });
 it("saves only changed identity fields and leaves rejected drafts visible", async () => {
   render(<ProfileSettingsScreen />);
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jamie" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jamie" } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() =>
-    expect(h.save).toHaveBeenCalledWith({ displayName: "Jamie Morgan" }, "Profile updated"),
+    expect(h.save).toHaveBeenCalledWith({ displayName: "Jamie" }, "Profile updated"),
   );
-  expect((screen.getByLabelText("First name") as HTMLInputElement).value).toBe("Jamie");
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Jamie");
   expect(h.success).not.toHaveBeenCalled();
 });
 it("retains an invalid schedule and sends its failure through Sonner", () => {
@@ -263,7 +263,7 @@ it("renders Profile on Hermes without Intl.supportedValuesOf", () => {
   Object.defineProperty(Intl, "supportedValuesOf", { configurable: true, value: undefined });
   try {
     render(<ProfileSettingsScreen />);
-    expect(screen.getByLabelText("First name")).toBeTruthy();
+    expect(screen.getByLabelText("Name")).toBeTruthy();
   } finally {
     if (descriptor) Object.defineProperty(Intl, "supportedValuesOf", descriptor);
   }

@@ -34,6 +34,12 @@ a proposal. If a newer incomplete draft supersedes an older proposal, recovery p
 that latest draft, not approving the superseded proposal. It never asks to reapprove the previous month. Profile revisions can
 require a new proposal without erasing a previous approval.
 
+Approving a plan sets its month's category limits: each category gets the total of its spending lines, so
+the Budget page, buckets and pace measure against what was approved. A limit for a category the plan never
+mentions stays. A limit changed by hand afterwards wins until another plan is approved for that month. A
+category a replaced plan had set loses its limit when the new plan leaves it out, unless it was changed by
+hand. Plans approved before December 28, 2026 set no limits; their next approval does.
+
 Status keeps complete allocated resources and spending allocations distinct. Health and forecast
 comparisons use only the approved plan's spending allocations, never savings, debt, goals or buffer
 as spending limits. Legacy category-limit totals remain separately labeled and are not combined

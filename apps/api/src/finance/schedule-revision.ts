@@ -61,6 +61,16 @@ export function carrySchedule(
   return { from: scheduleTermsRevision(before), through: before.revision + 1 };
 }
 
+/**
+ * Pausing, resuming or ending something changes none of its terms, so its confirmed dates hold. One
+ * resumed after its next date went by has to be confirmed again: what came due meanwhile is unknown.
+ */
+export function carryThroughStatus(before: RecurringSource, status: string, today: string) {
+  const missed = !!before.nextExpectedDate && before.nextExpectedDate < today;
+  if (status === "active" && before.status !== "active" && missed) return null;
+  return { from: scheduleTermsRevision(before), through: before.revision + 1 };
+}
+
 /** Tax and benefit changes move take-home pay a little without making it a different paycheck. */
 export const payDrift = 0.08;
 

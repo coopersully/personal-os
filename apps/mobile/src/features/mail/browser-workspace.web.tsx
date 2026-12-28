@@ -92,6 +92,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
     releaseWriting.current?.();
     releaseWriting.current = guard && guardConversationComposer(guard);
   };
+  const [draftOpen, setDraftOpen] = useState(false);
   const go = (change: MailLocationChange, options?: { replace?: boolean }) => {
     const move = () => {
       pushed.current = false;
@@ -358,6 +359,13 @@ function Workspace({ destination }: { destination: MailDestination }) {
         </button>
       </View>
     );
+  const writingNew = !!sender && destination.compose === "new";
+  const pane = (flex: number, front: boolean) => ({
+    flex,
+    minWidth: 0,
+    minHeight: 0,
+    display: split || front ? ("flex" as const) : ("none" as const),
+  });
   return (
     <InboxControls.Provider value={{ accountIds: undefined, title: inboxTitle, heading: filters }}>
       <View
@@ -384,26 +392,32 @@ function Workspace({ destination }: { destination: MailDestination }) {
         )}
         {scope === "drafts" ? (
           <>
-            {/* The web reader keeps a conversation open beside the drafts list; the split view
-              puts them side by side, as the conversation list does. */}
+            {/* The split view puts a conversation or a new message beside the drafts list. With
+              room for one, the newest shows and the rest wait behind it, keeping what was typed. */}
             <View
               accessibilityLabel="Drafts"
               style={{
                 flex: 1,
                 minHeight: 0,
-                flexDirection: split && selected.data ? "row" : "column",
+                flexDirection: split && (selected.data || writingNew) ? "row" : "column",
               }}
             >
-              <View style={split && selected.data ? { flex: 1, minWidth: 0 } : undefined}>
+              <View style={pane(1, !selected.data && !writingNew)}>
                 <View
                   style={{ minHeight: 44, paddingHorizontal: spacing.page, flexDirection: "row" }}
                 >
                   {filters}
                 </View>
-                <MailboxesScreen draftsOnly accountIds={[...accountIds]} search={query} />
+                <MailboxesScreen
+                  draftsOnly
+                  beside={split && !selected.data && !writingNew}
+                  onWriting={setDraftOpen}
+                  accountIds={[...accountIds]}
+                  search={query}
+                />
               </View>
               {selected.data && (
-                <View style={split ? { flex: 2, minWidth: 0 } : undefined}>
+                <View style={pane(2, !writingNew)}>
                   <MailReader
                     key={selected.data.id}
                     thread={selected.data}
@@ -417,15 +431,18 @@ function Workspace({ destination }: { destination: MailDestination }) {
                   />
                 </View>
               )}
+              {writingNew && (
+                <View style={pane(2, true)}>
+                  <MailComposer
+                    start={newStart(sender)}
+                    close={() => go({ compose: null })}
+                    onGuard={guardWriting}
+                  />
+                </View>
+              )}
             </View>
-            {sender && destination.compose !== "new" && composeAction}
-            {sender && destination.compose === "new" && (
-              <MailComposer
-                start={newStart(sender)}
-                close={() => go({ compose: null })}
-                onGuard={guardWriting}
-              />
-            )}
+            {/* The button would lie over the draft being written. */}
+            {sender && destination.compose !== "new" && !draftOpen && composeAction}
           </>
         ) : (
           <MailThreadList

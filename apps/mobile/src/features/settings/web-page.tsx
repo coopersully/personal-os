@@ -17,6 +17,7 @@ import {
   RitualTemplateEditor,
 } from "../rituals/settings";
 import { isDesktopHost } from "../shell/desktop-host";
+import { leavePage } from "../shell/leave-page";
 import { WebPage } from "../shell/web-page";
 import { ActivitySettingsScreen } from "./activity";
 import { AgentReachScreen } from "./agent-reach";
@@ -141,7 +142,9 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
                 <SettingsRow
                   label={page.label}
                   icon={page.icon}
-                  onPress={() => router.push(`/settings?page=${page.page}` as Href)}
+                  onPress={() =>
+                    leavePage(() => router.push(`/settings?page=${page.page}` as Href))
+                  }
                 />
               </CurrentRow>
             )),
@@ -186,7 +189,7 @@ function ListRow({
         icon={row.icon}
         workspace={workspaceOf(row.id) ?? undefined}
         selected={row.id === selected}
-        onPress={() => href && router.push(href as Href)}
+        onPress={() => href && leavePage(() => router.push(href as Href))}
       />
     </CurrentRow>
   );
@@ -224,7 +227,7 @@ export function SettingsWebFrame({
           <BackLink
             label="Settings"
             accessibilityLabel="Back to Settings"
-            onPress={() => router.push("/settings")}
+            onPress={() => leavePage(() => router.push("/settings"))}
           />
         </View>
       )}

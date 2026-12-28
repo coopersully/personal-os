@@ -6,6 +6,7 @@ import {
   type DatabaseClient,
   executionPolicySettings,
   financeAccounts,
+  financeBudgets,
   financeBudgetVersions,
   financeCategories,
   migrateDatabase,
@@ -235,6 +236,122 @@ describe.sequential("Finance profile and budget lifecycle", () => {
     expect(
       (await service.getFinanceBudget(owner.id, proposal.planId)).approvalReadiness,
     ).toMatchObject({ ready: false, code: "not_proposed", recovery: "none" });
+  });
+
+  it("sets the month's category limits from the plan the person approves", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({ displayName: "Limits", email: "limits@example.com", passwordHash: "unused" })
+      .returning();
+    if (!owner) throw new Error("Missing owner");
+    const context = await loadFinanceAuthorization({
+      db: database.db,
+      principal: {
+        actorId: owner.id,
+        actorType: "user",
+        userId: owner.id,
+        scopes: new Set(["finances:write"]),
+      },
+      requestId: "limits-test",
+    });
+    const categories = await database.db
+      .insert(financeCategories)
+      .values(
+        ["Groceries", "Dining", "Travel"].map((name) => ({
+          userId: owner.id,
+          name,
+          slug: name.toLowerCase(),
+          group: "needs",
+        })),
+      )
+      .returning();
+    const id = (name: string) => {
+      const found = categories.find((row) => row.name === name);
+      if (!found) throw new Error(`Missing ${name}`);
+      return found.id;
+    };
+    // Set by hand before any plan: one the plan covers, and one it never mentions.
+    await database.db.insert(financeBudgets).values([
+      { userId: owner.id, category: "Groceries", limit: 60_000, month: "2026-10" },
+      {
+        userId: owner.id,
+        category: "Travel",
+        categoryId: id("Travel"),
+        limit: 9_000,
+        month: "2026-10",
+      },
+    ]);
+    const limits = async (month = "2026-10") =>
+      Object.fromEntries(
+        (await database.db.select().from(financeBudgets).where(eq(financeBudgets.userId, owner.id)))
+          .filter((row) => row.month === month)
+          .map((row) => [row.category, row.limit]),
+      );
+    const service = createProfileBudgetService({ db: database.db, now: () => now });
+    const profile = await service.updateFinancialProfile(
+      {
+        changes: { expectedMonthlyTakeHome: 1000, householdSize: 1 },
+        expectedVersion: 0,
+        idempotencyKey: "limits-profile",
+      },
+      context,
+    );
+    const spending = (key: string, amount: number, category: string) => ({
+      key,
+      kind: "spending" as const,
+      amount,
+      categoryId: id(category),
+    });
+    const input = {
+      name: "Monthly plan",
+      effectiveFrom: "2026-10",
+      assumptions: ["Income confirmed for this example."],
+      rationale: "Food first.",
+      resources: [{ key: "Income", kind: "income" as const, amount: 1000 }],
+      allocations: [
+        spending("Groceries", 500, "Groceries"),
+        spending("Farm share", 200, "Groceries"),
+        spending("Dining", 200, "Dining"),
+        { key: "Buffer", kind: "buffer" as const, amount: 100 },
+      ],
+      idempotencyKey: "limits-create",
+    };
+    const approve = (budget: { id: string; version: number }) =>
+      service.approveFinanceBudget(
+        {
+          budgetVersionId: budget.id,
+          expectedVersion: budget.version,
+          expectedProfileVersionId: profile.data.id,
+          approvalSource: "user_instruction",
+          idempotencyKey: `limits-approve-${budget.version}`,
+        },
+        context,
+      );
+    const first = (await service.createFinanceBudget(input, context)).data;
+    // A proposal changes nothing yet.
+    expect(await limits()).toEqual({ Groceries: 60_000, Travel: 9_000 });
+    await approve(first);
+    expect(await limits()).toEqual({ Groceries: 70_000, Dining: 20_000, Travel: 9_000 });
+
+    const second = (
+      await service.reviseFinanceBudget(
+        {
+          ...input,
+          planId: first.planId,
+          expectedVersion: first.version,
+          allocations: [
+            spending("Groceries", 650, "Groceries"),
+            { key: "Buffer", kind: "buffer" as const, amount: 350 },
+          ],
+          idempotencyKey: "limits-revise",
+        },
+        context,
+      )
+    ).data;
+    await approve(second);
+    // Dining came from the plan and left with it. Travel was never the plan's.
+    expect(await limits()).toEqual({ Groceries: 65_000, Travel: 9_000 });
+    expect(await limits("2026-11")).toEqual({});
   });
 
   it("serializes concurrent profile version allocation per user", async () => {

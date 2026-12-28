@@ -11,6 +11,7 @@ import type {
 } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceLayout from "../app/(workspaces)/_layout";
+import { useLeaveGuard } from "../features/shell/leave-guard";
 import { MobileDataProvider } from "../features/tasks/data";
 import { useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
 import { selectedPage } from "../navigation/workspace-pages";
@@ -149,6 +150,9 @@ vi.mock("./page-bar-backdrop", () => ({
 }));
 vi.mock("../features/decisions/mail-asking", () => ({
   useMailDecisionCount: () => ({ agent: { active: false }, count: 0 }),
+}));
+vi.mock("../features/notes/search-results", () => ({
+  NoteSearchResults: ({ query }: { query: string }) => <p>notes matching {query}</p>,
 }));
 vi.mock("../features/finances/conversation-unread", () => ({
   useAssistantBadge: () => h.financeBadge,
@@ -1100,4 +1104,50 @@ it("says how each workspace is doing while the switcher is open", async () => {
   expect(screen.queryByRole("button", { name: /2 need you/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
   expect(screen.getByRole("button", { name: "Tasks, 2 need you" })).toBeVisible();
+});
+
+it("opens Decisions at its browser address, and marks it while it is open", () => {
+  h.path = "/mail";
+  const { rerender } = render(<Dock agentPages={false} asking />);
+  fireEvent.click(screen.getByRole("tab", { name: "Decisions" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail/decisions");
+  // Answering the last one keeps the bar, and with it the way back to the Inbox.
+  h.path = "/mail/decisions";
+  rerender(<Dock agentPages={false} asking={false} />);
+  const filled = (name: string) =>
+    screen.getByRole("tab", { name }).querySelector("[data-icon]")?.getAttribute("data-filled");
+  expect(filled("Decisions")).toBe("true");
+  expect(filled("Inbox")).toBe("false");
+});
+
+it("asks a form with unsaved edits before the bar, the switcher or the account menu leaves it", () => {
+  const ask = vi.fn();
+  function Form() {
+    useLeaveGuard(true, ask);
+    return null;
+  }
+  h.path = "/tasks";
+  render(
+    <>
+      <Form />
+      <Shell />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Projects" }));
+  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mail" }));
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.push).not.toHaveBeenCalled();
+  ask.mock.lastCall?.[0]();
+  expect(h.push).toHaveBeenCalledExactlyOnceWith("/mail");
+});
+
+it("finds notes from a page of Notes that has no list of its own", async () => {
+  h.path = "/notes/page";
+  render(<Shell />);
+  await act(async () => {});
+  fireEvent.change(screen.getByLabelText("Search Notes"), { target: { value: "plan" } });
+  expect(screen.getByText("notes matching plan")).toBeInTheDocument();
+  expect(screen.queryByText("Include archive")).toBeNull();
 });

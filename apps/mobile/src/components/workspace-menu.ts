@@ -1,4 +1,5 @@
 import { type Href, router } from "expo-router";
+import { leavePage } from "../features/shell/leave-page";
 import { useWorkspaceAccess } from "../navigation/access";
 import { workspaceTile } from "../navigation/workspace-palette";
 import { useTheme } from "../theme";
@@ -55,7 +56,7 @@ export function useWorkspaceMenu({
           icon,
           here: id === current ? t.ink : undefined,
           onPress: () => {
-            if (id !== current) router.navigate(path as Href);
+            if (id !== current) leavePage(() => router.navigate(path as Href));
           },
         })),
     },

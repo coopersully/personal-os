@@ -394,7 +394,7 @@ it("asks before another draft or view replaces what was typed in the Drafts list
     to: [{ address: "ada@example.test", name: null }],
     updatedAt: "2026-11-09T14:00:00.000Z",
   }));
-  h.href = "/mail?view=drafts";
+  h.href = "/mail?view=drafts&layout=desktop";
   const confirm = vi.spyOn(globalThis, "confirm").mockReturnValue(false);
   const type = (value: string) => fireEvent.change(field("Message"), { target: { value } });
   const leave = async () => {
@@ -410,7 +410,7 @@ it("asks before another draft or view replaces what was typed in the Drafts list
     expect(field("Message").value).toBe("Half a thought");
     await leave();
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect(h.href).toBe("/mail?view=drafts");
+    expect(h.href).toBe("/mail?view=drafts&layout=desktop");
     expect(field("Message").value).toBe("Half a thought");
 
     confirm.mockReturnValue(true);
@@ -430,6 +430,32 @@ it("asks before another draft or view replaces what was typed in the Drafts list
   } finally {
     confirm.mockRestore();
   }
+});
+
+it("gives an open draft the whole page where there is no room beside the list", async () => {
+  h.drafts = [
+    {
+      accountId: account,
+      body: "Body 5",
+      cc: [],
+      createdAt: "2026-11-09T14:00:00.000Z",
+      id: id(5),
+      subject: "Draft 5",
+      threadId: null,
+      to: [{ address: "ada@example.test", name: null }],
+      updatedAt: "2026-11-09T14:00:00.000Z",
+    },
+  ];
+  h.href = "/mail?view=drafts";
+  render(wrap(<BrowserMailWorkspace />));
+  fireEvent.click(await screen.findByRole("button", { name: /Draft 5/ }));
+  expect(field("Message").value).toBe("Body 5");
+  expect(screen.queryByRole("button", { name: /Draft 5/ })).toBeNull();
+  // The floating button would lie over the draft.
+  expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(await screen.findByRole("button", { name: /Draft 5/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "New message" })).toBeInTheDocument();
 });
 
 it("moves on from a conversation that reading took off Unread to the ones beside it", async () => {

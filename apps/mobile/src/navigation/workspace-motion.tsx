@@ -1,6 +1,7 @@
 import { router, usePathname } from "expo-router";
 import { createContext, type PropsWithChildren, useContext, useMemo, useRef } from "react";
 import { Platform } from "react-native";
+import { leavePage } from "../features/shell/leave-page";
 import { ownerOf } from "./workspace-order";
 
 type Open = (id: string) => boolean;
@@ -25,7 +26,7 @@ export function WorkspaceMotion({ children }: PropsWithChildren) {
         if (id === (ownerOf(path.current) ?? "") || opener.current(id)) return;
         const href = id === "index" ? "/" : `/${id}`;
         // A browser's Back returns to the workspace you left; on iPhone switching never stacks up.
-        if (Platform.OS === "web") router.push(href);
+        if (Platform.OS === "web") leavePage(() => router.push(href));
         else router.replace(href);
       },
     }),

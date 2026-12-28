@@ -74,8 +74,9 @@ inbox. The morning and evening charts remain voluntary rituals.
 
 The [glance service](../../../apps/api/src/today/glance-service.ts) orders distinct rows from
 the current workspace reads before taking five. Mail supplies a limited list and a separate
-reply count. A coordinator may explain the selected rows and reorder ties. An invalid or
-missing ranking leaves the fixed order intact. With an agent, the response includes all
+reply count. A coordinator may explain the selected rows and reorder ties: when it
+moves a row past a more urgent one, that row keeps its place and the rest of the order and the reasons
+still count. An invalid or missing ranking leaves the fixed order intact. With an agent, the response includes all
 returned pending schedule choices even when the preview fills with other work.
 
 Before taking three checklist entries, exclude every returned need and any task linked to

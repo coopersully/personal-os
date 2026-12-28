@@ -390,6 +390,8 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     );
     const known = new Set([
       ...selection.ordered.map((item) => item.id),
+      // Work set for today needs no row in Needs you, and the checklist shows only three of it.
+      ...(tasks?.ok ? tasks.value : []).map(({ kind, id }) => `${kind}:${id}`),
       ...(calendar?.ok ? calendar.value.events : [])
         .filter((event) => event.status !== "cancelled" && Date.parse(event.endsAt) > +current)
         .map((event) => `event:${event.id}`),

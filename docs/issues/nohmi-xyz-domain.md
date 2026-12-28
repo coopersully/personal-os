@@ -30,12 +30,14 @@ Follow [Move a running host](../../deploy/mac-mini/README.md#move-a-running-host
       Production switched on December 25, 2026 with `ab3d3d617`.
 - [ ] Sign in on the new website with a real account.
 - [ ] Remind testers that new nohmi.xyz links open Safari until they have a newer iPhone build.
-- [ ] Ship iPhone and Mac builds that use the new names.
+- [x] Ship iPhone and Mac builds that use the new names. Mac 0.1.136 was released on December 28,
+      2026, and iPhone builds made since the move call `api.nohmi.xyz`.
 
 ## Provider settings
 
-- [ ] Register `https://api.nohmi.xyz/v1/connectors/google/callback` with Google, and the X
-      callback if used. Until then the callbacks stay on the previous API name, which still serves them.
+- [x] Register `https://api.nohmi.xyz/v1/connectors/google/callback` with Google. Registered on
+      December 28, 2026; production uses it from the next deploy.
+- [ ] Register the X callback if X is used. It stays on the previous API name, which still serves it.
 - [ ] Point the Twilio inbound address at the new API name. Both are accepted.
 - [ ] Verify nohmi.xyz with the email sender, then change the From address.
 

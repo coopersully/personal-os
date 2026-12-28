@@ -120,13 +120,29 @@ const financePersonFactByReason: Partial<Record<FinanceMoneyFactReasonCode, Fina
   };
 
 /**
- * Split unavailable position facts into missing person-supplied facts and genuinely unavailable
- * evidence. A fact counts as waiting on the person when any of its reasons names a person fact,
- * because it cannot be computed until that fact exists (spendable depends on both).
+ * What the person confirms before nohmi can work out what is left to spend: which payments their
+ * balance already includes, or an account whose balance nohmi can spend from.
+ */
+export const financePositionConfirmationSchema = z.enum(["balance_payments", "spending_balance"]);
+export type FinancePositionConfirmation = z.infer<typeof financePositionConfirmationSchema>;
+
+const spendableInputs = ["cash", "pendingExposure", "committed", "protected"] as const;
+
+/**
+ * Split unavailable position facts into missing person-supplied facts, confirmations and genuinely
+ * unavailable evidence. `spendable` is worked out from other facts: when each of those is known and
+ * only the sum is withheld, it waits on a confirmation and nothing is broken. A fact counts as
+ * waiting on the person when any of its reasons names a person fact, because it cannot be computed
+ * until that fact exists (spendable depends on both).
  */
 export function classifyFinancePositionGaps(
   facts: Readonly<Record<string, { quality: string; reasons: readonly string[] }>>,
-): { missingPersonFacts: FinancePersonFactId[]; unavailableEvidence: string[] } {
+): {
+  confirmations: FinancePositionConfirmation[];
+  missingPersonFacts: FinancePersonFactId[];
+  unavailableEvidence: string[];
+} {
+  const confirmations: FinancePositionConfirmation[] = [];
   const missing = new Set<FinancePersonFactId>();
   const unavailableEvidence: string[] = [];
   for (const [name, fact] of Object.entries(facts)) {
@@ -135,10 +151,21 @@ export function classifyFinancePositionGaps(
       const id = financePersonFactByReason[reason as FinanceMoneyFactReasonCode];
       return id ? [id] : [];
     });
-    if (personFacts.length === 0) unavailableEvidence.push(name);
+    if (personFacts.length === 0) {
+      const inputsKnown = spendableInputs.every(
+        (input) => facts[input] && facts[input].quality !== "unavailable",
+      );
+      if (name === "spendable" && inputsKnown)
+        // A payment the balance may or may not include always leaves `incomplete_evidence`.
+        confirmations.push(
+          fact.reasons.includes("incomplete_evidence") ? "balance_payments" : "spending_balance",
+        );
+      else unavailableEvidence.push(name);
+    }
     for (const id of personFacts) missing.add(id);
   }
   return {
+    confirmations,
     missingPersonFacts: financePersonFactIds.filter((id) => missing.has(id)),
     unavailableEvidence: unavailableEvidence.toSorted(),
   };

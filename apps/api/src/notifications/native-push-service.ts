@@ -138,7 +138,7 @@ async function earlierAlert(
  */
 export const failedRunHandled = sql`(r.status='failed_terminal' AND (
   EXISTS(SELECT 1 FROM workspace_maintenance_runs newer WHERE newer.user_id=r.user_id AND newer.domain=r.domain AND newer.status<>'failed_terminal' AND (newer.created_at,newer.id)>(r.created_at,r.id))
-  OR COALESCE(r.settled_result->>'recovery','') IN ('superseded_by_manual_retry','superseded_blockers_cleared','superseded_by_successor','restart_with_current_evidence','restart_under_current_rulebook')
+  OR COALESCE(r.settled_result->>'recovery','') IN ('superseded_by_manual_retry','superseded_blockers_cleared','superseded_by_successor','restart_with_current_evidence','restore_missing_evidence','needs_confirmation','restart_under_current_rulebook')
   OR COALESCE(r.last_safe_error->>'code','')='finance_maintenance_review_dismissed'))`;
 /**
  * Whether the person already dealt with what this alert is about while it waited. Only sending

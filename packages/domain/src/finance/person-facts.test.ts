@@ -344,7 +344,7 @@ describe("person fact contracts", () => {
         committed: { quality: "qualified", reasons: ["inferred_person_fact"] },
         spendable: { quality: "qualified", reasons: ["inferred_person_fact"] },
       }),
-    ).toEqual({ missingPersonFacts: [], unavailableEvidence: [] });
+    ).toEqual({ confirmations: [], missingPersonFacts: [], unavailableEvidence: [] });
   });
 });
 

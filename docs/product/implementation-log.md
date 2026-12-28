@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-28 — Upkeep finishes when a payment is pending
+
+- A pending payment on a checking account no longer fails Finance upkeep. The run finishes and names
+  what the person can confirm: which payments their balance includes.
+- A run closed over missing evidence says what is missing instead of telling an agent to start again on the
+  same evidence. See the [checklist](../issues/finance-upkeep-missing-facts.md).
+
 ## 2026-12-25 — One card for every decision
 
 - Every yes or no now uses the same card: the workspace's mark and color, a small picture of the thing, one

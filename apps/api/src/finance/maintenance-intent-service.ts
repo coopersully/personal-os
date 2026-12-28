@@ -70,7 +70,10 @@ import {
   createLegacyFinanceMaintenanceService,
   legacyMaintenanceScope,
 } from "./legacy-maintenance-service.js";
-import type { FinanceMaintenanceService } from "./maintenance-service.js";
+import {
+  type FinanceMaintenanceService,
+  financeNeedsConfirmationCode,
+} from "./maintenance-service.js";
 import { readFinanceMonthlyWork } from "./monthly-work.js";
 import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
 import { canRecoverFinancePreflight } from "./preflight-recovery.js";
@@ -104,27 +107,42 @@ const staleEvidenceCodes = new Set([
   "finance_canonical_evidence_changed",
 ]);
 
+/** Blocks on evidence that was missing, not changed: the same evidence fails a restart too. */
+const missingEvidenceCodes = new Set([
+  "finance_position_evidence_unavailable",
+  "finance_budget_evaluation_unavailable",
+]);
+
 /** What the next canonical run needs, per reason a parked run was closed. */
 const supersessionRecovery = {
+  confirmation_missing: financeNeedsConfirmationCode,
+  evidence_missing: "restore_missing_evidence",
   person_facts_missing: "needs_person_facts",
   evidence_changed: "restart_with_current_evidence",
   host_authority_lapsed: "reauthorize_host_schedule",
   rulebook_changed: "restart_under_current_rulebook",
 } as const;
 
-/**
- * A run parked before the person-fact fix, blocked only because owner-only facts are missing.
- * Returns the missing fact ids, or null when any evidence is genuinely unavailable.
- */
-function blockedOnPersonFactsOnly(settledResult: unknown): FinancePersonFactId[] | null {
+/** Why a parked run's saved evidence no longer applies, and the detail that recovery names. */
+function staleEvidenceReason(settledResult: unknown): {
+  because: keyof typeof supersessionRecovery;
+  detail?: Record<string, readonly string[]>;
+} | null {
   const settled = settledResult as { code?: unknown; position?: unknown } | null;
-  if (settled?.code !== "finance_position_evidence_unavailable") return null;
+  if (typeof settled?.code !== "string" || !staleEvidenceCodes.has(settled.code)) return null;
+  if (!missingEvidenceCodes.has(settled.code)) return { because: "evidence_changed" };
   const position = financePositionEvidenceCheckpointSchema.safeParse(settled.position);
-  if (!position.success) return null;
+  if (settled.code !== "finance_position_evidence_unavailable" || !position.success)
+    return { because: "evidence_missing" };
   const gaps = classifyFinancePositionGaps(position.data.facts);
-  return gaps.unavailableEvidence.length === 0 && gaps.missingPersonFacts.length > 0
-    ? gaps.missingPersonFacts
-    : null;
+  if (gaps.unavailableEvidence.length)
+    return { because: "evidence_missing", detail: { unavailableFacts: gaps.unavailableEvidence } };
+  // Runs parked before these gaps became questions.
+  if (gaps.missingPersonFacts.length)
+    return { because: "person_facts_missing", detail: { missingFacts: gaps.missingPersonFacts } };
+  return gaps.confirmations.length
+    ? { because: "confirmation_missing", detail: { confirmations: gaps.confirmations } }
+    : { because: "evidence_missing" };
 }
 
 /** Owner-only facts a settled run is waiting on, named by its recovery. */
@@ -133,6 +151,14 @@ function missingPersonFactsOf(run: Pick<MaintenanceRun, "settledResult">): Finan
   if (settled?.recovery !== "needs_person_facts") return [];
   const parsed = financePersonFactIdSchema.array().safeParse(settled.missingFacts);
   return parsed.success ? parsed.data : [];
+}
+
+/** The run finished everything except a figure the person has to confirm something for. */
+function needsFinanceConfirmation(run: Pick<MaintenanceRun, "settledResult" | "status">): boolean {
+  return (
+    run.status === "completed_with_questions" &&
+    (run.settledResult as { recovery?: unknown } | null)?.recovery === financeNeedsConfirmationCode
+  );
 }
 
 function blockedSweepPrincipal(userId: string): AuditMutation["principal"] {
@@ -368,21 +394,28 @@ export function createFinanceMaintenanceIntentService({
                 arguments: {},
                 reason: `Explain this run, then read get_finance_person_facts. The last run recorded gaps (${activePersonFacts.join(", ")}). Read current facts and revisions first. Optionally record a supported qualified estimate with basis and expectedRevision via set_finance_person_facts. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question.`,
               }
-            : run?.status === "blocked"
+            : run && needsFinanceConfirmation(run)
               ? {
-                  tool: "get_finance_status",
-                  arguments: { scope: run.scope },
+                  tool: "explain_finance_upkeep_blocker",
+                  arguments: {},
                   reason:
-                    "Inspect current source and financial blockers before resuming. Legacy action questions use answer_finance_question; contextual question IDs are a separate family.",
+                    "Read what the person confirms before nohmi can work out what is left to spend. Everything else in this run finished, so starting it again changes nothing until they confirm it or the payments settle.",
                 }
-              : run && isExpiredFinanceChallenge(run)
+              : run?.status === "blocked"
                 ? {
                     tool: "get_finance_status",
                     arguments: { scope: run.scope },
                     reason:
-                      "Read current status, then start a new run with maintain_finances. This one closed because its evidence was not checked in time; it changed nothing.",
+                      "Inspect current source and financial blockers before resuming. Legacy action questions use answer_finance_question; contextual question IDs are a separate family.",
                   }
-                : null;
+                : run && isExpiredFinanceChallenge(run)
+                  ? {
+                      tool: "get_finance_status",
+                      arguments: { scope: run.scope },
+                      reason:
+                        "Read current status, then start a new run with maintain_finances. This one closed because its evidence was not checked in time; it changed nothing.",
+                    }
+                  : null;
     const conversationBatch = run
       ? await postgresConversationBatchStore.findBatch(db as unknown as Transaction, userId, run.id)
       : null;
@@ -421,13 +454,15 @@ export function createFinanceMaintenanceIntentService({
               ? "Finance maintenance completed with a verified period review."
               : data.run && missingPersonFactsOf(data.run).length > 0
                 ? `The last upkeep run recorded gaps (${missingPersonFactsOf(data.run).join(", ")}). Read current facts before deciding what is still needed.`
-                : isExpiredFinanceChallenge(data.run)
-                  ? "The last upkeep run closed because no agent finished checking its evidence in time. It changed nothing. Start a new run."
-                  : data.run?.status === "completed_with_questions"
-                    ? "Maintenance finished with unresolved questions; inspect the qualified period review."
-                    : data.challengeId
-                      ? "The Finance candidate is ready for a complete evidence challenge."
-                      : "Finance maintenance is saved. Its current state and remaining work are available below.",
+                : data.run && needsFinanceConfirmation(data.run)
+                  ? "Upkeep finished, but what is left to spend waits on the person's confirmation."
+                  : isExpiredFinanceChallenge(data.run)
+                    ? "The last upkeep run closed because no agent finished checking its evidence in time. It changed nothing. Start a new run."
+                    : data.run?.status === "completed_with_questions"
+                      ? "Maintenance finished with unresolved questions; inspect the qualified period review."
+                      : data.challengeId
+                        ? "The Finance candidate is ready for a complete evidence challenge."
+                        : "Finance maintenance is saved. Its current state and remaining work are available below.",
         optionalDetails: [],
         requiredDisclosures:
           monthly && !monthly.attention.budgetReady
@@ -950,17 +985,15 @@ export function createFinanceMaintenanceIntentService({
       const settledCode = (row.settledResult as { code?: unknown } | null)?.code;
       // Resuming re-blocks on the same unsupported scope; leave it for its owner.
       if (settledCode === "finance_position_scope_unsupported") return "unchanged";
-      const missingPersonFacts = blockedOnPersonFactsOnly(row.settledResult);
-      const supersededBecause = missingPersonFacts
-        ? "person_facts_missing"
-        : typeof settledCode === "string" && staleEvidenceCodes.has(settledCode)
-          ? "evidence_changed"
-          : !(await hostAuthorityIsLive(tx, row))
-            ? "host_authority_lapsed"
-            : row.rulebookVersion !== observed.details.rulebookVersion &&
-                !(await canRecoverFinancePreflight(tx, row))
-              ? "rulebook_changed"
-              : null;
+      const staleEvidence = staleEvidenceReason(row.settledResult);
+      const supersededBecause = staleEvidence
+        ? staleEvidence.because
+        : !(await hostAuthorityIsLive(tx, row))
+          ? "host_authority_lapsed"
+          : row.rulebookVersion !== observed.details.rulebookVersion &&
+              !(await canRecoverFinancePreflight(tx, row))
+            ? "rulebook_changed"
+            : null;
       if (!supersededBecause) {
         const resumed = await resumeBlocked(tx, row, principal, observed);
         await tx.insert(auditEvents).values(
@@ -978,9 +1011,7 @@ export function createFinanceMaintenanceIntentService({
       }
       // The recovery names the next step, not merely that status-level blockers cleared.
       const recovery = supersessionRecovery[supersededBecause];
-      const recoveryDetail = missingPersonFacts
-        ? { recovery, missingFacts: missingPersonFacts }
-        : { recovery };
+      const recoveryDetail = { recovery, ...staleEvidence?.detail };
       // The row lock above keeps it blocked until this transaction commits.
       await tx
         .update(workspaceMaintenanceRuns)

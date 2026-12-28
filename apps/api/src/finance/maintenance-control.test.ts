@@ -253,6 +253,32 @@ it.each([
   expect(f.period).not.toHaveBeenCalled();
 });
 
+it("finishes with a question, not a failure, when only the amount left to spend is withheld", async () => {
+  const f = fixture();
+  const withheld = {
+    quality: "unavailable",
+    reasons: ["incomplete_evidence", "inferred_person_fact", "pending_transactions"],
+  };
+  projection(f.records).result = {
+    budget: f.budget,
+    position: { ...f.checkpoint, facts: { ...f.checkpoint.facts, spendable: withheld } },
+  };
+  const position = await f.options.position.readPosition();
+  f.options.position.readPosition.mockResolvedValue({
+    ...position,
+    spendable: { ...withheld, cents: null, currency: "USD", sources: [] },
+  } as never);
+  await expect(f.service.dispatchRun(f.id)).resolves.toMatchObject({
+    status: "completed_with_questions",
+    settledResult: {
+      code: "needs_confirmation",
+      confirmations: ["balance_payments"],
+      recovery: "needs_confirmation",
+    },
+  });
+  expect(f.period).toHaveBeenCalledOnce();
+});
+
 describe("an account the bank stopped sharing", () => {
   const dropped = (kind: string) => ({
     includeInPlanning: true,

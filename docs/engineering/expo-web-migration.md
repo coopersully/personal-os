@@ -589,8 +589,9 @@ builds. Rollback across identified candidates remains open.
 **macOS package (Intel, unsigned)** packages the separate Expo desktop export with
 `tauri build --bundles app --no-sign`. It remains a reporting job: its result shows,
 but doesn't fail the run that production deploys from. Promotion requires
-a green history, removing `continue-on-error` and adding the job to `jobIds` in `.github/scripts/ci-scope.mjs` and
-the ship-it `FULL_SOURCE_JOBS`. Signed packaging stays in `release.yml`.
+a green history, removing `continue-on-error`, taking the job out of `REPORTS` in
+`.github/scripts/retry-missing-runner.mjs`, and adding it to `jobIds` in
+`.github/scripts/ci-scope.mjs` and the ship-it `FULL_SOURCE_JOBS`. Signed packaging stays in `release.yml`.
 
 **Windows.** `release-windows.yml` (manual dispatch, signed NSIS) and the CI desktop matrix build
 the same Expo desktop export as macOS. The platform is still deferred: CI compiles it, and nobody

@@ -1,0 +1,29 @@
+name: Retry missing runner
+
+# When GitHub is short of Macs it cancels a job that waited 15 minutes for one. That fails CI on
+# main and holds up every deploy, though nothing was tested. This asks again until a machine comes.
+on:
+  schedule:
+    - cron: "4,14,24,34,44,54 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: retry-missing-runner
+
+jobs:
+  retry:
+    name: Ask for a machine again
+    if: github.repository == 'coopersully/personal-os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/retry-missing-runner.mjs

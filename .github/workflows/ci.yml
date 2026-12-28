@@ -476,10 +476,8 @@ jobs:
       matrix:
         # Both package the Expo web export (apps/desktop/scripts/expo-renderer.mjs).
         os: [macos-15, windows-latest]
-    # GitHub often has no Apple silicon Mac free and drops the job after 15 minutes, which holds up
-    # every deploy. Its Intel Macs start at once and run the same macOS. release.yml builds for both.
-    runs-on: ${{ matrix.os == 'macos-15' && 'macos-15-intel' || matrix.os }}
-    timeout-minutes: 45
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -503,9 +501,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
-          key: rust-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          key: rust-${{ matrix.os }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
           restore-keys: |
-            rust-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-
+            rust-${{ matrix.os }}-${{ steps.rust.outputs.cachekey }}-
       - run: pnpm install --frozen-lockfile
       # Tauri's beforeBuildCommand builds the renderer: the Expo desktop export.
       - name: Compile native overlay

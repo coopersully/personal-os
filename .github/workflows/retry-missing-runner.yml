@@ -2,9 +2,14 @@ name: Retry missing runner
 
 # When GitHub is short of Macs it cancels a job that waited 15 minutes for one. That fails CI on
 # main and holds up every deploy, though nothing was tested. This asks again until a machine comes.
+# The schedule is only a fallback: GitHub runs it hours apart.
 on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] checks out main and reads nothing from the run
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   schedule:
-    - cron: "4,14,24,34,44,54 * * * *"
+    - cron: "4,34 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,9 +22,13 @@ concurrency:
 jobs:
   retry:
     name: Ask for a machine again
-    if: github.repository == 'coopersully/personal-os'
+    if: >-
+      github.repository == 'coopersully/personal-os' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # It waits for each new attempt, for as long as GitHub lets a job run.
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v7
         with:

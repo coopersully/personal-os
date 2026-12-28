@@ -28,6 +28,7 @@ the day's events and loading on December 25 ([mockups](https://claude.ai/artifac
   on the lease.” It never counts everything that needs the person and is never a time something was
   checked. The coordinator writes it on its hourly run and says which records it rests on. nohmi
   stops showing it when one of those is done, moved or no longer readable, or when its time is up.
+  It may name something tomorrow at any hour, such as a form due before a morning appointment.
   Without one, nohmi puts a plainer sentence together from the calendar and the one need worth
   naming: “Lunch with Maya at 12:30, then two more. Dana is waiting on you.” When a source fell
   behind and nothing is known to need the person, it says “Nothing needs you so far.”, which is not

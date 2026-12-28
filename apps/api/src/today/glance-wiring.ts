@@ -145,6 +145,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
           kind: "task" as const,
           scheduledAt: task.scheduledAt,
           title: task.title,
+          workDay: task.workDay,
         })),
     mailGlance: (userId) => mail.glance(userId, {}, "deadline"),
     now: dependencies.now,

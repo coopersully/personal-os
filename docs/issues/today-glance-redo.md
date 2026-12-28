@@ -48,3 +48,5 @@ a glance. [Mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep). The rule
       the checklist; every open task on Today's list now counts as something it can rest on.
 - [x] The coordinator's order and reasons were dropped as a whole when it moved one row past a more urgent
       one, which happened on December 28. Now its order counts between rows that tie, and its reasons stay.
+- [x] On December 28 the live line was also dropped by day when it named an appointment tomorrow, because
+      tomorrow was only read in the evening. Now it is read whenever the line names something today lacks.

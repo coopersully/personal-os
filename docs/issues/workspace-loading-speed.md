@@ -58,12 +58,16 @@ Measured in production on December 25 (3:03 to 4:09 PM ET, 3,346 requests, read-
     with the same results for every search tried.
   - The search results in the header had the page's own color and no edge, so they looked like a hole in Calendar.
     They are now drawn like a menu.
-- [ ] Try Mail's search box again on Cooper's account once this is live.
+- [x] Tried on Cooper's account on December 28 (d0ad9acd). "invoice" in the Inbox answered in 2 s, not 30.
+  "shipping" still took 5 s: reading the Inbox stopped after 0.5 s, then the index checked that word in all
+  mail. Reading the whole Inbox takes at most 2 s, so the Inbox now gets 2.5 s before the index is asked.
+- [ ] Search the Inbox for "shipping" once that is live.
 - [x] Found why today's calendar takes 1 s and Today's glance 1.8 s. The queries for today's calendar take 61 ms;
   the rest was walking 39 repeating iCloud events from their first day, up to 13 years ago, and making new date
   formatters at each step. Old occurrences are now passed over and formatters are kept: 1.5 s to 0.06 s for 39
   such events in the cloud container. Mail's new-sender check read all conversations once per candidate (266 ms of Today); it
   now reads them once.
-- [ ] Measure Today and today's calendar again once this is live.
+- [x] Opened again on December 28 (d0ad9acd): Today shows at once, Calendar in about 2 s from a cold start, and
+  search results sit on a solid menu.
 - The activity log takes 2.4 s because each page checks the whole log for late entries. It is rarely opened and the
   check is deliberate, so it stays.

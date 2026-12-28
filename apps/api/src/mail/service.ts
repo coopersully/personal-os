@@ -157,6 +157,8 @@ const MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1_000;
 
 /** How long Mail search reads conversations newest first, then looks the word up in the index. */
 const MAIL_SEARCH_NEWEST_MS = 500;
+/** An Inbox is small enough to read to its end, sooner than the index checks a common word in all mail. */
+const MAIL_SEARCH_INBOX_MS = 2_500;
 const MAIL_SEARCH_LOOKUP_MS = 4_000;
 
 /**
@@ -3648,6 +3650,8 @@ export function createMailService({
         : and(...conditions);
       const inOrder = and(eq(mailThreads.userId, userId), passing);
       const candidates = search?.candidates;
+      const newestMs =
+        query.mailboxRole === "inbox" && !allWaiting ? MAIL_SEARCH_INBOX_MS : MAIL_SEARCH_NEWEST_MS;
       const within = (timeoutMs: number, where: SQL | undefined, lookUp: boolean) =>
         db
           .transaction(async (tx) => {
@@ -3667,7 +3671,7 @@ export function createMailService({
       // one. What neither finds in time is a common word in a folder with little mail.
       const records =
         (candidates &&
-          ((await within(MAIL_SEARCH_NEWEST_MS, inOrder, false)) ??
+          ((await within(newestMs, inOrder, false)) ??
             (await within(MAIL_SEARCH_LOOKUP_MS, and(candidates, inOrder), true)))) ??
         (await read(db, inOrder));
       const ids = await mailboxMap(userId);

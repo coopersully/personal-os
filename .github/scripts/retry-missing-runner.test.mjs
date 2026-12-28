@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_ATTEMPTS, shouldRetry } from "./retry-missing-runner.mjs";
+import { keepAsking, MAX_ATTEMPTS, shouldRetry } from "./retry-missing-runner.mjs";
 
 const run = { status: "completed", conclusion: "failure", run_attempt: 1 };
 const passed = { name: "Node quality", conclusion: "success", runner_id: 1, steps: [{}] };
@@ -35,4 +35,30 @@ test("running, successful, cancelled and exhausted runs are left alone", () => {
   assert.equal(shouldRetry({ ...run, conclusion: "cancelled" }, jobs), false);
   assert.equal(shouldRetry({ ...run, run_attempt: MAX_ATTEMPTS }, jobs), false);
   assert.equal(shouldRetry(undefined, []), false);
+});
+
+test("it asks again until a machine comes, and leaves a newer push to report for itself", async () => {
+  const ask = async (answers) => {
+    let retries = 0;
+    await keepAsking({
+      newestRun: () => answers.shift(),
+      jobsOf: () => [noMachine, verification],
+      retry: () => {
+        retries++;
+      },
+      wait: () => {},
+      log: () => {},
+    });
+    assert.equal(answers.length, 0);
+    return retries;
+  };
+  const failed = { ...run, id: 1 };
+  const running = { id: 1, status: "in_progress", conclusion: null };
+  assert.equal(
+    await ask([failed, running, failed, running, { ...failed, conclusion: "success" }]),
+    2,
+  );
+  assert.equal(await ask([failed, running, { ...running, id: 2 }]), 1);
+  assert.equal(await ask([running]), 0);
+  assert.equal(await ask([undefined]), 0);
 });

@@ -150,6 +150,7 @@ describe("App Shortcuts", () => {
     );
   });
   it("gives every workspace two widgets in every size", () => {
+    const widgets = join(root, "targets/widgets");
     const every = readdirSync(widgets)
       .filter((file) => file.endsWith(".swift"))
       .flatMap((file) =>

@@ -868,6 +868,44 @@ describe("createTodayGlanceService", () => {
     expect((await glance(unnamed, tasksOnly)).day).toBeUndefined();
   });
 
+  it("keeps a daytime line that names something tomorrow, and reads tomorrow only for it", async () => {
+    const listEvents = vi.fn(async (_user: string, range: { from: string }) =>
+      range.from === today.from
+        ? [event(30, "2026-12-07T18:00:00.000Z")]
+        : [
+            event(41, "2026-12-08T14:30:00.000Z"),
+            event(42, "2026-12-08T15:30:00.000Z", { status: "cancelled" }),
+          ],
+    );
+    const listUpcomingTasks = vi.fn(async () => [
+      task(6, "2026-12-08T22:00:00.000Z"),
+      task(7, "2026-12-15T22:00:00.000Z"),
+    ]);
+    const day = {
+      scheduleId: uuid(90),
+      sentence: "Jake’s form is due before 9:30 tomorrow.",
+      about: [`event:${uuid(30)}`],
+      until: "2026-12-07T22:30:00.000Z",
+    };
+    const read = (about: string[]) =>
+      glance({
+        agentConnected: async () => true,
+        coordinator: async () => ({ rows: [], day: { ...day, about } }),
+        listEvents,
+        listUpcomingTasks,
+      });
+    expect((await read(day.about)).day).toEqual({ sentence: day.sentence });
+    expect(listEvents).toHaveBeenCalledOnce();
+    expect(listUpcomingTasks).not.toHaveBeenCalled();
+    const named = await read([`event:${uuid(41)}`, `task:${uuid(6)}`]);
+    expect(named.day).toEqual({ sentence: day.sentence });
+    // The page itself still says nothing about tomorrow before the evening.
+    expect(named).not.toHaveProperty("tomorrow");
+    // Cancelled, or moved further out than tomorrow.
+    expect((await read([`event:${uuid(42)}`])).day).toBeUndefined();
+    expect((await read([`task:${uuid(7)}`])).day).toBeUndefined();
+  });
+
   it("keeps every live decision in one stack and drops stale ordering on a new row", async () => {
     const shared = {
       agentConnected: async () => true,

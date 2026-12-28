@@ -640,6 +640,27 @@ it("recovers Next from an unconfirmed Apply without exposing the old answer or w
   expect(h.api.applyCalendarSelection).toHaveBeenCalledTimes(1);
 });
 
+it("keeps free time on the page through a routine check, but not after a change", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ now: new Date(answer().generatedAt) });
+  mount(<CalendarRoute />);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText("2 hr free")).toBeVisible();
+
+  const routine = Promise.withResolvers<CalendarToday>();
+  h.api.getCalendarToday.mockReturnValue(routine.promise);
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+  expect(h.api.getCalendarToday).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/Free time is unconfirmed/)).toBeNull();
+  routine.resolve(answer());
+  await act(() => vi.advanceTimersByTimeAsync(10));
+
+  h.api.getCalendarToday.mockReturnValue(Promise.withResolvers<CalendarToday>().promise);
+  void client.invalidateQueries({ queryKey: ["calendar"] });
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText(/Free time is unconfirmed/)).toBeVisible();
+});
+
 it("keeps cached windows hidden until the reconnect request returns new coverage", async () => {
   vi.useRealTimers();
   vi.useFakeTimers({ now: new Date(answer().generatedAt) });

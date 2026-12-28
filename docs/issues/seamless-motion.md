@@ -86,15 +86,21 @@ Revision `739d75a5`, the one on Cooper's iPhone, with demo data. Good: all 30 sw
 workspaces, Reduce Motion, a drawing's first frame, three or four switches in a row 0.16 s apart, a tap
 during a fade, Back, and the drawings in dark mode. Fixed after it:
 
-- [ ] Going back up the menu, the old page turned pale for about 0.04 s, because iOS takes a few frames
+- [x] Going back up the menu, the old page turned pale for about 0.04 s, because iOS takes a few frames
   to put the page under it back. It now stays solid for those frames.
-- [ ] Tasks and Finances left at their very bottom came back 50 or 34 points higher. The bar of the page
+- [x] Tasks and Finances left at their very bottom came back 50 or 34 points higher. The bar of the page
   that was open changed the room below them. `KeptRoom` keeps the room a page had when it was last seen.
-- [ ] “Still loading…” pushed what was below it down. It now lies over the placeholder.
-- [ ] Finances' verdict placeholder stood above Next and moved it when it went. It now stands last.
-- [ ] Mail's Decisions tab arrived late and moved Inbox. The bar opens with the pages it had last time.
-- [ ] Ritual steps at the largest text size broke words, cut titles off, and hid the field being typed
+- [x] “Still loading…” pushed what was below it down. It now lies over the placeholder.
+- [x] Finances' verdict placeholder stood above Next and moved it when it went. It now stands last.
+- [x] Mail's Decisions tab arrived late and moved Inbox. The bar opens with the pages it had last time.
+- [x] Ritual steps at the largest text size broke words, cut titles off, and hid the field being typed
   in. Buttons now go under their row, tiles take the whole width, and the field scrolls into view.
+
+All six were seen working in a simulator build of `08e415b3`: 38 switches read frame by frame, 0 points
+of drift at the bottom, and two rituals finished, at normal and at the largest text size. That check
+also showed Calendar's decision card blinking off for 0.05 s. Each routine check of the day marked free
+time as unconfirmed, and the question depends on it. A recent answer now stays while it is checked;
+tests cover this one, not the simulator.
 
 Left as they are:
 
@@ -102,7 +108,9 @@ Left as they are:
   list back would be a wait, and the summary is meant to lie over the page.
 - Finances' drawing needs the bills, so it can arrive after the words, in the space kept for it.
 - With many steps, “Add step” and “Save” float over a ritual's setup list until it is scrolled.
+- On a very slow first open, Finances' decisions arrive after several reads in a row and push Next down
+  once. Nothing is held open for them, because there may be nothing to ask.
 
 ## Remaining
 
-- [ ] See the six fixes above in the simulator, then merge.
+- [x] See the six fixes above in the simulator.

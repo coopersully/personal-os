@@ -389,6 +389,8 @@ function useDisplaySelectionRevision(enabled = true, quiet = false) {
   };
 }
 
+const todayPoll = 5 * 60_000;
+
 export function useCalendarToday(
   enabled = true,
   /** The page tells a failed read in its own way. */
@@ -396,16 +398,27 @@ export function useCalendarToday(
 ) {
   const { selection, sources } = useDisplaySelectionRevision(enabled, quiet);
   const { api, epoch, owner } = useCalendarScope();
+  const queryKey = ["calendar", owner, epoch, "today", selection];
   const read = useQuery({
-    queryKey: ["calendar", owner, epoch, "today", selection],
+    queryKey,
     queryFn: () => api.getCalendarToday(),
     enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
-    refetchInterval: useShownInterval(5 * 60_000),
+    refetchInterval: useShownInterval(todayPoll),
     meta: { scopedReadFeedback: quiet },
   });
+  const invalidated = !!useQueryClient().getQueryState(queryKey)?.isInvalidated;
+  const doubted = useRef(0);
+  // Once in doubt, an answer stays so until a newer one replaces it.
+  if (read.isRefetchError || read.fetchStatus === "paused" || invalidated)
+    doubted.current = read.dataUpdatedAt;
   return {
     ...read,
+    /** The routine check of a recent answer, which nothing has put in doubt. */
+    rechecking:
+      read.fetchStatus === "fetching" &&
+      doubted.current !== read.dataUpdatedAt &&
+      Date.now() - read.dataUpdatedAt < 2 * todayPoll,
     calendars: sources.data,
     data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,

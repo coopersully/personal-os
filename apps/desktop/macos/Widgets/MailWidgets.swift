@@ -178,7 +178,7 @@ struct MailNeedsYouWidget: Widget {
     ) { MailNeedsYouView(entry: $0) }
     .configurationDisplayName("Needs you")
     .description("Who needs a reply, by name and longest waiting first.")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }

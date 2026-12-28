@@ -13,7 +13,7 @@ enum FinanceWidgetBackend {
     switch route {
     case .overview, .bills: return widgetRoute("/finances")
     case .setup: return widgetRoute("/finances/setup")
-    case .budget: return widgetRoute("/finances/plan")
+    case .budget, .goal: return widgetRoute("/finances/plan")
     case .settings: return widgetRoute("/settings?page=desktop")
     }
   }
@@ -132,7 +132,7 @@ struct FinanceVerdictWidget: Widget {
     }
     .configurationDisplayName("Am I okay?")
     .description("Your Finances verdict in one line. Turn on Finances in nohmi Desktop settings.")
-    .supportedFamilies([.systemSmall])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -144,7 +144,7 @@ struct FinanceLeftToSpendWidget: Widget {
     ) { FinanceWidgetView(entry: $0, kind: .leftToSpend) }
     .configurationDisplayName("Left to spend")
     .description("What's left in your flexible categories until payday. Never rent or bills.")
-    .supportedFamilies([.systemSmall, .systemMedium])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -158,7 +158,7 @@ struct FinanceNextBillWidget: Widget {
     }
     .configurationDisplayName("Next bill")
     .description("Your next bill and whether it's covered before payday.")
-    .supportedFamilies([.systemSmall])
+    .supportedFamilies([.systemSmall, .systemMedium])
     .contentMarginsDisabled()
   }
 }
@@ -170,7 +170,7 @@ struct FinanceGoalWidget: Widget {
     }
     .configurationDisplayName("Goal")
     .description("Progress on your top savings goal.")
-    .supportedFamilies([.systemSmall])
+    .supportedFamilies([.systemSmall, .systemMedium])
     .contentMarginsDisabled()
   }
 }

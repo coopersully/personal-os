@@ -296,13 +296,14 @@ final class NativeCompanion {
       activeReminders.configure(preferences: s.notifications, calendar: snapshot?.calendar ?? .current, enabled: s.activeRemindersEnabled ?? true)
       if let snapshot {
         publish(snapshot)
-      } else if s.widgetWorkspaces?.contains("finances") != true,
-        let previous = SharedSnapshotStore.read(), previous.financesVisible == true
+      } else if let previous = SharedSnapshotStore.read(),
+        previous.financesVisible == true && !s.ambientWorkspaces.contains("finances")
+          || previous.tasksVisible == true && !s.ambientWorkspaces.contains("tasks")
       {
         // Settings can change before the first refresh after launch.
         do {
           try SharedSnapshotStore.write(
-            previous, workspaces: s.widgetWorkspaces ?? ["tasks", "reminders", "calendar"])
+            previous, workspaces: s.ambientWorkspaces)
         } catch { SharedSnapshotStore.clear() }
       }
       return status()
@@ -468,7 +469,10 @@ final class NativeCompanion {
         s, workspaces: settings.ambientWorkspaces)
       widgetError = nil
     } catch {
-      if settings.widgetWorkspaces?.contains("finances") != true { SharedSnapshotStore.clear() }
+      // What was published before may include a workspace that is off now.
+      if !Set(["finances", "tasks"]).isSubset(of: settings.ambientWorkspaces) {
+        SharedSnapshotStore.clear()
+      }
       widgetError = error.localizedDescription
     }
   }

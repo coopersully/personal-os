@@ -116,6 +116,29 @@ final class WidgetStoryTests: XCTestCase {
       FinanceMoney.shortLeftOrOver(cents: -1_201, currencyCode: "USD", locale: locale), "$13 over")
   }
 
+  func testALargeVerdictListsWhatIsBehindItOnce() {
+    // "$310 left until Jan 22" is already said over the hill.
+    XCTAssertEqual(finance().facts.map(\.title), ["Internet, $65", "Summer trip"])
+    let tight = finance(.headsUp) { $0.reason = "Rent lands before payday" }
+    XCTAssertEqual(tight.facts.map(\.title), ["$310 left", "Internet, $65", "Summer trip"])
+    XCTAssertTrue(finance(hidden: true).facts.isEmpty)
+    XCTAssertTrue(finance(.cantTell).facts.isEmpty)
+  }
+
+  func testATallSkyKeepsClearOfTheSheet() {
+    for canvas in [
+      ArtCanvas(width: 364, height: 220, covered: 22), ArtCanvas(width: 356, height: 382, beside: 22),
+    ] {
+      let sky = WidgetArt.daySky(
+        .init(from: 7, to: 23, now: 10, bars: [], free: [], top: 64, barLift: 58, barHeight: 30,
+          plain: false), canvas)
+      for mark in sky {
+        if case .text(let text) = mark.shape { XCTAssertLessThan(text.at.y, canvas.floor) }
+      }
+      XCTAssertFalse(sky.isEmpty)
+    }
+  }
+
   func testNextBillAndGoalWords() {
     XCTAssertEqual(finance().nextBill().title, "Internet, $65")
     XCTAssertEqual(finance().nextBill().detail, "Due Friday. You\u{2019}re covered.")
@@ -223,6 +246,20 @@ final class WidgetStoryTests: XCTestCase {
     XCTAssertEqual(story.bars.map(\.start), [10.5, 12.5, 15])
     XCTAssertEqual(
       calendarStory(calendar(), countsDown: false).story(medium: false).detail, "at 10:30")
+  }
+
+  func testTheListKeepsOthersEventsInTheirPlace() {
+    var today = calendar()
+    // Someone else's, so it never becomes the next event, but it still comes first.
+    today.later.append(
+      .init(
+        id: "Theirs", title: "Theirs", startsAt: "2027-01-13T15:00:00Z",
+        endsAt: "2027-01-13T15:30:00Z", countsAsNext: false))
+    let story = calendarStory(today)
+    XCTAssertEqual(story.story(medium: false).title, "Design review")
+    let titles = ["Theirs", "Design review", "Lunch", "Standup"]
+    XCTAssertEqual(story.lines(freeTime: false).map(\.title), titles)
+    XCTAssertEqual(story.lines(freeTime: true).map(\.title), titles + ["Free until 7:00"])
   }
 
   func testFreeTimeIsClaimedOnlyWhenEveryCalendarWasRead() {

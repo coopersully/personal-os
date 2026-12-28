@@ -138,6 +138,33 @@ struct WidgetFrame {
   func callAsFunction(_ points: Double) -> CGFloat { CGFloat(points * scale) }
 }
 
+extension WidgetFamily {
+  /// Large, and the Mac's extra large beside it: twice a small widget's height.
+  var isTall: Bool { self == .systemLarge || self == .systemExtraLarge }
+  /// How many rows fit on its sheet. A small widget has none.
+  var rows: Int {
+    switch self {
+    case .systemMedium: return 3
+    case .systemLarge: return 5
+    case .systemExtraLarge: return 7
+    default: return 0
+    }
+  }
+}
+extension [WidgetFamily] {
+  /// Every size this platform has. A widget that can answer in all of them offers all of them.
+  static var everySize: [WidgetFamily] {
+    #if os(iOS)
+      [
+        .systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryRectangular,
+        .accessoryCircular,
+      ]
+    #else
+      [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
+    #endif
+  }
+}
+
 /// One widget: the sky, its drawing, the words at the top and whatever is pressed over them.
 struct WidgetPicture<Extra: View>: View {
   let story: WidgetStory
@@ -147,6 +174,10 @@ struct WidgetPicture<Extra: View>: View {
   /// The part of the widget the drawing keeps to, when a sheet covers the rest.
   var artWidth: Double? = nil
   var artHeight: Double? = nil
+  /// How much of the drawing's foot is under that sheet.
+  var artCovered = 0.0
+  /// How much of its right edge is.
+  var artBeside = 0.0
   @ViewBuilder var extra: (WidgetFrame) -> Extra
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
@@ -155,16 +186,23 @@ struct WidgetPicture<Extra: View>: View {
 
   var body: some View {
     GeometryReader { proxy in
-      let design = family == .systemLarge ? 382.0 : WidgetArt.height
+      let design = family.isTall ? 382.0 : WidgetArt.height
       let scale = max(0.1, Double(proxy.size.height) / design)
       let plain = mode != .fullColor || !(showsBackground || drawsSky)
       let frame = WidgetFrame(size: proxy.size, scale: scale, plain: plain)
       let canvas = ArtCanvas(
-        width: artWidth ?? Double(proxy.size.width) / scale, height: artHeight ?? design)
+        width: artWidth ?? Double(proxy.size.width) / scale, height: artHeight ?? design,
+        covered: artCovered, beside: artBeside)
       ZStack(alignment: .topLeading) {
         // A placeholder has no answer yet, so it shows no drawing.
         if !redaction.contains(.placeholder) {
           WidgetArtView(marks: story.art(canvas, plain), scale: scale)
+            // A tinted sheet lets what is under it through, so there the drawing stops at its edge.
+            .frame(
+              width: plain && artBeside > 0 ? frame(canvas.width) : nil,
+              height: plain && artCovered > 0 ? frame(canvas.floor) : nil
+            )
+            .clipped()
             // Where the redaction is known, the story has already drawn what may be seen.
             .privacySensitive(
               (story.titleIsPrivate || story.detailIsPrivate) && !redaction.contains(.privacy))
@@ -211,7 +249,8 @@ struct WidgetWords: View {
   @ScaledMetric(relativeTo: .headline) private var unit = 1.0
 
   private var titleSize: Double {
-    if story.bigTitle { return 38 }
+    if story.bigTitle { return family == .systemExtraLarge ? 46 : 38 }
+    if family == .systemExtraLarge { return 27 }
     if narrow { return 16 }
     switch family {
     case .systemLarge: return 23
@@ -219,11 +258,12 @@ struct WidgetWords: View {
     default: return story.title.count > 15 ? 17 : 19
     }
   }
+  private var small: Double { family == .systemExtraLarge ? 16 : 13 }
   private func size(_ points: Double) -> CGFloat { points * unit * scale }
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       if let caption = story.caption {
-        Text(caption).font(.system(size: size(13), weight: .semibold)).lineLimit(1)
+        Text(caption).font(.system(size: size(small), weight: .semibold)).lineLimit(1)
       }
       // A drawing that holds its own number needs no title.
       if !story.title.isEmpty {
@@ -235,12 +275,12 @@ struct WidgetWords: View {
         .widgetAccentable()
       }
       if let detail = story.detail, !detail.isEmpty {
-        Text(detail).font(.system(size: size(13), weight: .medium))
+        Text(detail).font(.system(size: size(small), weight: .medium))
           .lineLimit(story.note == nil ? story.detailLines : 1).minimumScaleFactor(0.85)
           .privacySensitive(story.detailIsPrivate)
       }
       if let note = story.note {
-        Text(note).font(.system(size: size(12), weight: .medium)).opacity(0.85).lineLimit(1)
+        Text(note).font(.system(size: size(small - 1), weight: .medium)).opacity(0.85).lineLimit(1)
           .minimumScaleFactor(0.8)
       }
     }
@@ -425,6 +465,81 @@ struct WidgetSideSheet<Rows: View>: View {
       .widgetSheet(frame.plain)
       .offset(x: frame(left), y: frame(12))
   }
+}
+
+/// The rows of an extra large widget: the sheet is its whole right side, as it is a large one's foot.
+struct WidgetWideSheet<Rows: View>: View {
+  let frame: WidgetFrame
+  let left: Double
+  @ViewBuilder var rows: () -> Rows
+  var body: some View {
+    VStack(spacing: 0) { rows() }
+      .padding(.horizontal, frame(18))
+      .frame(width: frame.size.width - frame(left), height: frame.size.height)
+      .foregroundStyle(frame.plain ? .white : Color(art: .ink))
+      .background(
+        frame.plain ? Color.white.opacity(0.16) : WidgetSheet.paper,
+        in: UnevenRoundedRectangle(
+          topLeadingRadius: 22, bottomLeadingRadius: 22, style: .continuous))
+      .offset(x: frame(left))
+  }
+}
+
+/// A widget that lists what is behind its answer. Small is the drawing alone. Medium and extra large
+/// put the rows on a sheet beside it, and large on a sheet below it. With nothing to say there, every
+/// size is the drawing.
+struct WidgetBoard<Rows: View>: View {
+  let story: WidgetStory
+  let family: WidgetFamily
+  /// How many rows there are; `family.rows` says how many fit.
+  let count: Int
+  /// Height below the rows of a large widget, for a closing line.
+  var closing = 0.0
+  /// One row, as high as the closure is told.
+  @ViewBuilder var rows: (WidgetFrame, _ height: CGFloat) -> Rows
+
+  var body: some View {
+    let shown = min(count, family.rows)
+    // A closing line still has its sheet when nothing is listed above it.
+    if shown == 0, !(family.isTall && closing > 0) {
+      WidgetPicture(story: story, family: family)
+    } else if family == .systemLarge {
+      let each = shown > 4 ? 40.0 : 44
+      let top = WidgetSheet.top(rows: shown, each: each, extra: closing)
+      WidgetPicture(story: story, family: family, artHeight: top + 22, artCovered: 22) { frame in
+        WidgetFootSheet(frame: frame, top: top) { rows(frame, frame(each)) }
+      }
+    } else if family == .systemExtraLarge {
+      let each = min(64, (360 - closing) / Double(max(1, shown)))
+      WidgetPicture(
+        story: story, family: family, wordsWidth: 350, artWidth: 356, artBeside: 22
+      ) { frame in
+        WidgetWideSheet(frame: frame, left: 356) { rows(frame, frame(each)) }
+      }
+    } else {
+      WidgetPicture(story: story, family: family, wordsWidth: 147, artWidth: 152) { frame in
+        WidgetSideSheet(frame: frame, left: 152) { rows(frame, frame(45)) }
+      }
+    }
+  }
+}
+
+/// A quiet last line on a sheet.
+struct WidgetClosing: View {
+  let words: String
+  let frame: WidgetFrame
+  var body: some View {
+    Text(words).font(.system(size: frame(12))).lineLimit(1)
+      .foregroundStyle(frame.plain ? .white : WidgetSheet.quiet)
+      .frame(maxWidth: .infinity, alignment: .leading).frame(height: frame(20))
+  }
+}
+
+/// A workspace's color at the start of a row.
+struct WidgetDot: View {
+  let color: Color
+  let plain: Bool
+  var body: some View { Circle().fill(plain ? .white : color).frame(width: 8, height: 8) }
 }
 
 /// The rows of a large widget, on the sheet along its foot. The sheet is as tall as its rows, and

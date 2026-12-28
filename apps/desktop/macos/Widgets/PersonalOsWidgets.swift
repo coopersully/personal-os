@@ -166,10 +166,10 @@ struct WorkTodayView: View {
         let rows = s.todayChecklist(
           tasks: entry.configuration.tasks, reminders: entry.configuration.reminders,
           now: entry.date)
-        let limit = family == .systemLarge ? 5 : 3
+        let shown = Array(rows.prefix(family.rows))
         TasksPicture(
           story: TasksStory(open: rows.count, finished: nil), family: family,
-          rowCount: min(rows.count, limit), isFresh: !entry.stale,
+          rowCount: shown.count, isFresh: !entry.stale,
           note: entry.stale ? "May be outdated" : nil
         ) { frame in
           if let next = rows.first {
@@ -180,14 +180,14 @@ struct WorkTodayView: View {
             }
           }
         } rows: { frame in
-          ForEach(Array(rows.prefix(limit))) { row in
+          ForEach(shown) { row in
             TaskLine(
               title: row.item.title, detail: row.late ? "Late" : nil,
               url: widgetRoute(row.kind == "task" ? "/tasks" : "/reminders"), plain: frame.plain
             ) {
               check(row, s, color: Color(hex: 0x7928ff), plain: frame.plain)
             }
-            .frame(height: frame(family == .systemLarge ? 38 : 43))
+            .frame(height: frame(WidgetRowHeight.tasks(family, shown.count)))
           }
         }
       } else {
@@ -208,7 +208,6 @@ struct WorkTodayView: View {
 struct GlanceView: View {
   let entry: TodayEntry
   @Environment(\.widgetFamily) private var family
-  private var large: Bool { family == .systemLarge }
   var body: some View {
     Group {
       if let s = entry.snapshot, let read = s.briefing(at: entry.date) {
@@ -228,53 +227,35 @@ struct GlanceView: View {
     let headline = TodayHeadline.make(glance, verdict: verdict, now: entry.date)
     let story = TodayStory.story(
       headline, hour: TodayHeadline.hour(entry.date, timeZone: glance.timeZone), bars: bars(s))
-    let rows = Array(glance.needsYou.prefix(large ? 5 : 3))
-    let money = large && entry.configuration.finances ? glance.money : nil
-    let hidden = verdict.kind.isSetupState ? 0 : verdict.count - rows.count
-    if rows.isEmpty && money == nil {
-      WidgetPicture(story: story, family: family)
-    } else if large {
-      let notes = (hidden > 0 ? 20.0 : 0) + (money == nil ? 0 : 20)
-      let top = WidgetSheet.top(rows: rows.count, each: 37, extra: notes)
-      WidgetPicture(story: story, family: family, artHeight: top + 12) { frame in
-        WidgetFootSheet(frame: frame, top: top) {
-          list(rows, s, frame)
-          if hidden > 0 {
-            Link(destination: widgetRoute("/today")) {
-              footnote("\(hidden) more in nohmi", frame)
-            }
-          }
-          if let money {
-            Link(destination: s.briefingURL(money.path)) { footnote(money.text, frame) }
+    let rows = Array(glance.needsYou.prefix(family.rows))
+    let money = family.isTall && entry.configuration.finances ? glance.money : nil
+    let hidden = !family.isTall || verdict.kind.isSetupState ? 0 : verdict.count - rows.count
+    WidgetBoard(
+      story: story, family: family, count: rows.count,
+      closing: (hidden > 0 ? 20 : 0) + (money == nil ? 0 : 20)
+    ) { frame, height in
+      ForEach(rows) { row in
+        Link(destination: s.briefingURL(row.path)) {
+          WidgetRow(title: row.title, detail: row.context, plain: frame.plain) {
+            WidgetDot(color: color(row), plain: frame.plain)
+          } trailing: {
+            EmptyView()
           }
         }
+        .frame(height: height)
+        .accessibilityElement(children: .combine)
       }
-    } else {
-      WidgetPicture(story: story, family: family, wordsWidth: 147, artWidth: 152) { frame in
-        WidgetSideSheet(frame: frame, left: 152) { list(rows, s, frame) }
-      }
-    }
-  }
-
-  private func list(_ rows: [TodayGlanceItem], _ s: NativeSnapshot, _ frame: WidgetFrame)
-    -> some View
-  {
-    ForEach(rows) { row in
-      Link(destination: s.briefingURL(row.path)) {
-        WidgetRow(title: row.title, detail: row.context, plain: frame.plain) {
-          Circle().fill(frame.plain ? .white : color(row)).frame(width: 8, height: 8)
-        } trailing: {
-          EmptyView()
+      if hidden > 0 {
+        Link(destination: widgetRoute("/today")) {
+          WidgetClosing(words: "\(hidden) more in nohmi", frame: frame)
         }
       }
-      .frame(height: frame(large ? 37 : 45))
-      .accessibilityElement(children: .combine)
+      if let money {
+        Link(destination: s.briefingURL(money.path)) {
+          WidgetClosing(words: money.text, frame: frame)
+        }
+      }
     }
-  }
-  private func footnote(_ words: String, _ frame: WidgetFrame) -> some View {
-    Text(words).font(.system(size: frame(12))).lineLimit(1)
-      .foregroundStyle(frame.plain ? .white : WidgetSheet.quiet)
-      .frame(maxWidth: .infinity, alignment: .leading).frame(height: frame(20))
   }
 
   /// This widget's own workspace choices narrow what the host already stored.
@@ -308,7 +289,7 @@ struct TasksWidget: Widget {
       provider: TodayProvider()
     ) { WorkTodayView(entry: $0) }.configurationDisplayName("Tasks & Reminders Today").description(
       "Check off today’s tasks and reminders, including unfinished work from earlier days."
-    ).supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    ).supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -319,7 +300,7 @@ struct GlanceWidget: Widget {
       provider: TodayProvider()
     ) { GlanceView(entry: $0) }.configurationDisplayName("Today at a Glance").description(
       "Your day in a sentence, then what needs you."
-    ).supportedFamilies([.systemMedium, .systemLarge])
+    ).supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -355,20 +336,21 @@ struct CalendarNowProvider: TimelineProvider {
 }
 struct CalendarNowView: View {
   let entry: CalendarNowEntry
+  var kind = CalendarWidgetKind.now
   @Environment(\.widgetFamily) private var family
   var body: some View {
     Group {
       if let s = entry.snapshot {
         if let today = s.calendarToday {
           let moment = today.at(entry.date, stale: entry.stale)
+          let joined = moment.next ?? moment.current
           CalendarPicture(
-            story: CalendarStory(
-              today: today, moment: moment, now: entry.date, stale: entry.stale, countsDown: false
-            ).story(medium: family == .systemMedium),
-            family: family,
-            join: secureJoinURL((moment.next ?? moment.current)?.joinUrl).map {
-              widgetMeetingRoute($0, snapshot: s)
-            })
+            calendar: CalendarStory(
+              today: today, moment: moment, now: entry.date, stale: entry.stale, countsDown: false),
+            kind: kind, family: family,
+            join: secureJoinURL(joined?.joinUrl).map {
+              (joined?.id ?? "", widgetMeetingRoute($0, snapshot: s))
+            }, url: widgetRoute("/calendar"))
         } else {
           WidgetPicture(
             story: .message("nohmi can\u{2019}t read your calendar", "Open nohmi to check it."),
@@ -385,8 +367,8 @@ struct CalendarNowWidget: Widget {
     StaticConfiguration(kind: "app.personal-os.desktop.calendar", provider: CalendarNowProvider()) {
       CalendarNowView(entry: $0)
     }.configurationDisplayName("Calendar now").description(
-      "Your next event, free time and the rest of today."
-    ).supportedFamilies([.systemSmall, .systemMedium])
+      "All that is left of today, and its free time."
+    ).supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -400,6 +382,7 @@ struct CalendarNowWidget: Widget {
     MailWaitingOnWidget()
     // A bundle's body takes ten widgets, so Finances' five are grouped.
     FinanceWidgetGroup().body
+    WorkspaceWidgetGroup().body
   }
 }
 

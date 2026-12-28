@@ -6,7 +6,7 @@ import Foundation
 
 /// A widget's background, top to bottom. The same skies as the pages (picture-palette.ts).
 enum WidgetSky: Equatable {
-  case okay, tight, fog, spending, ground, summit, mail, calendar, tasks, dawn, day, night
+  case okay, tight, fog, spending, ground, summit, mail, calendar, tasks, notes, dawn, day, night
 
   var colors: [UInt32] {
     switch self {
@@ -19,13 +19,14 @@ enum WidgetSky: Equatable {
     case .mail: return [0x470423, 0xa3064c, 0xc42d68]
     case .calendar: return [0x08214f, 0x0f3f8c, 0x2c67b8]
     case .tasks: return [0x1e0b4d, 0x4318a0, 0x6a35cf]
+    case .notes: return [0xf6dca3, 0xfae7be, 0xfdf3dd]
     case .dawn: return [0xadabe6, 0xd5c2ce, 0xfedab5]
     case .day: return [0x9bc8e5, 0xafd4e8, 0xc3dff0]
     case .night: return [0x142141, 0x223158, 0x31416e]
     }
   }
   /// Dark words on a pale sky.
-  var isPale: Bool { self == .dawn || self == .day }
+  var isPale: Bool { self == .dawn || self == .day || self == .notes }
 }
 
 struct WidgetStory {
@@ -73,6 +74,9 @@ extension FinanceMoney {
   }
 }
 
+/// Where a Finances widget opens; each platform maps these to its own links.
+enum FinanceWidgetRoute { case overview, setup, budget, goal, bills, settings }
+
 struct FinanceStory {
   let glance: FinanceGlance
   let now: Date
@@ -98,6 +102,44 @@ struct FinanceStory {
   }
   private func money(_ cents: Int) -> String {
     FinanceMoney.format(cents: cents, currencyCode: glance.currencyCode, locale: locale)
+  }
+
+  /// One line behind the verdict.
+  struct Fact: Identifiable {
+    var title: String
+    var detail: String?
+    var route: FinanceWidgetRoute
+    var color: ArtColor
+    var id: String { "\(route)" }
+  }
+  /// What is left (unless the verdict just said it), the next bill and the goal. Nothing on a locked
+  /// screen, or when nohmi can't tell.
+  var facts: [Fact] {
+    guard !hidden, glance.state.showsAmounts else { return [] }
+    var facts: [Fact] = []
+    if let left = glance.leftToSpend, glance.categories.contains(where: { $0.budgetCents > 0 }),
+      case let amount = FinanceMoney.leftOrOver(
+        cents: left.amountCents, currencyCode: glance.currencyCode, locale: locale),
+      verdict().detail?.hasPrefix(amount) != true
+    {
+      facts.append(
+        Fact(
+          title: amount,
+          detail: FinanceGlanceText.untilPhrase(
+            left, now: now, timeZone: timeZone, locale: locale), route: .budget,
+          color: ArtColor(0x0fa06b)))
+    }
+    if glance.nextBill != nil {
+      let bill = nextBill()
+      facts.append(
+        Fact(title: bill.title, detail: bill.detail, route: .bills, color: ArtColor(0x2f7f99)))
+    }
+    if glance.goal != nil {
+      let goal = goal()
+      facts.append(
+        Fact(title: goal.title, detail: goal.detail, route: .goal, color: ArtColor(0xc98a2b)))
+    }
+    return facts
   }
 
   /// Only how far payday is: the one drawing that gives nothing away.
@@ -144,8 +186,11 @@ struct FinanceStory {
     return WidgetArt.draw(hill, canvas)
   }
 
-  /// "Left to spend": the water rises as the budgets are spent. Medium gives each its own tank.
-  func leftToSpend(medium: Bool) -> WidgetStory {
+  /// How the tanks sit on a wide widget: beside the words, or under them.
+  enum Tanks { case beside(from: Double), below }
+
+  /// "Left to spend": the water rises as the budgets are spent. A wide widget gives each its own tank.
+  func leftToSpend(medium: Bool, tanks place: Tanks = .beside(from: 132)) -> WidgetStory {
     guard let left = glance.leftToSpend, medium ? glance.state.showsAmounts : glance.state == .okay
     else { return verdict() }
     let until = FinanceGlanceText.untilPhrase(
@@ -173,7 +218,7 @@ struct FinanceStory {
           cents: $0.leftCents, currencyCode: glance.currencyCode, locale: locale)
         return "\($0.name), \(amount)"
       }.joined(separator: ". ")
-      story.art = { canvas, _ in tanks(canvas) }
+      story.art = { canvas, _ in tanks(canvas, place) }
     } else {
       // The glance names four budgets at most, so four may not be all of them.
       let words =
@@ -193,24 +238,34 @@ struct FinanceStory {
     return story
   }
 
-  private func tanks(_ canvas: ArtCanvas) -> [ArtMark] {
+  private func tanks(_ canvas: ArtCanvas, _ place: Tanks) -> [ArtMark] {
     let categories = glance.categories
     let count = Double(categories.count)
-    let (left, gap) = (132.0, 6.0)
+    let (left, top): (Double, Double)
+    switch place {
+    case .beside(let from): (left, top) = (from, 16)
+    case .below: (left, top) = (14, 112)
+    }
+    let gap = canvas.isTall ? 9.0 : 6
+    let text = canvas.isTall ? 12.5 : 10.5
     let room = canvas.width - left - 14
-    let width = min(92, (room - gap * (count - 1)) / count)
+    let width = min(canvas.isTall ? room : 92, (room - gap * (count - 1)) / count)
     let start = canvas.width - 14 - width * count - gap * (count - 1)
     return categories.enumerated().flatMap { index, category -> [ArtMark] in
       let x = start + Double(index) * (width + gap)
       let words = FinanceMoney.shortLeftOrOver(
         cents: category.leftCents, currencyCode: glance.currencyCode, locale: locale)
       return WidgetArt.water(
-        category.spentFraction, x: x, y: 16, width: width, height: canvas.height - 32, radius: 14,
+        category.spentFraction, x: x, y: top, width: width, height: canvas.height - top - 16,
+        radius: 14,
         tight: Self.isTight(spent: category.spentCents, budget: category.budgetCents))
         + [
-          .text(category.name, x + width / 2, canvas.height - 41, 10.5, width: width - 6),
           .text(
-            words, x + width / 2, canvas.height - 27, 10.5, bold: false, width: width - 2),
+            category.name, x + width / 2, canvas.height - (canvas.isTall ? 45 : 41), text,
+            width: width - 6),
+          .text(
+            words, x + width / 2, canvas.height - (canvas.isTall ? 29 : 27), text, bold: false,
+            width: width - 2),
         ]
     }
   }
@@ -330,6 +385,11 @@ enum MailStory {
     return WidgetStory(
       title: title, detail: detail, sky: .mail,
       art: { canvas, _ in
+        if canvas.isTall {
+          let (middle, y) = (canvas.width / 2, canvas.height * 0.58)
+          return WidgetArt.rings(middle, y, 1.6)
+            + WidgetArt.envelope(x: middle - 84, y: y - 62, width: 168)
+        }
         let middle = canvas.width > 250 ? canvas.width - 85 : canvas.width / 2
         return WidgetArt.rings(middle, 130)
           + WidgetArt.envelope(x: middle - 52, y: 87, width: 104)
@@ -452,10 +512,8 @@ enum MailStory {
       note: age(glance, stale: stale, timeZone: timeZone), sky: stale ? .fog : .mail,
       titleIsPrivate: !hidden, detailIsPrivate: !hidden,
       art: { canvas, _ in
-        // The flight stays beside the sheet on a wide widget.
-        let sky = ArtCanvas(width: canvas.width > 250 ? 144 : canvas.width, height: canvas.height)
-        return WidgetArt.rings(sky.width - 20, 120)
-          + (out.map { WidgetArt.flight(sky, days: max(0, $0)) } ?? [])
+        WidgetArt.rings(canvas.width - 20, canvas.floor - 50, canvas.isTall ? 1.4 : 1)
+          + (out.map { WidgetArt.flight(canvas, days: max(0, $0)) } ?? [])
       })
   }
 }
@@ -488,13 +546,7 @@ struct CalendarStory {
     return WidgetArt.Bar(start: from, end: to > hour(now) && to > from ? to : 24, yours: yours)
   }
   var bars: [WidgetArt.Bar] {
-    let upcoming = moment.rows.compactMap { row -> CalendarNow.Event? in
-      if case .event(let event) = row { return event }
-      return nil
-    }
-    return (moment.now + (moment.next.map { [$0] } ?? []) + upcoming).compactMap {
-      bar($0.start, $0.end, yours: $0.canBeNext)
-    }
+    events.compactMap { bar($0.start, $0.end, yours: $0.canBeNext) }
   }
   private var free: [WidgetArt.Bar] {
     guard moment.hasCompleteAvailability, !stale else { return [] }
@@ -513,7 +565,8 @@ struct CalendarStory {
     return parseDate(today.generatedAt).map { "Last checked \(clock($0))" } ?? "May be outdated"
   }
 
-  func story(medium: Bool) -> WidgetStory {
+  /// "Calendar next": the one event, over the `hours` ahead or, with none given, the whole day.
+  func story(medium: Bool, hours: Double? = nil) -> WidgetStory {
     var story = WidgetStory(title: "", note: checked, sky: stale ? .fog : .calendar, detailLines: medium ? 2 : 1)
     var open = false
     if let next = moment.next, let start = next.start {
@@ -543,50 +596,142 @@ struct CalendarStory {
       story.detail = stale ? nil : "Some calendars aren\u{2019}t checked."
     }
     story.detail = story.detail?.trimmingCharacters(in: .whitespaces)
+    story.art = sky(hours: hours ?? (medium ? nil : 5), showsFree: medium || open)
+    return story
+  }
+
+  /// "Calendar now": all that is left of the day, and the time worth planning around.
+  /// `short` leaves the free time to the drawing, where there is no room to say it.
+  func day(short: Bool = false) -> WidgetStory {
+    var story = WidgetStory(title: "", note: checked, sky: stale ? .fog : .calendar)
+    let count = events.filter(\.canBeNext).count
+    if stale {
+      story.title = "Your day may have changed"
+    } else if count > 0 {
+      story.title = left(count)
+      story.detail = short ? nil : also
+    } else if moment.hasCompleteAvailability {
+      story.title = "Nothing left today"
+      story.detail = short ? nil : also
+    } else {
+      story.title = "No more events shown"
+      story.detail = "Some calendars aren\u{2019}t checked."
+    }
+    story.art = sky(hours: nil, showsFree: true)
+    return story
+  }
+  private func left(_ count: Int) -> String {
+    let words = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+    return "\(count <= words.count ? words[count - 1] : "\(count)") \(count == 1 ? "thing" : "things") left today"
+  }
+
+  /// `hours` ahead of now, or the whole day.
+  private func sky(hours: Double?, showsFree: Bool) -> (ArtCanvas, Bool) -> [ArtMark] {
     let at = hour(now)
-    let (bars, blocks) = (bars, free)
+    let (bars, blocks) = (bars, showsFree ? free : [])
     let nextEnd = moment.next?.end.map(hour)
     let faded = stale
-    story.art = { canvas, plain in
-      var from = medium ? min(7, at.rounded(.down)) : min(19, at.rounded(.down))
-      var to = medium ? 23.0 : from + 5
-      if !medium, let nextEnd, nextEnd > to { to = min(24, nextEnd.rounded(.up)) }
-      if medium, at > 22 { (from, to) = (18, 24) }
+    return { canvas, plain in
+      let small = canvas.width < 250 && !canvas.isTall
+      var (from, to) = (min(7, at.rounded(.down)), 23.0)
+      if let hours {
+        from = min(24 - hours, at.rounded(.down))
+        to = from + hours
+        if let nextEnd, nextEnd > to { to = min(24, nextEnd.rounded(.up)) }
+      } else if at > 22 {
+        (from, to) = (18, 24)
+      }
       return WidgetArt.daySky(
         .init(
-          from: from, to: to, now: at, bars: bars, free: medium || open ? blocks : [],
-          top: medium ? 46 : 52, barTop: medium ? 112 : 116, barHeight: medium ? 30 : 28,
-          plain: plain || faded), canvas)
+          from: from, to: to, now: at, bars: bars, free: blocks,
+          top: canvas.isTall ? 64 : small ? 52 : 46, barLift: small ? 54 : 58,
+          barHeight: small ? 28 : 30, plain: plain || faded), canvas)
     }
-    return story
+  }
+
+  // MARK: What the larger sizes list
+
+  /// Everything of today that isn't over, in order.
+  private var events: [CalendarNow.Event] {
+    moment.now + (moment.next.map { [$0] } ?? [])
+      + moment.rows.compactMap {
+        if case .event(let event) = $0 { return event }
+        return nil
+      }
+  }
+  /// When a line starts, for putting others' events back among the person's own.
+  private static func start(_ row: CalendarNow.Row) -> Date {
+    switch row {
+    case .event(let event): return event.start ?? .distantFuture
+    case .free(let until, let minutes): return until.addingTimeInterval(-Double(minutes) * 60)
+    }
+  }
+  struct Line: Equatable, Identifiable {
+    var id: String
+    var title: String
+    var detail: String
+    /// The event it stands for; nil for free time.
+    var event: CalendarNow.Event?
+  }
+  /// The day's events, with its free time between them unless only events are asked for.
+  func lines(freeTime: Bool) -> [Line] {
+    let running = Set(moment.now.map(\.id))
+    func line(_ event: CalendarNow.Event) -> Line? {
+      guard let start = event.start, let end = event.end else { return nil }
+      return Line(
+        id: event.id, title: event.title,
+        detail: running.contains(event.id)
+          ? "Until \(clock(end))" : "\(clock(start)) to \(clock(end))", event: event)
+    }
+    guard freeTime, !stale else {
+      return events.sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }
+        .compactMap(line)
+    }
+    let ahead = (moment.next.map { [.event($0)] } ?? []) + moment.rows
+    return moment.now.compactMap(line)
+      + ahead.sorted { Self.start($0) < Self.start($1) }.compactMap { row in
+        switch row {
+        case .event(let event): return line(event)
+        case .free(let until, let minutes):
+          return minutes < 30
+            ? nil
+            : Line(
+              id: row.id, title: "Free until \(clock(until))",
+              detail: minutes < 60
+                ? "\(minutes) min"
+                : minutes % 60 == 0
+                  ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min", event: nil)
+        }
+      }
   }
 
   /// "3 more today. Free from 3:45 to 7." A day with no room to eat or stop says so instead.
   private var rest: String? {
     let more = laterCount
     let count = more == 0 ? nil : more == 1 ? "1 more today." : "\(more) more today."
-    var also: String?
-    if let flag = moment.flag, !stale {
-      switch flag {
-      case .noMealRoom(let meal): also = "No room for \(meal)."
-      case .noBreak(_, let until): also = "No break until \(clock(until))."
-      }
-    } else if !stale, moment.hasCompleteAvailability {
-      let blocks = today.freeBlocks.compactMap { block -> (Date, Date)? in
-        guard let start = block.start, let end = block.end, end > now else { return nil }
-        return (max(start, now), end)
-      }
-      // The longest hour or more is the one worth planning around.
-      if let long = blocks.max(by: { $0.1.timeIntervalSince($0.0) < $1.1.timeIntervalSince($1.0) }),
-        long.1.timeIntervalSince(long.0) >= 3600
-      {
-        also =
-          long.0 <= now
-          ? "Free until \(clock(long.1))." : "Free from \(clock(long.0)) to \(clock(long.1))."
-      }
-    }
     let said = [count, also].compactMap { $0 }
     return said.isEmpty ? nil : said.joined(separator: " ")
+  }
+  private var also: String? {
+    guard !stale else { return nil }
+    if let flag = moment.flag {
+      switch flag {
+      case .noMealRoom(let meal): return "No room for \(meal)."
+      case .noBreak(_, let until): return "No break until \(clock(until))."
+      }
+    }
+    guard moment.hasCompleteAvailability else { return nil }
+    let blocks = today.freeBlocks.compactMap { block -> (Date, Date)? in
+      guard let start = block.start, let end = block.end, end > now else { return nil }
+      return (max(start, now), end)
+    }
+    // The longest hour or more is the one worth planning around.
+    guard
+      let long = blocks.max(by: { $0.1.timeIntervalSince($0.0) < $1.1.timeIntervalSince($1.0) }),
+      long.1.timeIntervalSince(long.0) >= 3600
+    else { return nil }
+    return long.0 <= now
+      ? "Free until \(clock(long.1))." : "Free from \(clock(long.0)) to \(clock(long.1))."
   }
 }
 

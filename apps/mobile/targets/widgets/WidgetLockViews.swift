@@ -4,6 +4,12 @@ import WidgetKit
 // The Lock Screen's two shapes for a drawing (WidgetLockArt.swift). iOS draws the Lock Screen in one
 // color, so a drawing is white with cut-outs. Words always carry the answer on their own.
 
+extension WidgetFamily {
+  var isOnLockScreen: Bool {
+    [.accessoryInline, .accessoryRectangular, .accessoryCircular].contains(self)
+  }
+}
+
 /// Two lines of words with the drawing under them.
 struct WidgetLockRectangle: View {
   let title: String

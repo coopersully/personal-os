@@ -70,28 +70,22 @@ struct MailWaitingOnContent: View {
     case .signedOut: WidgetPicture(story: .mailSignedOut, family: family)
     case .ready(let glance, let stale):
       let story = MailStory.waitingOn(glance, stale: stale, now: entry.date, hidden: hidden)
-      if family == .systemSmall || glance.waitingOn.isEmpty || hidden {
-        WidgetPicture(story: story, family: family)
-      } else {
-        WidgetPicture(story: story, family: family, wordsWidth: 150) { frame in
-          WidgetSideSheet(frame: frame) {
-            ForEach(glance.waitingOn.prefix(3)) { row in
-              Link(destination: MailWidgetBackend.nudgeURL(row.threadId)) {
-                WidgetRow(title: row.person.display, detail: row.subject, plain: frame.plain) {
-                  WidgetPerson(
-                    name: row.person.display, address: row.person.address, plain: frame.plain,
-                    size: 26)
-                } trailing: {
-                  MailWaited(raw: row.since, now: entry.date, plain: frame.plain)
-                }
-                .frame(height: frame(46))
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Opens a reply to nudge them")
-              }
+      WidgetBoard(story: story, family: family, count: hidden ? 0 : glance.waitingOn.count) {
+        frame, height in
+        ForEach(glance.waitingOn.prefix(family.rows)) { row in
+          Link(destination: MailWidgetBackend.nudgeURL(row.threadId)) {
+            WidgetRow(title: row.person.display, detail: row.subject, plain: frame.plain) {
+              WidgetPerson(
+                name: row.person.display, address: row.person.address, plain: frame.plain, size: 26)
+            } trailing: {
+              MailWaited(raw: row.since, now: entry.date, plain: frame.plain)
             }
+            .frame(height: height)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens a reply to nudge them")
           }
-          .privacySensitive()
         }
+        .privacySensitive()
       }
     }
   }
@@ -105,7 +99,7 @@ struct MailWaitingOnWidget: Widget {
     }
     .configurationDisplayName("Waiting on")
     .description("Who you're waiting to hear back from. Tap someone to write a nudge.")
-    .supportedFamilies([.systemSmall, .systemMedium])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -114,7 +108,17 @@ struct MailWaitingOnView: View {
   let entry: MailWaitingOnEntry
   @Environment(\.widgetFamily) private var family
   var body: some View {
-    MailWaitingOnContent(entry: entry, family: family)
-      .widgetURL(MailWaitingOnContent.url(entry, family: family))
+    content.widgetURL(MailWaitingOnContent.url(entry, family: family))
+  }
+  @ViewBuilder private var content: some View {
+    #if os(iOS)
+      if family.isOnLockScreen {
+        MailWaitingOnLock(entry: entry, family: family)
+      } else {
+        MailWaitingOnContent(entry: entry, family: family)
+      }
+    #else
+      MailWaitingOnContent(entry: entry, family: family)
+    #endif
   }
 }

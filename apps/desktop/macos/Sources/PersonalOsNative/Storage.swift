@@ -244,6 +244,7 @@ struct WidgetSnapshotFileStore {
         FinanceGlanceCache(container: container).clear()
         FinanceAnswerStore(container: container).clear()
       }
+      if next.tasksVisible != true { WidgetAnswerCache(container: container).remove("habits") }
       // A failed poll or settings change can republish the host's pre-completion brief.
       // Never carry the old rows themselves across a workspace or account change.
       next.completedChecklistVersions = nil
@@ -383,6 +384,7 @@ struct WidgetSnapshotFileStore {
   }
   func clear() throws { try locked { try clearUnlocked() } }
   private func clearUnlocked() throws {
+    WidgetAnswerCache(container: container).clear()
     FinanceGlanceCache(container: container).clear()
     FinanceAnswerStore(container: container).clear()
     try removeIfPresent(url)

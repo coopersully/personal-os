@@ -79,12 +79,12 @@ final class WidgetPagesTests: XCTestCase {
     let read = await WidgetReader<[String]>(name: "notes", identity: { person }, cache: cache) {
       who in
       person = "ben"
-      try cache.write(["for ben"], "note-1", identity: "ben")
+      try cache.write(["for ben"], "notes", identity: "ben")
       return [who]
     }.load()
     XCTAssertEqual(show(read), "signedOut")
     XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)
-    XCTAssertEqual(cache.read("note-1", identity: "ben"), ["for ben"])
+    XCTAssertEqual(cache.read("notes", identity: "ben"), ["for ben"])
   }
 
   func testAWorkspaceTurnedOffForWidgetsIsNeitherReadNorKept() async throws {

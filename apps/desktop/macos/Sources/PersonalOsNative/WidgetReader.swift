@@ -91,7 +91,9 @@ struct WidgetReader<Value: Codable> {
     var failure = WidgetReadFailure.unavailable
     do {
       let value = try await fetch(person)
-      // Kept first, checked second: a sign-out or a switch between the two is still seen.
+      // Someone else may have kept an answer under this name already.
+      if let gone = withdrawn(person) { return .failed(gone) }
+      // Then kept first, checked second: a sign-out or a switch between the two is still seen.
       try? cache?.write(value, name, identity: person)
       if let gone = withdrawn(person) { return .failed(gone) }
       return .ready(value, stale: false)

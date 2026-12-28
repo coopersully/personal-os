@@ -3,8 +3,8 @@ import WidgetKit
 
 // "Needs you" on the Home Screen and the Mac desktop: who is waiting for a reply, as letters. Shared
 // by both widget bundles, like MailNewSenderWidget.swift. Small is the letter that has waited
-// longest, medium a letter for each of three people, and large a list under the first one. Every
-// letter opens its own conversation.
+// longest, medium a letter for each of three people, and the larger sizes a list with the first one.
+// Every letter opens its own conversation.
 
 struct MailNeedsYouContent: View {
   let state: MailWidgetState
@@ -35,14 +35,12 @@ struct MailNeedsYouContent: View {
         WidgetPicture(story: story, family: family) { frame in
           if !hidden { letters(Array(glance.needsReply.prefix(3)), frame).privacySensitive() }
         }
-      } else if family == .systemLarge, !hidden, !glance.needsReply.isEmpty {
-        let rows = Array(glance.needsReply.prefix(3))
-        let top = WidgetSheet.top(rows: rows.count, each: 52)
-        WidgetPicture(story: story, family: family, artHeight: top + 32) { frame in
-          list(rows, top, frame).privacySensitive()
-        }
       } else {
-        WidgetPicture(story: story, family: family)
+        // Large keeps room for the letter, which already names the first of them.
+        let rows = hidden ? [] : Array(glance.needsReply.prefix(family == .systemLarge ? 4 : 6))
+        WidgetBoard(story: story, family: family, count: rows.count) { frame, height in
+          list(rows, height, frame).privacySensitive()
+        }
       }
     }
   }
@@ -61,8 +59,10 @@ struct MailNeedsYouContent: View {
     }
   }
 
-  private func list(_ rows: [MailGlanceNeedsReply], _ top: Double, _ frame: WidgetFrame) -> some View {
-    WidgetFootSheet(frame: frame, top: top) {
+  private func list(_ rows: [MailGlanceNeedsReply], _ height: CGFloat, _ frame: WidgetFrame)
+    -> some View
+  {
+    Group {
       ForEach(rows) { row in
         Link(destination: MailWidgetBackend.threadURL(row.threadId)) {
           WidgetRow(
@@ -74,10 +74,9 @@ struct MailNeedsYouContent: View {
           } trailing: {
             MailWaited(raw: row.waitingSince, now: now, plain: frame.plain)
           }
-          .frame(maxHeight: .infinity)
+          .frame(height: height)
           .accessibilityElement(children: .combine)
         }
-        if row.id != rows.last?.id { Divider().overlay(.primary.opacity(0.08)) }
       }
     }
   }

@@ -14,7 +14,7 @@ enum FinanceWidgetBackend {
     switch route {
     case .overview, .settings: return URL(string: "personal-os://finances")!
     case .setup: return URL(string: "personal-os://finance-setup")!
-    case .budget: return URL(string: "personal-os://finances/plan")!
+    case .budget, .goal: return URL(string: "personal-os://finances/plan")!
     case .bills: return URL(string: "personal-os://finance-cashflow?view=bills")!
     }
   }
@@ -76,11 +76,11 @@ enum FinanceWidgetBackend {
 
 extension FinanceEntry {
   /// The glance and whether it is out of date, when there is one to show.
-  fileprivate var glance: (glance: FinanceGlance, outOfDate: Bool)? {
+  var glance: (glance: FinanceGlance, outOfDate: Bool)? {
     guard case .ready(let glance, let fromCache) = state else { return nil }
     return (glance, glance.isOutOfDate(now: date, fromCache: fromCache))
   }
-  fileprivate var messageTitle: String {
+  var messageTitle: String {
     if case .message(let message) = state { return message.title }
     return ""
   }
@@ -92,7 +92,7 @@ extension FinanceEntry {
     else { return nil }
     return days
   }
-  fileprivate func asOf(_ glance: FinanceGlance) -> String {
+  func asOf(_ glance: FinanceGlance) -> String {
     FinanceGlanceText.asOf(glance, now: date, timeZone: timeZone)
   }
 }
@@ -229,6 +229,10 @@ struct FinanceWidgetView: View {
   }
   @ViewBuilder private var content: some View {
     switch family {
+    case .accessoryInline where kind == .leftToSpend,
+      .accessoryRectangular where kind == .leftToSpend,
+      .accessoryCircular where kind == .leftToSpend:
+      FinanceLeftToSpendLock(entry: entry, family: family)
     case .accessoryInline: FinanceVerdictInline(entry: entry)
     case .accessoryCircular:
       if kind == .goal {
@@ -255,9 +259,7 @@ struct FinanceVerdictWidget: Widget {
     }
     .configurationDisplayName("Am I okay?")
     .description("Your Finances verdict in one line. Amounts stay off a locked iPhone.")
-    .supportedFamilies([
-      .systemSmall, .accessoryInline, .accessoryCircular, .accessoryRectangular,
-    ])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -269,7 +271,7 @@ struct FinanceLeftToSpendWidget: Widget {
     ) { FinanceWidgetView(entry: $0, kind: .leftToSpend) }
     .configurationDisplayName("Left to spend")
     .description("What's left in your flexible categories until payday. Never rent or bills.")
-    .supportedFamilies([.systemSmall, .systemMedium])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -281,7 +283,7 @@ struct FinanceNextBillWidget: Widget {
     ) { FinanceWidgetView(entry: $0, kind: .nextBill) }
     .configurationDisplayName("Next bill")
     .description("Your next bill and whether it's covered before payday.")
-    .supportedFamilies([.systemSmall, .accessoryRectangular])
+    .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
     .contentMarginsDisabled()
   }
 }
@@ -293,7 +295,7 @@ struct FinanceGoalWidget: Widget {
     }
     .configurationDisplayName("Goal")
     .description("Progress on your top savings goal.")
-    .supportedFamilies([.systemSmall, .accessoryCircular])
+    .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
     .contentMarginsDisabled()
   }
 }

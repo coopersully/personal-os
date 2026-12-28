@@ -93,6 +93,8 @@ struct TodayChecklistView: View {
     Group {
       if family == .accessoryCircular {
         TodayChecklistCircular(entry: entry)
+      } else if family.isOnLockScreen {
+        TodayChecklistLock(entry: entry, family: family)
       } else {
         TodayChecklistHome(entry: entry, family: family)
       }
@@ -101,7 +103,7 @@ struct TodayChecklistView: View {
   }
 }
 
-private func checklistMessage(_ state: TodayChecklistEntry.State) -> String {
+func checklistMessage(_ state: TodayChecklistEntry.State) -> String {
   switch state {
   case .ready, .count: return ""
   case .signedOut: return "Sign in to see your day"
@@ -138,7 +140,7 @@ struct TodayChecklistHome: View {
   let entry: TodayChecklistEntry
   let family: WidgetFamily
   @Environment(\.redactionReasons) private var redaction
-  private let limit = 3
+  private var limit: Int { family.rows }
   var body: some View {
     switch entry.state {
     case .ready(let snapshot, let interactive):
@@ -147,7 +149,7 @@ struct TodayChecklistHome: View {
       let generation = interactive ? snapshot.generation : nil
       TasksPicture(
         story: TasksStory(open: rows.count, finished: snapshot.finished(now: entry.date)),
-        family: family, rowCount: hidden ? 0 : rows.count, isFresh: interactive
+        family: family, rowCount: hidden ? 0 : min(rows.count, max(1, limit)), isFresh: interactive
       ) { frame in
         if !hidden, let next = rows.first {
           HStack(spacing: frame(7)) {
@@ -168,11 +170,12 @@ struct TodayChecklistHome: View {
               check(row, generation, color: tasksViolet, plain: frame.plain)
             }
           }
-          .frame(height: frame(43))
+          .frame(
+            height: frame(WidgetRowHeight.tasks(family, min(rows.count, limit))))
           .privacySensitive()
         }
         // Room left on the sheet goes to the next deadline.
-        if rows.count < limit,
+        if family == .systemMedium, rows.count < limit,
           let next = snapshot.comingUp(now: entry.date).flatMap({ TodayChecklistText.comingUp($0) })
         {
           Text(next).font(.system(size: frame(12)))
@@ -216,7 +219,7 @@ struct TodayChecklistWidget: Widget {
     }
     .configurationDisplayName("Today’s checklist")
     .description("One stone for each thing today. Tap a circle to check one off.")
-    .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }

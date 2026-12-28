@@ -155,10 +155,15 @@ struct ArtMark: Equatable {
   }
 }
 
-/// The part of a widget a drawing may use, in its own units: always `WidgetArt.height` tall.
+/// The part of a widget a drawing may use, in its own units.
 struct ArtCanvas: Equatable {
   var width: Double
   var height: Double = WidgetArt.height
+  /// How much of its foot runs on under a sheet. A sky fills it; nothing worth seeing stands in it.
+  var covered = 0.0
+  var floor: Double { height - covered }
+  /// More room than a small or medium widget has.
+  var isTall: Bool { height > 200 }
 }
 
 enum WidgetArt {
@@ -201,11 +206,12 @@ enum WidgetArt {
     let start = leftCents + due.reduce(0) { $0 + $1.cents }
     let high = Double(max(0, start))
     let low = Double(max(0, -min(start, leftCents)))
-    let deepest = c.height - 20
+    let foot = min(c.height, c.floor + 12)
+    let deepest = foot - 20
     let ground =
       low > 0
       ? min(deepest - 14, max(top + 12, top + (deepest - top) * high / (high + low)))
-      : c.height - 14
+      : foot - 14
     let scale = min(
       high > 0 ? (ground - top) / high : .infinity, low > 0 ? (deepest - ground) / low : .infinity)
     func y(_ cents: Int) -> Double { cents == 0 ? ground : ground - Double(cents) * scale }
@@ -222,7 +228,7 @@ enum WidgetArt {
       dots.append(ArtPoint(min(latest, max(real, (dots.last?.x ?? 23) + step)), y(cents)))
     }
     return Hill(
-      start: ArtPoint(18, y(start)), dots: dots, sun: ArtPoint(sunX, c.height - 22),
+      start: ArtPoint(18, y(start)), dots: dots, sun: ArtPoint(sunX, foot - 22),
       keep: low > 0 ? ground : nil)
   }
 
@@ -262,9 +268,10 @@ enum WidgetArt {
   /// One dot for each day until payday, with the next bill standing on its day. A wait longer than
   /// a month is a dotted line instead, because its dots could not be counted.
   static func days(
-    _ c: ArtCanvas, untilPayday payday: Int?, bill: Int? = nil, y: Double = 126,
+    _ c: ArtCanvas, untilPayday payday: Int?, bill: Int? = nil,
     paper: ArtColor = ArtColor(0x0e4252)
   ) -> [ArtMark] {
+    let y = c.floor - 44
     let total = max(payday ?? 0, bill ?? 0)
     let left = 18.0
     let right = c.width - 34
@@ -297,14 +304,14 @@ enum WidgetArt {
   /// A paycheck that is due and hasn't shown up: the sun is only an outline.
   static func waitingForPay(_ c: ArtCanvas) -> [ArtMark] {
     [
-      .dot(18, 126, 6.5, .white),
-      .stroke(.circle(c.width - 34, 126, 13), .gold, 2.4, dash: [3, 5]),
+      .dot(18, c.floor - 44, 6.5, .white),
+      .stroke(.circle(c.width - 34, c.floor - 44, 13), .gold, 2.4, dash: [3, 5]),
     ]
   }
 
   /// nohmi can't tell: two banks of fog, a path that breaks off and an open question.
   static func fog(_ c: ArtCanvas) -> [ArtMark] {
-    let (w, h) = (c.width, c.height)
+    let (w, h) = (c.width, min(c.height, c.floor + 12))
     func bank(_ y: [Double], _ x: [Double], _ alpha: Double) -> ArtMark {
       .fill(
         ArtPath(steps: [
@@ -382,22 +389,24 @@ enum WidgetArt {
 
   /// How far up a goal is. Without a target there is a mountain and a flag, and no one on the way.
   static func summit(_ c: ArtCanvas, share: Double?) -> [ArtMark] {
-    let (w, h) = (c.width, c.height)
-    let top = ArtPoint(w * 0.72, 92)
+    let (w, h) = (c.width, min(c.height, c.floor + 12))
+    // The mountain grows with the widget, and keeps its shape.
+    let k = max(1, min(w, h) / height)
+    let top = ArtPoint(w * 0.72, h - 78 * k)
     let trail = [
-      ArtPoint(14, h - 22), ArtPoint(w * 0.34, h - 34), ArtPoint(w * 0.52, h - 52), top,
+      ArtPoint(14, h - 22 * k), ArtPoint(w * 0.34, h - 34 * k), ArtPoint(w * 0.52, h - 52 * k), top,
     ]
     var marks: [ArtMark] = [
       .fill(
         .lines(
           [
-            ArtPoint(0, h), ArtPoint(w * 0.2, h - 44), ArtPoint(w * 0.32, h - 30), top,
-            ArtPoint(w, h - 50), ArtPoint(w, h),
+            ArtPoint(0, h), ArtPoint(w * 0.2, h - 44 * k), ArtPoint(w * 0.32, h - 30 * k), top,
+            ArtPoint(w, h - 50 * k), ArtPoint(w, h),
           ], closed: true), .white.faded(0.14)),
       .fill(
         .lines(
-          [ArtPoint(0, h - 16)] + trail.dropFirst()
-            + [ArtPoint(w, h - 34), ArtPoint(w, h), ArtPoint(0, h)], closed: true),
+          [ArtPoint(0, h - 16 * k)] + trail.dropFirst()
+            + [ArtPoint(w, h - 34 * k), ArtPoint(w, h), ArtPoint(0, h)], closed: true),
         ArtColor(0x3a2300, 0.45)),
       .stroke(.lines(trail), .white, 3, dash: [0.1, 8]),
       .fill(
@@ -548,7 +557,7 @@ enum WidgetArt {
     let run = c.width - 78
     let points = (0...steps).map { index -> ArtPoint in
       let share = Double(index) / Double(steps)
-      return ArtPoint(24 + run * share, 150 - 39 * sin(.pi * share * 0.55))
+      return ArtPoint(24 + run * share, c.floor - 20 - 39 * sin(.pi * share * 0.55))
     }
     let end = points[steps]
     let turn = ArtPoint(end.x, end.y - 14)
@@ -583,7 +592,8 @@ enum WidgetArt {
     var free: [Bar] = []
     /// Where the sky starts to appear.
     var top: Double
-    var barTop: Double
+    /// How far the bars start above the foot of the drawing.
+    var barLift: Double
     var barHeight: Double
     /// Without its own sky the drawing is all light: a tinted or colorless widget.
     var plain = false
@@ -605,9 +615,10 @@ enum WidgetArt {
 
   static func daySky(_ d: DaySky, _ c: ArtCanvas) -> [ArtMark] {
     let (w, h) = (c.width, c.height)
+    let barTop = c.floor - d.barLift
     let span = max(1, d.to - d.from)
     func x(_ hour: Double) -> Double { (hour - d.from) / span * w }
-    let horizon = d.barTop - 14
+    let horizon = barTop - 14
     func arc(_ hour: Double) -> Double {
       horizon - (horizon - d.top - 34) * sin(min(1, max(0, (hour - 6.5) / 12.5)) * .pi)
     }
@@ -635,14 +646,14 @@ enum WidgetArt {
       guard end > start else { return nil }
       let width = max(6, end - start - 2)
       return .fill(
-        .rect(start + 1, d.barTop, width, d.barHeight, radius: min(8, max(3, width / 2.5))), color)
+        .rect(start + 1, barTop, width, d.barHeight, radius: min(8, max(3, width / 2.5))), color)
     }
     marks += d.free.compactMap { block($0, .white.faded(d.plain ? 0.28 : 0.6)) }
     for free in d.free {
       let (start, end) = (max(0, x(free.start)), min(w, x(free.end)))
       if end - start >= 44 {
         marks.append(
-          .text("Free", (start + end) / 2, d.barTop + d.barHeight / 2 + 4.5, 12, ink))
+          .text("Free", (start + end) / 2, barTop + d.barHeight / 2 + 4.5, 12, ink))
       }
     }
     // Your own events last, so one that overlaps someone else's stays whole.
@@ -653,7 +664,7 @@ enum WidgetArt {
       let at = ArtPoint(min(w - 12, max(12, x(d.now))), arc(d.now))
       marks.append(
         .stroke(
-          .lines([ArtPoint(at.x, at.y + 14), ArtPoint(at.x, d.barTop + d.barHeight + 4)]), ink, 1.8,
+          .lines([ArtPoint(at.x, at.y + 14), ArtPoint(at.x, barTop + d.barHeight + 4)]), ink, 1.8,
           dash: [2, 4]))
       let up = d.now >= 6.5 && d.now <= 19
       marks += [
@@ -666,7 +677,7 @@ enum WidgetArt {
       let clock = Int(hour)
       marks.append(
         .text(
-          clock == 12 ? "Noon" : "\(clock % 12 == 0 ? 12 : clock % 12)", x(hour), h - 12, 11.5,
+          clock == 12 ? "Noon" : "\(clock % 12 == 0 ? 12 : clock % 12)", x(hour), c.floor - 12, 11.5,
           light ? .white : .ink))
     }
     return marks
@@ -685,7 +696,7 @@ enum WidgetArt {
     _ c: ArtCanvas, now: Double, bars: [Bar], ink: ArtColor, night: Bool, plain: Bool = false,
     muted: Bool = false
   ) -> [ArtMark] {
-    let (w, h) = (c.width, c.height)
+    let (w, h) = (c.width, min(c.height, c.floor + 12))
     let (from, to) = (6.0, 22.0)
     func x(_ hour: Double) -> Double { 16 + (min(to, max(from, hour)) - from) / (to - from) * (w - 32) }
     func y(_ hour: Double) -> Double {

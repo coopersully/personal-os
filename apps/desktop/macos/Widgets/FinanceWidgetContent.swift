@@ -9,9 +9,6 @@ import WidgetKit
 
 enum FinanceWidgetKind { case verdict, leftToSpend, nextBill, goal }
 
-/// Where a Finances widget opens; each platform maps these to its own links.
-enum FinanceWidgetRoute { case overview, setup, budget, bills, settings }
-
 struct FinanceEntry: TimelineEntry {
   struct Message: Equatable {
     var title: String
@@ -113,24 +110,65 @@ struct FinanceWidgetContent: View {
   @Environment(\.redactionReasons) private var redaction
 
   var body: some View {
-    WidgetPicture(story: story, family: family, wordsWidth: narrow ? 134 : nil)
+    let story = story
+    if kind == .verdict, family.isTall {
+      let facts = facts
+      WidgetBoard(story: story, family: family, count: facts.count) { frame, height in
+        ForEach(facts) { fact in
+          Link(destination: FinanceWidgetBackend.url(fact.route)) {
+            WidgetRow(
+              title: fact.title, detail: fact.detail,
+              titleIsPrivate: FinanceWidgetBackend.hidesAmountsWhenLocked,
+              detailIsPrivate: FinanceWidgetBackend.hidesAmountsWhenLocked, plain: frame.plain
+            ) {
+              WidgetDot(color: Color(art: fact.color), plain: frame.plain)
+            } trailing: {
+              EmptyView()
+            }
+          }
+          .frame(height: height)
+          .accessibilityElement(children: .combine)
+        }
+      }
+    } else {
+      WidgetPicture(story: story, family: family, wordsWidth: wordsWidth(story))
+    }
   }
 
   /// Beside the tanks, the words keep to the left.
-  private var narrow: Bool { family == .systemMedium && story.caption != nil }
+  private func wordsWidth(_ story: WidgetStory) -> Double? {
+    guard kind == .leftToSpend, story.caption != nil else { return nil }
+    return family == .systemMedium ? 134 : family == .systemExtraLarge ? 260 : nil
+  }
+
+  /// What is behind the verdict. An answer that isn't in is left out.
+  private var facts: [FinanceStory.Fact] {
+    guard case .ready(let glance, _) = entry.state else { return [] }
+    return finance(glance).facts
+  }
+
+  private func finance(_ glance: FinanceGlance) -> FinanceStory {
+    guard case .ready(_, let fromCache) = entry.state else {
+      return FinanceStory(glance: glance, now: entry.date)
+    }
+    return FinanceStory(
+      glance: glance, now: entry.date, timeZone: entry.timeZone,
+      outOfDate: glance.isOutOfDate(now: entry.date, fromCache: fromCache),
+      hidden: redaction.contains(.privacy) && FinanceWidgetBackend.hidesAmountsWhenLocked)
+  }
 
   private var story: WidgetStory {
     switch entry.state {
     case .message(let message): return .message(message.title, message.detail)
-    case .ready(let glance, let fromCache):
-      let finance = FinanceStory(
-        glance: glance, now: entry.date, timeZone: entry.timeZone,
-        outOfDate: glance.isOutOfDate(now: entry.date, fromCache: fromCache),
-        hidden: redaction.contains(.privacy) && FinanceWidgetBackend.hidesAmountsWhenLocked)
+    case .ready(let glance, _):
+      let finance = finance(glance)
       var story: WidgetStory
       switch kind {
       case .verdict: story = finance.verdict()
-      case .leftToSpend: story = finance.leftToSpend(medium: family != .systemSmall)
+      case .leftToSpend: story = finance.leftToSpend(
+          medium: family != .systemSmall,
+          tanks: family == .systemLarge
+            ? .below : .beside(from: family == .systemExtraLarge ? 270 : 132))
       case .nextBill: story = finance.nextBill()
       case .goal: story = finance.goal()
       }

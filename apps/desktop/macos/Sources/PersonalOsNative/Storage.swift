@@ -383,6 +383,7 @@ struct WidgetSnapshotFileStore {
   }
   func clear() throws { try locked { try clearUnlocked() } }
   private func clearUnlocked() throws {
+    WidgetAnswerCache(container: container).clear()
     FinanceGlanceCache(container: container).clear()
     FinanceAnswerStore(container: container).clear()
     try removeIfPresent(url)

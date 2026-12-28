@@ -190,10 +190,7 @@ struct MailNeedsYouWidget: Widget {
     }
     .configurationDisplayName("Needs you")
     .description("Who needs a reply, by name. Nothing here means nothing needs you.")
-    .supportedFamilies([
-      .systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryRectangular,
-      .accessoryCircular,
-    ])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
   }
 }
@@ -211,6 +208,16 @@ struct NohmiWidgets: WidgetBundle {
     RitualLiveActivity()
     // A bundle's body takes ten widgets, so Finances' five are grouped.
     FinanceWidgetGroup().body
+    WorkspaceWidgetGroup().body
+  }
+}
+
+struct WorkspaceWidgetGroup: WidgetBundle {
+  var body: some Widget {
+    WorkspacesWidget()
+    HabitsWidget()
+    RecentNotesWidget()
+    OneNoteWidget()
   }
 }
 

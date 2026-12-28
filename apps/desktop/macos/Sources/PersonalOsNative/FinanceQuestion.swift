@@ -178,11 +178,13 @@ enum FinanceQuestionFailure: LocalizedError, Equatable {
 /// The server answered and said no, unlike a request that may never have reached it.
 struct RefusedRequest: LocalizedError {
   let errorDescription: String?
+  let status: Int
   /// Nil when `status` doesn't settle the request: a success, a server error, a timeout, a rate
   /// limit or an expired session.
   init?(status: Int, message: String) {
     guard (400..<500).contains(status), ![401, 408, 429].contains(status) else { return nil }
     errorDescription = message
+    self.status = status
   }
 }
 

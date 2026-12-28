@@ -71,7 +71,7 @@ struct TodayProvider: TimelineProvider {
 }
 
 /// Messages for every state but a ready glance, shortest first for the Lock Screen.
-private func todayMessage(_ state: TodayEntry.State) -> String {
+func todayMessage(_ state: TodayEntry.State) -> String {
   switch state {
   case .ready: return ""
   case .signedOut: return "Open nohmi to sign in"
@@ -171,7 +171,7 @@ struct TodayCircular: View {
 }
 
 extension TodayEntry {
-  fileprivate var bars: [WidgetArt.Bar] {
+  var bars: [WidgetArt.Bar] {
     guard let calendar else { return [] }
     return CalendarStory(today: calendar, moment: calendar.at(date), now: date).bars
   }
@@ -223,10 +223,10 @@ struct TodayHome: View {
   @ViewBuilder private func day(_ glance: TodayGlance, stale: Bool) -> some View {
     let story = self.story(headline(glance, stale: stale), glance, bars: entry.bars)
     let canAnswer = !stale && entry.generation != nil && glance.isCurrent(at: Date())
-    let rows = family == .systemMedium ? Array(TodayGlanceText.rows(glance).prefix(3)) : []
+    let rows = Array(TodayGlanceText.rows(glance).prefix(family.rows))
     // One decision at a time, never a list of them.
     let asked = canAnswer ? rows.first { glance.scheduleDecision(for: $0) != nil } : nil
-    if let first = rows.first, first == asked,
+    if family == .systemMedium, let first = rows.first, first == asked,
       let decision = glance.scheduleDecision(for: first), let generation = entry.generation
     {
       WidgetPicture(story: story, family: family, wordsWidth: 126, artWidth: 126) { frame in
@@ -237,19 +237,15 @@ struct TodayHome: View {
           TodayAnswer(generation: generation, decision: decision, frame: frame, height: 36)
         }
       }
-    } else if rows.isEmpty {
-      WidgetPicture(story: story, family: family)
     } else {
-      WidgetPicture(story: story, family: family, wordsWidth: 147, artWidth: 152) { frame in
-        WidgetSideSheet(frame: frame, left: 152) {
-          ForEach(rows) { item in
-            TodayRow(
-              item: item, generation: entry.generation ?? "",
-              decision: item == asked ? glance.scheduleDecision(for: item) : nil,
-              showTitlesWhenLocked: entry.showTitlesWhenLocked, frame: frame
-            )
-            .frame(height: frame(45))
-          }
+      WidgetBoard(story: story, family: family, count: rows.count) { frame, height in
+        ForEach(rows) { item in
+          TodayRow(
+            item: item, generation: entry.generation ?? "",
+            decision: item == asked ? glance.scheduleDecision(for: item) : nil,
+            showTitlesWhenLocked: entry.showTitlesWhenLocked, frame: frame
+          )
+          .frame(height: height)
         }
       }
     }
@@ -324,10 +320,61 @@ struct TodayWidget: Widget {
     }
     .configurationDisplayName("Today")
     .description("Your day in a sentence. Check things off without opening nohmi.")
-    .supportedFamilies([
-      .systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular, .accessoryCircular,
-    ])
+    .supportedFamilies(.everySize)
     .contentMarginsDisabled()
+  }
+}
+
+/// All of nohmi: how much waits in each workspace, read exactly as Today is.
+struct WorkspacesWidget: Widget {
+  let kind = "app.personal-os.mobile.workspaces"
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: kind, provider: TodayProvider()) { WorkspacesView(entry: $0) }
+      .configurationDisplayName("All of nohmi")
+      .description("What is waiting in each workspace.")
+      .supportedFamilies(.everySize)
+      .contentMarginsDisabled()
+  }
+}
+
+struct WorkspacesView: View {
+  let entry: TodayEntry
+  @Environment(\.widgetFamily) private var family
+  var body: some View { WorkspacesHome(entry: entry, family: family).widgetURL(todayURL) }
+}
+
+struct WorkspacesHome: View {
+  let entry: TodayEntry
+  let family: WidgetFamily
+  @Environment(\.redactionReasons) private var redaction
+  private var message: String? {
+    if let generation = entry.generation, generation != NohmiWidgetAPI.current?.generation {
+      return "Open nohmi to refresh"
+    }
+    if case .ready = entry.state { return nil }
+    return todayMessage(entry.state)
+  }
+  var body: some View {
+    if message == nil, case .ready(let glance, let stale) = entry.state {
+      let locked = redaction.contains(.privacy)
+      if family.isOnLockScreen {
+        WorkspacesLock(glance: glance, stale: stale, now: entry.date, family: family)
+      } else {
+        // Allowing titles on a locked iPhone never includes money, so there only counts show.
+        WorkspacesContent(
+          glance: glance, stale: stale, now: entry.date, family: family, showsWords: !locked,
+          bars: locked ? [] : entry.bars, url: todayLinkURL)
+      }
+    } else {
+      switch family {
+      case .accessoryInline: Text(message ?? "")
+      case .accessoryRectangular: WidgetLockRectangle(title: "nohmi", detail: message)
+      case .accessoryCircular:
+        WidgetLockCircle(
+          marks: WidgetArt.Lock.sun(now: 12, bars: []), label: message ?? "", dim: true)
+      default: WidgetPicture(story: .message(message ?? "", nil), family: family)
+      }
+    }
   }
 }
 
@@ -356,7 +403,10 @@ extension TodayGlance {
         startsAt: iso.string(from: now.addingTimeInterval(3600)),
         endsAt: iso.string(from: now.addingTimeInterval(5400)), location: nil, leaveBy: nil,
         path: "/today"),
-      money: nil, handledCount: 12, sources: [], agentConnected: false,
+      money: nil, handledCount: 12,
+      sources: ["calendar", "tasks", "mail", "finances"].map {
+        TodayGlanceSource(workspace: $0, coverage: "covered", checkedAt: nil)
+      }, agentConnected: false,
       timeZone: TimeZone.current.identifier, generatedAt: iso.string(from: now),
       day: TodayGlanceDay(sentence: "Three meetings, then a free evening"))
   }

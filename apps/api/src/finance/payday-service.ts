@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
   financeActiveTransactions,
   financeBudgetAllocations,
   financeGoals,
+  financeIncomeStreams,
   financePaydayChoices,
 } from "@personal-os/database";
 import {
@@ -19,10 +19,12 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import { transactionWithRetry } from "../transaction-retry.js";
 import type { Principal } from "../types.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
+import { readChangedPaycheck } from "./changed-pay.js";
 import { isPayrollDeposit } from "./merchant-identity.js";
 import { postedPaycheck, readPaydayHolds } from "./payday-holds.js";
 import { readPaydayBasis } from "./payday-read.js";
@@ -39,9 +41,7 @@ const paidOn = (userId: string) =>
 
 /** One question per paycheck and goal, whoever reads it and however often. */
 function choiceId(userId: string, transactionId: string, goalId: string) {
-  const hex = createHash("sha256")
-    .update(`finance-payday:${userId}:${transactionId}:${goalId}`)
-    .digest("hex");
+  const hex = sha256(`finance-payday:${userId}:${transactionId}:${goalId}`);
   // UUIDv8: a custom SHA-256 layout.
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
@@ -231,8 +231,29 @@ export function createFinancePaydayService({
       : [];
     const suggested = suggestedPaycheck(basis.left.pay, basis.today);
     const deposits = suggested ? await readSuggestedDeposits(tx, userId, basis, suggested) : [];
+    const streams = await tx
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.userId, userId))
+      .orderBy(financeIncomeStreams.nextExpectedDate, financeIncomeStreams.id);
+    let changed: FinancePayday["changedPaycheck"];
+    for (const row of streams) {
+      const deposit = await readChangedPaycheck(tx, userId, row, streams, basis.today);
+      if (!deposit) continue;
+      changed = {
+        incomeStreamId: row.id,
+        revision: row.revision,
+        name: row.displayName,
+        transactionId: deposit.transactionId,
+        expectedCents: row.expectedAmount,
+        amountCents: deposit.amountCents,
+        receivedDate: deposit.receivedDate,
+      };
+      break;
+    }
     const view = {
       asOf: basis.today,
+      ...(changed ? { changedPaycheck: changed } : {}),
       ...(suggested?.nextDate && suggested.amountCents > 0
         ? {
             suggestedPaycheck: {

@@ -1,3 +1,5 @@
+import { isKnownCurrency } from "../currency-codes.js";
+
 /** Explicit evidence supplied by an adapter; cents require a currency with two minor-unit digits. */
 export interface RecurringCostEvidence {
   id: string;
@@ -81,10 +83,7 @@ export function projectRecurringCosts(evidence: readonly RecurringCostEvidence[]
     if (source.cadence === "irregular") exclusionReasons.push("irregular_cadence");
     if (source.cadence === "unknown") exclusionReasons.push("unknown_cadence");
     if (source.currencyCode === null) exclusionReasons.push("missing_currency");
-    else if (
-      !/^[A-Z]{3}$/.test(source.currencyCode) ||
-      !Intl.supportedValuesOf("currency").includes(source.currencyCode)
-    )
+    else if (!/^[A-Z]{3}$/.test(source.currencyCode) || !isKnownCurrency(source.currencyCode))
       exclusionReasons.push("invalid_currency");
     else if (
       new Intl.NumberFormat("en", {

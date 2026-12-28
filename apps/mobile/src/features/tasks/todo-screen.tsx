@@ -1,12 +1,15 @@
 import type { TaskWorkspaceItem, TrackedHabit } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useState } from "react";
-import { useWorkspaceHeader } from "../../components/header-page";
+import { summaryArtHeight } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
+import { onSky, usePictureSummary } from "../../components/picture-summary";
 import { useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, recordLook } from "../appearance/record-icon";
+import { formatClock } from "../calendar/logic";
+import { useShownTimeZone } from "../calendar/shown-zone";
 import { useSharedProjectNames } from "../sharing/data";
 import {
   actWithUndo,
@@ -17,14 +20,17 @@ import {
   useTaskResources,
   useTaskSearch,
 } from "./data";
+import { useHabitMenu } from "./habit-actions";
 import { useHabitLog, useHabits } from "./habit-data";
 import { habitProgress, habitToday } from "./habit-logic";
 import { habitsLeft } from "./habits-left";
+import { useItemActions } from "./item-actions";
 import { listTint } from "./list-presentation";
 import { OlderPlans } from "./older-plans";
 import { CheckCircle, PageRow, Patch, RowButton, RowGroup, SectionTitle } from "./page-parts";
 import { todayPicture } from "./picture-logic";
 import { useTaskCompletion } from "./task-completion";
+import { TasksDecisions } from "./task-decisions";
 import { TaskListScreen } from "./task-list";
 import { useDoneToday, useTodayItems } from "./today-data";
 import { todayRow } from "./today-items";
@@ -71,8 +77,34 @@ export function TodoScreen() {
   const { lists, projects } = useTaskResources();
   const shared = useSharedProjectNames();
   const { complete, pending } = useCompleteItem({ view: "tasks" });
+  const itemActions = useItemActions(complete, pending);
+  const clockZone = useShownTimeZone();
   const [sorting, setSorting] = useState(false);
-  useWorkspaceHeader({
+  const failed = query.isError && !query.data;
+  const picture = todayPicture({
+    open: query.data ? today.length : null,
+    done,
+    failed,
+    next: today[0],
+  });
+  const left = habitsLeft(habits.data?.habits ?? []);
+  const [next] = today;
+  // With no task to open there is nothing to cover, and a count that couldn’t be read stays in sight.
+  const covers = !!next && done !== null;
+  const waiting = "waiting" in picture;
+  const searching = !!search.trim();
+  const summary = usePictureSummary({
+    workspace: "tasks",
+    words:
+      failed || waiting || searching || !covers
+        ? null
+        : {
+            id: day.date,
+            title: picture.title,
+            line: picture.detail,
+            time: formatClock(new Date(query.dataUpdatedAt).toISOString(), clockZone),
+            action: { label: "Open task", onPress: () => openItem(next) },
+          },
     menu: [
       {
         id: "arrange",
@@ -83,26 +115,21 @@ export function TodoScreen() {
       },
     ],
   });
-  if (search.trim())
+  if (searching)
     return <TaskListScreen title="To-do" scope={{ view: "today", sort: "auto", status: "open" }} />;
-  const failed = query.isError && !query.data;
-  const picture = todayPicture({
-    open: query.data ? today.length : null,
-    done,
-    failed,
-    next: today[0],
-  });
-  const left = habitsLeft(habits.data?.habits ?? []);
+  const sky = summary.words || waiting ? undefined : onSky(picture.title, picture.detail);
   const name = (rows: { id: string; name: string }[] | undefined, id: string | null | undefined) =>
     rows?.find((row) => row.id === id)?.name;
   return (
     <PictureScreen
       refreshScope={["tasks"]}
+      summary={summary}
       picture={{
         palette: picturePalette[picture.sky],
-        title: picture.title,
-        detail: picture.detail,
+        title: "To-do",
+        detail: sky,
         artHeight: archHeight,
+        tuck: sky ? undefined : archHeight - summaryArtHeight,
         art: picture.arch && <TodayArch {...picture.arch} />,
         artLabel:
           picture.arch?.done == null
@@ -113,6 +140,7 @@ export function TodoScreen() {
       {!query.data && (
         <State loading={query.isPending} retry={failed ? () => void query.refetch() : undefined} />
       )}
+      <TasksDecisions />
       {today.length > 0 && (
         <RowGroup>
           {today.map((item) => {
@@ -132,6 +160,7 @@ export function TodoScreen() {
                 accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
                 accessibilityValue={[detail, value].filter(Boolean).join(", ")}
                 onPress={() => openItem(item)}
+                {...itemActions(item)}
                 check={
                   <CheckCircle
                     label={`Complete ${item.record.title}`}
@@ -177,6 +206,7 @@ function HabitDue({ habit }: { habit: TrackedHabit }) {
   const t = useTheme();
   const look = recordLook("habit", habit, useLooks());
   const entries = useHabitLog();
+  const hold = useHabitMenu(habit, entries);
   const today = habitToday(habit);
   const open = () => router.push({ pathname: "/task-habit", params: { id: habit.id } });
   return (
@@ -191,6 +221,7 @@ function HabitDue({ habit }: { habit: TrackedHabit }) {
         />
       }
       onPress={open}
+      hold={hold}
       trailing={
         <RowButton
           label="Log"

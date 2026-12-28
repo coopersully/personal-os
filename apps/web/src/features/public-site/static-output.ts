@@ -1,8 +1,15 @@
 // The static delivery contract for the public site and the signed-in app shell: which paths the
-// public generator owns, and how a static host must answer each request. The Vite build, the
+// public generator owns, and how a static host must answer each request. The
 // Expo export, the export test host (e2e/export-host.ts) and the release wiring (NOH-164) all
 // read it from here, so production nginx can be checked against one list.
 import { legacyGuideChapters } from "./guide-pages.js";
+import { homeScreenPaths } from "./home-screen.js";
+
+/**
+ * The landing's directory. nohmi.xyz answers `/` with this page and app.nohmi.xyz answers `/` with
+ * the app shell; a host without either name (local runs, browser tests) serves both addresses.
+ */
+export const landingSlug = "welcome";
 
 /** Directory pages rendered by the public generator, each served as `/<slug>/index.html`. */
 export const publicDocumentSlugs = [
@@ -15,16 +22,22 @@ export const publicDocumentSlugs = [
   "data-use",
   "sms",
   "support",
+  "home-screen",
 ] as const;
 
 /** Former per-workspace guide addresses; each is a static redirect page into the one guide. */
 export const legacyGuidePaths = legacyGuideChapters.map((chapter) => `docs/${chapter}`);
 
 /**
- * Every fixed directory page the generator writes, documents and legacy redirects together.
+ * Every fixed directory page the generator writes: documents, legacy redirects and the pages
+ * behind the workspace icons.
  * Design research essays (`docs/research/<slug>`) are added from content/public/research.json.
  */
-export const publicDirectoryPaths = [...publicDocumentSlugs, ...legacyGuidePaths];
+export const publicDirectoryPaths = [
+  ...publicDocumentSlugs,
+  ...legacyGuidePaths,
+  ...homeScreenPaths,
+];
 
 export const immutableCacheControl = "public, max-age=31536000, immutable";
 export const revalidateCacheControl = "no-cache";
@@ -42,11 +55,13 @@ export const associationPath = "/.well-known/apple-app-site-association";
 
 /**
  * Headers every response carries. Production nginx sets them at server level, but each
- * location's own `add_header` replaces that list; the gateway restores only the first two.
+ * location's own `add_header` replaces that list; the gateway restores only `Referrer-Policy` and
+ * `X-Content-Type-Options`.
  */
 export const securityHeaders = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 } as const;
 
@@ -164,7 +179,7 @@ export type StaticOwner =
   | "release-metadata"
   | "search";
 
-/** Shared by the Expo export and Vite preview. Keep unknown uploads unowned. */
+/** Keep unknown uploads unowned. */
 export const activeCardPreviewFiles = [
   "/active-cards-playground.html",
   "/sounds/active-cards/EARSHOT-LICENSE.txt",
@@ -197,8 +212,7 @@ export function ownerOf(path: string): StaticOwner | null {
   if (path.startsWith("/_expo/") || path.startsWith("/assets/")) return "bundle";
   if (path.startsWith("/fonts/")) return "font";
   if (iconFile.test(path)) return "icon";
-  if (path.startsWith("/previews/") || activeCardPreviewFiles.includes(path))
-    return "public-preview";
+  if (activeCardPreviewFiles.includes(path)) return "public-preview";
   if (path.startsWith("/brand/")) return "public-media";
   if (path === "/robots.txt" || path === "/sitemap.xml") return "search";
   if (path === staticOutputManifestPath || path === "/metadata.json" || path === releaseStampPath)
@@ -212,7 +226,9 @@ export function ownerOf(path: string): StaticOwner | null {
   const directory = path.replace(/^\/|\/index\.html$/g, "");
   if (
     path.endsWith("/index.html") &&
-    (publicDirectoryPaths.includes(directory) || researchDirectory.test(directory))
+    (directory === landingSlug ||
+      publicDirectoryPaths.includes(directory) ||
+      researchDirectory.test(directory))
   )
     return "public-document";
   return null;
@@ -254,7 +270,8 @@ export function canonicalRoutes(files: readonly string[]): string[] {
     "/icon.svg",
     "/favicon-32.png",
     "/apple-touch-icon.png",
-    "/previews/tasks/",
+    `/${landingSlug}`,
+    `/${landingSlug}/`,
     "/missing-asset.0000.png",
     "/assets/missing.0000.js",
     "/_expo/static/js/web/missing-0000.js",

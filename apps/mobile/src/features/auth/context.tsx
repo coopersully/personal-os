@@ -2,7 +2,9 @@ import { fetch as expoFetch } from "expo/fetch";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { forgetToday } from "../briefing/saved-today";
 import { resetManagerDraft } from "../manager/conversation-draft";
+import { stopNoteSessions } from "../notes/open-sessions";
 import { mobileApiOrigin } from "./origin";
 import { bindForegroundRefresh } from "./query-lifecycle";
 import { createSession, type SessionState } from "./session";
@@ -21,7 +23,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
       storage: sessionStorage(mobileApiOrigin),
       fetch: expoFetch,
       onChange: (next) => {
-        if (next.status === "signedOut") resetManagerDraft();
+        if (next.status === "signedOut") {
+          resetManagerDraft();
+          forgetToday();
+          stopNoteSessions();
+        }
         setState(next);
       },
     }),

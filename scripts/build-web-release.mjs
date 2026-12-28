@@ -20,9 +20,9 @@ import {
   configDigest,
   localRevision,
   publicConfigKeys,
+  releaseShell,
   targetDefaults,
   webArtifactDigest,
-  webShell,
 } from "./check-web-release.mjs";
 
 const repository = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -38,12 +38,6 @@ export function publicConfig(target, environment) {
     const value = environment[key] ?? targetDefaults[target]?.[key];
     if (value === undefined) throw new Error(`${key} is required for the ${target} target.`);
     config[key] = value;
-  }
-  // Every release opens in the Expo-native shell. "0" builds the compatibility host to compare.
-  if (environment.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "0") {
-    if (target === "production")
-      throw new Error("A production build must use the Expo-native shell.");
-    config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL = "0";
   }
   return config;
 }
@@ -81,7 +75,7 @@ export function releaseStamp({ revision, target, config, artifactDigest }) {
     target,
     channel: "web",
     renderer: "expo-export",
-    shell: webShell(config),
+    shell: releaseShell,
     publicConfig: config,
     configDigest: configDigest(config),
     artifactDigest,

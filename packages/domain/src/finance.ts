@@ -619,7 +619,8 @@ export type FinanceProfile = z.infer<typeof financeProfileSchema>;
 export const updateFinanceProfileInputSchema = z.object({
   expectedUpdatedAt: isoDateTimeSchema.nullable().optional(),
   dependents: z.number().int().min(0).max(20).nullable().optional(),
-  effectiveDate: z.iso.date().default(() => new Date().toISOString().slice(0, 10)),
+  /** Left out, it is today in the person's planning time zone, which only the API can tell. */
+  effectiveDate: z.iso.date().optional(),
   employer: z.string().trim().max(160).nullable().default(null),
   employmentType: z
     .enum(["contract", "full_time", "part_time", "self_employed", "unemployed"])
@@ -830,6 +831,13 @@ export const updateFinanceIncomeStreamInputSchema = z.object({
   status: z.enum(["active", "paused"]),
   /** Corrects a confirmed schedule. Only with `status: "active"`. */
   schedule: financePayScheduleSchema.optional(),
+  /** The person's answer about a deposit that differs from their usual pay: it was that payday's
+   * paycheck, either at their new usual amount or just this once. */
+  paycheck: z.object({ transactionId: idSchema, newUsual: z.boolean() }).strict().optional(),
+});
+/** What an agent may send. Only the person can say what a changed deposit was. */
+export const updateFinanceIncomeStreamAgentInputSchema = updateFinanceIncomeStreamInputSchema.omit({
+  paycheck: true,
 });
 export type UpdateFinanceIncomeStreamInput = z.infer<typeof updateFinanceIncomeStreamInputSchema>;
 export const updateFinanceRecurringObligationInputSchema = z.object({

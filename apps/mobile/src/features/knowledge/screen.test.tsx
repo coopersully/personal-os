@@ -500,11 +500,12 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
   // A conflict need not be a proposal, so its row says only that it conflicts.
   press("Review conflicting memory");
   await screen.findByRole("button", { name: "Take the agent’s" });
+  h.api.getKnowledge.mockClear();
   press("Take the agent’s");
   await waitFor(() =>
     expect(lastUpdate()).toMatchObject({ recordId: proposalId, keep: "proposed" }),
   );
-  await waitFor(() => expect(h.api.getKnowledge).toHaveBeenLastCalledWith({ id: proposalId }));
+  await waitFor(() => expect(h.api.getKnowledge).toHaveBeenCalledWith({ id: proposalId }));
   await expectToast("Taking the agent’s version…", "success", "Took the agent’s version.");
 });
 

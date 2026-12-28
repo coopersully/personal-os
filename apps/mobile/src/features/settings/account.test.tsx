@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { usePageRefresh } from "../../components/page-refresh";
-import { AboutSettingsScreen } from "./about";
 import { ActivitySettingsScreen } from "./activity";
 import { ProfileSettingsScreen } from "./profile";
 import { SecuritySettingsScreen } from "./security";
@@ -92,6 +91,7 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children }: PropsWithChildren) => <div>{children}</div>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
+  Platform: { OS: "web" },
   Pressable: ({ children, onPress }: PropsWithChildren<{ onPress: () => void }>) => (
     <button type="button" onClick={onPress}>
       {children}
@@ -120,9 +120,6 @@ vi.mock("../../theme", () => ({
   workspaceColor: () => "#202024",
 }));
 vi.mock("sonner-native", () => ({ toast: { error: h.error, success: h.success } }));
-vi.mock("expo-constants", () => ({
-  default: { nativeAppVersion: "2.4.1", nativeBuildVersion: "81" },
-}));
 vi.mock("./profile-time", () => ({
   ProfileTime: ({
     label,
@@ -216,12 +213,12 @@ beforeEach(() => {
 });
 it("saves only changed identity fields and leaves rejected drafts visible", async () => {
   render(<ProfileSettingsScreen />);
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jamie" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jamie" } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() =>
-    expect(h.save).toHaveBeenCalledWith({ displayName: "Jamie Morgan" }, "Profile updated"),
+    expect(h.save).toHaveBeenCalledWith({ displayName: "Jamie" }, "Profile updated"),
   );
-  expect((screen.getByLabelText("First name") as HTMLInputElement).value).toBe("Jamie");
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Jamie");
   expect(h.success).not.toHaveBeenCalled();
 });
 it("retains an invalid schedule and sends its failure through Sonner", () => {
@@ -261,42 +258,12 @@ it("omits owner invitation controls for other users", () => {
   expect(screen.queryByText("Create invitation")).toBeNull();
   expect(h.resource).toHaveBeenCalledWith("invitations", false);
 });
-it("shows installed build metadata", () => {
-  render(<AboutSettingsScreen />);
-  expect(screen.getByText("2.4.1")).toBeTruthy();
-  expect(screen.getByText("81")).toBeTruthy();
-});
-it("falls back to the bundle's config, then to plain placeholders, for build metadata", async () => {
-  const { default: constants } = (await import("expo-constants")) as unknown as {
-    default: Record<string, unknown>;
-  };
-  const installed = { ...constants };
-  try {
-    Object.assign(constants, {
-      nativeAppVersion: null,
-      nativeBuildVersion: null,
-      expoConfig: { version: "2.5.0", ios: { buildNumber: "90" } },
-    });
-    const view = render(<AboutSettingsScreen />);
-    expect(screen.getByText("2.5.0")).toBeTruthy();
-    expect(screen.getByText("90")).toBeTruthy();
-    view.unmount();
-    constants.expoConfig = null;
-    render(<AboutSettingsScreen />);
-    expect(screen.getByText("Unavailable")).toBeTruthy();
-    expect(screen.getByText("Development")).toBeTruthy();
-  } finally {
-    for (const key of Object.keys(constants)) delete constants[key];
-    Object.assign(constants, installed);
-  }
-});
-
 it("renders Profile on Hermes without Intl.supportedValuesOf", () => {
   const descriptor = Object.getOwnPropertyDescriptor(Intl, "supportedValuesOf");
   Object.defineProperty(Intl, "supportedValuesOf", { configurable: true, value: undefined });
   try {
     render(<ProfileSettingsScreen />);
-    expect(screen.getByLabelText("First name")).toBeTruthy();
+    expect(screen.getByLabelText("Name")).toBeTruthy();
   } finally {
     if (descriptor) Object.defineProperty(Intl, "supportedValuesOf", descriptor);
   }

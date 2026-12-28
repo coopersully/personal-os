@@ -13,6 +13,10 @@ const files = () => import("expo-file-system");
  * so the app keeps no copy of the file.
  */
 export async function pickCsv(): Promise<{ name: string; text: string | null } | null> {
+  if (Platform.OS === "web") {
+    const file = await pickInBrowser();
+    return file && { name: file.name, text: file.size > csvByteLimit ? null : await file.text() };
+  }
   const { File } = await files();
   const picked = await File.pickFileAsync({
     mimeTypes: ["text/csv", "text/comma-separated-values"],
@@ -26,6 +30,26 @@ export async function pickCsv(): Promise<{ name: string; text: string | null } |
     // Elsewhere the picker returns the person's own file, which must never be deleted.
     if (Platform.OS === "ios") remove(file);
   }
+}
+
+/** The browser's own file chooser. The file system module has none there and only cancels. */
+function pickInBrowser() {
+  return new Promise<File | null>((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".csv,text/csv,text/comma-separated-values";
+    // Safari on iPhone does not always report a choice made with a field that is not on the page.
+    input.hidden = true;
+    document.body.append(input);
+    const finish = (file: File | null) => {
+      input.remove();
+      resolve(file);
+    };
+    input.addEventListener("change", () => finish(input.files?.[0] ?? null));
+    input.addEventListener("cancel", () => finish(null));
+    // Opened in the same turn as the press, which is the only time a browser allows it.
+    input.click();
+  });
 }
 
 function remove(file: { exists: boolean; delete: () => void }) {

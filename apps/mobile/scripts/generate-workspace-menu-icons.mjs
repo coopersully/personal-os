@@ -14,18 +14,20 @@ const glyphs = {
   finances: "Bank",
   calendar: "Calendar",
 };
+/** Tasks is drawn in lines, so its solid icon is a solid checklist. */
+const solid = { ...glyphs, tasks: "TaskSquare" };
 const directory = resolve(import.meta.dirname, "../assets/workspace-menu");
 await mkdir(directory, { recursive: true });
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 24, height: 24 }, deviceScaleFactor: 3 });
   for (const [mode, palette] of Object.entries(workspacePalette)) {
-    for (const [id, glyph] of Object.entries(glyphs)) {
+    for (const id of Object.keys(glyphs)) {
       for (const filled of [false, true]) {
         const name = `${mode}-${id}-${filled ? "filled" : "outline"}`;
         const svg = renderToStaticMarkup(
           // biome-ignore lint/performance/noDynamicNamespaceImportAccess: canonical registry used at build time only.
-          createElement(registry[`${glyph}Icon`], {
+          createElement(registry[`${(filled ? solid : glyphs)[id]}Icon`], {
             weight: filled ? "Filled" : "Outline",
             color: filled ? palette[id] : palette.neutral,
           }),

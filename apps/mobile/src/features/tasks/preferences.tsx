@@ -1,9 +1,10 @@
 import type { TasksWorkspacePreferences, WorkspaceSettings } from "@personal-os/domain";
 import { router, Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -48,6 +49,7 @@ function Preferences({
   const action = useTaskAction();
   const [initial, setInitial] = useState(opened);
   const [edited, setEdited] = useState(false);
+  useKeepEdits(edited && !action.pending);
   const [needsReview, setNeedsReview] = useState(false);
   const [draft, setDraft] = useState(initial.preferences);
   const update = <K extends keyof TasksWorkspacePreferences>(
@@ -214,13 +216,16 @@ function Preferences({
             onChange={(value) => update("includeArchivedInSearch", value)}
           />
         </Section>
-        <Section title="Related settings">
-          <NavigationRow
-            label="iPhone notifications"
-            icon="notification"
-            onPress={() => router.push("/settings/notifications")}
-          />
-        </Section>
+        {/* A browser has no notifications of its own to set. */}
+        {Platform.OS !== "web" && (
+          <Section title="Related settings">
+            <NavigationRow
+              label="iPhone notifications"
+              icon="notification"
+              onPress={() => router.push("/settings/notifications")}
+            />
+          </Section>
+        )}
         {relatedSettings}
         {needsReview && (
           <Action

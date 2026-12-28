@@ -1,4 +1,5 @@
-import { View } from "react-native";
+import { Text, View } from "react-native";
+import { useLongWait } from "../../components/long-wait";
 import { useWaiting } from "../../components/motion";
 import { Pulse } from "../../components/pulse";
 import { separatorWidth } from "../../components/separator";
@@ -13,6 +14,7 @@ export function MailLoading({
 }) {
   const t = useTheme();
   useWaiting();
+  const long = useLongWait();
   const lines = (widths: number[]) =>
     widths.map((width, i) => (
       <View
@@ -30,7 +32,7 @@ export function MailLoading({
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={long ? `${label}. Still loading…` : label}
       accessibilityState={{ busy: true }}
     >
       <Pulse>
@@ -83,6 +85,14 @@ export function MailLoading({
           )}
         </View>
       </Pulse>
+      {long && (
+        <Text
+          maxFontSizeMultiplier={1.6}
+          style={{ color: t.secondary, fontSize: 14, textAlign: "center", marginTop: spacing.md }}
+        >
+          Still loading…
+        </Text>
+      )}
     </View>
   );
 }

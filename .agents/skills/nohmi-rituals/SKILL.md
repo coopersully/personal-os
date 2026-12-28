@@ -23,9 +23,13 @@ Both exist to remove effort from the day. If a ritual becomes something to dread
   breaks anything or triggers nagging.
 - **Never take over the screen.** The full-screen morning ritual failed: Cooper snoozed it every
   day. A due ritual rests as a card the person opens when ready, and it never expands by itself
-  (NOH-59). On iPhone it is a glass card last in Today's header, under the title, and tapping
+  (NOH-59). In the Expo app it is a landscape card last in Today's header, under the title, and tapping
   anywhere on it opens the ritual (Dec 22). On the web it sits at the top of Today; nothing floats
   there. On the Mac a floating card is opt-in and off by default; the menu bar dot is the signal.
+- **Any order, and every step does something.** An opened ritual shows all its steps as tiles and
+  the person does any of them next, or finishes early (Dec 24). A step should let the person act
+  (pick from To-do, sort the day, set a reminder, rate, write) before it asks for a typed answer.
+  See the [spec](../../../docs/design/redesigns/rituals/spec.md#card-and-opened-ritual-cooper-december-24-2026).
 - **No guilt mechanics.** Skip is one tap with Undo: no dialog, no hold, no count. Snooze is gone.
   A quiet streak number stays; it never warns, and a missed day resets it quietly. The 7-day dots
   go. History stays as quiet information.

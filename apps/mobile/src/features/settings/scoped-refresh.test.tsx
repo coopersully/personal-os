@@ -122,7 +122,7 @@ it("waits for multiple failed reads, reports one scoped error and does not suppr
   await act(async () => {
     await result.current.other.refetch();
   });
-  expect(h.error).toHaveBeenCalledExactlyOnceWith("Unrelated failed");
+  expect(h.error).toHaveBeenCalledExactlyOnceWith("Unrelated failed", expect.anything());
   expect(
     isReadFeedbackHeld(
       result.current.client
@@ -221,7 +221,7 @@ it("keeps shared-query ownership until both independently requested refresh scop
   await act(async () => {
     await result.current.activity.refetch();
   });
-  expect(h.error).toHaveBeenLastCalledWith("Later background read failed");
+  expect(h.error).toHaveBeenLastCalledWith("Later background read failed", expect.anything());
 });
 
 it("treats a settled refetch error result as failure rather than confirming an empty success", async () => {

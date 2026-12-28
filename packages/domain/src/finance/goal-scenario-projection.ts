@@ -1,3 +1,5 @@
+import { isKnownCurrency } from "../currency-codes.js";
+
 /** Pure hypothetical model. Cents are supported only for currencies with two minor-unit digits. */
 export interface GoalScenarioInput {
   target: { amountCents: number; currency: string };
@@ -57,7 +59,7 @@ export function projectGoalScenarios(input: GoalScenarioInput) {
   const currency = input.target.currency;
   if (
     !/^[A-Z]{3}$/.test(currency) ||
-    !Intl.supportedValuesOf("currency").includes(currency) ||
+    !isKnownCurrency(currency) ||
     new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
       .maximumFractionDigits !== 2
   )

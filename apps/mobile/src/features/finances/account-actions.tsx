@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import { type FinanceAccount, financeAccountRepairAvailable } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -20,9 +20,25 @@ export function useAccountActions(
   account: FinanceAccount | undefined,
   duplicate: boolean,
 ): RowAction[] {
+  const { canAddTransaction } = useManualCreation();
+  return useAccountMenu(account, duplicate, canAddTransaction);
+}
+
+const rowActions = ["sync", "add-transaction", "edit"];
+/** What holding an account in the list does. The rest stays on its own page. */
+export function useAccountHold(account: FinanceAccount, canAddTransaction: boolean): RowAction[] {
+  const actions = useAccountMenu(account, false, canAddTransaction);
+  return rowActions.flatMap((id) => actions.find((action) => action.id === id) ?? []);
+}
+
+/** `canAddTransaction` is read once for a whole list, not by each of its rows. */
+function useAccountMenu(
+  account: FinanceAccount | undefined,
+  duplicate: boolean,
+  canAddTransaction: boolean,
+): RowAction[] {
   const { api, owner } = useFinance();
   const client = useQueryClient();
-  const { canAddTransaction } = useManualCreation();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const disconnectKey = useRef<string | null>(null);
@@ -107,7 +123,7 @@ export function useAccountActions(
       } catch (error) {
         if (active.current !== owner) return void dismissToast(id);
         actionToast(
-          error instanceof ApiClientError && error.status === 409
+          isConflict(error)
             ? "This account can’t be removed because a schedule, reimbursement or other record depends on it. You can exclude it under Planning instead."
             : confirmedRejection(error)
               ? "Couldn’t remove this account. Nothing was changed."

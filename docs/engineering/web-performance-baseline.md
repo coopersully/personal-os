@@ -1,5 +1,9 @@
 # Web performance baseline: Vite vs Expo export
 
+> **Historical.** This compared the Expo export with the Vite build, which was removed on
+> December 25, 2026 with its benchmark in `e2e/perf`. The tools and raw results are in Git
+> history at `9fbeecda`.
+
 Recorded for NOH-144 (package 04 of the Expo platform migration, NOH-140) on December 5, 2026.
 It implements the "Representative benchmark" in section 10 of the
 [target architecture and migration plan](../implementation/specs/2026-12-05-target-architecture-and-migration.md)

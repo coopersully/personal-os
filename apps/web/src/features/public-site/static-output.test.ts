@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { legacyGuideChapters } from "./guide-pages.js";
+import { homeScreenWorkspaces } from "./home-screen.js";
 import { publicDocuments } from "./layout.js";
 import {
   activeCardPreviewFiles,
@@ -33,7 +34,7 @@ const files = [
   "/robots.txt",
   "/icon.svg",
   "/brand/og.jpg",
-  "/previews/tasks/index.html",
+  "/welcome/index.html",
 ];
 const lookup = lookupIn(files);
 
@@ -43,6 +44,7 @@ describe("static delivery contract", () => {
     expect(publicDirectoryPaths).toEqual([
       ...publicDocumentSlugs,
       ...legacyGuideChapters.map((chapter) => `docs/${chapter}`),
+      ...homeScreenWorkspaces.map(({ id }) => `open/${id}`),
     ]);
   });
 
@@ -198,7 +200,7 @@ describe("static delivery contract", () => {
       "/robots.txt": "search",
       "/icon.svg": "icon",
       "/brand/og.jpg": "public-media",
-      "/previews/tasks/index.html": "public-preview",
+      "/welcome/index.html": "public-document",
       "/fonts/geist/a.woff2": "font",
       "/sitemap.xml": "search",
       "/static-output.json": "release-metadata",

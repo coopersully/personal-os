@@ -8,7 +8,13 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-type Group = { workspace: string; status: string; items: object[]; more: boolean };
+type Group = {
+  workspace: string;
+  status: string;
+  items: object[];
+  more: boolean;
+  partial?: boolean;
+};
 const h = vi.hoisted(() => ({
   user: { id: "owner" } as { id?: string; workspaces?: string[] },
   params: {} as { q?: string; page?: string },
@@ -94,6 +100,12 @@ const memory = (id: string, key: string, text: string, sensitivity = "standard")
   sensitivity,
   content: { kind: "preference", value: { subject: "owner", key, value: { value: text } } },
 });
+/** What Memory saves for one sentence: a fact titled by its first words. */
+const sentence = (text: string) => ({
+  subject: "owner",
+  predicate: text,
+  value: { type: "string", value: text },
+});
 const names = () =>
   screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -119,6 +131,17 @@ it("says what it can find, then closes", () => {
   expect(h.memoryQuery.enabled).toBe(false);
   press("Close");
   expect(h.router.back).toHaveBeenCalled();
+});
+
+it("says when a mail search looked only at subjects and people", () => {
+  h.params = { q: "in" };
+  const note = /Only email subjects and people were searched/;
+  h.search.groups = [group("mail", [])];
+  const view = render(<Search />);
+  expect(screen.queryByText(note)).toBeNull();
+  h.search.groups = [{ ...group("mail", []), partial: true }];
+  view.rerender(<Search />);
+  expect(screen.getByText(note)).toBeVisible();
 });
 
 it("puts the best match first, then what else is about it", () => {
@@ -170,6 +193,41 @@ it("finds memories, and keeps a private one's words off the page", async () => {
   expect(screen.getByText("Drinks: Green tea")).toBeTruthy();
   press(/Private memory/);
   expect(h.router.push).toHaveBeenLastCalledWith({ pathname: "/memory", params: { id: "k2" } });
+});
+
+it("keeps a private sentence off the page, though its title repeats it", () => {
+  h.params = { q: "tuesday" };
+  const text = "Therapy is on Tuesday";
+  h.memories = {
+    items: [
+      {
+        id: "k3",
+        sensitivity: "sensitive",
+        content: { kind: "fact", value: sentence(text) },
+      },
+    ],
+  };
+  render(<Search />);
+  expect(screen.queryByText(/Therapy/)).toBeNull();
+  press("Private memory, Memory");
+  expect(h.router.push).toHaveBeenLastCalledWith({ pathname: "/memory", params: { id: "k3" } });
+});
+
+it("says when a memory it finds has been replaced", () => {
+  h.params = { q: "roommate" };
+  h.memories = {
+    items: [
+      memory("k1", "Roommate", "Alex"),
+      { ...memory("k2", "Roommate", "Sam"), status: "superseded" },
+      { ...memory("k3", "Rent", "Secret", "sensitive"), status: "superseded" },
+    ],
+  };
+  render(<Search />);
+  expect(names().slice(1, 4)).toEqual([
+    "Roommate: Alex, Memory",
+    "Roommate: Sam, Memory · Replaced",
+    "Rent, Private memory · Replaced",
+  ]);
 });
 
 it("finds settings pages, after records that match as well", () => {

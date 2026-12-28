@@ -29,7 +29,17 @@ export type WorkspaceSearchGroup = {
   items: WorkspaceSearchResult[];
   /** The server holds more matches than this bounded page shows. */
   more: boolean;
+  /** The words were looked for in subjects and people, not inside the messages. */
+  partial: boolean;
 };
+
+/** The server refuses more than twelve different words, so a sentence is searched by its first ones. */
+function searchedWords(text: string) {
+  const seen = new Set<string>();
+  const words = text.split(/\s+/);
+  const end = words.findIndex((word) => seen.add(word.toLocaleLowerCase("en-US")).size > 12);
+  return end < 0 ? text : words.slice(0, end).join(" ");
+}
 
 function useWorkspaceResults(
   workspace: SearchableWorkspace,
@@ -42,7 +52,8 @@ function useWorkspaceResults(
   const { session, state } = useAuth();
   const api = session.api();
   const owner = state.user?.id;
-  const active = on && !!owner && term.length > 0;
+  const q = searchedWords(term);
+  const active = on && !!owner && q.length > 0;
   // The preference is re-read for each search session so a change made in Settings applies at once.
   const settings = useQuery({
     queryKey: ["workspace-search", owner, "settings", workspace],
@@ -55,9 +66,9 @@ function useWorkspaceResults(
   const includeArchived =
     archiveOverride ?? settings.data?.preferences.includeArchivedInSearch ?? true;
   const results = useQuery({
-    queryKey: ["workspace-search", owner, workspace, term, limit, includeArchived],
+    queryKey: ["workspace-search", owner, workspace, q, limit, includeArchived],
     queryFn: ({ signal }) =>
-      api.searchWorkspace(workspace, { q: term, kind: "content", limit, includeArchived }, signal),
+      api.searchWorkspace(workspace, { q, kind: "content", limit, includeArchived }, signal),
     enabled: active && turn && (archiveOverride !== null || !settings.isPending),
     // Private previews are not kept after the search surface lets go of them.
     staleTime: 0,
@@ -76,6 +87,7 @@ function useWorkspaceResults(
     denied: results.error instanceof ApiClientError && results.error.status === 403,
     items: active ? (results.data?.items ?? []) : [],
     more: active && results.data?.nextOffset != null,
+    partial: active && results.data?.coverage === "without_message_text",
     refetch: results.refetch,
   };
 }
@@ -103,19 +115,11 @@ export function useWorkspaceSearch(
   const limit = scope.length > 1 ? 5 : 20;
   const has = (workspace: SearchableWorkspace) => scope.includes(workspace);
   const tasks = useWorkspaceResults("tasks", term, has("tasks"), true, limit, archiveOverride);
-  const mail = useWorkspaceResults(
-    "mail",
-    term,
-    has("mail"),
-    tasks.settled,
-    limit,
-    archiveOverride,
-  );
   const finances = useWorkspaceResults(
     "finances",
     term,
     has("finances"),
-    tasks.settled && mail.settled,
+    tasks.settled,
     limit,
     archiveOverride,
   );
@@ -123,7 +127,16 @@ export function useWorkspaceSearch(
     "calendar",
     term,
     has("calendar"),
-    tasks.settled && mail.settled && finances.settled,
+    tasks.settled && finances.settled,
+    limit,
+    archiveOverride,
+  );
+  // Mail holds the most text, so it is asked last and never holds up the others.
+  const mail = useWorkspaceResults(
+    "mail",
+    term,
+    has("mail"),
+    tasks.settled && finances.settled && calendar.settled,
     limit,
     archiveOverride,
   );
@@ -142,6 +155,7 @@ export function useWorkspaceSearch(
           : "ready",
     items: current ? slot.items : [],
     more: current && slot.more,
+    partial: current && slot.partial,
   }));
   const failed =
     current && slots.every((slot) => slot.settled) ? slots.filter((s) => s.failed) : [];

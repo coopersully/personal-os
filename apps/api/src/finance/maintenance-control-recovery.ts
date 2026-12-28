@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   accessTokens,
   type Database,
@@ -17,6 +16,7 @@ import {
   financeConversationEffectReceiptSchema,
 } from "@personal-os/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import { financeCandidateEffectKey } from "./candidate-effect-receipt.js";
@@ -226,15 +226,11 @@ export function createFinanceMaintenanceControlRecovery({ db }: { db: Database }
                 itemFingerprints?: string[];
               }
             | undefined;
-          const expectedFingerprint = `sha256:${createHash("sha256")
-            .update(
-              JSON.stringify({
-                candidateId: candidate.id,
-                expectedRevision: candidate.revision,
-                items: itemFingerprints,
-              }),
-            )
-            .digest("hex")}`;
+          const expectedFingerprint = `sha256:${sha256Json({
+            candidateId: candidate.id,
+            expectedRevision: candidate.revision,
+            items: itemFingerprints,
+          })}`;
           if (
             !review ||
             payload?.candidateId !== candidate.id ||

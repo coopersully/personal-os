@@ -7,11 +7,12 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { composeModel, environmentFiles, validateConfig } from "./compose.mjs";
 import { collectDiagnostics } from "./diagnostics.mjs";
@@ -507,6 +508,45 @@ export async function backup(runtime) {
   } finally {
     if (existsSync(dump)) rmSync(dump);
   }
+}
+
+const backupName = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z-[a-f0-9]{8}\.dump\.age$/;
+const backupsKept = 5,
+  backupDaysKept = 7;
+
+/** The backups to delete: all but the newest five and the newest of each of the last seven UTC days. */
+export function backupPlan(names, now) {
+  const newestFirst = [...names].sort().reverse();
+  if (newestFirst.some((name) => !backupName.test(name))) throw new Error("Invalid backup name.");
+  const keep = new Set(newestFirst.slice(0, backupsKept));
+  for (let ago = 0; ago < backupDaysKept; ago += 1) {
+    const day = new Date(now - ago * 86_400_000).toISOString().slice(0, 10);
+    const last = newestFirst.find((name) => name.startsWith(day));
+    if (last) keep.add(last);
+  }
+  return newestFirst.filter((name) => !keep.has(name));
+}
+
+// Only finished backups count: one without its manifest can't be restored, so it is
+// neither deleted nor allowed to stand in for one that can. `latest` is the backup the
+// release just made. Without it, nothing is deleted.
+export function pruneBackups(runtime, latest, now) {
+  const dir = join(runtime.root, "backups");
+  if (!lstatSync(dir).isDirectory()) throw new Error("Backups must be a real directory.");
+  const files = new Set(
+    readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map(({ name }) => name),
+  );
+  const complete = [...files].filter((name) => backupName.test(name) && files.has(`${name}.json`));
+  const remove = backupPlan(complete, now);
+  if (!complete.includes(basename(latest)) || remove.includes(basename(latest)))
+    throw new Error("The latest backup is missing.");
+  for (const name of remove) {
+    rmSync(join(dir, name));
+    rmSync(join(dir, `${name}.json`));
+  }
+  return remove;
 }
 
 export async function stop(runtime) {

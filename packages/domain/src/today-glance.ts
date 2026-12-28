@@ -86,6 +86,8 @@ export const todayGlanceItemSchema = z.object({
   reason: z.string().nullable(),
   /** Who is waiting, for a mail row whose title is only the subject. */
   person: z.string().min(1).optional(),
+  /** Their address, so a mail row can carry the same picture and color as in Mail. */
+  personAddress: z.string().min(1).optional(),
 });
 export type TodayGlanceItem = z.infer<typeof todayGlanceItemSchema>;
 
@@ -194,6 +196,10 @@ export const todayGlanceSchema = z.object({
   /** Tasks daily-checklist seam: up to three items, checkable in place (writes to Tasks). */
   checklist: z.array(todayGlanceChecklistItemSchema).max(TODAY_GLANCE_CHECKLIST_LIMIT),
   nextEvent: todayGlanceNextEventSchema.nullable(),
+  /** Timed events that have not started yet today, `nextEvent` included. */
+  eventsLeft: z.int().nonnegative().optional(),
+  /** The coordinator's one line about the day, sent only while everything it rests on holds. */
+  day: z.object({ sentence: z.string().min(1) }).optional(),
   /** Tomorrow's first timed event. Sent only in the evening, when Today looks ahead. */
   tomorrowEvent: todayGlanceNextEventSchema.optional(),
   /** Tomorrow's first events and tasks in time order, sent with `tomorrowEvent`. */

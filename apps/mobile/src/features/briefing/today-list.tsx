@@ -1,12 +1,21 @@
+import type { TodayGlanceWorkspace } from "@personal-os/domain";
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive } from "../../components/motion";
+import { RowPressable } from "../../components/row-pressable";
 import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
+
+export const workspaceIcon: Record<TodayGlanceWorkspace, IconName> = {
+  tasks: "tasks",
+  calendar: "calendar",
+  mail: "mail",
+  finances: "finances",
+};
 
 /** A section of Today. Render it only with something under it: a title never stands alone. */
 export function TodaySection({
@@ -129,7 +138,7 @@ export function TodayRow({
       }}
     >
       {leading}
-      <Pressable
+      <RowPressable
         accessibilityRole={onPress ? "button" : "text"}
         accessibilityLabel={[title, context, value].filter(Boolean).join(", ")}
         {...(reason ? { accessibilityHint: reason } : {})}
@@ -178,7 +187,7 @@ export function TodayRow({
           ? !large && fact
           : // A phone's rows carry no arrow; the whole row is the button.
             Platform.OS === "web" && onPress && !action && !leading && <Chevron />}
-      </Pressable>
+      </RowPressable>
       {action && (
         <Pressable
           accessibilityRole="button"

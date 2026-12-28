@@ -202,7 +202,7 @@ const rollup = (bucketId: string | null, label: string, spent: number, budgeted:
   remaining: budgeted - spent,
   categoryIds: [],
 });
-const taxonomy = (buckets: unknown[], rollups: unknown[]) =>
+const taxonomy = (buckets: unknown[], rollups: unknown[], uncategorizedSpent?: number) =>
   ({
     id: "taxonomy",
     name: "Budget buckets",
@@ -213,6 +213,7 @@ const taxonomy = (buckets: unknown[], rollups: unknown[]) =>
     updatedAt: "2026-12-01T12:00:00Z",
     buckets,
     rollups,
+    uncategorizedSpent,
   }) as never;
 
 function mount(node: ReactNode) {
@@ -265,7 +266,6 @@ it("opens an account on its balance, with a way back and plain rows", async () =
     expect(screen.queryByText(old)).toBeNull();
   press("Back");
   expect(h.router.back).toHaveBeenCalled();
-  press(/^In your totals/);
   fireEvent.click(screen.getByRole("radio", { name: "No" }));
   expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(
     "checking",
@@ -408,11 +408,14 @@ it("lists only what applies to the account: history, duplicates and notes", asyn
 
 it("asks whose an account is in plain words", async () => {
   openAccount([account({ ownershipType: "joint", ownershipShare: 0.5 })]);
-  expect(await screen.findByRole("button", { name: "Whose it is, Shared · 50%" })).toBeTruthy();
+  expect(await screen.findByRole("radio", { name: "Shared" })).toBeChecked();
   press("Edit ownership share");
   expect(screen.getByLabelText("Ownership percentage")).toHaveValue("50");
+  cleanup();
+  // Until it is answered, neither is chosen.
   openAccount([account({ ownershipType: "unknown", ownershipShare: null })]);
-  expect(await screen.findByRole("button", { name: "Whose it is, Not set" })).toBeTruthy();
+  expect(await screen.findByRole("radio", { name: "Shared" })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: "Just yours" })).not.toBeChecked();
 });
 
 it("keeps Back on an account that is loading, gone or can’t be read", async () => {
@@ -421,7 +424,7 @@ it("keeps Back on an account that is loading, gone or can’t be read", async ()
   cleanup();
   h.api.listFinanceAccounts.mockRejectedValue(new Error("offline"));
   mount(<FinanceAccountScreen />);
-  expect(await heading("Opening your account")).toBeTruthy();
+  expect(await screen.findByRole("progressbar", { name: "Opening your account" })).toBeTruthy();
   expect(await heading("I couldn’t load this account")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Retry loading" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
@@ -494,7 +497,7 @@ it("draws nothing for a goal whose progress nobody confirmed", async () => {
 it("keeps Back on a goal that is loading, gone or can’t be read", async () => {
   h.params = { id: "missing" };
   mount(<FinanceGoalScreen />);
-  expect(await heading("Finding your goal")).toBeTruthy();
+  expect(await screen.findByRole("progressbar", { name: "Finding your goal" })).toBeTruthy();
   expect(await heading("This goal is gone")).toBeTruthy();
   cleanup();
   h.api.listFinanceGoals.mockRejectedValue(new Error("offline"));
@@ -591,12 +594,15 @@ it("keeps spending outside the buckets in sight while there is some", async () =
     taxonomy: taxonomy(
       [bucket("food", "Food")],
       [rollup("food", "Food", 200, 600), rollup(null, "Unmapped categories", 20, 0)],
+      35,
     ),
   });
   mount(<FinanceBudgetPlanScreen />);
   expect(await screen.findByText("Not in a bucket")).toBeTruthy();
+  expect(screen.getByText("No category yet")).toBeTruthy();
+  expect(screen.getByText("$35 spent, not counted in a bucket")).toBeTruthy();
   expect(screen.getByText("$400")).toBeTruthy();
-  expect(screen.getByText("And $20 spent where there is no limit.")).toBeTruthy();
+  expect(screen.getByText("And $55 spent where there is no limit.")).toBeTruthy();
 });
 
 it("keeps Back on the buckets before there is a month to show", async () => {
@@ -619,8 +625,8 @@ it("keeps Close on a new bucket before there is a month to make it in", async ()
 });
 
 it("opens the buckets on what is left, over or spent", () => {
-  const words = (rollups: unknown[]) =>
-    bucketsPicture(taxonomy([bucket("food", "Food")], rollups), "2026-12", false, true);
+  const words = (rollups: unknown[], uncategorized?: number) =>
+    bucketsPicture(taxonomy([bucket("food", "Food")], rollups, uncategorized), "2026-12", false);
   expect(words([rollup("food", "Food", 652, 600)])).toMatchObject({
     title: "Over your December limits",
     figure: "$52",
@@ -636,11 +642,14 @@ it("opens the buckets on what is left, over or spent", () => {
     figure: "$80",
     art: null,
   });
-  expect(bucketsPicture(null, "2026-12", false, false).title).toBe("No buckets yet");
-  expect(bucketsPicture(undefined, "2026-12", false, false).title).toBe("Adding up your buckets");
-  expect(bucketsPicture(undefined, "2026-12", true, false).title).toBe(
-    "I couldn’t load your buckets",
+  // Spending with no category counts toward what was spent, whichever way the page opens.
+  expect(words([rollup("food", "Food", 80, 0)], 25).figure).toBe("$105");
+  expect(words([rollup("food", "Food", 200, 600)], 25).detail).toBe(
+    "And $25 spent where there is no limit.",
   );
+  expect(bucketsPicture(null, "2026-12", false).title).toBe("No buckets yet");
+  expect(bucketsPicture(undefined, "2026-12", false).title).toBe("Adding up your buckets");
+  expect(bucketsPicture(undefined, "2026-12", true).title).toBe("I couldn’t load your buckets");
 });
 
 // The conversation
@@ -1069,16 +1078,15 @@ it("says when the attached transaction loads, or is not the one asked about", as
 
 it("changes whose an account is only when the answer is a new one", async () => {
   openAccount([account()]);
-  const choose = async (answer: string) => {
-    fireEvent.click(await screen.findByRole("button", { name: /^Whose it is/ }));
-    fireEvent.click(screen.getByRole("radio", { name: answer }));
-  };
+  const choose = async (answer: string) =>
+    fireEvent.click(await screen.findByRole("radio", { name: answer }));
   // Sharing asks for the part first, and going back to one owner leaves it as it was.
   await choose("Shared");
   expect(await screen.findByLabelText("Ownership percentage")).toBeTruthy();
   await choose("Just yours");
   await waitFor(() => expect(screen.queryByLabelText("Ownership percentage")).toBeNull());
   expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
+  cleanup();
   openAccount([account({ ownershipType: "joint", ownershipShare: 0.5 })]);
   await choose("Just yours");
   await waitFor(() =>

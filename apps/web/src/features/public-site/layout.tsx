@@ -19,6 +19,7 @@ export const publicDocuments = [
   { slug: "data-use", label: "data use" },
   { slug: "sms", label: "texting terms" },
   { slug: "support", label: "support" },
+  { slug: "home-screen", label: "home screen icons" },
 ] as const;
 
 const footerGroups = [
@@ -30,6 +31,7 @@ const footerGroups = [
       { href: "/docs/guide/", label: "guide" },
       { href: "/manifesto/", label: "manifesto" },
       { href: "/support/", label: "support" },
+      { href: "/home-screen/", label: "home screen icons" },
     ],
   },
   {

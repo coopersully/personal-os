@@ -1,8 +1,8 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { type ComponentProps, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -11,14 +11,17 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { CategoryCreate } from "./category-create";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
+import { useCurrentSession } from "./current-session";
 import { CurrentTransaction } from "./current-transaction";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { ManualCreationGate } from "./manual-creation";
 import { appliedTransaction, confirmedRejection, financeUndo } from "./mutations";
 import { activeAllocations } from "./splits";
@@ -43,6 +46,7 @@ function TransactionForm({
   const categoryIcon = useCategoryIcon();
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
+  const refresh = useRefreshTransactions();
   const t = useTheme();
   const keyboardOffset = useFormKeyboardOffset();
   // Keep the original revision with the draft; background refresh never overwrites edits.
@@ -59,16 +63,10 @@ function TransactionForm({
   const [choosing, setChoosing] = useState(field === "category" && !split);
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  useKeepEdits(edited && !pending && !submitted);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
+  const current = useCurrentSession();
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
   const close = () =>
     edited && !submitted
@@ -99,7 +97,7 @@ function TransactionForm({
         expectedEditRevision: snapshot.editRevision,
         expectedTransactionUpdatedAt: snapshot.updatedAt,
       });
-      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !current()) {
         dismissToast(id);
         return;
       }
@@ -113,8 +111,8 @@ function TransactionForm({
         ).info({ id, description: "Your changes have not been applied." });
         return;
       }
-      await client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+      await refresh();
+      if (!currentSession() || !current()) {
         dismissToast(id);
         return;
       }
@@ -146,7 +144,7 @@ function TransactionForm({
                   }),
                 );
                 if (!currentSession()) return false;
-                void client.invalidateQueries({ queryKey: ["finances", owner] });
+                void refresh();
                 return (
                   back?.id === snapshot.id &&
                   (!changedNotes || back.notes === snapshot.notes) &&
@@ -157,22 +155,21 @@ function TransactionForm({
         );
       router.back();
     } catch (error) {
-      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !current()) {
         dismissToast(id);
         return;
       }
-      if (error instanceof ApiClientError && error.status === 409)
+      if (isConflict(error))
         void client.invalidateQueries({
           queryKey: ["finances", owner, "transaction", snapshot.id],
         });
       actionToast("Couldn’t save transaction").error({
         id,
-        description:
-          error instanceof ApiClientError && error.status === 409
-            ? "This transaction changed elsewhere. Review the latest details before saving again."
-            : confirmedRejection(error)
-              ? error.message
-              : "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
+        description: isConflict(error)
+          ? "This transaction changed elsewhere. Review the latest details before saving again."
+          : confirmedRejection(error)
+            ? error.message
+            : "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
       });
     } finally {
       lock.current = false;

@@ -323,6 +323,21 @@ it("keeps a project's task in the project, with a deadline as its reminder", asy
   expect(h.success.mock.calls.at(-1)?.[0]).toBe("Added · Due Tomorrow");
 });
 
+it("leaves the list to the project when the page it opened from never said which", async () => {
+  // A project opened from a goal or from search names the project only.
+  h.params = { projectId: fund };
+  h.api.createTask.mockResolvedValue({ id: "new", revision: 1 });
+  show(<TaskNew />);
+  await waitFor(() => expect(h.api.listTaskLists).toHaveBeenCalled());
+  type("Task", "Book movers");
+  await ready("Add task");
+  press("Add task");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.createTask.mock.calls[0]?.[0]).toMatchObject({ projectId: fund });
+  // Inbox would be refused, because the project is in another list.
+  expect(h.api.createTask.mock.calls[0]?.[0].listId).toBeUndefined();
+});
+
 it("hands an empty task to the full editor before the lists have loaded", () => {
   h.api.listTaskLists.mockReturnValue(new Promise(() => {}));
   show(<TaskNew />);

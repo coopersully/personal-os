@@ -190,8 +190,9 @@ it("reports permission denial through Sonner without inline action-result copy",
   await waitFor(() => expect(toggle).not.toBeDisabled());
   fireEvent.click(toggle);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Allow notifications in iOS Settings to receive alerts.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update Finance notifications", {
       id: "finance-toast",
+      description: "Allow notifications in iOS Settings to receive alerts.",
     }),
   );
   expect(screen.queryByText("Allow notifications in iOS Settings to receive alerts.")).toBeNull();
@@ -326,8 +327,9 @@ it("offers a retry when the native token API returns an unsupported token", asyn
   await waitFor(() => expect(h.lastResponse).toHaveBeenCalled());
   fireEvent.click(toggle);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Native iPhone push registration is unavailable.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update Finance notifications", {
       id: "finance-toast",
+      description: "Native iPhone push registration is unavailable.",
     }),
   );
   expect(h.register).not.toHaveBeenCalled();

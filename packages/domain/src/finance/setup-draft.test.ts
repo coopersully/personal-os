@@ -5,6 +5,7 @@ import {
   type FinanceSetupDraftInput,
   type FinanceSetupPay,
   financePayScheduleSchema,
+  financeSetupBillAnchor,
   financeSetupBudgetStart,
   financeSetupChargeIsBill,
   financeSetupDraftSchema,
@@ -1093,4 +1094,14 @@ it("accepts only pay schedules whose next date is one of their paydays", () => {
     false,
   );
   expect(valid({ cadence: "irregular", nextDate: "2026-12-31" })).toBe(false);
+});
+
+it("keeps the first anchor whose day a bill's due date still falls on", () => {
+  // A payment posted on February 1 is not the due day; January 31 is.
+  expect(financeSetupBillAnchor("2026-02-28", "monthly", "2026-02-01", "2026-01-31")).toBe(
+    "2026-01-31",
+  );
+  // The person moved the bill to the 15th, so the old day no longer speaks for it.
+  expect(financeSetupBillAnchor("2026-03-15", "monthly", "2026-01-31", null)).toBeNull();
+  expect(financeSetupBillAnchor(null, "monthly", "2026-01-31")).toBeNull();
 });

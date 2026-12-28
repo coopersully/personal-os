@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   Keyboard,
   type KeyboardEvent,
@@ -10,9 +10,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme";
+import { FormFeedback, usePressFeedback } from "../feedback-places";
 import { GlassButton, glassButtonSize } from "../glass-button";
 import { Icon, type IconName } from "../icons";
 import { roundButtonTone } from "../round-button";
+import { WorkspaceClearance } from "../workspace-clearance";
 /** Space between the action and an open keyboard. */
 export const formSaveGap = 12;
 /**
@@ -38,78 +40,101 @@ export function FormSave({
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const clearance = useContext(WorkspaceClearance);
   const defaultKeyboardOffset = useFormKeyboardOffset(keyboardOffset === undefined);
   const solid = Platform.OS === "ios";
-  const { fill, ink } = roundButtonTone(t, workspace);
   // The home indicator is under an open keyboard, so the button sits just above the keys.
   const marginBottom = defaultKeyboardOffset ? formSaveGap : Math.max(insets.bottom, 16);
+  const button = { label, icon, disabled, onPress };
   return (
     <View
       pointerEvents="box-none"
       style={{
         position: "absolute",
-        bottom: keyboardOffset ?? defaultKeyboardOffset,
+        // The browser paints the dock's fade over the page, so the button rests above it.
+        bottom: (keyboardOffset ?? defaultKeyboardOffset) + (Platform.OS === "web" ? clearance : 0),
+        left: solid ? 18 : 20,
         right: solid ? 18 : 20,
+        alignItems: "flex-end",
       }}
     >
-      {solid ? (
-        <>
-          {/* A button that waits is faint: the form under it must not show through. */}
-          <View
-            testID="save-backing"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: marginBottom,
-              borderRadius: glassButtonSize.floating / 2,
-              backgroundColor: t.canvas,
-            }}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            accessibilityState={{ disabled }}
-            disabled={disabled}
-            onPress={onPress}
-            style={({ pressed }) => ({
-              marginBottom,
-              height: glassButtonSize.floating,
-              minWidth: glassButtonSize.floating,
-              paddingHorizontal: icon ? 0 : 24,
-              borderRadius: glassButtonSize.floating / 2,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: fill,
-              opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
-              ...(icon && { boxShadow: "0px 10px 24px -10px rgba(0,0,0,0.5)" }),
-            })}
+      <FormFeedback solid>
+        {solid ? (
+          <SolidSave {...button} workspace={workspace} marginBottom={marginBottom} />
+        ) : (
+          <GlassButton {...button} size="floating" tint={t.ink} style={{ marginBottom }} />
+        )}
+      </FormFeedback>
+    </View>
+  );
+}
+
+function SolidSave({
+  label,
+  icon,
+  disabled,
+  onPress,
+  workspace,
+  marginBottom,
+}: {
+  label: string;
+  icon: IconName | undefined;
+  disabled: boolean;
+  onPress: () => void;
+  workspace: string;
+  marginBottom: number;
+}) {
+  const t = useTheme();
+  const { fill, ink } = roundButtonTone(t, workspace);
+  const feedback = usePressFeedback(label);
+  const waiting = disabled || feedback.busy;
+  return (
+    <View>
+      {/* A button that waits is faint: the form under it must not show through. */}
+      <View
+        testID="save-backing"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: marginBottom,
+          borderRadius: glassButtonSize.floating / 2,
+          backgroundColor: t.canvas,
+        }}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: waiting, busy: feedback.busy }}
+        aria-busy={feedback.busy}
+        disabled={waiting}
+        onPress={feedback.press(onPress)}
+        style={({ pressed }) => ({
+          marginBottom,
+          height: glassButtonSize.floating,
+          minWidth: glassButtonSize.floating,
+          paddingHorizontal: icon ? 0 : 24,
+          borderRadius: glassButtonSize.floating / 2,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: fill,
+          opacity: waiting ? 0.4 : pressed ? 0.8 : 1,
+          ...(icon && { boxShadow: "0px 10px 24px -10px rgba(0,0,0,0.5)" }),
+        })}
+      >
+        {icon ? (
+          <Icon name={icon} size={24} color={ink} />
+        ) : (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.3}
+            style={{ color: ink, fontSize: 17, fontWeight: "600" }}
           >
-            {icon ? (
-              <Icon name={icon} size={24} color={ink} />
-            ) : (
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.3}
-                style={{ color: ink, fontSize: 17, fontWeight: "600" }}
-              >
-                {label}
-              </Text>
-            )}
-          </Pressable>
-        </>
-      ) : (
-        <GlassButton
-          size="floating"
-          label={label}
-          icon={icon}
-          tint={t.ink}
-          disabled={disabled}
-          onPress={onPress}
-          style={{ marginBottom }}
-        />
-      )}
+            {feedback.label}
+          </Text>
+        )}
+      </Pressable>
     </View>
   );
 }

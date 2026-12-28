@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
-import { exportUsesNativeShell } from "../e2e/release-shell.mjs";
 import {
   buildEnvironment,
   publicConfig,
@@ -71,25 +70,6 @@ test("the release stamp names revision, target and a digest of the public config
   assert.deepEqual(inspectStamp(null), ["/release.json is missing or not JSON"]);
 });
 
-test("releases use the native shell; the compatibility host is never a production build", () => {
-  const env = { ...publicConfig("e2e", {}), EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "0" };
-  const production = publicConfig("production", publicConfig("e2e", {}));
-  assert.deepEqual(
-    inspectStamp(
-      releaseStamp({ artifactDigest, revision, target: "production", config: production }),
-    ),
-    [],
-  );
-  const config = publicConfig("e2e", env);
-  assert.equal(buildEnvironment(config, {}).EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL, "0");
-  const stamp = releaseStamp({ artifactDigest, revision, target: "e2e", config });
-  assert.equal(stamp.shell, "web-compat");
-  assert.equal(stamp.renderer, "expo-export");
-  assert.deepEqual(inspectStamp(stamp), []);
-  assert.throws(() => publicConfig("production", env), /native shell/);
-  assert.match(inspectStamp({ ...stamp, target: "production" }).join(), /native shell/);
-});
-
 test("an internally consistent digest cannot bless an invalid release contract", () => {
   const config = publicConfig("e2e", {});
   const stamp = (config) => releaseStamp({ revision, target: "e2e", config, artifactDigest });
@@ -100,10 +80,7 @@ test("an internally consistent digest cannot bless an invalid release contract",
     delete missing[key];
     assert.match(inspectStamp(stamp(missing)).join(), new RegExp(key));
   }
-  for (const extra of [
-    { EXPO_PUBLIC_FUTURE: "yes" },
-    { EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "yes" },
-  ])
+  for (const extra of [{ EXPO_PUBLIC_FUTURE: "yes" }, { EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "0" }])
     assert.match(inspectStamp(stamp({ ...config, ...extra })).join(), /unexpected/);
 });
 
@@ -264,33 +241,6 @@ for (const entry of ["file", "dir", "fifo"]) {
     assert.throws(() => webArtifactDigest(root), /unsupported.*asset/);
   });
 }
-
-test("a missing stamp is allowed only for local export:web reuse", () => {
-  for (const localNative of [true, false]) {
-    const local = { ciCandidate: false, localNative };
-    assert.equal(exportUsesNativeShell(404, "", local), localNative);
-    assert.throws(() => exportUsesNativeShell(404, "", { ...local, ciCandidate: true }), /404/);
-    assert.throws(() => exportUsesNativeShell(500, "", local), /500/);
-  }
-});
-
-test("a served stamp overrides the runner shell and must be valid even locally", () => {
-  const config = publicConfig("e2e", { EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "0" });
-  const stamp = releaseStamp({ revision, target: "e2e", config, artifactDigest });
-  for (const ciCandidate of [true, false]) {
-    const options = { ciCandidate, localNative: true };
-    assert.equal(exportUsesNativeShell(200, JSON.stringify(stamp), options), false);
-    assert.throws(() => exportUsesNativeShell(200, "<html>", options), SyntaxError);
-    assert.throws(
-      () => exportUsesNativeShell(200, JSON.stringify({ ...stamp, version: 1 }), options),
-      /version/,
-    );
-    assert.throws(
-      () => exportUsesNativeShell(200, JSON.stringify({ ...stamp, target: "dev" }), options),
-      /target/,
-    );
-  }
-});
 
 test("production stamping needs a commit; only other targets may record a local identity", () => {
   assert.deepEqual(resolveRevision("production", revision), { revision });

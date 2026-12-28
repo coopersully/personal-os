@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { createTaskInputSchema } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import appConfig from "../../../app.json";
 
@@ -73,6 +74,21 @@ describe("App Shortcuts", () => {
     expect(today).not.toMatch(/decisions\/schedule/);
   });
 
+  it("keeps every word of a long capture in the task's notes", () => {
+    const today = readFileSync(join(shortcutsDir, "TodayShortcuts.swift"), "utf8");
+    const capture = today.slice(
+      today.indexOf("struct AddToNohmiIntent"),
+      today.indexOf("// MARK: - Shortcuts actions"),
+    );
+    const limit = Number(capture.match(/\.prefix\((\d+)\)/)?.[1]);
+    expect(capture).toContain(`if words.count > ${limit} { body["notes"] = words }`);
+    const words = "remember this ".repeat(60).trim();
+    const idempotencyKey = "11111111-1111-4111-8111-111111111111";
+    const task = { idempotencyKey, notes: words, title: words.slice(0, limit) };
+    expect(createTaskInputSchema.parse(task)).toMatchObject({ notes: words });
+    expect(createTaskInputSchema.safeParse({ idempotencyKey, title: words }).success).toBe(false);
+  });
+
   it("keeps every Finances action read-only and builds the shared glance into the app", () => {
     const finance = readFileSync(join(shortcutsDir, "FinanceShortcuts.swift"), "utf8");
     const session = readFileSync(
@@ -129,8 +145,8 @@ describe("App Shortcuts", () => {
     const bundle = readFileSync(join(widgets, "MailNeedsYouWidget.swift"), "utf8");
     expect(bundle).toMatch(/MailNeedsYouWidget\(\)\s*TodayWidget\(\)/);
     const today = readFileSync(join(widgets, "TodayWidget.swift"), "utf8");
-    expect(today).toContain(
-      ".supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular])",
+    expect(today.replace(/\s+/g, " ")).toContain(
+      ".supportedFamilies([ .systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular, .accessoryCircular, ])",
     );
   });
 });

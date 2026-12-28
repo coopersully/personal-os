@@ -8,7 +8,7 @@ import { AppError } from "../errors.js";
 import type {
   createTextingRecoveryService,
   TextingRecoveryClaim,
-} from "../texting-recovery-service.js";
+} from "../texting/recovery-service.js";
 import type { AppEnv } from "../types.js";
 import { requireFeatureAccess, requireScope } from "./support.js";
 

@@ -1,4 +1,4 @@
-import { localDateAt, localDateToIso, type TaskWorkspaceItem } from "@personal-os/domain";
+import { dateIn, type TaskWorkspaceItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/context";
 import { useTaskApi } from "./data";
@@ -15,7 +15,7 @@ export function weekEnd(date: string) {
 }
 
 const localDay = (at: string | null, timeZone: string) =>
-  at ? localDateToIso(localDateAt(new Date(at), timeZone)) : null;
+  at ? dateIn(timeZone, new Date(at)) : null;
 
 /** Pages of one ordered list, read until `past` says the rest can't count. */
 async function countWhile(

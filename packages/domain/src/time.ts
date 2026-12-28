@@ -181,3 +181,35 @@ export function scheduledLocalInstant(
   boundaryCache.set(cacheKey, value);
   return value;
 }
+
+const millisecondsPerDay = 86_400_000;
+
+/** Whole days since 1970 for an ISO calendar date. A timestamp counts as its UTC day. */
+export function dayNumber(date: string): number {
+  return Date.parse(`${date.slice(0, 10)}T00:00:00Z`) / millisecondsPerDay;
+}
+
+/** The ISO calendar date for a day number. */
+export function dateFromDayNumber(day: number): string {
+  return new Date(day * millisecondsPerDay).toISOString().slice(0, 10);
+}
+
+/** Moves an ISO calendar date by whole days, backward when negative. */
+export function addDays(date: string, days: number): string {
+  return dateFromDayNumber(dayNumber(date) + days);
+}
+
+/** Days from one ISO calendar date to another: 0 for the same day, negative when `to` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return dayNumber(to) - dayNumber(from);
+}
+
+/** How many days a range covers, counting both ends: 1 when it is a single day. */
+export function daysInRange(from: string, through: string): number {
+  return daysBetween(from, through) + 1;
+}
+
+/** The ISO calendar date where a person is, now or at `instant`. */
+export function dateIn(timeZone: string, instant = new Date()): string {
+  return localDateToIso(localDateAt(instant, timeZone));
+}

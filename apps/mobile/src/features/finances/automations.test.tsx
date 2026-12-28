@@ -264,11 +264,13 @@ function pick(row: RegExp, option: string | RegExp) {
 }
 /** The value shown beside a row's title. */
 const rowValue = (title: string) => screen.getByText(title).nextElementSibling?.textContent;
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 
 beforeEach(() => {
@@ -368,7 +370,7 @@ it("renames a registration and shows the name the server lists", async () => {
   });
   await screen.findByText("Evening check");
   expect(screen.queryByLabelText("Name")).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("announces a confirmed write without waiting for the list to be read again", async () => {
@@ -425,7 +427,7 @@ it("cancels only a registration that is still being set up, after a confirmation
     expectedState: "setup_pending",
   });
   expect(rowValue("State")).toBe("Cancelled");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each(["active", "paused"] as const)(
@@ -456,7 +458,7 @@ it.each(["active", "paused"] as const)(
       expectedState: state,
     });
     expect(rowValue("State")).toBe("Revoked");
-    expectNoInlineResult();
+    expectResultSaidOnce();
   },
 );
 
@@ -490,7 +492,7 @@ it("binds a Codex registration to its host automation ID and next run", async ()
   });
   expect(rowValue("State")).toBe("Active");
   expect(screen.queryByRole("button", { name: /^Enter host automation ID/ })).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("binds a Claude routine by its identifier alone", async () => {
@@ -547,7 +549,7 @@ it("says a registration changed elsewhere and reads the list again", async () =>
     expectedVersion: 7,
     label: "Evening check",
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -603,7 +605,7 @@ it("reports a refused or unconfirmed write once and never sends it again", async
   // Still active: nothing but the list says otherwise.
   expect(rowValue("State")).toBe("Active");
   await waitFor(() => expect(h.api.listAutomationHostSchedules).toHaveBeenCalledTimes(3));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers a retry when the registrations cannot load", async () => {
@@ -649,7 +651,7 @@ it("registers a Codex schedule through a connection allowed to maintain Finance"
     },
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("registers a Claude routine with daily local times", async () => {
@@ -745,7 +747,7 @@ it("treats an unconfirmed registration that the list now shows as registered", a
   expect(h.error).not.toHaveBeenCalled();
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(1);
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not mistake a registration that was already listed for the unconfirmed one", async () => {
@@ -785,7 +787,7 @@ it("does not mistake a registration that was already listed for the unconfirmed 
   press("Register expected schedule");
   await waitFor(() => expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(2));
   expect(h.api.createAutomationHostSchedule.mock.calls[1]?.[0]).toEqual(original);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -891,7 +893,7 @@ it("keeps registering closed after an unconfirmed result until the list has been
   expect(screen.queryByRole("button", { name: /Check automations/ })).toBeNull();
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(1);
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("finds the unconfirmed registration on a later check and leaves the form", async () => {
@@ -942,7 +944,7 @@ it("keeps the form open when registration is refused or not confirmed", async ()
   );
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(2);
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("recognises an unconfirmed event registration only by its own receipt", async () => {

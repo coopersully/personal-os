@@ -1,6 +1,7 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import { isReadFeedbackHeld, ownReadFailure } from "../../components/read-feedback-scope";
 import { RefreshClient } from "../../components/refresh-context";
+import { isOffScreen } from "../../navigation/on-screen";
 import { refreshDueAlerts } from "../notifications/events";
 import { allPages } from "./logic";
 
@@ -11,6 +12,7 @@ export {
   type ItemAction,
   isOpen,
   itemKey,
+  planWithUndo,
   uniqueItems,
 } from "./logic";
 
@@ -29,13 +31,27 @@ import {
   useRef,
   useState,
 } from "react";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
+import { clearPageProblem } from "../../components/feedback-store";
 import { useAuth } from "../auth/context";
 import {
   bindQueryClientSession,
   queryClientSession,
   useQueryClientSession,
 } from "../auth/query-session";
+
+const readProblem = (hash: string) => `read:${hash}`;
+
+/**
+ * A dropped connection, a read that ran out of time or a server that stumbled is worth asking once
+ * more before the page says it could not load. Anything the server decided is final, and so is an
+ * error of the app's own, such as a session that changed.
+ */
+export function shouldRetryRead(failures: number, error: unknown) {
+  if (failures > 0) return false;
+  if (error instanceof ApiClientError) return error.status >= 500;
+  return error instanceof Error && (error.name === "AbortError" || error instanceof TypeError);
+}
 
 const Search = createContext({ search: "", setSearch: (_value: string) => {} });
 export function createMobileQueryClient() {
@@ -50,12 +66,26 @@ export function createMobileQueryClient() {
         // A rejected session ends its scope once; scoped reads of it are discarded.
         if (error instanceof ApiClientError && error.status === 401)
           queryClientSession(client)?.reject();
+        if (query.meta?.showsNotFound && error instanceof ApiClientError && error.status === 404)
+          return;
         if (isReadFeedbackHeld(query)) ownReadFailure(error);
-        else if (!query.meta?.scopedReadFeedback) actionToast(errorMessage(error)).error();
+        else if (!query.meta?.scopedReadFeedback && !isOffScreen(query.queryKey))
+          actionToast(errorMessage(error)).problem({
+            id: readProblem(query.queryHash),
+            action: { label: "Retry", onClick: () => void query.fetch().catch(() => {}) },
+          });
+      },
+      onSuccess: (_data, query) => {
+        clearPageProblem(readProblem(query.queryHash));
       },
     }),
     defaultOptions: {
-      queries: { retry: false, staleTime: 30_000, gcTime: 300_000 },
+      queries: {
+        retry: shouldRetryRead,
+        retryDelay: 1_000,
+        staleTime: 30_000,
+        gcTime: 300_000,
+      },
       mutations: { retry: false },
     },
   });
@@ -81,8 +111,12 @@ export const useTaskSearch = () => useContext(Search);
 export function useTaskApi() {
   return useAuth().session.api();
 }
+/** The server's own words when a list or project's name is already used. */
+export const takenName = (error: unknown) =>
+  isConflict(error) && /with that name already exists/.test(error.message);
 export function errorMessage(error: unknown) {
-  if (error instanceof ApiClientError && error.status === 409)
+  if (takenName(error)) return "That name is already used. Choose another.";
+  if (isConflict(error))
     return "This changed elsewhere. Refresh the record before trying again; your draft is still here.";
   if (error instanceof ApiClientError && error.status < 500) return error.message;
   return "Couldn’t confirm the result. Check your connection and refresh before retrying.";
@@ -140,8 +174,10 @@ export function useTaskAction() {
     label: string,
     action: () => Promise<T>,
     onSuccess?: (value: T) => void,
-    onError?: (error: unknown) => void,
-    feedback?: (value: T) => { message: string; error?: boolean },
+    /** Returns true when the page answers the failure itself, so no notice repeats it. */
+    onError?: (error: unknown) => unknown,
+    /** `unseen` is for a result this page does not show, such as a saved template. */
+    feedback?: (value: T) => { message: string; error?: boolean; unseen?: boolean },
     undo?: (value: T) => Promise<U>,
     /** Says what Undo did when it can leave something in place. */
     undone?: (result: U) => string,
@@ -174,15 +210,15 @@ export function useTaskAction() {
             },
           }
         : undefined;
-      const options = { id, action: undoAction, duration: undoAction ? 10000 : undefined };
+      const options = { id, action: undoAction };
       if (result?.error) actionToast(result.message).error(options);
-      else actionToast(result?.message ?? "Saved").success(options);
+      else actionToast(result?.message ?? "Saved")[result?.unseen ? "unseen" : "success"](options);
       onSuccess?.(value);
       await refresh();
       return true;
     } catch (error) {
-      actionToast(errorMessage(error)).error({ id });
-      onError?.(error);
+      if (onError?.(error) === true) dismissToast(id);
+      else actionToast(errorMessage(error)).error({ id });
       return false;
     } finally {
       lock.current = false;

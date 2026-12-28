@@ -203,6 +203,15 @@ struct NativeSnapshot: Codable {
     guard var result = glance else { return nil }
     result.needsYou.removeAll { $0.kind == "event" }
     result.nextEvent = nil
+    if let calendarToday, calendarToday.at(now).hasCompleteAvailability {
+      let moment = calendarToday.at(now)
+      result.eventsLeft =
+        (moment.next == nil ? 0 : 1)
+        + moment.rows.filter {
+          if case .event(let event) = $0 { return event.canBeNext }
+          return false
+        }.count
+    }
     if let event = calendarToday?.at(now).next, let end = event.end, end > now,
       let separator = event.id.lastIndex(of: "|"),
       separator != event.id.startIndex

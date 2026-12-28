@@ -1,6 +1,6 @@
-import { readableText } from "@personal-os/domain";
-import { router, Stack, useLocalSearchParams } from "expo-router";
-import { type PropsWithChildren, useEffect, useRef } from "react";
+import { localDateAt, readableText } from "@personal-os/domain";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { type PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
@@ -13,7 +13,7 @@ import { Screen } from "../../components/screen";
 import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme, workspaceColor } from "../../theme";
-import { confirm } from "../tasks/ui";
+import { NotesAbout } from "../notes/about";
 import { AttendanceActions } from "./attendance";
 import {
   isNotFound,
@@ -21,11 +21,10 @@ import {
   useCalendarScope,
   useCalendars,
   useEventOccurrence,
-  useEventWrites,
 } from "./data";
-import { blockSummary, blockTargets, canBlockEvent } from "./event-blocks";
+import { canOfferBlock, openEventBlocks, useEventMenu } from "./event-actions";
+import { blockSummary } from "./event-blocks";
 import { EventConflicts } from "./event-conflicts";
-import { canChangeEvent, canRestoreFaithfully } from "./event-draft";
 import { EventPage } from "./event-page";
 import {
   attendeeLabel,
@@ -37,6 +36,7 @@ import {
   reminderLabel,
   timeZoneName,
 } from "./logic";
+import { asOpened, forgetOccurrence, openedOccurrence } from "./opened-occurrence";
 import { CalendarDot, Card, Copy, SectionTitle } from "./ui";
 
 const conferenceStates = {
@@ -74,7 +74,8 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   const { timeZone = "UTC" } = useCalendarScope();
   const query = useCalendarEvent(typeof id === "string" ? id : undefined);
   const calendars = useCalendars();
-  const writes = useEventWrites();
+  const [opened] = useState(openedOccurrence);
+  useEffect(forgetOccurrence, []);
   // A delete that settles after the person left this page must not close whatever is open now.
   const shown = useRef(true);
   useEffect(() => {
@@ -84,9 +85,23 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
     };
   }, []);
   // Blocks linked to the same occurrence on another calendar come with the list read.
-  const { event } = useEventOccurrence(query.data);
-  if (!event) {
-    const gone = !id || isNotFound(query.error);
+  const { event } = useEventOccurrence(
+    useMemo(() => asOpened(query.data, opened), [query.data, opened]),
+  );
+  // The list's copy may be stale; actions wait for the record the API confirms.
+  const confirmed = !query.isPlaceholderData;
+  // Changes apply to the saved record, whose times are the series' own.
+  const saved = event &&
+    query.data && { ...event, startsAt: query.data.startsAt, endsAt: query.data.endsAt };
+  const actions = useEventMenu(saved, {
+    confirmed,
+    removed: () => {
+      if (shown.current) (close ?? (() => leaveTo("/calendar")))();
+    },
+  });
+  // A read event stays cached after it is deleted elsewhere, so the latest answer decides.
+  const gone = !id || isNotFound(query.error);
+  if (!event || gone) {
     return (
       <Chrome>
         <Screen chrome={hasPictures} refreshScope={["calendar", "settings"]}>
@@ -114,66 +129,9 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   const notes = event.notes ? readableText(event.notes) : null;
   const reminders = event.reminders ?? [];
   const attendees = event.attendees ?? [];
-  // The list's copy may be stale; actions wait for the record the API confirms.
-  const confirmed = !query.isPlaceholderData;
-  const changeable = confirmed && canChangeEvent(event, calendar);
-  const blockable =
-    confirmed && canBlockEvent(event) && blockTargets(event, calendars.data ?? []).length > 0;
+  const blockable = confirmed && canOfferBlock(event, calendars.data ?? []);
   const blocks = blockSummary(event, calendars.data ?? []);
-  const openBlocks = () =>
-    router.push({ pathname: "/calendar-event-blocks", params: { id: event.id } });
-  const remove = () =>
-    confirm(
-      "Delete event?",
-      [
-        `“${event.title}” will be removed from ${calendar?.name}.`,
-        event.recurrence.length ? "Every occurrence of this repeating event is deleted." : null,
-        canRestoreFaithfully(event)
-          ? "You can undo this right after deleting."
-          : "This can’t be undone from nohmi.",
-      ]
-        .filter(Boolean)
-        .join(" "),
-      () =>
-        void writes.remove(event).then((result) => {
-          if (result.ok && shown.current) (close ?? (() => leaveTo("/calendar")))();
-        }),
-      true,
-    );
-  const actions: RowAction[] = [
-    ...(blockable
-      ? [
-          {
-            id: "block",
-            label: "Block time",
-            icon: "calendar" as const,
-            menuOnly: hasPictures,
-            disabled: writes.pending,
-            onPress: openBlocks,
-          },
-        ]
-      : []),
-    ...(changeable
-      ? [
-          {
-            id: "edit",
-            label: "Edit",
-            icon: "edit" as const,
-            disabled: writes.pending,
-            onPress: () =>
-              router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
-          },
-          {
-            id: "delete",
-            label: "Delete",
-            icon: "trash" as const,
-            destructive: true,
-            disabled: writes.pending,
-            onPress: remove,
-          },
-        ]
-      : []),
-  ];
+  const openBlocks = () => openEventBlocks(event);
   if (hasPictures)
     return (
       <Chrome menu={actions}>
@@ -204,7 +162,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
         </Text>
         <Card rows>
           <RecordRow
-            title={eventWhenLabel(event, timeZone)}
+            title={eventWhenLabel(event, timeZone, localDateAt(new Date(), timeZone))}
             subtitle={[
               event.allDay ? null : `Times shown in ${timeZoneName(timeZone, event.startsAt)}`,
               !event.allDay && event.timezone !== timeZone
@@ -295,6 +253,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
             </Card>
           </View>
         )}
+        <NotesAbout record={{ kind: "event", id: event.id }} />
       </View>
     </Screen>
   );

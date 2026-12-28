@@ -1,23 +1,28 @@
 import {
-  isLocalToday,
+  type CloudQuestion,
+  type CloudStorage,
+  type ComputerOverview,
+  type ComputerQuestion,
+  cloudProviderNames,
+  dateIn,
   shortClock,
-  TODAY_GLANCE_CHECKLIST_LIMIT,
-  TODAY_GLANCE_NEEDS_YOU_LIMIT,
   type TodayGlance,
-  type TodayGlanceChecklistItem,
   type TodayGlanceItem,
   type TodayGlanceNextEvent,
-  type TodayGlanceTomorrowItem,
+  theComputer,
+  todayGreeting,
   todayHeadline,
   todaySourceAlerts,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
-import { Icon, type IconName } from "../../components/icons";
-import { Arrive, Pop } from "../../components/motion";
-import { Placeholder } from "../../components/placeholder";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { PageProblems } from "../../components/feedback-places";
+import { Icon } from "../../components/icons";
+import { KeyElement } from "../../components/motion";
+import { pictureWidth, summaryArtHeight } from "../../components/picture";
+import { usePictureSummary } from "../../components/picture-summary";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { captureGap, captureSize } from "../../components/workspace-clearance";
@@ -26,9 +31,18 @@ import {
   WorkspaceHeroVisibility,
 } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
+import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
-import { DecisionStack } from "../decisions/decision-stack";
-import { scheduleAnswers } from "../decisions/schedule-answers";
+import { RestOfToday } from "../calendar/rest-of-today";
+import { type DecisionSide, DecisionStack, type OwnDecision } from "../decisions/decision-stack";
+import { useReadyReplies } from "../decisions/ready-replies";
+import { scheduleFace } from "../decisions/schedule-card";
+import { usePaydayGoals } from "../finances/payday";
+import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
+import { cloudCard } from "../settings/cloud-storage";
+import { useAnswerComputer, useComputers } from "../settings/computers-data";
+import { computerCard } from "../settings/devices";
+import { PageRow, Patch, pageSide, RowGroup } from "../tasks/page-parts";
 import { BriefingBoard } from "./board";
 import { HandledForYou, handledKeys } from "./handled";
 import {
@@ -38,174 +52,63 @@ import {
   useTodayData,
   workspaceName,
 } from "./live-data";
+import { DailyChecklist, NeedsYou, TomorrowTasks, todayDecisions } from "./needs-you";
 import { TodayRitualCard } from "./ritual-card";
 import { useTodaySetup } from "./setup-data";
-import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
+import { useSetupDecisions, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayAlert } from "./today-alert";
+import { TodayArc } from "./today-arc";
 import { TodayHeroBackdrop } from "./today-hero";
-import { TodayMark, TodayRow, TodaySection } from "./today-list";
+import { TodayRow, TodaySection, workspaceIcon } from "./today-list";
+import { EventsLoading, TodayLoading } from "./today-loading";
+import { type TodaySchedule, useTodaySchedule } from "./today-schedule";
 
 type Data = ReturnType<typeof useTodayData>;
 
-const workspaceIcon: Record<TodayGlanceItem["workspace"], IconName> = {
-  tasks: "tasks",
-  calendar: "calendar",
-  mail: "mail",
-  finances: "finances",
-};
-
-function CheckButton({
-  label,
-  checked,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  checked: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  // On iPhone every row starts with its workspace's mark, and a task's mark is its check.
-  const phone = Platform.OS !== "web";
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityLabel={label}
-      accessibilityState={{ checked, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      hitSlop={8}
-      style={{ width: phone ? 36 : 34, height: 44, alignItems: "center", justifyContent: "center" }}
-    >
-      {phone ? (
-        <Pop on={checked}>
-          <TodayMark icon={checked ? "check" : "tasks"} color={t.tasks} />
-        </Pop>
-      ) : (
-        <Pop
-          on={checked}
-          style={{
-            width: 22,
-            height: 22,
-            borderRadius: 11,
-            borderWidth: 1.5,
-            borderColor: checked ? t.tasks : t.secondary,
-            backgroundColor: checked ? t.tasks : "transparent",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {checked && <Icon name="save" color={t.white} size={12} />}
-        </Pop>
-      )}
-    </Pressable>
-  );
-}
-
-/**
- * On iPhone a row says what to do on one line and why on the next: "Reply to Dana Kim", "Lease
- * renewal, due today". An agent's reason takes the place of the plain context.
- */
-function needWords(item: TodayGlanceItem, agentConnected: boolean, timeZone: string) {
-  const reason = agentConnected ? item.reason : null;
-  if (Platform.OS === "web") return { title: item.title, context: item.context, reason };
-  if (item.kind !== "mail_thread" || !item.person)
-    return { title: item.title, context: reason || item.context };
-  const today = item.actBy && isLocalToday(item.actBy, new Date(), timeZone);
-  return {
-    title: `Reply to ${item.person}`,
-    context: today ? `${item.title}, due today` : item.title,
-  };
-}
-
-function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
-  const t = useTheme();
-  // The server orders rows; agent-only decision rows live in their own stack.
-  const rows = glance.needsYou
-    .filter((item) => item.kind !== "decision")
-    .slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
-  const more = glance.more ?? [];
-  if (!rows.length && !more.length) return null;
-  // Older servers send only a total, which cannot say where the rest are.
-  const uncounted = glance.more
-    ? 0
-    : glance.verdict.count - rows.length - todayDecisions(glance).length;
-  return (
-    <TodaySection title="Needs you">
-      {rows.map((item) => (
-        <TodayRow
-          key={item.id}
-          icon={item.action === "complete" ? undefined : workspaceIcon[item.workspace]}
-          color={t[item.workspace]}
-          {...needWords(item, glance.agentConnected, glance.timeZone)}
-          onPress={() => openGlancePath(item.path)}
-          leading={
-            item.action === "complete" ? (
-              <CheckButton
-                label={`Complete ${item.title}`}
-                checked={false}
-                disabled={data.pending}
-                onPress={() => void data.complete(item)}
-              />
-            ) : undefined
-          }
-        />
-      ))}
-      {more.map(({ workspace, count }) => (
-        <TodayRow
-          key={workspace}
-          icon={workspaceIcon[workspace]}
-          color={t[workspace]}
-          title={`${count} more in ${workspaceName[workspace]}`}
-          onPress={() => router.navigate(`/${workspace}`)}
-        />
-      ))}
-      {uncounted > 0 && <TodayRow title={`${uncounted} more in your workspaces`} />}
-    </TodaySection>
-  );
-}
-
-/** The whole queue, not only the choices that reached the first five needs. */
-function todayDecisions(glance: TodayGlance): TodayGlanceItem[] {
-  if (!glance.agentConnected) return [];
-  return (glance.decisions ?? glance.needsYou).filter(
-    (item) =>
-      item.action === "yes_no" &&
-      item.kind === "decision" &&
-      (item.workspace === "calendar" || item.workspace === "tasks") &&
-      item.path === "/reviews",
-  );
-}
-
-/** "Move “Pack” to 11:00?": the whole choice in one question, so Yes and No can answer it. */
+/** A choice from the day's queue. The first part of its context asks the same thing again. */
 export function scheduleQuestion(item: TodayGlanceItem, timeZone: string) {
-  // The first part of the context asks the same thing; the rest says when to decide and what's due.
   const [ask, ...rest] = item.context?.split(" · ") ?? [];
-  const now = new Date();
-  const day = item.at && !isLocalToday(item.at, now, timeZone);
-  const when =
-    item.at &&
-    `${day ? `${new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(new Date(item.at))} at ` : ""}${shortClock(item.at, timeZone)}`;
-  const title = `“${item.title}”`;
+  if (!item.at || (item.workspace !== "calendar" && item.workspace !== "tasks"))
+    return { question: item.title, detail: ask, reason: item.reason };
   return {
-    question: !when
-      ? item.title
-      : item.workspace === "calendar"
-        ? `Move ${title} to ${when}?`
-        : `Do ${title} ${day ? "on" : "at"} ${when}?`,
-    detail: when ? item.reason || null : ask,
-    reason: when ? rest.join(" · ") || null : item.reason,
+    ...scheduleFace({ workspace: item.workspace, title: item.title, at: item.at, timeZone }),
+    // When to decide and what is due follow the agent's reason.
+    reason: [item.reason, rest.join(" · ")].filter(Boolean).join(" ") || null,
   };
 }
 
+/** The one row that says a paycheck arrived, which its own questions replace. */
+export const paydayRowPrefix = "finance_review:payday:";
+
 /**
- * Agent-only: the single yes/no decision stack, one card at a time through the shared
- * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
+ * Everything that waits for a yes or no, in one stack: setup, times to move, replies that are ready,
+ * what a paycheck is for, then computers and storage. Its section header has no panel so waiting
+ * cards can peek out behind the top one.
  */
-function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
-  const decisions = todayDecisions(glance).map((item) => ({
+function Decisions({
+  glance,
+  data,
+  setup,
+  replies,
+  payday,
+  computers,
+  cloud,
+}: {
+  glance: TodayGlance;
+  data: Data;
+  setup: readonly OwnDecision[];
+  /** Mail replies that are written and only wait to be sent. */
+  replies: readonly OwnDecision[];
+  payday: readonly OwnDecision[];
+  /** The one question about the person's own computers, after what their workspaces ask. */
+  computers: ComputerOverview | undefined;
+  /** What nohmi or an agent asks about their cloud storage, last. */
+  cloud: CloudStorage | undefined;
+}) {
+  const answerComputer = useAnswerComputer();
+  const answerCloud = useAnswerCloud();
+  const asked = todayDecisions(glance).map((item) => ({
     key: JSON.stringify([
       data.owner,
       item.workspace,
@@ -214,68 +117,53 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
       item.decisionRevision ?? "1",
     ]),
     workspace: item.workspace,
-    ...(Platform.OS === "web"
-      ? {
-          question: item.title,
-          detail: item.context,
-          reason: item.reason,
-          ...scheduleAnswers(item.workspace),
-        }
-      : scheduleQuestion(item, glance.timeZone)),
-    item,
+    ...scheduleQuestion(item, glance.timeZone),
+    decide: (side: DecisionSide) => data.decide(item, side === "yes" ? "accept" : "decline"),
   }));
+  const computer = computers?.question;
+  const decisions: OwnDecision[] = [
+    ...setup,
+    ...asked,
+    ...replies,
+    ...payday,
+    ...(computer
+      ? [
+          {
+            ...computerCard(computer, computers.computers),
+            decide: (side: DecisionSide) => answerComputer(computer, side),
+          },
+        ]
+      : []),
+    ...(cloud?.questions ?? []).map((question) => ({
+      ...cloudCard(question, cloud?.accounts),
+      decide: (side: DecisionSide) => answerCloud(question, side),
+    })),
+  ];
+  const keys = decisions.map((card) => card.key).join("\n");
   // A gesture may finish after a refresh has removed or reopened this choice.
   const offered = useRef<Set<string>>(new Set());
   useLayoutEffect(() => {
-    offered.current = new Set(decisions.map((card) => card.key));
+    offered.current = new Set(keys.split("\n"));
     return () => {
       offered.current.clear();
     };
-  }, [decisions]);
+  }, [keys]);
   // A refresh can empty the queue or lose agent access while a human answer settles.
   // Hide all offers but keep the same account's Undo alive.
-  const stack = (
-    <DecisionStack
-      key={`board-${data.owner}`}
-      count={null}
-      decisions={decisions}
-      decide={async (card, side) => {
-        if (!offered.current.has(card.key)) return { outcome: "abandoned" };
-        return data.decide(card.item, side === "yes" ? "accept" : "decline");
-      }}
-    />
-  );
   return (
     <View style={decisions.length ? undefined : { display: "none" }}>
-      <TodaySection
-        plain
-        title={decisions.length ? "Decide" : ""}
-        aside={decisions.length > 1 ? `1 of ${decisions.length}` : null}
-      >
-        {stack}
+      <TodaySection plain title={decisions.length ? "Decisions" : ""}>
+        <DecisionStack
+          key={`board-${data.owner}`}
+          decisions={decisions}
+          decide={async (card, side) => {
+            if (!offered.current.has(card.key)) return { outcome: "abandoned" };
+            return card.decide(side);
+          }}
+        />
       </TodaySection>
     </View>
   );
-}
-
-function checklistRows(items: TodayGlanceChecklistItem[], data: Data) {
-  return items
-    .slice(0, TODAY_GLANCE_CHECKLIST_LIMIT)
-    .map((item) => (
-      <TodayRow
-        key={item.id}
-        title={item.title}
-        onPress={() => openGlancePath(item.path)}
-        leading={
-          <CheckButton
-            label={`${item.done ? "Reopen" : "Complete"} ${item.title}`}
-            checked={item.done}
-            disabled={data.pending}
-            onPress={() => void data.toggleChecklist(item)}
-          />
-        }
-      />
-    ));
 }
 
 /** "52 min", "1 hr", "2 hr 15 min": how long until something starts. */
@@ -317,15 +205,8 @@ function EventRow({ event, timeZone }: { event: TodayGlanceNextEvent; timeZone: 
   );
 }
 
-const tomorrowWhen = {
-  event: ({ location }: TodayGlanceTomorrowItem, at: string) =>
-    location ? `${at} at ${location}` : at,
-  planned: (_: TodayGlanceTomorrowItem, at: string) => `Planned for ${at}`,
-  due: (_: TodayGlanceTomorrowItem, at: string) => `Due ${at}`,
-};
-
-/** The evening's look ahead: tomorrow's first few events and tasks. */
-function Tomorrow({ glance }: { glance: TodayGlance }) {
+/** The evening's look ahead: tomorrow's first few events, then its tasks. */
+function Tomorrow({ glance, data }: { glance: TodayGlance; data: Data }) {
   const t = useTheme();
   const { tomorrow, tomorrowEvent, timeZone } = glance;
   if (Platform.OS === "web" || !tomorrow)
@@ -341,48 +222,49 @@ function Tomorrow({ glance }: { glance: TodayGlance }) {
         />
       </TodaySection>
     ) : null;
+  const events = tomorrow.filter((item) => item.kind === "event");
+  const tasks = tomorrow.filter((item) => item.kind !== "event");
   return (
-    <TodaySection title="Tomorrow">
-      {tomorrow.map((item) => {
-        const workspace = item.kind === "event" ? "calendar" : "tasks";
-        return (
-          <TodayRow
-            key={`${workspace}:${item.recordId}`}
-            icon={workspace}
-            color={t[workspace]}
-            title={item.title || "Untitled event"}
-            context={tomorrowWhen[item.kind](item, shortClock(item.at, timeZone))}
-            onPress={() => openGlancePath(item.path)}
-          />
-        );
-      })}
+    <TodaySection title="Tomorrow" plain>
+      {events.length > 0 && (
+        <RowGroup>
+          {events.map((item) => {
+            const title = item.title || "Untitled event";
+            const detail = [shortClock(item.at, timeZone), item.location]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <PageRow
+                key={`${item.recordId}-${item.at}`}
+                title={title}
+                detail={detail}
+                accessibilityLabel={`${title}, ${detail}`}
+                leading={<Patch icon={lookIcon(plainLook, title, "calendar")} color={t.calendar} />}
+                onPress={() => openGlancePath(item.path)}
+              />
+            );
+          })}
+        </RowGroup>
+      )}
+      {tasks.length > 0 && <TomorrowTasks items={tasks} timeZone={timeZone} data={data} />}
     </TodaySection>
   );
 }
+const plainLook = { icon: null, color: null, description: null };
 
-/** The next event with its leave-by time, then what is left to check off. No timeline. */
-function ComingUp({
-  glance,
-  data,
-  items,
-}: {
-  glance: TodayGlance;
-  data: Data;
-  items: TodayGlanceChecklistItem[];
-}) {
+/** The browser's schedule card: the next event with its leave-by time, then the money line. */
+function ComingUp({ glance }: { glance: TodayGlance }) {
   const t = useTheme();
   const { nextEvent: event, money } = glance;
-  if (!event && !money && !items.length) return null;
+  if (!event && !money) return null;
   return (
     <TodaySection title="Coming up">
       {event && <EventRow event={event} timeZone={glance.timeZone} />}
-      {checklistRows(items, data)}
       {money && (
         <TodayRow
           icon="finances"
           color={t.finances}
-          title={(Platform.OS !== "web" && money.daily) || money.text}
-          context={Platform.OS === "web" ? null : money.verdict}
+          title={money.text}
           onPress={() => openGlancePath(money.path)}
         />
       )}
@@ -390,43 +272,91 @@ function ComingUp({
   );
 }
 
+/**
+ * What the day still holds on iPhone: Calendar's own rows, then the money line. When only the
+ * calendar could not be read, the next event the glance knows of stands in.
+ */
+function RestOfDay({ glance, schedule }: { glance: TodayGlance; schedule: TodaySchedule }) {
+  const t = useTheme();
+  const { nextEvent, money } = glance;
+  const { today } = schedule;
+  return (
+    <>
+      {today ? (
+        <RestOfToday
+          eventsOnly
+          today={today}
+          lead={null}
+          now={schedule.now}
+          calendars={schedule.calendars}
+        />
+      ) : (
+        nextEvent &&
+        (schedule.pending ? (
+          <EventsLoading />
+        ) : (
+          <TodaySection title="Next">
+            <EventRow event={nextEvent} timeZone={glance.timeZone} />
+          </TodaySection>
+        ))
+      )}
+      {money && (
+        <RowGroup>
+          <TodayRow
+            icon="finances"
+            color={t.finances}
+            title={money.daily || money.text}
+            context={money.verdict}
+            onPress={() => openGlancePath(money.path)}
+          />
+        </RowGroup>
+      )}
+    </>
+  );
+}
+
 /** Alerts the person put away, for as long as the app runs. New trouble has a new key. */
 const dismissedAlerts = new Set<string>();
 
-/**
- * One source that fell behind at a time, as an alert with its own repair. Today shows one alert at
- * a time, so `otherwise` waits until every source is fine or put away.
- */
-function SourceAlert({
-  glance,
-  data,
-  otherwise,
-}: {
-  glance: TodayGlance;
-  data: Data;
-  otherwise: ReactNode;
-}) {
+/** One source that fell behind at a time, until the person puts it away or it recovers. */
+function useSourceAlert(glance: TodayGlance | null | undefined, owner: Data["owner"]) {
   const [, redraw] = useState(0);
+  const sources = glance?.sources;
   // Once a source recovers, its next failure is new trouble even if it was never checked before.
   useEffect(() => {
-    for (const { workspace, coverage } of glance.sources)
+    for (const { workspace, coverage } of sources ?? [])
       if (coverage === "covered")
         for (const key of dismissedAlerts)
-          if (key.startsWith(`${data.owner}:${workspace}:`)) dismissedAlerts.delete(key);
-  }, [glance.sources, data.owner]);
-  const alert = todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
-    ({ key }) => !dismissedAlerts.has(`${data.owner}:${key}`),
-  );
-  if (!alert) return otherwise;
+          if (key.startsWith(`${owner}:${workspace}:`)) dismissedAlerts.delete(key);
+  }, [sources, owner]);
+  const alert =
+    glance &&
+    todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
+      ({ key }) => !dismissedAlerts.has(`${owner}:${key}`),
+    );
+  if (!alert) return null;
+  return {
+    ...alert,
+    dismiss: () => {
+      dismissedAlerts.add(`${owner}:${alert.key}`);
+      redraw((count) => count + 1);
+    },
+  };
+}
+
+/** That source as an alert with its own repair. */
+function SourceAlert({
+  alert,
+  data,
+}: {
+  alert: NonNullable<ReturnType<typeof useSourceAlert>>;
+  data: Data;
+}) {
   return (
     <TodayAlert
-      key={alert.key}
       title={alert.title}
       detail={alert.detail}
-      onDismiss={() => {
-        dismissedAlerts.add(`${data.owner}:${alert.key}`);
-        redraw((count) => count + 1);
-      }}
+      onDismiss={alert.dismiss}
       secondary={{
         label: `Open ${workspaceName[alert.workspace]}`,
         onPress: () => router.navigate(`/${alert.workspace}`),
@@ -459,15 +389,29 @@ function AddWorkspaces({ glance }: { glance: TodayGlance }) {
 /** The page width from which Today has room for two columns of cards. */
 const wideTodayWidth = 640;
 
+/** What is asked outside the workspaces, for a day that would otherwise read as an all-clear. */
+function otherQuestions(computer: ComputerQuestion | null, cloud: readonly CloudQuestion[]) {
+  const [first] = cloud;
+  if (computer)
+    return first
+      ? "A few questions, about your computer and storage."
+      : `One question, about ${theComputer(computer.computerName)}.`;
+  if (!first) return null;
+  return cloud.length === 1
+    ? `One question, about ${cloudProviderNames[first.provider]}.`
+    : `${cloud.length} questions, about your storage.`;
+}
+
 /**
- * Today on iPhone, read from the shared glance: what the day needs as the title, the due ritual at
- * the foot of the sky, then alerts, decisions, needs, what is coming up and what was handled. A
+ * Today on iPhone, read from the shared glance: the day in a sentence, then the day itself or the due
+ * ritual at the foot of the sky, then decisions, alerts, needs, what is left and what was handled. A
  * section with nothing in it is left out. Today owns no records; every row opens or writes its
  * workspace record.
  */
 export default function TodayHome() {
   const t = useTheme();
-  const timezone = useAuth().state.user?.planningTimezone;
+  const user = useAuth().state.user;
+  const timezone = user?.planningTimezone;
   const atmosphere = useTodaySky();
   const headerInset = useWorkspaceHeaderInset();
   const heroHeight = useRef(400);
@@ -483,17 +427,62 @@ export default function TodayHome() {
   const client = useQueryClient();
   const data = useTodayData();
   const glance = data.glance;
+  const computers = useComputers();
+  const computer = computers.data?.question ?? null;
+  const storage = useCloudStorage();
+  const cloud = storage.data?.questions ?? [];
+  const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
+  // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
+  const schedule = useTodaySchedule(
+    Platform.OS !== "web" && calendar !== "not_connected" && calendar !== "no_access",
+  );
   const setupFlow = useTodaySetupFlow(glance ?? null);
+  const sourceAlert = useSourceAlert(glance, data.owner);
+  const setupDecisions = useSetupDecisions(glance ?? null, {
+    ...setupFlow,
+    // An order made while a source is behind isn't worth asking about yet.
+    askOrder: setupFlow.askOrder && !sourceAlert,
+  });
   const setupRead = useTodaySetup();
+  // Finances says when a paycheck has goals waiting; only then are its questions read.
+  const payday = usePaydayGoals(
+    !!glance?.needsYou.some(({ id }) => id.startsWith(paydayRowPrefix)),
+  );
+  const ready = useReadyReplies(glance ?? undefined);
   // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
   const refresh = async () => {
     void setupRead.refetch();
     // A failed pull ends here with its one error; what was handled then reports on its own.
-    await data.pull();
+    await Promise.all([
+      data.pull(),
+      schedule.refetch(),
+      computers.isEnabled && computers.refetch({ throwOnError: true }),
+    ]);
     await Promise.all(
       handledKeys(data.owner).map((queryKey) => client.invalidateQueries({ queryKey })),
     );
   };
+  const { width } = useWindowDimensions();
+  const phone = Platform.OS !== "web";
+  const zone = glance?.timeZone ?? timezone ?? "UTC";
+  // Nothing is blurred here: the day under the two lines is what the page is for. The words below
+  // follow the day, so only its date says which summary was dismissed.
+  const summary = usePictureSummary({
+    workspace: "today",
+    words: phone && timezone ? { id: dateIn(zone, new Date()), title: "Today" } : null,
+    menu:
+      phone && atmosphere.sky.source === "time"
+        ? [
+            {
+              id: "weather",
+              label: "Use local weather",
+              icon: "location",
+              disabled: atmosphere.busy,
+              onPress: () => void atmosphere.requestLocation(),
+            },
+          ]
+        : [],
+  });
   if (!timezone)
     return (
       <Screen chrome>
@@ -506,14 +495,25 @@ export default function TodayHome() {
       </Screen>
     );
   const headline = glance
-    ? todayHeadline(glance, new Date())
-    : { title: data.loadFailed ? "Today couldn’t load" : "Checking your day…", detail: null };
+    ? todayHeadline(
+        // Computers or storage that couldn't be read may be asking something, so there is no all-clear.
+        (computers.isError || storage.isError) && glance.verdict.kind === "clear"
+          ? { ...glance, verdict: { ...glance.verdict, kind: "stale" } }
+          : glance,
+        new Date(),
+        otherQuestions(computer, cloud),
+      )
+    : {
+        // The page is itself from the first frame; only what it says about the day is missing.
+        title: todayGreeting(user?.displayName, new Date(), timezone),
+        detail: data.loadFailed ? "nohmi couldn’t check your day yet." : null,
+      };
   const checklist = glance ? distinctChecklist(glance) : [];
   const { weather, sky } = atmosphere;
-  // The sky's own quiet color is a shade light for small words on the brightest part of a day.
-  const quiet = sky.inkOnDark || Platform.OS === "web" ? sky.secondary : "#393c49";
+  const outside =
+    weather && `${Math.round(weather.temperatureF)}° and ${weather.condition.toLowerCase()}`;
   const today = [
-    Platform.OS === "web" && !wide
+    !phone && !wide
       ? null
       : new Intl.DateTimeFormat("en-US", {
           timeZone: glance?.timeZone ?? timezone,
@@ -521,7 +521,7 @@ export default function TodayHome() {
           month: "long",
           day: "numeric",
         }).format(new Date()),
-    weather && `${Math.round(weather.temperatureF)}° and ${weather.condition.toLowerCase()}`,
+    outside,
   ];
   return (
     <Screen
@@ -530,16 +530,18 @@ export default function TodayHome() {
       fadingScrollbar
       onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
-        const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
+        const { y } = nativeEvent.contentOffset;
+        summary.atTop.current = y <= 8;
+        const visible = y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
-        reportHero.current(visible);
+        reportHero.current(visible, y > 8);
       }}
     >
       <Stack.Screen
         options={{
           statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
-          // iOS shades the top edge in the app's appearance, a dark smudge on a daytime sky.
-          scrollEdgeEffects: { top: heroVisible ? "hidden" : "automatic" },
+          // The header draws its own blur, in the color of the page or of the sky.
+          scrollEdgeEffects: { top: "hidden" },
         }}
       />
       <View
@@ -564,64 +566,104 @@ export default function TodayHome() {
             paddingHorizontal: 18,
             paddingTop: (wide ? 0 : headerInset) + spacing.lg,
             paddingBottom: wide ? spacing.lg : 44,
+            // As much sky as the drawings at the top of the other workspaces.
+            ...(phone && {
+              minHeight: headerInset + 64 + summaryArtHeight * Math.min(width / pictureWidth, 1.4),
+              justifyContent: "space-between" as const,
+            }),
             ...(wide ? { borderRadius: spacing.lg, overflow: "hidden" as const } : {}),
           }}
         >
           <TodayHeroBackdrop />
-          <View>
-            {sky.source === "time" ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Use current location for the Today sky"
-                accessibilityHint="Requests foreground location for local weather; saved-location weather or a time-based sky remains available."
-                disabled={atmosphere.busy}
-                onPress={() => void atmosphere.requestLocation()}
-                hitSlop={{ top: 14, bottom: 12 }}
-              >
+          {phone ? (
+            <Text
+              accessibilityRole="header"
+              accessibilityLabel={today[0] || undefined}
+              maxFontSizeMultiplier={1.6}
+              style={{
+                color: sky.ink,
+                fontSize: 33,
+                lineHeight: 36,
+                fontWeight: "700",
+                letterSpacing: -0.9,
+              }}
+            >
+              {new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(
+                new Date(),
+              )}
+            </Text>
+          ) : (
+            <View>
+              {sky.source === "time" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Use current location for the Today sky"
+                  accessibilityHint="Requests foreground location for local weather; saved-location weather or a time-based sky remains available."
+                  disabled={atmosphere.busy}
+                  onPress={() => void atmosphere.requestLocation()}
+                  hitSlop={{ top: 14, bottom: 12 }}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
+                  >
+                    {[...today, "Use local weather"].filter(Boolean).join(" · ")}
+                  </Text>
+                </Pressable>
+              ) : (
                 <Text
                   maxFontSizeMultiplier={1.6}
-                  style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
+                  style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
                 >
-                  {[...today, "Use local weather"].filter(Boolean).join(" · ")}
-                </Text>
-              </Pressable>
-            ) : (
-              <Text
-                maxFontSizeMultiplier={1.6}
-                style={{ color: quiet, fontSize: 14, fontWeight: "500" }}
-              >
-                {today.filter(Boolean).join(" · ")}
-              </Text>
-            )}
-            {/* The day's answer arrives with the rows below it. */}
-            <Arrive key={glance ? "answer" : "waiting"}>
-              <Text
-                accessibilityRole="header"
-                maxFontSizeMultiplier={1.6}
-                style={{
-                  color: sky.ink,
-                  fontSize: 34,
-                  fontWeight: "700",
-                  letterSpacing: -0.9,
-                  lineHeight: 37,
-                  marginTop: 4,
-                }}
-              >
-                {headline.title}
-              </Text>
-              {!!headline.detail && (
-                <Text
-                  maxFontSizeMultiplier={1.6}
-                  style={{ color: quiet, fontSize: 16, lineHeight: 22, marginTop: 6 }}
-                >
-                  {headline.detail}
+                  {today.filter(Boolean).join(" · ")}
                 </Text>
               )}
-            </Arrive>
-          </View>
+              {/* The day's answer pops in; the rows below it only fade. */}
+              <KeyElement
+                ready={!!glance || data.loadFailed}
+                // Room for the sentence to come, so the page below barely moves when it does.
+                style={glance || data.loadFailed ? undefined : { minHeight: 96 }}
+              >
+                <Text
+                  accessibilityRole="header"
+                  maxFontSizeMultiplier={1.6}
+                  style={{
+                    color: sky.ink,
+                    fontSize: 28,
+                    fontWeight: "700",
+                    letterSpacing: -0.7,
+                    lineHeight: 32,
+                    marginTop: 4,
+                  }}
+                >
+                  {headline.title}
+                </Text>
+                {!!headline.detail && (
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.secondary, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+                  >
+                    {headline.detail}
+                  </Text>
+                )}
+              </KeyElement>
+            </View>
+          )}
           {/* The due ritual closes the header. It does not depend on the glance, so it still shows
               when the glance could not load, and it renders nothing when no ritual is due. */}
-          <TodayRitualCard />
+          <TodayRitualCard
+            otherwise={
+              Platform.OS === "web" ? null : (
+                <TodayArc
+                  events={schedule.arc}
+                  timeZone={schedule.today?.timeZone ?? glance?.timeZone ?? timezone}
+                  night={sky.phase === "night"}
+                  ink={sky.ink}
+                  now={schedule.now}
+                />
+              )
+            }
+          />
         </View>
         <View
           style={{
@@ -637,60 +679,77 @@ export default function TodayHome() {
             gap: 22,
           }}
         >
-          {!glance && !data.loadFailed && <Placeholder label="Loading today" shape="card" />}
+          <PageProblems />
+          {summary.open && (
+            // The day's answer pops in; the rows below it only fade.
+            <KeyElement
+              ready={!!glance || data.loadFailed}
+              // Room for the sentence to come, so the page below barely moves when it does.
+              style={glance || data.loadFailed ? undefined : { minHeight: 50 }}
+            >
+              <Text
+                accessibilityRole="header"
+                style={{
+                  color: t.ink,
+                  fontSize: 20,
+                  lineHeight: 25,
+                  fontWeight: "600",
+                  letterSpacing: -0.3,
+                }}
+              >
+                {headline.title}
+              </Text>
+              {(outside || headline.detail) && (
+                <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22, marginTop: 3 }}>
+                  {[outside && `${outside}.`, headline.detail].filter(Boolean).join(" ")}
+                </Text>
+              )}
+            </KeyElement>
+          )}
+          {!glance && !data.loadFailed && <TodayLoading />}
           {data.loadFailed && !glance && (
             <TodayAlert
-              title="nohmi couldn’t check your workspaces"
-              detail="This is not an all-clear."
+              title="Today couldn’t load"
+              detail="Check your connection. This doesn’t mean you’re clear."
               primary={{ label: "Try again", onPress: () => void data.retryLoad() }}
             />
           )}
           {glance && (
             <>
-              {setupFlow.step && setupFlow.setup ? (
-                <TodaySetupPanel
-                  glance={glance}
-                  setup={setupFlow.setup}
-                  step={setupFlow.step}
-                  onStep={setupFlow.onStep}
-                />
-              ) : (
-                <SourceAlert
-                  glance={glance}
-                  data={data}
-                  otherwise={
-                    setupFlow.askOrder ? (
-                      <AgentOrderQuestion
-                        first={glance.needsYou.find((item) => item.kind !== "decision")?.title}
-                        onAnswer={setupFlow.answerOrder}
-                      />
-                    ) : null
-                  }
-                />
+              <Decisions
+                glance={glance}
+                data={data}
+                setup={setupDecisions}
+                replies={ready.replies}
+                payday={payday}
+                computers={computers.data}
+                cloud={storage.data}
+              />
+              {/* What couldn't be read is not a question, so it never sits above one. */}
+              {!setupFlow.step && sourceAlert && (
+                <SourceAlert key={sourceAlert.key} alert={sourceAlert} data={data} />
               )}
-              <Decisions glance={glance} data={data} />
-              <NeedsYou glance={glance} data={data} />
+              <NeedsYou
+                key={`needs-${data.owner}`}
+                glance={glance}
+                data={data}
+                bleed={wide ? 0 : pageSide}
+                asked={[...(payday.length ? [paydayRowPrefix] : []), ...ready.asked]}
+              />
               {Platform.OS === "web" ? (
                 <BriefingBoard
                   key={`board-${data.owner}`}
                   columns={wide}
-                  tasks={
-                    checklist.length ? (
-                      <TodaySection title="Daily checklist">
-                        {checklistRows(checklist, data)}
-                      </TodaySection>
-                    ) : null
-                  }
-                  schedule={
-                    glance.nextEvent || glance.money ? (
-                      <ComingUp glance={glance} data={data} items={[]} />
-                    ) : null
-                  }
+                  tasks={checklist.length ? <DailyChecklist items={checklist} data={data} /> : null}
+                  schedule={glance.nextEvent || glance.money ? <ComingUp glance={glance} /> : null}
                 />
               ) : (
-                <ComingUp glance={glance} data={data} items={checklist} />
+                <>
+                  <RestOfDay glance={glance} schedule={schedule} />
+                  <DailyChecklist items={checklist} data={data} />
+                </>
               )}
-              <Tomorrow glance={glance} />
+              <Tomorrow glance={glance} data={data} />
               <HandledForYou key={`handled-${data.owner}`} glance={glance} />
               {(setupFlow.step || glance.verdict.kind === "not_set_up") && (
                 <AddWorkspaces glance={glance} />

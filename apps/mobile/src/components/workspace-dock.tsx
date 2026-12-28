@@ -1,12 +1,13 @@
 import * as Haptics from "expo-haptics";
-import { router, usePathname } from "expo-router";
+import { type Href, router, usePathname } from "expo-router";
 import { type ComponentRef, type PropsWithChildren, useRef, useState } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useMailDecisionCount } from "../features/decisions/mail-asking";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
-import { useMailUpkeep } from "../features/mail/data";
+import { leavePage } from "../features/shell/leave-page";
+import { dispatch } from "../navigation/dispatch";
 import { useStablePan } from "../navigation/use-stable-pan";
-import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import {
   selectedPage,
   type WorkspacePageDefinition,
@@ -17,7 +18,9 @@ import { Icon } from "./icons";
 import { PageBarBackdrop } from "./page-bar-backdrop";
 import { roundButtonTone } from "./round-button";
 import {
+  dockBottomPadding,
   dockOverlap,
+  dockRowHeight,
   hasWorkspaceDock,
   nativePageClearance,
   WorkspaceClearance,
@@ -25,14 +28,6 @@ import {
 
 /** A count on a page's icon, with the words a screen reader says for it. */
 type DockBadge = { value: string; label: string };
-
-/** Height of the icon row; the page fade starts above it. */
-const dockRowHeight = 56;
-
-/** Space under the icons: just clear of the home indicator on iPhone, a small margin elsewhere. */
-function dockBottomPadding(bottomInset: number) {
-  return Math.max(Platform.OS === "ios" ? bottomInset - 12 : bottomInset, 8);
-}
 
 /** Icons with their names, on the page itself: no material, border or capsule, only a fade of the page behind. */
 export function WorkspaceDock() {
@@ -42,8 +37,8 @@ export function WorkspaceDock() {
   return <Dock />;
 }
 function MailDock() {
-  const hosts = useMailUpkeep();
-  return <Dock agentPages={!!hosts.data?.schedules.some((s) => s.state === "active")} />;
+  const { agent, count } = useMailDecisionCount();
+  return <Dock agentPages={agent.active} asking={agent.active || count > 0} />;
 }
 function FinanceDock() {
   const unread = useAssistantBadge();
@@ -74,10 +69,13 @@ export function DockInsets({ children, enabled = true }: PropsWithChildren<{ ena
 
 export function Dock({
   agentPages = true,
+  asking = agentPages,
   badges,
   ask,
 }: {
   agentPages?: boolean;
+  /** Something waits for a yes or no, which needs no agent. */
+  asking?: boolean;
   /** The round chat button at the end of the row. */
   ask?: { label: string; badge: string | undefined; onPress: () => void };
   badges?: Partial<Record<string, DockBadge>>;
@@ -86,15 +84,23 @@ export function Dock({
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
-  // Mail's Decisions and Chat both need an agent, so they arrive with one.
+  const selected = selectedPage(path);
+  // Mail's Chat needs an agent, so it arrives with one. So does Decisions, or with a new sender.
+  // Decisions stays while it is open, so answering the last one leaves a way back to the Inbox.
   const destinations = agentPages
     ? workspacePages[owner]
-    : workspacePages[owner]?.filter((p) => p.name !== "review" && p.name !== "chat");
+    : workspacePages[owner]?.filter(
+        (p) => p.name !== "chat" && (asking || p.name !== "review" || selected === "review"),
+      );
   const pages = (destinations as readonly WorkspacePageDefinition[] | undefined)?.filter(
-    (page) => Platform.OS !== "ios" || !page.apart,
+    (page) => (Platform.OS !== "ios" || !page.apart) && (Platform.OS !== "web" || !page.phone),
   );
-  const selected = selectedPage(path);
-  const motion = useWorkspaceMotion();
+  const open = (page: string) =>
+    leavePage(() => {
+      const href = page === "index" ? `/${owner}` : `/${owner}/${page}`;
+      // A page's browser address can differ, as Decisions' does.
+      router.navigate((Platform.OS === "web" ? dispatch(href).href : href) as Href);
+    });
   const row = useRef<ComponentRef<typeof View>>(null);
   const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });
   const candidate = useRef<string | null>(null);
@@ -128,8 +134,7 @@ export function Dock({
       const target = candidate.current;
       setDragged(null);
       candidate.current = null;
-      if (target && target !== (path.split("/")[2] || "index"))
-        router.navigate(target === "index" ? `/${owner}` : `/${owner}/${target}`);
+      if (target && target !== (path.split("/")[2] || "index")) open(target);
     },
     onPanResponderTerminate: () => {
       candidate.current = null;
@@ -153,13 +158,7 @@ export function Dock({
       ]}
     >
       <PageBarBackdrop color={theme.canvas} dark={theme.dark} overlap={overlap} />
-      <Animated.View
-        style={[
-          styles.row,
-          { marginBottom: bottom },
-          motion && regionMotion(motion.workspaceProgress, 12),
-        ]}
-      >
+      <View style={[styles.row, { marginBottom: bottom }]}>
         <View
           ref={row}
           {...pan.panHandlers}
@@ -182,7 +181,10 @@ export function Dock({
                 accessibilityState={{ selected: selected === page.name }}
                 aria-selected={selected === page.name}
                 onPress={() =>
-                  router.navigate(page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`)
+                  // Tapping Inbox on the Inbox goes back to the whole of it.
+                  owner === "mail" && page.name === "index" && selected === "index"
+                    ? router.navigate({ pathname: "/mail", params: { mailView: "all" } })
+                    : open(page.name)
                 }
                 style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
               >
@@ -190,8 +192,7 @@ export function Dock({
                   <Icon
                     name={page.icon}
                     size={24}
-                    // On iPhone color alone marks the page; the browser keeps its filled icon.
-                    filled={on && Platform.OS === "web"}
+                    filled={on}
                     color={on ? workspaceColor(theme, owner) : theme.secondary}
                   />
                   {badge && (
@@ -255,7 +256,7 @@ export function Dock({
             )}
           </Pressable>
         )}
-      </Animated.View>
+      </View>
     </View>
   );
 }

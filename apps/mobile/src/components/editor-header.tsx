@@ -15,14 +15,23 @@ type StackTheme = { dark: boolean; ink: string; canvas: string };
 /**
  * The one set of screen options for every native stack. The bar's interface style follows
  * the app theme, so its glass controls and their labels match in light and dark on every
- * stack; a stack that omits it draws light glass under a dark theme.
+ * stack; a stack that omits it draws light glass under a dark theme. On iPhone the bar lies over the
+ * page, which `belowSystemHeader` keeps clear of it, and `systemHeaderBackground` blurs what passes
+ * behind.
  */
 export function stackChromeOptions(theme: StackTheme) {
   return {
     headerTintColor: theme.ink,
     statusBarStyle: theme.dark ? ("light" as const) : ("dark" as const),
     headerUserInterfaceStyle: theme.dark ? ("dark" as const) : ("light" as const),
-    headerStyle: { backgroundColor: theme.canvas },
+    ...(Platform.OS === "ios"
+      ? {
+          headerTransparent: true,
+          headerStyle: { backgroundColor: "transparent" },
+          // iOS would add a blur of its own over this one.
+          scrollEdgeEffects: { top: "hidden" as const },
+        }
+      : { headerStyle: { backgroundColor: theme.canvas } }),
     contentStyle: { backgroundColor: theme.canvas },
     headerShadowVisible: false,
     headerBackButtonDisplayMode: "minimal" as const,

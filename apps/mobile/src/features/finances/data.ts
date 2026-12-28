@@ -1,6 +1,6 @@
 import { financeMonthSpendingQuery } from "@personal-os/api-client";
 import type { FinanceSpendingScope } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InvalidateQueryFilters, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback } from "react";
 import { AppState } from "react-native";
@@ -66,6 +66,30 @@ export function useUpcoming() {
     !!scope,
   );
   return { ...query, configurationMissing: !timezone };
+}
+
+/**
+ * After a transaction changes. The review it settles also waits in the decisions and in Today's
+ * count, and answering it there would only report a conflict.
+ */
+export function useRefreshTransactions() {
+  const { owner } = useFinance();
+  const client = useQueryClient();
+  return (only: Pick<InvalidateQueryFilters, "predicate"> = {}) => {
+    for (const root of ["decisions", "today"])
+      void client.invalidateQueries({ queryKey: [root, owner] });
+    return client.invalidateQueries({ queryKey: ["finances", owner], ...only });
+  };
+}
+
+/** After a money goal changes. Tasks shows the same goals beside the ones they support. */
+export function useRefreshFinanceGoals() {
+  const { owner } = useFinance();
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: ["tasks", "money-goals"] });
+    return client.invalidateQueries({ queryKey: ["finances", owner] });
+  };
 }
 
 /** Native tabs remain mounted; revalidate their owner-scoped records on return. */

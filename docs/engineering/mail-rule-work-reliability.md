@@ -32,7 +32,8 @@ This record specializes
 ## Time, paging, and capacity
 
 - `due_at` is the projected conversation `received_at` plus the accepted action's `afterDays`.
-  Every immediate or delayed action crosses the same durable handoff.
+  Every immediate or delayed action crosses the same durable handoff. The delay counts from the
+  newest message: work waits while the conversation is newer than the accepted delay.
 - Sync enqueues positive matching evidence. A thread missing from Gmail's capped newest-thread page
   is retained and is never treated as deletion evidence.
 - One scheduler pass claims at most six conversations and executes with two workers. Work beyond
@@ -59,7 +60,9 @@ This record specializes
   so lifecycle change cannot erase accepted-effect reconciliation authority.
 - Delivery is at-least-once with exact-state reconciliation. Stable account/thread/rule/profile
   revision/action identity and a unique database index suppress duplicate enqueue while allowing a
-  newly accepted profile revision to create independently authorized work. Compatible modify
+  newly accepted profile revision to create independently authorized work. A later matching message
+  moves pending work to its new due time and queues completed work again. Claimed, reconciling and
+  failed items keep their evidence. Compatible modify
   actions coalesce into one provider call per conversation.
 - Provider success precedes refreshed-credential persistence and the atomic local projection,
   work-state, and redacted audit commit. If either local step fails, the recorded provider effect

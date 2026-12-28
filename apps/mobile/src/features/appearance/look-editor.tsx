@@ -104,7 +104,7 @@ export function LookRow({
 }
 
 /** Icon, color and description in one sheet, with the result at the top as it will appear. */
-function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
+export function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
   const t = useTheme();
   const { record, name, describe, colorless } = props;
   const [draft, setDraft] = useState<Look>(record.look);
@@ -269,7 +269,12 @@ function IconChoice({
         backgroundColor: selected ? t.canvas : "transparent",
       }}
     >
-      <Icon name={lookIcons[icon]} size={26} color={selected ? tint : t.secondary} />
+      <Icon
+        name={lookIcons[icon]}
+        size={26}
+        filled={selected}
+        color={selected ? tint : t.secondary}
+      />
     </Pressable>
   );
 }

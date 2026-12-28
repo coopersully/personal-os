@@ -190,7 +190,7 @@ vi.mock("../../components/forms/enum-choice", () => ({
     options: { label: string; value: string }[];
     onChange: (value: string) => void;
   }) => {
-    if (!h.lateType && label === "How I answer") h.lateType = onChange;
+    if (!h.lateType && label === "How do you want to do it?") h.lateType = onChange;
     return (
       <div>
         {options.map((option) => (
@@ -302,18 +302,18 @@ it("counts only time a timer sets", () => {
 });
 it("says what a step asks in plain words", () => {
   const step = { id: "a", label: "A", kind: "checkbox" } as const;
-  expect(stepSummary(step, true)).toBe("Check it off");
-  expect(stepSummary({ ...step, timerMinutes: 5, optional: true, days: [1, 3] }, true)).toBe(
-    "Timer, 5 minutes, optional, Mon, Wed",
+  expect(stepSummary(step)).toBe("Check it off");
+  expect(stepSummary({ ...step, timerMinutes: 5, optional: true, days: [1, 3] })).toBe(
+    "Timer, 5 minutes, Mon, Wed",
   );
-  expect(stepSummary({ ...step, timerMinutes: 1 }, true)).toBe("Timer, 1 minute");
-  expect(stepSummary({ ...step, kind: "short_text", suggest: "today.tasks" }, true)).toBe(
-    "Choose from To-do",
+  expect(stepSummary({ ...step, timerMinutes: 1 })).toBe("Timer, 1 minute");
+  expect(stepSummary({ ...step, kind: "short_text", suggest: "today.tasks" })).toBe(
+    "Pick from To-do",
   );
-  expect(stepSummary({ ...step, type: "show", source: "finances.left_to_spend" }, true)).toBe(
-    "Shows: Left to spend and the next bill",
+  expect(stepSummary({ ...step, type: "show", source: "finances.left_to_spend" })).toBe(
+    "Read: Left to spend and the next bill",
   );
-  expect(stepSummary({ ...step, type: "decide", source: "tasks.overdue" } as never, true)).toMatch(
+  expect(stepSummary({ ...step, type: "decide", source: "tasks.overdue" } as never)).toMatch(
     /^Decide: /,
   );
 });

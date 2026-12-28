@@ -9,6 +9,7 @@ import { RoundButton } from "../../components/round-button";
 import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useTheme } from "../../theme";
+import { AgendaDays } from "./agenda-days";
 import { calendarOpeningView } from "./browser-route";
 import {
   useAnsweredEvents,
@@ -24,7 +25,7 @@ import {
   useToday,
   useWeekStart,
 } from "./data";
-import { AgendaPage, DayPage, WeekStrip } from "./day-page";
+import { DayPage, WeekStrip } from "./day-page";
 import { agendaDayCount, calendarFreshness, dayTitle, formatDay, weekDays } from "./logic";
 import { MonthPicker } from "./month-picker";
 import {
@@ -68,7 +69,11 @@ export function PhoneCalendar() {
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [answer, read, calendars] : [read, calendars]);
+  const refresh = useCalendarRefresh(
+    next
+      ? [answer, read, calendars]
+      : [read, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
+  );
   const byId: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
@@ -92,6 +97,7 @@ export function PhoneCalendar() {
                 {
                   id: "calendar-today",
                   label: "Go to today",
+                  short: "Today",
                   icon: "today" as const,
                   onPress: () => setPicked(null),
                 },
@@ -99,6 +105,7 @@ export function PhoneCalendar() {
           {
             id: "calendar-jump",
             label: "Choose a date",
+            short: "Date",
             icon: "calendar" as const,
             onPress: () => setJumping(true),
           },
@@ -228,7 +235,15 @@ export function PhoneCalendar() {
           ) : view === "Day" ? (
             <DayPage {...page} day={day} canAdd={canAdd} />
           ) : (
-            <AgendaPage {...page} from={day} today={today} />
+            <AgendaDays
+              events={page.events}
+              items={page.items}
+              from={day}
+              today={today}
+              timeZone={timeZone}
+              calendars={byId}
+              loading={page.loading}
+            />
           )}
           {!!answered.hidden.length && (
             <Quiet words="Some events at home are hidden while you’re away." />
@@ -263,7 +278,7 @@ function HeaderMenu({ menu }: { menu: readonly RowAction[] }) {
     <Stack.Screen
       options={{
         statusBarStyle: t.dark ? "light" : "dark",
-        scrollEdgeEffects: { top: "automatic" },
+        scrollEdgeEffects: { top: "hidden" },
       }}
     />
   );

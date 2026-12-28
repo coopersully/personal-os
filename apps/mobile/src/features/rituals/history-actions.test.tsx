@@ -281,10 +281,15 @@ it("requires exact ritual name and irreversible confirmation before permanent de
 });
 
 it("reports failed export and deletion through Sonner and retains named deletion draft", async () => {
-  h.exportData.mockRejectedValueOnce(new Error("Export unavailable"));
+  h.exportData.mockRejectedValueOnce(new TypeError("Network request failed"));
   render(wrap(<RitualsSettingsScreen />));
   fireEvent.click(screen.getByText("Export ritual data"));
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Export unavailable", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t export your ritual data", {
+      id: "toast",
+      description: "Check your connection and try again.",
+    }),
+  );
   expect(h.share).not.toHaveBeenCalled();
   expect(screen.queryByText("Export unavailable")).toBeNull();
   h.remove.mockRejectedValueOnce(new Error("Deletion unavailable"));
@@ -293,7 +298,10 @@ it("reports failed export and deletion through Sonner and retains named deletion
   fireEvent.click(screen.getByText("Permanently delete data"));
   await act(async () => h.buttons.find((b) => b.text === "Delete")?.onPress?.());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Deletion unavailable", { id: "toast" }),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t delete your ritual data", {
+      id: "toast",
+      description: "Try again in a moment.",
+    }),
   );
   expect(screen.getByLabelText("Ritual name")).toHaveValue("Morning");
   expect(h.success).not.toHaveBeenCalled();

@@ -1,63 +1,79 @@
-import { Text, View } from "react-native";
-import { spacing, useTheme, workspaceColor } from "../theme";
-import { DropdownSurface } from "./dropdown";
-import { Icon, type IconName } from "./icons";
-import { workspaceRow } from "./workspace-row";
+import { type ComponentRef, type PropsWithChildren, useRef } from "react";
+import { useWindowDimensions, View } from "react-native";
+import {
+  DropdownButtonFace,
+  DropdownButtons,
+  type DropdownGroup,
+  DropdownLine,
+  DropdownRowFace,
+  DropdownSurface,
+  dropdownPad,
+  hasPictures,
+  inButtons,
+} from "./dropdown";
 
-/** Every workspace, on the shared menu surface. The header owns the touch that slides over it. */
-export function WorkspacePicker({
-  selected,
-  options,
-  statuses = {},
-}: {
-  selected: string | null;
-  options: readonly { id: string; label: string; icon: IconName }[];
-  /** One short line per workspace id, drawn under its name. */
-  statuses?: Partial<Record<string, string>>;
-}) {
-  const t = useTheme();
+/** Where one item is in the window. */
+export type ItemPlace = { x: number; y: number; width: number; height: number };
+type OnPlace = (id: string, place: ItemPlace) => void;
+
+function Cell({
+  id,
+  grow,
+  onPlace,
+  children,
+}: PropsWithChildren<{ id: string; grow: boolean; onPlace: OnPlace }>) {
+  const view = useRef<ComponentRef<typeof View>>(null);
   return (
-    <DropdownSurface style={{ paddingVertical: 6 }}>
+    <View
+      ref={view}
+      testID={`place-${id}`}
+      onLayout={() =>
+        view.current?.measureInWindow((x, y, width, height) => onPlace(id, { x, y, width, height }))
+      }
+      style={grow && { flex: 1 }}
+    >
+      {children}
+    </View>
+  );
+}
+
+/**
+ * The workspace menu while the name is held: the same items as the menu a tap opens, without a touch
+ * of their own. The header owns the finger that slides over them.
+ */
+export function WorkspacePicker({
+  groups,
+  hovered,
+  onPlace,
+}: {
+  groups: readonly DropdownGroup[];
+  /** The item under the finger. */
+  hovered: string | null;
+  onPlace: OnPlace;
+}) {
+  const { fontScale } = useWindowDimensions();
+  return (
+    <DropdownSurface style={{ padding: dropdownPad }}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {options.map((option) => {
-          const on = option.id === selected;
+        {groups.map((group, index) => {
+          const buttons = inButtons(group, fontScale);
+          const cells = group.items.map((item) => (
+            <Cell key={item.id} id={item.id} grow={buttons} onPlace={onPlace}>
+              {buttons ? (
+                <DropdownButtonFace item={item} lit={hovered ? hovered === item.id : !!item.here} />
+              ) : (
+                <DropdownRowFace
+                  item={item}
+                  pictured={hasPictures([group])}
+                  lit={hovered === item.id}
+                />
+              )}
+            </Cell>
+          ));
           return (
-            <View
-              key={option.id}
-              testID={`workspace-${option.id}${on ? "-selected" : ""}`}
-              style={{
-                height: workspaceRow,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.md,
-                paddingHorizontal: spacing.lg,
-                backgroundColor: on ? t.pressed : "transparent",
-              }}
-            >
-              <Icon
-                name={option.icon}
-                size={22}
-                filled={on}
-                color={on ? workspaceColor(t, option.id) : t.ink}
-              />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={{ color: t.ink, fontSize: 17 }}
-                >
-                  {option.label}
-                </Text>
-                {!!statuses[option.id] && (
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.2}
-                    style={{ color: t.secondary, fontSize: 13 }}
-                  >
-                    {statuses[option.id]}
-                  </Text>
-                )}
-              </View>
+            <View key={group.id}>
+              {index > 0 && <DropdownLine />}
+              {buttons ? <DropdownButtons>{cells}</DropdownButtons> : cells}
             </View>
           );
         })}

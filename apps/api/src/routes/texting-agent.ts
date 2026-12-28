@@ -1,7 +1,7 @@
 import { idSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
-import type { createTextingAgentService } from "../texting-agent-service.js";
+import type { createTextingAgentService } from "../texting/agent-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman } from "./support.js";
 

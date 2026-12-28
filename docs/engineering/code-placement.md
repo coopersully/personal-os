@@ -7,7 +7,7 @@ use the [acceptance contract](acceptance-contract.md) for migration exceptions. 
 | Responsibility | Owning location | Keep out |
 | --- | --- | --- |
 | Shared domain schema, invariant, source identity | `packages/domain/src/<domain>.ts` or its domain module | HTTP request objects, React state, provider SDKs, database handles |
-| Authenticated use case and domain policy orchestration | `apps/api/src/<domain>-service.ts` or domain-owned service directory | UI formatting, direct provider protocol code, alternate MCP policy |
+| Authenticated use case and domain policy orchestration | `apps/api/src/<domain>/`, such as `calendar/service.ts` | UI formatting, direct provider protocol code, alternate MCP policy |
 | HTTP validation/serialization and routing | `apps/api/src/routes/<domain>.ts` | SQL, long workflows, duplicated domain decisions |
 | Persistence, queries, constraints, migrations | `packages/database/src`, `packages/database/migrations` | UI state or provider side effects; cross-domain policy disguised as a query helper |
 | Provider transport, pagination and normalized adapter behavior | `packages/connectors/src/<provider>` or existing provider module | Tenant authorization or workspace judgment delegated to the provider |
@@ -19,7 +19,9 @@ use the [acceptance contract](acceptance-contract.md) for migration exceptions. 
 | Dependency wiring and registration | Existing app/API/MCP composition roots | Business decisions, feature-specific SQL or new cross-domain controllers |
 | Development verification and delivery tooling | Existing `.codex`, `.github`, `scripts`, or owning skill scripts | Runtime product expertise, a parallel task tracker or duplicate acceptance logic |
 
-Use the existing module shape when it satisfies the contract. A flat service file does not need to
+Use the existing module shape when it satisfies the contract. The root of `apps/api/src` holds only
+what every area shares: the composition root, configuration, errors, security and request helpers. A
+file inside an area's folder does not repeat the area in its name. A package file does not need to
 become a folder for ceremony; split when responsibilities, ownership or independent change paths
 require it. Reference locations are a routing guide, not a claim that every existing file conforms.
 Tests belong beside the owning implementation where established; cross-boundary integration and
@@ -90,7 +92,7 @@ when that owner already serves the callers.
 
 | Shared operation | Placement decision |
 | --- | --- |
-| [Goal and motive serialization](../../apps/api/src/goal-serializers.ts) | Goals and Finance Status read the same database row shapes and expose the same fields. The API owns that mapping. |
+| [Goal and motive serialization](../../apps/api/src/goals/serializers.ts) | Goals and Finance Status read the same database row shapes and expose the same fields. The API owns that mapping. |
 | [Final day of an ISO month](../../packages/domain/src/time.ts) | UTC calendar arithmetic applies across workspaces and has no storage or rendering dependency. |
 | [Decimal-to-cents conversion](../../apps/api/src/finance/amounts.ts) | Three Finance writers share forward rounding. Reverse conversions retain their caller-specific rounding behavior. |
 

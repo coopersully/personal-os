@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { createAutomationHostService } from "../automation-host-service.js";
+import type { createAutomationHostService } from "../agents/automation-host-service.js";
 import { errorResponse } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerAutomationHostRoutes } from "./automation-hosts.js";

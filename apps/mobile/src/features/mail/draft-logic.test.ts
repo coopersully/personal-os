@@ -253,6 +253,20 @@ it("opens an email link as an editable draft on the conversation’s account", (
   });
 });
 
+it("reads an email link's fields in any case and keeps a plus in its addresses", () => {
+  expect(
+    mailtoStart(
+      "work",
+      "mailto:leave+list@example.test?CC=me+tag@example.test&Subject=unsubscribe&Body=C++%20list",
+    ).form,
+  ).toMatchObject({
+    to: "leave+list@example.test",
+    cc: "me+tag@example.test",
+    subject: "unsubscribe",
+    body: "C++ list",
+  });
+});
+
 it("keeps group replies threaded, preserves Cc and removes duplicates and own accounts", () => {
   const person = (address: string) => ({ name: null, address });
   const group = message({

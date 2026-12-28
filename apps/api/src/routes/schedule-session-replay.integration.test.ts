@@ -8,9 +8,9 @@ import {
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { createApp } from "../app.js";
-import { createAuthService } from "../auth-service.js";
+import { createAuthService } from "../auth/service.js";
 import { loadConfig } from "../config.js";
-import { loadQaFixtures, qaFixtureAccounts } from "../qa-fixtures.js";
+import { loadQaFixtures, qaFixtureAccounts } from "../qa/fixtures.js";
 
 it("rejects old schedule answers and Undo across authenticated sessions and account switches", async () => {
   const container = await new PostgreSqlContainer("postgres:17.5-alpine").start();

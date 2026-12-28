@@ -4,7 +4,7 @@ A workspace's main pages open on one large drawing made from the person's own da
 is clear before a number is read. Cooper asked for this on December 23, 2026: the primary pieces
 should be more visual, immersive and decorative, and easy to understand at a glance. This page is
 the exception to the rules against gradients and illustration in [foundations](foundations.md) and
-[system](system.md). It applies to nothing else.
+[system](system.md). It applies to those pages and to [the widgets](#widgets), and to nothing else.
 
 ## Rules
 
@@ -12,18 +12,69 @@ the exception to the rules against gradients and illustration in [foundations](f
 - Every shape stands for something real. No invented points, trends or progress. When a value is
   missing, leave its shape out and say so in words.
 - The title is a sentence that states the answer. The drawing never says more than the words do.
-- Green is okay, amber is tight, gray is "can't tell yet". Never red.
+  A page with a summary over it has its own name as the title, and the summary says the sentence.
+- Green is okay, amber is tight, gray is "can't tell". Never red.
+- Colors are deep and saturated, never washed out. A bucket fills with its own color, so a page of
+  them isn't one color, and only an amber note means it is almost gone or over.
+- A drawing has no hard edge against its sky. Calendar's day fades out evenly at the top, every hour at
+  the same height, and Mail's letter sits on soft rings of light, not on scattered icons.
+- Shapes keep clear of the sheet below, unless they stand on it, like the hill and the envelope.
 - Words stay outside the drawing where they can. Text inside it is short and never required.
 - Text on the sky meets 4.5:1 contrast. The drawing is one image to assistive technology, or is
   hidden when the title and detail already say everything.
 - The drawing draws itself once, when it first appears, and then holds still. It never loops, a tap
   finishes it, and its end state is exactly the still drawing. See [motion](loading-and-motion.md#motion-in-the-expo-app).
-- The page's loading, empty and failed states keep the ordinary page or a plain gray sky. They never
-  show a sample drawing.
+- While it loads, a page keeps its own sky, with bars where an answer goes (`waiting: true`). A title that
+  is the page's own name is known already, so it shows at once. Finances
+  waits in gray-green, because its green is an answer. Empty and failed states keep the ordinary page
+  or a plain gray sky. None of them shows a sample drawing.
+- The sentence and the drawing pop into place each time the page opens. `Picture` does this.
+
+## The summary over a page
+
+Cooper approved these [summaries](https://claude.ai/artifact/7qn8uVoH8BPjW4vUicogSk) on December 25, 2026.
+They come second to the drawing, and are short and easy to put away.
+
+- The sky keeps the page's own name (To-do, Overview, Wednesday) and its drawing, at the same height in
+  every workspace (`summaryArtHeight`), with or without the summary.
+- The summary is one sentence, one line, when it was read, and one button. It lies over the blurred
+  sheet. The header, the workspace bar and the add button stay sharp and keep working.
+- The header's X takes the place of "…" while a summary is open, and turns back into it. "Show summary" is
+  the first row of "…".
+- It opens by itself only when it is new: once a day, and in Finances also when the answer or the payday
+  behind it changes. It never opens over a page that has been scrolled.
+- It never covers a question its answer rests on, a problem that lasts, a page that can't tell, or a page
+  with nothing to open. Those words go on the sky, under the page's name. Other questions wait under it.
+- Today is itself a summary, so its two lines sit at the top of the page and nothing is blurred.
+- Build one with `usePictureSummary` and pass it to `PictureScreen`.
 
 ## Building one
 
 - `components/picture-screen.tsx` lays out the page, `components/picture-palette.ts` holds the skies.
 - Draw on a 390-wide canvas with `react-native-svg`. Put the shapes in their own pure component that
   takes plain numbers, and the arithmetic in a plain function with tests.
-- Pictures are on iPhone. `hasPictures` is false in the browser and on the Mac, which keep their layout.
+- Page pictures are on iPhone. `hasPictures` is false in the browser and on the Mac, which keep their layout.
+  Mail's inbox is the exception: there the drawing and the summary open the list, never the reader
+  beside it, and the page's name stays in the header above.
+
+## Widgets
+
+Cooper asked on December 25, 2026 for widgets that are more beautiful, clear at a glance and match
+these drawings. Each widget is its page's drawing made small, so every rule above holds, except that
+a widget never animates.
+
+- One sky, one drawing, one sentence and at most one line of support. A widget never lists numbers.
+- Medium and large put the drawing beside or above a light sheet, which holds whatever can be pressed.
+- A question is always the top card of a stack, one at a time, with No on the left and Yes on the right.
+- Out of date is gray, and says how old it is. It never says clear or okay.
+- Signed out, still loading and failed show words on a gray sky, never a sample drawing.
+- On a locked iPhone a drawing gives away no more than the words do. Finances draws only the days to
+  payday, Today only the sun, and Mail no initials.
+- iOS and macOS can tint a widget or remove its background. Then everything is drawn in white, and
+  shape alone has to carry the meaning: a stone is solid when it is done, and open when it isn't.
+- The Lock Screen has one color. Its drawings are the same shapes in white with cut-outs.
+
+The words, sky and shapes of every widget are decided in `WidgetStory.swift` and `WidgetArt.swift`
+(`WidgetLockArt.swift` for the Lock Screen). They use Foundation only, so tests cover them, and the
+Mac and the iPhone tell the same story. `WidgetPicture.swift` paints them. Today's sentence mirrors
+`packages/domain/src/today-headline.ts`.

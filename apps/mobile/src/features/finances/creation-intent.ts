@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { CreateFinanceAccountInput, CreateFinanceTransactionInput } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
@@ -6,7 +6,7 @@ import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { appliedTransaction, confirmedRejection } from "./mutations";
 
@@ -217,7 +217,7 @@ export function useFinanceCreation() {
         }
       } catch (error) {
         if (!current()) return void dismissToast(id);
-        if (error instanceof ApiClientError && error.status === 409 && marker?.key === next.key) {
+        if (isConflict(error) && marker?.key === next.key) {
           const receipt = await recover(next.key);
           if (!current()) return void dismissToast(id);
           if (receipt.state === "completed") {

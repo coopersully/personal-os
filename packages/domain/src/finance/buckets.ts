@@ -40,6 +40,8 @@ export const financeBudgetBucketTaxonomySchema = z.object({
   isActive: z.boolean(),
   name: z.string().trim().min(1).max(120),
   rollups: z.array(financeBudgetBucketRollupSchema),
+  /** Net spending that has no category yet, so no rollup counts it. */
+  uncategorizedSpent: z.number().finite().nonnegative().optional(),
   updatedAt: isoDateTimeSchema,
   version: z.number().int().positive(),
 });

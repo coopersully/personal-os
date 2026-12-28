@@ -1,8 +1,8 @@
 import { createContext, type PropsWithChildren, useContext } from "react";
 import { useTheme, workspaceColor } from "../theme";
 
-export type SettingsWorkspace = "tasks" | "mail" | "calendar" | "finances";
-const SettingsAccentContext = createContext<SettingsWorkspace | null | undefined>(undefined);
+export type SettingsWorkspace = "tasks" | "mail" | "calendar" | "finances" | "notes";
+export const SettingsAccentContext = createContext<SettingsWorkspace | null | undefined>(undefined);
 export function SettingsAccentProvider({
   workspace = null,
   children,

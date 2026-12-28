@@ -44,8 +44,8 @@ if (flags.has("--quick")) {
 }
 const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
 const { createDatabaseClient, migrateDatabase } = await import("../packages/database/src/index.js");
-const { loadQaFixtures } = await import("../apps/api/src/qa-fixtures.js");
-const { checkFinanceFixtures } = await import("../apps/api/src/qa-finance-check.js");
+const { loadQaFixtures } = await import("../apps/api/src/qa/fixtures.js");
+const { checkFinanceFixtures } = await import("../apps/api/src/qa/finance-check.js");
 const dates = flags.has("--calendar")
   ? [
       "2026-12-12T17:00:00Z",

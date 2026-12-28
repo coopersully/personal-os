@@ -2,12 +2,13 @@ import type { FinanceBudgetAllocation } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { type Href, router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { FootButton, FootButtons, footSpace } from "../../components/forms/foot-buttons";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
+import { useMounted } from "../../lib/use-mounted";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { BudgetBarFace } from "./budget-plan-phone";
@@ -29,17 +30,6 @@ import {
   SheetSection,
 } from "./sheet";
 import { ReadState } from "./ui";
-
-export function useMountedReference() {
-  const active = useRef(false);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  return active;
-}
 
 export async function refreshReferenceData(
   active: { current: boolean },
@@ -99,7 +89,7 @@ export function useBudgetReview(id: string, versionId: string) {
     if ("goalId" in item && item.goalId) return !goals.isError && !goals.isFetching && goalOf(item);
     return true;
   });
-  const active = useMountedReference();
+  const active = useMounted();
   const approval = useRef<{ version: string; key: string } | null>(null);
   const busy = useRef(false);
   const [pending, setPending] = useState(false);

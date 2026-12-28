@@ -600,7 +600,7 @@ describe("desktop preferences", () => {
       const id = workspace.toLowerCase();
       expect(screen.getByRole("link", { name: workspace })).toHaveAttribute(
         "href",
-        `/settings?page=${id}&field=${id}:notifications`,
+        `/settings?page=notifications&workspace=${id}`,
       );
     }
     for (const label of [

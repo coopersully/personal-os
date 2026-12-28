@@ -63,6 +63,13 @@ it.each([
     recovery,
   });
 });
+it("keeps a proposal when a newer profile changed nothing the budget uses", () => {
+  const later = { budget, currentProfileVersionId: "new-profile", latestBudgetVersionId: id };
+  expect(getFinanceBudgetApprovalReadiness({ ...later, budgetFactsUnchanged: true })).toMatchObject(
+    { ready: true, code: "ready" },
+  );
+  expect(getFinanceBudgetApprovalReadiness(later).ready).toBe(false);
+});
 it("distinguishes stale profile and superseded plan recovery", () => {
   expect(inspect(budget, "new-profile")).toMatchObject({
     code: "profile_changed",

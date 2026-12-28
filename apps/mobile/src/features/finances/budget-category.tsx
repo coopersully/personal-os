@@ -1,27 +1,32 @@
 import type { FinanceBudget } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
+import { FieldProblem } from "../../components/feedback-places";
+import { clearFormProblems } from "../../components/feedback-store";
 import { Action, Actions, insetRow } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { Icon } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel } from "../../components/settings-row-content";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme, workspaceColor } from "../../theme";
 import { budgetNotes, roomUnknown } from "./budget-overview";
 import { categoryPicture } from "./budget-picture";
 import { CategoryLookRow, useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import { Transactions } from "./spending";
-import { spendingToday } from "./spending-math";
 import { Card, Copy, FinanceRow, FinanceScreen, financeReads, ReadState } from "./ui";
 
 function monthLabel(month: string) {
@@ -52,7 +57,6 @@ function useBudgetCategory() {
   };
 }
 export function FinanceBudgetCategoryScreen() {
-  const t = useTheme();
   const { timezone } = useFinance();
   const categoryIcon = useCategoryIcon();
   const { query, item, valid } = useBudgetCategory();
@@ -124,9 +128,8 @@ export function FinanceBudgetCategoryScreen() {
         refreshScope={editing ? undefined : financeReads}
         picture={categoryPicture({
           item,
-          today: timezone ? spendingToday(timezone) : null,
+          today: timezone ? dateIn(timezone) : null,
           failed: query.isError,
-          dark: t.dark,
         })}
       >
         {body}
@@ -156,16 +159,10 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  useKeepEdits(edited && !pending && !submitted);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
+  const current = useCurrentSession();
   const close = () =>
     edited && !submitted
       ? Alert.alert("Discard changes?", "Your unsaved limit will be lost.", [
@@ -180,7 +177,9 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
       !Number.isFinite(Number(limit)) ||
       Number(limit) <= 0
     ) {
-      actionToast("Enter a limit greater than $0, with up to two decimal places.").error();
+      actionToast("Enter a limit greater than $0, with up to two decimal places.").field(
+        "Monthly limit",
+      );
       return;
     }
     lock.current = true;
@@ -189,7 +188,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
     try {
       // Recheck before submitting so a stale editor does not silently replace a newer limit.
       const status = await api.getFinanceBudgetStatus(snapshot.month);
-      if (!active.current || currentOwner.current !== owner) {
+      if (!current()) {
         dismissToast(id);
         return;
       }
@@ -209,7 +208,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
         limit: Number(limit),
         ...(snapshot.bucketId ? { bucketId: snapshot.bucketId } : {}),
       });
-      if (!active.current || currentOwner.current !== owner) {
+      if (!current()) {
         dismissToast(id);
         return;
       }
@@ -223,16 +222,16 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
         return;
       }
       setSubmitted(true);
-      await client.invalidateQueries({ queryKey: ["finances", owner, "budget-status"] });
-      await client.invalidateQueries({ queryKey: ["finances", owner, "budget"] });
-      if (!active.current || currentOwner.current !== owner) {
+      // The month's pace and the buckets add up these limits too.
+      await client.invalidateQueries({ queryKey: ["finances", owner] });
+      if (!current()) {
         dismissToast(id);
         return;
       }
       actionToast("Budget limit updated").success({ id });
       finish();
     } catch {
-      if (active.current && currentOwner.current === owner)
+      if (current())
         actionToast("Couldn’t confirm the save. Check the current limit before retrying.").error({
           id,
         });
@@ -262,6 +261,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
             accessibilityLabel="Monthly budget limit"
             value={limit}
             onChangeText={(value) => {
+              clearFormProblems();
               setLimit(value);
               setEdited(true);
             }}
@@ -279,6 +279,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
             }}
           />
         </View>
+        <FieldProblem label="Monthly limit" />
         <Actions inset={false}>
           <Action
             label={edited && !submitted ? "Cancel" : "Close"}
@@ -288,7 +289,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
           <Action
             label="Save"
             accessibilityLabel="Save budget limit"
-            disabled={!edited || pending || submitted || invalid}
+            disabled={!edited || pending || submitted}
             onPress={() => void save()}
           />
         </Actions>
@@ -315,6 +316,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
               accessibilityLabel="Monthly budget limit"
               value={limit}
               onChangeText={(value) => {
+                clearFormProblems();
                 setLimit(value);
                 setEdited(true);
               }}
@@ -330,6 +332,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
               }}
             />
           </View>
+          <FieldProblem label="Monthly limit" />
         </Card>
       </FinanceScreen>
       <FormSaveSpace />

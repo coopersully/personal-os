@@ -27,8 +27,8 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, inArray, sql } from "drizzle-orm";
 import { createApp } from "../app.js";
+import { createOAuthService } from "../auth/oauth-service.js";
 import { loadConfig } from "../config.js";
-import { createOAuthService } from "../oauth-service.js";
 import { hashToken } from "../security.js";
 import type { Principal } from "../types.js";
 import { createKnowledgeRecordService } from "./record-service.js";

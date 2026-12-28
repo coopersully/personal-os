@@ -91,6 +91,7 @@ vi.mock("expo-secure-store", () => {
 });
 vi.mock("expo-router", () => ({
   router: { setParams: vi.fn() },
+  usePathname: () => "/mail",
   useLocalSearchParams: () => ({}),
   useFocusEffect: () => {},
 }));
@@ -211,7 +212,7 @@ const type = (label: string, value: string) =>
   fireEvent.change(field(label), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const composer = () => screen.queryByRole("textbox", { name: "Message" });
-/** Action results reach the person only as a toast, never as copy on the screen. */
+/** A result that is already visible, or that is a toast, is never also copy on the screen. */
 const noInlineResult = () =>
   expect(
     screen.queryByText(
@@ -617,7 +618,7 @@ it.each([
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(text, { id: "toast-1" }),
   );
   expect(composer()).toBeTruthy();
-  noInlineResult();
+  expect(screen.getAllByText(text)).toHaveLength(1);
 });
 
 it("asks before closing over unsaved text, and closes a clean draft at once", async () => {
@@ -1217,7 +1218,7 @@ it("sends nothing when the device cannot store the mark first", async () => {
   press("Send message");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.",
+      "Couldn’t prepare this device to send safely, so nothing was sent. Try again.",
       { id: "toast-1" },
     ),
   );
@@ -1338,7 +1339,7 @@ it("sends nothing when stored marks cannot be read, even if they could be writte
   press("Send message");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.",
+      "Couldn’t prepare this device to send safely, so nothing was sent. Try again.",
       { id: "toast-1" },
     ),
   );

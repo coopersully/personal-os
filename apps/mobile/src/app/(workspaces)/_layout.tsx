@@ -1,15 +1,13 @@
-import { Stack, useGlobalSearchParams, usePathname } from "expo-router";
+import { useGlobalSearchParams, usePathname } from "expo-router";
 import { Platform, View } from "react-native";
 import { WorkspaceAddButton, WorkspaceAskButton } from "../../components/workspace-add-button";
 import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { hasWorkspaceDock } from "../../components/workspace-clearance";
 import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
+import { WorkspaceStage } from "../../components/workspace-stage";
 import { TodaySkyProvider } from "../../features/briefing/sky-context";
-import { grantedScreens } from "../../navigation/access";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { useTheme } from "../../theme";
-
-const screenLayout = grantedScreens();
 
 export default function WorkspaceLayout() {
   const isToday = usePathname() === "/";
@@ -42,20 +40,11 @@ function WorkspaceFrame() {
 }
 
 function WorkspacePages({ localMail }: { localMail: boolean }) {
-  const theme = useTheme();
   const docked = hasWorkspaceDock(usePathname());
   return (
     <DockInsets enabled={docked && !localMail}>
       <View style={{ flex: 1, overflow: "hidden" }}>
-        <Stack
-          screenLayout={screenLayout}
-          screenOptions={{
-            headerShown: false,
-            animation: "none",
-            gestureEnabled: false,
-            contentStyle: { backgroundColor: theme.canvas },
-          }}
-        />
+        <WorkspaceStage />
       </View>
       <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
       <WorkspaceAskButton />

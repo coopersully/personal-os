@@ -36,7 +36,7 @@ The shared verifier ran the following Vitest selections with `pnpm exec vitest r
 
 | Selection | Fixed result |
 | --- | --- |
-| `apps/api/src/finance-service.integration.test.ts -t 'historical provider evidence composition'` | 20 passed, 75 unselected. Includes the two-session lock probe, audit conflicts, unchanged replay and rollback. |
+| `apps/api/src/finance/service.integration.test.ts -t 'historical provider evidence composition'` | 20 passed, 75 unselected. Includes the two-session lock probe, audit conflicts, unchanged replay and rollback. |
 | `apps/api/src/finance/account-ledger-service.integration.test.ts` | 5 passed. Running the split test alone missed the provider fixture created earlier in the file. |
 | `finance-provider-transaction-evidence.test.ts provider-transaction-evidence-service.test.ts apps/api/src/routes/finances.test.ts` | 108 passed in five files. |
 

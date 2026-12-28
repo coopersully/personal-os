@@ -4,8 +4,20 @@ import { actionToast } from "../../components/action-toast";
 import { spacing, useTheme } from "../../theme";
 import { mailParagraphs } from "./message-content";
 
-export function MailMessageText({ source, html }: { source: string; html?: string | undefined }) {
+export function MailMessageText({
+  source,
+  html,
+  onComposeEmail,
+}: {
+  source: string;
+  html?: string | undefined;
+  onComposeEmail?: ((url: string) => void) | undefined;
+}) {
   const t = useTheme();
+  const open = (href: string) => {
+    if (onComposeEmail && href.startsWith("mailto:")) return onComposeEmail(href);
+    void Linking.openURL(href).catch(() => actionToast("Couldn’t open this link.").error());
+  };
   const paragraphs = useMemo(() => {
     const rich = html ? mailParagraphs(html, true) : [];
     return rich.length ? rich : mailParagraphs(source);
@@ -37,14 +49,7 @@ export function MailMessageText({ source, html }: { source: string; html?: strin
               // biome-ignore lint/suspicious/noArrayIndexKey: identical inline runs may recur in one fixed paragraph.
               key={runIndex}
               accessibilityRole={href ? "link" : undefined}
-              onPress={
-                href
-                  ? () =>
-                      void Linking.openURL(href).catch(() =>
-                        actionToast("Couldn’t open this link.").error(),
-                      )
-                  : undefined
-              }
+              onPress={href ? () => open(href) : undefined}
               style={[
                 bold && { fontWeight: "700" },
                 italic && { fontStyle: "italic" },

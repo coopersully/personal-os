@@ -13,17 +13,17 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import type {
-  FinanceOnboardingEvidence,
-  FinanceOnboardingRead,
-  FinanceOnboardingRepository,
-  FinanceOnboardingState,
-} from "../finance-onboarding-service.js";
 import {
   type FinanceTransaction,
   requireFinanceExecution,
   requireFinanceMutation,
 } from "./context.js";
+import type {
+  FinanceOnboardingEvidence,
+  FinanceOnboardingRead,
+  FinanceOnboardingRepository,
+  FinanceOnboardingState,
+} from "./onboarding-service.js";
 
 function state(
   row: typeof financeOnboardingStates.$inferSelect | undefined,

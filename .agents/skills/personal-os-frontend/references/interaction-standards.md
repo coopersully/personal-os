@@ -27,7 +27,8 @@ Disruptive/destructive commands use the semantic destructive Button treatment
 Use the shared useConfirmAction flow for dangerous commands: an explicit action
 title, concise consequence/scope, Cancel initially focused, a clearly named
 destructive confirmation, and focus restored on dismissal. Opening/canceling
-must never execute the operation. Use Sonner for outcomes. Match friction to
+must never execute the operation. Report outcomes by the five questions in
+`docs/design/feedback.md`. Match friction to
 consequence: logout is reversible; permanent deletion is not. Do not add long
 holds or typed confirmations to every disruptive action.
 

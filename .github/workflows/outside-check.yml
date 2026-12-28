@@ -1,0 +1,58 @@
+name: Outside check
+
+# nohmi runs on one computer, so it can't say that this computer is down. This asks from outside
+# and keeps one issue open for as long as nohmi doesn't answer. GitHub emails the owner about it.
+# A deploy takes nohmi away for about a minute, so one missed answer is not an outage.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: outside-check
+
+jobs:
+  check:
+    name: Is nohmi answering
+    # A fork has nothing to watch.
+    if: github.repository == 'coopersully/personal-os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask, then open or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ADDRESS: https://api.nohmi.xyz/health/ready
+          TITLE: nohmi isn’t answering
+        run: |
+          set -euo pipefail
+          answers=no
+          for try in 1 2 3 4 5; do
+            if curl --fail --silent --show-error --max-time 20 --output /dev/null "$ADDRESS"; then
+              answers=yes
+              break
+            fi
+            [ "$try" = 5 ] || sleep 60
+          done
+          # Only issues this check opened count, so nobody else's title can stop it.
+          issue=$(gh api --method GET "repos/$GH_REPO/issues" -f state=open -f creator='github-actions[bot]' -f per_page=100 \
+            --jq "[.[] | select(.pull_request == null and .title == env.TITLE)][0].number // empty")
+          now=$(date -u '+%B %-d at %H:%M UTC')
+          if [ "$answers" = yes ]; then
+            echo "nohmi answers."
+            if [ -n "$issue" ]; then
+              gh api --silent "repos/$GH_REPO/issues/$issue/comments" -f body="It answers again, $now."
+              gh api --silent --method PATCH "repos/$GH_REPO/issues/$issue" -f state=closed
+            fi
+          elif [ -z "$issue" ]; then
+            gh api --silent "repos/$GH_REPO/issues" -f title="$TITLE" -f "assignees[]=$OWNER" \
+              -f body="No answer from nohmi for about five minutes, as of $now. Most likely the Mac Mini is off, asleep or offline. This closes by itself once nohmi answers."
+            echo "::error::nohmi isn’t answering."
+          else
+            echo "nohmi still isn’t answering. Issue $issue is open."
+          fi

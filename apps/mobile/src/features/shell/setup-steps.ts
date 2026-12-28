@@ -97,29 +97,6 @@ export function setupExit(
   access = workspaceAccess(undefined),
 ): string {
   if (replaying && (destination === undefined || destination === access.home))
-    return access.full ? "/settings?page=profile&subpage=setup" : "/settings?page=profile";
+    return "/settings?page=profile";
   return destination ?? access.home;
-}
-
-/** The connector callback's result on a `/setup` return (D-12), or null when there is none. */
-export function connectionReturn(
-  search: string,
-): { kind: "attempt"; id: string } | { kind: "restart" } | null {
-  const params = new URLSearchParams(search);
-  const id = params.get("connection_attempt");
-  if (id) return { kind: "attempt", id };
-  return params.get("connection_result") === "restart_required" ? { kind: "restart" } : null;
-}
-
-/**
- * The setup address without the callback's parameters or the replay flag (already kept in the
- * tab's replay cursor), so a reload never repeats either.
- */
-export function withoutConnectionReturn(search: string): string {
-  const params = new URLSearchParams(search);
-  params.delete("connection_attempt");
-  params.delete("connection_result");
-  params.delete("replay");
-  const query = params.toString();
-  return `/setup${query ? `?${query}` : ""}`;
 }

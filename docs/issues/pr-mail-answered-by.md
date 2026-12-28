@@ -24,7 +24,7 @@ design rule: [brand kit, Workspaces and agents](../design/brand-kit.md#workspace
 
 ## Verification
 
-- `pnpm exec vitest run apps/mobile/src/features/manager apps/api/src/coordinator-host-service.test.ts apps/api/src/openapi.test.ts`
+- `pnpm exec vitest run apps/mobile/src/features/manager apps/api/src/agents/coordinator-host-service.test.ts apps/api/src/openapi.test.ts`
   — 8 files, 57 passed (includes 7 new tests: Mail attribution with and without `answeredBy` and
   its accessibility label, main chat without a byline, four `agentAttribution` cases, coordinator
   excerpt parity)

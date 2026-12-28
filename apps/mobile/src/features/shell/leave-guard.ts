@@ -1,33 +1,37 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Lets an open editor confirm before a window command leaves it (NOH-300). In-app navigation
- * already passes through the editor's own Close; the Mac File and Go commands navigate from the
- * shell frame, so they ask the mounted editor first. One editor is open at a time; the most
- * recently mounted guard wins.
+ * Lets every open form confirm before something around the page leaves it (NOH-300): the lists,
+ * bars and menus of the frame, and the Mac's File and Go commands. In-app navigation already passes
+ * through the editor's own Close. Only a form with unsaved edits is asked, the newest first.
  */
 type Guard = (proceed: () => void) => void;
 
-let current: { guard: Guard } | null = null;
+const guards = new Set<{ unsaved: () => boolean; confirm: Guard }>();
 
-/** Runs `proceed` now, or after the open editor confirms discarding its unsaved edits. */
+/** Runs `proceed` now, or after each form with unsaved edits confirms discarding them. */
 export function leaveEditor(proceed: () => void) {
-  if (current) current.guard(proceed);
-  else proceed();
+  const asked = [...guards].filter(({ unsaved }) => unsaved());
+  const next = () => {
+    const guard = asked.pop();
+    if (guard) guard.confirm(next);
+    else proceed();
+  };
+  next();
 }
 
-/** Registers the mounted editor's guard. `unsaved` is read when a command arrives. */
-export function useLeaveGuard(unsaved: boolean, confirmDiscard: (proceed: () => void) => void) {
+/** Registers a mounted form's guard. `unsaved` is read when something wants to leave. */
+export function useLeaveGuard(unsaved: boolean, confirmDiscard: Guard) {
   const latest = useRef({ unsaved, confirmDiscard });
   latest.current = { unsaved, confirmDiscard };
   useEffect(() => {
     const entry = {
-      guard: (proceed: () => void) =>
-        latest.current.unsaved ? latest.current.confirmDiscard(proceed) : proceed(),
+      unsaved: () => latest.current.unsaved,
+      confirm: (proceed: () => void) => latest.current.confirmDiscard(proceed),
     };
-    current = entry;
+    guards.add(entry);
     return () => {
-      if (current === entry) current = null;
+      guards.delete(entry);
     };
   }, []);
 }

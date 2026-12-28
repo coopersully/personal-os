@@ -107,10 +107,14 @@ function newWording(wording: string, statement: string) {
   return plainWords(wording).includes(plainWords(statement)) ? undefined : `“${wording}”`;
 }
 
-const day = 24 * 60 * 60 * 1000;
-/** "today", "3 days ago", "a year ago": how long ago a time was, in whole days. */
+/** Which day a time falls on, on the phone's own clock. */
+const dayNumber = (time: number) => {
+  const date = new Date(time);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+};
+/** "today", "3 days ago", "a year ago": how many days ago a time was. Last night is yesterday. */
 export function memoryAge(at: string, now = Date.now()) {
-  const days = Math.max(0, Math.floor((now - Date.parse(at)) / day));
+  const days = Math.max(0, dayNumber(now) - dayNumber(Date.parse(at)));
   if (days === 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 30) return `${days} days ago`;

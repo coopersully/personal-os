@@ -20,9 +20,8 @@ import { Card, Copy, ReadState } from "./ui";
 
 const usd = (amount: number) => formatMoney(amount, "USD");
 
-/** The shared notes; the iPhone pages write their dates the way a person reads them. */
+/** The shared notes, with their dates written the way a person reads them. */
 export function budgetNotes(item: FinanceBudgetStatus) {
-  if (!hasPictures) return financeBudgetStatusNotes(item, usd);
   const { carry, evidence } = item;
   return financeBudgetStatusNotes(
     {

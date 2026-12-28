@@ -8,10 +8,11 @@ import type {
 } from "@personal-os/domain";
 import {
   addLocalDays,
+  dateIn,
   localDateAt,
   localDateTimeToUtc,
-  localDateToIso,
   sameLocalDate,
+  wordList,
 } from "@personal-os/domain";
 import type { IconName } from "../../components/icons";
 
@@ -233,11 +234,13 @@ export function snoozeChoices(now: Date, timeZone: string) {
     localDateTimeToUtc(addLocalDays(today, days), SNOOZE_MORNING, timeZone);
   // Monday of next week; on a Monday that is seven days on, never today.
   const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
-  return [
+  const choices = [
     { id: "hours", label: "In 3 hours", until: new Date(now.getTime() + 3 * HOUR) },
     { id: "tomorrow", label: "Tomorrow morning", until: morning(1) },
     { id: "week", label: "Next week", until: morning((8 - weekday) % 7 || 7) },
   ] as const;
+  // On a Sunday next week starts tomorrow, and one time needs one name.
+  return weekday === 0 ? choices.slice(0, 2) : choices;
 }
 
 /**
@@ -256,7 +259,7 @@ export function planningZone(stored: string | null | undefined) {
 
 /** The planning time zone's calendar day at a moment, as the date picker holds it. */
 export function pickerDay(date: Date, timeZone: string) {
-  return localDateToIso(localDateAt(date, timeZone));
+  return dateIn(timeZone, date);
 }
 
 /**
@@ -313,7 +316,7 @@ export function evidenceSummary(evidence: MailStewardshipQuestion["evidence"]) {
       ),
     ),
   ];
-  return new Intl.ListFormat("en", { type: "conjunction" }).format(names);
+  return wordList(names);
 }
 
 /** What to say when an answer to a steward question was not confirmed as saved. */

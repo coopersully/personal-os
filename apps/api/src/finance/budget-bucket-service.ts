@@ -76,7 +76,8 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
       .select({ timezone: users.planningTimezone })
       .from(users)
       .where(eq(users.id, userId));
-    const spent = new Map<string, number>();
+    /** Null is spending with no category yet. */
+    const spent = new Map<string | null, number>();
     if (!owner) return spent;
     const asOf = now();
     const today = budgetPlanningDate(asOf, owner.timezone);
@@ -96,8 +97,7 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
     };
     const evidence = await loadFinanceSpendingEvidence(executor, userId, asOf.toISOString(), scope);
     for (const row of projectFinanceSpending(evidence, scope).contributions)
-      if (row.categoryId)
-        spent.set(row.categoryId, (spent.get(row.categoryId) ?? 0) + row.netCents);
+      spent.set(row.categoryId, (spent.get(row.categoryId) ?? 0) + row.netCents);
     return spent;
   }
 
@@ -129,12 +129,13 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
       .from(financeBudgets)
       .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)));
     const spent = await spentByCategory(userId, month, executor);
+    const bucketOf = new Map(memberships.map((row) => [row.categoryId, row.bucketId]));
     const budgeted = new Map<string | null, number>();
-    for (const budget of budgets)
-      budgeted.set(
-        budget.bucketId ?? null,
-        (budgeted.get(budget.bucketId ?? null) ?? 0) + budget.limit,
-      );
+    for (const budget of budgets) {
+      // A limit filed under a bucket stays there. Any other sits with its category's spending.
+      const bucketId = budget.bucketId ?? bucketOf.get(budget.categoryId ?? "") ?? null;
+      budgeted.set(bucketId, (budgeted.get(bucketId) ?? 0) + budget.limit);
+    }
     const categoriesByBucket = new Map<string, string[]>();
     for (const membership of memberships) {
       const ids = categoriesByBucket.get(membership.bucketId) ?? [];
@@ -158,13 +159,13 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
         spent: actual / 100,
       };
     });
-    const mapped = new Set(memberships.map((membership) => membership.categoryId));
-    const unmappedBudget = budgets
-      .filter((budget) => budget.bucketId === null)
-      .reduce((sum, budget) => sum + budget.limit, 0);
+    const unmappedBudget = budgeted.get(null) ?? 0;
     const unmappedSpent = Math.max(
       0,
-      [...spent].reduce((sum, [id, cents]) => (mapped.has(id) ? sum : sum + cents), 0),
+      [...spent].reduce(
+        (sum, [id, cents]) => (id === null || bucketOf.has(id) ? sum : sum + cents),
+        0,
+      ),
     );
     rollups.push({
       bucketId: null,
@@ -188,6 +189,7 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
         isActive: taxonomy.isActive,
         name: taxonomy.name,
         rollups,
+        uncategorizedSpent: Math.max(0, spent.get(null) ?? 0) / 100,
         updatedAt: taxonomy.updatedAt.toISOString(),
         version: taxonomy.version,
       },

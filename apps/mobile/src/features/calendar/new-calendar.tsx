@@ -150,7 +150,12 @@ export function NewCalendarPage({
                       backgroundColor: on ? color : t.surface,
                     }}
                   >
-                    <Icon name={lookIcons[choice]} size={20} color={on ? t.white : t.ink} />
+                    <Icon
+                      name={lookIcons[choice]}
+                      size={20}
+                      filled={on}
+                      color={on ? t.white : t.ink}
+                    />
                   </Pressable>
                 );
               })}

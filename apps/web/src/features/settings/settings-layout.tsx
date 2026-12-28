@@ -1,63 +1,16 @@
 import { type ReactNode, useId } from "react";
-import { Link } from "react-router-dom";
-import { ArrowLeftIcon } from "@/components/icons";
 import { SettingsControlsContext } from "@/components/settings-controls-context";
-import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader } from "@/components/ui/card";
-import { PageBreadcrumbs } from "@/components/workspace-breadcrumbs";
-import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
-import { desktopPageTitle } from "@/navigation/desktop-title";
-import { SettingsDataStateNotice } from "./dev/data-state-preview";
-import { SettingsFieldFocus } from "./settings-field-focus.js";
 
-/** Settings uses the shared workspace header and keeps task-sized groups in the page. */
-export function SettingsPageLayout({
-  title,
-  search,
-  actions,
-  children,
-  back,
-}: {
-  back?: { to: string; label: string } | undefined;
-  title: string;
-  description: string;
-  section: string;
-  search: ReactNode;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
+/** A settings page the web host draws inside the Expo shell's Settings frame. */
+export function SettingsPageLayout({ title, children }: { title: string; children: ReactNode }) {
+  const headingId = useId();
   return (
     <div className="settings-page">
-      <SettingsFieldFocus />
-      {import.meta.env.DEV ? <SettingsDataStateNotice /> : null}
-      <WorkspaceHeaderControls placement="title" label="Settings page">
-        <div className="settings-page-heading">
-          <PageBreadcrumbs
-            label="Settings breadcrumbs"
-            items={[
-              { label: "settings", to: "/settings" },
-              ...(back ? [{ label: back.label.replace(/^back to /i, ""), to: back.to }] : []),
-            ]}
-          />
-          <h1 className="workspace-app-bar__title" tabIndex={-1} id="settings-page-title">
-            {desktopPageTitle("settings", title)}
-          </h1>
-        </div>
-      </WorkspaceHeaderControls>
-      <WorkspaceHeaderControls label="Settings search" placement="workspace">
-        {search}
-      </WorkspaceHeaderControls>
-      <WorkspaceHeaderControls label="Settings actions">
-        {back ? (
-          <Button asChild variant="ghost" size="icon" aria-label={back.label}>
-            <Link to={back.to}>
-              <ArrowLeftIcon aria-hidden="true" />
-            </Link>
-          </Button>
-        ) : null}
-        {actions}
-      </WorkspaceHeaderControls>
-      <section className="settings-panel" aria-labelledby="settings-page-title">
+      <section className="settings-panel" aria-labelledby={headingId}>
+        <h1 className="settings-page__title" id={headingId}>
+          {title}
+        </h1>
         <SettingsControlsContext.Provider value={true}>{children}</SettingsControlsContext.Provider>
       </section>
     </div>

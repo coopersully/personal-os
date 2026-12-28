@@ -1,15 +1,18 @@
 import { type HabitDay, habitKindSchema, type TrackedHabit } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { Actions } from "../../components/forms/form-rows";
 import { MoreOptions } from "../../components/forms/more-options";
+import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
+import { RowPressable } from "../../components/row-pressable";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { standardColor } from "../appearance/look-colors";
@@ -18,8 +21,10 @@ import { useTaskAction, useTaskApi } from "./data";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useHabitLog, useHabits } from "./habit-data";
 import {
+  canTime,
   dayAmount,
   dayLabel,
+  dayMinutes,
   habitChanges,
   habitDraft,
   habitKinds,
@@ -48,7 +53,7 @@ export function HabitEditorScreen() {
         <Stack.Screen
           options={{
             title: "Habit",
-            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+            ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/tasks/habits") }),
           }}
         />
         <State
@@ -76,7 +81,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
   const leave = useDirtyDismiss(dirty, action.pending);
   const close = () => {
     leave();
-    router.back();
+    leaveTo("/tasks/habits");
   };
   const ready =
     !!draft.name.trim() && (draft.kind !== "quantity" || !!opened || !!draft.unit.trim());
@@ -119,7 +124,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",
             disabled: action.pending,
-            onPress: () => router.back(),
+            onPress: () => leaveTo("/tasks/habits"),
           }),
           ...editorOppositeActionsOptions(
             "Habit actions",
@@ -247,7 +252,9 @@ function WeekSection({ habit }: { habit: TrackedHabit }) {
   const [chosen, setChosen] = useState<string>();
   const [amount, setAmount] = useState("");
   const past = habit.week.days.filter((day) => day.state !== "upcoming").reverse();
-  const value = parseAmount(amount);
+  const parsed = parseAmount(amount);
+  const tooLong = canTime(habit) && parsed !== null && parsed > dayMinutes;
+  const value = tooLong ? null : parsed;
   const amounts = habit.kind !== "yes_no";
   const openDate = chosen ?? (amounts ? today : undefined);
   return (
@@ -282,6 +289,7 @@ function WeekSection({ habit }: { habit: TrackedHabit }) {
                 value={amount}
                 onChangeText={setAmount}
               />
+              {tooLong && <SectionNote>A day has 1,440 minutes.</SectionNote>}
               <Actions>
                 <Action
                   label="Log"
@@ -316,7 +324,7 @@ function DayRow({
   const t = useTheme();
   const logged = day.entries.length > 0;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole={habit.kind === "yes_no" ? "checkbox" : "button"}
       accessibilityLabel={label}
       accessibilityValue={{ text: dayAmount(habit, day) }}
@@ -337,7 +345,7 @@ function DayRow({
         {logged || habit.kind !== "yes_no" ? dayAmount(habit, day) : ""}
       </Text>
       {logged && <Icon name="check" size={20} color={t.secondary} />}
-    </Pressable>
+    </RowPressable>
   );
 }
 

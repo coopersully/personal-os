@@ -2,8 +2,11 @@ import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useTheme } from "../theme";
 import { Chevron } from "./chevron";
+import { useHoldMenu } from "./hold-menu";
 import { Arrive } from "./motion";
+import type { RowAction } from "./row-action-button";
 import { longestWord } from "./settings-row-content";
+import { useSteadyPress } from "./steady-press";
 
 /** Larger words than this no longer fit a phone's row whole. */
 const maxScale = 1.6;
@@ -20,6 +23,7 @@ export function RecordRow({
   accessibilityHint,
   onPress,
   interactive = true,
+  hold,
 }: {
   title: string;
   subtitle?: string;
@@ -32,8 +36,12 @@ export function RecordRow({
   accessibilityHint?: string;
   onPress?: () => void;
   interactive?: boolean;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[] | undefined;
 }) {
   const t = useTheme();
+  const { props: holding, menu, held } = useHoldMenu(title, hold);
+  const steady = useSteadyPress(onPress);
   const { fontScale } = useWindowDimensions();
   const scale = Math.min(maxScale, Math.max(1, fontScale));
   const body = (
@@ -122,14 +130,18 @@ export function RecordRow({
     </Arrive>
   );
   return onPress && interactive ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityHint={accessibilityHint}
-      onPress={onPress}
-      style={{ width: "100%" }}
-    >
-      {body}
-    </Pressable>
+    <>
+      <Pressable
+        {...holding}
+        accessibilityRole="button"
+        accessibilityHint={accessibilityHint}
+        {...steady}
+        style={{ width: "100%", opacity: held ? 0.6 : 1 }}
+      >
+        {body}
+      </Pressable>
+      {menu}
+    </>
   ) : accessibilityHint ? (
     <View accessible accessibilityHint={accessibilityHint}>
       {body}

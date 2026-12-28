@@ -334,6 +334,9 @@ final class TodayChecklistRequestTests: XCTestCase {
     loader.send = { [unowned self] request, _ in
       XCTAssertEqual(request.url?.path, "/v1/task-workspace")
       let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+      if query.contains(URLQueryItem(name: "view", value: "history")) {
+        return response(request, 200)
+      }
       XCTAssertTrue(query.contains(URLQueryItem(name: "view", value: "all")))
       XCTAssertTrue(query.contains(URLQueryItem(name: "status", value: "open")))
       if query.contains(where: { $0.name == "scheduledAfter" }) {
@@ -360,6 +363,60 @@ final class TodayChecklistRequestTests: XCTestCase {
     XCTAssertEqual(
       snapshot.rows(now: now, calendar: calendar).map(\.id), ["task:r", "task:a", "reminder:b"])
     XCTAssertEqual(cache.read(identity: "A"), snapshot)
+  }
+
+  private func history(_ body: String, status: Int = 200) {
+    loader.send = { [unowned self] request, _ in
+      request.url!.query!.contains("view=history")
+        ? response(request, status, body) : response(request, 200)
+    }
+  }
+  private var utc: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    return calendar
+  }
+
+  func testCountsOnlyTodaysFinishedWork() async throws {
+    func row(_ kind: String, _ record: String, at: String = "2026-09-08T12:00:00Z") -> String {
+      #"{"kind":"\#(kind)","record":{\#(record)},"relevantAt":"\#(at)"}"#
+    }
+    let done = #""completedAt":"2026-09-08T12:00:00Z","lifecycle":"completed""#
+    let rows = [
+      row("task", done + #","dueAt":"2026-09-08T14:00:00Z""#),
+      row("task", done + #","workDay":"2026-09-07""#),
+      row("reminder", #""completedAt":"2026-09-08T09:00:00Z","dueAt":"2026-09-06T09:00:00Z""#),
+      // Not today's: planned later, undated, someone else's, cancelled, or finished yesterday.
+      row("task", done + #","dueAt":"2026-09-20T14:00:00Z""#), row("task", done),
+      row("task", done + #","dueAt":"2026-09-08T14:00:00Z","assigneeUserId":"u""#),
+      row(
+        "task",
+        #""completedAt":"2026-09-08T12:00:00Z","lifecycle":"cancelled","workDay":"2026-09-08""#),
+      row(
+        "task",
+        #""completedAt":"2026-09-07T12:00:00Z","lifecycle":"completed","workDay":"2026-09-07""#,
+        at: "2026-09-07T12:00:00Z"),
+    ].joined(separator: ",")
+    history(#"{"items":[\#(rows)],"nextCursor":"older"}"#)
+    guard case .ready(let snapshot, true) = try await loader.load(now: now, calendar: utc)
+    else { return XCTFail() }
+    XCTAssertEqual(snapshot.finishedToday, 3)
+    XCTAssertEqual(snapshot.finished(now: now, calendar: utc), 3)
+    XCTAssertNil(snapshot.finished(now: now.addingTimeInterval(86400), calendar: utc))
+  }
+
+  func testAFinishedCountThatCantBeProvenIsLeftOut() async throws {
+    let today = #"{"kind":"task","record":{},"relevantAt":"2026-09-08T12:00:00Z"}"#
+    for (body, status) in [
+      (#"{"items":[\#(today)],"nextCursor":"older"}"#, 200), ("not json", 200), ("{}", 500),
+    ] {
+      history(body, status: status)
+      guard case .ready(let snapshot, true) = try await loader.load(now: now, calendar: utc)
+      else { return XCTFail() }
+      XCTAssertNil(snapshot.finishedToday)
+    }
+    history("{}", status: 401)
+    await expect(.signedOut) { _ = try await self.loader.load(now: self.now, calendar: self.utc) }
   }
 
   func testPageSixAndMissingRowsCannotClaimClear() async throws {

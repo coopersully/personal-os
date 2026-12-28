@@ -4,7 +4,7 @@ import {
   type MailRuleAction,
   type MailRuleCondition,
 } from "@personal-os/domain";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";

@@ -272,6 +272,7 @@ export async function answerFinanceDecisionReply(
 }
 export { applyMailDecision, readMailDecisions } from "./mail-decision.js";
 export {
+  answerChangedPaycheck,
   answerPaycheckQuestion,
   answerPaydayDecision,
   undoPaydayDecision,

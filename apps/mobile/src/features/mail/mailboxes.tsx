@@ -1,5 +1,6 @@
+import type { MailDraft } from "@personal-os/domain";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import {
@@ -12,11 +13,14 @@ import {
 import { Icon } from "../../components/icons";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
+import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme, workspaceColor } from "../../theme";
+import { confirm } from "../tasks/ui";
 import { MailComposer } from "./composer";
+import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
   confirmMailRead,
   retryMailRead,
@@ -25,7 +29,12 @@ import {
   useMailRevalidation,
 } from "./data";
 import { type ComposeStart, draftRecipients, draftStage, draftStart } from "./draft-logic";
-import { sendUnconfirmed, useMailDrafts, useUnconfirmedSendsRestored } from "./drafts";
+import {
+  sendUnconfirmed,
+  useDraftWrites,
+  useMailDrafts,
+  useUnconfirmedSendsRestored,
+} from "./drafts";
 import { useHeldSends } from "./held-send";
 import {
   inboxScope,
@@ -44,11 +53,17 @@ import { MailThreadList } from "./thread-list";
  */
 export function MailboxesScreen({
   draftsOnly = false,
+  beside = false,
+  onWriting,
   inlineDrafts = false,
   accountIds = [],
   search = "",
 }: {
   draftsOnly?: boolean;
+  /** There is room for an open draft beside the list. */
+  beside?: boolean;
+  /** Told when a draft opens or closes. */
+  onWriting?: (writing: boolean) => void;
   inlineDrafts?: boolean;
   accountIds?: string[];
   search?: string;
@@ -58,11 +73,49 @@ export function MailboxesScreen({
   useMailRevalidation();
   const [scope, setScope] = useState<MailScope | null>(null);
   const drafts = useMailDrafts();
+  const writes = useDraftWrites();
+  // A draft that may already have been sent is settled on its own page.
+  const hold = (draft: MailDraft): RowAction[] | undefined =>
+    draftStage(draft) === "editable" && !sendUnconfirmed(owner, draft.id)
+      ? [
+          {
+            id: "discard",
+            label: "Discard draft",
+            icon: "trash",
+            destructive: true,
+            disabled: writes.pending,
+            onPress: () =>
+              confirm(
+                "Discard this draft?",
+                "The draft is deleted. This can’t be undone.",
+                () => void writes.discard(draft),
+                true,
+              ),
+          },
+        ]
+      : undefined;
   const held = useHeldSends();
   const { owner } = useMail();
   // A draft is not opened until the device's record of unsettled sends is back.
   const restored = useUnconfirmedSendsRestored();
   const [composing, setComposing] = useState<ComposeStart | null>(null);
+  const writing = !!composing;
+  useEffect(() => onWriting?.(writing), [onWriting, writing]);
+  // In the browser the list stays beside an open draft, so another draft asks that one first,
+  // and so does leaving Drafts.
+  const composerGuard = useRef<ComposerGuard | null>(null);
+  const releaseGuard = useRef<(() => void) | null>(null);
+  const guardDraft = (guard: ComposerGuard | null) => {
+    composerGuard.current = guard;
+    releaseGuard.current?.();
+    releaseGuard.current = guard && guardConversationComposer(guard);
+  };
+  const openDraft = (draft: MailDraft) => {
+    if (composing?.draft?.id === draft.id) return;
+    const open = () => setComposing(draftStart(draft));
+    if (composerGuard.current) composerGuard.current(open);
+    else open();
+  };
   // Sent drafts are history the mailbox already shows; only unsent ones need the person.
   const unsent = drafts.data?.filter(
     (draft) =>
@@ -122,7 +175,8 @@ export function MailboxesScreen({
               }
               leading={<Icon name="edit" color={accent} />}
               accessibilityHint="Opens this draft."
-              onPress={() => setComposing(draftStart(draft))}
+              onPress={() => openDraft(draft)}
+              hold={hold(draft)}
             />
           </SectionItem>
         ))
@@ -132,7 +186,12 @@ export function MailboxesScreen({
     </Section>
   );
   const composer = composing && (
-    <MailComposer key={composing.draft?.id} start={composing} close={() => setComposing(null)} />
+    <MailComposer
+      key={composing.draft?.id}
+      start={composing}
+      close={() => setComposing(null)}
+      onGuard={guardDraft}
+    />
   );
   if (inlineDrafts)
     return (
@@ -141,12 +200,19 @@ export function MailboxesScreen({
         {composer}
       </>
     );
+  // Only the browser shows Drafts alone. An open draft takes the list's place, or sits beside it.
   if (draftsOnly)
     return (
-      <Screen chrome onRefresh={() => confirmMailRead(drafts.refetch())}>
-        {draftSection}
-        {composer}
-      </Screen>
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+        {(!composer || beside) && (
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Screen chrome onRefresh={() => confirmMailRead(drafts.refetch())}>
+              {draftSection}
+            </Screen>
+          </View>
+        )}
+        {composer && <View style={{ flex: 2, minWidth: 0 }}>{composer}</View>}
+      </View>
     );
   return (
     <Screen
@@ -186,7 +252,7 @@ export function MailboxesScreen({
           </View>
         ) : !accounts.data.length ? (
           <Text style={{ color: t.secondary, fontSize: 15 }}>
-            Connect a mailbox in Settings to see your messages.
+            Connect a mailbox to see your messages.
           </Text>
         ) : (
           <View>

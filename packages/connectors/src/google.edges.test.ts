@@ -34,6 +34,32 @@ const baseInput = {
   title: "Sync",
 };
 
+describe("withdrawing Google access", () => {
+  const answering = (body: unknown, status: number) =>
+    vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      Response.json(body, { status }),
+    );
+
+  it("revokes the refresh token, and counts access that is already gone", async () => {
+    const fetch = answering({}, 200);
+    await connector(fetch).revokeAccess?.(fresh);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe("https://oauth2.googleapis.com/revoke");
+    expect(String(fetch.mock.calls[0]?.[1]?.body)).toBe("token=refresh");
+    const gone = answering({ error: "invalid_token" }, 400);
+    await connector(gone).revokeAccess?.({ ...fresh, refreshToken: "" });
+    expect(String(gone.mock.calls[0]?.[1]?.body)).toBe("token=access");
+  });
+
+  it("reports any other refusal, so it is tried again", async () => {
+    await expect(
+      connector(answering({ error: "invalid_request" }, 400)).revokeAccess?.(fresh),
+    ).rejects.toMatchObject({ code: "google_revoke_rejected" });
+    await expect(connector(answering({}, 503)).revokeAccess?.(fresh)).rejects.toMatchObject({
+      code: "google_temporary_failure",
+    });
+  });
+});
+
 describe("Google Calendar conference links", () => {
   const providerEvent = (description: string | undefined) => ({
     id: "event-1",

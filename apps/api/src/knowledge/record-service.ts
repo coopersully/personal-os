@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -33,6 +33,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -84,9 +85,7 @@ function isKnowledgeWorkspaceScope(scope: AccessScope) {
 }
 
 export function knowledgeRequestHash(principal: Principal, input: unknown) {
-  return createHash("sha256")
-    .update(JSON.stringify({ actorId: principal.actorId, input }))
-    .digest("hex");
+  return sha256Json({ actorId: principal.actorId, input });
 }
 
 export async function findKnowledgeReceipt(

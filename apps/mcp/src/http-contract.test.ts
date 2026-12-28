@@ -68,6 +68,15 @@ describe("public MCP protected-resource metadata", () => {
         );
         return;
       }
+      const outage = /^Bearer outage-(\d+)$/.exec(request.headers.authorization ?? "")?.[1];
+      if (outage === "0") {
+        request.socket.destroy();
+        return;
+      }
+      if (outage) {
+        response.writeHead(Number(outage)).end();
+        return;
+      }
       if (
         request.url !== "/v1/assistant/context" ||
         request.headers.authorization !== "Bearer knowledge-test"
@@ -190,6 +199,28 @@ await import("./apps/mcp/src/http.ts");`,
     expect(contextResources).toContain("https://localhost/mcp");
   });
 
+  it.each([
+    ["401", 401],
+    ["403", 403],
+    ["429", 429],
+    ["500", 503],
+    ["502", 503],
+    ["0", 503],
+  ])(
+    "answers an API reply of %s with %i, asking for a new login only when it is refused",
+    async (reply, status) => {
+      const response = await fetch(`${origin}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer outage-${reply}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(response.status).toBe(status);
+      const refused = status === 401 || status === 403;
+      expect(response.headers.has("www-authenticate")).toBe(refused);
+      expect(response.headers.get("retry-after")).toBe(refused ? null : "5");
+    },
+  );
+
   it("advertises knowledge scopes on both discovery routes without granting access", async () => {
     const aliases = [
       "/.well-known/oauth-protected-resource",
@@ -235,20 +266,15 @@ await import("./apps/mcp/src/http.ts");`,
     [
       "/mcp",
       [
-        "dream_memories",
         "get_context_for_intent",
         "get_knowledge",
-        "merge_knowledge_tags",
         "record_memory_use",
         "save_knowledge",
         "search_user_knowledge",
         "update_knowledge",
       ],
     ],
-    [
-      "/mcp/readonly",
-      ["dream_memories", "get_context_for_intent", "get_knowledge", "search_user_knowledge"],
-    ],
+    ["/mcp/readonly", ["get_context_for_intent", "get_knowledge", "search_user_knowledge"]],
   ])("discovers the permitted knowledge tools at %s", async (path, expected) => {
     const client = new Client({ name: "knowledge-discovery", version: "1" });
     const transport = new StreamableHTTPClientTransport(new URL(path, origin), {
@@ -260,6 +286,7 @@ await import("./apps/mcp/src/http.ts");`,
         (tool) => tool._meta?.["nohmi/domain"] === "knowledge",
       );
       expect(tools.map((tool) => tool.name).sort()).toEqual(expected);
+      // Unlisted, and still answered for a client that knows it.
       const review = await client.callTool({ name: "dream_memories", arguments: {} });
       expect(review.structuredContent).toMatchObject({
         result: { items: [], epoch: 7, state: "available" },
@@ -281,12 +308,9 @@ await import("./apps/mcp/src/http.ts");`,
         });
       }
       for (const tool of tools) {
-        const write = [
-          "merge_knowledge_tags",
-          "record_memory_use",
-          "save_knowledge",
-          "update_knowledge",
-        ].includes(tool.name);
+        const write = ["record_memory_use", "save_knowledge", "update_knowledge"].includes(
+          tool.name,
+        );
         expect(tool.annotations?.readOnlyHint).toBe(!write);
         expect(tool.outputSchema?.properties).toHaveProperty("_nohmi");
       }

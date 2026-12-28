@@ -37,6 +37,8 @@ struct TodayChecklistSnapshot: Codable, Equatable {
   var items: [TodayChecklistItem]
   // An opaque handle for buttons. Never put a session marker or credentials in an intent.
   var generation = UUID().uuidString
+  /// How many of today's items were finished when this was read; nil when that couldn't be counted.
+  var finishedToday: Int? = nil
 
   static func nextMidnight(after date: Date, calendar: Calendar = .current) -> Date? {
     calendar.dateInterval(of: .day, for: date)?.end
@@ -72,6 +74,14 @@ struct TodayChecklistSnapshot: Codable, Equatable {
     }.map { $0.0 }
   }
 
+  /// Items finished today, or nil once the day this was counted on is over.
+  func finished(now: Date, calendar: Calendar = .current) -> Int? {
+    guard let read = parseDate(generatedAt), calendar.isDate(read, inSameDayAs: now) else {
+      return nil
+    }
+    return finishedToday
+  }
+
   /// The nearest task deadline after today and within the lookahead, if any: the one quiet line
   /// that says something is coming up. Reminders are not deadlines.
   func comingUp(now: Date, calendar: Calendar = .current) -> TodayChecklistItem? {
@@ -90,8 +100,14 @@ struct TodayChecklistSnapshot: Codable, Equatable {
   }
 
   /// The same snapshot without one item, after it was checked off.
-  func removing(id: String, kind: TodayChecklistItem.Kind) -> TodayChecklistSnapshot {
+  func removing(id: String, kind: TodayChecklistItem.Kind, now: Date = Date())
+    -> TodayChecklistSnapshot
+  {
     var next = self
+    // Only an item on today's list becomes one of today's stones.
+    if rows(now: now).contains(where: { $0.item.id == id && $0.item.kind == kind }) {
+      next.finishedToday = finished(now: now).map { $0 + 1 }
+    }
     next.items.removeAll { $0.id == id && $0.kind == kind }
     return next
   }

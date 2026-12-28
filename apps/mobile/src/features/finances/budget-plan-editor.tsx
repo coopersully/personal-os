@@ -25,14 +25,9 @@ import { TextRow } from "./account-editor";
 import { approveBudget } from "./budget-amounts";
 import { BudgetPlanPhone } from "./budget-plan-phone";
 import { firstBudget, withCushion, withRowAmount } from "./budget-rows";
-import {
-  amountCents,
-  budgetMonth,
-  monthName,
-  useCurrentSession,
-  writeFailure,
-} from "./budget-write";
+import { amountCents, budgetMonth, monthName, writeFailure } from "./budget-write";
 import { MoneyCreateWaiting } from "./create-page";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { bandLabel, bandOf } from "./money-pictures";
@@ -426,7 +421,7 @@ function PlanForm({
       if (saved.status === "proposed") {
         actionToast(
           `Version ${saved.version} saved as a proposal. Approve it to make it active.`,
-        ).success({
+        ).unseen({
           id,
         });
         router.replace({

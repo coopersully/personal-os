@@ -246,7 +246,7 @@ Owners can create Finances-only invitations since December 23. The
 [checklist](../per-person-access.md) covers the clients, agents and alerts. Keep direct grant expansion
 and live downgrades of connected accounts disabled. First let owners identify their own connections and
 confirm a safe disconnect. I1 must recheck
-[account grants and revision](../../../apps/api/src/account-entitlements.ts) at dispatch.
+[account grants and revision](../../../apps/api/src/auth/account-entitlements.ts) at dispatch.
 Browser, device, background delivery, MCP and export acceptance remain open.
 
 - [ ] Bind the invite’s workspace grants atomically at redemption. Intersect sessions and agent scopes with current entitlements on each request and dispatch. Test both invitation paths, visibility edits and stale credentials. A Finances-only user can edit personal upkeep but gets no Calendar data through API, links, search, Today, notifications, MCP or export.

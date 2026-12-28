@@ -3,13 +3,13 @@ import { type AccessScope, financeLedgerChallengeChecks } from "@personal-os/dom
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { AppError, errorResponse } from "../errors.js";
+import type { createFinanceActionService } from "../finance/action-service.js";
 import type { createFinanceBudgetPolicyService } from "../finance/budget-policy-service.js";
+import type { FinanceMaintenanceService } from "../finance/maintenance-service.js";
+import type { FinancePeriodReviewService } from "../finance/period-review-service.js";
 import type { createFinancePositionService } from "../finance/position-service.js";
-import type { createFinanceActionService } from "../finance-action-service.js";
-import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
-import type { FinancePeriodReviewService } from "../finance-period-review-service.js";
-import type { createFinanceService } from "../finance-service.js";
-import type { FinanceStatusService } from "../finance-status-service.js";
+import type { createFinanceService } from "../finance/service.js";
+import type { FinanceStatusService } from "../finance/status-service.js";
 import type { AppEnv } from "../types.js";
 import { registerFinanceRoutes } from "./finances.js";
 
@@ -163,6 +163,8 @@ describe("finance routes", () => {
     let scopes = new Set<AccessScope>(["finances:read"]);
     const position = { revision: "position-1" };
     const readPosition = vi.fn(async () => position);
+    const leftToSpend = { amountCents: 42_000, untilDate: "2026-09-30", unavailableReason: null };
+    const getLeftToSpend = vi.fn(async () => leftToSpend);
     app.use("*", async (context, next) => {
       context.set("principal", {
         actorId: id,
@@ -181,7 +183,7 @@ describe("finance routes", () => {
         typeof createFinancePositionService
       >,
       financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
-      finances: {} as ReturnType<typeof createFinanceService>,
+      finances: { getLeftToSpend } as unknown as ReturnType<typeof createFinanceService>,
       mutationContext: (context) => ({
         principal: context.get("principal"),
         requestId: context.get("requestId"),
@@ -194,12 +196,18 @@ describe("finance routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    await expect(response.json()).resolves.toEqual({ position });
+    await expect(response.json()).resolves.toEqual({
+      position,
+      leftToSpend,
+    });
+    expect(getLeftToSpend).toHaveBeenCalledWith(id);
     expect(readPosition).toHaveBeenCalledWith(id, {
       accountIds: [id],
       from: "2026-09-01",
       through: "2026-09-30",
     });
+
+    readPosition.mockClear();
 
     const foreignTenant = await app.request(
       `/v1/finances/position?from=2026-09-01&through=2026-09-30&userId=22222222-2222-4222-8222-222222222222`,
@@ -207,14 +215,14 @@ describe("finance routes", () => {
     const reversed = await app.request("/v1/finances/position?from=2026-10-01&through=2026-09-30");
     expect(foreignTenant.status).toBe(400);
     expect(reversed.status).toBe(400);
-    expect(readPosition).toHaveBeenCalledTimes(1);
+    expect(readPosition).not.toHaveBeenCalled();
 
     scopes = new Set<AccessScope>(["finances:write"]);
     const missingReadScope = await app.request(
       "/v1/finances/position?from=2026-09-01&through=2026-09-30",
     );
     expect(missingReadScope.status).toBe(403);
-    expect(readPosition).toHaveBeenCalledTimes(1);
+    expect(readPosition).not.toHaveBeenCalled();
   });
 
   it("registers scoped budget policy reads and normalizes list pagination", async () => {

@@ -24,7 +24,7 @@ export function journeyTaskTitle(accountKey: string): string {
   if (!title) throw new Error(`No journey task is seeded for ${accountKey}.`);
   return title;
 }
-/** Mirrors `fixtureId(account, 201)` in apps/api/src/qa-fixtures.ts. */
+/** Mirrors `fixtureId(account, 201)` in apps/api/src/qa/fixtures.ts. */
 export function journeyTaskId(accountId: string): string {
   return `${accountId.slice(0, 8)}-0000-4000-8000-${(201).toString(16).padStart(12, "0")}`;
 }

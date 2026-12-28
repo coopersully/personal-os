@@ -24,7 +24,9 @@ export function ownedBalance(account: FinanceAccountList["accounts"][number]) {
 }
 
 const waiting = (failed: boolean, subject: string): PictureProps => ({
-  palette: picturePalette.fog,
+  palette: failed ? picturePalette.fog : picturePalette.checking,
+  waiting: !failed,
+  titleSize: failed ? undefined : "small",
   title: failed ? "I couldn’t load your accounts" : `Adding up ${subject}`,
   art: () => null,
   artHeight: netWorthArtHeight,

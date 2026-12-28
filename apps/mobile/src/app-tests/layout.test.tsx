@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import RootLayout from "../app/_layout";
+import RootLayout, { ErrorBoundary } from "../app/_layout";
 
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -24,6 +24,7 @@ vi.mock("../components/launch-mark", () => ({
     ),
   LaunchMarkStill: () => null,
 }));
+vi.mock("../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => ({
   ...(await import("../../test/native")),
   Platform: { OS: "ios" },
@@ -69,7 +70,7 @@ vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("expo-router", () => ({
   Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {
     Protected: ({ guard, children }: PropsWithChildren<{ guard: boolean }>) =>
-      guard ? <>{children}</> : null,
+      guard ? children : null,
     Screen: ({ name, options }: { name: string; options: unknown }) => {
       h.options[name] = options;
       return <span data-testid="route">{name}</span>;
@@ -81,6 +82,15 @@ afterEach(() => {
   vi.clearAllMocks();
   h.mounts = [];
 });
+it("offers another try when a screen fails to draw, instead of closing the app", () => {
+  const retry = vi.fn(async () => {});
+  render(<ErrorBoundary retry={retry} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("This page couldn’t open");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+});
+
 it("blocks protected routes while checking or offline and reports failed retries through Sonner", async () => {
   h.status = "checking";
   const { rerender } = render(<RootLayout />);
@@ -158,4 +168,24 @@ it("hides the bar of a page with its own header before the page mounts", () => {
   expect(shown("finance-cashflow", { view: "add-bill" })).toBe(false);
   expect(shown("task-browser", { projectId: "a" })).toBe(false);
   expect(shown("tasks/plan", {})).toBe(false);
+});
+it("leaves a swipe across a decision to its card, not to the way back", () => {
+  h.status = "signedIn";
+  h.user = { id: "one" };
+  render(<RootLayout />);
+  const asking = ["mail", "tasks", "calendar", "finances"].map((name) => `${name}/decisions`);
+  for (const name of [
+    ...asking,
+    "reviews",
+    "finances/payday",
+    "tasks/agent",
+    "tasks/plan",
+    "settings",
+  ]) {
+    const options = h.options[name];
+    expect(
+      typeof options === "function" ? options({ route: { params: {} } }) : options,
+      name,
+    ).toMatchObject({ fullScreenGestureEnabled: false });
+  }
 });

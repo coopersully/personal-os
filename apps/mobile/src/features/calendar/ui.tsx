@@ -1,15 +1,13 @@
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
-import { createContext, type PropsWithChildren, useContext } from "react";
+import { createContext, type PropsWithChildren } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Copy as SharedCopy } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
-import { Arrive } from "../../components/motion";
-import { RecordRow } from "../../components/record-row";
 import { Segments as SharedSegments } from "../../components/segments";
-import { radius, spacing, useTheme } from "../../theme";
 import { eventPlace, eventTimeLabel, fallbackEventColor } from "./logic";
+import { rememberOccurrence } from "./opened-occurrence";
 
 export type CalendarsById = ReadonlyMap<string, Calendar>;
 
@@ -17,7 +15,11 @@ export function eventColor(event: CalendarEvent, calendars: CalendarsById) {
   return calendars.get(event.calendarId)?.color ?? fallbackEventColor;
 }
 
+/** The line that marks the present moment in a day. */
+export const nowColor = "#d4005a";
+
 export function openEvent(event: CalendarEvent) {
+  rememberOccurrence(event);
   router.push({ pathname: "/calendar-event", params: { id: event.id } });
 }
 
@@ -49,50 +51,13 @@ export function CalendarDot({ color }: { color: string }) {
   );
 }
 
-export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
-  const t = useTheme();
-  return (
-    <Arrive
-      style={{
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: rows ? 2 : spacing.lg,
-        gap: rows ? 0 : spacing.md,
-      }}
-    >
-      {children}
-    </Arrive>
-  );
-}
+export { Card } from "../../components/card";
 
 export function Copy({ children }: PropsWithChildren) {
   return <SharedCopy secondary>{children}</SharedCopy>;
 }
 
 export { SectionTitle } from "../../components/copy";
-
-export function EventRow({
-  event,
-  day,
-  timeZone,
-  calendars,
-}: {
-  event: CalendarEvent;
-  day: LocalDate;
-  timeZone: string;
-  calendars: CalendarsById;
-}) {
-  const open = useContext(CalendarEventNavigation);
-  return (
-    <RecordRow
-      title={event.title}
-      subtitle={eventSummary(event, day, timeZone, calendars)}
-      leading={<CalendarDot color={eventColor(event, calendars)} />}
-      onPress={() => open(event)}
-    />
-  );
-}
 
 export function Segments<T extends string>(props: {
   value: T;

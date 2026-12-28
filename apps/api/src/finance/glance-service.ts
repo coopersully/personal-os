@@ -3,31 +3,30 @@ import {
   financeCategories,
   financeGlanceVerdicts,
   financeGoals,
-  financeOnboardingStates,
-  financeProviderItems,
+  financePlanningEvidence,
   financesWorkspaceSettings,
   users,
   workspaceDecisionDeferrals,
 } from "@personal-os/database";
 import {
+  dateIn,
   type FinanceGlance,
   type FinanceGlanceBudgetLine,
   type FinanceGlanceNeedsYou,
   financeGlanceNeedsYouSchema,
   financeGlanceSchema,
-  localDateAt,
-  localDateToIso,
-  projectFinanceGlanceVerdict,
+  selectFinanceGlanceBillsToPayday,
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
   selectFinanceGlanceNextBill,
   selectFinanceGlanceQuestion,
 } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
-import type { createFinanceService } from "../finance-service.js";
 import { transactionWithRetry } from "../transaction-retry.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
+import { readFinanceGlanceVerdict } from "./glance-verdict.js";
+import type { createFinanceService } from "./service.js";
 
 type BudgetStatusReader = Pick<
   ReturnType<typeof createFinanceService>,
@@ -78,10 +77,7 @@ export function createFinanceGlanceService({
                   and(
                     eq(workspaceDecisionDeferrals.userId, userId),
                     eq(workspaceDecisionDeferrals.workspace, "finances"),
-                    eq(
-                      workspaceDecisionDeferrals.planningDate,
-                      localDateToIso(localDateAt(at, owner.timeZone)),
-                    ),
+                    eq(workspaceDecisionDeferrals.planningDate, dateIn(owner.timeZone, at)),
                   ),
                 )
             : [];
@@ -116,15 +112,12 @@ export function createFinanceGlanceService({
             .select({ timeZone: users.planningTimezone })
             .from(users)
             .where(eq(users.id, userId));
-          const onboarding = await tx
-            .select({ completedAt: financeOnboardingStates.completedAt })
-            .from(financeOnboardingStates)
-            .where(eq(financeOnboardingStates.userId, userId));
-          const items = await tx
-            .select()
-            .from(financeProviderItems)
-            .where(eq(financeProviderItems.userId, userId));
           const goals = await tx.select().from(financeGoals).where(eq(financeGoals.userId, userId));
+          const statements = await tx
+            .selectDistinct({ goalId: financePlanningEvidence.goalId })
+            .from(financePlanningEvidence)
+            .where(eq(financePlanningEvidence.userId, userId));
+          const confirmedGoals = new Set(statements.map((row) => row.goalId));
           const settings = await tx
             .select({ chosen: financesWorkspaceSettings.financeGlanceCategoryIds })
             .from(financesWorkspaceSettings)
@@ -140,17 +133,6 @@ export function createFinanceGlanceService({
             .where(eq(financeCategories.userId, userId));
           const planContext = await readBudgetPlanContext(tx, userId, at);
           const attention = await readFinanceAttentionSnapshot(db, userId, at, tx);
-          const itemsById = new Map(items.map((item) => [item.id, item]));
-          // Only a bank connection that failed in a way reconnecting repairs asks for sign-in.
-          // An account's own needs_reauth status also covers a Plaid link not yet completed.
-          const reconnectInstitutions = facts.synced
-            .filter(
-              (account) =>
-                account.includeInPlanning &&
-                account.providerItemRecordId !== null &&
-                itemsById.get(account.providerItemRecordId)?.syncRecovery === "reconnect",
-            )
-            .map((account) => account.institution);
           // The bill list for the next bill; the amount comes from Safe to spend's forecast.
           const leftToSpend = basis.left;
           const accountCurrencies = new Map(
@@ -164,14 +146,7 @@ export function createFinanceGlanceService({
                 : null,
             ]),
           );
-          const verdict = projectFinanceGlanceVerdict({
-            asOf,
-            // Not set up means onboarding is unfinished and no bank was ever connected.
-            setUp: Boolean(onboarding[0]?.completedAt) || facts.synced.length > 0,
-            reconnectInstitutions,
-            leftToSpend,
-            unreconciledAccounts: basis.unreconciledAccounts,
-          });
+          const verdict = await readFinanceGlanceVerdict(tx, userId, basis);
           // One row per person: a different state moves the stored one to previous_state.
           const [changed] = await tx
             .insert(financeGlanceVerdicts)
@@ -200,6 +175,7 @@ export function createFinanceGlanceService({
             timeZone: owner?.timeZone,
             verdict,
             leftToSpend,
+            depositBeforePayday: basis.depositBeforePayday,
             billCurrencies,
             planContext,
             categories,
@@ -209,7 +185,9 @@ export function createFinanceGlanceService({
               goals.map((row) => ({
                 id: row.id,
                 name: row.name,
-                currentAmountCents: row.currentAmount,
+                // A new goal is stored at zero. That is an amount only once someone confirms it.
+                currentAmountCents:
+                  row.currentAmount || confirmedGoals.has(row.id) ? row.currentAmount : null,
                 targetAmountCents: row.targetAmount,
                 deadline: row.deadline,
                 priority: row.priority,
@@ -264,6 +242,12 @@ export function createFinanceGlanceService({
           read.verdict,
           read.asOf,
           read.billCurrencies,
+        ),
+        billsToPayday: selectFinanceGlanceBillsToPayday(
+          read.leftToSpend,
+          read.verdict,
+          read.asOf,
+          read.depositBeforePayday,
         ),
         openQuestions: read.openQuestions,
         goal: read.goal,

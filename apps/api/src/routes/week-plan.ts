@@ -5,8 +5,8 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import type { createWeekPlanService } from "../today/week-plan-service.js";
 import type { AppEnv, Principal } from "../types.js";
-import type { createWeekPlanService } from "../week-plan-service.js";
 import { parseBody, requireScope } from "./support.js";
 
 /**

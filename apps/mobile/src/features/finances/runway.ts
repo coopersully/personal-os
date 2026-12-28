@@ -1,4 +1,6 @@
 import {
+  addDays,
+  dayNumber,
   type FinanceGlance,
   type FinanceIncomeStream,
   type FinancePayday,
@@ -9,11 +11,6 @@ import {
   financeSetupOccurrencesBetween,
 } from "@personal-os/domain";
 import { formatLocalDate } from "./presentation";
-
-const day = 86_400_000;
-const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / day;
-export const addDays = (date: string, days: number) =>
-  new Date((dayNumber(date) + days) * day).toISOString().slice(0, 10);
 
 export type RunwayBill = { name: string; date: string; cents: number };
 
@@ -342,9 +339,9 @@ type Verdict = Pick<
 >;
 export type OverviewWords = {
   tone: "okay" | "tight" | "fog";
+  /** The page's summary in a few words. */
   title: string;
-  figure?: string;
-  detail?: string;
+  detail: string;
 };
 
 const sentence = (text: string | null) => (text ? `${text}.` : "");
@@ -407,8 +404,8 @@ export function overviewWords(
         left.untilDate > today
           ? `It’s tight until ${dayInTitle(left.untilDate, today)}`
           : "It’s tight until your paycheck arrives",
-      figure: financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "up"),
       detail: words(
+        financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "up"),
         kept ? "below the minimum you keep, before payday." : "short before payday, after bills.",
         glance.reason?.includes("below zero") ? sentence(glance.reason) : "",
         rest,
@@ -419,15 +416,15 @@ export function overviewWords(
   const each = days > 1 ? Math.floor(left.amountCents / days / 100) * 100 : 0;
   return {
     tone: "okay",
-    title: glance.headline,
-    figure: financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "down"),
+    title: `${financeGlanceMoneyWords(left.amountCents, glance.currencyCode, "down")} until ${
+      left.untilDate > today ? "payday" : "your paycheck arrives"
+    }`,
     detail: words(
+      `${glance.headline}.`,
       // The drawing writes the day; without one the words have to.
-      left.untilDate <= today
-        ? "to spend until your paycheck arrives."
-        : placed
-          ? "to spend by payday."
-          : `to spend by payday, ${financeGlanceDayWords(left.untilDate, today)}.`,
+      left.untilDate > today && !placed
+        ? `Payday is ${financeGlanceDayWords(left.untilDate, today)}.`
+        : "",
       each > 0 ? `That’s ${wholeMoney(each, glance.currencyCode)} a day.` : "",
       rest,
     ),

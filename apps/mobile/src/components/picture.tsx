@@ -2,13 +2,17 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react"
 import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { motion, tabular } from "../theme";
-import { Arrived, motionIsStill, playMotion } from "./motion";
+import { useLongWait } from "./long-wait";
+import { KeyElement, motionIsStill, playMotion } from "./motion";
 import type { PicturePalette } from "./picture-palette";
+import { Pulse } from "./pulse";
 
 /** Drawings are designed on a 390-point-wide canvas and scale with the phone. */
 export const pictureWidth = 390;
 /** How far the rounded page below covers the drawing. Keep labels above this band. */
 export const pictureOverlap = 26;
+/** How much sky a page's drawing takes under its one-line title, the same in every workspace. */
+export const summaryArtHeight = 210;
 
 /** A part of the drawing that opens something, in the drawing's own coordinates. */
 export type PictureSpot = {
@@ -25,8 +29,13 @@ export type PictureProps = {
   palette: PicturePalette;
   /** A way back, above the title. */
   lead?: ReactNode;
-  /** What the drawing says, as a sentence. It is the page's heading. */
+  /** What the drawing says, as a sentence. It is the page's heading. Empty when the page has one. */
   title: string;
+  /**
+   * The page is still loading: bars stand where the words will be, on the page's own sky, and
+   * `title` is only what VoiceOver says.
+   */
+  waiting?: boolean | undefined;
   /** "small" for a title that only names the big number under it. */
   titleSize?: "small" | undefined;
   /** One big number under the title, already formatted. */
@@ -38,6 +47,8 @@ export type PictureProps = {
   art: ReactNode | ((height: number) => ReactNode);
   /** A drawing given as a function can be drawn at any height, so a short phone gets a lower one. */
   artHeight: number;
+  /** How far the drawing starts up behind the words, for a title of one line. */
+  tuck?: number | undefined;
   /** Everything the drawing shows, in words, when the title and detail don't already say it. */
   artLabel?: string | undefined;
   /** Parts to tap. Their labels are how VoiceOver reads the drawing. */
@@ -96,43 +107,87 @@ function FadingSky({ palette, onDone }: { palette: PicturePalette; onDone: () =>
   );
 }
 
+/** Bars as tall as the sentence and the line under it, in the sky's own ink. */
+function WaitingWords({ ink, label, figure }: { ink: string; label: string; figure: boolean }) {
+  const long = useLongWait();
+  const bar = (width: `${number}%`, height: number, marginTop: number, opacity: number) => (
+    <View
+      key={width}
+      style={{
+        width,
+        height,
+        marginTop,
+        opacity,
+        borderRadius: height / 2,
+        backgroundColor: ink,
+      }}
+    />
+  );
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={long ? `${label}. Still loading…` : label}
+      accessibilityState={{ busy: true }}
+    >
+      <Pulse>
+        {figure
+          ? [bar("38%", 14, 3, 0.16), bar("56%", 42, 10, 0.2), bar("70%", 14, 11, 0.14)]
+          : [bar("68%", 28, 4, 0.2), bar("48%", 14, 14, 0.14)]}
+      </Pulse>
+      {/* It takes the place of the space under the bars, so the page doesn't move. */}
+      <View style={{ height: 0 }}>
+        {long && (
+          <Text maxFontSizeMultiplier={1.6} style={{ color: ink, fontSize: 14, marginTop: 10 }}>
+            Still loading…
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 /** The sky, the sentence and the drawing. `PictureScreen` puts it at the top of a page. */
 export function Picture({
   palette,
   lead,
   title,
+  waiting = false,
   titleSize,
   figure,
   detail,
   actions,
   art,
   artHeight,
+  tuck = 0,
   artLabel,
   spots,
   inset = 0,
-}: PictureProps & { inset?: number }) {
-  const { width, height: windowHeight } = useWindowDimensions();
+  width: artWidth,
+}: PictureProps & {
+  inset?: number;
+  /** The drawing's width, in the middle of the sky. The window's when left out. */
+  width?: number;
+}) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const width = artWidth ?? windowWidth;
   const scale = Math.min(width / pictureWidth, 1.4);
   // Keeps the tabs under the drawing above the round button on a 667-point-high phone.
   const canvas =
     typeof art === "function" && windowHeight < 700 ? Math.round(artHeight * 0.64) : artHeight;
-  // When the drawing takes the place of the plain sky, the sky changes and the new words arrive.
-  const drawn = !!art;
-  const [shown, setShown] = useState({ drawn, palette });
+  // Once the page knows what to say, the sky it waited under clears away over the new one.
+  const known = !waiting && !!art;
+  const [shown, setShown] = useState({ known, palette });
   const [fading, setFading] = useState<PicturePalette | null>(null);
-  const [changes, setChanges] = useState(0);
   if (
-    shown.drawn !== drawn ||
+    shown.known !== known ||
     shown.palette.top !== palette.top ||
     shown.palette.bottom !== palette.bottom
   ) {
-    setShown({ drawn, palette });
-    if (drawn && !shown.drawn && !motionIsStill()) {
+    setShown({ known, palette });
+    if (known && !shown.known && shown.palette.top !== palette.top && !motionIsStill())
       setFading(shown.palette);
-      setChanges(changes + 1);
-    }
   }
-  const Words = changes ? Arrived : View;
   return (
     <View style={{ paddingTop: inset + 16 }}>
       {/* A pull shows more sky, not a strip of page above it. */}
@@ -148,20 +203,24 @@ export function Picture({
       />
       <Sky palette={palette} />
       {fading && <FadingSky palette={fading} onDone={() => setFading(null)} />}
-      <Words key={changes} style={{ paddingHorizontal: 18 }}>
-        {lead}
-        <Text
-          accessibilityRole="header"
-          maxFontSizeMultiplier={1.6}
-          style={{
-            color: palette.ink,
-            ...(titleSize === "small"
-              ? { fontSize: 16, lineHeight: 20 }
-              : { fontSize: 33, lineHeight: 36, fontWeight: "700", letterSpacing: -0.9 }),
-          }}
-        >
-          {title}
-        </Text>
+      <View style={{ paddingHorizontal: 18 }}>{lead}</View>
+      <KeyElement ready={!waiting} style={{ paddingHorizontal: 18, zIndex: tuck ? 1 : undefined }}>
+        {waiting ? (
+          <WaitingWords ink={palette.ink} label={title} figure={titleSize === "small"} />
+        ) : title ? (
+          <Text
+            accessibilityRole="header"
+            maxFontSizeMultiplier={1.6}
+            style={{
+              color: palette.ink,
+              ...(titleSize === "small"
+                ? { fontSize: 16, lineHeight: 20 }
+                : { fontSize: 33, lineHeight: 36, fontWeight: "700", letterSpacing: -0.9 }),
+            }}
+          >
+            {title}
+          </Text>
+        ) : null}
         {!!figure && (
           <Text
             maxFontSizeMultiplier={1.4}
@@ -189,9 +248,15 @@ export function Picture({
             {detail}
           </Text>
         )}
-        {actions}
-      </Words>
-      <View style={{ marginTop: 12 }}>
+      </KeyElement>
+      {/* A button holds still while the words above it pop. */}
+      {!!actions && <View style={{ paddingHorizontal: 18 }}>{actions}</View>}
+      <KeyElement
+        ready={!waiting}
+        after={motion.step * 2}
+        wide
+        style={{ marginTop: 12 - tuck * scale }}
+      >
         <View
           pointerEvents="none"
           accessible={!!artLabel}
@@ -227,7 +292,7 @@ export function Picture({
             })}
           />
         ))}
-      </View>
+      </KeyElement>
     </View>
   );
 }

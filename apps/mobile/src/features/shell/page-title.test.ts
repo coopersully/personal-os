@@ -14,6 +14,12 @@ it("names shared pages plainly in a browser and qualifies them in the Mac app", 
   expect(shellPageTitle("/calendar/decisions", false)).toBe("Decisions");
 });
 
+it("names the detailed Finance pages the web host draws", () => {
+  expect(shellPageTitle("/finances/cashflow", false)).toBe("Cash flow");
+  expect(shellPageTitle("/finances/setup", false)).toBe("Financial profile");
+  expect(shellPageTitle("/finances/automations", true)).toBe("Finances Automations");
+});
+
 it("titles workspaces without pages and leaves editors and detail screens untitled", () => {
   expect(shellPageTitle("/", false)).toBe("Today");
   expect(shellPageTitle("/today", true)).toBe("Today");
@@ -24,4 +30,21 @@ it("titles workspaces without pages and leaves editors and detail screens untitl
   expect(shellPageTitle("/calendar/week", false)).toBeNull();
   expect(shellPageTitle("/task-editor", true)).toBeNull();
   expect(shellPageTitle("/constructor", false)).toBeNull();
+});
+
+it.each([
+  ["/reviews", "Decisions"],
+  ["/calendar/agent", "Calendar agent"],
+  ["/tasks/agent", "Tasks agent"],
+  ["/mail/managed", "Mail"],
+])("names %s, which draws no title of its own", (path, title) => {
+  expect(shellPageTitle(path, false)).toBe(title);
+  expect(shellPageTitle(path, true)).toBe(title);
+});
+
+it("names the Mail view that is open instead of always saying Inbox", () => {
+  expect(shellPageTitle("/mail", false, "starred")).toBe("Starred");
+  expect(shellPageTitle("/mail", false, "drafts")).toBe("Drafts");
+  expect(shellPageTitle("/mail", false, "unknown")).toBe("Inbox");
+  expect(shellPageTitle("/mail", false)).toBe("Inbox");
 });

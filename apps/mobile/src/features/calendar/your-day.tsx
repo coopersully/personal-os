@@ -57,7 +57,8 @@ export function YourDayScreen() {
   const [picking, setPicking] = useState(false);
   const [width, setWidth] = useState(pictureWidth);
   const rituals = useQuery({
-    queryKey: ["calendar", owner, "day-rituals"],
+    // The Rituals page's own read, so a check-in moved there is moved here too.
+    queryKey: ["personal-rituals", owner, "definitions"],
     queryFn: () => api.listRituals(),
     enabled: !!owner,
     // The page is about work hours; the check-ins beside them are a bonus.

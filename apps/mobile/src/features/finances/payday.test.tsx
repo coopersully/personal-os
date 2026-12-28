@@ -3,8 +3,10 @@ import type { FinancePayday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { FinancePaydayScreen, PaycheckQuestion, PaydayRow } from "./payday";
+import { DecisionStack, decideOwn } from "../decisions/decision-stack";
+import { FinancePaydayScreen, PaydayRow, PaydayUnread, usePaycheckDecisions } from "./payday";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -198,17 +200,16 @@ it("says plainly when it is waiting, can't tell or has nothing to ask", async ()
   expect(screen.getByText(/No goal needs part of this paycheck/)).toBeTruthy();
 });
 
-it("stays on Overview while a paycheck has questions, a hold or a skipped goal", async () => {
+it("stays on Overview for a hold or a skipped goal, and leaves questions to the stack", async () => {
   open({ decisions: [card] }, <PaydayRow />);
-  fireEvent.click(await screen.findByText("Harbor payroll arrived"));
-  expect(screen.getByText("1 goal could use some of it")).toBeTruthy();
-  expect(h.navigate).toHaveBeenCalledWith("/finances/payday");
+  await waitFor(() => expect(h.api.getFinancePayday).toHaveBeenCalledOnce());
+  expect(screen.queryByText("Payday")).toBeNull();
   cleanup();
   // The hold outlives its paycheck's questions, and stays reachable.
   open({ holds: [hold], paycheck: null, state: "waiting" }, <PaydayRow />);
   fireEvent.click(await screen.findByText("Holding for 1 goal"));
   expect(screen.getByText("$200.00")).toBeTruthy();
-  expect(h.navigate).toHaveBeenCalledTimes(2);
+  expect(h.navigate).toHaveBeenCalledExactlyOnceWith("/finances/payday");
   cleanup();
   open({ settled: [{ ...card, revision: 1, status: "declined" }] }, <PaydayRow />);
   await screen.findByText("1 goal skipped");
@@ -216,7 +217,6 @@ it("stays on Overview while a paycheck has questions, a hold or a skipped goal",
   open({ settled: [{ ...card, revision: 2, status: "moved" }] }, <PaydayRow />);
   await waitFor(() => expect(h.api.getFinancePayday).toHaveBeenCalledTimes(4));
   expect(screen.queryByText("Payday")).toBeNull();
-  expect(screen.queryByText("Harbor payroll arrived")).toBeNull();
 });
 
 const suggestedPaycheck = {
@@ -230,10 +230,19 @@ const suggestedPaycheck = {
   nextDate: "2026-12-25",
 };
 
+function PaycheckQuestion() {
+  return (
+    <>
+      <PaydayUnread />
+      <DecisionStack decisions={usePaycheckDecisions()} decide={decideOwn} />
+    </>
+  );
+}
+
 it("asks once whether a deposit is the paycheck and confirms it with one toast", async () => {
   open({ paycheck: null, state: "unavailable", suggestedPaycheck }, <PaycheckQuestion />);
   await screen.findByText("Is this your paycheck?");
-  expect(screen.getByText("Harbor payroll, every other Friday")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Yes, that’s it:/ })).toBeTruthy();
   h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "active" });
   h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck: null });
   await press(/^Yes, that’s it:/);
@@ -250,6 +259,43 @@ it("asks once whether a deposit is the paycheck and confirms it with one toast",
   );
   expect(screen.queryByText("Harbor payroll is your pay")).toBeNull();
   await waitFor(() => expect(screen.queryByText("Is this your paycheck?")).toBeNull());
+});
+
+it("asks whether a changed paycheck is the new pay, or was just this once", async () => {
+  const changedPaycheck = {
+    incomeStreamId: "00000000-0000-4000-8000-000000000041",
+    revision: 4,
+    name: "Harbor payroll",
+    transactionId: "00000000-0000-4000-8000-000000000051",
+    expectedCents: 300_000,
+    amountCents: 360_000,
+    receivedDate: "2026-12-11",
+  };
+  for (const [answer, newUsual, said] of [
+    [/^Yes, from now on:/, true, "Your pay is now $3,600"],
+    [/^Just this once:/, false, "Your usual pay stays $3,000"],
+  ] as const) {
+    open({ paycheck: null, state: "waiting", changedPaycheck }, <PaycheckQuestion />);
+    await screen.findByText("Is $3,600 your new pay?");
+    expect(screen.getByText(/paid \$3,600 on Dec 11\. It’s usually \$3,000\./)).toBeTruthy();
+    h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "active" });
+    h.api.getFinancePayday.mockResolvedValue({ ...base, changedPaycheck: null });
+    await press(answer);
+    await waitFor(() =>
+      expect(h.api.updateFinanceIncomeStream).toHaveBeenLastCalledWith(
+        changedPaycheck.incomeStreamId,
+        {
+          expectedRevision: 4,
+          status: "active",
+          paycheck: { transactionId: changedPaycheck.transactionId, newUsual },
+        },
+      ),
+    );
+    await waitFor(() => expect(JSON.stringify(h.toast.success.mock.calls)).toContain(said));
+    expect(screen.queryByText(said)).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Is $3,600 your new pay?")).toBeNull());
+    cleanup();
+  }
 });
 
 it("explains that pay landing in savings isn’t money to spend", async () => {

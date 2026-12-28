@@ -5,7 +5,7 @@ import { createTwilioConnector } from "@personal-os/connectors";
 import { textingConsentVersion } from "@personal-os/domain";
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import type { createTextingService } from "../texting-service.js";
+import type { createTextingService } from "../texting/service.js";
 import type { AppEnv } from "../types.js";
 import { registerTextingRoutes } from "./texting.js";
 

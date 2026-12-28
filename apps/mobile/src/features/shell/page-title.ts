@@ -30,7 +30,13 @@ const pageNames: Record<string, Record<string, string>> = {
     planning: "Planning",
     manage: "Manage",
     chat: "Chat",
+    cashflow: "Cash flow",
+    wealth: "Wealth",
+    subscriptions: "Subscriptions",
+    automations: "Automations",
+    setup: "Financial profile",
   },
+  notes: { index: "Recent", pages: "Pages", collections: "Collections", trash: "Trash" },
 };
 
 const macNames: Record<string, Record<string, string>> = {
@@ -60,6 +66,17 @@ const macNames: Record<string, Record<string, string>> = {
     planning: "Financial Planning",
     manage: "Manage Finances",
     chat: "Finances Chat",
+    cashflow: "Cash Flow",
+    wealth: "Wealth",
+    subscriptions: "Subscriptions",
+    automations: "Finances Automations",
+    setup: "Financial Profile",
+  },
+  notes: {
+    index: "Recent Notes",
+    pages: "Note Pages",
+    collections: "Note Collections",
+    trash: "Notes Trash",
   },
 };
 
@@ -69,13 +86,33 @@ const workspaceNames: Record<string, string> = {
   tasks: "Tasks",
   mail: "Mail",
   finances: "Finances",
+  notes: "Notes",
   messages: "Messages",
   settings: "Settings",
   "agent-chat": "Agent Chat",
 };
 
+/** Pages outside the workspace tabs that draw no title of their own, named as on the iPhone. */
+const standaloneNames: Record<string, string> = {
+  "/reviews": "Decisions",
+  "/calendar/agent": "Calendar agent",
+  "/tasks/agent": "Tasks agent",
+  "/mail/managed": "Mail",
+};
+
+const mailViews: Record<string, string> = {
+  unread: "Unread",
+  starred: "Starred",
+  snoozed: "Snoozed",
+  sent: "Sent",
+  drafts: "Drafts",
+};
+
 /** The title for a location, or null where the page draws its own (editors, detail screens). */
-export function shellPageTitle(path: string, mac: boolean): string | null {
+export function shellPageTitle(path: string, mac: boolean, view?: string): string | null {
+  // Mail keeps its folders at one address, told apart by `view`.
+  if (path === "/mail" && view && Object.hasOwn(mailViews, view)) return mailViews[view] as string;
+  if (Object.hasOwn(standaloneNames, path)) return standaloneNames[path] as string;
   const [first = "", second] = path.split("/").filter(Boolean);
   const workspace = path === "/" ? "today" : first;
   if (second === "messages" && workspace in workspaceNames)

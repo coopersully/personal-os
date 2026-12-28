@@ -19,7 +19,6 @@ export function ritualDeviceId() {
 }
 export const readRitualState = () =>
   isDesktop() ? invoke<RitualState>("ritual_state") : api.getCurrentRitual();
-export const openCurrentRitual = () => (isDesktop() ? invoke("ritual_open") : Promise.resolve());
 function nativeRitualMutations() {
   return createRitualsApiClient(<T>(path: string, init?: RequestInit) =>
     invoke<T>("ritual_mutate", {

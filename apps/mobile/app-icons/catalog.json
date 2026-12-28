@@ -1,0 +1,18 @@
+[
+  { "id": "Graphite", "label": "Graphite" },
+  { "id": "Paper", "label": "Paper" },
+  { "id": "Black", "label": "Black" },
+  { "id": "Walnut", "label": "Walnut" },
+  { "id": "Blueprint", "label": "Blueprint" },
+  { "id": "CloseUp", "label": "Close-up" },
+  { "id": "Instrument", "label": "Instrument" },
+  { "id": "FourLines", "label": "Four lines" },
+  { "id": "Fingerprint", "label": "Fingerprint" },
+  { "id": "Keycap", "label": "Keycap" },
+  { "id": "Sunrise", "label": "Sunrise" },
+  { "id": "Moon", "label": "Moon" },
+  { "id": "Mail", "label": "Mail" },
+  { "id": "Tasks", "label": "Tasks" },
+  { "id": "Calendar", "label": "Calendar" },
+  { "id": "Finances", "label": "Finances" }
+]

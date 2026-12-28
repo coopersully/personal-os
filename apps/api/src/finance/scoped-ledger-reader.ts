@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeAccounts,
@@ -12,6 +11,7 @@ import {
 } from "@personal-os/database";
 import { financeProvenanceSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import { financePostingDay } from "./posting-day.js";
 
@@ -95,24 +95,22 @@ export async function readScopedFinanceLedger(
     "events",
   ] as const;
   const complete = () => {
-    ledger.revision = createHash("sha256")
-      .update(
-        JSON.stringify(
-          {
-            userId,
-            scope,
-            timezone: ledger.timezone,
-            ...Object.fromEntries(
-              collections.map((key) => [
-                key,
-                ledger[key].toSorted((a, b) => a.id.localeCompare(b.id)),
-              ]),
-            ),
-          },
-          (_key, value) => (typeof value === "bigint" ? value.toString() : value),
-        ),
-      )
-      .digest("hex");
+    ledger.revision = sha256(
+      JSON.stringify(
+        {
+          userId,
+          scope,
+          timezone: ledger.timezone,
+          ...Object.fromEntries(
+            collections.map((key) => [
+              key,
+              ledger[key].toSorted((a, b) => a.id.localeCompare(b.id)),
+            ]),
+          ),
+        },
+        (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+      ),
+    );
     return { state: "complete" as const, ledger };
   };
   if (!scope.accountIds.length) return complete();

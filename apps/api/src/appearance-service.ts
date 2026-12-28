@@ -56,6 +56,11 @@ const kindScopes = {
   finance_account: "finances:read",
   mail_list: "mail:read",
 } as const satisfies Record<AppearanceKind, AccessScope>;
+/** An agent also needs the workspace's change access to restyle something in it. */
+const changeScope = (kind: AppearanceKind): AccessScope =>
+  kind === "ritual"
+    ? "tracking:write"
+    : (kindScopes[kind].replace(":read", ":write") as AccessScope);
 const covers = (principal: Principal, kind: AppearanceKind) =>
   principal.scopes.has(kindScopes[kind]);
 
@@ -90,6 +95,8 @@ export function createAppearanceService({ db, now }: { db: Database; now: () => 
     ): Promise<Appearance> {
       if (!covers(principal, kind))
         throw new AppError("forbidden", "This account cannot change that item.");
+      if (principal.actorType !== "user" && !principal.scopes.has(changeScope(kind)))
+        throw new AppError("forbidden", `This token requires the ${changeScope(kind)} scope.`);
       return db.transaction(async (tx) => {
         const table = recordTables[kind];
         const [owned] = await tx

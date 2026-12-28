@@ -1,8 +1,9 @@
 import type { Calendar } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { useMounted } from "../../lib/use-mounted";
 import { useCalendarScope } from "./data";
 
 /**
@@ -16,13 +17,7 @@ export function useCalendarSetApply() {
   const currentScope = useRef(scope);
   currentScope.current = scope;
   const busy = useRef(false);
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
   const [pending, setPending] = useState(false);
   const retireDisplay = async () => {
     const display = {

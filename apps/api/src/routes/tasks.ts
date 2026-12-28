@@ -12,7 +12,7 @@ import {
   updateTaskInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createTaskService } from "../task-service.js";
+import type { createTaskService } from "../tasks/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, parseOptionalBody, requireFeatureAccess, requireScope } from "./support.js";
 

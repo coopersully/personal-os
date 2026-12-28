@@ -9,7 +9,7 @@
 - TypeScript in strict mode for product logic.
 - Hono and Zod for the HTTP API and validation.
 - Drizzle ORM with PostgreSQL for persistence.
-- React, Vite, React Router, and TanStack Query for the PWA.
+- React, Expo (Metro and Expo Router), and TanStack Query for the web, Mac, Windows and iPhone app.
 - Tauri 2 for the macOS and Windows desktop shell.
 - The official TypeScript MCP SDK for stdio and Streamable HTTP transports.
 - Vitest, Testing Library, and Playwright for automated tests.

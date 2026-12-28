@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FinanceTransactionsRoute from "../../app/(workspaces)/finances/transactions.web";
+import { HeaderRoom, useHeaderRoom } from "../../components/header-room";
 import { onboardingFixture } from "./onboarding-fixture";
 
 vi.mock("react-native-svg", () => import("../../../test/svg"));
@@ -124,7 +125,10 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("./details", () => ({
-  FinanceTransactionDetail: ({ id }: { id: string }) => <p>transaction {id}</p>,
+  FinanceTransactionDetail: function Detail({ id }: { id: string }) {
+    const { up } = useHeaderRoom();
+    return <p data-up={-up.marginTop}>transaction {id}</p>;
+  },
 }));
 vi.mock("expo-router", () => ({
   router: h,
@@ -167,7 +171,9 @@ function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
-      <FinanceTransactionsRoute />
+      <HeaderRoom value={56}>
+        <FinanceTransactionsRoute />
+      </HeaderRoom>
     </QueryClientProvider>,
   );
 }
@@ -233,7 +239,8 @@ it("opens a transaction over the ledger and returns to the same filtered ledger"
   view.unmount();
   h.search = `?flow=out&transactionId=${first}`;
   mount();
-  expect(screen.getByText(`transaction ${first}`)).toBeInTheDocument();
+  // The detail stays below the way back instead of reaching up over it.
+  expect(screen.getByText(`transaction ${first}`)).toHaveAttribute("data-up", "0");
   fireEvent.click(screen.getByRole("button", { name: "Back to transactions" }));
   // Replacing the detail keeps browser Back from reopening it.
   expect(h.navigate.mock.lastCall).toEqual(["/finances/transactions?flow=out", { replace: true }]);
@@ -406,6 +413,8 @@ it("follows a new address, keeping the earlier rows until the next ones arrive",
   expect(lastHref()).toBe("/finances/transactions?search=harbor");
   await act(async () => arrive({ items: [], nextCursor: null }));
   expect(await screen.findByText("Nothing matches “harbor”.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.queryByDisplayValue("harbor")).toBeNull();
 });
 
 it("holds the next page command while a page is loading", async () => {

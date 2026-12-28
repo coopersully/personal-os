@@ -1,31 +1,18 @@
-import { useReducedMotion } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
-import { hasGlass } from "@/features/desktop/glass";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { createContext, useContext, useState } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { ActionButton as Button } from "./action-button";
-import { FilterOptions, type MultipleChoice } from "./filter-options";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  BankIcon,
   CalendarIcon,
-  ChevronDownIcon,
   ClockIcon,
   FilterIcon,
   type Icon,
-  InboxIcon,
-  LayersIcon,
-  ListTodoIcon,
-  MailIcon,
   PlusIcon,
-  ProjectIcon,
   SearchIcon,
   SortIcon,
-  TagsIcon,
-  WalletIcon,
   XIcon,
 } from "./icons";
 import {
@@ -38,7 +25,6 @@ import {
   ResponsiveDialogTrigger,
 } from "./responsive-dialog";
 import { Badge } from "./ui/badge";
-import { Button as PlainButton } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
 import {
   DropdownMenu,
@@ -49,123 +35,7 @@ import {
 } from "./ui/dropdown-menu";
 import { Field, FieldGroup, FieldLabel } from "./ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./ui/input-group";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
-
-const BubbleContext = createContext<Pick<FilterControl, "label" | "active" | "all"> | null>(null);
-
-export function useDesktopFilters() {
-  const narrow = useMediaQuery("(max-width: 900px)");
-  return !narrow && hasGlass();
-}
-
-const entityIcons: Record<string, Icon> = {
-  Workspace: LayersIcon,
-  List: ListTodoIcon,
-  Project: ProjectIcon,
-  Account: WalletIcon,
-  "Account type": LayersIcon,
-  Institution: BankIcon,
-  Category: TagsIcon,
-  Tag: TagsIcon,
-  Inboxes: InboxIcon,
-  Mailbox: MailIcon,
-};
-export function FilterBubble({
-  label,
-  active,
-  children,
-  ...props
-}: ComponentProps<typeof PlainButton> & { label: string; active: boolean }) {
-  const all = useContext(BubbleContext)?.all;
-  const Glyph = entityIcons[label];
-  const selection = all ? "All" : active ? children : null;
-  return (
-    <PlainButton
-      variant="ghost"
-      size="sm"
-      className="filter-bubble"
-      aria-label={selection ? `${label}: ${selection}` : label}
-      title={label}
-      data-active={active || all}
-      {...props}
-    >
-      {Glyph ? <Glyph className="filter-entity" aria-hidden /> : null}
-      {(!Glyph || selection) && (
-        <span className="truncate">
-          {Glyph ? null : label}
-          {selection && (
-            <>
-              {Glyph ? null : " · "}
-              {selection}
-            </>
-          )}
-        </span>
-      )}
-      <ChevronDownIcon aria-hidden />
-    </PlainButton>
-  );
-}
-
-/** The sort control stays outside the horizontal scroller and in keyboard order. */
-export function FilterBubbles({
-  filters,
-  children,
-}: {
-  filters: FilterControl[];
-  children?: ReactNode;
-}) {
-  const strip = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  // Specific selections lead, followed by visible All choices and empty inputs.
-  // An unrestricted choice never increments the applied-filter count.
-  const rank = (filter: FilterControl) => (filter.active ? 0 : filter.all ? 1 : 2);
-  const ordered = [...filters].sort((a, b) => rank(a) - rank(b));
-  const activeIds = ordered
-    .filter((filter) => filter.active)
-    .map((filter) => filter.id)
-    .join(",");
-  const prior = useRef(activeIds);
-  useLayoutEffect(() => {
-    if (activeIds !== prior.current) {
-      strip.current?.scrollTo?.({ left: 0, behavior: reduced ? "instant" : "smooth" });
-      prior.current = activeIds;
-    }
-  }, [activeIds, reduced]);
-  return (
-    <fieldset
-      className="filter-bubbles"
-      aria-label="Filters and sorting"
-      onKeyDown={(event) => {
-        if (
-          !["ArrowRight", "ArrowLeft"].includes(event.key) ||
-          !(event.target instanceof HTMLButtonElement) ||
-          !event.currentTarget.contains(event.target)
-        )
-          return;
-        const buttons = Array.from(
-          event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-        );
-        const index = buttons.indexOf(event.target);
-        event.preventDefault();
-        buttons[
-          (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length
-        ]?.focus();
-      }}
-    >
-      <div className="filter-bubbles__strip" ref={strip}>
-        {ordered.map(({ id, label, active, all, control }) => (
-          <div key={id}>
-            <BubbleContext.Provider value={{ label, active, all: !!all }}>
-              {control}
-            </BubbleContext.Provider>
-          </div>
-        ))}
-      </div>
-      {children && <div className="filter-bubbles__sort">{children}</div>}
-    </fieldset>
-  );
-}
 
 const SettingsFilterControls = createContext(false);
 const GroupedControls = createContext(false);
@@ -337,7 +207,6 @@ export function DataChoice({
   compact = false,
   ariaLabel,
   choiceIcons,
-  multiple,
 }: {
   label: string;
   value: string;
@@ -348,59 +217,9 @@ export function DataChoice({
   compact?: boolean;
   ariaLabel?: string | undefined;
   choiceIcons?: Readonly<Record<string, Icon>>;
-  multiple?: MultipleChoice | undefined;
 }) {
   const settingsRow = useContext(SettingsFilterControls);
-  const bubble = useContext(BubbleContext);
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<string[] | null>(null);
   const selected = choices.find(([key]) => key === value)?.[1] ?? label;
-  if (bubble) {
-    const values = draft ?? multiple?.values ?? [];
-    const text = values.length > 1 ? `${values.length} selected` : selected;
-    return (
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setDraft(null);
-          setOpen(next);
-        }}
-      >
-        <PopoverTrigger asChild>
-          <FilterBubble
-            active={bubble.active}
-            label={bubble.label}
-            aria-label={ariaLabel ?? `${bubble.label}: ${text}`}
-            title={`${bubble.label}: ${text}`}
-          >
-            {text}
-          </FilterBubble>
-        </PopoverTrigger>
-        <PopoverContent className="w-64 p-2" align="start">
-          <FilterOptions
-            label={bubble.label}
-            choices={choices}
-            icons={choiceIcons}
-            multiple={!!multiple}
-            selected={values.length ? values : [value]}
-            choose={(key, finish) => {
-              const reset = !key || (key === "all" && choices[0]?.[0] === "all");
-              if (multiple) {
-                const next = reset
-                  ? []
-                  : values.includes(key)
-                    ? values.filter((item) => item !== key)
-                    : [...values, key];
-                setDraft(finish || reset ? null : next);
-                multiple.change(next);
-              } else onChange(key);
-              if (!multiple || finish || reset) setOpen(false);
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-    );
-  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -452,35 +271,8 @@ export type FilterControl = {
   id: string;
   label: string;
   active: boolean;
-  all?: boolean;
   control: ReactNode;
 };
-export function choiceFilter(
-  id: string,
-  label: string,
-  value: string,
-  choices: readonly (readonly [string, string])[],
-  onChange: (next: string) => void,
-  defaultValue = "",
-  multiple?: MultipleChoice,
-): FilterControl {
-  return {
-    id,
-    label,
-    active: value !== defaultValue,
-    all: value === "all" || value === "",
-    control: (
-      <DataChoice
-        multiple={multiple}
-        label={label}
-        value={value}
-        choices={choices}
-        onChange={onChange}
-      />
-    ),
-  };
-}
-
 /** Bound the toolbar; all additional filters remain searchable in a drawer/dialog. */
 export function FilterBar({
   filters,
@@ -495,8 +287,6 @@ export function FilterBar({
   const grouped = useContext(GroupedControls);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
-  const bubbles = useDesktopFilters();
-  if (bubbles) return <FilterBubbles filters={filters}>{children}</FilterBubbles>;
   const ordered = [...filters].sort((a, b) => Number(b.active) - Number(a.active));
   const limit = collapsed ? 0 : mobile ? 2 : 5;
   const hidden = ordered.slice(limit);

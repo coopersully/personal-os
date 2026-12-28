@@ -43,6 +43,7 @@ vi.mock("../../components/action-toast", () => ({
     success: () => h.success(message),
     error: () => h.error(message),
   }),
+  partingToast: () => {},
 }));
 const none = { icon: null, color: null, description: null };
 const saved = { kind: "habit", recordId: "walk", ...none, icon: "sun", updatedAt: "" };

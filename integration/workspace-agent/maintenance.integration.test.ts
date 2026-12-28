@@ -6,7 +6,7 @@ import {
 } from "@personal-os/database";
 import { type FinanceLedgerChallengePage, financeLedgerChallengeChecks } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../../apps/api/src/finance-service.js";
+import { createFinanceService } from "../../apps/api/src/finance/service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 describe("persisted Finance maintenance packets through MCP", () => {

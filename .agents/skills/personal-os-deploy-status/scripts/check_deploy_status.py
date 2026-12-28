@@ -7,7 +7,7 @@ import urllib.request
 from pathlib import Path
 
 ENDPOINTS = {
-    "app": "https://nohmi.xyz",
+    "app": "https://app.nohmi.xyz",
     "api": "https://api.nohmi.xyz/health/ready",
     "mcp": "https://mcp.nohmi.xyz/health/live",
 }

@@ -2,12 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  ConnectionAccountScreen,
-  ConnectionsSettingsScreen,
-  openAuthorization,
-} from "./connections";
+import { ConnectionAccountScreen, ConnectionsSettingsScreen } from "./connections";
 import { GlobalNotificationPolicyScreen, NotificationsSettingsScreen } from "./notifications";
+import { openOutside } from "./open-outside";
 import { TextingSettingsScreen } from "./texting";
 
 vi.mock("react", async () => {
@@ -56,6 +53,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("./data", () => ({
+  useAccountsChanged: () => () => {},
   useSettingsResource: (key: string) => ({
     data: h.resources[key],
     isPending: false,
@@ -112,6 +110,7 @@ vi.mock("react-native", () => ({
   Image: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (
     <span role="img" aria-label={accessibilityLabel} />
   ),
+  Platform: { OS: "web" },
   Pressable: ({
     children,
     onPress,
@@ -371,9 +370,9 @@ it("hands Google authorization to the browser only after explicit confirmation a
     services: ["mail", "calendar"],
   });
   expect(h.open).toHaveBeenCalledWith("https://accounts.google.com/oauth");
-  expect(h.success).toHaveBeenCalledWith(
-    "Browser opened. Finish authorization, then return to nohmi.",
-  );
+  expect(h.success).toHaveBeenCalledWith({
+    unseen: "Browser opened. Come back to nohmi from there to finish.",
+  });
   act(() =>
     h.listeners.forEach((listener) => {
       listener("active");
@@ -382,8 +381,8 @@ it("hands Google authorization to the browser only after explicit confirmation a
   expect(h.refetch).toHaveBeenCalled();
 });
 it("rejects non-HTTPS authorization handoffs", async () => {
-  await expect(openAuthorization("file:///etc/passwd")).rejects.toThrow();
-  await expect(openAuthorization("https://user:password@example.com")).rejects.toThrow();
+  await expect(openOutside("file:///etc/passwd")).rejects.toThrow();
+  await expect(openOutside("https://user:password@example.com")).rejects.toThrow();
   expect(h.open).not.toHaveBeenCalled();
 });
 it("uses remote bookmark folder identity", async () => {

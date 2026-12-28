@@ -7,7 +7,7 @@ volume kept) and Texting was disconnected. This effort makes a repeat impossible
 
 ## Likely cause (from code; confirmed Dec 22, see below)
 
-- The Finance push sweep in `apps/api/src/native-push-runtime.ts` pushes for every open
+- The Finance push sweep in `apps/api/src/notifications/native-push-runtime.ts` pushes for every open
   question, open review case, pending action review and upkeep run changed in the last 24 hours,
   deduped only by a revision. Action reviews used `updated_at` in milliseconds as that revision,
   so any touch of a pending review sent another push. Upkeep runs push on each status, and
@@ -34,11 +34,11 @@ PR 694 capped pushes and texts per person. The
   a single upkeep run. Counts are in the [health check checklist](health-check-2026-12-22.md).
 - [x] Push budget charges live in a per-person ledger (`native_push_charges`, migration 0240), so
   logging out and enrolling again does not reset either window.
-- [ ] Finance SMS acknowledgements: contain a quota refusal to its row instead of ending the batch.
+- [x] Finance SMS acknowledgements: contain a quota refusal to its row instead of ending the batch.
 - [ ] Bring production back only after this merges and Cooper agrees.
 
 ## Evidence
 
 - Unit: `apps/api/src/outbound-budget.test.ts`.
-- Integration: `apps/api/src/native-push-service.integration.test.ts` (new ceiling test, updated
-  discovery test), `apps/api/src/texting-service.integration.test.ts`.
+- Integration: `apps/api/src/notifications/native-push-service.integration.test.ts` (new ceiling test, updated
+  discovery test), `apps/api/src/texting/service.integration.test.ts`.

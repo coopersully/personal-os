@@ -35,7 +35,6 @@ export function FirstTour({ ready }: { ready: boolean }) {
         if (live)
           actionToast("Take the new tour").message({
             description: "Each workspace now has its own drawing.",
-            duration: 10_000,
             action: { label: "Open", onClick: () => router.push("/settings/workspace-tour") },
           });
       })().catch(() => {});

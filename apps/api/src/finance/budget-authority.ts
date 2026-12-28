@@ -1,9 +1,9 @@
 import { type Database, executionPolicySettings } from "@personal-os/database";
 import { eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { financeActionFingerprint } from "../finance-action-identity.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
+import { financeActionFingerprint } from "./action-identity.js";
 
 /** Server-only approval evidence for the exact semantic write; actor provenance is retained. */
 export type FinanceBudgetApproval = {

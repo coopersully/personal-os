@@ -95,7 +95,7 @@ export function useBankLink() {
       await api.completePlaidReconnect(account.id, key);
       reconnectKeys.delete(slot);
       if (stale()) return void dismissToast(id);
-      actionToast("Bank sign-in verified. A sync is scheduled.").success({ id });
+      actionToast("Bank sign-in verified. A sync is scheduled.").unseen({ id });
     } catch (error) {
       if (confirmedRejection(error)) reconnectKeys.delete(slot);
       if (stale()) return void dismissToast(id);

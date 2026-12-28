@@ -16,10 +16,10 @@ import {
   financeMaintenanceExecutionRefreshResultSchema,
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
-import { createAuthService } from "../../apps/api/src/auth-service.js";
-import { createFinanceService } from "../../apps/api/src/finance-service.js";
-import { createOAuthService } from "../../apps/api/src/oauth-service.js";
-import { createWorkspaceMaintenanceService } from "../../apps/api/src/workspace-maintenance-service.js";
+import { createWorkspaceMaintenanceService } from "../../apps/api/src/agents/workspace-maintenance-service.js";
+import { createOAuthService } from "../../apps/api/src/auth/oauth-service.js";
+import { createAuthService } from "../../apps/api/src/auth/service.js";
+import { createFinanceService } from "../../apps/api/src/finance/service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 type Agent = Awaited<ReturnType<WorkspaceFixture["connectAgent"]>>;

@@ -64,7 +64,7 @@ checkpoints or final protected merge enforcement for speed. Report latency and s
 
 ## Hosted browser shards
 
-Browser acceptance uses six file shards per browser project, each with its own Ubuntu runner,
+Browser acceptance runs on the web release candidate in two file shards per browser project, each with its own Ubuntu runner,
 application processes and PostgreSQL container. `fullyParallel: false` and one worker preserve
 ordering within a test file; no shared local worker increase is introduced. Every matrix member
 remains required. Failure artifacts include project and shard to avoid concurrent name collisions.
@@ -75,9 +75,8 @@ remain required; repository permissions remain read-only. Jobs retain their exis
 cancellation and retry policy. Missing, failed or canceled selected jobs block acceptance. Local
 discovery proves the test partition, not hosted scheduling, installation reliability or elapsed time.
 
-With four shards the slowest job set the length of the whole run. Six shards split the heaviest
-file groups; the hosted list reporter records each test's duration so a later change can balance
-shards from measurements. Each job carries about 90 seconds of setup and application start, so
+The suite covers the Expo interface only and is short, so two shards are enough; the hosted list
+reporter records each test's duration for rebalancing. Each job carries about 90 seconds of setup, so
 more shards cost more runner time. Pull requests defer both hosted matrices to the push to
 `main`; see the draft fast lane and the merge lane in [delivery verification](delivery-verification.md).
 

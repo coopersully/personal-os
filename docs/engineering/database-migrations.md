@@ -1,7 +1,7 @@
 # Database migration policy
 
 Database migrations are production history. The database schema in
-`packages/database/src/schema.ts`, the generated SQL in
+`packages/database/src/schema/`, the generated SQL in
 `packages/database/migrations`, and the migration journal must describe the
 same release transition.
 

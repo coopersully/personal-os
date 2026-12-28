@@ -181,6 +181,11 @@ vi.mock("./data", () => ({
   }),
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children, title }: PropsWithChildren<{ title?: string }>) => (
     <section aria-label={title}>{children}</section>
   ),
@@ -329,7 +334,7 @@ beforeEach(() => {
 it("groups shared presentation choices and disables snap sensitivity when following snap is off", async () => {
   const { rerender } = render(<MailSettingsScreen />);
   const search = within(screen.getByRole("region", { name: "Search" }));
-  const layout = within(screen.getByRole("region", { name: "Mail layout on other devices" }));
+  const layout = within(screen.getByRole("region", { name: "Mail layout on web and desktop" }));
   expect(search.getByLabelText("Include archived in search")).toBeVisible();
   expect(search.queryByLabelText("List density")).not.toBeInTheDocument();
   expect(layout.getByLabelText("List density")).toBeVisible();
@@ -337,7 +342,7 @@ it("groups shared presentation choices and disables snap sensitivity when follow
   h.domain = "calendar";
   rerender(<CalendarSettingsScreen />);
   const following = within(
-    screen.getByRole("region", { name: "Following today on other devices" }),
+    screen.getByRole("region", { name: "Following today on web and desktop" }),
   );
   expect(following.getByLabelText("Snap sensitivity")).toBeEnabled();
   await act(async () => fireEvent.click(following.getByLabelText("Snap to today")));
@@ -350,7 +355,7 @@ it("presents the Spending defaults as applying on iPhone too", () => {
   const defaults = within(screen.getByRole("region", { name: "Spending defaults" }));
   expect(defaults.getByText("These apply to Spending on iPhone, web and desktop.")).toBeVisible();
   expect(
-    screen.queryByRole("region", { name: "Spending defaults on other devices" }),
+    screen.queryByRole("region", { name: "Spending defaults on web and desktop" }),
   ).not.toBeInTheDocument();
   // The layout group says which of its choices the iPhone follows.
   const layout = within(screen.getByRole("region", { name: "Finance layout" }));
@@ -360,7 +365,7 @@ it("presents the Spending defaults as applying on iPhone too", () => {
     ),
   ).toBeVisible();
   expect(
-    screen.queryByRole("region", { name: "Finance layout on other devices" }),
+    screen.queryByRole("region", { name: "Finance layout on web and desktop" }),
   ).not.toBeInTheDocument();
 });
 it("offers no week for Spending on iPhone, where a saved week shows the month", () => {
@@ -458,7 +463,7 @@ it("says the week start applies on iPhone while the rest of the calendar layout 
   ).toBeVisible();
   expect(layout.getByLabelText("Week starts on")).toBeVisible();
   expect(
-    screen.queryByRole("region", { name: "Calendar layout on other devices" }),
+    screen.queryByRole("region", { name: "Calendar layout on web and desktop" }),
   ).not.toBeInTheDocument();
 });
 it("resets rejected numeric text only after reviewed reload and does not replay it on blur", async () => {
@@ -472,19 +477,43 @@ it("resets rejected numeric text only after reviewed reload and does not replay 
       mailListWidth: 34,
     },
   });
+  h.write.mockRejectedValueOnce(new Error("Denied"));
   render(<MailSettingsScreen />);
-  fireEvent.change(screen.getByLabelText("List width (%)"), { target: { value: "150" } });
+  fireEvent.change(screen.getByLabelText("List width (%)"), { target: { value: "50" } });
   await act(async () => fireEvent.blur(screen.getByLabelText("List width (%)")));
-  expect(screen.getByLabelText("List width (%)")).toHaveValue("150");
+  expect(screen.getByLabelText("List width (%)")).toHaveValue("50");
   expect(h.error).toHaveBeenCalledOnce();
-  expect(h.write).not.toHaveBeenCalled();
+  expect(h.write).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Reload and review preferences" }));
   await act(async () => h.confirm.mock.calls.at(-1)?.[2]());
   expect(screen.getByLabelText("List width (%)")).toHaveValue("34");
   expect(screen.getByLabelText("List width (%)")).toBeEnabled();
   await act(async () => fireEvent.blur(screen.getByLabelText("List width (%)")));
   expect(h.error).toHaveBeenCalledOnce();
+  expect(h.write).toHaveBeenCalledOnce();
+});
+it("says which numbers fit and leaves the page usable after a mistyped one", async () => {
+  render(<MailSettingsScreen />);
+  const width = screen.getByLabelText("List width (%)");
+  const type = async (value: string) => {
+    fireEvent.change(width, { target: { value } });
+    await act(async () => fireEvent.blur(width));
+  };
+  await type("150");
+  expect(h.error).toHaveBeenLastCalledWith("List width (%) must be 95 or less.");
+  await type("");
+  expect(h.error).toHaveBeenLastCalledWith("List width (%) must be 5 or more.");
+  await type("4o");
+  expect(h.error).toHaveBeenLastCalledWith("Enter a whole number for List width (%).");
   expect(h.write).not.toHaveBeenCalled();
+  expect(width).toBeEnabled();
+  expect(screen.getByLabelText("List density")).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Reload and review preferences" }),
+  ).not.toBeInTheDocument();
+  await type("40");
+  expect(h.write).toHaveBeenLastCalledWith({ mailListWidth: 40 });
+  expect(h.error).toHaveBeenCalledTimes(3);
 });
 it("keeps guidance Save floating outside the scroll body and retains a rejected draft", async () => {
   h.guidance = {
@@ -604,6 +633,30 @@ it("saves Mail policy with explicit destructive consequences and preserves hidde
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(h.success).toHaveBeenCalledWith("Guidance saved");
 });
+it("says what to correct in guidance before asking to save it", () => {
+  h.guidance = { ...mailGuidance(), preferences: { noiseDisposition: "archive_after_days" } };
+  const view = render(<GuidanceSettingsScreen />);
+  const problem = (label: string, value: string) => {
+    edit(label, value);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    return h.error.mock.calls.at(-1)?.[0];
+  };
+  expect(problem("Objective", " ")).toBe("Add an objective before saving.");
+  edit("Objective", "Protect attention");
+  expect(problem("Noise retention (days)", "")).toBe("Noise retention (days) must be 1 or more.");
+  expect(problem("Noise retention (days)", "900")).toBe(
+    "Noise retention (days) must be 365 or less.",
+  );
+  view.unmount();
+  h.domain = "calendar";
+  h.guidance = calendarGuidance();
+  render(<GuidanceSettingsScreen />);
+  expect(problem("Before-event buffer (minutes)", "2000")).toBe(
+    "Before-event buffer (minutes) must be 1440 or less.",
+  );
+  expect(h.confirm).not.toHaveBeenCalled();
+  expect(h.saveGuidance).not.toHaveBeenCalled();
+});
 it("reloads conflicting guidance explicitly, retains failed reload drafts and guards both clean and dirty Back", async () => {
   h.guidance = mailGuidance();
   render(<GuidanceSettingsScreen />);
@@ -720,7 +773,7 @@ it("rejects a chosen Calendar source that disappears before Save and exposes a r
   await approve();
   expect(h.saveGuidance).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith(
-    expect.objectContaining({ message: expect.stringContaining("Choose a writable calendar") }),
+    "Choose a writable calendar from the configured guidance sources.",
   );
   h.resources["calendar-sources"] = undefined;
   h.errors.add("calendar-sources");

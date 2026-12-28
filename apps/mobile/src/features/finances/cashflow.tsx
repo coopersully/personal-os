@@ -1,7 +1,9 @@
 import type { FinanceRecurringOccurrence } from "@personal-os/domain";
+import { addDays, dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { editorActionsOptions } from "../../components/editor-header";
+import { MoreOptions } from "../../components/forms/more-options";
 import type { IconName } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
 import { useTheme } from "../../theme";
@@ -13,6 +15,7 @@ import {
   useRecurringItems,
 } from "./cashflow-data";
 import {
+  confirmedWithoutSchedule,
   isObligation,
   occurrenceStateLabel,
   openOccurrences,
@@ -21,12 +24,11 @@ import {
   recurringAmount,
   recurringStatusLabel,
   recurringSummary,
-  shiftDate,
+  splitItems,
 } from "./cashflow-rules";
 import { useCategoryIcon } from "./category-look";
 import { MoneyCreateWaiting } from "./create-page";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
-import { localToday } from "./mutations";
 import { NewBill } from "./new-bill";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
 import {
@@ -37,7 +39,7 @@ import {
   upcomingScope,
 } from "./presentation";
 import { FinanceRecurringCost } from "./recurring-cost-editor";
-import { FinanceRecurringItemScreen } from "./recurring-item";
+import { FinanceRecurringItemScreen, useRecurringHold } from "./recurring-item";
 import { FinanceRecurringScheduleEditor } from "./recurring-schedule-editor";
 import { FinanceScenarios } from "./scenarios";
 import { AddBillStep } from "./setup-add-bill";
@@ -60,35 +62,65 @@ export function FinanceCashflow() {
     !!query.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
   const occurrences = openOccurrences(query.data?.occurrences);
+  const recurring = useRecurringItems();
+  const accounts = useCashflowAccounts();
+  const itemIcon = useItemIcon();
+  const { next, unscheduled } = confirmedWithoutSchedule(query.data, recurring.data?.data, range);
+  const hold = useRecurringHold();
+  const rows = [
+    ...occurrences.map((item) => ({
+      date: item.localDate,
+      row: (
+        <FinanceRow
+          key={item.key}
+          title={item.displayName}
+          subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · ${financeLabel(item.matchState)}`}
+          value={expectedAmount(item)}
+          valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
+          icon={upcomingCategory(item, categories.data).icon}
+          onPress={range ? () => openOccurrence(item, range) : undefined}
+          hold={hold(item.source.kind, item.source.id)}
+        />
+      ),
+    })),
+    ...next.map(({ kind, item, date }) => ({
+      date,
+      row: (
+        <FinanceRow
+          key={`${kind}:${item.id}`}
+          title={item.displayName}
+          // This list holds only dates still to come.
+          subtitle={recurringSummary(item, null)}
+          value={`${kind === "income" ? "" : "−"}${recurringAmount(item, accounts.data?.accounts)}`}
+          icon={itemIcon(item)}
+          onPress={() => page("item", { kind, id: item.id })}
+          hold={hold(kind, item.id)}
+        />
+      ),
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
   return (
     <>
       <ReadState query={query}>
         {categories.isError && <ReadState query={categories}>{null}</ReadState>}
+        {recurring.isError && <ReadState query={recurring}>{null}</ReadState>}
+        {!!next.length && accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
         <Copy secondary>
           Expected income and bills · next 30 days. This is an upcoming schedule, not a projected
           account balance.
         </Copy>
         <Card>
-          {occurrences.length ? (
-            occurrences.map((item) => (
-              <FinanceRow
-                key={item.key}
-                title={item.displayName}
-                subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · ${financeLabel(item.matchState)}`}
-                value={expectedAmount(item)}
-                valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
-                icon={upcomingCategory(item, categories.data).icon}
-                onPress={range ? () => openOccurrence(item, range) : undefined}
-              />
-            ))
+          {rows.length ? (
+            rows.map(({ row }) => row)
           ) : (
             <Copy secondary>No scheduled income or bills in the next 30 days.</Copy>
           )}
         </Card>
-        {!!query.data?.unavailableSources.length && (
+        {!!recurring.data && !!unscheduled && (
           <Copy secondary>
-            {query.data.unavailableSources.length} sources need schedule confirmation before they
-            can appear here.
+            {unscheduled === 1
+              ? "1 item needs a confirmed next date before it can appear here."
+              : `${unscheduled} items need a confirmed next date before they can appear here.`}
           </Copy>
         )}
       </ReadState>
@@ -141,6 +173,9 @@ function useItemIcon() {
 function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: RecurringKind }) {
   const accounts = useCashflowAccounts();
   const icon = useItemIcon();
+  const hold = useRecurringHold();
+  const { timezone } = useFinance();
+  const today = timezone ? dateIn(timezone) : null;
   return (
     <Card rows>
       {accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
@@ -148,20 +183,43 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
         <FinanceRow
           key={item.id}
           title={item.displayName}
-          subtitle={`${recurringStatusLabel(item.status)} · ${recurringSummary(item)}`}
+          subtitle={`${recurringStatusLabel(item.status)} · ${recurringSummary(item, today)}`}
           value={recurringAmount(item, accounts.data?.accounts)}
           valueTone={item.status === "needs_review" ? "attention" : undefined}
           icon={icon(item)}
           onPress={() => page("item", { kind, id: item.id })}
+          hold={hold(kind, item.id)}
         />
       ))}
     </Card>
   );
 }
 
+/** Paused and cancelled items, one tap away, or in sight when there is nothing else to show. */
+function ClosedItems({
+  items,
+  kind,
+  alone,
+}: {
+  items: readonly RecurringItem[];
+  kind: RecurringKind;
+  alone: boolean;
+}) {
+  if (!items.length) return null;
+  const title = kind === "income" ? "Paused" : "Paused and cancelled";
+  return (
+    <MoreOptions label={`${title} (${items.length})`} open={alone}>
+      <Section title={title}>
+        <ItemRows items={items} kind={kind} />
+      </Section>
+    </MoreOptions>
+  );
+}
+
 function IncomePage() {
   const query = useRecurringItems();
   const income = query.data?.data.income ?? [];
+  const { open, closed } = splitItems(income);
   return (
     <FinanceScreen title="Income">
       <Copy secondary>
@@ -170,7 +228,10 @@ function IncomePage() {
       </Copy>
       <ReadState query={query}>
         {income.length ? (
-          <ItemRows items={income} kind="income" />
+          <>
+            {!!open.length && <ItemRows items={open} kind="income" />}
+            <ClosedItems items={closed} kind="income" alone={!open.length} />
+          </>
         ) : (
           <Card>
             <Copy>No income patterns yet</Copy>
@@ -191,6 +252,7 @@ function BillsPage() {
   const query = useRecurringItems();
   const t = useTheme();
   const obligations = query.data?.data.obligations ?? [];
+  const { open, closed } = splitItems(obligations);
   const add = () => page("add-bill");
   return (
     <FinanceScreen title="Bills & subscriptions">
@@ -207,14 +269,17 @@ function BillsPage() {
       </Copy>
       <ReadState query={query}>
         {obligations.length ? (
-          billGroups.map((group) => {
-            const items = obligations.filter((item) => item.kind === group.kind);
-            return items.length ? (
-              <Section key={group.kind} title={group.title}>
-                <ItemRows items={items} kind="obligation" />
-              </Section>
-            ) : null;
-          })
+          <>
+            {billGroups.map((group) => {
+              const items = open.filter((item) => item.kind === group.kind);
+              return items.length ? (
+                <Section key={group.kind} title={group.title}>
+                  <ItemRows items={items} kind="obligation" />
+                </Section>
+              ) : null;
+            })}
+            <ClosedItems items={closed} kind="obligation" alone={!open.length} />
+          </>
         ) : (
           <Card>
             <Copy>No bills or subscriptions yet</Copy>
@@ -239,12 +304,12 @@ function AddBillPage() {
   // Undo can finish after this page has closed, so the lists are re-read through the client.
   const refresh = () => void client.invalidateQueries({ queryKey: ["finances", owner] });
   if (hasPictures && timezone && linked.length)
-    return <NewBill asOf={localToday(timezone)} accounts={linked} />;
+    return <NewBill asOf={dateIn(timezone)} accounts={linked} />;
   if (timezone && linked.length)
     return (
       <AddBillStep
         common={{ step: 0, back: router.back, backLabel: "Back", secondaryLabel: "Cancel" }}
-        asOf={localToday(timezone)}
+        asOf={dateIn(timezone)}
         synced={new Set(linked.map((account) => account.id))}
         categories={categories.data ?? []}
         added={() => {
@@ -283,8 +348,8 @@ function AddBillPage() {
 /** The last 30 days of expected items: where a posted transaction can be matched. */
 function RecentPage() {
   const { timezone } = useFinance();
-  const today = timezone ? localToday(timezone) : null;
-  const range = today ? { from: shiftDate(today, -30), to: today } : null;
+  const today = timezone ? dateIn(timezone) : null;
+  const range = today ? { from: addDays(today, -30), to: today } : null;
   const query = useOccurrences(range);
   const occurrences = [...(query.data?.occurrences ?? [])].sort(
     (a, b) => b.localDate.localeCompare(a.localDate) || a.key.localeCompare(b.key),

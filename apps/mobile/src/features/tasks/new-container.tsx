@@ -11,6 +11,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { leaveTo } from "../../navigation/leave-to";
 import { entityDictionary } from "../../product/entities";
 import { useTheme } from "../../theme";
 import { useLooks, useNewColor, useRecordLook } from "../appearance/data";
@@ -122,7 +123,7 @@ export function NewContainer({ kind }: { kind: "list" | "project" }) {
         leave();
         if (share === someoneNew)
           router.replace({ pathname: "/project-share", params: { id: record.id } });
-        else router.back();
+        else leaveTo("/tasks/projects");
       },
       (error) => {
         if (
@@ -147,7 +148,7 @@ export function NewContainer({ kind }: { kind: "list" | "project" }) {
   return (
     <CreatePage
       title={`New ${kind}`}
-      onClose={() => router.back()}
+      onClose={() => leaveTo("/tasks/projects")}
       action={{
         label: unsure ? "Try again" : `Create ${kind}`,
         disabled: !name.trim() || action.pending || (kind === "project" && !listId),

@@ -1,8 +1,6 @@
 import { Pressable, Text, View } from "react-native";
-import { GlassSurface } from "../../components/glass-surface";
-import type { RitualPalette } from "./ritual-palette";
-
-const HEIGHT = 54;
+import { FormFeedback, usePressFeedback } from "../../components/feedback-places";
+import { ritualSheet } from "./ritual-palette";
 
 export type RitualButton = {
   label: string;
@@ -10,67 +8,63 @@ export type RitualButton = {
   disabled?: boolean;
 };
 
-function Label({ button, color }: { button: RitualButton; color: string }) {
+/** One bottom button. Quiet ones sit left of the main one, which is always bottom right. */
+export function RitualAction({
+  button: { label, onPress, disabled = false },
+  main = false,
+  fill = main ? ritualSheet.ink : ritualSheet.back,
+  color = main ? ritualSheet.onInk : ritualSheet.ink,
+  grow,
+}: {
+  button: RitualButton;
+  main?: boolean;
+  fill?: string;
+  color?: string;
+  grow?: number;
+}) {
+  const feedback = usePressFeedback(label);
+  const blocked = disabled || feedback.busy;
+  const off = main && blocked;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={button.label}
-      accessibilityState={{ disabled: !!button.disabled }}
-      disabled={!!button.disabled}
-      onPress={button.onPress}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: blocked, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={blocked}
+      onPress={feedback.press(onPress)}
       style={({ pressed }) => ({
-        height: HEIGHT,
+        ...(grow ? { flex: grow } : {}),
+        minHeight: 54,
+        borderRadius: 27,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: 12,
-        opacity: button.disabled ? 0.45 : pressed ? 0.6 : 1,
+        paddingHorizontal: grow ? 12 : 26,
+        backgroundColor: off ? ritualSheet.off : fill,
+        opacity: pressed || (blocked && !main) ? 0.6 : 1,
       })}
     >
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
         maxFontSizeMultiplier={1.4}
-        style={{ color, fontSize: 17, fontWeight: "600" }}
+        style={{ color: off ? ritualSheet.onOff : color, fontSize: 17, fontWeight: "600" }}
       >
-        {button.label}
+        {feedback.label}
       </Text>
     </Pressable>
   );
 }
 
-/** The bottom bar of an opened ritual: the quiet way out on the left, the next step on the right. */
-export function RitualButtons({
-  palette,
-  secondary,
-  primary,
-}: {
-  palette: RitualPalette;
-  secondary?: RitualButton | undefined;
-  primary: RitualButton;
-}) {
+export function RitualButtons({ quiet, main }: { quiet: RitualButton[]; main: RitualButton }) {
   return (
-    <View style={{ flexDirection: "row", gap: 10 }}>
-      {secondary && (
-        <GlassSurface
-          onSky
-          isInteractive
-          colorScheme={palette.dark ? "dark" : "light"}
-          style={{ flex: 1, height: HEIGHT, borderRadius: HEIGHT / 2, overflow: "hidden" }}
-        >
-          <Label button={secondary} color={palette.ink} />
-        </GlassSurface>
-      )}
-      <View
-        style={{
-          flex: secondary ? 1.7 : 1,
-          height: HEIGHT,
-          borderRadius: HEIGHT / 2,
-          backgroundColor: palette.button,
-          overflow: "hidden",
-        }}
-      >
-        <Label button={primary} color={palette.onButton} />
+    <FormFeedback solid>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        {quiet.map((button) => (
+          <RitualAction key={button.label} button={button} grow={1} />
+        ))}
+        <RitualAction button={main} main grow={quiet.length > 1 ? 1.2 : 1.7} />
       </View>
-    </View>
+    </FormFeedback>
   );
 }

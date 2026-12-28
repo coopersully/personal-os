@@ -654,6 +654,7 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/me" && method === "PATCH")
       return json({ user: { ...user, ...JSON.parse(String(init?.body)) } });
+    if (url.pathname === "/v1/me/delete") return new Response(null, { status: 204 });
     if (url.pathname === "/v1/me") return json({ user });
     if (url.pathname === "/v1/sessions")
       return json({
@@ -781,6 +782,8 @@ function apiFetch() {
     if (url.pathname === `/v1/motives/${id}`) return json({ motive });
     if (url.pathname === "/v1/connectors/google/start")
       return json({ url: "https://accounts.google.com/o/oauth2/v2/auth" });
+    if (url.pathname === "/v1/connectors/authorization-attempts/finish")
+      return Response.json({ returnTo: "/setup?connection_attempt=a" });
     if (url.pathname === `/v1/connectors/authorization-attempts/${id}`)
       return json({
         attempt: {
@@ -3025,6 +3028,9 @@ describe("Personal OS API client", () => {
         },
       }),
     ]);
+    await expect(
+      api.finishConnection({ provider: "google", state: "state", code: "code" }),
+    ).resolves.toBe("/setup?connection_attempt=a");
     await expect(api.getConnectorAuthorizationAttempt(id)).resolves.toEqual({
       accountId,
       provider: "google",
@@ -3228,6 +3234,7 @@ describe("Personal OS API client", () => {
     await api.requestPasswordReset({ email: "test@example.com" });
     await api.resetPassword({ password: "LocalTestOnly123!", token: "reset-token" });
     await api.resendEmailVerification();
+    await api.deleteAccount({ confirmation: "delete my account", password: "LocalTestOnly123!" });
     await expect(api.getPinterestWallpaperSettings()).resolves.toMatchObject({ enabled: true });
     await expect(api.listPinterestPins()).resolves.toHaveLength(1);
     await expect(api.listPinterestPins(12, "2026-09-08")).resolves.toHaveLength(1);

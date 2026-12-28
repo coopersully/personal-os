@@ -1,8 +1,8 @@
 import type { AccessScope, CalendarReview, CalendarStatus } from "@personal-os/domain";
 import { Hono } from "hono";
-import type { createCalendarService } from "../calendar-service.js";
-import type { createCalendarStewardshipService } from "../calendar-stewardship-service.js";
-import type { createCalendarTodayService } from "../calendar-today-service.js";
+import type { createCalendarService } from "../calendar/service.js";
+import type { createCalendarStewardshipService } from "../calendar/stewardship-service.js";
+import type { createCalendarTodayService } from "../calendar/today-service.js";
 import { AppError, errorResponse } from "../errors.js";
 import type { AppEnv } from "../types.js";
 import { registerCalendarRoutes } from "./calendar.js";

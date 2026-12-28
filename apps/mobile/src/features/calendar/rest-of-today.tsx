@@ -4,11 +4,14 @@ import type {
   CalendarOccurrence,
   CalendarToday,
 } from "@personal-os/domain";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn, parseLocalDate } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { actionToast } from "../../components/action-toast";
+import { Arrive } from "../../components/motion";
 import { useTheme } from "../../theme";
+import { allDayItems } from "./agenda-day";
+import { AllDayStrip } from "./agenda-timeline";
 import { useCalendarScope } from "./data";
 import { eventWhenLabel } from "./logic";
 import {
@@ -26,7 +29,13 @@ import {
   SheetHeading,
 } from "./phone-parts";
 import { mergedRows } from "./same-event";
-import { dayNotes, durationLabel, freeTimeCaveats, hasCompleteAvailability } from "./today";
+import {
+  dayNotes,
+  durationLabel,
+  freeTimeCaveats,
+  hasCompleteAvailability,
+  occurrenceEvent,
+} from "./today";
 import { CalendarEventNavigation, type CalendarsById } from "./ui";
 
 /** What is left of today after the event in the headline, with how much of it is free. */
@@ -35,18 +44,27 @@ export function RestOfToday({
   lead,
   now,
   calendars,
+  eventsOnly = false,
 }: {
   today: CalendarToday;
   now: Date;
   lead: CalendarOccurrence | null;
   calendars: CalendarsById;
+  /** For Today at a Glance: the events left today, and nothing at all without one. */
+  eventsOnly?: boolean;
 }) {
   const open = useContext(CalendarEventNavigation);
   const { timeZone } = today;
   const onDay = (item: CalendarOccurrence) =>
-    localDateToIso(localDateAt(new Date(item.startsAt), timeZone)) <= today.date;
+    dateIn(timeZone, new Date(item.startsAt)) <= today.date;
+  const day = parseLocalDate(today.date);
+  const allDay = (
+    <AllDayStrip
+      items={allDayItems(today.allDay.map(occurrenceEvent), day, timeZone)}
+      calendars={calendars}
+    />
+  );
   const items = [
-    ...today.allDay,
     ...today.happeningNow,
     ...(today.next ? [today.next.occurrence] : []),
     ...today.later,
@@ -78,14 +96,29 @@ export function RestOfToday({
   const rest = items.filter(onDay);
   // Late in the evening the next commitment can be just past midnight, so not part of today.
   const after = items.filter((item) => !onDay(item));
+  if (eventsOnly)
+    return rest.length + today.allDay.length ? (
+      <Arrive style={{ gap: 10 }}>
+        <SheetHeading
+          title="Rest of today"
+          fact={free ? `${durationLabel(today.freeTime.totalMinutes)} free` : undefined}
+        />
+        {allDay}
+        {rest.length > 0 && <RowGroup>{foldRoutines(rest).map(row)}</RowGroup>}
+      </Arrive>
+    ) : null;
   return (
     <>
-      {(rest.length > 0 || notes.length > 0 || free || caveats.length > 0) && (
+      {(rest.length + today.allDay.length > 0 ||
+        notes.length > 0 ||
+        free ||
+        caveats.length > 0) && (
         <SheetHeading
           title="Rest of today"
           fact={free ? `${durationLabel(today.freeTime.totalMinutes)} free` : undefined}
         />
       )}
+      {allDay}
       {rest.length + notes.length > 0 && (
         <RowGroup>
           {foldRoutines(rest).map(row)}
@@ -205,10 +238,10 @@ export function AddedForYou({ calendars }: { calendars: CalendarsById }) {
       setUndoing(false);
     }
   };
-  const today = localDateToIso(localDateAt(new Date(now), timeZone));
+  const today = dateIn(timeZone, new Date(now));
   const when = (startsAt: string) => {
     const clock = clockWord(startsAt, timeZone);
-    return localDateToIso(localDateAt(new Date(startsAt), timeZone)) === today
+    return dateIn(timeZone, new Date(startsAt)) === today
       ? clock
       : `${new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(new Date(startsAt))} ${clock}`;
   };

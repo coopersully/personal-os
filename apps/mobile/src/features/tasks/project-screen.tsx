@@ -14,12 +14,14 @@ import { useLooks } from "../appearance/data";
 import { standardColor } from "../appearance/look-colors";
 import { containerLook } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
+import { NotesAbout } from "../notes/about";
 import { AvatarStack } from "../sharing/avatars";
 import { usePeople, useSharedProject } from "../sharing/data";
 import { useContainerActions } from "./container-actions";
 import { projectAcceptsNewWork } from "./container-directory";
 import { allPages, isOpen, itemKey, useTaskApi, useTaskResources } from "./data";
 import { goalDay } from "./goal-logic";
+import { useItemActions } from "./item-actions";
 import { projectSky } from "./list-presentation";
 import { CheckCircle, PageRow, RowGroup } from "./page-parts";
 import { ProjectRoad, roadHeight } from "./project-path";
@@ -68,6 +70,7 @@ export function ProjectScreen({
   const shared = useSharedProject(projectId);
   const people = usePeople();
   const { complete, pending } = useCompleteItem({ view: "project", projectId });
+  const itemActions = useItemActions(complete, pending);
   const project = projects.data?.find((row) => row.id === projectId);
   const list = lists.data?.find((row) => row.id === project?.listId);
   const editing = useContainerActions("project", project);
@@ -183,6 +186,7 @@ export function ProjectScreen({
                   accessibilityLabel={`Open task: ${item.record.title}`}
                   accessibilityValue={[done ? "Done" : undefined, line].filter(Boolean).join(", ")}
                   onPress={() => openItem(item)}
+                  {...itemActions(item)}
                   check={
                     <CheckCircle
                       label={`${done ? "Reopen" : "Complete"} ${item.record.title}`}
@@ -196,6 +200,8 @@ export function ProjectScreen({
             })}
           </RowGroup>
         )}
+        {/* Someone else's project is not a record of this person's own to write about. */}
+        {project && <NotesAbout record={{ kind: "project", id: projectId }} />}
         {/* The last task ends above the round button. The bar's own page already leaves that room. */}
         {writable && !docked && <View testID="add-space" style={{ height: 72 }} />}
       </PictureScreen>

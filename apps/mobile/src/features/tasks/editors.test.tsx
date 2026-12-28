@@ -14,6 +14,7 @@ vi.mock("react", async () => {
 });
 // The goal line reads its own data; goals.test.tsx covers it.
 vi.mock("./goal-line", () => ({ TaskGoalLine: () => null }));
+vi.mock("../notes/about", () => ({ NotesAbout: () => null }));
 const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,
@@ -174,6 +175,7 @@ vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => false,
 }));
 vi.mock("expo-router", () => ({
+  usePreventRemove: () => () => {},
   router: { back: h.back, replace: h.replace, canGoBack: h.canGoBack },
   useLocalSearchParams: () => h.params,
   usePathname: () => "/task-editor",
@@ -470,11 +472,9 @@ it("confirms discarding drafts and changing between task and reminder", () => {
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(h.back).not.toHaveBeenCalled();
   more();
-  fireEvent.click(screen.getByRole("button", { name: "Item type, Task" }));
   fireEvent.click(screen.getByRole("radio", { name: "Reminder" }));
   expect(h.replace).not.toHaveBeenCalled();
   vi.mocked(window.confirm).mockReturnValue(true);
-  fireEvent.click(screen.getByRole("button", { name: "Item type, Task" }));
   fireEvent.click(screen.getByRole("radio", { name: "Reminder" }));
   expect(h.replace).toHaveBeenCalledWith({
     pathname: "/task-editor",
@@ -682,7 +682,7 @@ it("confirms release of another assignee separately and keeps the draft through 
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Cannot save changes", { id: "action" }),
   );
-  expect(screen.queryByText("Cannot save changes")).not.toBeInTheDocument();
+  expect(screen.getAllByText("Cannot save changes")).toHaveLength(1);
   expect(h.api.moveTask).toHaveBeenCalledOnce();
   expect(h.api.updateTask).toHaveBeenCalledOnce();
   expect(h.api.updateTask).toHaveBeenCalledWith(
@@ -761,17 +761,37 @@ it.each(["list", "project"])(
     fireEvent.click(save());
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Review containers before creating again" }),
+        screen.getByRole("button", { name: `Check your ${kind}s before adding it again` }),
       ).toBeVisible(),
     );
     expect(save()).toBeDisabled();
     fireEvent.click(
-      screen.getByRole("button", { name: "Review containers before creating again" }),
+      screen.getByRole("button", { name: `Check your ${kind}s before adding it again` }),
     );
     expect(h.back).toHaveBeenCalledOnce();
     expect(create).toHaveBeenCalledOnce();
   },
 );
+it.each(["list", "project"])("lets a person rename a %s whose name is taken", async (kind) => {
+  h.params = { kind };
+  const create = kind === "list" ? h.api.createTaskList : h.api.createTaskProject;
+  create.mockRejectedValueOnce(
+    new ApiClientError({
+      status: 409,
+      code: "CONFLICT",
+      message: `An active ${kind} with that name already exists.`,
+    }),
+  );
+  render(<ContainerEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Garden" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  await waitFor(() => expect(save()).toBeEnabled());
+  expect(screen.queryByRole("button", { name: /before adding it again/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Balcony" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+});
 it("requires an explicit project move preview and commits its token", async () => {
   h.params = { kind: "project", id: garden.id };
   h.record = {
@@ -836,7 +856,7 @@ it("keeps Inbox permanent and archived containers read-only", () => {
   h.params = { kind: "list", id: garden.id };
   h.record = { ...garden, availability: "archived", icon: "list", color: null, description: null };
   rerender(<ContainerEditorScreen />);
-  expect(screen.getByText("This container is archived and read-only.")).toBeVisible();
+  expect(screen.getByText("This list is archived and read-only.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
 });
 it.each(["Complete", "Cancel task", "Move to Trash"])(
@@ -909,7 +929,7 @@ it("resolves list archival only after explicitly choosing how to handle active c
   );
   render(<ContainerEditorScreen />);
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-  await screen.findByText("Resolve open contents");
+  await screen.findByText("What happens to its tasks?");
   expect(screen.getByRole("button", { name: "Move active contents" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
   fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
@@ -984,7 +1004,7 @@ it.each(["Complete open tasks", "Cancel open tasks", "Move open tasks"])(
     render(<ContainerEditorScreen />);
     fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
-    await screen.findByText("Resolve open contents");
+    await screen.findByText("What happens to its tasks?");
     if (resolution === "Move open tasks") {
       expect(screen.getByRole("button", { name: resolution })).toBeDisabled();
       fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
@@ -1030,7 +1050,7 @@ it("lets the user leave a conflicted project unchanged and exit a stale containe
   fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep unchanged" }));
-  expect(screen.queryByText("Resolve open contents")).not.toBeInTheDocument();
+  expect(screen.queryByText("What happens to its tasks?")).not.toBeInTheDocument();
   expect(h.back).not.toHaveBeenCalled();
   h.api.updateTaskProject.mockRejectedValueOnce(
     new ApiClientError({ status: 409, code: "CONFLICT", message: "Stale" }),
@@ -1458,7 +1478,7 @@ it("previews the next three dates of a new repeat and saves it", async () => {
   render(<TaskEditorScreen />);
   more();
   fireEvent.click(screen.getByRole("button", { name: "Repeat, Never" }));
-  fireEvent.click(screen.getByRole("radio", { name: "Every month" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Every month, Day 31" }));
   expect(
     screen.getByText("Every month. Next: Sun, Jan 31; Sun, Feb 28; Wed, Mar 31."),
   ).toBeVisible();

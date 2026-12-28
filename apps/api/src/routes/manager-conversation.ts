@@ -2,9 +2,9 @@ import { idSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
-import type { createLocalManagerDemo } from "../local-manager-demo.js";
-import type { createTextingAgentService } from "../texting-agent-service.js";
-import type { createTextingService } from "../texting-service.js";
+import type { createLocalManagerDemo } from "../qa/local-manager-demo.js";
+import type { createTextingAgentService } from "../texting/agent-service.js";
+import type { createTextingService } from "../texting/service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireFeatureAccess, requireHuman } from "./support.js";
 
@@ -33,7 +33,7 @@ export function registerManagerConversationRoutes(
     texting: Pick<ReturnType<typeof createTextingService>, "conversation">;
     agent: Pick<ReturnType<typeof createTextingAgentService>, "status" | "postMessage">;
     mail: Pick<
-      ReturnType<typeof import("../mail-host-service.js").createManagedMailHostService>,
+      ReturnType<typeof import("../mail/host-service.js").createManagedMailHostService>,
       "chatHistory" | "sendChat"
     >;
     local?: ReturnType<typeof createLocalManagerDemo>;

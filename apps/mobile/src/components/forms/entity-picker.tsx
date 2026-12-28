@@ -67,7 +67,12 @@ export function EntityPicker({
                 }}
                 style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
               >
-                <Icon name={option.icon ?? icon} color={t.secondary} size={22} />
+                <Icon
+                  name={option.icon ?? icon}
+                  filled={value === option.value}
+                  color={t.secondary}
+                  size={22}
+                />
                 <SettingLabel>{option.label}</SettingLabel>
                 {value === option.value && <Icon name="save" color={t.ink} size={22} />}
               </Pressable>

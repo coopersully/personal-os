@@ -2,22 +2,26 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { createApp, type PersonalOsApp } from "./app.js";
+import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./auth/waitlist.js";
 import { loadConfig } from "./config.js";
-import { financeReconciliationDiagnostic } from "./finance-reconciliation-errors.js";
+import { financeReconciliationDiagnostic } from "./finance/reconciliation-errors.js";
+import { jobFailureLine } from "./job-failure.js";
 import { knowledgePurgeFailureLine } from "./knowledge/purge-service.js";
-import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa-fixture-clock.js";
+import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa/fixture-clock.js";
 import {
   closeNodeHttpServer,
   createRuntimeLifecycle,
   shutdownApiRuntime,
 } from "./runtime-lifecycle.js";
-
-import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
+import { ensureMailSearchIndex } from "./workspace-search/mail-index.js";
 
 const config = loadConfig(process.env);
-const database = createDatabaseClient(config.databaseUrl);
+const database = createDatabaseClient(config.databaseUrl, {
+  onConnectionLost: () =>
+    process.stderr.write("[personal-os] database connection lost; the pool opens a new one\n"),
+});
 const runtimeLifecycle = createRuntimeLifecycle();
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 const migrationsFolder =
@@ -31,7 +35,7 @@ let lastFixtureDay: string | undefined;
 async function refreshLocalDemo(): Promise<void> {
   if (!qaFixtureClockEnabled(process.env, config.databaseUrl)) return;
   const now = new Date();
-  const day = localDateToIso(localDateAt(now, "America/New_York"));
+  const day = dateIn("America/New_York", now);
   if (lastFixtureDay === day) return;
   try {
     const result = await refreshQaFinanceFixtures(database.db, now);
@@ -68,15 +72,23 @@ const scheduler = setInterval(() => {
   });
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
   runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
+  runtimeLifecycle.startBackgroundTask("account-email", dispatchAccountEmails);
+  runtimeLifecycle.startBackgroundTask("credential-revocation", dispatchCredentialRevocations);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
     await app.syncDueConnectors().catch(() => {
       process.stderr.write("[personal-os] scheduled connector sync failed\n");
       throw new Error("Scheduled connector sync failed.");
     });
   });
+  runtimeLifecycle.startBackgroundTask("scheduled-cloud-storage", async () => {
+    await app.runCloudStorage().catch((error: unknown) => {
+      process.stderr.write(jobFailureLine("Cloud storage pass", error));
+      throw error;
+    });
+  });
   runtimeLifecycle.startBackgroundTask("scheduled-mail-rule-dispatch", async () => {
     await app.dispatchDueMailRuleWork().catch((error: unknown) => {
-      process.stderr.write(`[personal-os] scheduled Mail rule dispatch failed: ${String(error)}\n`);
+      process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));
       throw error;
     });
   });
@@ -118,11 +130,21 @@ runtimeLifecycle.startBackgroundTask("icloud-mail-idle-supervisor", () =>
 );
 runtimeLifecycle.startBackgroundTask("startup-mail-rule-dispatch", async () => {
   await app.dispatchDueMailRuleWork().catch((error: unknown) => {
-    process.stderr.write(`[personal-os] scheduled Mail rule dispatch failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));
     throw error;
   });
 });
 runtimeLifecycle.startBackgroundTask("startup-mail-maintenance", dispatchMailMaintenance);
+runtimeLifecycle.startBackgroundTask("startup-mail-search-index", async () => {
+  try {
+    const result = await ensureMailSearchIndex(database.pool, runtimeLifecycle.signal);
+    if (result === "built") process.stdout.write("[personal-os] Mail search index built.\n");
+  } catch (error) {
+    if (error !== runtimeLifecycle.signal.reason)
+      process.stderr.write(jobFailureLine("Mail search index", error));
+    throw error;
+  }
+});
 runtimeLifecycle.startBackgroundTask("startup-finance-sync", dispatchFinanceSync);
 runtimeLifecycle.startBackgroundTask("startup-finance-account-repair", dispatchAccountRepairs);
 runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
@@ -152,7 +174,7 @@ async function dispatchAccountRepairs(): Promise<void> {
   try {
     await app.runFinanceAccountRepairs();
   } catch (error) {
-    process.stderr.write(`[personal-os] finance account repair tick failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("finance account repair tick", error));
   }
 }
 
@@ -189,16 +211,14 @@ async function dispatchFinanceMaintenance(): Promise<void> {
 
 async function dispatchMailIngestOutbox(): Promise<void> {
   await app.dispatchMailIngestOutbox().catch((error: unknown) => {
-    process.stderr.write(`[personal-os] Mail ingest outbox dispatch failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("Mail ingest outbox dispatch", error));
     throw new Error("Mail ingest outbox dispatch failed.");
   });
 }
 
 async function dispatchFinanceChannelOutbox(): Promise<void> {
   const result = await app.dispatchFinanceChannelOutbox().catch((error: unknown) => {
-    process.stderr.write(
-      `[personal-os] Finance channel outbox dispatch failed: ${String(error)}\n`,
-    );
+    process.stderr.write(jobFailureLine("Finance channel outbox dispatch", error));
     throw new Error("Finance channel outbox dispatch failed.");
   });
   if (result.retried || result.conflicts || result.rescheduled)
@@ -215,7 +235,7 @@ async function dispatchFinanceBackfill(): Promise<void> {
   try {
     await app.backfillFinanceLearning();
   } catch (error) {
-    process.stderr.write(`[personal-os] finance learning backfill failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("finance learning backfill", error));
     throw error;
   }
 }
@@ -235,7 +255,7 @@ async function dispatchTextingRecovery(): Promise<void> {
   const pass = app.runTextingRecovery();
   if (pass)
     await pass.catch((error: unknown) => {
-      process.stderr.write(`[personal-os] Texting recovery failed: ${String(error)}\n`);
+      process.stderr.write(jobFailureLine("Texting recovery", error));
       throw error;
     });
 }
@@ -258,6 +278,28 @@ async function dispatchKnowledgePurge(): Promise<void> {
   });
 }
 
+async function dispatchAccountEmails(): Promise<void> {
+  const { failed, expired } = await app.sendAccountEmails().catch((error: unknown) => {
+    process.stderr.write(jobFailureLine("account email", error));
+    throw new Error("Account email pass failed.");
+  });
+  if (failed || expired)
+    process.stderr.write(
+      `[personal-os] account email: ${failed} will be retried, ${expired} given up\n`,
+    );
+}
+
+async function dispatchCredentialRevocations(): Promise<void> {
+  const { failed, expired } = await app.revokeDeletedCredentials().catch((error: unknown) => {
+    process.stderr.write(jobFailureLine("credential revocation", error));
+    throw new Error("Credential revocation pass failed.");
+  });
+  if (failed || expired)
+    process.stderr.write(
+      `[personal-os] credential revocation: ${failed} will be retried, ${expired} given up\n`,
+    );
+}
+
 async function dispatchFinanceSetupIntegrity(): Promise<void> {
   try {
     const result = await app.backfillFinanceSetupIntegrity();
@@ -266,9 +308,7 @@ async function dispatchFinanceSetupIntegrity(): Promise<void> {
         `[personal-os] repaired Finance setup after scanning ${result.processed} records: ${result.profilesDemoted} unapproved profiles demoted, ${result.categoriesInserted} default categories inserted.\n`,
       );
   } catch (error) {
-    process.stderr.write(
-      `[personal-os] Finance setup integrity backfill failed: ${String(error)}\n`,
-    );
+    process.stderr.write(jobFailureLine("Finance setup integrity backfill", error));
     throw error;
   }
 }
@@ -281,9 +321,7 @@ async function dispatchFinanceLedgerIntegrity(): Promise<void> {
         `[personal-os] reconciled finance ledger for ${result.processed} users: ${result.paired} matched pairs, ${result.confirmedMovements} confirmed movement records.\n`,
       );
   } catch (error) {
-    process.stderr.write(
-      `[personal-os] finance ledger integrity backfill failed: ${String(error)}\n`,
-    );
+    process.stderr.write(jobFailureLine("finance ledger integrity backfill", error));
     throw error;
   }
 }
@@ -296,7 +334,7 @@ async function dispatchFinanceCashflowInsights(): Promise<void> {
         `[personal-os] refreshed finance cash-flow patterns for ${result.processed} users.\n`,
       );
   } catch (error) {
-    process.stderr.write(`[personal-os] finance cash-flow backfill failed: ${String(error)}\n`);
+    process.stderr.write(jobFailureLine("finance cash-flow backfill", error));
     throw error;
   }
 }

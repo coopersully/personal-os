@@ -92,7 +92,6 @@ it("moves on the dragged revision and moves back from the toast's Undo", async (
   });
   expect(h.success).toHaveBeenCalledWith("Event moved", {
     id: "toast-1",
-    duration: 10_000,
     action: { label: "Undo", onClick: expect.any(Function) },
   });
   h.api.updateEvent.mockResolvedValueOnce(planning);

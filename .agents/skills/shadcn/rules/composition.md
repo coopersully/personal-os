@@ -90,6 +90,8 @@ Chat components nest in a fixed order (`MessageScrollerProvider` → `MessageScr
 
 ## Toast notifications use sonner
 
+In nohmi, first decide whether a toast is right at all: `docs/design/feedback.md`, “Five questions”.
+
 ```tsx
 import { toast } from "sonner"
 

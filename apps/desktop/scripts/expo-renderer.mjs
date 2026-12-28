@@ -1,8 +1,7 @@
 // The Mac app's renderer (NOH-300): the Expo web export, built for the webview with the
 // Expo-native shell on. `tauri.conf.json` runs `build` before packaging and `dev` for
 // `tauri dev`; `check` validates an existing export and `smoke` also starts it in headless
-// Chromium. `src-tauri/tauri.vite.conf.json` keeps the
-// Vite renderer for the release workflows until the desktop cutover is approved.
+// Chromium.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -21,9 +20,7 @@ export const rendererDevPort = 5173;
 
 /**
  * Bundler environment for the desktop renderer. `PERSONAL_OS_EXPO_DESKTOP` keeps the browser
- * service worker, registration script and install manifest out of the export, and
- * `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL` opens the Expo-native shell instead of the compatibility
- * web host. The renderer talks to the API only through the native bridge, which owns the server
+ * service worker, registration script and install manifest out of the export. The renderer talks to the API only through the native bridge, which owns the server
  * and the Keychain session, so no browser API origin is compiled in, and `.env` loading stays off
  * so a developer's local configuration never reaches a packaged app. `EXPO_PUBLIC_API_URL` and
  * `EXPO_PUBLIC_APP_URL` pass through when set; otherwise the hosted origins apply.
@@ -36,7 +33,6 @@ export function rendererEnvironment(base = process.env) {
       ? base.NODE_OPTIONS
       : [base.NODE_OPTIONS, "--max-old-space-size=4096"].filter(Boolean).join(" "),
     PERSONAL_OS_EXPO_DESKTOP: "1",
-    EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "1",
     EXPO_PUBLIC_API_BASE_URL: "",
     EXPO_NO_DOTENV: "1",
     EXPO_NO_TELEMETRY: "1",

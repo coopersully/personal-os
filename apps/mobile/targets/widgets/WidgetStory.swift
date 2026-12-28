@@ -1,0 +1,1 @@
+../../../desktop/macos/Sources/PersonalOsNative/WidgetStory.swift

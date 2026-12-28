@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import type { createNativePushService } from "../native-push-service.js";
+import type { createNativePushService } from "../notifications/native-push-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerNativePushRoutes } from "./native-push.js";
 

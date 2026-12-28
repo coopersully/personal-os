@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  createDropboxConnector,
   createGoogleConnector,
   createICloudConnector,
   createPlaidConnector,
@@ -10,64 +11,64 @@ import {
 import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/database";
 import {
   type AgentConnectionGuide,
-  activityVolumeQuerySchema,
   assistantDomains,
-  confirmEmailVerificationInputSchema,
-  connectICloudInputSchema,
-  connectImapInputSchema,
-  createAccessTokenInputSchema,
-  createInvitationInputSchema,
+  calendarHostScopes,
+  coordinatorHostScopes,
   desktopActivityQuerySchema,
   featureAccessPolicies,
-  loginInputSchema,
-  pinterestPinsQuerySchema,
-  registerInputSchema,
-  requestPasswordResetInputSchema,
-  resetPasswordInputSchema,
-  startGoogleAuthorizationInputSchema,
-  textingAgentScopes,
-  updateAccountSetupInputSchema,
-  updatePinterestWallpaperSettingsInputSchema,
-  updateUserInputSchema,
-  validateInvitationInputSchema,
-  weatherLocationSearchQuerySchema,
-  weatherQuerySchema,
-  workspaceScopes,
+  managedMailHostScopes,
+  tasksHostScopes,
 } from "@personal-os/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { getCookie, setCookie } from "hono/cookie";
+import { getCookie } from "hono/cookie";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
-import { z } from "zod";
-import { type AuthenticatedPrincipal, requireEntitledRoute } from "./account-entitlements.js";
-import { createActiveReminderService } from "./active-reminder-service.js";
-import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
-import { createAgentAccountService } from "./agent-account-service.js";
-import { createAgentOverviewService } from "./agent-overview-service.js";
+import { createAgentAccessWorkItemService } from "./agents/access-work-items.js";
+import { createAgentAccountService } from "./agents/account-service.js";
+import { createAssistantService } from "./agents/assistant-service.js";
+import { createAutomationHostService } from "./agents/automation-host-service.js";
+import { createCoordinatorHostService } from "./agents/coordinator-host-service.js";
+import { createCustomAutomationService } from "./agents/custom-automation-service.js";
+import { createExecutionPolicyService } from "./agents/execution-policy-service.js";
+import { createAgentOverviewService } from "./agents/overview-service.js";
+import { createAgentSetupService, workspaceAgentHost } from "./agents/setup-service.js";
+import { createWorkspaceMaintenanceService } from "./agents/workspace-maintenance-service.js";
 import { createAppearanceService } from "./appearance-service.js";
-import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
-import { createAuthService } from "./auth-service.js";
-import { createAutomationHostService } from "./automation-host-service.js";
+import { createAccountDeletionService } from "./auth/account-deletion-service.js";
+import { createAccountEmails } from "./auth/account-emails.js";
+import { type AuthenticatedPrincipal, requireEntitledRoute } from "./auth/account-entitlements.js";
+import { createConnectionAccessService } from "./auth/connection-access-service.js";
+import { invitationPhoneVerification } from "./auth/invitation-phone.js";
+import { createResourceGrants } from "./auth/oauth-resource-grants.js";
+import { createAuthService } from "./auth/service.js";
+import { createWaitlist } from "./auth/waitlist.js";
+import { type BackgroundJobs, createBackgroundJobs } from "./background-jobs.js";
 import {
   createCalendarAgentHostService,
   createCalendarAgentService,
-} from "./calendar-agent-service.js";
-import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
-import { createCalendarService } from "./calendar-service.js";
-import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
-import { createCalendarTodayService } from "./calendar-today-service.js";
+} from "./calendar/agent-service.js";
+import { calendarProviderReconciliationLog } from "./calendar/provider-log.js";
+import { createCalendarService } from "./calendar/service.js";
+import { createCalendarStewardshipService } from "./calendar/stewardship-service.js";
+import { createCalendarTodayService } from "./calendar/today-service.js";
+import { createCloudStorageFilesService } from "./cloud-storage/files-service.js";
+import { createICloudService } from "./cloud-storage/icloud-service.js";
+import { createCloudStorageService } from "./cloud-storage/service.js";
+import { createDesktopActivityService } from "./computers/desktop-activity-service.js";
+import { createDesktopReleaseService } from "./computers/desktop-release-service.js";
+import { createComputerService } from "./computers/service.js";
 import { officialAgentSkill } from "./config.js";
-import { createConnectorService } from "./connector-service.js";
-import { createCoordinatorHostService } from "./coordinator-host-service.js";
-import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
-import { createDesktopActivityService } from "./desktop-activity-service.js";
-import { createDesktopReleaseService } from "./desktop-release-service.js";
+import { createGooglePubSubAuth } from "./connectors/google-pubsub-auth.js";
+import { createPinterestService } from "./connectors/pinterest-service.js";
+import { createConnectorService } from "./connectors/service.js";
+import { createXBookmarksService } from "./connectors/x-bookmarks-service.js";
 import { createEmailDelivery } from "./email-delivery.js";
 import { AppError, errorResponse } from "./errors.js";
-import { createExecutionPolicyService } from "./execution-policy-service.js";
+import { createFinanceActionService } from "./finance/action-service.js";
 import { createFinanceActivityService } from "./finance/activity-service.js";
 import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
@@ -76,14 +77,7 @@ import { createFinanceBudgetBaselineQualificationService } from "./finance/basel
 import { createFinanceBudgetCloseService } from "./finance/budget-close-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
 import { createFinanceChallengeExpiry } from "./finance/challenge-expiry.js";
-import {
-  drainFinanceChannelOutbox,
-  type FinanceChannelOutboxDrainResult,
-} from "./finance/channel-outbox.js";
-import {
-  type FinanceChatDeferredPostResult,
-  postDeferredFinanceChatMessages,
-} from "./finance/chat-messages.js";
+import { createFinanceChallengeService } from "./finance/challenge-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import {
@@ -97,45 +91,39 @@ import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.j
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
 import { createFinanceForecastScoringService } from "./finance/forecast-scoring-service.js";
 import { createFinanceGlanceService } from "./finance/glance-service.js";
+import { createFinanceHostDispatcher } from "./finance/host-dispatcher.js";
 import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
-import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
+import { createFinanceMaintenanceService } from "./finance/maintenance-service.js";
+import {
+  createFinanceNotificationDispatcher,
+  runFinanceReconciliationStages,
+} from "./finance/notification-runtime.js";
 import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evidence.js";
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
+import { createFinanceOnboardingService } from "./finance/onboarding-service.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
 import { createFinancePaydayService } from "./finance/payday-service.js";
+import { createFinancePeriodReviewService } from "./finance/period-review-service.js";
 import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
 import { createFinancePersonFactsService } from "./finance/person-facts-service.js";
+import { createFinancePlaybookService } from "./finance/playbook-service.js";
 import { createFinancePositionService } from "./finance/position-service.js";
+import { createFinanceProviderItemService } from "./finance/provider-item-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
+import { createFinanceService } from "./finance/service.js";
 import { createFinanceSetupDraftService } from "./finance/setup-draft-service.js";
+import { createFinanceSmsAcknowledgementDispatcher } from "./finance/sms-acknowledgement.js";
 import { createFinanceSmsPort } from "./finance/sms-answer-port.js";
 import { createFinanceSmsApprovalService } from "./finance/sms-approval-service.js";
 import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
 import { createFinanceSpendingService } from "./finance/spending-service.js";
 import { createFinanceStatedDecisionService } from "./finance/stated-decision-service.js";
+import { createFinanceStatusService } from "./finance/status-service.js";
 import { resolveFinanceWorks } from "./finance/work-resolver.js";
-import { createFinanceActionService } from "./finance-action-service.js";
-import { createFinanceChallengeService } from "./finance-challenge-service.js";
-import { createFinanceHostDispatcher } from "./finance-host-dispatcher.js";
-import { createFinanceMaintenanceService } from "./finance-maintenance-service.js";
-import {
-  createFinanceNotificationDispatcher,
-  runFinanceReconciliationStages,
-} from "./finance-notification-runtime.js";
-import { createFinanceOnboardingService } from "./finance-onboarding-service.js";
-import { createFinancePeriodReviewService } from "./finance-period-review-service.js";
-import { createFinancePlaybookService } from "./finance-playbook-service.js";
-import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
-import { createFinanceService } from "./finance-service.js";
-import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowledgement.js";
-import { createFinanceStatusService } from "./finance-status-service.js";
-import { createGoalsService } from "./goals-service.js";
-import { createGooglePubSubAuth, GooglePubSubAuthError } from "./google-pubsub-auth.js";
-import { createHabitService } from "./habit-service.js";
-import { invitationPhoneInput, invitationPhoneVerification } from "./invitation-phone.js";
+import { createGoalsService } from "./goals/service.js";
 import { createKnowledgeContextService } from "./knowledge/context-service.js";
 import { createKnowledgeCoreService } from "./knowledge/core-service.js";
 import { createKnowledgeExportService } from "./knowledge/export-service.js";
@@ -145,36 +133,39 @@ import { createKnowledgeRecordService } from "./knowledge/record-service.js";
 import { createKnowledgeSearchService } from "./knowledge/search-service.js";
 import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
-import { createLocalManagerDemo } from "./local-manager-demo.js";
-import { createManagedMailHostService } from "./mail-host-service.js";
-import { drainMailIngestOutbox, type MailIngestDrainResult } from "./mail-ingest-outbox.js";
-import { createMailMaintenanceService } from "./mail-maintenance-service.js";
-import { createManagedMailNoticeDispatcher } from "./mail-managed-notices.js";
-import { createMailService } from "./mail-service.js";
-import { createMailStewardshipService } from "./mail-stewardship-service.js";
-import { createNativePushRuntime } from "./native-push-runtime.js";
-import { createNativePushService } from "./native-push-service.js";
-import { createApnsTransport } from "./native-push-transport.js";
-import { createNotificationService } from "./notification-service.js";
-import { createOAuthService } from "./oauth-service.js";
+import { createManagedMailHostService } from "./mail/host-service.js";
+import { createMailMaintenanceService } from "./mail/maintenance-service.js";
+import { createManagedMailNoticeDispatcher } from "./mail/managed-notices.js";
+import { createMailService } from "./mail/service.js";
+import { createMailStewardshipService } from "./mail/stewardship-service.js";
+import { createNoteRecords } from "./notes/records.js";
+import { createNotesService } from "./notes/service.js";
+import { createNativePushRuntime } from "./notifications/native-push-runtime.js";
+import { createNativePushService } from "./notifications/native-push-service.js";
+import { createApnsTransport } from "./notifications/native-push-transport.js";
+import { createNotificationService } from "./notifications/service.js";
 import { createOpenApiDocument } from "./openapi.js";
-import { createPinterestService } from "./pinterest-service.js";
-import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
+import { qaFixtureClockEnabled } from "./qa/fixture-clock.js";
+import { createLocalManagerDemo } from "./qa/local-manager-demo.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
 import { readinessPayload } from "./release-revision.js";
-import { createReminderService } from "./reminder-service.js";
-import { readBoundedRequestBody } from "./request-body.js";
-import { createRitualService } from "./ritual-service.js";
 import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
-
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAgentOverviewRoutes } from "./routes/agent-overview.js";
+import { registerAgentSetupRoutes } from "./routes/agent-setup.js";
 import { registerAppearanceRoutes } from "./routes/appearances.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
+import { registerAuditRoutes } from "./routes/audit.js";
+import { registerAccountRoutes, registerSignInRoutes } from "./routes/auth.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
+import { registerCloudStorageRoutes } from "./routes/cloud-storage.js";
+import { registerComputerReportRoutes, registerComputerRoutes } from "./routes/computers.js";
+import { registerConnectorCallbackRoutes, registerConnectorRoutes } from "./routes/connectors.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
+import { registerCustomAutomationRoutes } from "./routes/custom-automations.js";
+import { registerDailyBriefRoutes } from "./routes/daily-brief.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
@@ -201,8 +192,11 @@ import { registerManagedMailHostRoutes } from "./routes/mail-hosts.js";
 import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
+import { registerNotesRoutes } from "./routes/notes.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
+import { registerOAuthApprovalRoutes, registerOAuthRoutes } from "./routes/oauth.js";
 import { registerObservationRoutes } from "./routes/observations.js";
+import { registerPinterestRoutes } from "./routes/pinterest.js";
 import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
@@ -212,13 +206,7 @@ import {
 } from "./routes/schedule-proposals.js";
 import { registerSharingRoutes } from "./routes/sharing.js";
 import { registerSpecialistRequests } from "./routes/specialist-requests.js";
-import {
-  requestMetadata as metadata,
-  parseBody,
-  requestIp,
-  requireHuman,
-  requireScope,
-} from "./routes/support.js";
+import { requestSource, requireHuman, requireScope } from "./routes/support.js";
 import { registerTaskListRoutes } from "./routes/task-lists.js";
 import { registerTaskProjectRoutes } from "./routes/task-projects.js";
 import { registerTaskTemplateRoutes } from "./routes/task-templates.js";
@@ -231,150 +219,49 @@ import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
+import { registerWaitlistRoutes } from "./routes/waitlist.js";
 import { registerWeekPlanRoutes } from "./routes/week-plan.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
-import { createSharingService } from "./sharing-service.js";
-import { createTaskListService } from "./task-list-service.js";
-import { createTaskProjectService } from "./task-project-service.js";
-import { createTaskService } from "./task-service.js";
-import { createTaskTemplateService } from "./task-template-service.js";
-import { createTaskWorkspaceService } from "./task-workspace-service.js";
-import { createTasksAgentHostService, createTasksAgentService } from "./tasks-agent-service.js";
-import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
-import { createTextingAgentNotices } from "./texting-agent-notices.js";
-import { createTextingAgentService } from "./texting-agent-service.js";
-import { createTextingRecoveryDispatcher } from "./texting-recovery-dispatcher.js";
-import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
-import { createTextingRecoveryService } from "./texting-recovery-service.js";
-import { createTextingService } from "./texting-service.js";
-import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
-import { listClosingChoices } from "./today-choices.js";
-import { createDashboardNotices } from "./today-dashboard-notices.js";
-import { createTodayGlanceWiring } from "./today-glance-wiring.js";
-import { createTodayBriefingBody } from "./today-morning-briefing.js";
+import { registerXBookmarkRoutes } from "./routes/x-bookmarks.js";
+import { secretMatches } from "./security.js";
+import { createActiveReminderService } from "./tasks/active-reminder-service.js";
+import { createTasksAgentHostService, createTasksAgentService } from "./tasks/agent-service.js";
+import { createHabitService } from "./tasks/habit-service.js";
+import { createTaskListService } from "./tasks/list-service.js";
+import { createTaskProjectService } from "./tasks/project-service.js";
+import { createReminderService } from "./tasks/reminder-service.js";
+import { createTaskService } from "./tasks/service.js";
+import { createSharingService } from "./tasks/sharing-service.js";
+import { createTaskTemplateService } from "./tasks/template-service.js";
+import { createTaskWorkspaceService } from "./tasks/workspace-service.js";
+import { createTextingAgentDispatcher } from "./texting/agent-dispatcher.js";
+import { createTextingAgentNotices } from "./texting/agent-notices.js";
+import { createTextingAgentService } from "./texting/agent-service.js";
+import { createTextingRecoveryDispatcher } from "./texting/recovery-dispatcher.js";
+import { createTextingRecoveryRuntime } from "./texting/recovery-runtime.js";
+import { createTextingRecoveryService } from "./texting/recovery-service.js";
+import { createTextingService } from "./texting/service.js";
+import { createSmsAdmission, createSmsApprovalAdmission } from "./texting/sms-admission.js";
+import { listClosingChoices } from "./today/choices.js";
+import {
+  createDailyBriefService,
+  listAllIncompleteReminders,
+} from "./today/daily-brief-service.js";
+import { createDashboardNotices } from "./today/dashboard-notices.js";
+import { createTodayGlanceWiring } from "./today/glance-wiring.js";
+import { createTodayBriefingBody } from "./today/morning-briefing.js";
+import { createRitualService } from "./today/ritual-service.js";
+import { createWeatherService } from "./today/weather-service.js";
+import { createWeekPlanService } from "./today/week-plan-service.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
-import { createWaitlist, waitlistConfirmInput, waitlistInput } from "./waitlist.js";
-import { createWeatherService } from "./weather-service.js";
-import { createWeekPlanService } from "./week-plan-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
-import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
-import { createXBookmarksService } from "./x-bookmarks-service.js";
 
-export type PersonalOsApp = Hono<AppEnv> & {
-  backfillFinanceProviderItems: () => Promise<{
-    blocked: number;
-    complete: boolean;
-    created: number;
-    linked: number;
-    replayDue: number;
-  }>;
-  backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
-  runFinanceAccountRepairs: () => Promise<{ processed: number }>;
-  closeDueFinanceMonths: () => Promise<{ closed: number; failed: number }>;
-  backfillFinanceLedgerIntegrity: () => Promise<{
-    confirmedMovements: number;
-    paired: number;
-    processed: number;
-  }>;
-  backfillFinanceLearning: () => Promise<{ processed: number }>;
-  backfillFinanceSetupIntegrity: () => Promise<{
-    categoriesComplete: boolean;
-    categoriesInserted: number;
-    claimed: boolean;
-    processed: number;
-    profileRowsScanned: number;
-    profilesComplete: boolean;
-    profilesDemoted: number;
-    userRowsScanned: number;
-  }>;
-  dispatchDueMailRuleWork: () => Promise<void>;
-  dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
-  dispatchFinanceChannelOutbox: () => Promise<
-    FinanceChannelOutboxDrainResult & FinanceChatDeferredPostResult
-  >;
-  dispatchDueMailMaintenance: () => Promise<void>;
-  dispatchDueFinanceMaintenance: () => Promise<void>;
-  runTextingRecovery: () => Promise<void> | null;
-  runFinanceNotifications: () => Promise<void> | null;
-  runKnowledgePurge: () => Promise<void>;
-  dispatchNativePush: () => Promise<void> | null;
-  /** One pass over due looks through Mail for missed accounts; `null` while quiescing. */
-  runFinanceMailScans: () => Promise<{ claimed: number }> | null;
-  quiesceTextingRecovery: () => void;
-  superviseICloudMail: () => Promise<void>;
-  syncDueConnectors: () => Promise<{
-    attempted: number;
-    failed: number;
-    recovered: number;
-    skipped: number;
-    succeeded: number;
-  }>;
-  syncDueFinances: () => Promise<{
-    attempted: number;
-    failed: number;
-    recovered: number;
-    skipped: number;
-    succeeded: number;
-  }>;
-};
+export type PersonalOsApp = Hono<AppEnv> & BackgroundJobs;
 
-// The purge runs well inside the daily guarantee for Trash retention.
-const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
-const knowledgePurgeBatchSize = 100;
-const auditQuerySchema = z.object({
-  /** What the person did themselves, or everything done for them. */
-  actor: z.enum(["agent", "user"]).optional(),
-  /** Leaves out routine syncs and check-ins, so a page holds only what changed. */
-  changes: z.literal("true").optional(),
-  cursor: z.string().min(1).max(512).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});
-const googleCallbackSchema = z.object({
-  code: z.string().min(1).optional(),
-  error: z.string().min(1).optional(),
-  iss: z.string().min(1).optional(),
-  state: z.string().min(1),
-});
-const gmailPushEnvelopeSchema = z.object({
-  message: z.object({
-    data: z.string().min(1).max(16_384),
-    messageId: z.string().min(1).max(256),
-  }),
-  subscription: z.string().min(1).max(512),
-});
-const gmailPushDataSchema = z.object({
-  emailAddress: z.email().max(320),
-  historyId: z.string().regex(/^\d+$/u).max(64),
-});
-const calendarNotificationHeadersSchema = z.object({
-  channelId: z.string().uuid(),
-  messageNumber: z.string().regex(/^\d+$/u).max(64),
-  resourceId: z.string().min(1).max(512),
-  resourceState: z.enum(["exists", "not_exists", "sync"]),
-  token: z.string().min(32).max(512),
-});
-const GMAIL_PUSH_BODY_LIMIT_BYTES = 32_768;
-
-const oauthAuthorizeSchema = z.object({
-  client_id: z.string().min(1),
-  code_challenge: z.string().min(43).max(128),
-  code_challenge_method: z.literal("S256"),
-  redirect_uri: z.url(),
-  resource: z.url(),
-  scope: z.string().optional(),
-  state: z.string().max(1024).optional(),
-});
-const oauthRegisterSchema = z.object({
-  client_name: z.string().trim().min(1).max(120),
-  redirect_uris: z.array(z.url()).min(1).max(20),
-});
-const xCallbackSchema = googleCallbackSchema;
-const xBookmarkListQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});
-const xFolderInputSchema = z.object({ folderId: z.string().min(1).max(100) });
+/** A caller's own request id is kept in logs and Activity, so it stays short and plain. */
+const requestIdPattern = /^[\w.:-]{1,128}$/;
 const agentDomainSupport = {
   calendar: "profile_and_attention",
   finances: "profile_and_attention",
@@ -397,26 +284,28 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     senderPhoneNumber: "",
     verifyServiceSid: "",
   };
-  const observeRejectedNotification = (
-    requestId: string,
-    status: number,
-    subscriptionKind?: "gmail_mailbox",
-  ) =>
-    dependencies.log?.({
-      durationMs: 0,
-      event: "connector_notification_received",
-      method: "POST",
-      notificationDisposition: "rejected",
-      path: "/v1/connectors/google/notifications",
-      provider: "google",
-      requestId,
-      status,
-      subscriptionKind,
-    });
   const authRateLimiter = createFixedWindowRateLimiter({
     maxRequests: dependencies.config.authRateLimitMaxRequests ?? 20,
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
+  });
+  // Every connected app renews hourly, often from a few shared addresses, so this has more room.
+  const tokenRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 20 * (dependencies.config.authRateLimitMaxRequests ?? 20),
+    now: () => now().getTime(),
+    windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
+  });
+  // A computer reports twice a minute, and all of one home's computers share an address.
+  const computerReportRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 400,
+    now: () => now().getTime(),
+    windowMs: 300_000,
+  });
+  // A full list of iCloud Drive arrives a thousand names at a time, now and then.
+  const icloudNamesRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 1_000,
+    now: () => now().getTime(),
+    windowMs: 300_000,
   });
   // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
   const mailServerRateLimiter = createFixedWindowRateLimiter({
@@ -431,45 +320,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     registrationMode:
       dependencies.config.registrationMode ?? (dependencies.config.production ? "invite" : "open"),
     sessionTtlDays: dependencies.config.sessionTtlDays,
+    withholdGoogleFromAgents: dependencies.config.googleAgentAccessWithheld ?? false,
   });
-  const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
-  // Preserve the exact stored audience of existing grants. Canonicalize the texting URL for discovery.
-  const createResourceGrants = (general: string) => {
-    const texting = new URL(`${general.replace(/\/$/, "")}/texting`).href;
-    return {
-      general: createOAuthService({ db: dependencies.db, now, resource: general }),
-      generalResource: general,
-      texting: createOAuthService({
-        db: dependencies.db,
-        now,
-        resource: texting,
-        supportedScopes: textingAgentScopes,
-        tokenName: "nohmi Texting",
-      }),
-      textingResource: texting,
-    };
-  };
-  const currentGrants = createResourceGrants(resource);
-  const { general: oauth, texting: textingOAuth, textingResource } = currentGrants;
-  // A grant belongs to the exact resource it was issued for, so clients connected before a domain
-  // move keep working against their own resource until they reconnect at the current one.
-  const { legacyMcpResourceUrl } = dependencies.config;
-  const resourceGrants =
-    legacyMcpResourceUrl && legacyMcpResourceUrl !== resource
-      ? [currentGrants, createResourceGrants(legacyMcpResourceUrl)]
-      : [currentGrants];
-  const isTextingResource = (value: string | undefined) =>
-    resourceGrants.some((grants) => grants.textingResource === value);
-  function oauthForResource(requested: unknown) {
-    for (const grants of resourceGrants) {
-      if (requested === grants.generalResource) return grants.general;
-      if (requested === grants.textingResource) return grants.texting;
-    }
-    throw new AppError(
-      "invalid_request",
-      "This authorization server only issues tokens for the nohmi MCP resource.",
-    );
-  }
+  const resourceGrants = createResourceGrants(dependencies, now);
   const email =
     dependencies.email ??
     createEmailDelivery({
@@ -554,58 +407,69 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         }
       : {}),
   });
+  const x =
+    dependencies.x ??
+    createXConnector({
+      clientId: dependencies.config.xClientId,
+      clientSecret: dependencies.config.xClientSecret,
+      now,
+      redirectUri: dependencies.config.xRedirectUri,
+    });
+  const dropboxRedirectUri = new URL(
+    "/v1/cloud-storage/callback/dropbox",
+    dependencies.config.apiBaseUrl,
+  ).href;
+  const dropbox =
+    dependencies.dropbox ??
+    createDropboxConnector({
+      clientId: dependencies.config.dropboxClientId ?? "",
+      clientSecret: dependencies.config.dropboxClientSecret ?? "",
+      now,
+      redirectUri: dropboxRedirectUri,
+    });
+  const cloudFiles = createCloudStorageFilesService({
+    db: dependencies.db,
+    dropbox,
+    encryptionKey: dependencies.config.encryptionKey,
+    google,
+    now,
+  });
+  const cloudStorage = createCloudStorageService({
+    db: dependencies.db,
+    dropbox,
+    dropboxConfigured:
+      !!dependencies.dropbox ||
+      !!(dependencies.config.dropboxClientId && dependencies.config.dropboxClientSecret),
+    dropboxRedirectUri,
+    encryptionKey: dependencies.config.encryptionKey,
+    files: cloudFiles,
+    google,
+    googleConfigured: !!dependencies.config.googleClientId,
+    googleRedirectUri: dependencies.config.googleRedirectUri,
+    now,
+  });
+  const icloud = createICloudService({ db: dependencies.db, now });
+  const runCloudStorage = async () => {
+    await icloud.expire();
+    await cloudFiles.runChanges();
+    await cloudStorage.readDue();
+  };
+  /** Starts work someone is waiting for. If this process stops, the next scheduled pass has it. */
+  const kickCloudStorage = (pass: () => Promise<unknown>) => {
+    const run = async () => {
+      await pass().catch(() => undefined);
+    };
+    if (dependencies.runtimeLifecycle)
+      dependencies.runtimeLifecycle.startBackgroundTask(`cloud-storage-${randomUUID()}`, run);
+    else void run();
+  };
   const xBookmarks = createXBookmarksService({
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
     now,
     xRedirectUri: dependencies.config.xRedirectUri,
-    x:
-      dependencies.x ??
-      createXConnector({
-        clientId: dependencies.config.xClientId,
-        clientSecret: dependencies.config.xClientSecret,
-        now,
-        redirectUri: dependencies.config.xRedirectUri,
-      }),
+    x,
   });
-  function connectorCallbackRedirect(
-    context: Context<AppEnv>,
-    returnPath: "/setup" | "/settings?section=connections",
-    attemptId: string | null,
-  ): Response {
-    const location = new URL(returnPath, dependencies.config.appBaseUrl);
-    if (attemptId) location.searchParams.set("connection_attempt", attemptId);
-    else location.searchParams.set("connection_result", "restart_required");
-    context.header("Cache-Control", "no-store");
-    context.header("Pragma", "no-cache");
-    context.header("Referrer-Policy", "no-referrer");
-    context.header("X-Content-Type-Options", "nosniff");
-    return context.redirect(location.toString(), 303);
-  }
-  async function completeConnectorCallback(
-    context: Context<AppEnv>,
-    provider: "google" | "x",
-    operation: () => Promise<{
-      attemptId: string | null;
-      returnPath: "/setup" | "/settings?section=connections";
-    }>,
-  ): Promise<Response> {
-    try {
-      const result = await operation();
-      return connectorCallbackRedirect(context, result.returnPath, result.attemptId);
-    } catch {
-      dependencies.log?.({
-        durationMs: 0,
-        event: "connector_authorization_callback_failed",
-        method: "GET",
-        path: context.req.path,
-        provider,
-        requestId: context.get("requestId"),
-        status: 503,
-      });
-      return connectorCallbackRedirect(context, "/settings?section=connections", null);
-    }
-  }
   const calendar = createCalendarService({
     connectedEvents: connectors.eventGateway,
     db: dependencies.db,
@@ -656,6 +520,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           secret: dependencies.config.plaidSecret,
         })
       : undefined);
+  const accountEmails = createAccountEmails({
+    appBaseUrl: dependencies.config.appBaseUrl,
+    auth,
+    db: dependencies.db,
+    email,
+    log: dependencies.log,
+    now,
+  });
+  const accountDeletion = createAccountDeletionService({
+    db: dependencies.db,
+    dropbox,
+    encryptionKey: dependencies.config.encryptionKey,
+    google,
+    now,
+    plaid,
+    x,
+  });
   const financeProviderItems = createFinanceProviderItemService({
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
@@ -777,8 +658,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       support: agentDomainSupport[domain],
       writeScope: featureAccessPolicies[domain].writeScope,
     })),
-    mcpUrl: resource,
-    textingMcpUrl: textingResource,
+    mcpUrl: resourceGrants.current.generalResource,
+    textingMcpUrl: resourceGrants.current.textingResource,
     skill: {
       displayName: "nohmi Guided Setup",
       installPrompt: `Install the nohmi-setup skill from ${agentSkillSourceUrl}.`,
@@ -802,8 +683,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     encryptionKey: dependencies.config.encryptionKey,
   };
   const knowledgePurge = createKnowledgePurgeService(knowledgePersistence);
-  let knowledgePurgedAt = Number.NEGATIVE_INFINITY;
-  let knowledgePurgeRunning = false;
   const goalService = createGoalsService({ db: dependencies.db, now });
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
@@ -1163,7 +1042,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   app.use("*", async (context, next) => {
-    const requestId = context.req.header("x-request-id") ?? randomUUID();
+    const supplied = context.req.header("x-request-id");
+    const requestId = supplied && requestIdPattern.test(supplied) ? supplied : randomUUID();
     context.set("requestId", requestId);
     context.header("x-request-id", requestId);
     await next();
@@ -1213,16 +1093,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     throw new AppError("not_found", "The requested endpoint does not exist.");
   });
 
-  const waitlist = createWaitlist(dependencies, email, now);
-  const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
-    const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
-    const result = authRateLimiter.check(`${context.req.path}:${source}`);
-    if (!result.allowed) {
-      context.header("retry-after", String(result.retryAfterSeconds));
-      throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
-    }
-    await next();
-  };
+  const rateLimitBy =
+    (limiter: ReturnType<typeof createFixedWindowRateLimiter>): MiddlewareHandler<AppEnv> =>
+    async (context, next) => {
+      const source = requestSource(context, dependencies.config.trustProxy);
+      const result = limiter.check(`${context.req.path}:${source}`);
+      if (!result.allowed) {
+        context.header("retry-after", String(result.retryAfterSeconds));
+        throw new AppError("rate_limited", "Too many account requests. Please try again shortly.");
+      }
+      await next();
+    };
+  const rateLimitAuth = rateLimitBy(authRateLimiter);
+  app.use("/oauth/register", rateLimitAuth, bodyLimit({ maxSize: 32 * 1024 }));
+  app.use("/oauth/token", rateLimitBy(tokenRateLimiter), bodyLimit({ maxSize: 32 * 1024 }));
+  app.use("/v1/computer-reports/pair", rateLimitAuth);
+  app.use("/v1/computer-reports", rateLimitBy(computerReportRateLimiter));
+  app.use("/v1/computer-reports/icloud-names", rateLimitBy(icloudNamesRateLimiter));
   app.use("/v1/waitlist", rateLimitAuth);
   app.use("/v1/waitlist/confirm", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);
@@ -1232,6 +1119,22 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/recovery", rateLimitAuth);
   app.use("/v1/auth/password-reset", rateLimitAuth);
   app.use("/v1/auth/email-verification/confirm", rateLimitAuth);
+  app.use("/v1/me/delete", rateLimitAuth);
+  // Every field here is short. The waitlist routes set their own limit.
+  const limitAuthBody = bodyLimit({
+    maxSize: 32 * 1024,
+    onError: () => {
+      throw new HTTPException(413, { message: "This request is too large." });
+    },
+  });
+  app.use("/v1/auth/register", limitAuthBody);
+  app.use("/v1/auth/invitations/validate", limitAuthBody);
+  app.use("/v1/auth/invitations/phone", limitAuthBody);
+  app.use("/v1/auth/login", limitAuthBody);
+  app.use("/v1/auth/recovery", limitAuthBody);
+  app.use("/v1/auth/password-reset", limitAuthBody);
+  app.use("/v1/auth/email-verification/confirm", limitAuthBody);
+  app.use("/v1/me/delete", limitAuthBody);
 
   const desktopRelease = createDesktopReleaseService(
     dependencies.config.apiBaseUrl,
@@ -1250,319 +1153,51 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     context.json(createOpenApiDocument(dependencies.config.apiBaseUrl)),
   );
 
-  app.post("/v1/waitlist", bodyLimit({ maxSize: 32 * 1024 }), async (context) => {
-    const formPost = context.req
-      .header("content-type")
-      ?.startsWith("application/x-www-form-urlencoded");
-    const entry = formPost
-      ? waitlistInput.parse(await context.req.parseBody())
-      : await parseBody(context, waitlistInput);
-    await waitlist.request(entry);
-    return formPost
-      ? context.text("Check your email to confirm your waitlist request.")
-      : context.body(null, 204);
+  registerWaitlistRoutes(app, createWaitlist(dependencies, email, now));
+  registerSignInRoutes({ app, accountEmails, auth, config: dependencies.config, invitePhone, now });
+  registerConnectorCallbackRoutes({
+    app,
+    config: dependencies.config,
+    connectors,
+    log: dependencies.log,
+    verifyGooglePubSubToken,
   });
-  app.post("/v1/waitlist/confirm", bodyLimit({ maxSize: 1024 }), async (context) => {
-    const { token } = await parseBody(context, waitlistConfirmInput);
-    await waitlist.confirm(token);
-    return context.body(null, 204);
+  const computers = createComputerService({
+    apiBaseUrl: dependencies.config.apiBaseUrl,
+    db: dependencies.db,
+    icloud: {
+      ...icloud,
+      read: cloudStorage.recordICloud,
+    },
+    now,
+    tasks,
   });
-  app.post("/v1/auth/register", async (context) => {
-    const input = await parseBody(context, registerInputSchema);
-    const details = input.inviteCode ? await auth.invitationDetails(input.inviteCode) : undefined;
-    let verified: { phone: string; key: string } | undefined;
-    if (details?.waitlist && input.inviteCode) {
-      if (details.waitlist.email !== input.email || !input.phoneCode || !input.phoneChallenge)
-        throw new AppError("forbidden", "Verify your phone to redeem this invitation.");
-      verified = {
-        phone: await invitePhone.confirm(input.inviteCode, input.phoneChallenge, input.phoneCode),
-        key: dependencies.config.encryptionKey,
-      };
-    }
-    const result = await auth.register(
-      input,
-      metadata(context, dependencies.config.trustProxy),
-      verified,
-    );
-    if (!result.user.emailVerified) await sendEmailVerification(result.user.email, result.user.id);
-    setSessionCookie(context, dependencies, result.token, result.expiresAt);
-    return context.json({ sessionToken: result.token, user: result.user }, 201);
+  registerComputerReportRoutes({
+    app,
+    apiBaseUrl: dependencies.config.apiBaseUrl,
+    computers,
+    // Beside both src and the bundled dist.
+    scriptFolder: new URL("../reporter/", import.meta.url),
   });
-  app.post("/v1/auth/invitations/validate", async (context) => {
-    const { inviteCode } = await parseBody(context, validateInvitationInputSchema);
-    context.header("Cache-Control", "no-store");
-    return context.json(await auth.invitationDetails(inviteCode));
-  });
-  app.post("/v1/auth/invitations/phone", async (context) => {
-    const { inviteCode, phone } = await parseBody(context, invitationPhoneInput);
-    const invite = await auth.invitationDetails(inviteCode);
-    if (!invite.waitlist)
-      throw new AppError("forbidden", "A current waitlist invitation is required.");
-    context.header("Cache-Control", "no-store");
-    return context.json({ challenge: await invitePhone.start(inviteCode, phone) });
-  });
-  app.post("/v1/auth/login", async (context) => {
-    const result = await auth.login(
-      await parseBody(context, loginInputSchema),
-      metadata(context, dependencies.config.trustProxy),
-    );
-    setSessionCookie(context, dependencies, result.token, result.expiresAt);
-    return context.json({ sessionToken: result.token, user: result.user });
-  });
-  app.post("/v1/auth/recovery", async (context) => {
-    const input = await parseBody(context, requestPasswordResetInputSchema);
-    const reset = await auth.createPasswordResetToken(input.email);
-    if (reset) {
-      try {
-        await sendPasswordReset(reset.email, reset.token);
-      } catch {
-        // Keep this response identical whether the account exists or delivery is temporarily unavailable.
-      }
-    }
-    return context.body(null, 204);
-  });
-  app.post("/v1/auth/password-reset", async (context) => {
-    const input = await parseBody(context, resetPasswordInputSchema);
-    await auth.resetPassword(input.token, input.password);
-    return context.body(null, 204);
-  });
-  app.post("/v1/auth/email-verification/confirm", async (context) => {
-    const input = await parseBody(context, confirmEmailVerificationInputSchema);
-    return context.json({ user: await auth.verifyEmail(input.token) });
-  });
-  app.get("/v1/connectors/google/callback", async (context) => {
-    const parsed = googleCallbackSchema.safeParse(context.req.query());
-    if (!parsed.success) {
-      return connectorCallbackRedirect(context, "/settings?section=connections", null);
-    }
-    const query = parsed.data;
-    return completeConnectorCallback(context, "google", () =>
-      connectors.handleGoogleAuthorizationCallback({
-        ...(query.code ? { code: query.code } : {}),
-        ...(query.error ? { error: query.error } : {}),
-        ...(query.iss ? { issuer: query.iss } : {}),
-        requestId: context.get("requestId"),
-        state: query.state,
-      }),
-    );
-  });
-  app.post("/v1/connectors/google/gmail/notifications", async (context) => {
-    if (
-      !dependencies.config.googleGmailPushEnabled ||
-      !verifyGooglePubSubToken ||
-      !dependencies.config.googleGmailPubsubSubscription
-    ) {
-      return context.body(null, 404);
-    }
-    const authorizationHeader = context.req.header("authorization") ?? "";
-    const match = /^Bearer ([A-Za-z0-9._~-]+)$/u.exec(authorizationHeader);
-    if (!match?.[1]) {
-      observeRejectedNotification(context.get("requestId"), 401, "gmail_mailbox");
-      return context.body(null, 401);
-    }
-    try {
-      await verifyGooglePubSubToken(match[1]);
-    } catch (error) {
-      const status = error instanceof GooglePubSubAuthError && error.retryable ? 503 : 401;
-      observeRejectedNotification(context.get("requestId"), status, "gmail_mailbox");
-      return context.body(null, status);
-    }
-    const contentLength = Number(context.req.header("content-length") ?? "0");
-    if (Number.isFinite(contentLength) && contentLength > GMAIL_PUSH_BODY_LIMIT_BYTES) {
-      observeRejectedNotification(context.get("requestId"), 413, "gmail_mailbox");
-      return context.body(null, 413);
-    }
-    const raw = await readBoundedRequestBody(context.req.raw, GMAIL_PUSH_BODY_LIMIT_BYTES);
-    if (raw === null) {
-      observeRejectedNotification(context.get("requestId"), 413, "gmail_mailbox");
-      return context.body(null, 413);
-    }
-    let envelope: z.infer<typeof gmailPushEnvelopeSchema>;
-    let data: z.infer<typeof gmailPushDataSchema>;
-    try {
-      envelope = gmailPushEnvelopeSchema.parse(JSON.parse(raw));
-      if (envelope.subscription !== dependencies.config.googleGmailPubsubSubscription) {
-        observeRejectedNotification(context.get("requestId"), 404, "gmail_mailbox");
-        return context.body(null, 404);
-      }
-      const decoded = Buffer.from(envelope.message.data, "base64");
-      if (decoded.length > 8_192) {
-        observeRejectedNotification(context.get("requestId"), 413, "gmail_mailbox");
-        return context.body(null, 413);
-      }
-      data = gmailPushDataSchema.parse(JSON.parse(decoded.toString("utf8")));
-    } catch {
-      observeRejectedNotification(context.get("requestId"), 400, "gmail_mailbox");
-      return context.body(null, 400);
-    }
-    try {
-      const result = await connectors.receiveGmailNotification(data.emailAddress, data.historyId);
-      return context.body(null, result === "unknown" ? 404 : 204);
-    } catch {
-      observeRejectedNotification(context.get("requestId"), 503, "gmail_mailbox");
-      return context.body(null, 503);
-    }
-  });
-  app.post("/v1/connectors/google/calendar/notifications", async (context) => {
-    if (!dependencies.config.googleCalendarPushEnabled) return context.body(null, 404);
-    const contentLength = Number(context.req.header("content-length") ?? "0");
-    if (Number.isFinite(contentLength) && contentLength > 0) {
-      observeRejectedNotification(context.get("requestId"), 413);
-      return context.body(null, 413);
-    }
-    const parsed = calendarNotificationHeadersSchema.safeParse({
-      channelId: context.req.header("x-goog-channel-id"),
-      messageNumber: context.req.header("x-goog-message-number"),
-      resourceId: context.req.header("x-goog-resource-id"),
-      resourceState: context.req.header("x-goog-resource-state"),
-      token: context.req.header("x-goog-channel-token"),
-    });
-    if (!parsed.success) {
-      observeRejectedNotification(context.get("requestId"), 400);
-      return context.body(null, 400);
-    }
-    try {
-      const result = await connectors.receiveCalendarNotification(parsed.data);
-      return context.body(null, result === "unknown" ? 404 : 204);
-    } catch {
-      observeRejectedNotification(context.get("requestId"), 503);
-      return context.body(null, 503);
-    }
-  });
-  app.get("/v1/x-bookmarks/callback", async (context) => {
-    const parsed = xCallbackSchema.safeParse(context.req.query());
-    if (!parsed.success) {
-      return connectorCallbackRedirect(context, "/settings?section=connections", null);
-    }
-    const query = parsed.data;
-    return completeConnectorCallback(context, "x", () =>
-      xBookmarks.handleAuthorizationCallback({
-        ...(query.code ? { code: query.code } : {}),
-        ...(query.error ? { error: query.error } : {}),
-        requestId: context.get("requestId"),
-        state: query.state,
-      }),
-    );
-  });
-
-  const oauthSession = async (context: Context<AppEnv>) => {
-    const authorization = context.req.header("authorization");
-    const token = authorization?.startsWith("Session ")
-      ? authorization.slice(8)
-      : getCookie(context, dependencies.config.sessionCookieName);
-    if (!token)
-      throw new AppError("unauthorized", "Sign in to nohmi before authorizing an MCP client.");
-    const principal = await auth.authenticateSession(token);
-    requireEntitledRoute(principal, context.req.method, context.req.path);
-    if (!(await auth.getUser(principal.userId)).emailVerified)
-      throw new AppError("forbidden", "Verify your email before authorizing an MCP client.");
-    return principal;
-  };
-  /** What this account can grant of what the client asked for; the consent page shows the same. */
-  const grantableScopes = (
-    grant: ReturnType<typeof oauthForResource>,
-    principal: AuthenticatedPrincipal,
-    requested: string | undefined,
-  ) => {
-    const scopes = grant.parseScopes(requested);
-    const granted = workspaceScopes(scopes, principal.entitlements.workspaces);
-    // The texting connector works only with its exact scope set.
-    if (
-      !granted.length ||
-      (resourceGrants.some((grants) => grants.texting === grant) &&
-        granted.length !== scopes.length)
-    )
-      throw new AppError("forbidden", "This account cannot grant the requested access.");
-    return granted;
-  };
-  app.get("/.well-known/oauth-authorization-server", (context) => {
-    // Discovery requires the issuer to match the origin it was read from. The endpoints are the
-    // current ones, where the person's browser session lives.
-    const { apiBaseUrl, legacyApiBaseUrl } = dependencies.config;
-    const legacy =
-      legacyApiBaseUrl !== undefined &&
-      new URL(context.req.url).host === new URL(legacyApiBaseUrl).host;
-    return context.json({
-      authorization_endpoint: `${apiBaseUrl}/oauth/authorize`,
-      code_challenge_methods_supported: ["S256"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
-      issuer: legacy ? legacyApiBaseUrl : apiBaseUrl,
-      registration_endpoint: `${apiBaseUrl}/oauth/register`,
-      response_types_supported: ["code"],
-      token_endpoint: `${apiBaseUrl}/oauth/token`,
-    });
-  });
-  app.post("/oauth/register", async (context) => {
-    const input = await parseBody(context, oauthRegisterSchema);
-    return context.json(await oauth.registerClient(input.client_name, input.redirect_uris), 201);
-  });
-  app.get("/oauth/authorize", async (context) => {
-    const query = oauthAuthorizeSchema.parse(context.req.query());
-    const grant = oauthForResource(query.resource);
-    const principal = await oauthSession(context);
-    const client = await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
-    const scopes = grantableScopes(grant, principal, query.scope);
-    return context.html(oauthConsentPage({ clientName: client.name, query, scopes }));
-  });
-  app.post("/oauth/authorize", async (context) => {
-    const input = oauthAuthorizeSchema.parse(await context.req.parseBody());
-    const grant = oauthForResource(input.resource);
-    const principal = await oauthSession(context);
-    const code = await grant.authorize({
-      clientId: input.client_id,
-      codeChallenge: input.code_challenge,
-      redirectUri: input.redirect_uri,
-      scopes: grantableScopes(grant, principal, input.scope),
-      userId: principal.userId,
-    });
-    const redirect = new URL(input.redirect_uri);
-    redirect.searchParams.set("code", code);
-    if (input.state) redirect.searchParams.set("state", input.state);
-    return context.redirect(redirect.toString());
-  });
-  app.post("/oauth/token", async (context) => {
-    const input = await context.req.parseBody();
-    const grant = String(input.grant_type ?? "");
-    if (grant === "authorization_code")
-      return context.json(
-        await oauthForResource(input.resource).exchangeCode({
-          clientId: String(input.client_id),
-          code: String(input.code),
-          codeVerifier: String(input.code_verifier),
-          redirectUri: String(input.redirect_uri),
-          resource: String(input.resource),
-        }),
-      );
-    if (grant === "refresh_token")
-      return context.json(
-        await oauthForResource(input.resource).refresh({
-          clientId: String(input.client_id),
-          refreshToken: String(input.refresh_token),
-          resource: String(input.resource),
-        }),
-      );
-    throw new AppError("invalid_request", "Unsupported OAuth grant type.");
-  });
+  registerOAuthRoutes({ app, config: dependencies.config, grants: resourceGrants });
 
   const authenticate: MiddlewareHandler<AppEnv> = async (context, next) => {
     const authorization = context.req.header("authorization");
     let principal: AuthenticatedPrincipal;
     if (authorization?.startsWith("Bearer ")) {
       const audience = context.req.header("x-personal-os-mcp-resource");
-      const internalKey = context.req.header("x-personal-os-mcp-key");
-      if (
-        isTextingResource(audience) &&
-        (!internalKey || internalKey !== dependencies.config.mcpInternalSecret)
-      ) {
+      const internal = secretMatches(
+        context.req.header("x-personal-os-mcp-key"),
+        dependencies.config.mcpInternalSecret,
+      );
+      if (resourceGrants.isTextingResource(audience) && !internal) {
         throw new AppError("unauthorized", "The texting connector could not be authenticated.");
       }
       principal = await auth.authenticateAccessToken(
         authorization.slice(7),
-        audience && internalKey && internalKey === dependencies.config.mcpInternalSecret
-          ? audience
-          : undefined,
+        audience && internal ? audience : undefined,
         context.get("requestId"),
-        isTextingResource(audience),
+        resourceGrants.isTextingResource(audience),
       );
     } else if (authorization?.startsWith("Session ")) {
       principal = await auth.authenticateSession(authorization.slice(8));
@@ -1580,6 +1215,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/logout", authenticate);
   app.use("/v1/auth/email-verification", authenticate, requireHuman);
   app.use("/v1/me", authenticate);
+  app.use("/v1/me/delete", authenticate, requireHuman);
   app.use("/v1/setup", authenticate, requireHuman);
   app.use("/v1/sessions/*", authenticate, requireHuman);
   app.use("/v1/sessions", authenticate, requireHuman);
@@ -1608,6 +1244,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     "/v1/project-invites/*",
     "/v1/friends",
     "/v1/friends/*",
+    "/v1/cloud-storage",
+    "/v1/cloud-storage/*",
+    "/v1/computers",
+    "/v1/computers/*",
     "/v1/appearances",
     "/v1/appearances/*",
     "/v1/habits",
@@ -1652,6 +1292,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/mail/*", authenticate);
   app.use("/v1/goals/*", authenticate);
   app.use("/v1/goals", authenticate);
+  app.use("/v1/notes/*", authenticate);
   const authenticateKnowledge: MiddlewareHandler<AppEnv> = async (context, next) => {
     context.header("Cache-Control", "no-store");
     return authenticate(context, next);
@@ -1709,6 +1350,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       await next();
     } else await requireHuman(context, next);
   });
+  app.use("/v1/oauth/approval", authenticate, requireHuman, requireVerifiedEmail);
   app.use("/v1/connectors/google/start", requireVerifiedEmail);
   app.use("/v1/connectors/icloud", requireVerifiedEmail);
   const rateLimitMailServer: MiddlewareHandler<AppEnv> = async (context, next) => {
@@ -1730,7 +1372,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
   app.use("/v1/desktop/active-reminders", authenticate, requireHuman);
-  app.use("/v1/active-reminders/*", authenticate, requireHuman);
+  app.use("/v1/active-reminders/*", authenticate);
   app.get("/v1/desktop/activity", async (context) => {
     const query = desktopActivityQuerySchema.parse(context.req.query());
     return context.json(
@@ -1744,292 +1386,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/pinterest", authenticate, requireHuman);
   app.use("/v1/pinterest/*", authenticate, requireHuman);
 
-  app.post("/v1/auth/logout", async (context) => {
-    const authorization = context.req.header("authorization");
-    const token = authorization?.startsWith("Session ")
-      ? authorization.slice(8)
-      : getCookie(context, dependencies.config.sessionCookieName);
-    if (token) {
-      await auth.revokeSessionToken(token);
-    }
-    setCookie(context, dependencies.config.sessionCookieName, "", {
-      httpOnly: true,
-      maxAge: 0,
-      path: "/",
-      sameSite: "Lax",
-      secure: dependencies.config.production,
-    });
-    return context.body(null, 204);
-  });
-  app.get("/v1/me", async (context) =>
-    context.json({ user: await auth.getUser(context.get("principal").userId) }),
-  );
-  app.patch("/v1/me", requireHuman, async (context) => {
-    const input = await parseBody(context, updateUserInputSchema);
-    const user = await auth.updateUser(context.get("principal").userId, input);
-    if (input.email !== undefined) await sendEmailVerification(user.email, user.id);
-    return context.json({ user });
-  });
-  app.patch("/v1/setup", async (context) =>
-    context.json({
-      user: await auth.updateAccountSetup(
-        context.get("principal").userId,
-        await parseBody(context, updateAccountSetupInputSchema),
-      ),
-    }),
-  );
-  app.post("/v1/auth/email-verification", async (context) => {
-    const user = await auth.getUser(context.get("principal").userId);
-    await sendEmailVerification(user.email, user.id);
-    return context.body(null, 204);
-  });
+  registerAccountRoutes({ app, accountDeletion, accountEmails, auth, dependencies, email, now });
+  registerOAuthApprovalRoutes({ app, db: dependencies.db, grants: resourceGrants });
 
-  const requireOwner: MiddlewareHandler<AppEnv> = async (context, next) => {
-    if (!(await auth.isOwner(context.get("principal").userId))) {
-      throw new AppError("forbidden", "Only workspace owners can manage invitations.");
-    }
-    await next();
-  };
-  app.get("/v1/invitations", requireOwner, async (context) =>
-    context.json({ invitations: await auth.listInvitations() }),
-  );
-  app.post("/v1/invitations", requireOwner, async (context) => {
-    const invitation = await auth.createInvitation(
-      context.get("principal").userId,
-      await parseBody(context, createInvitationInputSchema),
-    );
-    try {
-      if (invitation.email && (await auth.invitationDetails(invitation.code)).waitlist) {
-        if (
-          !dependencies.email &&
-          !(dependencies.config.emailFrom && dependencies.config.resendApiKey)
-        )
-          throw new AppError("service_unavailable", "Invitation email is unavailable.");
-        const url = new URL("/signup", dependencies.config.appBaseUrl);
-        url.hash = new URLSearchParams({ inviteCode: invitation.code }).toString();
-        await email.send({
-          to: invitation.email,
-          subject: "Your nohmi invitation",
-          text: `Create your nohmi account: ${url.href}`,
-          html: `<p><a href="${url.href}">Create your nohmi account</a></p>`,
-        });
-      }
-    } catch (error) {
-      await auth.revokeUndeliveredInvitation(invitation.id);
-      throw error;
-    }
-    return context.json({ invitation }, 201);
+  registerConnectorRoutes({
+    app,
+    cloudStorage,
+    connectors,
+    log: dependencies.log,
+    mutationContext,
+    readCloudStorage: () => kickCloudStorage(cloudStorage.readDue),
+    xBookmarks,
   });
-
-  app.get("/v1/sessions", async (context) => {
-    const authorization = context.req.header("authorization");
-    const token = authorization?.startsWith("Session ")
-      ? authorization.slice(8)
-      : getCookie(context, dependencies.config.sessionCookieName);
-    return context.json({
-      sessions: await auth.listSessions(context.get("principal").userId, token),
-    });
-  });
-  app.delete("/v1/sessions/:id", async (context) => {
-    await auth.revokeSession(context.get("principal").userId, context.req.param("id"));
-    return context.body(null, 204);
-  });
-  app.get("/v1/access-tokens", async (context) =>
-    context.json({ tokens: await auth.listAccessTokens(context.get("principal").userId) }),
-  );
-  app.post("/v1/access-tokens", async (context) => {
-    const token = await auth.createAccessToken(
-      context.get("principal").userId,
-      await parseBody(context, createAccessTokenInputSchema),
-    );
-    return context.json({ token }, 201);
-  });
-  app.delete("/v1/access-tokens/:id", async (context) => {
-    await auth.revokeAccessToken(context.get("principal").userId, context.req.param("id"));
-    return context.body(null, 204);
-  });
-  app.get("/v1/oauth/clients", async (context) => {
-    const owner = context.get("principal").userId;
-    const [general, texting] = await Promise.all([
-      oauth.listAuthorizedClients(
-        owner,
-        resourceGrants.map((grants) => grants.generalResource),
-      ),
-      textingOAuth.listAuthorizedClients(
-        owner,
-        resourceGrants.map((grants) => grants.textingResource),
-      ),
-    ]);
-    return context.json({
-      clients: [
-        ...general,
-        ...texting.map((client) => ({
-          ...client,
-          id: `texting:${client.id}`,
-          name: `${client.name} · nohmi Texting`,
-        })),
-      ],
-    });
-  });
-  app.delete("/v1/oauth/clients/:id", async (context) => {
-    const id = context.req.param("id");
-    const dedicated = id.startsWith("texting:");
-    for (const grants of resourceGrants) {
-      await (dedicated ? grants.texting : grants.general).revokeAuthorizedClient(
-        context.get("principal").userId,
-        dedicated ? id.slice("texting:".length) : id,
-      );
-    }
-    return context.body(null, 204);
-  });
-
-  app.get("/v1/connectors", async (context) =>
-    context.json({ accounts: await connectors.listAccounts(context.get("principal").userId) }),
-  );
-  app.get("/v1/connectors/authorization-attempts/:id", async (context) =>
-    context.json({
-      attempt: await connectors.authorizationOutcome(
-        context.get("principal").userId,
-        context.req.param("id"),
-      ),
-    }),
-  );
-  app.post("/v1/connectors/google/start", async (context) => {
-    const input = startGoogleAuthorizationInputSchema.parse({
-      ...(context.req.query("accountId") ? { accountId: context.req.query("accountId") } : {}),
-      ...(context.req.query("returnTo") ? { returnTo: context.req.query("returnTo") } : {}),
-      ...(context.req.query("services")
-        ? { services: context.req.query("services")?.split(",") }
-        : {}),
-    });
-    return context.json({
-      url: await connectors.startGoogleAuthorization(context.get("principal").userId, input),
-    });
-  });
-  app.post("/v1/connectors/icloud", async (context) => {
-    const result = await connectors.connectICloud(
-      context.get("principal").userId,
-      await parseBody(context, connectICloudInputSchema),
-      context.get("requestId"),
-    );
-    return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
-  });
-  app.post("/v1/connectors/imap/test", async (context) => {
-    await connectors.testImap(await parseBody(context, connectImapInputSchema));
-    return context.json({ ok: true });
-  });
-  app.post("/v1/connectors/imap", async (context) => {
-    const result = await connectors.connectImap(
-      context.get("principal").userId,
-      await parseBody(context, connectImapInputSchema),
-    );
-    return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
-  });
-  app.post("/v1/connectors/:id/sync", async (context) =>
-    context.json({
-      result: await connectors.syncAccount(
-        context.get("principal").userId,
-        context.req.param("id"),
-        { context: mutationContext(context) },
-      ),
-    }),
-  );
-  app.delete("/v1/connectors/:id", async (context) => {
-    await connectors.disconnect(
-      context.get("principal").userId,
-      context.req.param("id"),
-      context.get("requestId"),
-      context.get("principal"),
-    );
-    return context.body(null, 204);
-  });
-
-  app.post("/v1/x-bookmarks/connect/start", requireHuman, async (context) =>
-    context.json({ url: await xBookmarks.startAuthorization(context.get("principal").userId) }),
-  );
-  app.get("/v1/x-bookmarks/account", requireHuman, async (context) =>
-    context.json({ account: await xBookmarks.getAccount(context.get("principal").userId) }),
-  );
-  app.get("/v1/x-bookmarks/folders", requireHuman, async (context) =>
-    context.json({ folders: await xBookmarks.folders(context.get("principal").userId) }),
-  );
-  app.put("/v1/x-bookmarks/folder", requireHuman, async (context) =>
-    context.json({
-      result: await xBookmarks.selectFolder(
-        context.get("principal").userId,
-        (await parseBody(context, xFolderInputSchema)).folderId,
-      ),
-    }),
-  );
-  app.post("/v1/x-bookmarks/sync", requireScope("bookmarks:read"), async (context) =>
-    context.json({ result: await xBookmarks.sync(context.get("principal").userId) }),
-  );
-  app.get("/v1/x-bookmarks", requireScope("bookmarks:read"), async (context) =>
-    context.json({
-      bookmarks: await xBookmarks.list(
-        context.get("principal").userId,
-        xBookmarkListQuerySchema.parse(context.req.query()).limit,
-      ),
-    }),
-  );
-  app.delete("/v1/x-bookmarks/account", requireHuman, async (context) => {
-    await xBookmarks.disconnect(context.get("principal").userId);
-    return context.body(null, 204);
-  });
-
-  app.get("/v1/pinterest", async (context) =>
-    context.json({ settings: await pinterest.settings(context.get("principal").userId) }),
-  );
-  app.get("/v1/pinterest/pins", async (context) => {
-    const query = pinterestPinsQuerySchema.parse(context.req.query());
-    return context.json({
-      pins: await pinterest.pins(context.get("principal").userId, query.limit, query.planningDate),
-    });
-  });
-  app.patch("/v1/pinterest", async (context) =>
-    context.json({
-      settings: await pinterest.updateSettings(
-        context.get("principal").userId,
-        await parseBody(context, updatePinterestWallpaperSettingsInputSchema),
-      ),
-    }),
-  );
-  app.post("/v1/pinterest/applied", async (context) => {
-    await pinterest.recordApplied(context.get("principal").userId);
-    return context.body(null, 204);
-  });
-
-  app.get("/v1/daily-brief", async (context) => {
-    const user = await auth.getUser(context.get("principal").userId);
-    return context.json({
-      brief: await dailyBrief.dailyBrief(
-        user.id,
-        user.planningTimezone,
-        context.get("principal").scopes,
-      ),
-    });
-  });
-  app.get("/v1/weather/locations", async (context) => {
-    const { query } = weatherLocationSearchQuerySchema.parse({
-      query: context.req.query("query"),
-    });
-    return context.json({ locations: await weather.searchLocations(query) });
-  });
-  app.get("/v1/weather", async (context) => {
-    const query = weatherQuerySchema.parse({
-      latitude: context.req.query("latitude"),
-      longitude: context.req.query("longitude"),
-    });
-    const user = await auth.getUser(context.get("principal").userId);
-    return context.json({
-      weather: await weather.current({
-        ...(query.latitude === undefined || query.longitude === undefined
-          ? {}
-          : { coordinates: { latitude: query.latitude, longitude: query.longitude } }),
-        savedLocation: user.homeLocation,
-      }),
-    });
-  });
+  registerXBookmarkRoutes(app, xBookmarks);
+  registerPinterestRoutes(app, pinterest);
+  registerDailyBriefRoutes({ app, auth, dailyBrief, weather });
 
   registerSpecialistRequests(app, dependencies.db, now);
   registerWeeklyReview(app, dependencies.db, now, tasks);
@@ -2125,12 +1496,27 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     tags: knowledgeTags,
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
+  registerNotesRoutes({
+    app,
+    notes: createNotesService({ db: dependencies.db, now }),
+    records: createNoteRecords(dependencies.db),
+    mutationContext,
+  });
   registerObservationRoutes(app, dependencies.db);
   registerHabitRoutes({
     app,
     habits: createHabitService({ db: dependencies.db, now, tasks }),
     mutationContext,
   });
+  registerCloudStorageRoutes({
+    app,
+    changesWaiting: () => kickCloudStorage(cloudFiles.runChanges),
+    files: cloudFiles,
+    mutationContext,
+    readingWaiting: () => kickCloudStorage(cloudStorage.readDue),
+    storage: cloudStorage,
+  });
+  registerComputerRoutes({ app, computers, mutationContext });
   registerAppearanceRoutes({
     app,
     appearances: createAppearanceService({ db: dependencies.db, now }),
@@ -2289,7 +1675,22 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerAgentAccountRoutes({
     app,
     accounts: agentAccounts,
+    access: createConnectionAccessService({ db: dependencies.db, now }),
   });
+  registerAgentSetupRoutes(
+    app,
+    createAgentSetupService({
+      db: dependencies.db,
+      now,
+      hosts: {
+        coordinator: workspaceAgentHost(coordinatorHosts, coordinatorHostScopes, now),
+        mail: workspaceAgentHost(managedMailHosts, managedMailHostScopes, now),
+        tasks: workspaceAgentHost(tasksAgentHosts, tasksHostScopes, now),
+        calendar: workspaceAgentHost(calendarAgentHosts, calendarHostScopes, now),
+      },
+    }),
+  );
+  registerCustomAutomationRoutes(app, createCustomAutomationService({ db: dependencies.db, now }));
   registerAgentOverviewRoutes(app, createAgentOverviewService(dependencies.db, now));
   registerAutomationHostRoutes({
     app,
@@ -2309,587 +1710,35 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       : undefined,
   );
 
-  app.get("/v1/audit/volume", async (context) => {
-    const query = activityVolumeQuerySchema.parse(context.req.query());
-    return context.json({
-      volume: await financeDiagnostics.activityVolume(context.get("principal"), query.days),
-    });
-  });
-  app.get("/v1/audit", async (context) => {
-    const query = auditQuerySchema.parse(context.req.query());
-    // Older pages follow nextCursor; existing clients keep reading events.
-    return context.json(await audit.listPage(context.get("principal"), query));
-  });
+  registerAuditRoutes({ app, audit, financeDiagnostics });
 
-  async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
-    const token = await auth.createEmailVerificationToken(userId);
-    const url = `${dependencies.config.appBaseUrl}/?verifyEmail=${encodeURIComponent(token)}`;
-    await email.send({
-      html: `<p>Confirm your email address for nohmi:</p><p><a href="${url}">Confirm email</a></p>`,
-      subject: "Confirm your nohmi email",
-      text: `Confirm your nohmi email: ${url}`,
-      to: emailAddress,
-    });
-  }
-
-  async function sendPasswordReset(emailAddress: string, token: string): Promise<void> {
-    const url = `${dependencies.config.appBaseUrl}/?resetPassword=${encodeURIComponent(token)}`;
-    await email.send({
-      html: `<p>Reset your nohmi password:</p><p><a href="${url}">Reset password</a></p>`,
-      subject: "Reset your nohmi password",
-      text: `Reset your nohmi password: ${url}`,
-      to: emailAddress,
-    });
-  }
-
-  return Object.assign(app, {
-    runTextingRecovery() {
-      return textingRecoveryRuntime.run();
-    },
-    runFinanceNotifications() {
-      return financeNotificationRuntime.run();
-    },
-    /** Purges memory past its Trash retention at most every six hours. A failed pass retries
-     * on the next scheduler tick. */
-    async runKnowledgePurge() {
-      const startedAt = now().getTime();
-      // One pass at a time: a tick that arrives while the previous pass runs leaves it alone.
-      if (knowledgePurgeRunning || startedAt - knowledgePurgedAt < knowledgePurgeIntervalMs) return;
-      knowledgePurgeRunning = true;
-      try {
-        const signal = dependencies.runtimeLifecycle?.signal;
-        for (let batch = 0; batch < 10 && !signal?.aborted; batch++) {
-          const { selected } = await knowledgePurge.purgeExpired({
-            limit: knowledgePurgeBatchSize,
-            ...(signal ? { signal } : {}),
-          });
-          // A short selection means nothing past retention remained when this batch began.
-          if (selected < knowledgePurgeBatchSize && !signal?.aborted) {
-            knowledgePurgedAt = startedAt;
-            break;
-          }
-        }
-      } finally {
-        knowledgePurgeRunning = false;
-      }
-    },
-    dispatchNativePush() {
-      return nativePushRuntime.run();
-    },
-    runFinanceMailScans() {
-      return financeMailScanRuntime.run();
-    },
-    quiesceTextingRecovery() {
-      financeMailScanRuntime.quiesce();
-      nativePushRuntime.quiesce();
-      financeNotificationRuntime.quiesce();
-      textingRecoveryRuntime.quiesce();
-    },
-    async backfillFinanceProviderItems() {
-      return financeProviderItems.backfillLegacyItems();
-    },
-    async backfillFinanceCashflowInsights() {
-      return finances.backfillCashflowInsights();
-    },
-    async backfillFinanceLedgerIntegrity() {
-      return finances.backfillLedgerIntegrity();
-    },
-    async backfillFinanceLearning() {
-      return finances.backfillLearning();
-    },
-    async backfillFinanceSetupIntegrity() {
-      return finances.backfillSetupIntegrity();
-    },
-    async dispatchDueMailRuleWork() {
-      const mailDispatchStartedAt = Date.now();
-      await connectors.dispatchDueMailRuleWork().catch((error: unknown) => {
-        dependencies.log?.({
-          durationMs: Date.now() - mailDispatchStartedAt,
-          event: "mail_rule_work_dispatch_failed",
-          method: "SCHEDULER",
-          path: "/internal/mail/rule-work/dispatch",
-          requestId: randomUUID(),
-          status: 500,
-        });
-        throw error;
-      });
-    },
-    async dispatchMailIngestOutbox() {
-      const signal = dependencies.runtimeLifecycle?.signal;
-      return drainMailIngestOutbox({
-        consumers: dependencies.mailIngestConsumers ?? [],
-        db: dependencies.db,
-        log: (entry) =>
-          dependencies.log?.({
-            code: entry.code,
-            durationMs: 0,
-            event: entry.code,
-            method: "SCHEDULER",
-            path: "/internal/mail/ingest-outbox/dispatch",
-            requestId: randomUUID(),
-            status: 500,
-          }),
-        now,
-        ...(signal ? { signal } : {}),
-      });
-    },
-    async dispatchFinanceChannelOutbox() {
-      const signal = dependencies.runtimeLifecycle?.signal;
-      // Deferred Finance chat posts (such as approved batch results) first, then any message an
-      // API instance from the previous release wrote to the archived Finance table.
-      const posts = await postDeferredFinanceChatMessages({
-        db: dependencies.db,
-        now,
-        ...(signal ? { signal } : {}),
-      });
-      const drained = await drainFinanceChannelOutbox({
-        db: dependencies.db,
-        now,
-        ...(signal ? { signal } : {}),
-      });
-      return { ...drained, ...posts };
-    },
-    async dispatchDueMailMaintenance() {
-      const blocked = await mailMaintenance.resumeClearedBlocked(5);
-      await mailMaintenance.dispatchDue(5);
-      if (blocked.failed)
-        throw new Error("Some blocked Mail maintenance runs could not be re-checked.");
-    },
-    async syncDueConnectors() {
-      const observeFreshness = async () => {
-        const freshnessStartedAt = Date.now();
-        const freshness = await connectors.observeSyncFreshness();
-        dependencies.log?.({
-          durationMs: Date.now() - freshnessStartedAt,
-          eligibleAccountCount: freshness.eligibleAccountCount,
-          event: "connector_sync_freshness_observed",
-          freshnessAgeMs: freshness.freshnessAgeMs,
-          method: "SCHEDULER",
-          path: "/internal/connectors/freshness",
-          requestId: randomUUID(),
-          status: 200,
-        });
-      };
-      let syncResult: Awaited<ReturnType<PersonalOsApp["syncDueConnectors"]>>;
-      try {
-        await connectors.purgeExpiredAuthorizationAttempts();
-        await connectors.renewSubscriptions();
-        const triggered = await connectors.dispatchTriggeredSyncs();
-        const scheduled = await connectors.syncDueAccounts();
-        syncResult = {
-          attempted: triggered.attempted + scheduled.attempted,
-          failed: triggered.failed + scheduled.failed,
-          recovered: scheduled.recovered,
-          skipped: scheduled.skipped,
-          succeeded: triggered.succeeded + scheduled.succeeded,
-        };
-      } catch (error: unknown) {
-        await observeFreshness().catch(() => undefined);
-        throw error;
-      }
-      await observeFreshness();
-      return syncResult;
-    },
-    async superviseICloudMail() {
-      if (!dependencies.config.icloudMailIdleEnabled) return;
-      const signal = dependencies.runtimeLifecycle?.signal;
-      if (!signal) {
-        await connectors.runICloudIdlePass();
-        return;
-      }
-      while (!signal?.aborted) {
-        const startedAt = Date.now();
-        try {
-          await connectors.runICloudIdlePass();
-        } catch {
-          dependencies.log?.({
-            code: "icloud_idle_supervisor_failed",
-            durationMs: Date.now() - startedAt,
-            event: "connector_subscription_failed",
-            method: "SCHEDULER",
-            path: "/internal/connectors/icloud/mail-idle",
-            provider: "icloud",
-            requestId: randomUUID(),
-            status: 503,
-            subscriptionKind: "icloud_mail_idle",
-          });
-        }
-        await new Promise<void>((resolveDelay) => {
-          const timeout = setTimeout(resolveDelay, 5_000);
-          signal?.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timeout);
-              resolveDelay();
-            },
-            { once: true },
-          );
-        });
-      }
-    },
-    /** Advance queued "Repair account" bank reads; each tick is bounded and resumable. */
-    runFinanceAccountRepairs() {
-      return finances.accountRepairs.runDue();
-    },
-    /** Records finished months whose posted records are proven. Never notifies anyone. */
-    closeDueFinanceMonths() {
-      return financeCloses.closeDue();
-    },
-    async syncDueFinances() {
-      const startedAt = Date.now();
-      try {
-        try {
-          return await finances.syncDuePlaidAccounts();
-        } finally {
-          await financeEvidenceRefresh.reconcilePending();
-        }
-      } catch {
-        dependencies.log?.({
-          code: "finance_sync_scheduler_failed",
-          durationMs: Date.now() - startedAt,
-          event: "connector_sync_failed",
-          method: "SCHEDULER",
-          path: "/internal/finances/sync",
-          provider: "plaid",
-          requestId: randomUUID(),
-          status: 500,
-        });
-        throw new Error("Scheduled Finance synchronization failed.");
-      }
-    },
-    async dispatchDueFinanceMaintenance() {
-      await runFinanceMaintenanceTick({
-        recoverAcceptedWork: () => canonicalFinanceMaintenance.recoverAcceptedWork(),
-        expireUnreviewedChallenges: () => expireUnreviewedChallenges(5),
-        resumeClearedBlockedRuns: () => canonicalFinanceMaintenance.resumeClearedBlockedRuns(5),
-        dispatchDue: () => financeMaintenance.dispatchDue(5),
-        processApprovedBatches: () => financeReviewBatches.processApproved(),
-        log: dependencies.log,
-      });
-    },
-  });
+  return Object.assign(
+    app,
+    createBackgroundJobs({
+      dependencies,
+      now,
+      runCloudStorage,
+      accountDeletion,
+      accountEmails,
+      canonicalFinanceMaintenance,
+      connectors,
+      expireUnreviewedChallenges,
+      financeCloses,
+      financeEvidenceRefresh,
+      financeMailScanRuntime,
+      financeMaintenance,
+      financeNotificationRuntime,
+      financeProviderItems,
+      financeReviewBatches,
+      finances,
+      knowledgePurge,
+      mailMaintenance,
+      nativePushRuntime,
+      textingRecoveryRuntime,
+    }),
+  );
 }
 
 function mutationContext(context: Context<AppEnv>) {
   return { principal: context.get("principal"), requestId: context.get("requestId") };
-}
-
-function setSessionCookie(
-  context: Context,
-  dependencies: AppDependencies,
-  token: string,
-  expiresAt: string,
-): void {
-  setCookie(context, dependencies.config.sessionCookieName, token, {
-    expires: new Date(expiresAt),
-    httpOnly: true,
-    path: "/",
-    sameSite: "Lax",
-    secure: dependencies.config.production,
-  });
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>'"]/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character] ??
-      character,
-  );
-}
-
-const oauthScopeLabels: Record<string, string> = {
-  "knowledge:read": "Read memory",
-  "knowledge:write": "Save memory",
-  "mail:execute":
-    "With review bypass enabled, send exact saved drafts, activate reviewed rules, reconcile delivery, and manage Mail stewardship and preferences. Combined Mail, Calendar, and Tasks execution grants also permit source sync and disconnection. Sending cannot be undone.",
-  "finances:execute":
-    "With review bypass enabled, activate inspected budgets and guidance, manage policies, accounts, reviews, bank sync, host recovery and Finance preferences.",
-  "calendar:execute":
-    "With review bypass enabled, manage Calendar workspace preferences and, with Mail and Tasks execution grants, sync or disconnect shared sources.",
-  "tasks:execute":
-    "With review bypass enabled, manage Tasks workspace preferences and, with Mail and Calendar execution grants, sync or disconnect shared sources.",
-  "texting:read": "Read Texting and notification status",
-  "texting:write": "Manage Texting messages",
-  "texting:execute":
-    "With review bypass enabled, manage notification preferences and disconnect the verified Texting destination, without widening the global disclosure ceiling.",
-  "audit:read": "Read nohmi activity history",
-  "today:read": "Read your daily dashboard and manager summaries",
-  "today:delegate": "Exchange prompts and replies with workspace specialists",
-  "today:publish": "Publish your daily dashboard and manager summaries",
-  "automations:read": "Read the generated daily brief",
-  "automations:write": "Legacy automation access (inactive)",
-  "bookmarks:read": "Read synchronized bookmarks",
-  "calendar:read": "Read calendars and events",
-  "calendar:write": "Create and manage events",
-  "finances:read": "Read sensitive financial accounts, balances, and activity",
-  "finances:write": "Update Finance ledger records, financial profile, and monthly budget plans",
-  "finances:maintain":
-    "Maintain Finances: create a durable Finance maintenance run that can use provider synchronization and rule-approved categorization and reconciliation; questions and approvals stay pending rather than guessed.",
-  "goals:read": "Read goals and motives",
-  "goals:write": "Manage goals and motives",
-  "tracking:read": "Read private ritual responses",
-  "tracking:write": "Manage rituals and responses",
-  "mail:read": "Read connected mail",
-  "mail:write": "Manage mail and approved Mail rules",
-  "reminders:read": "Read reminders",
-  "reminders:write": "Create and manage reminders",
-  "tasks:read": "Read tasks",
-  "tasks:write": "Create and manage tasks",
-};
-
-/** One consent line per scope, except that both memory scopes share one line. */
-function oauthConsentLines(scopes: string[]): string[] {
-  const bothMemory = scopes.includes("knowledge:read") && scopes.includes("knowledge:write");
-  return scopes.flatMap((scope) => {
-    if (bothMemory && scope === "knowledge:write") return [];
-    if (bothMemory && scope === "knowledge:read")
-      return ["Memory: read and save what nohmi knows about you"];
-    return [oauthScopeLabels[scope] ?? scope];
-  });
-}
-
-function oauthConsentPage({
-  clientName,
-  query,
-  scopes,
-}: {
-  clientName: string;
-  query: z.infer<typeof oauthAuthorizeSchema>;
-  scopes: string[];
-}): string {
-  const cancel = new URL(query.redirect_uri);
-  cancel.searchParams.set("error", "access_denied");
-  if (query.state) cancel.searchParams.set("state", query.state);
-  const fields = {
-    client_id: query.client_id,
-    code_challenge: query.code_challenge,
-    code_challenge_method: "S256",
-    redirect_uri: query.redirect_uri,
-    resource: query.resource,
-    scope: scopes.join(" "),
-    state: query.state ?? "",
-  };
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Authorize ${escapeHtml(clientName)} · nohmi</title>
-  <style>
-    :root {
-      color: #252524;
-      background: #f0f0ef;
-      font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-
-    * { box-sizing: border-box; }
-
-    body {
-      align-items: center;
-      background: linear-gradient(180deg, #f7f7f6 0%, #f0f0ef 68%);
-      display: flex;
-      justify-content: center;
-      margin: 0;
-      min-height: 100vh;
-      padding: 1.5rem;
-    }
-
-    .oauth-page { width: min(100%, 30rem); }
-
-    .oauth-brand {
-      align-items: center;
-      display: flex;
-      font-size: 0.9375rem;
-      font-weight: 700;
-      gap: 0.625rem;
-      letter-spacing: -0.02em;
-      margin: 0 0 1.5rem;
-    }
-
-    .oauth-brand__mark {
-      align-items: center;
-      background: #fbfbfa;
-      border: 2px solid currentColor;
-      border-radius: 0.5625rem;
-      display: inline-flex;
-      height: 1.875rem;
-      justify-content: center;
-      width: 1.875rem;
-    }
-
-    .oauth-brand__mark::before {
-      border: 1px solid currentColor;
-      border-radius: 50%;
-      content: "";
-      height: 0.6875rem;
-      width: 0.6875rem;
-    }
-
-    .oauth-card {
-      background: #fbfbfa;
-      border: 1px solid #d7d7d4;
-      border-radius: 0.875rem;
-      box-shadow: 0 0.75rem 2.5rem #25252412;
-      overflow: hidden;
-    }
-
-    .oauth-header { padding: 1.75rem 1.75rem 1.5rem; }
-
-    .oauth-eyebrow {
-      color: #686865;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.6875rem;
-      font-weight: 600;
-      letter-spacing: 0.12em;
-      margin: 0 0 0.625rem;
-      text-transform: uppercase;
-    }
-
-    h1 {
-      font-size: clamp(1.75rem, 6vw, 2.25rem);
-      letter-spacing: -0.045em;
-      line-height: 1.1;
-      margin: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .oauth-intro {
-      color: #686865;
-      font-size: 0.9375rem;
-      line-height: 1.6;
-      margin: 0.875rem 0 0;
-    }
-
-    .oauth-permissions {
-      border-block: 1px solid #d7d7d4;
-      padding: 1.25rem 1.75rem;
-    }
-
-    h2 {
-      font-size: 0.8125rem;
-      letter-spacing: -0.01em;
-      margin: 0 0 0.75rem;
-    }
-
-    .oauth-permissions ul {
-      display: grid;
-      gap: 0.625rem;
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-
-    .oauth-permissions li {
-      align-items: flex-start;
-      display: flex;
-      font-size: 0.875rem;
-      gap: 0.625rem;
-      line-height: 1.45;
-    }
-
-    .oauth-permissions li::before {
-      background: #252524;
-      border-radius: 50%;
-      content: "";
-      flex: 0 0 auto;
-      height: 0.375rem;
-      margin-top: 0.4375rem;
-      width: 0.375rem;
-    }
-
-    .oauth-actions {
-      align-items: center;
-      display: flex;
-      gap: 0.75rem;
-      justify-content: flex-end;
-      padding: 1.25rem 1.75rem;
-    }
-
-    .oauth-button,
-    .oauth-cancel {
-      border-radius: 0.5rem;
-      font-size: 0.875rem;
-      font-weight: 650;
-      min-height: 2.5rem;
-      padding: 0.625rem 0.875rem;
-    }
-
-    .oauth-button {
-      background: #252524;
-      border: 1px solid #252524;
-      color: #f3f3f1;
-      cursor: pointer;
-    }
-
-    .oauth-button:hover { background: #3b3b39; border-color: #3b3b39; }
-
-    .oauth-cancel {
-      color: #686865;
-      text-decoration: none;
-    }
-
-    .oauth-cancel:hover { color: #252524; text-decoration: underline; text-underline-offset: 0.25rem; }
-
-    .oauth-button:focus-visible {
-      background: #3b3b39;
-      border-color: #a2a29e;
-    }
-
-    .oauth-cancel:focus-visible {
-      background: #e8e8e6;
-      color: #252524;
-    }
-
-    .oauth-security-note {
-      color: #686865;
-      font-size: 0.75rem;
-      line-height: 1.55;
-      margin: 1rem 0 0;
-      text-align: center;
-    }
-
-    @media (max-width: 32rem) {
-      body { align-items: flex-start; padding: 1rem; }
-      .oauth-brand { margin-bottom: 1rem; }
-      .oauth-header, .oauth-permissions, .oauth-actions { padding-inline: 1.25rem; }
-      .oauth-actions { align-items: stretch; flex-direction: column; }
-      .oauth-button, .oauth-cancel { text-align: center; width: 100%; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { scroll-behavior: auto; transition-duration: 0.01ms; }
-    }
-  </style>
-</head>
-<body>
-  <main class="oauth-page">
-    <p class="oauth-brand"><span aria-hidden="true" class="oauth-brand__mark"></span>nohmi</p>
-    <section aria-labelledby="consent-title" class="oauth-card">
-      <header class="oauth-header">
-        <p class="oauth-eyebrow">Agent access</p>
-        <h1 id="consent-title">Connect ${escapeHtml(clientName)}</h1>
-        <p class="oauth-intro">This agent host is requesting access to your nohmi account. Connected provider credentials remain inside nohmi.</p>
-      </header>
-      <section aria-labelledby="permissions-title" class="oauth-permissions">
-        <h2 id="permissions-title">Requested access</h2>
-        <ul>${oauthConsentLines(scopes)
-          .map((line) => `<li>${escapeHtml(line)}</li>`)
-          .join("")}</ul>
-      </section>
-      <form class="oauth-actions" method="post">
-        ${Object.entries(fields)
-          .map(
-            ([name, value]) =>
-              `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
-          )
-          .join("")}
-        <a class="oauth-cancel" href="${escapeHtml(cancel.toString())}">Cancel</a>
-        <button class="oauth-button" type="submit">Authorize ${escapeHtml(clientName)}</button>
-      </form>
-    </section>
-    <p class="oauth-security-note">You can revoke this connection at any time from Settings &rarr; Agent access.</p>
-  </main>
-</body>
-</html>`;
 }

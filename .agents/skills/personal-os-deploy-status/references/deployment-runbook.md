@@ -43,6 +43,7 @@ endpoints and GitHub cannot prove the private deployed SHA.
 
 ```bash
 curl --fail --location https://nohmi.xyz
+curl --fail --location https://app.nohmi.xyz
 curl --fail https://api.nohmi.xyz/health/ready
 curl --fail https://mcp.nohmi.xyz/health/live
 ```

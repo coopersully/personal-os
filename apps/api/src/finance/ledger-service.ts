@@ -2,21 +2,24 @@ import {
   auditEvents,
   type Database,
   financeAccounts,
+  financeBalanceInclusions,
   financeCategories,
   financeMerchants,
+  financeOccurrenceMatchEvents,
+  financeReimbursementMatches,
+  financeReimbursements,
   financeTransactionAllocations,
   type financeTransactionRelationships,
   financeTransactionRevisions,
   financeTransactions,
 } from "@personal-os/database";
 import type {
-  FinanceToolResult,
   FinanceTransaction,
   FinanceTransactionRelationship,
   LinkFinanceTransactionsInput,
   RemoveFinanceTransactionInput,
 } from "@personal-os/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
   executeFinanceIdempotently,
@@ -26,8 +29,14 @@ import {
 } from "./context.js";
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
 import { classifyOwnedTransaction, prepareBreakdown } from "./ledger-allocations.js";
-import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
+import {
+  activeLinks,
+  linkLedgerTransactions,
+  provenance,
+  settleLinkedTransferReviews,
+} from "./ledger-relationships.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { completedResult } from "./tool-result.js";
 import {
   checkEditRevision,
   hasManualEntryReceipt,
@@ -53,19 +62,62 @@ type Classification = {
   transactionId: string;
 };
 
-function result<T>(
-  data: T,
-  headline: string,
-  changes: FinanceToolResult<T>["changes"] = [],
-): FinanceToolResult<T> {
-  return {
-    changes,
-    communication: { headline, optionalDetails: [], requiredDisclosures: [] },
-    data,
-    outcome: "completed",
-    remainingWork: { categories: [], count: 0 },
-    schemaVersion: 1,
-  };
+/** Reimbursements, bill matches and starting balances keep a permanent reference to the
+ * transactions they used, including cancelled and reversed ones. */
+async function isLedgerEvidence(tx: FinanceExecutor, userId: string, id: string) {
+  const parts = tx
+    .select({ id: financeTransactionAllocations.id })
+    .from(financeTransactionAllocations)
+    .where(
+      and(
+        eq(financeTransactionAllocations.userId, userId),
+        eq(financeTransactionAllocations.transactionId, id),
+      ),
+    );
+  const claims = await tx
+    .select({ id: financeReimbursements.id })
+    .from(financeReimbursements)
+    .where(
+      and(
+        eq(financeReimbursements.userId, userId),
+        inArray(financeReimbursements.allocationId, parts),
+      ),
+    )
+    .limit(1);
+  const receipts = await tx
+    .select({ id: financeReimbursementMatches.id })
+    .from(financeReimbursementMatches)
+    .where(
+      and(
+        eq(financeReimbursementMatches.userId, userId),
+        eq(financeReimbursementMatches.creditTransactionId, id),
+      ),
+    )
+    .limit(1);
+  const matches = await tx
+    .select({ id: financeOccurrenceMatchEvents.id })
+    .from(financeOccurrenceMatchEvents)
+    .where(
+      and(
+        eq(financeOccurrenceMatchEvents.userId, userId),
+        or(
+          eq(financeOccurrenceMatchEvents.incomeTransactionId, id),
+          inArray(financeOccurrenceMatchEvents.allocationId, parts),
+        ),
+      ),
+    )
+    .limit(1);
+  const balances = await tx
+    .select({ id: financeBalanceInclusions.id })
+    .from(financeBalanceInclusions)
+    .where(
+      and(
+        eq(financeBalanceInclusions.userId, userId),
+        eq(financeBalanceInclusions.transactionId, id),
+      ),
+    )
+    .limit(1);
+  return [claims, receipts, matches, balances].some((rows) => rows.length > 0);
 }
 
 function transactionAudit(row: typeof financeTransactions.$inferSelect) {
@@ -274,7 +326,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
         .orderBy(financeTransactionAllocations.allocationOrder);
       const row = rows[0]?.parent;
       if (!row) throw new AppError("not_found", "The transaction was not found.");
-      return result(
+      return completedResult(
         {
           ...transaction(
             row,
@@ -326,6 +378,11 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
           }
           if (before.transferGroupId || (await activeLinks(tx, context.userId, [id])).length)
             throw new AppError("conflict", "A linked transaction cannot be removed.");
+          if (await isLedgerEvidence(tx, context.userId, id))
+            throw new AppError(
+              "conflict",
+              "This transaction is part of a reimbursement, bill match or starting balance, so it can't be removed.",
+            );
           await tx
             .delete(financeTransactions)
             .where(
@@ -342,7 +399,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             requestId: context.requestId,
             userId: context.userId,
           });
-          return result({ id, removed: true }, "Manual transaction removed.", [
+          return completedResult({ id, removed: true }, "Manual transaction removed.", [
             {
               affectedEntityId: id,
               description: "Removed an erroneous manual transaction.",
@@ -386,7 +443,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
               await classifyOwnedTransaction(tx, before, category, context, classification, now),
             );
           }
-          return result(
+          return completedResult(
             changed,
             `Classified ${changed.length} transactions.`,
             changed.map((item) => ({
@@ -416,7 +473,8 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             expectedEdits: input.expectedEdits,
           });
           const ids = linked.transactionIds;
-          return result(
+          await settleLinkedTransferReviews(tx, context.userId, ids, now());
+          return completedResult(
             relationship(linked),
             `Linked ${ids.length} transactions as ${input.relationship}.`,
             ids.map((id) => ({
@@ -517,14 +575,18 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             categoryId: portion.categoryId,
             notes: input.parts[portion.allocationOrder]?.notes ?? null,
           }));
-          return result(parts, `Split the transaction into ${parts.length} balanced parts.`, [
-            {
-              affectedEntityId: original.id,
-              description: "Split the original transaction without losing its lineage.",
-              reversible: true,
-              type: "transaction_split",
-            },
-          ]);
+          return completedResult(
+            parts,
+            `Split the transaction into ${parts.length} balanced parts.`,
+            [
+              {
+                affectedEntityId: original.id,
+                description: "Split the original transaction without losing its lineage.",
+                reversible: true,
+                type: "transaction_split",
+              },
+            ],
+          );
         },
       );
     },

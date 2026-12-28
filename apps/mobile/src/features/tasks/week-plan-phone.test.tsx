@@ -8,6 +8,10 @@ import type { PictureProps } from "../../components/picture";
 import type { RowAction } from "../../components/row-action-button";
 import { WeekPlanScreen } from "./week-plan-screen";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -190,6 +194,7 @@ it("draws the week and asks one question at a time", async () => {
   expect(screen.getByText("2 of 2")).toBeTruthy();
   expect(screen.getByText(/Call the dentist on Tuesday at 9:00\sAM\?/)).toBeTruthy();
   expect(screen.getByText("Due Thursday. Takes 1 hr.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "More decision actions" }));
   fireEvent.click(screen.getByText("Ask about this"));
   expect(h.draft.change).toHaveBeenCalledWith(
     expect.stringMatching(/^About Call the dentist on Tuesday/),
@@ -202,7 +207,8 @@ it("draws the week and asks one question at a time", async () => {
 it("keeps a message already being written when asking about a card", async () => {
   h.draft.text = "Half a thought";
   open({ ...base, cards: [card] });
-  fireEvent.click(await screen.findByText("Ask about this"));
+  fireEvent.click(await screen.findByRole("button", { name: "More decision actions" }));
+  fireEvent.click(screen.getByText("Ask about this"));
   expect(h.draft.change).not.toHaveBeenCalled();
   expect(h.push).toHaveBeenCalled();
 });

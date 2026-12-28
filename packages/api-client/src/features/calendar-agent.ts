@@ -8,10 +8,10 @@ import type {
   RegisterWorkspaceAgentHostInput,
   SurfaceCalendarConflictInput,
 } from "@personal-os/domain";
+import { post } from "../request.js";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 const base = "/v1/calendar/agent";
-const post = (value: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(value) });
 
 export type CalendarChatPage = {
   upkeepConnected: boolean;

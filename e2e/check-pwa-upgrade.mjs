@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { chromium, expect } from "@playwright/test";
@@ -21,10 +20,11 @@ async function put(base, path, body) {
   await writeFile(join(base, path), body);
 }
 
-// Use the installed plugin client, including its autoUpdate reload on external
-// activation. A bare serviceWorker.register() would miss that second reload path.
-const web = createRequire(new URL("../apps/web/package.json", import.meta.url));
-const plugin = await readFile(web.resolve("vite-plugin-pwa/dist/client/build/register.js"), "utf8");
+// Use the client the old release shipped (vite-plugin-pwa 1.3.0, workbox-window 7.4.1), including
+// its autoUpdate reload on external activation. A bare serviceWorker.register() would miss that
+// second reload path.
+const oldWorker = new URL("./fixtures/old-web-worker/", import.meta.url);
+const plugin = await readFile(new URL("register.js", oldWorker), "utf8");
 const register = plugin
   .replaceAll("__SW__", "/sw.js")
   .replace("__SCOPE__", "/")
@@ -35,7 +35,7 @@ const register = plugin
 await put(
   viteRoot,
   "assets/workbox-window.js",
-  await readFile(web.resolve("workbox-window/build/workbox-window.prod.mjs")),
+  await readFile(new URL("workbox-window.js", oldWorker)),
 );
 await put(
   viteRoot,

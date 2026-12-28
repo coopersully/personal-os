@@ -41,7 +41,7 @@ export function MemoryTags({ api, access, retain, changed }: Props) {
   function merge() {
     if (!source) return;
     if (!target || target === source) {
-      actionToast("Enter a different tag name to merge into.").error();
+      actionToast("Enter a different tag name to merge into.").field("Merge into");
       return;
     }
     void commands.run({
@@ -121,7 +121,7 @@ export function MemoryTags({ api, access, retain, changed }: Props) {
                 label="Merge into"
                 value={into}
                 onChange={setInto}
-                placeholder="family"
+                placeholder="Tag name"
                 disabled={commands.busy}
               />
               <SettingsActionRow

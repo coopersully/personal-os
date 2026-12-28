@@ -17,10 +17,10 @@ import {
 } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import type { createFinanceProviderItemService } from "../finance-provider-item-service.js";
 import type { Principal } from "../types.js";
 import type { FinanceTransaction } from "./context.js";
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
+import type { createFinanceProviderItemService } from "./provider-item-service.js";
 import { lockFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
 type Options = {

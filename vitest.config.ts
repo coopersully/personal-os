@@ -24,6 +24,7 @@ export default defineConfig({
         // Generated shadcn primitives are vendor source; coverage is enforced for product code that composes them.
         "apps/web/src/components/ui/**",
         "packages/database/src/schema.ts",
+        "packages/database/src/schema/**",
         "**/vite-env.d.ts",
         // Shared setup for split test suites; it is test code, not product code.
         "**/*.test-support.{ts,tsx}",
@@ -73,7 +74,7 @@ export default defineConfig({
     // keep the normal five-second fast-failure limit outside CI.
     testTimeout: process.env.CI ? 20_000 : 5_000,
     passWithNoTests: false,
-    setupFiles: ["./vitest.setup.ts"],
+    setupFiles: ["./vitest.setup.ts", "./apps/mobile/test/setup.ts"],
     // CI shards split the suite by measured file duration; see the sequencer.
     sequence: { sequencer: DurationShardSequencer },
   },

@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { useShown } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { RecapSheet } from "../mail/recap-sheet";
@@ -87,14 +88,17 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
   };
   const trouble = failed.length > 0;
   const feedbackId = `today-handled-${owner}`;
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
+    if (!shown) return;
     if (trouble)
-      actionToast("Couldn’t check everything that was handled").error({
+      actionToast("Couldn’t check everything that was handled").problem({
         id: feedbackId,
         action: { label: "Retry", onClick: () => retry.current() },
       });
     else dismissToast(feedbackId);
-  }, [trouble, feedbackId]);
+  }, [trouble, feedbackId, shown]);
   useEffect(() => () => void dismissToast(feedbackId), [feedbackId]);
   // One Undo per row at a time.
   const undoing = useRef(new Set<string>());

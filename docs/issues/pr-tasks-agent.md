@@ -65,7 +65,7 @@ host service and `register_tasks_host` alias are superseded; its onboarding UI s
 - `vitest run apps/api/src/routes apps/api/src/app.test.ts apps/mobile/src/features/{briefing,decisions,tasks}`:
   75 files, 716 tests passed.
 - Unit: `packages/domain/src/tasks-agent.test.ts`, `workspace-agents.test.ts`,
-  `agent-operation-definitions.test.ts`, `apps/api/src/tasks-agent-instructions.test.ts`,
+  `agent-operation-definitions.test.ts`, `apps/api/src/tasks/agent-instructions.test.ts`,
   `calendar-agent-instructions.test.ts`, `apps/mobile/src/features/tasks/agent-screen.test.tsx`,
   `apps/mobile/src/features/briefing/setup-finished.test.tsx`.
 - `tsc --noEmit` clean for domain, database, api-client, api, mcp, mobile, integration. Biome
@@ -95,7 +95,7 @@ host service and `register_tasks_host` alias are superseded; its onboarding UI s
   313 tests passed (new: reopened in Tasks then retried or new evidence refused, changed-revision
   Undo 409, evidence older than the task refused, Tasks agent 403 on general Task writes and
   hidden tools, Calendar agent 403 on general event and calendar writes and hidden tools).
-- `vitest run apps/api/src/task-service.edges.integration.test.ts apps/mobile/src/features/tasks`
+- `vitest run apps/api/src/tasks/service.edges.integration.test.ts apps/mobile/src/features/tasks`
   plus domain and instruction unit tests: 24 files, 342 tests passed. Support unit test 8 passed.
 - `tsc --noEmit` clean for api, mcp, mobile, integration. Biome: warnings only, all pre-existing.
   Tool dictionary regenerated: no change (it lists grants, not exact-grant hiding).

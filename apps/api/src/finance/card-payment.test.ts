@@ -30,7 +30,7 @@ describe("settled card payments", () => {
         row("paid", "checking", "expense", 302_060, "2026-10-30"),
         row("receipt", "card", "income", 302_060, "2026-11-02T04:00:00Z"),
         row("too-late", "checking", "expense", 5_000, "2026-11-01"),
-        row("late-receipt", "card", "income", 5_000, "2026-11-07"),
+        row("late-receipt", "card", "income", 5_000, "2026-11-08"),
         row("wrong-amount", "checking", "expense", 9_999, "2026-11-02"),
         row("other-card", "checking", "expense", 40_000, "2026-11-02"),
       ],

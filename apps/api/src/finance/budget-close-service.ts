@@ -20,8 +20,8 @@ import {
   recordFinanceMonthCloseInputSchema,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
-import { getAccountEntitlements, lockAccountEntitlements } from "../account-entitlements.js";
 import { auditValues } from "../audit.js";
+import { getAccountEntitlements, lockAccountEntitlements } from "../auth/account-entitlements.js";
 import { AppError, isUniqueViolation } from "../errors.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import {

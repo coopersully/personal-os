@@ -61,7 +61,7 @@ enum MailFocusInterrupt: String, AppEnum {
 }
 
 enum MailFocus {
-  /// Every value the server stamps (apps/api/src/native-push-service.ts); keep them in step.
+  /// Every value the server stamps (apps/api/src/notifications/native-push-service.ts); keep them in step.
   static let allCriteria = ["finance", "mail.agent", "mail.new", "mail.summary"]
   static let accountsKey = "mailFocusAccountIds"
 

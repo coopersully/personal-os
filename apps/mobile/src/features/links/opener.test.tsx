@@ -2,6 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { finishConnection } from "./finish-connection";
 import { LinkOpener } from "./opener";
 import { offerLink, pendingLink, takeLink } from "./pending";
 
@@ -14,15 +15,29 @@ const h = vi.hoisted(() => ({
   workspaces: undefined as string[] | undefined,
   push: vi.fn(),
   getMailThread: vi.fn(),
+  navigate: vi.fn(),
+  invalidate: vi.fn(),
+  finishConnection: vi.fn(),
+  getAttempt: vi.fn(),
   toast: { loading: vi.fn(), error: vi.fn(), dismiss: vi.fn(), success: vi.fn() },
 }));
 vi.mock("expo-router", () => ({
-  router: { push: h.push },
+  router: { push: h.push, navigate: h.navigate },
   useRootNavigationState: () => (h.ready ? { key: "root" } : undefined),
 }));
+vi.mock("@tanstack/react-query", () => {
+  const client = { invalidateQueries: h.invalidate };
+  return { useQueryClient: () => client };
+});
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../auth/context", () => {
-  const session = { api: () => ({ getMailThread: h.getMailThread }) };
+  const session = {
+    api: () => ({
+      getMailThread: h.getMailThread,
+      finishConnection: h.finishConnection,
+      getConnectorAuthorizationAttempt: h.getAttempt,
+    }),
+  };
   return { useAuth: () => ({ session, state: { user: { workspaces: h.workspaces } } }) };
 });
 vi.mock("../mail/linked-conversation", () => ({
@@ -182,4 +197,108 @@ it("reads no conversation for an account without Mail", async () => {
   } finally {
     h.workspaces = undefined;
   }
+});
+
+const answer = { provider: "google" as const, state: "a", code: "b" };
+const toastText = (call: unknown[] | undefined) => JSON.stringify(call);
+
+it("finishes a connection this app started, wherever the person is", async () => {
+  h.finishConnection.mockResolvedValue("/setup?connection_attempt=one");
+  h.getAttempt.mockResolvedValue({ provider: "google", status: "connected", retryable: false });
+  offerLink({ kind: "connection", answer });
+  render(<LinkOpener />);
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());
+  expect(toastText(h.toast.success.mock.lastCall)).toContain("Google connected");
+  expect(h.finishConnection).toHaveBeenCalledExactlyOnceWith(answer);
+  expect(h.getAttempt).toHaveBeenCalledWith("one");
+  expect(h.invalidate).toHaveBeenCalledWith({ queryKey: ["settings"] });
+  expect(h.push).not.toHaveBeenCalled();
+});
+
+it("says when a connection did not happen", async () => {
+  h.finishConnection.mockResolvedValueOnce("/settings?section=connections&connection_attempt=one");
+  h.getAttempt.mockResolvedValue({ provider: "google", status: "cancelled", retryable: false });
+  offerLink({ kind: "connection", answer });
+  render(<LinkOpener />);
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Connection cancelled");
+
+  h.finishConnection.mockRejectedValueOnce(
+    new ApiClientError({ code: "not_found", message: "Not found", status: 404 }),
+  );
+  act(() => offerLink({ kind: "connection", answer }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Nothing was connected");
+});
+
+it("opens Cloud storage, which shows its own result", async () => {
+  h.finishConnection.mockResolvedValueOnce("/settings/cloud-storage?connected=one");
+  offerLink({ kind: "connection", answer });
+  render(<LinkOpener />);
+  await waitFor(() =>
+    expect(h.navigate).toHaveBeenCalledWith("/settings/cloud-storage?connected=one"),
+  );
+  expect(h.toast.success).toHaveBeenCalledOnce();
+
+  h.finishConnection.mockResolvedValueOnce("/settings/cloud-storage?problem=permission");
+  act(() => offerLink({ kind: "connection", answer }));
+  await waitFor(() =>
+    expect(h.navigate).toHaveBeenCalledWith("/settings/cloud-storage?problem=permission"),
+  );
+  expect(h.toast.success).toHaveBeenCalledOnce();
+});
+
+it("does not claim nothing was connected when only the answer was lost", async () => {
+  h.finishConnection.mockResolvedValueOnce("/settings?section=connections&connection_attempt=one");
+  // An outcome that is no longer readable says nothing about the connection itself.
+  h.getAttempt.mockRejectedValueOnce(
+    new ApiClientError({ code: "not_found", message: "Not found", status: 404 }),
+  );
+  offerLink({ kind: "connection", answer });
+  render(<LinkOpener />);
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Couldn’t confirm the connection");
+  expect(toastText(h.toast.error.mock.lastCall)).not.toContain("Nothing was connected");
+});
+
+it("opens no page for a connection that a newer link replaced", async () => {
+  let done = (_value: string) => {};
+  h.finishConnection.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      done = resolve;
+    }),
+  );
+  offerLink({ kind: "connection", answer });
+  render(<LinkOpener />);
+  act(() => offerLink({ kind: "screen", href: "/task-editor?id=t2&kind=task" as never }));
+  await act(async () => done("/settings/cloud-storage?connected=one"));
+  expect(h.invalidate).toHaveBeenCalled();
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(toastText(h.toast.success.mock.lastCall)).toContain("Storage connected");
+
+  const api = {
+    finishConnection: h.finishConnection,
+    getConnectorAuthorizationAttempt: h.getAttempt,
+  };
+  h.finishConnection.mockResolvedValueOnce("/settings/cloud-storage?problem=permission");
+  await finishConnection(api, answer, vi.fn(), () => false);
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Couldn’t connect the storage account");
+});
+
+it("waits for a connection that is still being finished", async () => {
+  h.finishConnection.mockResolvedValue("/settings?section=connections&connection_attempt=one");
+  h.getAttempt.mockResolvedValueOnce({ provider: "google", status: "pending", retryable: false });
+  h.getAttempt.mockResolvedValue({ provider: "google", status: "connected", retryable: false });
+  const api = {
+    finishConnection: h.finishConnection,
+    getConnectorAuthorizationAttempt: h.getAttempt,
+  };
+  const wait = vi.fn(async () => {});
+  await finishConnection(api, answer, vi.fn(), () => true, wait);
+  expect(wait).toHaveBeenCalledOnce();
+  expect(toastText(h.toast.success.mock.lastCall)).toContain("Google connected");
+
+  h.getAttempt.mockResolvedValue({ provider: "google", status: "pending", retryable: false });
+  await finishConnection(api, answer, vi.fn(), () => true, wait);
+  expect(toastText(h.toast.error.mock.lastCall)).toContain("Couldn’t confirm the connection");
 });

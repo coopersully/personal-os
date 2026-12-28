@@ -24,7 +24,6 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
 import { createFinanceForecastScoringService } from "./forecast-scoring-service.js";
@@ -36,6 +35,7 @@ import {
   readPaydayBasis,
 } from "./payday-read.js";
 import { createFinancePositionService } from "./position-service.js";
+import { createFinanceService } from "./service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 // Monday, December 7, 2026 in New York; the next payday is Friday the 11th.
@@ -471,6 +471,16 @@ describe.sequential("Finances glance", () => {
       safeToSpend: null,
       unavailableReason: "no_payday",
     });
+    // Once the pay the budget names has ended, the next confirmed payday counts.
+    await db
+      .update(financeIncomeStreams)
+      .set({ status: "paused" })
+      .where(eq(financeIncomeStreams.id, required(extra).id));
+    await expect(forecast()).resolves.toMatchObject(expected);
+    await db
+      .update(financeIncomeStreams)
+      .set({ status: "active" })
+      .where(eq(financeIncomeStreams.id, required(extra).id));
     await db
       .update(financeBudgetVersions)
       .set({ resources: [] })
@@ -1356,6 +1366,15 @@ describe.sequential("Finances glance", () => {
         currentAmount: 50_000,
         priority: "medium",
       },
+      // Never confirmed, so the summary skips it although its deadline is nearer.
+      {
+        userId: person.id,
+        name: "House",
+        targetAmount: 5_000_000,
+        currentAmount: 0,
+        priority: "high",
+        deadline: "2027-01-31",
+      },
       {
         userId: person.id,
         name: "Emergency fund",
@@ -1381,6 +1400,7 @@ describe.sequential("Finances glance", () => {
         dueDate: "2026-12-08",
         coveredBeforePayday: true,
       },
+      billsToPayday: [{ dueDate: "2026-12-08", amountCents: 120_000 }],
       openQuestions: 0,
       goal: {
         name: "Emergency fund",
@@ -1971,6 +1991,20 @@ describe.sequential("Finances glance", () => {
       leftToSpend: null,
       nextBill: { name: "Rent", coveredBeforePayday: null },
     });
+    // An agent reads what the screens show, not an amount they hold back.
+    const agent = createFinanceService({ db: database.db, now });
+    await expect(agent.getLeftToSpend(other.person.id)).resolves.toEqual({
+      amountCents: null,
+      untilDate: null,
+      unavailableReason: "reconnect_needed",
+    });
+    const fine = await ready();
+    const shown = (await service().getFinanceGlance(fine.person.id)).leftToSpend;
+    expect(shown?.amountCents).toBe(130_000);
+    await expect(agent.getLeftToSpend(fine.person.id)).resolves.toEqual({
+      ...shown,
+      unavailableReason: null,
+    });
   });
 
   it("asks to set up Finances only before onboarding and any connected bank", async () => {
@@ -1985,6 +2019,9 @@ describe.sequential("Finances glance", () => {
       goal: null,
       lastVerdictChange: { from: null, to: "not_set_up" },
     });
+    await expect(
+      createFinanceService({ db: database.db, now }).getLeftToSpend(person.id),
+    ).resolves.toMatchObject({ amountCents: null, unavailableReason: "not_set_up" });
     await database.db.insert(financeOnboardingStates).values({
       userId: person.id,
       revision: 1,

@@ -10,8 +10,6 @@ import {
   daySky,
   daySkyLabel,
   finishedEvents,
-  mayMissRepeating,
-  missingRepeating,
   shorten,
   skyColor,
   skyInk,
@@ -174,56 +172,27 @@ describe("the sky", () => {
       now,
       zone,
     );
-    expect(kept.map(({ title }) => title)).toEqual(["Done", "Shared", "Theirs"]);
+    expect(kept.map(({ title }) => title)).toEqual(["Done", "Shared", "Theirs", "Series"]);
     const overnight = event("Overnight", at("22:00", 8), at("01:00"));
     const drawn = sky(answer(), now, [...kept, overnight]);
     expect(drawn.from).toBe(420);
     expect(drawn.blocks.map(({ finished, theirs }) => [finished, theirs])).toEqual([
       [true, false],
       [true, false],
+      [true, false],
       [true, true],
     ]);
   });
 
-  it("notices a repeating event that may have finished, and none that can't have", () => {
-    // Wednesday, December 9 at 10 AM; the series began on Wednesday, December 2.
-    const missed = (rule: string, extra = {}, today = answer(), clock = ["08:00", "09:00"]) =>
-      mayMissRepeating(
-        [
-          event("Series", at(clock[0] as string, 2), at(clock[1] as string, 2), {
-            provider: "icloud",
-            timezone: zone,
-            recurrence: [`RRULE:${rule}`],
-            ...extra,
-          }),
-        ],
-        today,
-        calendars,
-        now,
-      );
-    expect(missed("FREQ=DAILY")).toBe(true);
-    expect(missed("FREQ=WEEKLY")).toBe(true);
-    expect(missed("FREQ=WEEKLY;BYDAY=MO,WE")).toBe(true);
-    expect(missed("FREQ=WEEKLY;BYDAY=TU")).toBe(false);
-    expect(missed("FREQ=WEEKLY;BYDAY=TU", { timezone: "Europe/London" })).toBe(true);
-    expect(missed("FREQ=DAILY;UNTIL=20261205T000000Z")).toBe(false);
-    expect(missed("FREQ=DAILY", { recurrence: ["RDATE:20261209T130000Z"] })).toBe(true);
-    expect(missed("FREQ=DAILY", {}, answer(), ["12:00", "13:00"])).toBe(false);
-    for (const extra of [
-      { provider: "google" },
-      { recurrence: [] },
-      { allDay: true },
-      { status: "cancelled" },
-      { transparency: "free" },
-      { calendarId: "gone" },
-      { endsAt: at("12:00") },
-    ])
-      expect(missed("FREQ=DAILY", extra)).toBe(false);
-    const listed = occurrence("Series", at("09:30"), at("10:30"));
-    expect(missed("FREQ=DAILY", {}, answer({ happeningNow: [listed] }))).toBe(false);
-    expect(
-      missed("FREQ=DAILY", {}, answer({ next: { occurrence: listed } as CalendarToday["next"] })),
-    ).toBe(false);
+  it("keeps free time under work hours, and takes it out under other people's events", () => {
+    const free = { startsAt: at("10:00"), endsAt: at("17:00"), minutes: 420 };
+    const day = (title: string) =>
+      answer({
+        happeningNow: [occurrence(title, at("09:00"), at("17:00"), {}, { countsAsNext: false })],
+        freeTime: { ...answer().freeTime, blocks: [free] },
+      });
+    expect(sky(day("Work")).free).toEqual([{ start: 600, end: 1020 }]);
+    expect(sky(day("Offsite")).free).toEqual([]);
   });
 
   it("says in words what it draws", () => {
@@ -233,7 +202,9 @@ describe("the sky", () => {
     expect(daySkyLabel(sky(answer()), "unread")).toBe(
       "Your day as a sky. Events from earlier today aren’t shown.",
     );
-    expect(daySkyLabel(sky(answer()), "repeating")).toBe(`Your day as a sky. ${missingRepeating}`);
+    expect(daySkyLabel(sky(answer()), "repeating")).toBe(
+      "Your day as a sky. Some repeating events may be missing.",
+    );
     const today = answer({
       happeningNow: [occurrence("Now", at("09:30"), at("10:30"))],
       later: [occurrence("Later", at("12:00"), at("13:00"))],

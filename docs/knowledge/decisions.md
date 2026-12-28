@@ -214,3 +214,18 @@ for all six epics. Keep implementation and release evidence separate.
 - Never test or review an old build. The goal is that every merge to main builds and installs the
   Mac and iPhone apps by itself; the [checklist](../issues/expo-cutover-and-auto-ship.md) says how
   far that is.
+- Toasts are for what can be undone or happened out of sight. Everything else shows on the button, in
+  the form, on the page, or not at all. The [five questions](../design/feedback.md) decide, for settings
+  too, and Undo stays six seconds. A held email keeps its ten.
+
+## December 25: Notes is a workspace
+
+- Notes is similar to Notion: made of blocks, no imposed structure, and connected to every workspace. It
+  supports Markdown, HTML, CSS and JavaScript/TypeScript. Cooper approved the mockups and asked for the
+  build. See the [spec](../specs/notes-workspace.md).
+
+## December 25: the site and the app have their own addresses
+
+- `nohmi.xyz` is only the landing page, the documents and similar public pages. The app on the web is
+  `app.nohmi.xyz`. The API and MCP addresses stay. See the [checklist](../issues/app-nohmi-xyz.md).
+- The landing page shows the app's newest screens and is refreshed when they change.

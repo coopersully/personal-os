@@ -27,6 +27,8 @@ export type BudgetRoomSources = {
   /** Plain sentences for guesses about which accounts fund the room. */
   fundingAssumptions?: string[];
   readUnavailableReasons?: string[];
+  /** The pay that sets the payday, when the pay the budget was made with has ended. */
+  selectedPayday?: string | null;
   /** Money each category's lines carried over by the rollover settings. */
   carriedInByCategory?: ReadonlyMap<string, number>;
   /** True when the rollover couldn't be read, so carried money is left out of what's left. */
@@ -186,7 +188,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
     !position.spendable.sources.length
   )
     reasons.add("funding_unqualified");
-  const selectedPayday = selectedBudgetPayday(budget.resources);
+  const selectedPayday = input.selectedPayday ?? selectedBudgetPayday(budget.resources);
   const forecast = cashflow?.projection;
   if (!forecast || forecast.status === "unavailable") {
     reasons.add("payday_unavailable");
@@ -330,7 +332,6 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
 export function budgetRoomCommunication(room: BudgetRoom) {
   const labels: Record<string, string> = {
     ledger_bound_exceeded: "financial evidence exceeds the supported read bound",
-    budget_scope_unqualified: "the budget account scope needs qualification",
     carry_unverified: "earlier carry is unverified and excluded",
     transaction_history_incomplete: "transaction history is incomplete",
     obligation_completeness_unknown: "confirmed obligation coverage is incomplete",
@@ -341,6 +342,9 @@ export function budgetRoomCommunication(room: BudgetRoom) {
   };
   const format = (value: number) =>
     new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value / 100);
+  // Nothing else is read until the budget's accounts are confirmed, so every other reason would
+  // report something nohmi never looked at, such as a payday it already knows.
+  const accountsUnconfirmed = room.reasons.includes("budget_scope_unqualified");
   return {
     optionalDetails: room.categories.flatMap((row) =>
       row.observedRemainingCents === null
@@ -350,10 +354,14 @@ export function budgetRoomCommunication(room: BudgetRoom) {
           ],
     ),
     disclosures:
-      room.state === "unavailable"
+      room.state === "unavailable" && accountsUnconfirmed
         ? [
-            `Usable category room is unavailable: ${[...new Set(room.reasons.map((reason) => labels[reason] ?? "compatible current evidence is missing"))].join("; ")}.`,
+            "Usable category room is unavailable: the accounts this budget covers are not confirmed for the month. Prepare them with prepare_finance_budget_baseline_qualification. get_finance_glance has what is left to spend and the next payday without it.",
           ]
-        : room.assumptions,
+        : room.state === "unavailable"
+          ? [
+              `Usable category room is unavailable: ${[...new Set(room.reasons.map((reason) => labels[reason] ?? "compatible current evidence is missing"))].join("; ")}.`,
+            ]
+          : room.assumptions,
   };
 }

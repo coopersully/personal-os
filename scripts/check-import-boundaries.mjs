@@ -37,10 +37,7 @@ const rendererOnlyExports = new Map([
   ["@personal-os/design-tokens/web", "apps/web"],
   ["@personal-os/design-tokens/web.css", "apps/web"],
 ]);
-const transportPolicies = new Set([
-  "apps/mobile/src/features/auth/session.ts",
-  "apps/web/src/features/settings/dev/data-state-preview.tsx",
-]);
+const transportPolicies = new Set(["apps/mobile/src/features/auth/session.ts"]);
 
 function within(parent, file) {
   const path = relative(parent, file);

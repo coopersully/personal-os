@@ -27,7 +27,7 @@ it("renders readable policy content and working public navigation without client
   expect(document.querySelectorAll("script")).toHaveLength(0);
 });
 
-it.each(["about", "manifesto", "support", "privacy", "terms", "data-use", "sms"])(
+it.each(["about", "manifesto", "support", "home-screen", "privacy", "terms", "data-use", "sms"])(
   "selects the intended reading layout for %s",
   (slug) => {
     const html = renderToStaticMarkup(
@@ -41,7 +41,7 @@ it.each(["about", "manifesto", "support", "privacy", "terms", "data-use", "sms"]
     );
     const document = new DOMParser().parseFromString(html, "text/html");
     expect(Boolean(document.querySelector(".public-editorial"))).toBe(
-      ["about", "manifesto", "support"].includes(slug),
+      ["about", "manifesto", "support", "home-screen"].includes(slug),
     );
     expect(document.querySelector("main")?.textContent).toContain("readable content");
     expect(document.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe(
@@ -115,7 +115,7 @@ it("renders the guide as one page with contents, hidden search and examples in e
   for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
     const chapter = doc.querySelector(`#${workspace}`);
     expect(chapter?.querySelector(".public-guide-screenshot img")?.getAttribute("src")).toContain(
-      `${workspace}-premiere.jpg`,
+      `/brand/screens/${workspace}.webp`,
     );
     expect(chapter?.querySelectorAll(".public-guide-example")).toHaveLength(2);
     expect(chapter?.querySelectorAll('[data-slot="message-bubble"]')).toHaveLength(2);

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeCategories,
@@ -22,12 +21,14 @@ import {
   PERSONAL_OS_FINANCE_PLAYBOOK,
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
   requireFinanceMutation,
 } from "./context.js";
+import { readFinancePlanningDate } from "./posting-day.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
 
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -421,7 +422,7 @@ export function createSetupService({ db, now, planning, executor }: Options) {
             : item.name.trim().toLowerCase() === debt.name.trim().toLowerCase()),
       );
       if (matched) continue;
-      const key = `debt-${debt.accountId ?? createHash("sha256").update(debt.name.trim().toLowerCase()).digest("hex").slice(0, 32)}`;
+      const key = `debt-${debt.accountId ?? sha256(debt.name.trim().toLowerCase()).slice(0, 32)}`;
       if (debt.accountId)
         allocations.push({
           key,
@@ -484,7 +485,7 @@ export function createSetupService({ db, now, planning, executor }: Options) {
                 ...assumptions.slice(0, 99),
                 `${assumptions.length - 99} further unknowns remain in the financial profile. Review all planning facts before completing the plan.`,
               ],
-        effectiveFrom: now().toISOString().slice(0, 7),
+        effectiveFrom: (await readFinancePlanningDate(db, context.userId, now())).slice(0, 7),
         idempotencyKey: `setup-budget:${session.id}:${session.version}`,
         name: "First monthly plan",
         rationale:

@@ -43,8 +43,9 @@ import {
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { stableFinanceActionInput } from "../finance-action-identity.js";
+import { stableFinanceActionInput } from "./action-identity.js";
 import { decimalToCents } from "./amounts.js";
+import { applyApprovedCategoryLimits } from "./approved-category-limits.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { requireBudgetApproval } from "./budget-authority.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
@@ -127,6 +128,37 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       orderBy: [desc(financeProfileVersions.version)],
       where: eq(financeProfileVersions.userId, userId),
     });
+  }
+
+  /** Notes, employment and insurance change the profile version but not what a budget is built from. */
+  async function budgetFactsUnchanged(
+    tx: Pick<Database, "query">,
+    userId: string,
+    budgetProfileId: string | null,
+    current: typeof financeProfileVersions.$inferSelect | undefined,
+  ) {
+    if (!budgetProfileId || !current || budgetProfileId === current.id) return false;
+    const used = await tx.query.financeProfileVersions.findFirst({
+      where: and(
+        eq(financeProfileVersions.userId, userId),
+        eq(financeProfileVersions.id, budgetProfileId),
+      ),
+    });
+    const facts = (row: typeof current) =>
+      JSON.stringify([
+        row.jurisdiction,
+        row.householdSize,
+        row.dependents,
+        row.expectedMonthlyTakeHome,
+        row.incomeStability,
+        row.liquidReserves,
+        row.debts,
+        row.planning,
+        row.preferences.bufferTarget ?? null,
+        row.preferences.debtPriority ?? null,
+        row.preferences.emergencyReserveMonths ?? null,
+      ]);
+    return !!used && facts(used) === facts(current);
   }
 
   async function ownedGoal(executor: FinanceExecutor, userId: string, goalId: string) {
@@ -649,6 +681,12 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
             budget,
             currentProfileVersionId: profile?.id ?? null,
             latestBudgetVersionId: latest?.id ?? null,
+            budgetFactsUnchanged: await budgetFactsUnchanged(
+              tx,
+              userId,
+              row.profileVersionId,
+              profile,
+            ),
           }).ready
         )
           return changed;
@@ -699,6 +737,12 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
               budget: data,
               currentProfileVersionId: profile?.id ?? null,
               latestBudgetVersionId: row?.id ?? null,
+              budgetFactsUnchanged: await budgetFactsUnchanged(
+                tx,
+                userId,
+                row?.profileVersionId ?? null,
+                profile,
+              ),
             }),
           };
         },
@@ -861,6 +905,12 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
               budget: presented,
               currentProfileVersionId: currentProfile?.id ?? null,
               latestBudgetVersionId: latest?.id ?? null,
+              budgetFactsUnchanged: await budgetFactsUnchanged(
+                tx,
+                context.userId,
+                version.profileVersionId,
+                currentProfile,
+              ),
             });
             if (!readiness.ready) {
               throw new AppError(
@@ -881,7 +931,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                 { code: "approval_input_changed", recovery: "refresh_plan" },
               );
             }
-            await tx
+            const replaced = await tx
               .update(financeBudgetVersions)
               .set({ status: "retired", updatedAt: approvedAt })
               .where(
@@ -890,7 +940,8 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                   eq(financeBudgetVersions.effectiveFrom, version.effectiveFrom),
                   eq(financeBudgetVersions.status, "active"),
                 ),
-              );
+              )
+              .returning({ id: financeBudgetVersions.id });
             const [active] = await tx
               .update(financeBudgetVersions)
               .set({
@@ -903,6 +954,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
               .where(eq(financeBudgetVersions.id, version.id))
               .returning();
             if (!active) throw new AppError("internal_error", "The budget was not activated.");
+            await applyApprovedCategoryLimits(tx, active, replaced, approvedAt);
             await tx.insert(auditEvents).values(
               auditValues({
                 action:

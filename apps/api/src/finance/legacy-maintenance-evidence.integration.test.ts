@@ -17,11 +17,11 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
-import { createFinanceService } from "../finance-service.js";
-import { createFinanceStatusService } from "../finance-status-service.js";
+import { createAgentAccessWorkItemService } from "../agents/access-work-items.js";
 import { findUnverifiedLegacyFinanceEffects } from "./legacy-maintenance-evidence.js";
 import { readFinanceEffectWork } from "./review-effect-projection.js";
+import { createFinanceService } from "./service.js";
+import { createFinanceStatusService } from "./status-service.js";
 
 const legacyAt = new Date("2026-07-15T12:00:00Z");
 const laterAt = new Date("2026-08-15T12:00:00Z");

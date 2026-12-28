@@ -278,11 +278,87 @@ never transfers that authority. Finance registration ensures an identity on the 
 then shares its name and avatar with settings and activity across the account.
 
 
+## Turning an agent on
+
+The person turns on Mail, Tasks, Calendar or the coordinator from the Agents page. Finances turns on
+from its own page, because its schedule also needs permission to act on money.
+
+1. The app saves the request (`POST /v1/agents/setups`): which agents, Claude or Codex, and how often.
+   It lasts seven days. The signed-in tap is also the consent for the permissions only the coordinator
+   needs. nohmi adds them to that app's own live connections that already hold everything else, and
+   records it as `agent_connection.permissions_added`. An agent can never add permissions. The page
+   says so before the tap. The permissions stay on the connection after a cancel or a turn off; the
+   person removes them by disconnecting the app.
+2. Claude opens with a one-sentence request typed in. Codex has no such link, so the request is shared.
+3. The agent calls `get_agent_setup`, which returns the task's name, times, cron line and prompt. It
+   creates the scheduled task, then calls `finish_agent_setup`. Only then does nohmi say the agent is on.
+4. It does the first run in the same chat, so the person can allow the tools and see the result.
+
+Every run calls `start_agent_run` with the agent's name and ends with `finish_agent_run`. The prompt
+holds no IDs, so nothing has to be copied or kept in step. `start_agent_run` returns the current
+instructions and `since`, the moment to read from:
+
+- the start of the last run that finished without failing, less two hours for sources that arrive late;
+- three days on the first run. Until a run finishes, each one starts where the first did;
+- never more than 14 days.
+
+A run that stopped early or failed is covered by the next one. Turning an agent off takes effect in
+nohmi at once; a scheduled task left in the app is told so and does nothing. If the person reconnects
+nohmi, the next run moves the schedule to the new connection. A second task for the same agent on
+another connection is told it is a leftover.
+
+`finish_agent_setup` also works without a request from the app, because the person can ask for an agent
+in a chat with Claude or Codex. `start_agent_run` never uses up a waiting request, so a task left over
+from before can't take its place. Turning off ends a run that is still going. When several agents share
+a connection, a change is credited only to the agent that owns that kind of record.
+
+On a shared connection the limits on each agent are its instructions and the approval rules every
+connection has, not a smaller set of permissions. For example, the Tasks agent is told never to answer
+its own cards. A connection with only one agent's permissions still limits it in the API.
+
+What nohmi can't prove: that the app will start a run on time, that the person tapped **Schedule** on
+the app's own card, or that they chose **Always allow** for nohmi's tools. The Agents page shows a late
+run from the missing check-in, and the waiting page names these taps.
+
+## The person's own automations
+
+Under **Yours** on the Agents page the person makes automations of their own. They say what it should
+do, then pick when it runs, where, and what it may use in nohmi. Their words fill in the schedule and
+read-only access, which they can change before anything is made. The rest works like turning an agent
+on, with these differences:
+
+- `list_automations` returns every automation, and a setup for each one waiting, with the app
+  it is for. An agent does only its own app's. It names the automation and splits the request into one to
+  twelve steps with `update_automation`, creates the scheduled task, and calls
+  `finish_automation_setup`. Until then nohmi says it is waiting.
+- An agent can bring in one that already runs with `create_automation`.
+- Every run calls `start_automation_run` and ends with `finish_automation_run`. `since` follows the
+  same rules as above, but reaches back up to three of its own periods when that is longer than 14 days,
+  so a monthly one misses nothing.
+- Changing the steps needs nothing from the app, because each run reads them fresh. When only what it is
+  for changes, the next run first rewrites the steps to match, and the page says so. A new time or app
+  waits for the app to change its scheduled task. Until then the old task keeps running.
+- **Set up again** hands it back to the app when its scheduled task was deleted there. The page offers it
+  when a run is late. nohmi remembers what the task was called, so a renamed one isn't added twice.
+- A run is told the date and time zone where the person is, and to cover the whole of a period a step
+  names, such as this week, even if an earlier run read part of it.
+- Paused or deleted takes effect at once. A task left in the app is told so and does nothing.
+- An account holds at most 30. Only accounts with every workspace have them.
+
+What an automation may use is part of its instructions. It is told to stay within it, never to send a
+message, move money or delete anything, and to leave such a step for the person. nohmi's API holds the
+connection to the connection's own permissions and approval rules, not to one automation's access, and
+the page says "It's told to". An agent can lower an automation's access but never raise it. It can't
+change or delete one that may use more than its own connection. An agent that adds one sets its access
+from what the person said, and the page shows it. If the connection lacks a permission, the page names
+it. nohmi can't see what a step does in another app, such as Notion.
+
 ## Scheduled-only Claude registration
 
 The current application contract accepts `trigger: { type: "scheduled", localTimes: ["08:00",
-"20:00"], timeZone: "America/New_York" }` on `claude_code_routine`. It permits one to eight distinct
-24-hour `HH:mm` daily times and validates the IANA timezone. This is a bounded daily declaration,
+"20:00"], timeZone: "America/New_York" }` on `claude_code_routine`. It permits one to 24 distinct
+24-hour `HH:mm` times and validates the IANA timezone. An optional `weekdays` list (0 is Sunday)
+keeps the runs to some days of the week. This is a bounded daily declaration,
 not an interval, cron parser, or nohmi scheduler. No database migration is needed: the existing
 validated schedule JSON carries the additional trigger variant.
 

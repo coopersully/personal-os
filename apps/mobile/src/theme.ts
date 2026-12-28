@@ -13,6 +13,7 @@ const common = {
   tasks: fill.workspaceFillTasks,
   calendar: fill.workspaceFillCalendar,
   finances: fill.workspaceFillFinances,
+  notes: fill.workspaceFillNotes,
   // Text on a solid workspace fill. Native-only: the web theme forbids pure white.
   white: "#ffffff",
 };
@@ -49,6 +50,18 @@ export function withAlpha(color: string, alpha: number) {
   return `${color.slice(0, 7)}${hex}`;
 }
 
+/** One color laid over another at `amount`, as a solid color nothing shows through. */
+export function mixed(under: string, over: string, amount: number) {
+  const part = (color: string, at: number) => Number.parseInt(color.slice(at, at + 2), 16);
+  return `#${[1, 3, 5]
+    .map((at) =>
+      Math.round(part(under, at) + (part(over, at) - part(under, at)) * amount)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
 /**
  * The one native type ramp, mirroring the iOS text styles so sizes match the platform and scale
  * with Dynamic Type. Screens pick a style by role instead of setting sizes inline.
@@ -76,9 +89,16 @@ export const motion = {
   pop: 260,
   /** A card leaving to the side it was answered on. */
   leave: 180,
+  /** One workspace fading in over another. */
+  fade: 180,
+  /** The page's key element popping into place: its sentence or number, and then its drawing. */
+  key: 340,
+  /** How long a load may take before anything says so, and the placeholder's own fade. */
+  patience: 150,
+  wait: 200,
   /** Content taking the place of its placeholder, and the wait between one block and the next. */
   arrive: 320,
-  step: 45,
+  step: 30,
   /** The sky changing behind a drawing. */
   sky: 450,
   /** A progress bar filling. */
@@ -113,6 +133,7 @@ export const workspaces = [
   { id: "tasks", label: "Tasks", icon: "tasks" },
   { id: "calendar", label: "Calendar", icon: "calendar" },
   { id: "finances", label: "Finances", icon: "finances" },
+  { id: "notes", label: "Notes", icon: "note" },
 ] as const;
 
 /** Shared workspace tint for navigation, with legible variants on dark material. */

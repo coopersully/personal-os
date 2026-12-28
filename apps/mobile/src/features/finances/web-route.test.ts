@@ -126,3 +126,10 @@ it("opens Finance review and notification links on their Expo screens (NOH-163)"
   ] as const)
     expect(expoFinanceAlias(path, query), `${path}${query}`).toBeUndefined();
 });
+
+it("keeps custom Spending dates in the address and refuses anything that is not a day", () => {
+  const custom = (from: string) =>
+    isExpoFinanceRoute("/finances/spending", `?period=custom&from=${from}&through=2026-12-27`);
+  expect(custom("2026-12-20")).toBe(true);
+  expect(custom("last-week")).toBe(false);
+});

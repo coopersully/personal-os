@@ -397,11 +397,20 @@ describe("stack header options", () => {
       headerTintColor: "ink",
       statusBarStyle: status,
       headerUserInterfaceStyle: bar,
-      headerStyle: { backgroundColor: "canvas" },
+      // The bar lies over the page, which passes behind it blurred.
+      headerTransparent: true,
+      headerStyle: { backgroundColor: "transparent" },
+      scrollEdgeEffects: { top: "hidden" },
       contentStyle: { backgroundColor: "canvas" },
       headerShadowVisible: false,
       headerBackButtonDisplayMode: "minimal",
     });
+  });
+  it("keeps an opaque bar where the page does not pass behind it", () => {
+    h.platform.OS = "android";
+    const options = stackChromeOptions({ dark: false, ink: "ink", canvas: "canvas" });
+    expect(options).toMatchObject({ headerStyle: { backgroundColor: "canvas" } });
+    expect(options).not.toHaveProperty("headerTransparent");
   });
   it("draws the trailing control in the ink the bar has over a picture", () => {
     for (const actions of [[action("Edit")], [action("Edit"), action("Share")]]) {

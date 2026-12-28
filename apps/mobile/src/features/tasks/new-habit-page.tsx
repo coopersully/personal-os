@@ -1,9 +1,9 @@
 import { habitKindSchema } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { router } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useLooks, useNewColor, useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
@@ -113,7 +113,7 @@ export function NewHabit() {
       },
       () => {
         leave();
-        router.back();
+        leaveTo("/tasks/habits");
       },
       undefined,
       (habit) => ({ message: `${habit.name} started` }),
@@ -121,7 +121,7 @@ export function NewHabit() {
   return (
     <CreatePage
       title="New habit"
-      onClose={() => router.back()}
+      onClose={() => leaveTo("/tasks/habits")}
       action={{ label: "Start habit", disabled: !ready || action.pending, onPress: save }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>

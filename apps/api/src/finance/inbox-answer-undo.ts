@@ -16,7 +16,7 @@ import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { FinanceMutationContext, FinanceTransaction } from "./context.js";
-import { assertSimpleClassification } from "./ledger-allocations.js";
+import { assertSimpleClassification, clearActiveAllocations } from "./ledger-allocations.js";
 import { nextFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
 type TransactionRow = typeof financeTransactions.$inferSelect;
@@ -252,15 +252,7 @@ export async function undoFinanceReviewAnswer(
     /* v8 ignore next -- the row is locked above; the update cannot miss it. */
     if (!after) throw new AppError("internal_error", "The transaction could not be updated.");
     if (syncAllocation) {
-      await tx
-        .delete(financeTransactionAllocations)
-        .where(
-          and(
-            eq(financeTransactionAllocations.transactionId, after.id),
-            eq(financeTransactionAllocations.userId, after.userId),
-            eq(financeTransactionAllocations.state, "active"),
-          ),
-        );
+      await clearActiveAllocations(tx, after, restoredAllocation !== null, now);
       if (restoredAllocation)
         await tx.insert(financeTransactionAllocations).values({
           allocationOrder: 0,

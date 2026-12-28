@@ -1,10 +1,11 @@
-import { calendarHostScopes, tasksHostScopes } from "@personal-os/domain";
+import { calendarHostScopes, coordinatorHostScopes, tasksHostScopes } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
   assertAgentMutationAllowed,
+  assertDirectedAgent,
   parseOptionalBody,
   refuseWorkspaceAgentGeneralWrite,
   requireFeatureAccess,
@@ -32,6 +33,19 @@ describe("agent mutation policy", () => {
     await expect(
       parseOptionalBody({ req: { text: async () => "{" } } as never, schema),
     ).rejects.toMatchObject({ code: "invalid_request" });
+  });
+
+  it("lets the person and an agent they direct in, and refuses scheduled agents", () => {
+    const check = (scopes: readonly string[], actorType?: Principal["actorType"]) => () =>
+      assertDirectedAgent(principal(new Set(scopes) as Principal["scopes"], actorType), [
+        "tasks:write",
+      ]);
+    expect(check([], "user")).not.toThrow();
+    expect(check(["tasks:read", "tasks:write"])).not.toThrow();
+    expect(check(["tasks:read"])).toThrow("tasks:write");
+    expect(check(["tasks:write"], "system" as Principal["actorType"])).toThrow("interactive");
+    for (const grant of [tasksHostScopes, calendarHostScopes, coordinatorHostScopes])
+      expect(check(grant)).toThrow("interactive");
   });
 
   it("allows a scoped agent to run a bounded approved rule", () => {

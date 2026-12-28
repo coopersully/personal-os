@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
+import { Platform } from "react-native";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
@@ -223,7 +224,9 @@ export function FinanceAutomationsScreen() {
           Your host runs on its own schedule. nohmi records what to expect; create, change or stop
           the job in the host itself.
         </Copy>
-        <Copy secondary>Fire tokens, host prompts and run recovery are managed on the web.</Copy>
+        {Platform.OS !== "web" && (
+          <Copy secondary>Fire tokens, host prompts and run recovery are managed on the web.</Copy>
+        )}
         <Card rows>
           <FinanceRow
             title="Finance agent steps"

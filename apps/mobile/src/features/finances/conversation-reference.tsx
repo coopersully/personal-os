@@ -7,12 +7,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Button } from "../../components/detail-content";
 import { hasPictures } from "../../components/picture-screen";
-import {
-  BudgetReviewPhone,
-  refreshReferenceData,
-  useBudgetReview,
-  useMountedReference,
-} from "./budget-review";
+import { useMounted } from "../../lib/use-mounted";
+import { BudgetReviewPhone, refreshReferenceData, useBudgetReview } from "./budget-review";
 
 import { useCategoryIcon } from "./category-look";
 import { ContextualQuestionReference } from "./contextual-answer";
@@ -152,7 +148,20 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
                 Approve {month} v{plan.version} · {formatMoney(plan.allocatedTotal, null)}
               </Button>
             ) : plan.status === "proposed" && readiness && !readiness.ready ? (
-              <Copy>{readiness.message}</Copy>
+              <>
+                <Copy>{readiness.message}</Copy>
+                {/* In place of this page, which is about a version that the change replaces. */}
+                <Button
+                  onPress={() =>
+                    router.replace({
+                      pathname: "/finance-budget-plan",
+                      params: { view: "edit", planId: id, versionId },
+                    })
+                  }
+                >
+                  Change this budget
+                </Button>
+              </>
             ) : null}
             {plan.status === "proposed" ? (
               <FinanceRow title="Ask for changes in Chat" onPress={() => router.back()} />
@@ -198,7 +207,7 @@ function BatchReference({ id }: { id: string }) {
             (item.kind === "review" && item.action === "recategorize")) &&
           !categories.data?.some((category) => category.id === item.categoryId),
       ));
-  const active = useMountedReference();
+  const active = useMounted();
   const blocker = batch ? financeReviewBatchApprovalBlocker(batch) : null;
   const cancellation = useRef<AbortController | null>(null);
   const busy = useRef(false);

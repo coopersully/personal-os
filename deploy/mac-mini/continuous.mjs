@@ -504,5 +504,14 @@ export async function tick(configPath, io, now = Date.now()) {
       state.retentionError = "image-retention-failed";
     }
     save();
+    // Backups live on the Mac's own disk, so they are cleaned up on their own.
+    if (maintenance()) return;
+    try {
+      await io.pruneBackups(runtime, state.backup, now);
+      delete state.backupRetentionError;
+    } catch {
+      state.backupRetentionError = "backup-retention-failed";
+    }
+    save();
   });
 }

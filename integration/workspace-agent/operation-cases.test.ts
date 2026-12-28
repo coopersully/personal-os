@@ -64,7 +64,7 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     update_finance_transaction: domain.updateFinanceTransactionInputSchema,
     update_financial_profile: domain.updateFinancialProfileInputSchema,
     update_finance_profile: domain.updateFinanceProfileInputSchema,
-    update_finance_income_stream: domain.updateFinanceIncomeStreamInputSchema,
+    update_finance_income_stream: domain.updateFinanceIncomeStreamAgentInputSchema,
     update_finance_recurring_obligation: domain.updateFinanceRecurringObligationInputSchema,
     manage_finance_goal: domain.manageFinanceGoalInputSchema,
     manage_finance_rule: domain.manageFinanceRuleInputSchema,
@@ -96,6 +96,8 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
       expect(actual.has("idempotencyKey")).toBe(false);
       expect(actual.has("expectedOwnerId")).toBe(false);
     }
+    // Only the person can say what a changed paycheck was.
+    if (name === "update_finance_income_stream") expect(actual.has("paycheck")).toBe(false);
     if (name === "update_finance_account") {
       expect(
         fields(domain.updateFinanceAccountInputSchema.toJSONSchema({ io: "input" })).has(

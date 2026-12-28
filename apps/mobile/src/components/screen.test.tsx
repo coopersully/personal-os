@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { HeaderRoom } from "./header-room";
 import { Screen, tabBarClearance } from "./screen";
 import { WorkspaceClearance } from "./workspace-clearance";
 
@@ -13,7 +14,6 @@ const h = vi.hoisted(() => ({
   platform: { OS: "web" },
   inset: 80,
   motion: true,
-  region: vi.fn(),
   scroll: {} as Record<string, unknown>,
   fixed: undefined as number | undefined,
 }));
@@ -23,13 +23,17 @@ vi.mock("react-native", async () => {
     ...native,
     Platform: h.platform,
     Animated: { View: native.View },
-    View: ({ children, style }: PropsWithChildren<{ style?: unknown }>) => {
+    View: ({
+      children,
+      style,
+      collapsable,
+    }: PropsWithChildren<{ style?: unknown; collapsable?: boolean }>) => {
       const bottom = [style]
         .flat(3)
         .map((entry) => (entry as { paddingBottom?: number } | undefined)?.paddingBottom)
         .findLast((value) => value !== undefined);
       if (bottom !== undefined) h.fixed = bottom;
-      return <div>{children}</div>;
+      return <div data-collapsable={collapsable}>{children}</div>;
     },
     ScrollView: ({ children, ...props }: PropsWithChildren<Record<string, unknown>>) => {
       h.scroll = props;
@@ -41,9 +45,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),
 }));
 vi.mock("../navigation/workspace-motion", () => ({
-  useWorkspaceMotion: () =>
-    h.motion ? { workspaceProgress: "vertical", pageProgress: "horizontal" } : null,
-  regionMotion: h.region,
+  useWorkspaceMotion: () => (h.motion ? {} : null),
 }));
 vi.mock("./workspace-header-inset", () => ({ useWorkspaceHeaderInset: () => h.inset }));
 beforeEach(() => {
@@ -53,7 +55,7 @@ beforeEach(() => {
   h.motion = true;
 });
 afterEach(cleanup);
-it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack", () => {
+it("keeps hero bounds fixed", () => {
   h.platform.OS = "ios";
   const onScroll = vi.fn();
   render(
@@ -62,8 +64,6 @@ it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack
     </Screen>,
   );
   expect(screen.getByText("Briefing")).toBeVisible();
-  expect(h.region).toHaveBeenCalledWith("vertical", 20);
-  expect(h.region).not.toHaveBeenCalledWith("horizontal", 24, "x");
   expect(h.scroll).toMatchObject({
     bounces: false,
     onScroll: expect.any(Function),
@@ -79,6 +79,35 @@ it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack
     expect.arrayContaining([expect.objectContaining({ paddingTop: 0, paddingBottom: 34 })]),
   );
 });
+it.each([true, false])(
+  "starts its rows below iPhone's bar without relying on iOS (edge to edge: %s)",
+  (edgeToEdge) => {
+    h.platform.OS = "ios";
+    h.inset = 0;
+    render(
+      <HeaderRoom value={116}>
+        <Screen edgeToEdge={edgeToEdge} onRefresh={async () => {}}>
+          Account
+        </Screen>
+      </HeaderRoom>,
+    );
+    // iOS finds the scroll view, and drops its own header line, only through a view it can see.
+    expect(document.querySelector('[data-collapsable="false"]')).toContainElement(
+      screen.getByTestId("scroll"),
+    );
+    expect(h.scroll).toMatchObject({
+      contentInsetAdjustmentBehavior: "never",
+      automaticallyAdjustsScrollIndicatorInsets: false,
+      scrollIndicatorInsets: { top: 116 },
+      refreshControl: { props: { offset: 116 } },
+    });
+    expect(h.scroll.contentContainerStyle).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ paddingTop: edgeToEdge ? 116 : 132, paddingBottom: 34 }),
+      ]),
+    );
+  },
+);
 it("clears the floating dock on iPhone tab pages and nowhere else", () => {
   const bottom = () =>
     (h.scroll.contentContainerStyle as { paddingBottom?: number }[]).at(-1)?.paddingBottom;
@@ -133,11 +162,9 @@ it("uses safe-area adjustment without shared chrome and preserves compact non-sc
   view.rerender(<Screen scroll={false}>Fixed form</Screen>);
   expect(screen.getByText("Fixed form")).toBeVisible();
   expect(screen.queryByTestId("scroll")).toBeNull();
-  expect(h.region).not.toHaveBeenCalled();
 });
-it("keeps web page motion separate from workspace motion and leaves room for sticky chrome", () => {
+it("leaves room for sticky chrome", () => {
   render(<Screen chrome>Tasks</Screen>);
-  expect(h.region).toHaveBeenCalledWith("horizontal", 24, "x");
   expect(h.scroll.contentContainerStyle).toEqual(
     expect.arrayContaining([expect.objectContaining({ paddingTop: 84 })]),
   );

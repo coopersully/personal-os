@@ -31,9 +31,10 @@ export function desktopOverlayWindow(): boolean {
 }
 
 /**
- * Opens an https address in the system browser through the native opener (the Vite renderer's
- * `openUrl`). The webview cannot open windows, so `Linking.openURL` would do nothing there. The
- * opener capability (src-tauri/capabilities/default.json) lists the addresses it may open.
+ * Opens an address in the system browser through the native opener (the Vite renderer's
+ * `openUrl`). The webview cannot open windows; `openLinksInSystemBrowser` points
+ * `Linking.openURL` here too. The opener capability (src-tauri/capabilities/default.json) lists
+ * the kinds of address it may open.
  */
 export async function openDesktopUrl(url: string): Promise<void> {
   const host = internals();
@@ -122,6 +123,30 @@ export function followDesktopSession(handlers: {
   return () => {
     disposed = true;
     for (const stop of stops.splice(0)) stop();
+  };
+}
+
+/**
+ * Calls back when the Mac app changed a record outside the main window (completed from Quick
+ * access, a reminder card or a notification), as the Vite renderer listened for. Without the
+ * listener, pages still refresh the usual way. Returns the cleanup.
+ */
+export function followDesktopChanges(changed: () => void): () => void {
+  if (!isDesktopHost()) return () => undefined;
+  let disposed = false;
+  let stop: (() => void) | undefined;
+  listen("desktop-material-changed", () => {
+    if (!disposed) changed();
+  }).then(
+    (unlisten) => {
+      if (disposed) unlisten();
+      else stop = unlisten;
+    },
+    () => undefined,
+  );
+  return () => {
+    disposed = true;
+    stop?.();
   };
 }
 

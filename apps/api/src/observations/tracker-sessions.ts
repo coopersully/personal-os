@@ -204,6 +204,8 @@ export async function confirmTrackerSession(
     linkedObservationId?: string | undefined;
   },
   now: Date,
+  /** Who confirmed it, when that is not the owner. */
+  actorId = ownerId,
 ): Promise<{ session: SessionRow; observation: ObservationRecord | null }> {
   return db.transaction(async (tx) => {
     const row = await lockSession(tx, ownerId, id);
@@ -237,7 +239,7 @@ export async function confirmTrackerSession(
           sensitive: definition.sensitive,
           historicalSensitive: definition.historicalSensitive,
         },
-        actorId: ownerId,
+        actorId,
         confirmation: {
           action: "confirm",
           revision: input.confirmationRevision,
@@ -259,7 +261,7 @@ export async function confirmTrackerSession(
     }
     const observation = await applyStoredObservation(tx, command, {
       ownerId,
-      actorId: ownerId,
+      actorId,
       writableTrackerIds: [definition.id],
       sensitiveTrackerIds: [definition.id],
     });
@@ -276,6 +278,14 @@ export async function confirmTrackerSession(
     if (!updated) throw unavailable();
     return { session: updated, observation };
   });
+}
+
+export async function readTrackerSession(db: Database, ownerId: string, id: string) {
+  const [row] = await db
+    .select()
+    .from(trackerSessions)
+    .where(and(eq(trackerSessions.userId, ownerId), eq(trackerSessions.id, id)));
+  return row;
 }
 
 /** Lists open sessions and stopped ones still awaiting a decision, for the given trackers. */

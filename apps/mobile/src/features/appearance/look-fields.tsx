@@ -139,7 +139,12 @@ export function LookChoices({
                       backgroundColor: on ? chosen : t.surface,
                     }}
                   >
-                    <Icon name={lookIcons[icon]} size={20} color={on ? "#ffffff" : t.ink} />
+                    <Icon
+                      name={lookIcons[icon]}
+                      size={20}
+                      filled={on}
+                      color={on ? "#ffffff" : t.ink}
+                    />
                   </Pressable>
                 );
               })}

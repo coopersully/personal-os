@@ -2,11 +2,12 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import CalendarEventBlocksRoute from "../../app/calendar-event-blocks";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { useHeaderPage } from "../../components/header-page";
 import { CalendarCreateScreen } from "../settings/calendar-create";
@@ -16,6 +17,7 @@ import { moveEdge, YourDayScreen } from "./your-day";
 
 /* The iPhone Calendar pages, over one fake calendar. The browser's pages have their own tests. */
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -50,6 +52,7 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: h.openURL },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
@@ -57,6 +60,7 @@ vi.mock("react-native-svg", () => ({
   Ellipse: "ellipse",
   G: "g",
   LinearGradient: "linearGradient",
+  Mask: "mask",
   Path: "path",
   Rect: "rect",
   Stop: "stop",
@@ -370,8 +374,9 @@ it("asks whether two alike events are one, keeps the answer, and takes it back",
   h.api.listEventCopies = vi.fn().mockResolvedValue([{ eventId: "dinner", copies: [busyCopy] }]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, table]));
   mount(<CalendarRoute />);
-  expect(await heading("Is this one dinner or two?")).toBeVisible();
+  expect(await screen.findByText(/^Is this one dinner or two\? I merge/)).toBeVisible();
   expect(screen.getByText("They overlap, and both are at Olmsted.")).toBeVisible();
+  await press(/ and .*See both events$/);
   await press("Dinner reservation, Wed 6:15 PM, Work");
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "table" } });
   // What was merged without asking is listed, and opens in place.
@@ -384,7 +389,7 @@ it("asks whether two alike events are one, keeps the answer, and takes it back",
   expect(Object.values((await saved()).pairs)).toEqual(["same"]);
   await waitFor(() => expect(screen.queryByText("Dinner reservation")).toBeNull());
   undo();
-  expect(await heading("Is this one dinner or two?")).toBeVisible();
+  expect(await screen.findByText(/^Is this one dinner or two\? I merge/)).toBeVisible();
   expect((await saved()).pairs).toEqual({});
   await press(/^Keep both:/);
   await waitFor(async () => expect(Object.values((await saved()).pairs)).toEqual(["different"]));
@@ -403,6 +408,24 @@ it("lets an event about to start keep the headline over a question", async () =>
   expect(screen.getByText("Same dinner?")).toBeVisible();
 });
 
+it("doesn’t cover a question that could change the event about to start", async () => {
+  const soon = event("soon", "Dinner with Maya", "15:20", "16:00", { location: "Olmsted" });
+  const twin = event("twin", "Dinner reservation", "15:30", "16:10", {
+    calendarId: "work",
+    location: "Olmsted",
+  });
+  h.api.listEvents = vi.fn().mockResolvedValue([soon, twin]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(
+    answer([twin], {
+      next: { occurrence: occurrence(soon), startsInMinutes: 20, joinUrl: null },
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("Same dinner?")).toBeVisible();
+  expect(screen.getByText(/^Dinner with Maya in 20 minutes/)).toBeVisible();
+  expect(screen.queryByTestId("page-summary")).toBeNull();
+});
+
 const deck = { id: "deck", title: "Finish deck", dueAt: today("23:30"), estimateMinutes: 120 };
 const withDeck = () =>
   answer([dinner], {
@@ -413,8 +436,11 @@ it("offers the free gap before a clash, adds it on Yes, and takes it off with Un
   h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(withDeck());
   mount(<CalendarRoute />);
-  expect(await heading("Dinner with Maya runs into “Finish deck”")).toBeVisible();
-  expect(screen.getByText("It’s due at 6:30. You have time before.")).toBeVisible();
+  expect(
+    await screen.findByText(
+      /^Dinner with Maya runs into “Finish deck”\. It’s due at 6:30\. You have time before\./,
+    ),
+  ).toBeVisible();
   expect(screen.getByText("You’d be done before Dinner with Maya at 6.")).toBeVisible();
   await press(/^Hold it:/);
   await waitFor(() =>
@@ -465,7 +491,7 @@ it("moves an event that is only yours, and says when it couldn’t", async () =>
     .mockRejectedValueOnce(new TypeError("Network request failed"))
     .mockImplementation(async (id, input) => ({ ...gym, ...input, id, updatedAt: "later" }));
   mount(<CalendarRoute />);
-  expect(await heading("Gym runs into Review")).toBeVisible();
+  expect(await screen.findByText(/^Gym runs into Review\./)).toBeVisible();
   await press(/^Move it:/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -496,7 +522,9 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   h.api.listEvents = vi.fn().mockResolvedValue([dinner, maybe]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, maybe]));
   mount(<CalendarRoute />);
-  expect(await heading("You’re on Central time")).toBeVisible();
+  expect(
+    await screen.findByText(/^You’re on Central time\. Times now show in Central\./),
+  ).toBeVisible();
   expect(screen.getByText("Hide New York events while you’re away?")).toBeVisible();
   expect(screen.getByText("Coffee is still tentative")).toBeVisible();
   await press("Waiting to be confirmed");
@@ -529,6 +557,49 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
 });
 
+it("keeps a nohmi all-day event on its own dates while the phone keeps another time", async () => {
+  h.deviceZone = "America/Los_Angeles";
+  const trip = event("trip", "Conference", "15:00", "15:00", {
+    provider: "local",
+    calendarId: "local",
+    allDay: true,
+    status: "tentative",
+    // Thursday, between New York midnights.
+    startsAt: "2026-12-10T05:00:00.000Z",
+    endsAt: "2026-12-11T05:00:00.000Z",
+  });
+  h.api.listCalendars = vi.fn().mockResolvedValue([personal, local]);
+  h.api.listEvents = vi.fn().mockResolvedValue([trip]);
+  mount(<CalendarRoute />);
+  await press("Agenda");
+  expect(
+    await screen.findAllByRole("button", { name: /^Conference, All day, Tentative/ }),
+  ).toHaveLength(1);
+  cleanup();
+
+  await openEvent(trip);
+  expect(screen.getByText(/^Thursday, December 10 · All day/)).toBeVisible();
+  cleanup();
+
+  h.params = { id: "trip" };
+  mount(<CalendarEventEditRoute />);
+  expect(await screen.findByLabelText("Starts")).toHaveValue("2026-12-10");
+  const ends = screen.getByLabelText("Ends");
+  expect(ends).toHaveValue("2026-12-10");
+  fireEvent.change(ends, { target: { value: "2026-12-11" } });
+  await press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateEvent).toHaveBeenCalledWith(
+      "trip",
+      expect.objectContaining({
+        startsAt: "2026-12-10T05:00:00.000Z",
+        endsAt: "2026-12-12T05:00:00.000Z",
+        timezone: zone,
+      }),
+    ),
+  );
+});
+
 it("counts home events in the headline until the person hides them", async () => {
   h.deviceZone = "America/Chicago";
   vi.setSystemTime(new Date(today("22:30")));
@@ -536,7 +607,8 @@ it("counts home events in the headline until the person hides them", async () =>
   h.api.listEvents = vi.fn().mockResolvedValue([dinner, plan]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, plan]));
   mount(<CalendarRoute />);
-  expect(await heading("Dinner with Maya in 30 minutes")).toBeVisible();
+  // Hiding it would change the answer, so the words stay on the sky until then.
+  expect(await screen.findByText(/^Dinner with Maya in 30 minutes/)).toBeVisible();
   expect(screen.getByLabelText(/^Your day as a sky. Events: 2 still to come/)).toBeInTheDocument();
   await press(/^Hide 1:/);
   expect(await heading(/^Plan tomorrow in/)).toBeVisible();
@@ -675,7 +747,7 @@ it("shows a day as hours with free time named, and adds at the hour that is tapp
   expect(screen.getByText("1:00 · Cafe · also on Work")).toBeVisible();
   expect(screen.getByText("Free until 6:00")).toBeVisible();
   expect(await button(/^Dinner with Maya,.*overlaps another event$/)).toBeVisible();
-  expect(screen.getByRole("button", { name: /^Sam in town/ })).toHaveTextContent("All day");
+  expect(screen.getByRole("button", { name: "Sam in town, All day, Personal" })).toBeVisible();
   expect(screen.getByTestId("calendar-now-line")).toBeInTheDocument();
   // What already happened waits behind one quiet line.
   expect(screen.queryByRole("button", { name: /^Early run/ })).toBeNull();
@@ -809,7 +881,7 @@ it("lists the coming days that have something on them", async () => {
   ]);
   mount(<CalendarRoute />);
   await press("Agenda");
-  expect(await button(/^Choir/)).toHaveTextContent("6:00 PM to 7:00 PM");
+  expect(await button(/^Choir/)).toHaveTextContent("6:00 PMChoir1 hr");
   expect(await heading("Coming up")).toBeVisible();
   expect(await heading("Today")).toBeVisible();
   expect(await heading("Tomorrow")).toBeVisible();
@@ -819,6 +891,21 @@ it("lists the coming days that have something on them", async () => {
   mount(<CalendarRoute />);
   await press("Agenda");
   expect(await screen.findByText(/^Nothing scheduled in these/)).toBeVisible();
+});
+
+it("never lays the summary over a warning that a calendar is out of date", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner]));
+  mount(<CalendarRoute />);
+  expect(await screen.findByTestId("page-summary")).toBeVisible();
+  cleanup();
+  h.api.listCalendars = vi
+    .fn()
+    .mockResolvedValue([calendar("personal", "Personal", { lastSyncedAt: null })]);
+  mount(<CalendarRoute />);
+  expect(await button(/^Personal may be out of date/)).toBeVisible();
+  expect(await screen.findByText(/^Dinner with Maya in/)).toBeVisible();
+  expect(screen.queryByTestId("page-summary")).toBeNull();
 });
 
 it("says what to do without calendars, a time zone, a connection or a fresh copy", async () => {
@@ -971,7 +1058,7 @@ it("adds an event from one short page, naming a clash while it can still be chan
   expect(await screen.findByText("8:00 to 8:30 PM")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   await press("Calendar, Personal");
-  await press("Use Work");
+  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
   await press(/^Add place/);
   fireEvent.change(screen.getByRole("textbox", { name: "Place" }), {
     target: { value: "Olmsted" },
@@ -988,6 +1075,30 @@ it("adds an event from one short page, naming a clash while it can still be chan
       }),
     ),
   );
+});
+
+it("closes, and leaves once the event is added, when the form is the first page", async () => {
+  h.history = false;
+  h.params = { day: "2026-12-12", time: "18:00" };
+  mount(<CalendarEventEditRoute />);
+  const title = await screen.findByRole("textbox", { name: "Event title" });
+  await press("Close");
+  expect(h.replace).toHaveBeenLastCalledWith("/calendar");
+  fireEvent.change(title, { target: { value: "Drinks" } });
+  await press("Add event");
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenLastCalledWith({
+      pathname: "/calendar",
+      params: { date: "2026-12-12" },
+    }),
+  );
+  cleanup();
+  h.params = {};
+  h.replace.mockClear();
+  mount(<CalendarEventBlocksRoute />);
+  await press("Close");
+  expect(h.replace).toHaveBeenCalledWith("/calendar");
+  expect(h.back).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -1135,6 +1246,19 @@ it("saves a normal day, with the check-ins that are on beside it", async () => {
   expect(h.back).toHaveBeenCalledTimes(2);
 });
 
+it("shows a check-in's new time after it is moved on the Rituals page", async () => {
+  const morning = { id: "m", template: "morning", title: "Morning check-in", enabled: true };
+  h.api.listRituals = vi
+    .fn()
+    .mockResolvedValueOnce({ rituals: [{ ...morning, time: "07:00" }] })
+    .mockResolvedValue({ rituals: [{ ...morning, time: "06:15" }] });
+  mount(<YourDayScreen />);
+  expect(await button(/^Morning check-in/)).toHaveTextContent("7:00 AM");
+  // What a save on that page refreshes, while this one stays open behind it.
+  await act(() => client.invalidateQueries({ queryKey: ["personal-rituals", "owner-a"] }));
+  expect(await button(/^Morning check-in/)).toHaveTextContent("6:15 AM");
+});
+
 /* What a page says when something is missing, refused or unusual. */
 
 const refusal = (status: number, code = "not_found") =>
@@ -1201,6 +1325,7 @@ it("asks about an event whose calendar is no longer listed", async () => {
   h.api.listEvents = vi.fn().mockResolvedValue([dinner, lost]);
   h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, lost]));
   mount(<CalendarRoute />);
+  await press(/ and .*See both events$/);
   expect(await button("Dinner reservation, Wed 6:15 PM, Another calendar")).toBeVisible();
 });
 
@@ -1353,4 +1478,53 @@ it("says what is wrong with a calendar, and what an unnamed account is", async (
   mount(<CalendarsPage />);
   expect(await heading("Other calendars")).toBeVisible();
   expect(screen.getByText("Reconnect this account to update")).toBeVisible();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("joins, blocks, edits and deletes an event from its row", async () => {
+  const call = event("lunch", "Lunch", "18:00", "19:00", {
+    location: "12 Example Street",
+    conferenceUrl: "https://meet.example.test/call",
+  });
+  h.api.listEvents = vi.fn().mockResolvedValue([call]);
+  h.api.getEvent = vi.fn().mockResolvedValue(call);
+  h.api.deleteEvent = vi.fn().mockResolvedValue(undefined);
+  mount(<CalendarRoute />);
+  await press("Day");
+  const row = await button(/^Lunch, 1:00 PM/);
+  expect(held(row)).toEqual(["Join call", "Directions", "Block time", "Edit", "Delete"]);
+  await press("Join call");
+  await waitFor(() => expect(h.openURL).toHaveBeenLastCalledWith("https://meet.example.test/call"));
+  fireEvent.contextMenu(row);
+  await press("Block time");
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-blocks",
+    params: { id: "lunch" },
+  });
+  fireEvent.contextMenu(row);
+  await press("Edit");
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { id: "lunch" },
+  });
+});
+
+it("offers nothing to change on an event that is read only", async () => {
+  h.api.listEvents = vi
+    .fn()
+    .mockResolvedValue([
+      event("fair", "Street fair", "18:00", "19:00", { calendarId: "holidays" }),
+    ]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  expect(held(await button(/^Street fair/))).toEqual(["Block time"]);
 });

@@ -8,11 +8,12 @@ import type {
   KnowledgeRecord,
   KnowledgeSource,
 } from "@personal-os/domain";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryScreen } from "./screen";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -69,21 +70,6 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Platform: { OS: "ios" },
   useWindowDimensions: () => ({ width: 375, height: h.height, fontScale: 1, scale: 2 }),
-  PanResponder: { create: () => ({ panHandlers: {} }) },
-  Animated: {
-    Value: class {
-      setValue() {}
-      interpolate() {
-        return "transparent";
-      }
-    },
-    View: ({ children }: PropsWithChildren) => <div>{children}</div>,
-    spring: () => ({ start: () => {} }),
-  },
-  AccessibilityInfo: {
-    isReduceMotionEnabled: async () => true,
-    addEventListener: () => ({ remove: () => {} }),
-  },
   Alert: {
     alert: (title: string, _message: string, buttons: Alert["buttons"]) => {
       h.alerts.push({ title, buttons });
@@ -396,7 +382,10 @@ it("an_undo_that_comes_too_late_says_so", async () => {
     await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
     h.api.updateKnowledge.mockRejectedValueOnce(failure(status));
     await act(async () => h.toast.success.mock.calls.at(-1)?.[1].action.onClick());
-    expect(h.toast.error).toHaveBeenLastCalledWith("Undo", expect.anything());
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/undo/),
+      expect.anything(),
+    );
     cleanup();
     h.toast.success.mockClear();
     render(<MemoryScreen />);
@@ -407,7 +396,7 @@ it("an_agents_change_keeps_or_replaces_what_the_person_said", async () => {
   h.api.getKnowledgeOverview.mockResolvedValue(overview({ questions: [change], questionCount: 1 }));
   render(<MemoryScreen />);
   await screen.findByRole("heading", { name: "Change it to “Rent is due on the 3rd”?" });
-  expect(screen.getByText("You have “Rent is due on the 1st”")).toBeTruthy();
+  expect(button(/^You have “Rent is due on the 1st”/)).toBeTruthy();
   press(/^Change it: /);
   await told("success", "Memory changed");
   expect(lastUpdate()).toMatchObject({
@@ -516,7 +505,7 @@ it("the_menu_reaches_every_list_and_tags", async () => {
 
 it("one_memory_says_where_it_came_from_and_takes_an_answer", async () => {
   render(<MemoryScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open this memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Open this memory$/ }));
   await screen.findByRole("heading", { name: "Sam is your roommate" });
   for (const words of [
     "From a chat",
@@ -808,4 +797,68 @@ it("other_kinds_of_memory_stay_under_more_options", async () => {
   press("More options");
   expect(button(/^Memory type, /)).toBeTruthy();
   expect(button(/^Workspace, /)).toBeTruthy();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("a_held_memory_is_confirmed_against_its_newest_revision", async () => {
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "214 things nohmi knows about you" });
+  press("People, 52 memories");
+  await screen.findByRole("heading", { name: "People" });
+  h.api.getKnowledge.mockResolvedValue(record({ revision: 9 }));
+  expect(held(button(/^Sam is a friend/))).toEqual(["That’s right", "Correct it", "Move to Trash"]);
+  press("That’s right");
+  await told("success", "Memory confirmed.");
+  expect(lastUpdate()).toMatchObject({ action: "confirm", recordId: sam, expectedRevision: 9 });
+  await waitFor(() => expect(h.api.getKnowledgeOverview).toHaveBeenCalledTimes(2));
+});
+
+it("a_held_memory_opens_its_editor_or_goes_to_trash_after_asking", async () => {
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "214 things nohmi knows about you" });
+  press("Health notes");
+  await screen.findByText("1 memory");
+  // The person already said this one, so there is nothing to confirm.
+  expect(held(button("Allergic to peanuts"))).toEqual(["Correct it", "Move to Trash"]);
+  press("Move to Trash");
+  await waitFor(() => expect(h.alerts).toHaveLength(1));
+  expect(h.api.updateKnowledge).not.toHaveBeenCalled();
+  await act(async () => h.alerts[0]?.buttons.find(({ text }) => text !== "Cancel")?.onPress?.());
+  await told("success", "Moved to Trash.");
+  expect(lastUpdate()).toMatchObject({ action: "trash", expectedRevision: 3 });
+  fireEvent.contextMenu(button("Allergic to peanuts"));
+  press("Correct it");
+  expect(await screen.findByRole("textbox", { name: /remember|Memory/i })).toBeTruthy();
+});
+
+it("a_held_memory_that_changed_or_is_gone_says_so", async () => {
+  render(<MemoryScreen />);
+  await screen.findByRole("heading", { name: "214 things nohmi knows about you" });
+  press("People, 52 memories");
+  await screen.findByRole("heading", { name: "People" });
+  const confirmIt = () => {
+    fireEvent.contextMenu(button(/^Sam is a friend/));
+    press("That’s right");
+  };
+  h.api.updateKnowledge.mockRejectedValueOnce(failure(409));
+  confirmIt();
+  await told("error", "This memory changed. Look at it again before trying.");
+  h.api.getKnowledge.mockResolvedValueOnce(record({ trashedAt: "2026-11-14T15:00:00.000Z" }));
+  confirmIt();
+  await waitFor(() => expect(h.toast.info).toHaveBeenCalledWith("That memory is already gone."));
+  h.api.getKnowledge.mockRejectedValueOnce(new Error("offline"));
+  confirmIt();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t read this memory. Try again."),
+  );
+  expect(h.api.updateKnowledge).toHaveBeenCalledOnce();
 });

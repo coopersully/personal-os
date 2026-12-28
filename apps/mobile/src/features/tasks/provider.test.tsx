@@ -161,13 +161,15 @@ it.each([
       { wrapper: MobileDataProvider },
     );
     await waitFor(() => expect(result.current.projects.data).toEqual([{ id: "cached-project" }]));
-    h.listTaskProjects.mockRejectedValueOnce(error);
+    // A server that stumbled is asked once more before the failure counts.
+    const asks = error instanceof ApiClientError ? 2 : 1;
+    for (let ask = 0; ask < asks; ask += 1) h.listTaskProjects.mockRejectedValueOnce(error);
     await act(async () => {
       await result.current.projects.refetch();
     });
     expect(result.current.projects.data).toEqual([{ id: "cached-project" }]);
     await waitFor(() => expect(result.current.error).toBe(error));
-    expect(h.listTaskProjects).toHaveBeenCalledTimes(2);
+    expect(h.listTaskProjects).toHaveBeenCalledTimes(1 + asks);
     expect(h.error).toHaveBeenCalledOnce();
   },
 );

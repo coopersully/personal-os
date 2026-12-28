@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   createTaskListInputSchema,
   createTaskProjectInputSchema,
@@ -16,6 +16,8 @@ import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { hasPictures } from "../../components/picture-chrome";
 import { wordLabel } from "../../presentation-words";
 import { entityDictionary } from "../../product/entities";
@@ -23,7 +25,7 @@ import { useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { containerLook } from "../appearance/record-icon";
-import { useTaskAction, useTaskApi, useTaskResources } from "./data";
+import { takenName, useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
@@ -76,6 +78,8 @@ function ContainerEditorRecord({ params }: { params: { id?: string; kind?: strin
     );
   return <ContainerForm key={`${kind}:${params.id ?? "new"}`} kind={kind} initial={query.data} />;
 }
+const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
+
 function ContainerForm({
   kind,
   initial: loaded,
@@ -92,6 +96,12 @@ function ContainerForm({
   const list = kind === "list" ? (initial as TaskList | undefined) : undefined;
   const project = kind === "project" ? (initial as TaskProject | undefined) : undefined;
   const [edited, setEdited] = useState(false);
+  const permitDismiss = useDirtyDismiss(edited, action.pending);
+  useUnsavedWarning(edited || action.pending);
+  const leave = () => {
+    permitDismiss();
+    router.back();
+  };
   const markEdited = () => setEdited(true);
   const [name, setName] = useDraftField(initial?.name ?? "", markEdited);
   const [notes, setNotes] = useDraftField(project?.notes ?? list?.description ?? "", markEdited);
@@ -102,6 +112,12 @@ function ContainerForm({
   const [destination, setDestination] = useState("");
   const [destinationProject, setDestinationProject] = useState("");
   const [preview, setPreview] = useState<TaskProjectMovePreview | null>(null);
+  const chooseDestination = (value: string) => {
+    setDestination(value);
+    setDestinationProject("");
+    // The move that was reviewed goes to the list chosen before.
+    setPreview(null);
+  };
   const [conflict, setConflict] = useState<TaskOrganizationConflict | null>(null);
   const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -116,10 +132,16 @@ function ContainerForm({
       initializeListId(active.find((row) => row.kind === "inbox")?.id ?? active[0].id);
   }, [active, listId, initializeListId]);
   const fail = (error: unknown) => {
-    if (error instanceof ApiClientError && error.status === 409) {
+    // Another name is all it takes, so the draft can still be saved.
+    if (takenName(error)) return;
+    if (isConflict(error)) {
       const parsed = taskOrganizationConflictSchema.safeParse(error.details);
-      if (parsed.success) setConflict(parsed.data);
-      else setStale(true);
+      if (parsed.success) {
+        // The choices this opens are the answer.
+        setConflict(parsed.data);
+        return true;
+      }
+      setStale(true);
     } else if (
       !initial &&
       (!(error instanceof ApiClientError) || error.status >= 500) &&
@@ -169,7 +191,7 @@ function ContainerForm({
             })
           : withLook(api.createTaskProject(values));
       },
-      () => router.back(),
+      leave,
       fail,
     );
   const saveAsTemplate = () => {
@@ -179,7 +201,7 @@ function ContainerForm({
       () => api.saveTaskTemplate({ id: randomUUID(), projectId: project.id }),
       undefined,
       undefined,
-      (template) => ({ message: `${template.name} saved as a template` }),
+      (template) => ({ message: `${template.name} saved as a template`, unseen: true }),
       (template) =>
         api.updateTaskTemplate(template.id, {
           deleted: true,
@@ -221,9 +243,12 @@ function ContainerForm({
             : {}),
         });
       },
-      () => router.back(),
+      leave,
       fail,
     );
+  // Each of these leaves the editor, and none of them saves what was typed first.
+  const unsaved = edited ? "Unsaved edits will be lost." : "";
+  const warn = (message: string) => [message, unsaved].filter(Boolean).join(" ");
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen
@@ -235,13 +260,8 @@ function ContainerForm({
             disabled: action.pending,
             onPress: () =>
               edited
-                ? confirm(
-                    "Discard draft?",
-                    "Unsaved changes will be lost.",
-                    () => router.back(),
-                    true,
-                  )
-                : router.back(),
+                ? confirm("Discard draft?", "Unsaved changes will be lost.", leave, true)
+                : leave(),
           }),
           ...editorOppositeActionsOptions(
             "Record actions",
@@ -263,7 +283,10 @@ function ContainerForm({
                           label: "Complete project",
                           icon: "check" as const,
                           disabled: action.pending || stale,
-                          onPress: () => lifecycle("complete"),
+                          onPress: () =>
+                            unsaved
+                              ? confirm("Discard changes?", unsaved, () => lifecycle("complete"))
+                              : lifecycle("complete"),
                         },
                         {
                           id: "cancel",
@@ -274,7 +297,9 @@ function ContainerForm({
                           onPress: () =>
                             confirm(
                               "Cancel project?",
-                              "This changes the project lifecycle. The server will check its contents.",
+                              warn(
+                                "This changes the project lifecycle. The server will check its contents.",
+                              ),
                               () => lifecycle("cancel"),
                               true,
                             ),
@@ -292,7 +317,9 @@ function ContainerForm({
                           onPress: () =>
                             confirm(
                               "Archive this container?",
-                              "Its contents may become read-only. You’ll choose how to handle active contents next.",
+                              warn(
+                                "Its contents may become read-only. You’ll choose how to handle active contents next.",
+                              ),
                               () => lifecycle("archive"),
                               true,
                             ),
@@ -338,7 +365,10 @@ function ContainerForm({
                 label="Start from a template"
                 icon="views"
                 disabled={edited}
-                onPress={() => router.replace("/task-templates")}
+                onPress={() => {
+                  permitDismiss();
+                  router.replace("/task-templates");
+                }}
               />
             </Section>
           )}
@@ -383,7 +413,7 @@ function ContainerForm({
                   options={active
                     .filter((row) => row.id !== project.listId)
                     .map((row) => ({ value: row.id, label: row.name }))}
-                  onChange={setDestination}
+                  onChange={chooseDestination}
                 />
                 <Action
                   label="Preview project move"
@@ -409,7 +439,7 @@ function ContainerForm({
         {preview && project && (
           <Section title="Move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
-              {preview.affectedTaskCount} tasks will move with this project.
+              {count(preview.affectedTaskCount, "task")} will move with this project.
             </Text>
             <Action
               label="Confirm move"
@@ -423,7 +453,7 @@ function ContainerForm({
                       expectedRevision: project.revision,
                       previewToken: preview.previewToken,
                     }),
-                  () => router.back(),
+                  leave,
                   fail,
                 )
               }
@@ -432,10 +462,16 @@ function ContainerForm({
           </Section>
         )}
         {conflict && (
-          <Section title="Resolve open contents">
+          <Section title="What happens to its tasks?">
             <Text style={{ color: t.ink, padding: 12 }}>
-              {conflict.openContentCounts.tasks} open tasks · {conflict.openContentCounts.projects}{" "}
-              open projects
+              {[
+                conflict.openContentCounts.tasks &&
+                  count(conflict.openContentCounts.tasks, "open task"),
+                conflict.openContentCounts.projects &&
+                  count(conflict.openContentCounts.projects, "open project"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
             <SearchableChoice
               entity="list"
@@ -444,10 +480,7 @@ function ContainerForm({
               options={active
                 .filter((row) => row.id !== initial?.id)
                 .map((row) => ({ value: row.id, label: row.name }))}
-              onChange={(value) => {
-                setDestination(value);
-                setDestinationProject("");
-              }}
+              onChange={chooseDestination}
             />
             {project && (
               <SearchableChoice
@@ -478,7 +511,7 @@ function ContainerForm({
                   disabled={action.pending || (value.startsWith("move_") && !destination)}
                   onPress={() =>
                     confirm(
-                      "Apply to open contents?",
+                      "Apply to its open tasks?",
                       wordLabel(value),
                       () => lifecycle(list ? "archive" : "complete", value),
                       true,
@@ -489,14 +522,12 @@ function ContainerForm({
             <Action label="Keep unchanged" onPress={() => setConflict(null)} />
           </Section>
         )}
-        {stale && (
-          <Action label="Close and reopen to load current version" onPress={() => router.back()} />
-        )}
+        {stale && <Action label="Close and reopen to load current version" onPress={leave} />}
         {uncertain && (
-          <Action label="Review containers before creating again" onPress={() => router.back()} />
+          <Action label={`Check your ${kind}s before adding it again`} onPress={leave} />
         )}
         {!available && (
-          <Text style={{ color: t.secondary }}>This container is archived and read-only.</Text>
+          <Text style={{ color: t.secondary }}>This {kind} is archived and read-only.</Text>
         )}
       </FormBody>
       {available && <FormSaveSpace always />}

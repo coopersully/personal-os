@@ -3,7 +3,7 @@ import { errorResponse } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerActiveReminderRoutes } from "./active-reminders.js";
 
-it("admits user sessions, validates bodies and rejects agents before reading private candidates", async () => {
+it("admits user sessions and agents with Reminders access, and keeps private candidates to people", async () => {
   let principal: Principal = {
     actorId: "11111111-1111-4111-8111-111111111111",
     userId: "11111111-1111-4111-8111-111111111111",
@@ -92,8 +92,19 @@ it("admits user sessions, validates bodies and rejects agents before reading pri
   principal = { ...principal, actorType: "agent" };
   service.getPreferences.mockClear();
   service.listCandidates.mockClear();
+  service.savePreferences.mockClear();
   expect((await app.request("/v1/active-reminders/preferences")).status).toBe(403);
   expect((await app.request("/v1/desktop/active-reminders")).status).toBe(403);
   expect(service.getPreferences).not.toHaveBeenCalled();
   expect(service.listCandidates).not.toHaveBeenCalled();
+  principal = { ...principal, scopes: new Set(["reminders:read"]) };
+  expect((await app.request("/v1/active-reminders/preferences")).status).toBe(200);
+  expect((await app.request("/v1/active-reminders/preferences", patch(independent))).status).toBe(
+    403,
+  );
+  principal = { ...principal, scopes: new Set(["reminders:read", "reminders:write"]) };
+  expect((await app.request("/v1/active-reminders/preferences", patch(independent))).status).toBe(
+    200,
+  );
+  expect(service.savePreferences).toHaveBeenCalledTimes(1);
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addDays } from "../time.js";
 import {
   financeSetupMonthlyCents,
   financeSetupOccurrencesBetween,
@@ -114,6 +115,8 @@ export type FinancePersonFactInferenceInput = {
     expectedAmountCents: number;
     nextExpectedDate: string | null;
     anchorDate?: string | null;
+    /** Due dates in [from, until) of a confirmed schedule that repeats unlike the bill itself. */
+    datesBetween?: ((from: string, until: string) => string[]) | undefined;
   }[];
   /** End-of-day owned balance of every spending account, by planning day. */
   spendingBalances: readonly { accountId: string; date: string; balanceCents: number }[];
@@ -138,10 +141,6 @@ export const financeProtectionMinimumHistoryDays = 14;
 export const financeProtectionBalancePercentile = 10;
 
 const fixedOutflowKinds = new Set(["bill", "subscription"]);
-
-function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
 
 function firstOfNextMonth(date: string): string {
   const year = Number(date.slice(0, 4));
@@ -222,7 +221,9 @@ export function inferFinanceCommitments(
   if (
     !input.obligations.some(
       (row) =>
-        row.status === "active" && row.nextExpectedDate !== null && row.cadence !== "irregular",
+        row.status === "active" &&
+        (row.nextExpectedDate !== null || row.datesBetween) &&
+        row.cadence !== "irregular",
     )
   )
     return null;
@@ -243,12 +244,9 @@ export function inferFinanceCommitments(
   const due = input.obligations
     .filter((row) => row.status === "active")
     .flatMap((row) =>
-      occurrencesInWindow(
-        row.nextExpectedDate,
-        row.cadence,
-        input.today,
-        until,
-        row.anchorDate,
+      (
+        row.datesBetween?.(input.today, until) ??
+        occurrencesInWindow(row.nextExpectedDate, row.cadence, input.today, until, row.anchorDate)
       ).map((date) => ({ date, name: row.displayName, cents: Math.abs(row.expectedAmountCents) })),
     )
     .toSorted((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));

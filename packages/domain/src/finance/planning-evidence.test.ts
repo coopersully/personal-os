@@ -111,7 +111,14 @@ describe("explicit user planning evidence", () => {
     expect(apply({ ...obligationSource, revision: 5 }, obligation)).toEqual(
       unknown("source_changed"),
     );
-    expect(apply({ ...goalSource, version: 6 }, goal)).toEqual(unknown("source_changed"));
+  });
+
+  it("keeps goal progress after the goal is edited, but not on an older copy of the goal", () => {
+    expect(apply({ ...goalSource, version: 6 }, goal)).toEqual({
+      state: "applicable",
+      evidence: goal,
+    });
+    expect(apply({ ...goalSource, version: 3 }, goal)).toEqual(unknown("source_changed"));
   });
 
   it.each([{ expectedAmountCents: 12346 }, { cadence: "weekly" as const }, { accountId: null }])(

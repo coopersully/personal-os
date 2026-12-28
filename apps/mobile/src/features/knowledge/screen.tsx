@@ -53,13 +53,20 @@ import {
   memorySummary,
   originLabels,
 } from "./presentation";
+import { type MemoryHold, useMemoryHold } from "./row-actions";
 import { memoryShareAvailable, shareMemoryPage } from "./share";
 import { MemoryGroup, MemorySky, useMemoryOverview } from "./sky";
 import { MemoryTags } from "./tags";
 
 type Destination =
   | { kind: "list" }
-  | { kind: "detail"; id: string; edit?: KnowledgeRecord["content"]; more?: boolean }
+  | {
+      kind: "detail";
+      id: string;
+      edit?: KnowledgeRecord["content"];
+      editing?: boolean;
+      more?: boolean;
+    }
   | { kind: "add" }
   | { kind: "tags" };
 const listDestination: Destination = { kind: "list" };
@@ -275,6 +282,17 @@ function PrivateMemory({
   });
   const open = (id: string) => setDestination({ kind: "detail", id });
 
+  const hold = useMemoryHold({
+    api,
+    access,
+    commands,
+    retain,
+    correct: (id) => setDestination({ kind: "detail", id, editing: true }),
+    // The sky and its groups draw from one read, so they keep their place. The full list reloads.
+    changed: () => (place.kind === "all" ? revalidate() : void overview.refresh()),
+    nameOf: (id) => overview.value?.memories.find((memory) => memory.id === id)?.statement,
+  });
+
   const onAdd = () => setDestination({ kind: "add" });
   const onTags = () => setDestination({ kind: "tags" });
 
@@ -286,6 +304,7 @@ function PrivateMemory({
         {...{ api, access, open, retain, close, back, more }}
         id={destination.id}
         edit={destination.edit}
+        editing={destination.editing}
         onMore={(shown) => setDestination({ kind: "detail", id: destination.id, more: shown })}
         changed={(id, edit) =>
           revalidate(
@@ -334,7 +353,7 @@ function PrivateMemory({
     return (
       <WorkspaceChrome place="memory">
         <MemorySky
-          {...{ api, access, overview, open, onAdd }}
+          {...{ api, access, overview, open, hold, onAdd }}
           openCluster={(id) => setPlace({ kind: "cluster", id })}
           openPrivate={() => setPlace({ kind: "private" })}
           menu={[
@@ -355,7 +374,7 @@ function PrivateMemory({
       <WorkspaceChrome place="memory">
         <MemoryGroup
           key={place.kind === "cluster" ? place.id : "private"}
-          {...{ overview, open }}
+          {...{ overview, open, hold }}
           cluster={place.kind === "cluster" ? place.id : undefined}
           onBack={goHome}
         />
@@ -363,7 +382,7 @@ function PrivateMemory({
     );
   return (
     <MemoryPage title={hasPictures ? "All memories" : "Memory"} onBack={goHome}>
-      <MemoryList {...{ api, access, open, list, setList, onAdd, onTags }} />
+      <MemoryList {...{ api, access, open, hold, list, setList, onAdd, onTags }} />
     </MemoryPage>
   );
 }
@@ -486,12 +505,13 @@ type ListProps = {
   list: ListState;
   setList: PrivateProps["setList"];
   open: (id: string) => void;
+  hold: MemoryHold;
   onAdd: () => void;
   onTags: () => void;
 };
 type SearchPage = Awaited<ReturnType<MemoryApi["searchKnowledge"]>>;
 
-function MemoryList({ api, access, list, setList, open, onAdd, onTags }: ListProps) {
+function MemoryList({ api, access, list, setList, open, hold, onAdd, onTags }: ListProps) {
   // Typing a search or opening filters changes the list state, not the query: no reload.
   const queryKey = JSON.stringify(listQuery(list));
   const query = useMemo<KnowledgeQuery>(() => JSON.parse(queryKey), [queryKey]);
@@ -559,7 +579,7 @@ function MemoryList({ api, access, list, setList, open, onAdd, onTags }: ListPro
   return (
     <MemoryListResults
       key={queryKey}
-      {...{ api, access, query, load, open }}
+      {...{ api, access, query, load, open, hold }}
       view={list.view}
       filtered={Object.keys(query).some((key) => key !== "status" && key !== "hasConflict")}
       refreshTags={tagIndex.refresh}
@@ -702,11 +722,12 @@ function MemoryListResults({
   load,
   refreshTags,
   open,
+  hold,
   header,
   footer,
   add,
   disabled,
-}: Pick<ListProps, "api" | "access" | "open"> & {
+}: Pick<ListProps, "api" | "access" | "open" | "hold"> & {
   query: KnowledgeQuery;
   view: ViewMode;
   filtered: boolean;
@@ -764,6 +785,7 @@ function MemoryListResults({
                 open={() => {
                   if (!pending) open(record.id);
                 }}
+                hold={hold}
               />
             ))}
           </View>
@@ -806,7 +828,15 @@ function MemoryListResults({
   );
 }
 
-function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void }) {
+function MemoryRow({
+  record,
+  open,
+  hold,
+}: {
+  record: KnowledgeRecord;
+  open: () => void;
+  hold: MemoryHold;
+}) {
   const { title, text } = hasPictures
     ? { title: memoryStatement(record), text: "" }
     : memorySummary(memoryContent(record));
@@ -827,6 +857,7 @@ function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void
       }
       subtitle={[text === title ? "" : text, tags, meta.join(" · ")].filter(Boolean).join("\n")}
       onPress={open}
+      hold={hold(record)}
     />
   );
 }

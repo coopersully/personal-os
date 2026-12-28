@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { knowledgeUsageEvents as events } from "@personal-os/database";
 import type {
   AccessScope,
@@ -9,6 +8,7 @@ import type {
   KnowledgeUsageSummary,
 } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -93,9 +93,7 @@ export async function recordApplied(
   const normalized = refs
     .map((ref) => ({ ...ref, recordId: ref.recordId.toLowerCase() }))
     .sort((a, b) => a.recordId.localeCompare(b.recordId));
-  const requestHash = createHash("sha256")
-    .update(JSON.stringify([purpose, normalized]))
-    .digest("hex");
+  const requestHash = sha256Json([purpose, normalized]);
   const rows = [];
   for (const ref of normalized) {
     const current = await ownedKnowledgeRevision(tx, principal, ref.recordId);

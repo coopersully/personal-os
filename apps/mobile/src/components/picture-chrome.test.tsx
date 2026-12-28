@@ -2,6 +2,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { HeaderRoom } from "./header-room";
 import { PictureTone, usePictureScroll } from "./picture-chrome";
 import { picturePalette } from "./picture-palette";
 import { WorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
@@ -31,7 +32,7 @@ vi.mock("expo-router", () => ({
 let scroll: ReturnType<typeof usePictureScroll>;
 function Page({ dark }: { dark: boolean | null }) {
   scroll = usePictureScroll();
-  const palette = dark === null ? null : dark ? picturePalette.okay : picturePalette.mint;
+  const palette = dark === null ? null : dark ? picturePalette.okay : picturePalette.payday;
   return <PictureTone palette={palette} scroll={scroll} />;
 }
 const report = { current: h.tone };
@@ -51,11 +52,11 @@ it("follows the sky until it leaves the header, then the app", () => {
   expect([tone(), h.bar]).toEqual(["dark", "light"]);
   expect(h.edge).toBe("hidden");
   act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 354 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 273 } } }));
   expect(h.tone.mock.calls.at(-1)?.slice(1)).toEqual(["dark", picturePalette.okay.top]);
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 355 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 274 } } }));
   expect([tone(), h.bar]).toEqual([null, "dark"]);
-  expect(h.edge).toBe("automatic");
+  expect(h.edge).toBe("hidden");
   act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
   view.rerender(page(false));
   expect([tone(), h.bar]).toEqual(["light", "dark"]);
@@ -67,4 +68,18 @@ it("lets go of the header when the page leaves", () => {
   const view = render(page(true));
   view.unmount();
   expect(tone()).toBeNull();
+});
+
+it("hands iPhone's own bar back once the sky has left it", () => {
+  render(
+    <HeaderRoom value={100}>
+      <Page dark />
+    </HeaderRoom>,
+  );
+  expect(scroll).toMatchObject({ inset: 100, systemBar: true });
+  act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 273 } } }));
+  expect(scroll.visible).toBe(true);
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 274 } } }));
+  expect(scroll.visible).toBe(false);
 });

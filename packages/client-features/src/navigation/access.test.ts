@@ -38,6 +38,7 @@ describe("workspace access", () => {
       "/settings/finances",
       "/settings/notifications",
       "/settings/widgets",
+      "/settings/guide?topic=basics",
       "/settings/guidance?domain=finances",
     ])
       expect(access.opens(open), open).toBe(true);
@@ -57,6 +58,7 @@ describe("workspace access", () => {
       "/settings?section=memory",
       "/settings?page=notifications",
       "/settings/friends",
+      "/settings/devices",
       "/settings/guidance?domain=mail",
       "//elsewhere.example/finances",
       "/\\elsewhere",

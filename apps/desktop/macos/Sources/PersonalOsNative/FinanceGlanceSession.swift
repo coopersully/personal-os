@@ -189,6 +189,9 @@ struct FinanceSpoken {
       let day = FinanceGlanceText.until(
         left.untilDate, now: now, timeZone: timeZone, locale: locale)
     else { return okay }
+    if day == "today" {
+      return dated("Your paycheck is due but hasn\u{2019}t shown up yet.")
+    }
     return dated("Your next payday is \(day).")
   }
 

@@ -107,7 +107,7 @@ export class ConnectorError extends Error {
 
 export async function connectorHttpError(
   response: Response,
-  provider: "google" | "plaid" | "x",
+  provider: "dropbox" | "google" | "plaid" | "x",
 ): Promise<ConnectorError> {
   const retryAfterMs = retryAfter(response.headers.get("retry-after"));
   const safeProviderError =
@@ -119,7 +119,7 @@ export async function connectorHttpError(
   if (safeProviderError === null) {
     await response.body?.cancel().catch(() => undefined);
   }
-  const label = provider === "google" ? "Google" : provider === "plaid" ? "Plaid" : "X";
+  const label = { dropbox: "Dropbox", google: "Google", plaid: "Plaid", x: "X" }[provider];
   const prefix = provider;
   if (provider === "plaid" && safeProviderError === "INVALID_API_KEYS") {
     return new ConnectorError({
@@ -130,12 +130,25 @@ export async function connectorHttpError(
       status: response.status,
     });
   }
-  if (provider === "plaid" && safeProviderError === "ITEM_LOGIN_REQUIRED") {
+  if (
+    provider === "plaid" &&
+    safeProviderError !== null &&
+    plaidReconnectItemErrors.has(safeProviderError)
+  ) {
     return new ConnectorError({
       category: "authorization",
       code: "plaid_authorization_failed",
       disposition: "reconnect",
       message: "Plaid authorization is no longer valid.",
+      status: response.status,
+    });
+  }
+  if (provider === "plaid" && safeProviderError === "ITEM_NOT_FOUND") {
+    return new ConnectorError({
+      category: "rejected",
+      code: "plaid_item_not_found",
+      disposition: "operator",
+      message: "Plaid rejected the request.",
       status: response.status,
     });
   }
@@ -339,7 +352,20 @@ type GoogleOAuthErrorCode =
   | "quotaExceeded"
   | "insufficientPermissions"
   | "accessNotConfigured";
-type PlaidErrorCode = "INVALID_API_KEYS" | "ITEM_LOGIN_REQUIRED" | "RATE_LIMIT_EXCEEDED";
+/** Item errors a person must fix through Link; anything else is the bank being temporarily down. */
+export const plaidReconnectItemErrors: ReadonlySet<string> = new Set([
+  "ITEM_LOGIN_REQUIRED",
+  "INVALID_CREDENTIALS",
+  "INVALID_MFA",
+  "INVALID_UPDATED_USERNAME",
+  "ITEM_LOCKED",
+  "ITEM_NOT_SUPPORTED",
+  "INSUFFICIENT_CREDENTIALS",
+  "USER_SETUP_REQUIRED",
+  "ACCESS_NOT_GRANTED",
+  "NO_ACCOUNTS",
+  "USER_PERMISSION_REVOKED",
+]);
 
 async function readGoogleErrorCode(response: Response): Promise<GoogleOAuthErrorCode | null> {
   if (
@@ -406,7 +432,7 @@ async function readGoogleErrorCode(response: Response): Promise<GoogleOAuthError
   return null;
 }
 
-async function readPlaidErrorCode(response: Response): Promise<PlaidErrorCode | null> {
+async function readPlaidErrorCode(response: Response): Promise<string | null> {
   if (
     !response.headers.get("content-type")?.toLowerCase().includes("application/json") ||
     !response.body
@@ -418,9 +444,11 @@ async function readPlaidErrorCode(response: Response): Promise<PlaidErrorCode | 
   if (serialized === null) return null;
   try {
     const errorCode = objectDetails(JSON.parse(serialized))?.error_code;
-    return errorCode === "INVALID_API_KEYS" ||
-      errorCode === "ITEM_LOGIN_REQUIRED" ||
-      errorCode === "RATE_LIMIT_EXCEEDED"
+    return typeof errorCode === "string" &&
+      (errorCode === "INVALID_API_KEYS" ||
+        errorCode === "ITEM_NOT_FOUND" ||
+        errorCode === "RATE_LIMIT_EXCEEDED" ||
+        plaidReconnectItemErrors.has(errorCode))
       ? errorCode
       : null;
   } catch {

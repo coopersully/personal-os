@@ -16,12 +16,13 @@ import {
   discardTrackerSession,
   listTrackerSessions,
   presentSession,
+  readTrackerSession,
   startTrackerSession,
   TrackerSessionError,
   transitionTrackerSession,
 } from "../observations/tracker-sessions.js";
 import type { AppEnv } from "../types.js";
-import { parseBody, requireHuman, requireScope } from "./support.js";
+import { parseBody, personOrDirectedAgent, requireScope } from "./support.js";
 
 export const trackerInputSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -143,7 +144,7 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
     const ids = trackers.map((tracker) => tracker.id);
     return {
       ownerId: principal.userId,
-      actorId: principal.userId,
+      actorId: principal.actorId,
       trackerIds: ids,
       writableTrackerIds: principal.scopes.has("tracking:write") ? ids : [],
       sensitiveTrackerIds: human(c)
@@ -154,6 +155,16 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
     };
   };
 
+  /** The person reaches every tracker of theirs. For an agent a private one does not exist. */
+  const reaches = async (c: Context<AppEnv>, trackerId: string) =>
+    human(c) || (await grants(c)).trackerIds.includes(trackerId);
+  const requireSession = async (c: Context<AppEnv>, id: string) => {
+    if (human(c)) return;
+    const row = await readTrackerSession(db, c.get("principal").userId, id);
+    if (!row || !(await reaches(c, row.trackerId)))
+      throw new AppError("not_found", "Session unavailable.");
+  };
+
   app.get("/v1/trackers", async (c) =>
     c.json({
       trackers: await listTrackerDefinitions(db, c.get("principal").userId, {
@@ -161,8 +172,10 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
       }),
     }),
   );
-  app.post("/v1/trackers", requireScope("tracking:write"), requireHuman, async (c) => {
+  app.post("/v1/trackers", requireScope("tracking:write"), personOrDirectedAgent(), async (c) => {
     const input = await parseBody(c, trackerInputSchema);
+    if (input.sensitive && !human(c))
+      throw new AppError("forbidden", "Only the person can add a private tracker.");
     try {
       const tracker = await createTrackerDefinition(db, c.get("principal").userId, input);
       return c.json(
@@ -173,12 +186,18 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
       apiError(error);
     }
   });
-  app.post("/v1/trackers/:id/archive", requireScope("tracking:write"), requireHuman, async (c) => {
-    const id = z.uuid().parse(c.req.param("id"));
-    if (!(await archiveTrackerDefinition(db, c.get("principal").userId, id)))
-      throw new AppError("not_found", "Tracker unavailable.");
-    return c.json({ archived: true });
-  });
+  app.post(
+    "/v1/trackers/:id/archive",
+    requireScope("tracking:write"),
+    personOrDirectedAgent(),
+    async (c) => {
+      const id = z.uuid().parse(c.req.param("id"));
+      if (!(await reaches(c, id))) throw new AppError("not_found", "Tracker unavailable.");
+      if (!(await archiveTrackerDefinition(db, c.get("principal").userId, id)))
+        throw new AppError("not_found", "Tracker unavailable.");
+      return c.json({ archived: true });
+    },
+  );
 
   app.get("/v1/observations", async (c) => {
     const query = z
@@ -241,51 +260,60 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
       })),
     });
   });
-  app.post("/v1/observations", requireScope("tracking:write"), requireHuman, async (c) => {
-    const input = await parseBody(c, observationInputSchema);
-    const access = await grants(c);
-    const trackers = await listTrackerDefinitions(db, access.ownerId, { includeSensitive: true });
-    const tracker = trackers.find((entry) => entry.id === input.trackerId);
-    if (!tracker) throw new AppError("forbidden", "Tracker access denied.");
-    try {
-      const record = await applyStoredObservation(
-        db,
-        {
-          kind: "record",
-          ownerId: access.ownerId,
-          definition: {
-            id: tracker.id,
-            kind: tracker.kind,
-            unit: tracker.unit,
-            sensitive: tracker.sensitive,
-            historicalSensitive: tracker.historicalSensitive,
+  app.post(
+    "/v1/observations",
+    requireScope("tracking:write"),
+    personOrDirectedAgent(),
+    async (c) => {
+      const input = await parseBody(c, observationInputSchema);
+      const access = await grants(c);
+      const trackers = await listTrackerDefinitions(db, access.ownerId, {
+        includeSensitive: human(c),
+      });
+      const tracker = trackers.find((entry) => entry.id === input.trackerId);
+      if (!tracker) throw new AppError("forbidden", "Tracker access denied.");
+      try {
+        const record = await applyStoredObservation(
+          db,
+          {
+            kind: "record",
+            ownerId: access.ownerId,
+            definition: {
+              id: tracker.id,
+              kind: tracker.kind,
+              unit: tracker.unit,
+              sensitive: tracker.sensitive,
+              historicalSensitive: tracker.historicalSensitive,
+            },
+            source: { kind: "direct", id: input.entryId },
+            sourceRevision: input.entryRevision,
+            requestId: input.requestId,
+            actorId: access.actorId,
+            value: input.value,
+            observedAt: input.observedAt,
+            recordedAt: new Date().toISOString(),
+            timeZone: input.timeZone,
+            ...(input.expectedRevision === undefined
+              ? {}
+              : { expectedRevision: input.expectedRevision }),
           },
-          source: { kind: "direct", id: input.entryId },
-          sourceRevision: input.entryRevision,
-          requestId: input.requestId,
-          actorId: access.actorId,
-          value: input.value,
-          observedAt: input.observedAt,
-          recordedAt: new Date().toISOString(),
-          timeZone: input.timeZone,
-          ...(input.expectedRevision === undefined
-            ? {}
-            : { expectedRevision: input.expectedRevision }),
-        },
-        access,
-      );
-      return c.json({ observation: present(record) });
-    } catch (error) {
-      apiError(error);
-    }
-  });
+          access,
+        );
+        return c.json({ observation: present(record) });
+      } catch (error) {
+        apiError(error);
+      }
+    },
+  );
   // Undo of a new entry moves it to Trash; restore brings it back. Erase is permanent.
   for (const kind of ["erase", "trash", "restore"] as const) {
     app.post(
       `/v1/observations/${kind}`,
       requireScope("tracking:write"),
-      requireHuman,
+      personOrDirectedAgent(),
       async (c) => {
+        if (kind === "erase" && !human(c))
+          throw new AppError("forbidden", "Only the person can erase an entry for good.");
         const input = await parseBody(c, eraseObservationInputSchema);
         try {
           const record = await applyStoredObservation(db, { kind, ...input }, await grants(c));
@@ -304,23 +332,31 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
     const rows = await listTrackerSessions(db, access.ownerId, access.trackerIds);
     return c.json({ sessions: rows.map((row) => presentSession(row, now)) });
   });
-  app.post("/v1/tracker-sessions", requireScope("tracking:write"), requireHuman, async (c) => {
-    const input = await parseBody(c, trackerSessionStartSchema);
-    const now = new Date();
-    try {
-      const row = await startTrackerSession(db, c.get("principal").userId, input, now);
-      return c.json({ session: presentSession(row, now) });
-    } catch (error) {
-      apiError(error);
-    }
-  });
+  app.post(
+    "/v1/tracker-sessions",
+    requireScope("tracking:write"),
+    personOrDirectedAgent(),
+    async (c) => {
+      const input = await parseBody(c, trackerSessionStartSchema);
+      if (!(await reaches(c, input.trackerId)))
+        throw new AppError("not_found", "Tracker unavailable.");
+      const now = new Date();
+      try {
+        const row = await startTrackerSession(db, c.get("principal").userId, input, now);
+        return c.json({ session: presentSession(row, now) });
+      } catch (error) {
+        apiError(error);
+      }
+    },
+  );
   for (const action of ["pause", "resume", "stop"] as const) {
     app.post(
       `/v1/tracker-sessions/:id/${action}`,
       requireScope("tracking:write"),
-      requireHuman,
+      personOrDirectedAgent(),
       async (c) => {
         const id = z.uuid().parse(c.req.param("id"));
+        await requireSession(c, id);
         const input = await parseBody(c, trackerSessionTransitionSchema);
         const now = new Date();
         try {
@@ -342,9 +378,10 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
   app.post(
     "/v1/tracker-sessions/:id/discard",
     requireScope("tracking:write"),
-    requireHuman,
+    personOrDirectedAgent(),
     async (c) => {
       const id = z.uuid().parse(c.req.param("id"));
+      await requireSession(c, id);
       const now = new Date();
       try {
         const row = await discardTrackerSession(db, c.get("principal").userId, id, now);
@@ -357,13 +394,21 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
   app.post(
     "/v1/tracker-sessions/:id/confirm",
     requireScope("tracking:write"),
-    requireHuman,
+    personOrDirectedAgent(),
     async (c) => {
       const id = z.uuid().parse(c.req.param("id"));
+      await requireSession(c, id);
       const input = await parseBody(c, trackerSessionConfirmSchema);
       const now = new Date();
       try {
-        const result = await confirmTrackerSession(db, c.get("principal").userId, id, input, now);
+        const result = await confirmTrackerSession(
+          db,
+          c.get("principal").userId,
+          id,
+          input,
+          now,
+          c.get("principal").actorId,
+        );
         return c.json({
           session: presentSession(result.session, now),
           observation: present(result.observation),

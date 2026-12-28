@@ -1,11 +1,14 @@
 import { useId } from "react";
-import { Circle, Defs, G, LinearGradient, Path, Rect, Stop, Text } from "react-native-svg";
+import { Circle, Defs, G, LinearGradient, Mask, Path, Rect, Stop, Text } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
 import { step } from "../../components/drawing-steps";
 import { pictureWidth } from "../../components/picture";
 import { type DaySky, skyInk, skyStops } from "./day-sky";
 
-export const daySkyHeight = 196;
+/** The day itself, and the room above it where the light fades into the page's own sky. */
+const day = 196;
+const above = 40;
+export const daySkyHeight = day + above;
 const row = { top: 112, height: 34 };
 const horizon = 92;
 const climb = 54;
@@ -13,6 +16,13 @@ const climb = 54;
 const sun = { rise: 6.5 * 60, set: 19 * 60 };
 const night = 24 * 60 - (sun.set - sun.rise);
 const maximumLanes = 4;
+/** How the whole day fades into the page's sky above it, evenly from morning to night. */
+const fade = [
+  [0, 0],
+  [0.12, 0.12],
+  [0.3, 0.7],
+  [0.42, 1],
+] as const;
 
 const arc = (share: number) => horizon - climb * Math.sin(share * Math.PI);
 const sunHeight = (minute: number) => arc((minute - sun.rise) / (sun.set - sun.rise));
@@ -22,13 +32,13 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
   const id = useId().replace(/:/g, "");
   const x = (minute: number) => ((minute - sky.from) / (sky.to - sky.from)) * pictureWidth;
   const progress = useDrawing("day sky");
-  const day = sky.now >= sun.rise && sky.now < sun.set;
+  const light = sky.now >= sun.rise && sky.now < sun.set;
   // The sun travels from the morning to now; the moon comes up where it stands.
   const travel = step(progress, 0, 0.9);
   const morning = Math.max(sun.rise, sky.from);
-  const now = day ? morning + (sky.now - morning) * travel : sky.now;
+  const now = light ? morning + (sky.now - morning) * travel : sky.now;
   const nowX = Math.max(18, Math.min(pictureWidth - 18, x(now)));
-  const nowY = day
+  const nowY = light
     ? sunHeight(now)
     : arc(((sky.now - sun.set + 24 * 60) % (24 * 60)) / night) + (1 - travel) * 40;
   /** Blocks and gaps open in the order of the day. */
@@ -51,15 +61,36 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
     return at >= 20 && at <= pictureWidth - 20;
   });
   return (
-    <>
+    <G transform={`translate(0 ${above})`}>
       <Defs>
         <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
           {skyStops(sky.from, sky.to).map(({ offset, color }) => (
             <Stop key={offset} offset={offset} stopColor={color} />
           ))}
         </LinearGradient>
+        <LinearGradient id={`${id}fade`} x1="0" y1="0" x2="0" y2="1">
+          {fade.map(([offset, opacity]) => (
+            <Stop key={offset} offset={offset} stopColor="#ffffff" stopOpacity={opacity} />
+          ))}
+        </LinearGradient>
+        <Mask
+          id={`${id}mask`}
+          maskUnits="userSpaceOnUse"
+          x={0}
+          y={-above}
+          width={pictureWidth}
+          height={daySkyHeight}
+        >
+          <Rect y={-above} width={pictureWidth} height={daySkyHeight} fill={`url(#${id}fade)`} />
+        </Mask>
       </Defs>
-      <Rect width={pictureWidth} height={daySkyHeight} fill={`url(#${id})`} />
+      <Rect
+        y={-above}
+        width={pictureWidth}
+        height={daySkyHeight}
+        fill={`url(#${id})`}
+        mask={`url(#${id}mask)`}
+      />
       <Path
         d={path}
         fill="none"
@@ -69,7 +100,7 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
         strokeDasharray="1 7"
         strokeLinecap="round"
       />
-      <Circle cx={nowX} cy={nowY} r={26} fill="#ffffff" opacity={day ? 0.4 : 0.14} />
+      <Circle cx={nowX} cy={nowY} r={26} fill="#ffffff" opacity={light ? 0.4 : 0.14} />
       {widest && (
         <Rect
           x={x(widest.start) + 1}
@@ -108,7 +139,7 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
         strokeWidth={2}
         strokeDasharray="2 4"
       />
-      {day ? (
+      {light ? (
         <Circle cx={nowX} cy={nowY} r={14} fill="#ffb62e" />
       ) : (
         <G transform={`translate(${nowX} ${nowY})`}>
@@ -141,6 +172,6 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
           {hour === 12 ? "Noon" : `${hour % 12}`}
         </Text>
       ))}
-    </>
+    </G>
   );
 }

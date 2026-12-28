@@ -5,6 +5,7 @@ import type {
   FinanceOccurrenceMatchEvent,
   FinanceRecurringObligation,
   FinanceRecurringOccurrence,
+  FinanceRecurringOccurrencesView,
   FinanceRecurringSchedule,
   FinanceScenarioInput,
 } from "@personal-os/domain";
@@ -37,6 +38,9 @@ export function recurringStatusLabel(status: RecurringItem["status"]) {
   return status === "paused" ? "Paused" : "Cancelled";
 }
 
+/** A whole or partial number of months, in words. */
+export const monthCount = (months: number) => `${months} ${months === 1 ? "month" : "months"}`;
+
 /** A date with its year: recurring dates can sit in another year. */
 export function cashflowDate(date: string) {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, {
@@ -47,17 +51,31 @@ export function cashflowDate(date: string) {
   });
 }
 
-export function recurringSummary(item: RecurringItem) {
-  return `${cadenceLabel(item.cadence)} · ${
-    item.nextExpectedDate ? `Next ${cashflowDate(item.nextExpectedDate)}` : "Date not established"
-  }`;
+/** Still running, or waiting for the person to confirm it. */
+export const isOpenItem = (item: RecurringItem) =>
+  item.status === "active" || item.status === "needs_review";
+
+/** How often an item repeats and, while it runs, its date. A date that has passed isn't next. */
+export function recurringSummary(item: RecurringItem, today: string | null) {
+  const cadence = cadenceLabel(item.cadence);
+  if (!isOpenItem(item)) return cadence;
+  const date = item.nextExpectedDate;
+  if (!date) return `${cadence} · Date not established`;
+  return `${cadence} · ${today && date < today ? "Expected" : "Next"} ${cashflowDate(date)}`;
 }
 
-/** Moves a calendar date by whole days. */
-export function shiftDate(date: string, days: number) {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
+/** The open items, confirmed ones first, apart from the paused and cancelled ones. */
+export function splitItems<T extends RecurringItem>(items: readonly T[]) {
+  return {
+    open: [
+      ...items.filter((item) => item.status === "active"),
+      ...items.filter((item) => item.status === "needs_review"),
+    ],
+    closed: [
+      ...items.filter((item) => item.status === "paused"),
+      ...items.filter((item) => item.status === "cancelled"),
+    ],
+  };
 }
 
 /** The newest schedule statement for a source: the one no later statement replaces. */
@@ -212,6 +230,30 @@ export const openOccurrences = (items: readonly FinanceRecurringOccurrence[] | u
         (item.matchState === "expected" || item.matchState === "partially_matched"),
     )
     .sort((a, b) => a.localDate.localeCompare(b.localDate));
+
+/**
+ * Sources the server has no dated schedule for. A confirmed one still has a next date, so it is
+ * shown on that date; `unscheduled` counts the ones that need a date or a yes from the person.
+ */
+export function confirmedWithoutSchedule(
+  view: Pick<FinanceRecurringOccurrencesView, "unavailableSources"> | undefined,
+  items: { income: readonly RecurringItem[]; obligations: readonly RecurringItem[] } | undefined,
+  range: { from: string; to: string } | null,
+) {
+  const next: { kind: RecurringKind; item: RecurringItem; date: string }[] = [];
+  let unscheduled = 0;
+  for (const { source, reason } of view?.unavailableSources ?? []) {
+    // Money that comes at no regular time has no date to confirm.
+    if (reason === "irregular_cadence") continue;
+    const list = source?.kind === "income" ? items?.income : items?.obligations;
+    const item = list?.find((entry) => entry.id === source?.id);
+    if (item?.cadence === "irregular") continue;
+    const date = item?.status === "active" ? item.nextExpectedDate : null;
+    if (!item || !date || !range || date < range.from) unscheduled += 1;
+    else if (date <= range.to) next.push({ kind: source.kind, item, date });
+  }
+  return { next, unscheduled };
+}
 
 const occurrenceStates: Record<FinanceRecurringOccurrence["matchState"], string> = {
   expected: "Expected",

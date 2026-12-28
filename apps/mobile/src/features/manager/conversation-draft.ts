@@ -1,6 +1,7 @@
 import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
 import { normalizeReplyCommand, type WeeklyReview } from "@personal-os/domain";
 import type { MailConversationTag } from "@personal-os/domain/texting";
+import { createListeners } from "../../lib/listeners";
 
 export type WeeklyKind = "tasks" | "reminders";
 export type WeeklyAnchor = { periodStart: string; kind: WeeklyKind; unfinished: number };
@@ -68,10 +69,10 @@ export function createManagerDraft() {
   let generation = 0;
   let value = empty();
   let busy = false;
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
   const update = (next: Draft) => {
     value = next;
-    for (const listener of listeners) listener();
+    notify();
   };
   const clear = () => {
     generation++;
@@ -93,10 +94,7 @@ export function createManagerDraft() {
       const valid = () => Boolean(id) && id === owner && started === generation;
       return {
         read: () => (valid() ? value : unavailable),
-        subscribe(listener: () => void) {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
+        subscribe,
         attach(conversation: MailConversationTag | null) {
           if (!valid() || busy || value.attempt) return false;
           update({ ...value, conversation, decision: null, weekly: [], detached: true });

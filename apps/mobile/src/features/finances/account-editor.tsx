@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import {
   type FinanceAccount,
   type FinanceAccountKind,
@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, type TextInputProps, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Alert } from "../../components/alert";
@@ -17,12 +17,15 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { SettingLabel } from "../../components/settings-row-content";
+import { useMounted } from "../../lib/use-mounted";
 import { spacing, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { type CsvProvider, csvFed, csvProviders } from "./csv-import";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { ManualCreationGate } from "./manual-creation";
 import { confirmedRejection, parseBalance } from "./mutations";
@@ -53,7 +56,8 @@ export function TextRow({
   return (
     <View>
       <View style={formRow}>
-        <SettingLabel style={{ flex: 0, flexShrink: 0 }}>{label}</SettingLabel>
+        {/* A browser reads `flex: 0` alone as no width, which stacks the label a letter a line. */}
+        <SettingLabel style={{ flex: 0, flexShrink: 0, flexBasis: "auto" }}>{label}</SettingLabel>
         <TextInput
           accessibilityLabel={label}
           accessibilityHint={correction}
@@ -61,6 +65,8 @@ export function TextRow({
           {...input}
           style={{
             flex: 1,
+            // A browser's field is never narrower than about 20 letters unless told it may be.
+            minWidth: 0,
             minHeight: 32,
             padding: 0,
             textAlign: "right",
@@ -129,18 +135,11 @@ function AccountForm({
   const look = useRecordLook("finance_account", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
+  useKeepEdits(edited && !pending);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -218,7 +217,7 @@ function AccountForm({
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This account changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
             ? "Couldn’t save this account. Your draft is still here."

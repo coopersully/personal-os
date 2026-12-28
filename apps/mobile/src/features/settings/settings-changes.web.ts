@@ -5,7 +5,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 
 /**
- * In the browser, Settings is saved by the compatibility renderer, whose cache is not Expo's.
+ * In the browser, some Settings pages save through the web host, whose cache is not Expo's.
  * When it says a workspace's preferences changed, Expo re-reads its copy, so Calendar's view,
  * weekends and follow choices are current instead of waiting for the copy to go stale.
  */

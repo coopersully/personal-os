@@ -6,7 +6,7 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { readBoundedRequestBody } from "../request-body.js";
-import type { createTextingService } from "../texting-service.js";
+import type { createTextingService } from "../texting/service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireFeatureAccess, requireHuman } from "./support.js";
 

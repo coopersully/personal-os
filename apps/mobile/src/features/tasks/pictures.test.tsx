@@ -15,6 +15,7 @@ import { HabitsScreen } from "./habits";
 import { ProjectScreen } from "./project-screen";
 import { TodoScreen } from "./todo-screen";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -25,6 +26,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   fontScale: 1,
+  deviceZone: null as string | null,
   page: { menu: [] } as {
     menu?: { label: string; onPress: () => void }[];
     detail?: { onBack?: () => void };
@@ -38,6 +40,7 @@ const h = vi.hoisted(() => ({
   answerHabitSuggestion: vi.fn(),
   undoHabitSuggestion: vi.fn(),
   completeTask: vi.fn(),
+  completeReminder: vi.fn(),
   getTask: vi.fn(),
   reopenTask: vi.fn(),
   listTaskWorkspace: vi.fn(),
@@ -49,6 +52,7 @@ const h = vi.hoisted(() => ({
   listFinanceGoals: vi.fn(),
   listTrackerSessions: vi.fn(),
   listSharedProjects: vi.fn(),
+  listProjectInvites: vi.fn(async () => []),
   checkInHabit: vi.fn(),
   push: vi.fn(),
   navigate: vi.fn(),
@@ -140,6 +144,10 @@ vi.mock("../../components/row-actions", () => ({
 }));
 vi.mock("../../components/app-toaster", () => ({ AppToaster: () => null }));
 vi.mock("sonner-native", () => ({ toast: h }));
+vi.mock("../calendar/away", async (original) => ({
+  ...(await original<typeof import("../calendar/away")>()),
+  deviceTimeZone: () => h.deviceZone,
+}));
 vi.mock("../auth/origin", () => ({ mobileApiOrigin: "https://api.example.test" }));
 vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
 
@@ -240,6 +248,7 @@ let history: (query: { cursor?: string }) => Promise<object>;
 beforeEach(() => {
   vi.clearAllMocks();
   h.fontScale = 1;
+  h.deviceZone = null;
   vi.useFakeTimers({ toFake: ["Date"], now });
   h.listRituals.mockResolvedValue({ rituals: [] });
   open = [task("one", { title: "Renew passport", estimateMinutes: 20 }), task("two")];
@@ -290,6 +299,48 @@ it("opens To-do on an arch of today's items, counted from what was really finish
   });
 });
 
+it("completes a task or a reminder from its row, each with Undo", async () => {
+  const call = {
+    ...task("call", { title: "Call home", updatedAt: "v1" }),
+    kind: "reminder",
+    readOnly: false,
+  };
+  open = [task("one", { title: "Renew passport", projectId: "theirs" }), call];
+  h.listSharedProjects.mockResolvedValue([
+    { ...project({ id: "theirs", name: "Garden" }), access: "member", notes: null, members: [] },
+  ]);
+  h.getTask.mockResolvedValue({ id: "one", revision: 1 });
+  h.completeTask.mockResolvedValue({ id: "one", revision: 2 });
+  h.completeReminder.mockResolvedValue({ id: "call", updatedAt: "v2" });
+  show(<TodoScreen />);
+  // The project is someone else's, so its name comes from the shared ones.
+  expect(await screen.findByText(/Garden/)).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Call home" }));
+  await waitFor(() => expect(h.completeReminder).toHaveBeenCalledOnce());
+  await waitFor(() => expect(h.success.mock.calls.at(-1)?.[0]).toBe("Completed"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Renew passport" }));
+  await waitFor(() => expect(h.completeTask).toHaveBeenCalledOnce());
+});
+
+it("opens an item that can only be read as read-only", async () => {
+  open = [{ ...task("one", { title: "Renew passport" }), readOnly: true }];
+  show(<TodoScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open task: Renew passport" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { id: "one", kind: "task", readOnly: "1" },
+  });
+});
+
+it("says when the summary was read in the phone's time while away", async () => {
+  const view = show(<TodoScreen />);
+  expect(await screen.findByText("12:00 PM")).toBeVisible();
+  view.unmount();
+  h.deviceZone = "America/Chicago";
+  show(<TodoScreen />);
+  expect(await screen.findByText("6:00 AM")).toBeVisible();
+});
+
 it("logs a habit from To-do in one tap, and opens one that needs a number", async () => {
   h.listHabits.mockResolvedValue({
     habits: [habit("walk", 1), habit("read", 0, { kind: "count" })],
@@ -330,6 +381,7 @@ it("sorts what was left from before one card at a time, with Undo", async () => 
     }),
   );
   expect(await screen.findByRole("heading", { name: "Send the form" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Today" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Today" }));
   await waitFor(() =>
     expect(h.updateTask).toHaveBeenLastCalledWith("late", {
@@ -418,8 +470,12 @@ it("says when finished items cannot be counted, without a toast or an invented n
 it("keeps Retry when today cannot be read", async () => {
   h.listTaskWorkspace.mockRejectedValue(new Error("offline"));
   show(<TodoScreen />);
-  expect(await screen.findByRole("heading", { name: "Today didn’t load" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Retry loading" })).toBeVisible();
+  expect(await screen.findByText(/^Today didn’t load\./)).toBeVisible();
+  h.listTaskWorkspace.mockImplementation(async (query) =>
+    query.view === "history" ? history(query) : page(open),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
+  expect(await screen.findByText(/^2 left today\./)).toBeVisible();
 });
 
 const measure = { name: null, unit: "km", baseline: 0, current: 4, target: 10 };

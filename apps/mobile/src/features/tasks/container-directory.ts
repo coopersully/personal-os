@@ -39,7 +39,7 @@ export const projectAcceptsNewWork = (
 
 /** A search that hides every project says so, whatever status is selected. */
 export const projectEmptyMessage = (status: ProjectStatus, search: string) =>
-  status !== "active" && search.trim()
+  search.trim()
     ? "No matching projects."
     : (projectStatuses.find(({ value }) => value === status)?.empty ?? "No matching projects.");
 

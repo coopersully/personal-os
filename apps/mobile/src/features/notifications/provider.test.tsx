@@ -167,10 +167,10 @@ it("keeps permission denial recoverable without saving an enabled preference", a
   await settle();
   fireEvent.click(toggle());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Notifications are disabled. Allow them in iOS Settings.",
-      { id: "notification-toast" },
-    ),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
+      id: "notification-toast",
+      description: "Notifications are disabled. Allow them in iOS Settings.",
+    }),
   );
   expect(h.request).not.toHaveBeenCalled();
   expect(h.setItem).not.toHaveBeenCalled();
@@ -382,8 +382,9 @@ it("does not enable a different owner's alerts after a delayed permission respon
   rerender(view());
   await act(async () => finish({ granted: true, canAskAgain: true, ios: { status: 2 } }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Your account changed. Please try again.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
       id: "notification-toast",
+      description: "Your account changed. Please try again.",
     }),
   );
   expect(h.setItem).not.toHaveBeenCalled();
@@ -395,8 +396,9 @@ it("reports persistence failures without claiming alerts were enabled", async ()
   await settle();
   fireEvent.click(toggle());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
       id: "notification-toast",
+      description: "Try again in a moment.",
     }),
   );
   expect(h.success).not.toHaveBeenCalled();
@@ -420,8 +422,9 @@ it("does not publish the previous owner's preference when Keychain finishes afte
   rerender(view());
   await act(async () => finish());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Your account changed. Please try again.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
       id: "notification-toast",
+      description: "Your account changed. Please try again.",
     }),
   );
   expect(h.success).not.toHaveBeenCalled();

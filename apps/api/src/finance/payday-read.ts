@@ -10,7 +10,9 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import {
+  addDays,
   classifyFinanceSpendingAccounts,
+  dateIn,
   type FinanceBudgetResource,
   type FinanceLeftToSpend,
   type FinanceRecurringOccurrencesView,
@@ -19,23 +21,22 @@ import {
   financeAccountFeedsSpending,
   financeOwnedBalanceCents,
   financePaydaySources,
+  financeSetupBillAnchor,
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
   isAwaitedPay,
-  localDateAt,
-  localDateToIso,
   nextPayCalendarDate,
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { readFinanceBalanceReconciliation } from "./balance-evidence.js";
 import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
+import { forecastCashflow } from "./cashflow.js";
 import { readPaydayHolds } from "./payday-holds.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
@@ -164,6 +165,7 @@ export async function readFinanceLeftToSpendRows(
       row.sourceCurrencyCode ??
       (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
     anchorDate: row.anchorTransactionId ? (anchorDate ?? row.lastObservedDate) : null,
+    dueAnchorDate: financeSetupBillAnchor(row.nextExpectedDate, row.cadence, row.dueAnchorDate),
     id: row.id,
     revision: row.revision,
     displayName: row.displayName,
@@ -254,7 +256,7 @@ async function awaitedPayMayHaveArrived(
 ) {
   for (const row of awaited) {
     if (!row.accountId || !row.nextDate) return true;
-    const from = new Date(Date.parse(row.nextDate) - 3 * 86_400_000).toISOString().slice(0, 10);
+    const from = addDays(row.nextDate, -3);
     const [deposit] = await tx
       .select({ id: financeTransactions.id })
       .from(financeTransactions)
@@ -313,7 +315,7 @@ async function billReadStarts(
     const first = version.anchor > version.effectiveFrom ? version.anchor : version.effectiveFrom;
     const prior = coverage.get(version.id);
     if (!prior || first < prior) coverage.set(version.id, first);
-    const recorded = localDateToIso(localDateAt(version.recordedAt, version.timezone));
+    const recorded = dateIn(version.timezone, version.recordedAt);
     const start = [version.effectiveFrom, version.anchor, recorded].sort()[2] as string;
     if (start < (starts.get(version.id) ?? today)) starts.set(version.id, start);
   }
@@ -416,6 +418,7 @@ export async function qualifyPayday(
     ...base,
     horizon: null,
     forecast: null,
+    depositBeforePayday: false,
     left: { ...left, verdict: { state: "unknown", reason } as const },
   });
   if (left.verdict.state === "unknown") return unavailable(left.verdict.reason);
@@ -430,7 +433,9 @@ export async function qualifyPayday(
   if (unreconciledAccounts.length) return unavailable("balance_review");
   const { pay, landsInSavings } = financePaydaySources(left.pay, split);
   const approved = await selectApplicableBudgetVersion(tx, userId, today.slice(0, 7));
-  const selected = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
+  const chosen = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
+  // A budget outlives the job it was made with. Once that pay ends, the next confirmed payday counts.
+  const selected = left.pastPay.some((row) => row.id === chosen) ? null : chosen;
   const awaited = pay.filter((row) => isAwaitedPay(row, today));
   const awaitedIds = new Set(awaited.map((row) => row.id));
   const waitingForPay = selected ? awaitedIds.has(selected) : awaited.length > 0;
@@ -481,7 +486,9 @@ export async function qualifyPayday(
   const billEvents: { key: string; name: string; date: string; amountCents: number }[] = [];
   const income: { date: string; amount: number; kind: "income" }[] = [];
   const matched = new Set<string>();
-  const anchors = new Map(facts.obligations.map((row) => [row.id, row.anchorDate]));
+  const anchors = new Map(
+    facts.obligations.map((row) => [row.id, row.dueAnchorDate ?? row.anchorDate]),
+  );
   const adjustedBills = new Map<
     string,
     { amountCents: number; nextDate: string; outstanding: true } | null
@@ -677,7 +684,13 @@ export async function qualifyPayday(
     pendingCents,
     reflectedCents,
   };
-  return { ...base, horizon, forecast, left: { ...left, verdict } };
+  return {
+    ...base,
+    horizon,
+    forecast,
+    left: { ...left, verdict },
+    depositBeforePayday: income.some((event) => event.date < horizon),
+  };
 }
 
 /** Called only inside the bounded (one year) projection. Never guess a

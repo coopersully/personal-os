@@ -1,18 +1,23 @@
 import { financeAccountStructures, financeGlanceDayWords } from "@personal-os/domain";
 import { router } from "expo-router";
-import { useWorkspaceHeader } from "../../components/header-page";
+import { summaryArtHeight } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
-import { InboxStack } from "../decisions/inbox-stack";
+import { onSky, type SummaryWords, usePictureSummary } from "../../components/picture-summary";
+import { Placeholder } from "../../components/placeholder";
+import { formatClock } from "../calendar/logic";
+import { useShownTimeZone } from "../calendar/shown-zone";
 import { balancesFor, balanceTotal } from "./balances";
 import { cashflowPage } from "./cashflow-data";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
-import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
+import { droppedAccounts } from "./dropped-account";
 import { wholeMoney as wholeDollars } from "./money-pictures";
 import { ownedBalance } from "./net-worth";
+import { OverviewDecisions } from "./overview-decisions";
 import { FogPicture, fogHeight, RunwayPicture } from "./overview-picture";
-import { PaycheckQuestion, PaydayRow, usePayday } from "./payday";
+import { PaydayRow, usePayday } from "./payday";
 import { upcomingScope } from "./presentation";
+import { useRecurringHold } from "./recurring-item";
 import {
   buildRunway,
   incomeBeforePayday,
@@ -28,12 +33,17 @@ import { IconTile, moneyTone, NamedTile, SheetRow, SheetRows, SheetSection } fro
 import { financeReads, ReadState, useFinancePageRefresh } from "./ui";
 import { useUpcomingCategories } from "./upcoming-category";
 
+const openCashFlow = () =>
+  router.navigate({ pathname: "/finances/plan", params: { view: "Cash flow" } });
+
 /** The verdict and the bills behind it, as the drawing at the top of Overview. */
 function useOverviewPicture(cash: string | null) {
   const { timezone } = useFinance();
+  const clockZone = useShownTimeZone();
   const glance = useFinanceRead(["glance"], (api) => api.getFinanceGlance());
   const payday = usePayday().data;
-  const scope = upcomingScope(glance.data?.timeZone ?? timezone ?? "UTC");
+  const timeZone = glance.data?.timeZone ?? timezone ?? "UTC";
+  const scope = upcomingScope(timeZone);
   const today = scope.from;
   const left = glance.data?.leftToSpend;
   const until = left?.untilDate ?? today;
@@ -60,11 +70,13 @@ function useOverviewPicture(cash: string | null) {
   if (!glance.data || (left && until <= today))
     return {
       glance,
+      words: null,
       picture: {
-        palette: picturePalette.fog,
-        title: glance.isError ? "Can’t check your money right now" : "Checking your money",
-        art: <FogPicture known={false} />,
-        artHeight: fogHeight,
+        palette: glance.isError ? picturePalette.fog : picturePalette.checking,
+        title: "Overview",
+        detail: glance.isError ? "Can’t check your money right now." : undefined,
+        art: glance.isError && <FogPicture known={false} />,
+        artHeight: summaryArtHeight,
       },
     };
   const deposit = upcoming.data && incomeBeforePayday(upcoming.data, income.data, { today, until });
@@ -72,12 +84,20 @@ function useOverviewPicture(cash: string | null) {
     upcoming.data && deposit === false && !(undated && obligations.isPending)
       ? runwayBills(upcoming.data, obligations.data, { today, until })
       : null;
-  const { tone, ...words } = overviewWords(glance.data, { today, cash, payday, placed: bills });
+  const { tone, title, detail } = overviewWords(glance.data, {
+    today,
+    cash,
+    payday,
+    placed: bills,
+  });
   if (tone === "fog" || !left)
     return {
       glance,
+      // What nohmi needs to know is asked below, so nothing covers it.
+      words: null,
       picture: {
-        ...words,
+        title: "Overview",
+        detail: onSky(title, detail),
         palette: picturePalette.fog,
         art: <FogPicture known={!!cash} />,
         artHeight: fogHeight,
@@ -88,14 +108,19 @@ function useOverviewPicture(cash: string | null) {
     bills && buildRunway({ leftCents: left.amountCents, currency, today, until, bills });
   return {
     glance,
-    picture: {
-      ...words,
-      detail:
+    words: {
+      // Once a day, and again when the verdict or the payday behind it changes.
+      id: `${today}:${tone}:${until}`,
+      title,
+      line:
         !bills && upcoming.isError
-          ? [words.detail, "The bills on the way can’t be shown right now."]
-              .filter(Boolean)
-              .join(" ")
-          : words.detail,
+          ? `${detail} The bills on the way can’t be shown right now.`
+          : detail,
+      time: formatClock(glance.data.computedAt, clockZone),
+      action: { label: "See bills", onPress: openCashFlow },
+    } satisfies SummaryWords,
+    picture: {
+      title: "Overview",
       palette: picturePalette[tone],
       art: runway && <RunwayPicture shape={runwayShape(runway)} tight={tone === "tight"} />,
       // No hill is coming, so the sky closes up.
@@ -122,6 +147,8 @@ const dueWords = (date: string, today: string) => {
 /** The next bills and paycheck. "See all" has the whole month. */
 function Next({ today, tight }: { today: string; tight: boolean }) {
   const upcoming = useUpcoming();
+  const payday = usePayday();
+  const hold = useRecurringHold();
   const waiting = (upcoming.data?.occurrences ?? [])
     .filter(
       (item) =>
@@ -135,7 +162,6 @@ function Next({ today, tight }: { today: string; tight: boolean }) {
     ...waiting.filter((item) => item !== pay).slice(0, pay ? 2 : 3),
     ...(pay ? [pay] : []),
   ].sort((a, b) => a.localDate.localeCompare(b.localDate));
-  const all = () => router.navigate({ pathname: "/finances/plan", params: { view: "Cash flow" } });
   if (upcoming.data && !rows.length) return null;
   return (
     <SheetSection
@@ -143,10 +169,20 @@ function Next({ today, tight }: { today: string; tight: boolean }) {
       action={
         tight
           ? undefined
-          : { label: "See all", accessibilityLabel: "See upcoming income and bills", onPress: all }
+          : {
+              label: "See all",
+              accessibilityLabel: "See upcoming income and bills",
+              onPress: openCashFlow,
+            }
       }
     >
-      <ReadState query={upcoming}>
+      {/* The payday row goes above these, so they wait for it instead of being pushed down. */}
+      <ReadState
+        query={{
+          ...upcoming,
+          isPending: upcoming.isPending || (payday.isPending && !upcoming.isError),
+        }}
+      >
         <SheetRows>
           {rows.map((item) => {
             const income = item.source.kind === "income";
@@ -169,6 +205,7 @@ function Next({ today, tight }: { today: string; tight: boolean }) {
                   )
                 }
                 onPress={() => cashflowPage("item", { kind: item.source.kind, id: item.source.id })}
+                hold={hold(item.source.kind, item.source.id)}
               />
             );
           })}
@@ -238,7 +275,6 @@ export function OverviewPicturePage() {
   useFinancePageRefresh("Overview");
   const { timezone } = useFinance();
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
-  const dropped = droppedAccounts(accounts.data?.accounts);
   const balances = accounts.data && balancesFor(accounts.data);
   const total = accounts.data && balances && balanceTotal(balances.cash, accounts.data.accounts);
   const cash =
@@ -248,17 +284,29 @@ export function OverviewPicturePage() {
         `${wholeDollars(total.amount, balances?.cash.currency)} in cash now${
           total.note ? `, ${total.note.replace(/^W/, "w")}` : ""
         }`;
-  const { glance, picture } = useOverviewPicture(cash);
-  const suggested = usePayday().data?.suggestedPaycheck;
-  useWorkspaceHeader({
+  const { glance, words, picture } = useOverviewPicture(cash);
+  const [dropped] = droppedAccounts(accounts.data?.accounts);
+  const payday = usePayday().data;
+  const suggested = payday?.suggestedPaycheck;
+  const summary = usePictureSummary({
+    workspace: "finances",
+    // The answer rests on the paycheck and on every account, so a question about those goes first.
+    words: suggested || payday?.changedPaycheck || dropped ? null : words,
     menu: [
       {
         id: "bills",
         label: "Bills & subscriptions",
+        short: "Bills",
         icon: "receipt",
         onPress: () => cashflowPage("bills"),
       },
-      { id: "income", label: "Income", icon: "wallet", onPress: () => cashflowPage("income") },
+      {
+        id: "income",
+        label: "Income",
+        short: "Income",
+        icon: "wallet",
+        onPress: () => cashflowPage("income"),
+      },
       {
         id: "activity",
         label: "What changed",
@@ -279,11 +327,18 @@ export function OverviewPicturePage() {
   const left = glance.data?.leftToSpend;
   const tight = glance.data?.state === "heads_up" && !!left && left.untilDate > today;
   return (
-    <PictureScreen picture={picture} refreshScope={financeReads}>
+    <PictureScreen
+      picture={
+        words && !summary.words ? { ...picture, detail: onSky(words.title, words.line) } : picture
+      }
+      summary={summary}
+      refreshScope={financeReads}
+    >
+      {!words && !picture.detail && <Placeholder label="Checking your money" shape="card" />}
       {glance.isError && <ReadState query={glance}>{null}</ReadState>}
       <FinishFinanceSetup />
       {tight && <WhatWouldHelp today={today} until={left.untilDate} short={-left.amountCents} />}
-      <PaycheckQuestion />
+      <OverviewDecisions />
       {suggested?.landsInSavings && suggested.accountName && (
         <SheetRows>
           <SheetRow
@@ -293,17 +348,6 @@ export function OverviewPicturePage() {
           />
         </SheetRows>
       )}
-      {/* The paycheck decides everything above, so the other questions wait for that answer. */}
-      {!suggested &&
-        (dropped[0] ? (
-          <DroppedAccountQuestion
-            key={dropped[0].id}
-            account={dropped[0]}
-            waiting={dropped.length}
-          />
-        ) : (
-          !!glance.data?.openQuestions && <InboxStack workspaces={["finances"]} />
-        ))}
       <PaydayRow />
       <Next today={today} tight={tight} />
     </PictureScreen>

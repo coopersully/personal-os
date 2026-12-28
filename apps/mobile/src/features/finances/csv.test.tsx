@@ -263,11 +263,13 @@ function mount(node: ReactNode) {
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 async function openImport(csv: string | null, name = "venmo.csv") {
   h.params = { accountId: "acct-v" };
@@ -419,7 +421,7 @@ it("shows what a valid file holds, then imports it and reports the exact counts"
     idempotencyKey: expect.any(String),
   });
   expect(h.back).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("refuses a malformed file before anything is sent", async () => {
@@ -453,7 +455,7 @@ it("reports a partial import: what was added and what was already there", async 
       { id: "feedback" },
     ),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("words the other confirmed results exactly", async () => {
@@ -521,7 +523,7 @@ it("never reads an unconfirmed or refused import as done", async () => {
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
   expect(screen.getByText("venmo.csv")).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the screen as it was when the picker is cancelled or fails", async () => {
@@ -725,7 +727,7 @@ it("exports the whole view through the share sheet and reports the count", async
   expect(written?.content).toContain('"Second"');
   expect(h.share).toHaveBeenCalledWith({ url: written?.uri });
   expect(h.files.existing.size).toBe(0);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says so when an export is cancelled, empty, cut short or fails", async () => {
@@ -767,7 +769,7 @@ it("says so when an export is cancelled, empty, cut short or fails", async () =>
     }),
   );
   expect(h.success).toHaveBeenCalledTimes(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers export only where a file can be shared, and not while the list is busy", async () => {
@@ -815,7 +817,7 @@ it("tells the person why the server refused a file the preview accepted", async 
     ),
   );
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("exports the list's own view: its account, dates and filters, page after page", async () => {
@@ -909,7 +911,7 @@ it("stops an export when the view changes while it is being read", async () => {
   );
   expect(h.share).not.toHaveBeenCalled();
   expect(h.files.written).toEqual([]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers a retry when the accounts cannot be read at all", async () => {

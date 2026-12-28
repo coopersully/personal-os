@@ -44,6 +44,37 @@ Confirm the actual provider failure before replacing credentials. After deployin
 change, explicitly retry existing stopped connections once: migration does not silently restart
 accounts already marked reconnect. Reconnect accounts whose credentials are expired or revoked.
 
+## Ending access when an account is deleted
+
+Deleting an account writes each Google, Plaid and X credential, still encrypted, to
+`credential_revocations` in the same transaction that erases the person. The API's one-minute scheduler
+claims up to ten due rows with a five-minute lease, asks the provider, and deletes the row on success or
+when the provider says the access is already gone. Failures back off to six hours. After 30 days the row is
+erased and counted as given up in the API log. A repeated request is harmless at all three providers.
+Google ends the whole grant, so a Google account that another person also connected is left alone. That is
+checked when the account is deleted and again before each request. Hosts:
+`oauth2.googleapis.com`, `api.x.com` and the configured Plaid host, all already used for connecting.
+
+## Closing Google data to agents
+
+`GOOGLE_AGENT_ACCESS_WITHHELD=true` on the API stops agents reading or changing Mail and Calendar on any
+account where Google supplies them. It is off by default. It exists for Google's
+[Workspace AI Tools Addendum](https://workspace.google.com/terms/ai-tools/), enforced from
+February 1, 2027, which requires tools that retrieve user data for an AI model to go through Google's own
+MCP servers. nohmi syncs over the ordinary Gmail and Calendar APIs.
+
+- A Google account with Mail on closes Mail; one with Calendar on closes Calendar. The whole workspace
+  closes, including iCloud, IMAP and nohmi's own calendar, because agent reads are checked by scope and
+  not by provider.
+- `audit:read` closes too: Activity records carry copies of events and messages.
+- The check runs on every agent request, so it applies to existing connections and needs no reconnect.
+  A scheduled agent with an exact grant keeps reads only while it is narrowed.
+- `get_nohmi_context` lists `access.withheldWorkspaces`, and refusals say that reconnecting won't help.
+- Sync, the app, notifications and the person's own sessions are unchanged.
+- It does not erase what agents already wrote from Google data: memories, tasks, run summaries and chat.
+
+To turn it on, set the variable in the API environment and restart the API. Turn it off the same way.
+
 ## Interactive boundary
 
 The Mac Mini's nginx gateway behind Cloudflare Tunnel uses 60-second proxy read and send timeouts.
@@ -66,7 +97,7 @@ trigger commit together. Connector callbacks do not launch in-memory fire-and-fo
 
 Google and X authorization starts use a random hashed state and S256 PKCE. The encrypted verifier,
 exact redirect URI, selected capabilities, safe return path, and thirty-minute expiry live in one
-durable attempt row before the browser leaves nohmi. A callback claims that attempt atomically and is
+durable attempt row before the browser leaves nohmi. Finishing claims that attempt atomically and is
 idempotent under provider or browser replay. An authenticated outcome read atomically closes a
 processing claim that outlives its two-minute provider window, so process loss becomes a retryable
 failure instead of leaving the browser pending indefinitely.
@@ -74,11 +105,18 @@ failure instead of leaving the browser pending indefinitely.
 Token exchange uses the redirect URI stored with that authorization attempt. An in-flight callback
 therefore remains valid while a rolling deployment changes the configured URI for new attempts.
 
-Every callback branch returns a `303` to an allowlisted nohmi path with cache disabled, a no-referrer
-policy, and either an opaque attempt UUID or the fixed `restart_required` result. Provider error
-text, response bodies, codes, scopes, identities, state, and PKCE material never enter a redirect,
-public response, account description, or log. Authenticated clients can read only the provider,
-status, retryability, and connected account UUID for their own attempt for twenty-four hours.
+A callback knows no signed-in person, so it claims nothing. It returns a `303`, with cache disabled
+and a no-referrer policy, to `/settings/connections/finish` with the provider's one-use answer: its
+state and either its code or its error code. A malformed callback goes to the fixed
+`restart_required` result instead. That address is the only one that carries an answer, and neither
+the gateway nor the web server logs it.
+
+The app then finishes through `POST /v1/connectors/authorization-attempts/finish`. The attempt is
+claimed only for the signed-in person who started it; anyone else gets a `404`. The answer to that
+request is an allowlisted nohmi path with an opaque attempt UUID. Provider error text, response
+bodies, scopes, identities and PKCE material never enter a redirect, public response, account
+description, or log. Authenticated clients can read only the provider, status, retryability, and
+connected account UUID for their own attempt for twenty-four hours.
 
 Google enables a selected capability only when the token response contains every authority needed
 for that capability. Partial consent closes as `permission_incomplete` without creating, changing,
@@ -158,7 +196,10 @@ Every caller, including manual and triggered requests, honors that reservation a
 failure, projection rollback, or process interruption. Failed attempts retain the persisted retry
 deadline for every caller, including a provider's longer rate-limit deadline. Shutdown renews the
 cooldown from interruption time before releasing the claim, even after a long Mail attempt.
-Each projected batch and continuation then commit together under that same fence. Pending Mail
+Each projected batch and continuation then commit together under that same fence. A mailbox, star
+or read change confirmed after the provider read began outranks that read, unless the read brings a
+newer message. Reading an unchanged conversation keeps its revision, so open lists and prepared
+replies stay valid. Pending Mail
 health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
 than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
 message was read and only older history is left. The new timestamp commits with the batch. A
@@ -189,6 +230,16 @@ new UID into a historical page, only the next live read may insert it. A durable
 keeps coverage partial until that read, including when UIDNEXT is missing. Changed UIDVALIDITY
 restarts only that folder. A missing source or short page fails the pass without advancing the
 checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
+
+An IMAP message gets a new UID when it moves. A flag change or a move back, such as Undo after an
+archive, finds the message by its Message-ID in the folder it went to. A message that is nowhere
+fails as not found.
+
+A folder that holds fewer messages than its arrivals explain lists every UID it still has, and a
+folder that was never compared does so once. The projection takes a stored conversation whose UID is
+gone out of its folder and clears its star and unread mark. One that left Trash, Spam or Drafts is
+deleted. Other copies stay readable, because tasks can point at them. A failed or short list proves
+nothing, so the folder is compared again after its next change.
 
 Historical pages project searchable threads, messages and attachment locators in the same
 transaction as the checkpoint. They reconcile existing Calendar evidence when attachments
@@ -322,10 +373,10 @@ const allowed = {
   "packages/connectors/src/google.ts": "3dcc37984998a524cd389592a723100ae52eb95b",
   "packages/connectors/src/icloud.ts": "bc134af09d95588b165ff66512054724a3f21af5",
   "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
-  "apps/api/src/connector-service.ts": "79c5ae51d44a8620f60b268ac11a50ed03160268",
-  "apps/api/src/mail-service.ts": "c58c62c4aea3a472cb6d07a26185c30c4482a50e",
-  "apps/api/src/mail-managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
-  "apps/api/src/mail-ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
+  "apps/api/src/connectors/service.ts": "79c5ae51d44a8620f60b268ac11a50ed03160268",
+  "apps/api/src/mail/service.ts": "c58c62c4aea3a472cb6d07a26185c30c4482a50e",
+  "apps/api/src/mail/managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
+  "apps/api/src/mail/ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
   "packages/domain/src/mail-ingest.ts": "8b7214454cdd83a5ba59e71ee5652685c82929bf",
   "packages/domain/src/finance/mail-accounts.ts": "93d8f110c2e993fc11c0f82e85c2ee2f4eecbdfc",
   "apps/api/src/finance/mail-accounts-service.ts": "d487bace1038f1a4ab9519e9aa30e946eaf9cb31",
@@ -362,7 +413,7 @@ event downgrade and queued discovery separately.
 
 ```sh
 pnpm exec vitest run packages/connectors/src/mail-checkpoint-rollback.test.ts --maxWorkers=1
-pnpm exec vitest run apps/api/src/mail-ingest-outbox.integration.test.ts \
+pnpm exec vitest run apps/api/src/mail/ingest-outbox.integration.test.ts \
   apps/api/src/finance/mail-accounts-service.integration.test.ts \
   -t 'integrates historical suppression|keeps old queued discovery|replays a historical unproven' \
   --maxWorkers=1 --testTimeout=30000 --hookTimeout=240000

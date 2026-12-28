@@ -12,7 +12,7 @@
 ## The workspace model
 
 nohmi is a personal harness: the context, tools, and controls built around a person whose life
-increasingly happens through digital systems. It unifies fragmented provider data into four understandable workspaces, gives the person
+increasingly happens through digital systems. It unifies fragmented provider data into understandable workspaces, gives the person
 simple first-party interfaces for direct control, and gives authorized agents consistent tools for
 understanding, triaging, and resolving work on the person's behalf.
 
@@ -25,8 +25,8 @@ learn the nohmi contract once instead of repeatedly interpreting Gmail, iCloud, 
 provider's incidental vocabulary. Normalization reduces entropy for models without discarding the
 provider identity, capability, revision, or evidence needed for faithful reconciliation.
 
-Today is the cross-workspace operating surface, not a fifth workspace. It presents the small set of
-commitments, decisions, exceptions, and completed work that matter now without flattening the four
+Today is the cross-workspace operating surface, not a workspace. It presents the small set of
+commitments, decisions, exceptions, and completed work that matter now without flattening the
 workspace models into one generic record type.
 
 Today answers “what needs me today, and is everything else fine?” It owns no domain
@@ -40,7 +40,7 @@ added. See [master design 6.2](master-design.md#62-today-the-daily-operating-sur
 
 ## Workspace choice and access
 
-One app serves the authorized subset of Mail, Tasks, Calendar and Finances. Hide and restore
+One app serves the authorized subset of Mail, Tasks, Calendar, Finances and Notes. Hide and restore
 a workspace without changing access. Enforce role and grant restrictions on every surface.
 Use [the approved workspace defaults](master-plan.md#workspace-defaults) and
 [effective autonomy](workspace-stewardship.md#effective-autonomy) in each domain.
@@ -82,6 +82,7 @@ Banking actions such as transferring money or paying a bill stay with the instit
 | Tasks | Become the person's authoritative working system for captured commitments after importing them from external providers. | No commitment is unprocessed, incorrectly placed, stale, infeasible, or disconnected from the goals and context that give it meaning. |
 | Calendar | Unify the person's time across accounts and make nohmi the primary place to view, create, change, and reason about events. | Conflicts, invitations, duplicate events, missing buffers, overload, and other decisions are resolved or explicitly waiting for the person. |
 | Finances | Unify financial accounts into an understandable budget, cash-flow, balance, transaction, and net-worth system. | Posted activity is reconciled and understood, plans reflect current evidence and priorities, risks are visible, and irreducible questions are queued. |
+| Notes | Hold what the person writes in pages of any shape, with real records from the other workspaces on them. | The person's words are theirs alone. Titles, links and fields are filled in with Undo, and merging pages is asked first. |
 
 ## Shared interfaces
 
@@ -232,8 +233,8 @@ The one toast offers Undo. An email with no text shows its files in place of an 
 
 ### New senders
 
-The first mail from someone the person has never corresponded with asks one yes/no question at
-the top of the inbox: “Pat is new. Let them in?”. It is swipeable and has Undo. No keeps that
+The first mail from someone the person has never corresponded with asks one yes/no question on
+Mail's Decisions page: “Let Pat in?”. It is swipeable and has Undo. Screen out keeps that
 sender out of the sorted inbox without deleting any mail; the answer can be reversed under
 Settings → Mail → New senders. People the person has written to, addresses whose first message is
 older than fourteen days and machine-style senders are never screened. Screening is a plain rule
@@ -290,9 +291,9 @@ sends mail or changes anything at the provider. Agents read the same state with
 
 ### Manage Mail
 
-After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail agent, the inbox menu offers **Add an agent**. Person-facing Mail text says “agent”: no screen, toast, accessibility label or notification says inbox upkeep, host, subscription host or Manage Mail. Those remain internal names in code, APIs and agent instructions. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
+After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone it lies over the blurred list, under the page's drawing, and stays short. The header's X dismisses it and turns back into the menu, whose first row shows it again. Without an active Mail agent, the inbox menu offers **Add an agent**. Person-facing Mail text says “agent”: no screen, toast, accessibility label or notification says inbox upkeep, host, subscription host or Manage Mail. Those remain internal names in code, APIs and agent instructions. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
 
-Decisions live in their own tab. Users can create a list from the filter row or hold a list to rename it, edit its details, or change who manages it. Turning off agent management preserves membership and reserves edits for the owner.
+Decisions live in their own tab, which also asks about new senders. Users can create a list from the filter row or hold a list to rename it, edit its details, or change who manages it. Turning off agent management preserves membership and reserves edits for the owner.
 
 On iPhone, the conversation view and account selection are independent and together read as a sentence, such as “All conversations across all inboxes.” The native tab bar orders Decisions, Inbox and Chat first, with Compose as a separate action. The Decisions tab brings
 review cards, saved lists, and agent conversations together.
@@ -312,10 +313,10 @@ an overdue follow-up brings the thread back. Receipts, deliveries, and promotion
 quietly; exceptional action or a consequential deadline can supersede the routine classification.
 
 Each decision explains why it matters, links to the evidence, and can offer several distinct replies
-in the person's voice. The person can switch candidates, edit one, or write and send their own reply
-inside the card. Unknown details can be filled inline with text, date, or time fields or an original
+in the person's voice. Tapping the letter on the card opens all of it, where the person can switch
+candidates, edit one, or write and send their own reply. Unknown details can be filled inline with text, date, or time fields or an original
 phrase. Sending requires a complete reviewed reply for current evidence and recipients. Chat can
-reference a specific decision and request another candidate. On iPhone, the hand tab shows the number of pending Mail decisions and hides the badge when the queue clears. Mail presents one decision at a time. The Decisions page stays fixed while longer cards can be read inside the deck. A header menu opens review lists and settings. Previous and next let the person browse without answering. Mail’s Chat tab uses the dedicated Mail subscription host, transcript, and draft. The conversation menu attaches the thread to a Mail chat draft. The person can remove it, send it alone, or include a note. A sent reference opens the source thread. Discussion and pending-decision icons appear in the inbox, while an agent message-read timestamp appears only inside the reader. Radio tabs show the reply choices above the draft, including Write my own. Switching choices preserves edits. The footer holds Send and the configurable left-swipe action. Swiping right sends the displayed reply, and swiping left applies the selected deferral or disposition. Snoozing defaults to tomorrow, supports a chosen number of local calendar days, and
+reference a specific decision and request another candidate. On iPhone, the hand tab shows the number of pending Mail decisions and hides the badge when the queue clears. Mail presents one decision at a time, in the [card every workspace uses](../design/decisions.md), and the page scrolls as one. Review lists are with the mailboxes, and their settings in Mail settings. Mail’s Chat tab uses the dedicated Mail subscription host, transcript, and draft. The conversation menu attaches the thread to a Mail chat draft. The person can remove it, send it alone, or include a note. A sent reference opens the source thread. Discussion and pending-decision icons appear in the inbox, while an agent message-read timestamp appears only inside the reader. The reply sheet shows the choices above the draft, including Write my own. Switching choices preserves edits. The card holds Not now and Send. Send waits ten seconds with Undo before anything leaves. Swiping right does the same as Send and swiping left the same as Not now; the other deferrals and dispositions are in the card's menu. Snoozing defaults to tomorrow, supports a chosen number of local calendar days, and
 preserves edits. A new consequence that cannot wait breaks that snooze. The secondary permanent
 dismissal applies to that decision. Repeated similar dismissals may prompt a suggested preference
 that only takes effect after acceptance.
@@ -521,6 +522,35 @@ investment analysis, auditing, and coaching without claiming professional creden
 - Explain relevant expert information and tradeoffs so the person can choose their priorities;
   never move money, trade, pay bills, file returns, invent facts, or let confidence replace
   authority.
+
+## Notes
+
+Notes holds what the person writes. **A page owns its words and points at everything else**: a task,
+event, project, goal, email or account on a page is that record as it is now, never a copy. Memory is
+what nohmi believes about the person; Notes is what they wrote. The [spec](../specs/notes-workspace.md)
+has the storage, editor, code and privacy decisions.
+
+### Goal
+
+- Open Notes, press + and write. No title, folder or template comes first.
+- Find every page about a record from the record itself.
+- Give pages of one kind the same fields when that helps, and never require it.
+
+### Direct interface
+
+- One block editor on iPhone, web and Mac, with Markdown marks, `/` and a Markdown view.
+- Pages inside pages, and collections as a list, table or board.
+- Markdown and HTML in and out. HTML, CSS, JavaScript and TypeScript run only when the person presses
+  Run, apart from nohmi's own page.
+- Page history, Trash, and pages hidden from agents.
+
+### Agent interface
+
+- Search, read, create and edit pages in Markdown by block id, and list the pages about a record.
+- A hidden page, and everything under it, does not exist for an agent. Only the person can change that.
+- An agent moves pages to Trash and never deletes them forever.
+- Upkeep is a target, not shipped: it may title, link and fill fields with Undo, and never changes the
+  person's words.
 
 ## Cross-workspace behavior
 

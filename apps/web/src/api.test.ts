@@ -48,31 +48,6 @@ afterEach(() => {
 });
 
 describe("web API adapter", () => {
-  it("uses browser cookie auth and formats errors", async () => {
-    vi.stubEnv("VITE_API_BASE_URL", "");
-    const fetch = vi.fn(async () => Response.json({ sessionToken: "sess_browser", user }));
-    vi.stubGlobal("fetch", fetch);
-    const { api, apiBaseUrl, errorMessage, isUnauthorized } = await import("./api.js");
-    const { ApiClientError } = await import("@personal-os/api-client");
-
-    await expect(api.login({ email: user.email, password: "LocalTestOnly123!" })).resolves.toEqual(
-      user,
-    );
-    expect(localStorage.getItem("personal-os.desktop-session")).toBeNull();
-    expect(errorMessage(new Error("Readable"))).toBe("Readable");
-    expect(errorMessage({ reason: "opaque" })).toBe("Something went wrong. Please try again.");
-    expect(
-      isUnauthorized(new ApiClientError({ code: "unauthorized", message: "No", status: 401 })),
-    ).toBe(true);
-    expect(
-      isUnauthorized(new ApiClientError({ code: "forbidden", message: "No", status: 403 })),
-    ).toBe(false);
-    expect(isUnauthorized(new Error("unauthorized"))).toBe(false);
-    expect(apiBaseUrl(undefined, false)).toBe(window.location.origin);
-    expect(apiBaseUrl(undefined, true)).toBe("https://api.nohmi.xyz");
-    expect(apiBaseUrl("https://configured.test", false)).toBe("https://configured.test");
-  });
-
   it("honors an explicitly configured API origin in the browser", async () => {
     vi.stubEnv("VITE_API_BASE_URL", "https://api.personal-os.test");
     const fetch = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>

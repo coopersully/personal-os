@@ -1,8 +1,11 @@
 import { type AppearanceIcon, suggestAppearanceIcon } from "@personal-os/domain";
 import { Children, isValidElement, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
 import { MeterFill } from "../../components/motion";
+import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import { tabular, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { lookIcons } from "../appearance/record-icon";
@@ -125,6 +128,7 @@ export function SheetRow({
   accessibilityLabel,
   accessibilityHint,
   onPress,
+  hold,
 }: {
   title: string;
   detail?: string | null | undefined;
@@ -137,8 +141,11 @@ export function SheetRow({
   accessibilityLabel?: string;
   accessibilityHint?: string;
   onPress?: (() => void) | undefined;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[] | undefined;
 }) {
   const t = useTheme();
+  const { props: holding, menu, held } = useHoldMenu(title, hold);
   const body = (
     <View
       style={{
@@ -192,15 +199,19 @@ export function SheetRow({
   );
   if (!onPress) return body;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityHint={accessibilityHint}
-      onPress={onPress}
-      style={({ pressed }) => (pressed ? { backgroundColor: t.pressed } : undefined)}
-    >
-      {body}
-    </Pressable>
+    <>
+      <RowPressable
+        {...holding}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityHint={accessibilityHint}
+        onPress={onPress}
+        style={({ pressed }) => (pressed || held ? { backgroundColor: t.pressed } : undefined)}
+      >
+        {body}
+      </RowPressable>
+      {menu}
+    </>
   );
 }
 

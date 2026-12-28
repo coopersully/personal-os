@@ -1,6 +1,7 @@
 import { calendarDefaultView, compactCalendarWidth } from "@personal-os/client-features/calendar";
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { HeaderRoom } from "../../components/header-room";
 import {
   browserCalendarDay,
   browserCalendarDestination,
@@ -12,6 +13,7 @@ import {
 import { useCalendarLayoutPreferences } from "../../features/calendar/data";
 import { CalendarEventRecord } from "../../features/calendar/event-detail";
 import { BrowserCalendarGrid } from "../../features/calendar/grid.web";
+import { rememberOccurrence } from "../../features/calendar/opened-occurrence";
 import { CalendarEventNavigation } from "../../features/calendar/ui";
 import { CalendarScreen } from "../../features/calendar/workspace";
 import { useTheme } from "../../theme";
@@ -48,7 +50,10 @@ export default function BrowserCalendar() {
   const waiting = !layout || (grid && destination.weekends === undefined && !preferences.ready);
   return (
     <CalendarEventNavigation.Provider
-      value={(row) => navigate(browserCalendarEventHref(destination, row))}
+      value={(event) => {
+        rememberOccurrence(event);
+        navigate(browserCalendarEventHref(destination, event));
+      }}
     >
       {eventId ? (
         <View style={{ flex: 1 }}>
@@ -56,11 +61,18 @@ export default function BrowserCalendar() {
             accessibilityRole="button"
             accessibilityLabel="Close event"
             onPress={close}
-            style={{ padding: 12 }}
+            style={{
+              alignSelf: "flex-start",
+              minHeight: 44,
+              justifyContent: "center",
+              padding: 12,
+            }}
           >
-            <Text style={{ color: theme.ink }}>Close event</Text>
+            <Text style={{ color: theme.ink }}>Back to Calendar</Text>
           </Pressable>
-          <CalendarEventRecord key={eventId} id={eventId} close={close} />
+          <HeaderRoom value={0}>
+            <CalendarEventRecord key={eventId} id={eventId} close={close} />
+          </HeaderRoom>
         </View>
       ) : waiting || !layout ? (
         <ActivityIndicator

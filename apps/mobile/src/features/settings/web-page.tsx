@@ -2,6 +2,7 @@ import { type Href, Redirect, router, useLocalSearchParams, usePathname } from "
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { BackLink } from "../../components/back-link";
+import { HeaderRoom, useHeaderRoom } from "../../components/header-room";
 import type { IconName } from "../../components/icons";
 import { SettingsAccentProvider, type SettingsWorkspace } from "../../components/settings-accent";
 import { useWorkspaceAccess } from "../../navigation/access";
@@ -16,8 +17,11 @@ import {
   RitualTemplateEditor,
 } from "../rituals/settings";
 import { isDesktopHost } from "../shell/desktop-host";
+import { leavePage } from "../shell/leave-page";
+import { WebPage } from "../shell/web-page";
 import { ActivitySettingsScreen } from "./activity";
-import { AgentAccessScreen, AgentsSettingsScreen, ConnectedAgentsScreen } from "./agents";
+import { AgentReachScreen } from "./agent-reach";
+import { AgentsDeskScreen } from "./agents-overview";
 import { ConnectionsSettingsScreen } from "./connections";
 import { SettingsHome } from "./home";
 import {
@@ -64,17 +68,16 @@ const browserHrefs: Readonly<Partial<Record<SettingsDestinationId, string>>> = {
   calendar: "/settings?page=calendar",
   finances: "/settings?page=finances",
   agents: "/settings?page=connections&subpage=agent-settings",
+  devices: "/settings/devices",
+  "cloud-storage": "/settings/cloud-storage",
   texting: "/settings?page=texting",
+  guide: "/settings/guide",
   tour: "/settings/workspace-tour",
 };
 
-/**
- * Settings pages Expo has no screen for; the compatibility web host renders them. The Mac app
- * keeps its desktop pages there too.
- */
-function webHostPages(): readonly { label: string; page: string; icon: IconName }[] {
-  // In a browser the web page sends Wallpaper to Profile and Pet and Notifications to Desktop
-  // App (inventory W-23), so only Desktop App is listed there.
+/** The Mac app's own Settings pages, which the web host draws inside this frame. */
+function desktopAppPages(): readonly { label: string; page: string; icon: IconName }[] {
+  // A browser has only the download page; the others lead to it.
   return isDesktopHost()
     ? [
         { label: "Desktop App", page: "desktop", icon: "home" },
@@ -92,14 +95,16 @@ const workspaceOf = (id: SettingsDestinationId | undefined): SettingsWorkspace |
 /** The searchable Settings list beside a browser Settings page. */
 function SettingsList({ selected }: { selected?: SettingsDestinationId | undefined }) {
   const t = useTheme();
+  const room = useHeaderRoom();
   const [query, setQuery] = useState("");
+  const { page: openPage } = useLocalSearchParams<{ page?: string }>();
   const access = useWorkspaceAccess();
   const available = Object.keys(browserHrefs) as SettingsDestinationId[];
   const rows = searchSettings(
     query,
     available.filter((id) => opensSettings(access, id)),
   );
-  const extra = webHostPages().filter(
+  const extra = desktopAppPages().filter(
     (page) =>
       access.opens(`/settings?page=${page.page}`) &&
       page.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
@@ -122,8 +127,8 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
       role="navigation"
       aria-label="Settings"
       keyboardShouldPersistTaps="handled"
-      style={{ width: 300, flexGrow: 0 }}
-      contentContainerStyle={{ padding: 16, gap: 20 }}
+      style={{ width: 300, flexGrow: 0, ...room.up, ...room.clear }}
+      contentContainerStyle={{ padding: 16, paddingTop: room.top + 16, gap: 20 }}
     >
       <SettingsSearch value={query} onChangeText={setQuery} />
       {settingsGroups.map((group) => {
@@ -133,12 +138,15 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
           return section(group, [
             ...groupRows.map((row) => <ListRow key={row.id} row={row} selected={selected} />),
             ...extra.map((page) => (
-              <SettingsRow
-                key={page.page}
-                label={page.label}
-                icon={page.icon}
-                onPress={() => router.push(`/settings?page=${page.page}` as Href)}
-              />
+              <CurrentRow key={page.page} current={page.page === openPage}>
+                <SettingsRow
+                  label={page.label}
+                  icon={page.icon}
+                  onPress={() =>
+                    leavePage(() => router.push(`/settings?page=${page.page}` as Href))
+                  }
+                />
+              </CurrentRow>
             )),
           ]);
         }
@@ -153,6 +161,19 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
   );
 }
 
+/** One row of the list, marked while its page is open. */
+function CurrentRow({ current, children }: PropsWithChildren<{ current: boolean }>) {
+  const t = useTheme();
+  return (
+    <View
+      aria-current={current ? "page" : undefined}
+      style={current ? { backgroundColor: t.line } : undefined}
+    >
+      {children}
+    </View>
+  );
+}
+
 function ListRow({
   row,
   selected,
@@ -160,20 +181,17 @@ function ListRow({
   row: ReturnType<typeof searchSettings>[number];
   selected: SettingsDestinationId | undefined;
 }) {
-  const t = useTheme();
   const href = browserHrefs[row.id];
   return (
-    <View
-      aria-current={row.id === selected ? "page" : undefined}
-      style={row.id === selected ? { backgroundColor: t.line } : undefined}
-    >
+    <CurrentRow current={row.id === selected}>
       <SettingsRow
         label={row.label}
         icon={row.icon}
         workspace={workspaceOf(row.id) ?? undefined}
-        onPress={() => href && router.push(href as Href)}
+        selected={row.id === selected}
+        onPress={() => href && leavePage(() => router.push(href as Href))}
       />
-    </View>
+    </CurrentRow>
   );
 }
 
@@ -187,6 +205,9 @@ export function SettingsWebFrame({
 }: PropsWithChildren<{ selected?: SettingsDestinationId | undefined }>) {
   const t = useTheme();
   const { width } = useWindowDimensions();
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
+  // A page of the guide leads back to its contents, so a second way back above it is one too many.
+  const inGuide = selected === "guide" && !!topic;
   const content = (
     <SettingsAccentProvider workspace={workspaceOf(selected)}>
       <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
@@ -201,14 +222,16 @@ export function SettingsWebFrame({
     );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
-      <View style={{ paddingHorizontal: 16 }}>
-        <BackLink
-          label="Settings"
-          accessibilityLabel="Back to Settings"
-          onPress={() => router.push("/settings")}
-        />
-      </View>
-      {content}
+      {inGuide ? null : (
+        <View style={{ paddingHorizontal: 16 }}>
+          <BackLink
+            label="Settings"
+            accessibilityLabel="Back to Settings"
+            onPress={() => leavePage(() => router.push("/settings"))}
+          />
+        </View>
+      )}
+      <HeaderRoom value={0}>{content}</HeaderRoom>
     </View>
   );
 }
@@ -221,13 +244,11 @@ function TargetScreen({ target }: { target: ExpoSettingsTarget }) {
     case "connections":
       return <ConnectionsSettingsScreen />;
     case "agent-settings":
-      return <AgentsSettingsScreen />;
-    case "agent-connections":
-      return <ConnectedAgentsScreen />;
+      return <AgentsDeskScreen />;
     case "security":
       return <SecuritySettingsScreen />;
     case "workspace-access":
-      return <AgentAccessScreen />;
+      return <AgentReachScreen />;
     case "invitations":
       // The web page sends an account that cannot invite back to Profile (inventory W-23).
       return state.user && state.user.canManageInvitations !== true ? (
@@ -261,6 +282,8 @@ function TargetScreen({ target }: { target: ExpoSettingsTarget }) {
       return <FinanceSettingsScreen />;
     case "texting":
       return <TextingSettingsScreen />;
+    case "desktop-app":
+      return state.user ? <WebPage user={state.user} /> : null;
     case "redirect":
       return <Redirect href={target.href as Href} />;
   }
@@ -278,6 +301,9 @@ export function SettingsWebPage() {
   const target = expoSettingsTarget(search);
   if (!search && width < wideSettingsWidth) return <SettingsHome />;
   if (!target) return <SettingsHome />;
+  // Agents is a page of its own, as wide as the window, with no Settings list beside it.
+  if (target.screen === "agent-settings" || target.screen === "workspace-access")
+    return <TargetScreen key={search} target={target} />;
   return (
     <SettingsWebFrame selected={settingsTargetOwner(target)}>
       {/* A new page starts fresh; the list beside it keeps its search. */}
@@ -314,6 +340,8 @@ export function SettingsWebAddress({
 /** `/settings/[section]` in the browser. */
 export function SettingsWebSection() {
   const { section } = useLocalSearchParams<{ section: string }>();
+  // These are as wide as the window, like Agents.
+  if (section === "devices" || section === "cloud-storage") return <SettingsScreen />;
   return (
     <SettingsWebAddress selected={section as SettingsDestinationId} routeParams={["section"]}>
       <SettingsScreen />

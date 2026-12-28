@@ -4,6 +4,8 @@ import { Pressable, ScrollView, Text, TextInput, type TextInputProps, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppToaster } from "../../components/app-toaster";
 import { Chevron } from "../../components/chevron";
+import { FormFeedback, usePressFeedback } from "../../components/feedback-places";
+import { answering } from "../../components/feedback-store";
 import { formSaveGap, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
@@ -38,12 +40,15 @@ export function CreateButton({
   onPress: () => void;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={disabled || feedback.busy}
+      onPress={feedback.press(onPress)}
       style={({ pressed }) => ({
         alignSelf: "flex-end",
         minHeight: 52,
@@ -51,11 +56,11 @@ export function CreateButton({
         paddingHorizontal: 24,
         justifyContent: "center",
         backgroundColor: t.tasks,
-        opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+        opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.8 : 1,
       })}
     >
       <Text maxFontSizeMultiplier={1.6} style={{ color: t.white, fontSize: 17, fontWeight: "600" }}>
-        {label}
+        {feedback.label}
       </Text>
     </Pressable>
   );
@@ -107,14 +112,18 @@ export function CreatePage({
         pointerEvents="box-none"
         style={{
           position: "absolute",
+          left: 18,
           right: 18,
           bottom,
-          borderRadius: 26,
-          // A button that waits is faint: the form under it must not show through.
-          backgroundColor: t.canvas,
+          alignItems: "flex-end",
         }}
       >
-        <CreateButton {...action} />
+        <FormFeedback solid>
+          {/* A button that waits is faint: the form under it must not show through. */}
+          <View style={{ borderRadius: 26, backgroundColor: t.canvas }}>
+            <CreateButton {...action} />
+          </View>
+        </FormFeedback>
       </View>
       <AppToaster editor />
     </View>
@@ -139,6 +148,7 @@ export function BigInput({ label, ...props }: TextInputProps & { label: string }
       scrollEnabled={false}
       maxFontSizeMultiplier={1.6}
       {...props}
+      onChangeText={answering(props.onChangeText)}
       style={{
         color: t.ink,
         fontSize: 28,

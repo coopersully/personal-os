@@ -8,7 +8,7 @@
 
 ## C1 · Capture and import
 
-**Tasks and commitments · December 18 · In progress.** The create retry key alone reused one Task across two source accounts on `c193d15b4`. The [import service](../../../apps/api/src/task-import-service.ts) now preserves Task and occurrence IDs across reordered retries. All 10 PostgreSQL fixture tests passed on `6a027dbb7` (identical code after rebase at `0dce630c1`), including local conflicts and revoked access. Reproduce with `node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/task-import-service.integration.test.ts`.
+**Tasks and commitments · December 18 · In progress.** The create retry key alone reused one Task across two source accounts on `c193d15b4`. The [import service](../../../apps/api/src/tasks/import-service.ts) now preserves Task and occurrence IDs across reordered retries. All 10 PostgreSQL fixture tests passed on `6a027dbb7` (identical code after rebase at `0dce630c1`), including local conflicts and revoked access. Reproduce with `node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/task-import-service.integration.test.ts`.
 
 **Group B · source heads.** All four landed on main through [#661](https://github.com/coopersully/personal-os/pull/661) on December 21. The remaining work below is still open.
 
@@ -136,7 +136,7 @@ Shared choices still need paired Calendar and Today revision checks and assignee
 
 **Tasks · December 18.** Before the rebase onto `6455c5361`, a third member’s exact-time
 query exposed the assignee’s slot. After the fix, 42 API and [MCP](../../../integration/workspace-agent/tasks.integration.test.ts)
-tests passed. The expanded [sharing suite](../../../apps/api/src/sharing-service.integration.test.ts)
+tests passed. The expanded [sharing suite](../../../apps/api/src/tasks/sharing-service.integration.test.ts)
 then passed all 15 tests, including detachment and re-entry. At `e6bc3a00b`, the mobile
 editor suite passed 60 tests and the web dialog lifecycle suite passed 9. After narrowing
 the MCP response, targeted TypeScript and the private slot regression passed. A later
@@ -162,13 +162,13 @@ the zone even when the request supplied a replacement.
 
 | Source | Behavior | Verification |
 | --- | --- | --- |
-| [C9](#c9--tasks-upkeep) `b1b035f0c` | [Weekly eligibility](../../../apps/api/src/task-eligibility.ts) withdraws reassigned picks. | [Tasks agent and MCP](../../../integration/workspace-agent/tasks-agent.integration.test.ts) |
-| C5 `72e279937` through `2961f57ed` | [Task reads and edits](../../../apps/api/src/task-service.ts) protect the planner’s private time. | [Shared Task tests](../../../apps/api/src/sharing-service.integration.test.ts) |
+| [C9](#c9--tasks-upkeep) `b1b035f0c` | [Weekly eligibility](../../../apps/api/src/tasks/eligibility.ts) withdraws reassigned picks. | [Tasks agent and MCP](../../../integration/workspace-agent/tasks-agent.integration.test.ts) |
+| C5 `72e279937` through `2961f57ed` | [Task reads and edits](../../../apps/api/src/tasks/service.ts) protect the planner’s private time. | [Shared Task tests](../../../apps/api/src/tasks/sharing-service.integration.test.ts) |
 | C5 editors `3d9d555bf` carried as `b5289a0be` | Confirm a move that releases another person’s assignment separately from saving the draft. | [Mobile editor](../../../apps/mobile/src/features/tasks/editors.test.tsx) and [web dialog](../../../apps/web/src/features/tasks/task-dialog.lifecycle.test.tsx) |
 | C5 and C9 `cb918e164` | Recheck the original owner’s pick and both planners’ Task reads after reassignment. | [Weekly pick test](../../../integration/workspace-agent/tasks-agent.integration.test.ts) from `ae6a66a41` with MCP response checks from `1c3abe055` |
-| [C6](#c6--evidence-and-collaboration) `d9c301747` | [Project invitations](../../../apps/api/src/sharing-service.ts) recheck access and capacity during joins. | [Concurrent invitations](../../../apps/api/src/sharing-service.edges.integration.test.ts) |
-| [C6](#c6--evidence-and-collaboration) `9e20c045b` | [Completion checks](../../../apps/api/src/tasks-agent-service.ts) reject elapsed events, manual reopens and ineligible assignments. | [Close-outs and Undo](../../../integration/workspace-agent/tasks-agent.integration.test.ts) |
-| [C8](#c8--reuse-a-project) `4b1efb322` | [Prerequisite evaluation](../../../apps/api/src/task-dependencies.ts) uses a viewer’s Project snapshot. | [Dependency fixtures](../../../apps/api/src/task-dependencies.test.ts) |
+| [C6](#c6--evidence-and-collaboration) `d9c301747` | [Project invitations](../../../apps/api/src/tasks/sharing-service.ts) recheck access and capacity during joins. | [Concurrent invitations](../../../apps/api/src/tasks/sharing-service.edges.integration.test.ts) |
+| [C6](#c6--evidence-and-collaboration) `9e20c045b` | [Completion checks](../../../apps/api/src/tasks/agent-service.ts) reject elapsed events, manual reopens and ineligible assignments. | [Close-outs and Undo](../../../integration/workspace-agent/tasks-agent.integration.test.ts) |
+| [C8](#c8--reuse-a-project) `4b1efb322` | [Prerequisite evaluation](../../../apps/api/src/tasks/dependencies.ts) uses a viewer’s Project snapshot. | [Dependency fixtures](../../../apps/api/src/tasks/dependencies.test.ts) |
 | [C2](#c2--complete-the-task-editor-and-views) `26a1f4722` | [Web batch recovery](../../../apps/web/src/features/tasks/workspace-actions.ts) drops inaccessible rows after access loss. | [Workspace tests](../../../apps/web/src/features/tasks/workspace-page.test.tsx) |
 
 The original move could release an assignment and reservation before a separate update
@@ -192,7 +192,7 @@ to supply live prerequisite revisions. Only [Calendar P2](03-intelligent-plannin
 can confirm a hold.
 
 **Calendar and Today handoff.** While holding the source Task lock, require
-[`receivesDueAlert(viewerId)`](../../../apps/api/src/task-sharing-access.ts), `kind = 'task'`
+[`receivesDueAlert(viewerId)`](../../../apps/api/src/tasks/sharing-access.ts), `kind = 'task'`
 and `deletedAt IS NULL`. Pending decisions require an open task at the expected revision.
 For Undo of an accepted decision, recheck the current audience and the revision produced
 by acceptance. Today `5b9e7f288` uses
@@ -285,7 +285,7 @@ into both fields, the deadline clash notice, and evening and Upcoming-by-day mov
 
 ## C8 · Reuse a project
 
-**Tasks · December 18.** Five [dependency tests](../../../apps/api/src/task-dependencies.test.ts)
+**Tasks · December 18.** Five [dependency tests](../../../apps/api/src/tasks/dependencies.test.ts)
 passed locally on fixtures based on `6455c5361`, including opposite completion orders,
 reopening and lost access. Run `pnpm exec vitest run --maxWorkers=1 apps/api/src/task-dependencies.test.ts`.
 The C9 read fixture assumes a Project-wide sequence for changes to links, state and access.

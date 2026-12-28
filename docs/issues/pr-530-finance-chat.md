@@ -65,7 +65,7 @@ source data or enable generic claims based only on a completed scan.
 - Compared all 19 main migration tags, timestamps and SQL files with main at `409f1dad`.
   Parent author SQL is byte-identical to `07182f21`. Both appended snapshot links and
   table deltas matched. The earlier unbounded draft SQL was replaced in the new 0188 slot.
-- `pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts packages/database/src/{schema.ts,baseline-migrations.integration.test.ts}` passed all four files.
+- `pnpm exec biome check apps/api/src/finance/channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts packages/database/src/{schema.ts,baseline-migrations.integration.test.ts}` passed all four files.
   `pnpm --filter @personal-os/database typecheck` and `pnpm --filter @personal-os/api build` passed.
 - Published implementation `d331ce7e` in the existing draft. Its hosted file list matched the
   local comparison. Merged parent `6ce3139a` retaining both test suites, then `65054d9d`
@@ -76,7 +76,7 @@ source data or enable generic claims based only on a completed scan.
   the repository CI settings and one worker against isolated PostgreSQL 17.5 fixtures.
 
 ```bash
-CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/{workspace-chat,conversation,mail}.integration.test.ts packages/database/src/baseline-migrations.integration.test.ts -t 'Finance channel copy|initializes the application schema|preserves Mail messages|Shared workspace channel|verified Finance conversation transport|Mail MCP execution|Manage Mail host binding'
+CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance/channel-copy.integration.test.ts integration/workspace-agent/{workspace-chat,conversation,mail}.integration.test.ts packages/database/src/baseline-migrations.integration.test.ts -t 'Finance channel copy|initializes the application schema|preserves Mail messages|Shared workspace channel|verified Finance conversation transport|Mail MCP execution|Manage Mail host binding'
 ```
 
 - Final run on integrated parent `65054d9d` passed 15/15 selected cases in five files.
@@ -102,8 +102,8 @@ CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-cha
   unchanged. The other owner saw only their own Finance transcript. Channel reads resolved a
   shared ID by owner and workspace and rejected foreign pagination cursors.
 - [x] On the branch containing channel parent `65054d9d`,
-  `CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts`
-  passed 7/7. `pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts`
+  `CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance/channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts`
+  passed 7/7. `pnpm exec biome check apps/api/src/finance/channel-copy.integration.test.ts`
   passed. Targeted TypeScript syntactic and semantic diagnostics returned zero.
 - [x] Integrated [PR #529 — Agent channels](https://github.com/coopersully/personal-os/pull/529)
   at `3ef23d970879e5a0807b56e2f84d901e71418eac` into `3d87c38e`. The host service is
@@ -114,9 +114,9 @@ CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-cha
   The third passed both files.
 
 ```bash
-CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/mail.integration.test.ts packages/domain/src/workspace-agents.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
+CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance/channel-copy.integration.test.ts integration/workspace-agent/mail.integration.test.ts packages/domain/src/workspace-agents.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
 CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 integration/workspace-agent/conversation.integration.test.ts
-pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
+pnpm exec biome check apps/api/src/finance/channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
 ```
 
 The host rejected mismatched grants. Incompatible stored schedules stayed out of setup and

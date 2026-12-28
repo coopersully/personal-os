@@ -181,11 +181,11 @@ export function MailListFilters({
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef(new Map<string, number>());
   useEffect(() => {
-    if (selected)
-      strip.current?.scrollTo({
-        x: Math.max(0, (positions.current.get(selected) ?? 0) - 12),
-        animated: true,
-      });
+    // With no list chosen, All is the chip to show, at the start.
+    strip.current?.scrollTo({
+      x: selected ? Math.max(0, (positions.current.get(selected) ?? 0) - 12) : 0,
+      animated: true,
+    });
   }, [selected]);
   function chip(list?: ManagedMailList | { id: string; title: string; builtIn: true }) {
     const id = list?.id ?? "";

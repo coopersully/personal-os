@@ -1,10 +1,13 @@
 import {
   addCalendarEventFromMailResultSchema,
   addCalendarEventFromMailSchema,
+  agentAccessChoiceSchema,
   agentAccountLinkSchema,
   agentAccountRegistrationSchema,
   agentAccountSchema,
   agentAccountUpdateSchema,
+  answerCloudQuestionInputSchema,
+  answerComputerQuestionSchema,
   answerFinancePaydaySchema,
   answerTasksAgentItemSchema,
   appearanceKindSchema,
@@ -15,14 +18,19 @@ import {
   calendarAgentEventSchema,
   calendarConflictResultSchema,
   calendarHostScopes,
+  changeCloudFilesInputSchema,
   changeFinancePaydaySchema,
   changeMailViewSchema,
   closeOutTaskSchema,
+  computerReportSchema,
   confirmFinanceOpeningStatementInputSchema,
+  connectCloudInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
+  createCustomAutomationSchema,
   createHabitInputSchema,
   createManagedMailListSchema,
+  deleteAccountInputSchema,
   executeFinanceReviewBatchInputSchema,
   financeAgentStepsSchema,
   financeAttentionSnapshotSchema,
@@ -53,8 +61,14 @@ import {
   financeStatedDecisionsResultSchema,
   financeStatedDecisionUndoSchema,
   financeToolResultSchema,
+  finishAgentRunSchema,
+  finishAgentSetupSchema,
+  finishConnectionInputSchema,
+  finishCustomAutomationRunSchema,
+  finishCustomAutomationSetupSchema,
   habitCheckInInputSchema,
   habitSuggestionAnswerSchema,
+  hostedAgentKeys,
   idSchema,
   loadManagedMailHostSchema,
   mailInboxStatusSchema,
@@ -67,7 +81,9 @@ import {
   managedMailProfileSchema,
   managedMailStateSchema,
   morningTimeSchema,
+  pairComputerSchema,
   planWeekTasksSchema,
+  postAgentMessageSchema,
   prepareFinanceEvidenceRefreshInputSchema,
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchInputSchema,
@@ -77,17 +93,22 @@ import {
   recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
+  requestAgentSetupSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
+  runComputerActionSchema,
   savedMailViewsSchema,
   sendManagedMailDecisionSchema,
   setAppearanceInputSchema,
+  setComputerAccessSchema,
   setFinancePersonFactsInputSchema,
   specialistPromptSchema,
   specialistResultSchema,
   specialistWorkspaceSchema,
+  startAgentRunSchema,
+  startCustomAutomationRunSchema,
   suggestTaskFromMailSchema,
   surfaceCalendarConflictSchema,
   tasksAgentAnswerResultSchema,
@@ -105,6 +126,9 @@ import {
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
   undoHabitSuggestionInputSchema,
+  updateCloudAccountInputSchema,
+  updateComputerSchema,
+  updateCustomAutomationSchema,
   updateFinanceAgentStepsInputSchema,
   updateHabitInputSchema,
   updateManagedMailDecisionSchema,
@@ -119,7 +143,9 @@ import {
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
-import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import { invitationPhoneChallenge, invitationPhoneInput } from "./auth/invitation-phone.js";
+import { waitlistConfirmInput, waitlistInput } from "./auth/waitlist.js";
+import { notesOpenApiPaths } from "./notes/openapi.js";
 import {
   eraseObservationInputSchema,
   observationInputSchema,
@@ -128,7 +154,6 @@ import {
   trackerSessionStartSchema,
   trackerSessionTransitionSchema,
 } from "./routes/observations.js";
-import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
   const security = [{ bearerAuth: [] }, { cookieAuth: [] }, { sessionAuth: [] }];
@@ -156,6 +181,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     queryParameter("cursor", { minLength: 1, type: "string" }),
     queryParameter("limit", { maximum: 100, minimum: 1, type: "integer" }),
   ];
+  const recordId = {
+    in: "path",
+    name: "id",
+    required: true,
+    schema: { type: "string", format: "uuid" },
+  };
   const jsonRequest = (schema: string, required = true) => ({
     content: { "application/json": { schema: { $ref: `#/components/schemas/${schema}` } } },
     required,
@@ -223,6 +254,26 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       401: { description: "Authentication required" },
       403: { description: "Mail read authorization required" },
     },
+  });
+  const hostedAgentParameter = {
+    in: "path",
+    name: "agent",
+    required: true,
+    schema: { type: "string", enum: [...hostedAgentKeys] },
+  };
+  const automationParameter = {
+    in: "path",
+    name: "id",
+    required: true,
+    schema: { type: "string", format: "uuid" },
+  };
+  const agentOperation = (description: string, input: z.ZodType) => ({
+    security,
+    requestBody: {
+      required: true,
+      content: { "application/json": { schema: z.toJSONSchema(input, { io: "input" }) } },
+    },
+    responses: { 200: { description } },
   });
   const mailPageInput = z.toJSONSchema(mailSummaryQuerySchema, { io: "input" });
   const mailPage = {
@@ -478,8 +529,20 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccount: z.toJSONSchema(agentAccountSchema),
         AgentAccountRegistration: z.toJSONSchema(agentAccountRegistrationSchema),
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
+        AgentAccessChoice: z.toJSONSchema(agentAccessChoiceSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        AnswerCloudQuestionInput: z.toJSONSchema(answerCloudQuestionInputSchema, { io: "input" }),
+        ChangeCloudFilesInput: z.toJSONSchema(changeCloudFilesInputSchema, { io: "input" }),
+        FinishConnectionInput: z.toJSONSchema(finishConnectionInputSchema, { io: "input" }),
+        ConnectCloudInput: z.toJSONSchema(connectCloudInputSchema, { io: "input" }),
+        UpdateCloudAccountInput: z.toJSONSchema(updateCloudAccountInputSchema, { io: "input" }),
+        AnswerComputerQuestionInput: z.toJSONSchema(answerComputerQuestionSchema, { io: "input" }),
+        ComputerReport: z.toJSONSchema(computerReportSchema, { io: "input" }),
+        PairComputerInput: z.toJSONSchema(pairComputerSchema, { io: "input" }),
+        RunComputerActionInput: z.toJSONSchema(runComputerActionSchema, { io: "input" }),
+        SetComputerAccessInput: z.toJSONSchema(setComputerAccessSchema, { io: "input" }),
+        UpdateComputerInput: z.toJSONSchema(updateComputerSchema, { io: "input" }),
         SetAppearanceInput: z.toJSONSchema(setAppearanceInputSchema, { io: "input" }),
         CreateHabitInput: z.toJSONSchema(createHabitInputSchema, { io: "input" }),
         UpdateHabitInput: z.toJSONSchema(updateHabitInputSchema, { io: "input" }),
@@ -1193,13 +1256,41 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Updated profile; connection authority unchanged" } },
         },
       },
+      "/v1/agent-accounts/connections": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "List every app and key that can reach nohmi, with what each may do",
+          responses: { 200: { description: "Connected apps, the most recently used first" } },
+        },
+      },
       "/v1/agent-accounts/connections/{id}": {
+        delete: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          parameters: [taskIdParameter],
+          summary: "Sign one app out, or end one key",
+          responses: {
+            204: { description: "Its sign-in no longer works" },
+            404: { description: "It was already disconnected" },
+          },
+        },
         put: {
           security: [{ cookieAuth: [] }, { sessionAuth: [] }],
           parameters: [taskIdParameter],
           summary: "Link a connection to an account or create a separate identity",
           requestBody: jsonRequest("AgentAccountLink"),
           responses: { 200: { description: "Linked account; connection authority unchanged" } },
+        },
+      },
+      "/v1/agent-accounts/connections/{id}/access": {
+        patch: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          parameters: [taskIdParameter],
+          summary: "Set a connected app to off, read or change per area",
+          requestBody: jsonRequest("AgentAccessChoice"),
+          responses: {
+            200: { description: "The connection's access now; it applies to its next request" },
+            404: { description: "The app is no longer connected" },
+          },
         },
       },
       "/v1/workspaces/{workspace}/search": {
@@ -1239,7 +1330,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             200: {
               description:
-                "Ranked items with bounded previews, internal destinations, nextOffset, synced coverage and any unavailable review source",
+                "Ranked items with bounded previews, internal destinations, nextOffset, coverage (synced, or without_message_text when a mail search looked only at subjects, people and previews) and any unavailable review source",
             },
             400: { description: "Invalid search" },
             401: { description: "Authentication required" },
@@ -1324,7 +1415,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         },
         patch: {
           security,
-          summary: "Update preferences with optimistic concurrency; human session only",
+          summary:
+            "Update preferences with optimistic concurrency; the person or an agent they direct",
           requestBody: {
             required: true,
             content: {
@@ -1435,7 +1527,30 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/me": {
         get: { security, responses: { 200: { description: "Current user" } } },
-        patch: { security, responses: { 200: { description: "Current user updated" } } },
+        patch: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          responses: {
+            200: { description: "Current user updated" },
+            403: { description: "Changing the email needs the current password" },
+          },
+        },
+      },
+      "/v1/me/delete": {
+        post: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(deleteAccountInputSchema, { io: "input" }),
+              },
+            },
+          },
+          responses: {
+            204: { description: "Account and its data deleted" },
+            403: { description: "Wrong password, or not the person's own session" },
+          },
+        },
       },
       "/v1/setup": {
         patch: { security, responses: { 200: { description: "Account setup progress saved" } } },
@@ -1622,7 +1737,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("MorningTime"),
           responses: {
             200: { description: "Updated dashboard and morning hour" },
-            403: { description: "Human session required" },
+            403: { description: "Today access required, and not a scheduled agent" },
             409: { description: "Dashboard changed" },
           },
         },
@@ -1660,7 +1775,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("TodayMorningBriefingUpdate"),
           responses: {
             200: { description: "Updated setup state" },
-            403: { description: "Human session required" },
+            403: { description: "Today access required, and not a scheduled agent" },
           },
         },
       },
@@ -1671,7 +1786,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("TodayDecisionAlerts"),
           responses: {
             200: { description: "Updated setup state" },
-            403: { description: "Human session required" },
+            403: { description: "Today access required, and not a scheduled agent" },
           },
         },
       },
@@ -1832,6 +1947,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/weather": {
         get: { security, responses: { 200: { description: "Current weather for Today" } } },
       },
+      ...notesOpenApiPaths(security),
       "/v1/goals": {
         get: { security, responses: { 200: { description: "Goals" } } },
         post: { security, responses: { 201: { description: "Goal created" } } },
@@ -3033,7 +3149,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: { security, responses: { 200: { description: "Google authorization URL" } } },
       },
       "/v1/connectors/google/callback": {
-        get: { responses: { 303: { description: "Safe Google authorization outcome redirect" } } },
+        get: { responses: { 303: { description: "On to the app, which finishes it" } } },
       },
       "/v1/connectors/google/gmail/notifications": {
         post: {
@@ -3052,6 +3168,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             400: { description: "Malformed notification headers" },
             404: { description: "Notification route or channel unavailable" },
             503: { description: "Durable acknowledgement unavailable; provider should retry" },
+          },
+        },
+      },
+      "/v1/connectors/authorization-attempts/finish": {
+        post: {
+          security,
+          requestBody: jsonRequest("FinishConnectionInput"),
+          description:
+            "The person only. Finishes a sign-in they started at Google, Dropbox or X, and returns the app address that shows how it went.",
+          responses: {
+            200: { description: "Where to go next" },
+            404: { description: "Started from another account, or no longer available" },
           },
         },
       },
@@ -3124,7 +3252,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: { security, responses: { 200: { description: "X authorization URL" } } },
       },
       "/v1/x-bookmarks/callback": {
-        get: { responses: { 303: { description: "Safe X authorization outcome redirect" } } },
+        get: { responses: { 303: { description: "On to the app, which finishes it" } } },
       },
       "/v1/x-bookmarks/account": {
         delete: { security, responses: { 204: { description: "X connection removed" } } },
@@ -3419,11 +3547,15 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           requestBody: jsonRequest("TrackerInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Quantity and duration need a unit; yes/no and text have none.",
+          description:
+            "The person or an agent they direct. Quantity and duration need a unit; yes/no and text have none.",
           responses: {
             201: { description: "Created tracker" },
             400: { description: "Invalid tracker" },
-            403: { description: "Human session and tracking write access required" },
+            403: {
+              description:
+                "Tracking write access required; only the person can add a private tracker",
+            },
           },
         },
       },
@@ -3434,7 +3566,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
           ],
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Stops new logs; history, reads and erasure keep working.",
+          description:
+            "The person or an agent they direct. Stops new logs; history, reads and erasure keep working.",
           responses: { 200: { description: "Archived" }, 404: { description: "Unavailable" } },
         },
       },
@@ -3442,7 +3575,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: {
           security,
           description:
-            "Human-only. The icon, color and description the person chose for their lists, projects, goals, habits, rituals, calendars, Finance records and mail lists. A record without an entry uses the standard look.",
+            "The person or an agent they direct. The icon, color and description the person chose for their lists, projects, goals, habits, rituals, calendars, Finance records and mail lists. A record without an entry uses the standard look.",
           responses: { 200: { description: "Chosen appearances" } },
         },
       },
@@ -3460,10 +3593,242 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ],
           requestBody: jsonRequest("SetAppearanceInput"),
           description:
-            "Human-only. Changes only the fields given; null returns to the standard look. Never changes the calendar or account at its provider.",
+            "The person or an agent they direct. Changes only the fields given; null returns to the standard look. Never changes the calendar or account at its provider.",
           responses: {
             200: { description: "Saved appearance" },
             404: { description: "Not one of this person's records" },
+          },
+        },
+      },
+      "/v1/cloud-storage": {
+        get: {
+          security,
+          description:
+            "Every storage account with how full it is, its cost, questions and recent changes. An agent the person directs needs storage:read and sees only the accounts they turned on.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/connect": {
+        post: {
+          security,
+          requestBody: jsonRequest("ConnectCloudInput"),
+          description:
+            "The person only. Returns the provider's sign-in address for the chosen reach, from totals only to changing files.",
+          responses: { 200: { description: "Sign-in address" } },
+        },
+      },
+      "/v1/cloud-storage/callback/dropbox": {
+        get: {
+          description:
+            "Where Dropbox returns after sign-in. Always goes on to the app, which finishes the connection.",
+          responses: { 303: { description: "Back to the app" } },
+        },
+      },
+      "/v1/cloud-storage/icloud": {
+        post: {
+          security,
+          description:
+            "The person only. Adds iCloud, which one of their Macs reads the next time it reports.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/refresh": {
+        post: {
+          security,
+          description: "Asks for new readings. Nothing is read twice within two minutes.",
+          responses: { 202: { description: "On its way" } },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}": {
+        patch: {
+          security,
+          parameters: [recordId],
+          requestBody: jsonRequest("UpdateCloudAccountInput"),
+          description:
+            "The person only. What agents may do in one account, up to what the sign-in allows, or iCloud's plan size.",
+          responses: {
+            200: { description: "Cloud storage" },
+            409: { description: "Needs a sign-in that allows more" },
+          },
+        },
+        delete: {
+          security,
+          parameters: [recordId],
+          description:
+            "The person only. Forgets everything read from the account and ends the access. Files stay as they are.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}/answers": {
+        post: {
+          security,
+          parameters: [recordId],
+          requestBody: jsonRequest("AnswerCloudQuestionInput"),
+          description: "The person only. Answers a question about one account.",
+          responses: {
+            200: { description: "Cloud storage" },
+            409: { description: "Already settled" },
+          },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}/answers/{kind}": {
+        delete: {
+          security,
+          parameters: [
+            recordId,
+            { in: "path", name: "kind", required: true, schema: { type: "string" } },
+          ],
+          description: "The person only. Takes an answer back, so the question can return.",
+          responses: { 200: { description: "Cloud storage" } },
+        },
+      },
+      "/v1/cloud-storage/accounts/{id}/file": {
+        get: {
+          security,
+          parameters: [recordId, queryParameter("file", { type: "string" })],
+          description:
+            "One file's contents: text up to 200 KB, and a link that works for four hours. Opening is written to the activity log.",
+          responses: { 200: { description: "The file" } },
+        },
+      },
+      "/v1/cloud-storage/files": {
+        get: {
+          security,
+          parameters: [
+            queryParameter("q", { type: "string", maxLength: 200 }),
+            queryParameter("accountId", { type: "string", format: "uuid" }),
+            queryParameter("sort", { type: "string", enum: ["best", "largest", "oldest"] }),
+            queryParameter("offset", { type: "integer", minimum: 0 }),
+            queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+          ],
+          description: "File names across accounts. `reading` lists accounts still being read.",
+          responses: { 200: { description: "Files" } },
+        },
+      },
+      "/v1/cloud-storage/changes": {
+        post: {
+          security,
+          requestBody: jsonRequest("ChangeCloudFilesInput"),
+          description:
+            "Moves, renames or trashes up to 200 files as one request. An agent's request to trash anything waits for the person's yes.",
+          responses: {
+            202: { description: "The change, asked or on its way" },
+            403: { description: "Changes are off for this account" },
+            409: { description: "A file already has a change waiting" },
+          },
+        },
+      },
+      "/v1/cloud-storage/changes/{id}": {
+        get: {
+          security,
+          parameters: [recordId],
+          description: "How far one request got, file by file.",
+          responses: { 200: { description: "The change" } },
+        },
+      },
+      "/v1/cloud-storage/changes/{id}/answer": {
+        post: {
+          security,
+          parameters: [recordId],
+          description: "The person only. Yes sends the files to the trash and no leaves them.",
+          responses: {
+            200: { description: "Cloud storage" },
+            409: { description: "Already answered" },
+          },
+        },
+      },
+      "/v1/cloud-storage/changes/{id}/undo": {
+        post: {
+          security,
+          parameters: [recordId],
+          description: "Puts every file of one request back, within 30 days.",
+          responses: { 202: { description: "The change, being undone" } },
+        },
+      },
+      "/v1/computers": {
+        get: {
+          security,
+          description:
+            "The person's computers with vitals, storage, open and recent actions, at most one question and what happened lately. An agent they direct sees only the computers they turned on for it, and never the question or who else has access.",
+          responses: { 200: { description: "Computers" } },
+        },
+      },
+      "/v1/computers/pairings": {
+        post: {
+          security,
+          description:
+            "The person or an agent they direct. One line to run on a new computer; its code works once, for 30 minutes.",
+          responses: { 201: { description: "Setup lines" } },
+        },
+      },
+      "/v1/computers/answers": {
+        post: {
+          security,
+          requestBody: jsonRequest("AnswerComputerQuestionInput"),
+          description: "The person only. Answers the one open question about their computers.",
+          responses: {
+            200: { description: "Computers after the answer" },
+            409: { description: "Already answered, or no longer true" },
+          },
+        },
+      },
+      "/v1/computers/{id}": {
+        patch: {
+          security,
+          parameters: [recordId],
+          requestBody: jsonRequest("UpdateComputerInput"),
+          description: "The person only. Renames a computer or says whether it stays on.",
+          responses: { 200: { description: "Computers" } },
+        },
+        delete: {
+          security,
+          parameters: [recordId],
+          description: "The person only. Forgets the computer and refuses its reporter.",
+          responses: { 200: { description: "Computers" } },
+        },
+      },
+      "/v1/computers/{id}/access": {
+        put: {
+          security,
+          parameters: [recordId],
+          requestBody: jsonRequest("SetComputerAccessInput"),
+          description: "The person only. Off, Look or Run for one connected app on one computer.",
+          responses: { 200: { description: "Computers" } },
+        },
+      },
+      "/v1/computers/{id}/actions": {
+        post: {
+          security,
+          parameters: [recordId],
+          requestBody: jsonRequest("RunComputerActionInput"),
+          description:
+            "Wake, restart or clear. The person's own request starts at once. An agent needs Run on that computer: it may wake it, and anything else waits for the person's yes.",
+          responses: {
+            202: {
+              description:
+                "The action, asked or started. It is done only when a later report proves it.",
+            },
+            403: { description: "The app may only look" },
+            409: { description: "Not possible now" },
+          },
+        },
+      },
+      "/v1/computer-reports": {
+        post: {
+          requestBody: jsonRequest("ComputerReport"),
+          description:
+            "Called by the reporter on a computer with `Authorization: Computer <token>`, which opens nothing else. Answers with what that computer is asked to do.",
+          responses: { 200: { description: "Orders" }, 401: { description: "Removed" } },
+        },
+      },
+      "/v1/computer-reports/pair": {
+        post: {
+          requestBody: jsonRequest("PairComputerInput"),
+          description:
+            "Called by the setup script. Trades a one-time code for the computer's token.",
+          responses: {
+            201: { description: "Token" },
+            401: { description: "Used or expired code" },
           },
         },
       },
@@ -3479,7 +3844,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           requestBody: jsonRequest("CreateHabitInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Repeating the client-chosen ID returns the same habit.",
+          description:
+            "The person or an agent they direct. Repeating the client-chosen ID returns the same habit.",
           responses: {
             201: { description: "Created habit" },
             400: { description: "Invalid habit" },
@@ -3495,7 +3861,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("UpdateHabitInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only. A new target starts next Monday, except in the habit's first week.",
+            "The person or an agent they direct. A new target starts next Monday, except in the habit's first week.",
           responses: {
             200: { description: "Updated habit" },
             409: { description: "Changed since it was read" },
@@ -3511,7 +3877,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("HabitCheckInInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only. Logs a day of the current week, up to today. Undo with /v1/observations/trash.",
+            "The person or an agent they direct. Logs a day of the current week, up to today. Undo with /v1/observations/trash.",
           responses: {
             200: { description: "Habit with the logged day" },
             400: { description: "Invalid day or value" },
@@ -3527,7 +3893,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("HabitSuggestionAnswer"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only. Accepting rechecks progress and free time, then plans one Task. It never logs the habit.",
+            "The person or an agent they direct. Accepting rechecks progress and free time, then plans one Task. It never logs the habit.",
           responses: {
             200: { description: "Recorded answer" },
             409: { description: "Changed since it was read" },
@@ -3543,7 +3909,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("UndoHabitSuggestionInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only. Moves the planned Task to Trash and offers the suggestion again.",
+            "The person or an agent they direct. Moves the planned Task to Trash and offers the suggestion again.",
           responses: { 204: { description: "Undone" } },
         },
       },
@@ -3572,7 +3938,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("ObservationInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only direct entry. entryId and entryRevision identify the entry across retries and corrections; a retry with a changed payload conflicts.",
+            "The person or an agent they direct: a direct entry. entryId and entryRevision identify the entry across retries and corrections; a retry with a changed payload conflicts.",
           responses: {
             200: { description: "Stored observation" },
             400: { description: "Invalid value for the tracker" },
@@ -3601,7 +3967,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("EraseObservationInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only Undo. Moves an observation to Trash so it leaves history and totals; a retry is a no-op.",
+            "Undo, for the person or an agent they direct. Moves an observation to Trash so it leaves history and totals; a retry is a no-op.",
           responses: {
             200: { description: "Trashed observation" },
             404: { description: "Observation unavailable" },
@@ -3614,7 +3980,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           requestBody: jsonRequest("EraseObservationInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Returns a trashed observation with its latest value.",
+          description:
+            "The person or an agent they direct. Returns a trashed observation with its latest value.",
           responses: {
             200: { description: "Restored observation" },
             404: { description: "Observation unavailable" },
@@ -3645,7 +4012,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("TrackerSessionStartInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only. Starts timing a duration tracker in minutes on the server clock; a retried start with the same id returns the same session, and a tracker allows one open session.",
+            "The person or an agent they direct. Starts timing a duration tracker in minutes on the server clock; a retried start with the same id returns the same session, and a tracker allows one open session.",
           responses: {
             200: { description: "Session" },
             400: { description: "Not a duration tracker in minutes" },
@@ -3661,7 +4028,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ],
           requestBody: jsonRequest("TrackerSessionTransitionInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Repeating a transition that already happened is a no-op.",
+          description:
+            "The person or an agent they direct. Repeating a transition that already happened is a no-op.",
           responses: {
             200: { description: "Session" },
             404: { description: "Session unavailable" },
@@ -3677,7 +4045,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ],
           requestBody: jsonRequest("TrackerSessionTransitionInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Paused time never counts as active time.",
+          description:
+            "The person or an agent they direct. Paused time never counts as active time.",
           responses: {
             200: { description: "Session" },
             404: { description: "Session unavailable" },
@@ -3693,7 +4062,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ],
           requestBody: jsonRequest("TrackerSessionTransitionInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Stopping never logs; a second stop changes nothing.",
+          description:
+            "The person or an agent they direct. Stopping never logs; a second stop changes nothing.",
           responses: {
             200: { description: "Session" },
             404: { description: "Session unavailable" },
@@ -3709,7 +4079,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ],
 
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          description: "Human-only. Leaves nothing logged.",
+          description: "The person or an agent they direct. Leaves nothing logged.",
           responses: {
             200: { description: "Session" },
             404: { description: "Session unavailable" },
@@ -3726,7 +4096,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("TrackerSessionConfirmInput"),
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description:
-            "Human-only. Logs one observation of the active or corrected minutes. Each correction uses the next confirmation revision and the observation revision the person saw.",
+            "The person or an agent they direct. Logs one observation of the active or corrected minutes. Each correction uses the next confirmation revision and the observation revision the person saw.",
           responses: {
             200: { description: "Session" },
             404: { description: "Session unavailable" },
@@ -3779,6 +4149,101 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             204: { description: "Delete ritual and its history; interactive user only" },
           },
         },
+      },
+      "/v1/agents/setups": {
+        post: agentOperation(
+          "The signed-in person turns agents on: saves the request, adds the permissions those agents need to that app's connection, and returns the message to send there",
+          requestAgentSetupSchema,
+        ),
+      },
+      "/v1/agents/setups/{agent}": {
+        delete: {
+          security,
+          parameters: [hostedAgentParameter],
+          responses: { 204: { description: "Setup request withdrawn; interactive user only" } },
+        },
+      },
+      "/v1/agents/setups/plans": {
+        get: {
+          security,
+          parameters: [{ ...hostedAgentParameter, in: "query", required: false }],
+          responses: {
+            200: {
+              description:
+                "The scheduled tasks the calling agent's app should create, with their prompts and steps",
+            },
+          },
+        },
+      },
+      "/v1/agents/setups/finish": {
+        post: agentOperation(
+          "The calling agent's app created the scheduled task; the agent is on",
+          finishAgentSetupSchema,
+        ),
+      },
+      "/v1/agents/runs": {
+        post: agentOperation(
+          "Start one run of an agent on its own connection: current instructions and the time to read from",
+          startAgentRunSchema,
+        ),
+      },
+      "/v1/agents/runs/finish": {
+        post: agentOperation("Report how a run went", finishAgentRunSchema),
+      },
+      "/v1/agents/messages": {
+        post: agentOperation(
+          "Post once per key in the running agent's own channel, without a notification",
+          postAgentMessageSchema,
+        ),
+      },
+      "/v1/agents/{agent}/off": {
+        post: {
+          security,
+          parameters: [hostedAgentParameter],
+          responses: {
+            204: { description: "Agent turned off on every connection; interactive user only" },
+          },
+        },
+      },
+      "/v1/agents/automations": {
+        get: {
+          security,
+          responses: {
+            200: {
+              description:
+                "The person's own automations with their steps and last run; for an agent also what is waiting to be set up in its app",
+            },
+          },
+        },
+        post: agentOperation("Save a new automation", createCustomAutomationSchema),
+      },
+      "/v1/agents/automations/{id}": {
+        parameters: [automationParameter],
+        patch: agentOperation(
+          "Change an automation; an agent can't widen what it uses",
+          updateCustomAutomationSchema,
+        ),
+        delete: {
+          security,
+          responses: { 204: { description: "Automation removed with its run history" } },
+        },
+      },
+      "/v1/agents/automations/{id}/setup": {
+        parameters: [automationParameter],
+        post: agentOperation(
+          "The calling agent's app created or moved the scheduled task",
+          finishCustomAutomationSetupSchema,
+        ),
+      },
+      "/v1/agents/automations/{id}/runs": {
+        parameters: [automationParameter],
+        post: agentOperation(
+          "One run: its current instructions and the time to read from",
+          startCustomAutomationRunSchema,
+        ),
+      },
+      "/v1/agents/automations/runs/finish": {
+        post: agentOperation("Report how a run went", finishCustomAutomationRunSchema),
       },
       "/v1/agents/overview": {
         get: {

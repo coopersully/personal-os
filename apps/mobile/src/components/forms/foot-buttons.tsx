@@ -2,6 +2,7 @@ import type { PropsWithChildren } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme";
+import { FormFeedback, usePressFeedback } from "../feedback-places";
 import { formSaveGap, useFormKeyboardOffset } from "./form-save";
 
 /** Room a page keeps free at its end so its last row clears the buttons over it. */
@@ -29,7 +30,7 @@ export function FootButtons({ children }: PropsWithChildren) {
         gap: 10,
       }}
     >
-      {children}
+      <FormFeedback solid>{children}</FormFeedback>
     </View>
   );
 }
@@ -50,6 +51,7 @@ export function FootButton({
   onPress: () => void;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   return (
     // Opaque, so the page can't be read through a button that waits, with an edge that shows the
     // quiet one over cards of its own color.
@@ -63,9 +65,10 @@ export function FootButton({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        onPress={onPress}
+        accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+        aria-busy={feedback.busy}
+        disabled={disabled || feedback.busy}
+        onPress={feedback.press(onPress)}
         style={({ pressed }) => ({
           minHeight: 52,
           paddingHorizontal: 24,
@@ -73,14 +76,14 @@ export function FootButton({
           borderRadius: 26,
           justifyContent: "center",
           backgroundColor: color ?? t.surface,
-          opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+          opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.8 : 1,
         })}
       >
         <Text
           maxFontSizeMultiplier={1.4}
           style={{ color: color ? ink : t.ink, fontSize: 17, fontWeight: "600" }}
         >
-          {label}
+          {feedback.label}
         </Text>
       </Pressable>
     </View>

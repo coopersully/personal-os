@@ -5,7 +5,7 @@ import {
   updateTaskListInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createTaskListService } from "../task-list-service.js";
+import type { createTaskListService } from "../tasks/list-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireFeatureAccess } from "./support.js";
 

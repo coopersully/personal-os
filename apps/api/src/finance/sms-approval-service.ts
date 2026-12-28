@@ -14,8 +14,7 @@ import {
   type NotificationResolution,
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
-import type { createFinanceActionService } from "../finance-action-service.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
+import type { createFinanceActionService } from "./action-service.js";
 import {
   executeFinanceAdmittedMutation,
   type FinanceTransaction,
@@ -24,6 +23,7 @@ import {
 import type { ContextualPrincipal } from "./contextual-question-store.js";
 import { lockFinanceEffectOwner } from "./conversation-causality.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 import type { AdmitSmsAnswer } from "./sms-answer-port.js";
 
 /** SMS approves only a single reversible transaction categorization, never budget authority,

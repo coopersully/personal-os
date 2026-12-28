@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
+import { dateFromDayNumber, dayNumber } from "../time.js";
 import { type FinanceAccountRole, financeAccountRoleKind } from "./account-role.js";
 import { classifyFinanceSpendingAccounts, financeSpendingAccount } from "./spending-accounts.js";
 
@@ -72,7 +73,7 @@ const payArrivalDays = 3;
 /** A confirmed paycheck whose day has come but whose deposit nohmi has not matched yet. */
 export function isAwaitedPay(row: Pick<FinanceSetupPay, "nextDate">, asOf: string) {
   if (!row.nextDate || row.nextDate > asOf) return false;
-  return toDay(asOf) - toDay(row.nextDate) <= payArrivalDays;
+  return dayNumber(asOf) - dayNumber(row.nextDate) <= payArrivalDays;
 }
 
 /** Only an unresolved current payroll candidate can supersede the old payday.
@@ -423,7 +424,7 @@ export function nextPayCalendarDate(
   if (anchors.length !== (cadence === "monthly" ? 1 : 2)) return null;
   for (const offset of [0, 1]) {
     const start = addMonths(`${date.slice(0, 8)}01`, offset);
-    const last = Number(fromDay(toDay(addMonths(start, 1)) - 1).slice(8));
+    const last = Number(dateFromDayNumber(dayNumber(addMonths(start, 1)) - 1).slice(8));
     const dates = anchors.map(
       (day) => start.slice(0, 8) + String(Math.min(day, last)).padStart(2, "0"),
     );
@@ -626,6 +627,8 @@ export interface FinanceSetupDraftInput {
     accountId?: string | null;
     currencyCode?: string | null;
     anchorDate?: string | null;
+    /** An earlier due date on the bill's own day of the month, when one is known. */
+    dueAnchorDate?: string | null;
     id: string;
     revision: number;
     displayName: string;
@@ -828,7 +831,7 @@ const cadenceMonths = (cadence: string) =>
  * charge within the same slot needs a separate decision. */
 export function matchesFinanceBillDate(anchor: string, cadence: string, date: string) {
   if (date === anchor) return true;
-  const diff = toDay(date) - toDay(anchor);
+  const diff = dayNumber(date) - dayNumber(anchor);
   const days = stepDays[cadence];
   const months = monthsBetween(anchor, date);
   const interval = cadenceMonths(cadence);
@@ -837,11 +840,11 @@ export function matchesFinanceBillDate(anchor: string, cadence: string, date: st
   return [index - 1, index, index + 1].some((i) => {
     if (!i) return false;
     const expected = nextOccurrence(anchor, cadence, i);
-    return expected !== null && Math.abs(toDay(expected) - toDay(date)) <= (days === 7 ? 2 : 3);
+    return (
+      expected !== null && Math.abs(dayNumber(expected) - dayNumber(date)) <= (days === 7 ? 2 : 3)
+    );
   });
 }
-const toDay = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
-const fromDay = (value: number) => new Date(value * 86_400_000).toISOString().slice(0, 10);
 function addMonths(value: string, months: number) {
   const [year, month, day] = value.split("-").map(Number) as [number, number, number];
   const target = new Date(Date.UTC(year, month - 1 + months, 1));
@@ -853,7 +856,7 @@ function addMonths(value: string, months: number) {
 }
 function nextOccurrence(date: string, cadence: string, index: number): string | null {
   const step = stepDays[cadence];
-  if (step) return fromDay(toDay(date) + step * index);
+  if (step) return dateFromDayNumber(dayNumber(date) + step * index);
   // A single date cannot tell us the second day of a twice-monthly schedule.
   if (cadence === "semimonthly") return index === 0 ? date : null;
   const months = cadenceMonths(cadence);
@@ -870,6 +873,18 @@ function billCalendar(date: string, cadence: string, anchor?: string | null) {
       return { start: anchor, offset: months / step };
   }
   return { start: date, offset: 0 };
+}
+
+/** The first of `anchors` whose day of the month a bill due on `date` still keeps, if any does. */
+export function financeSetupBillAnchor(
+  date: string | null,
+  cadence: string,
+  ...anchors: readonly (string | null | undefined)[]
+): string | null {
+  if (!date) return null;
+  return (
+    anchors.find((anchor) => anchor && billCalendar(date, cadence, anchor).start === anchor) ?? null
+  );
 }
 
 /**
@@ -1031,7 +1046,9 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     const balanceCents = cash.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
     let billsBeforePaydayCents = 0;
     let billsBeforePaydayCount = 0;
-    const anchors = new Map(input.obligations.map((row) => [row.id, row.anchorDate]));
+    const anchors = new Map(
+      input.obligations.map((row) => [row.id, row.dueAnchorDate ?? row.anchorDate]),
+    );
     let chargedToCard = false;
     const cardIds = new Set(
       input.accounts.filter((account) => account.kind === "debt").map((account) => account.id),
@@ -1047,7 +1064,7 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
         bill.nextDate,
         bill.cadence,
         input.asOf,
-        fromDay(toDay(payday) + 1),
+        dateFromDayNumber(dayNumber(payday) + 1),
         anchors.get(bill.id),
       );
       billsBeforePaydayCents += dates.length * bill.amountCents;

@@ -1,8 +1,13 @@
-import { type Href, router, usePathname } from "expo-router";
-import { type ComponentRef, type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { type Href, router, usePathname, useUnstableGlobalHref } from "expo-router";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useAccountMenu } from "../../components/account-menu";
 import { actionToast } from "../../components/action-toast";
+import { Dropdown } from "../../components/dropdown";
+import { HeaderBackdrop } from "../../components/header-backdrop";
+import { HeaderRoom } from "../../components/header-room";
 import { Icon, type IconName } from "../../components/icons";
+import { SettingsAccentContext } from "../../components/settings-accent";
 import { ShellSidebarOpen, ShellTitle } from "../../components/shell-title";
 import {
   dockOverlap,
@@ -10,14 +15,13 @@ import {
   WorkspaceClearance,
 } from "../../components/workspace-clearance";
 import { WorkspaceDock } from "../../components/workspace-dock";
-import { AccountMenuPanel, WorkspaceHeader } from "../../components/workspace-header";
+import { WorkspaceHeader } from "../../components/workspace-header";
 import { useWorkspaceAccess } from "../../navigation/access";
-import { workspaceOrder } from "../../navigation/workspace-motion";
+import { workspaceOrder } from "../../navigation/workspace-order";
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
-import { leaveConversation } from "../mail/composer-guard";
 import { type DesktopAction, receiveDesktopActions } from "./desktop-host";
-import { leaveEditor } from "./leave-guard";
+import { leavePage } from "./leave-page";
 import {
   type MacWindowControls,
   macDestinations,
@@ -37,18 +41,25 @@ import { ShellSidebar, sidebarWidth } from "./sidebar";
 export const wideShellWidth = 768;
 /** Wide enough to dock the manager conversation beside the page, as the web shell does. */
 export const dockedManagerWidth = 1024;
+/** The detailed Finance tables need this much before the conversation fits beside them. */
+export const detailedDockWidth = 1536;
 
 /** The workspace a location belongs to: `index` (Today), a workspace id, or null. */
 export function shellOwner(path: string): string | null {
   if (path === "/today" || path === "/") return "index";
   if (path.startsWith("/finance-")) return "finances";
+  if (path.startsWith("/calendar-event")) return "calendar";
+  if (path.startsWith("/task-")) return "tasks";
   const first = path.split("/")[1] ?? "";
   return (workspaceOrder as readonly string[]).includes(first) ? first : null;
 }
 
+const accents = ["tasks", "mail", "calendar", "finances", "notes"] as const;
+const accentOf = (owner: string | null) => accents.find((id) => id === owner);
+
 const workspaceHref = (id: string) => (id === "index" ? "/today" : `/${id}`);
 /** The Go menu's Command-1 to Command-5 order. */
-const railOrder = ["index", "calendar", "tasks", "mail", "finances"];
+const railOrder = ["index", "calendar", "tasks", "mail", "finances", "notes"];
 const railWorkspaces = railOrder.flatMap((id) => workspaces.filter((w) => w.id === id));
 
 function RailLink({
@@ -70,7 +81,7 @@ function RailLink({
       accessibilityRole="link"
       accessibilityLabel={label}
       aria-current={active ? "page" : undefined}
-      onPress={() => shellNavigate(href)}
+      onPress={() => leavePage(() => shellNavigate(href))}
       style={({ pressed }) => [
         styles.railLink,
         (active || pressed) && { backgroundColor: t.pressed },
@@ -84,53 +95,12 @@ function RailLink({
 /** The account button at the foot of the rail, with its menu opening beside it. */
 function RailAccount() {
   const t = useTheme();
-  const path = usePathname();
-  const [open, setOpen] = useState(false);
-  const button = useRef<ComponentRef<typeof View>>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a route change closes the menu.
-  useEffect(() => setOpen(false), [path]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
   return (
-    <View style={styles.railAccount}>
-      <Pressable
-        ref={button}
-        accessibilityRole="button"
-        accessibilityLabel="Account menu"
-        accessibilityState={{ expanded: open }}
-        aria-expanded={open}
-        onPress={() => setOpen((value) => !value)}
-        style={({ pressed }) => [
-          styles.railLink,
-          (open || pressed) && { backgroundColor: t.pressed },
-        ]}
-      >
-        <View style={[styles.avatar, { backgroundColor: t.surface }]}>
-          <Icon name="profile" color={t.secondary} size={17} />
-        </View>
-      </Pressable>
-      {/* After its button, so Tab moves from the button into the menu. */}
-      {open ? (
-        <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss account menu"
-            tabIndex={-1}
-            onPress={() => setOpen(false)}
-            style={styles.railDismiss}
-          />
-          <AccountMenuPanel onClose={() => setOpen(false)} style={styles.railMenu} />
-        </>
-      ) : null}
-    </View>
+    <Dropdown label="Account menu" groups={useAccountMenu()} style={styles.railLink}>
+      <View style={[styles.avatar, { backgroundColor: t.surface }]}>
+        <Icon name="profile" color={t.secondary} size={17} />
+      </View>
+    </Dropdown>
   );
 }
 
@@ -160,7 +130,7 @@ export function ShellRail() {
         {access.full ? (
           <RailLink
             label="Messages"
-            icon="reply"
+            icon="comment"
             href="/messages"
             active={path === "/messages" || path.endsWith("/messages")}
             tint={t.ink}
@@ -216,9 +186,9 @@ function useDesktopActions(capture: boolean) {
   const run = useRef((action: DesktopAction) => {
     if (action.action === "capture" && !captures.current)
       actionToast("Quick action").error("This account opens Finances only.");
-    else if (action.action === "open") leaveEditor(() => shellNavigate(action.path));
+    else if (action.action === "open") leavePage(() => shellNavigate(action.path));
     else if (action.action === "capture")
-      leaveEditor(() => router.push(macCaptureRoutes[action.kind] as Href));
+      leavePage(() => router.push(macCaptureRoutes[action.kind] as Href));
     else actionToast("Quick action").error("The desktop action failed. Try again from nohmi.");
   });
   useEffect(
@@ -234,15 +204,15 @@ function useDesktopActions(capture: boolean) {
   );
 }
 
-/** A window command leaves the open editor and any reply written in an open Mail conversation. */
-const leave = (proceed: () => void) => leaveEditor(() => leaveConversation(proceed));
-
-export function ShellFrame({ children }: PropsWithChildren) {
+export function ShellFrame({
+  detailed = false,
+  children,
+}: PropsWithChildren<{ detailed?: boolean }>) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
   const path = usePathname();
   const wide = width >= wideShellWidth;
-  const docked = width >= dockedManagerWidth;
+  const docked = width >= (detailed ? detailedDockWidth : dockedManagerWidth);
   const owner = shellOwner(path);
   const showDock = !wide && hasWorkspaceDock(path);
   const access = useWorkspaceAccess();
@@ -268,7 +238,8 @@ export function ShellFrame({ children }: PropsWithChildren) {
     compose,
   };
   const titleBar = useMacWindowControls(controls);
-  const title = shellPageTitle(path, mac);
+  const view = new URLSearchParams(useUnstableGlobalHref().split("?")[1]).get("view");
+  const title = shellPageTitle(path, mac, view ?? undefined);
   useDesktopActions(access.full);
   useMacWindowCommands((command) => {
     if (command === "rail" && controls.rail) toggleRail();
@@ -279,11 +250,11 @@ export function ShellFrame({ children }: PropsWithChildren) {
     } else if (command === "compose") return runMacCompose();
     else if (Object.hasOwn(macCaptureRoutes, command)) {
       if (!access.full) return false;
-      leave(() => router.push(macCaptureRoutes[command] as Href));
+      leavePage(() => router.push(macCaptureRoutes[command] as Href));
     } else if (Object.hasOwn(macDestinations, command)) {
       const destination = macDestinations[command as keyof typeof macDestinations];
       if (!access.opens(destination)) return false;
-      leave(() => shellNavigate(destination));
+      leavePage(() => shellNavigate(destination));
     } else return false;
     return true;
   });
@@ -294,7 +265,9 @@ export function ShellFrame({ children }: PropsWithChildren) {
       {controls.sidebarOpen && paged ? <ShellSidebar owner={paged} /> : null}
       <View style={styles.column}>
         <View role="banner" style={styles.appBar}>
-          {title ? (
+          <HeaderBackdrop height={appBarHeight} />
+          {/* An open search needs the whole row of a phone. */}
+          {title && (wide || !searching) ? (
             <Text
               accessibilityRole="header"
               aria-level={1}
@@ -321,11 +294,17 @@ export function ShellFrame({ children }: PropsWithChildren) {
         <View role="main" style={styles.content}>
           {/* The row is in flow on web. Only the fade extends into the page. */}
           <WorkspaceClearance.Provider value={showDock ? dockOverlap(path) : 0}>
-            <ShellTitle.Provider value={!!title}>
-              <ShellSidebarOpen.Provider value={controls.sidebarOpen}>
-                {children}
-              </ShellSidebarOpen.Provider>
-            </ShellTitle.Provider>
+            {/* A page that scrolls passes behind the app bar. */}
+            <HeaderRoom value={appBarHeight}>
+              <ShellTitle.Provider value={!!title}>
+                <ShellSidebarOpen.Provider value={controls.sidebarOpen}>
+                  {/* Buttons and switches take the open workspace's color. */}
+                  <SettingsAccentContext.Provider value={accentOf(owner)}>
+                    {children}
+                  </SettingsAccentContext.Provider>
+                </ShellSidebarOpen.Provider>
+              </ShellTitle.Provider>
+            </HeaderRoom>
           </WorkspaceClearance.Provider>
         </View>
         {showDock ? (
@@ -346,6 +325,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
   );
 }
 
+const appBarHeight = 56;
 const styles = StyleSheet.create({
   frame: { flexDirection: "row", flexShrink: 0 },
   rail: {
@@ -354,15 +334,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     zIndex: 30,
-  },
-  railAccount: { width: 44, height: 44 },
-  railDismiss: { position: "absolute", left: -20, bottom: -20, width: 4000, height: 4000 },
-  railMenu: {
-    position: "absolute",
-    left: 48,
-    bottom: 0,
-    borderRadius: radius.panel,
-    boxShadow: "0px 12px 30px rgba(0,0,0,0.14)",
   },
   avatar: {
     width: 30,
@@ -380,7 +351,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   column: { flex: 1, minWidth: 0, minHeight: 0 },
-  appBar: { zIndex: 20, flexDirection: "row", alignItems: "center", paddingRight: 12 },
+  appBar: {
+    zIndex: 20,
+    height: appBarHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingRight: 12,
+  },
   header: { flex: 1, minWidth: 0 },
   pageTitle: { flexShrink: 1, maxWidth: 320, paddingLeft: 20, fontSize: 20, fontWeight: "700" },
   content: { flex: 1, minHeight: 0 },

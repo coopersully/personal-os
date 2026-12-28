@@ -104,6 +104,11 @@ vi.mock("./settings-row", () => ({
   ),
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children }: PropsWithChildren) => <section>{children}</section>,
   FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
   State: ({ loading, empty, retry }: { loading?: boolean; empty?: string; retry?: () => void }) =>
@@ -592,7 +597,6 @@ it("reverses a screened-out sender from Mail settings with one toast and Undo", 
     expect(h.success).toHaveBeenCalledWith(
       "Sender let in",
       expect.objectContaining({
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),

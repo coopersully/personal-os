@@ -1,18 +1,17 @@
 import type { MailInboxStatus } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
-import { Icon } from "../../components/icons";
+import { PageProblems } from "../../components/feedback-places";
 import { Modal } from "../../components/modal";
 import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useMail } from "./data";
-import { StatusBackdrop } from "./status-backdrop";
 
-function writtenTime(value: string) {
+export function writtenTime(value: string) {
   const date = new Date(value);
   const today = date.toDateString() === new Date().toDateString();
   return date.toLocaleString(undefined, {
@@ -20,83 +19,6 @@ function writtenTime(value: string) {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-export function InboxStatus({
-  latest,
-  inset,
-  dismiss,
-}: {
-  latest: MailInboxStatus | null;
-  /** Where the summary starts when it floats over the list. Without it, it sits in the page. */
-  inset?: number;
-  dismiss: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const t = useTheme();
-  return (
-    <>
-      <View
-        style={
-          inset === undefined
-            ? {
-                backgroundColor: t.surface,
-                borderRadius: 22,
-                paddingHorizontal: spacing.lg,
-                paddingTop: spacing.xs,
-                paddingBottom: spacing.lg,
-              }
-            : {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                paddingTop: inset,
-                paddingHorizontal: spacing.page,
-                paddingBottom: spacing.sm,
-              }
-        }
-      >
-        {inset !== undefined && <StatusBackdrop />}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ flex: 1, color: t.secondary, fontWeight: "600", fontSize: 13 }}>
-            Inbox summary
-          </Text>
-          {latest && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="View summary history"
-              onPress={() => setOpen(true)}
-              style={{ minHeight: 44, flexDirection: "row", gap: 5, alignItems: "center" }}
-            >
-              <Text style={{ color: t.secondary, fontSize: 12 }}>
-                {writtenTime(latest.writtenAt)}
-              </Text>
-              <Icon name="history" size={14} color={t.secondary} />
-            </Pressable>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss inbox summary"
-            onPress={dismiss}
-            style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
-          >
-            <Icon name="cancel" size={19} color={t.secondary} />
-          </Pressable>
-        </View>
-        <Pressable
-          accessibilityRole={latest ? "button" : undefined}
-          disabled={!latest}
-          accessibilityHint={latest ? "Opens summary history" : undefined}
-          onPress={() => setOpen(true)}
-        >
-          <Text style={{ fontSize: 17, fontWeight: "500", lineHeight: 23, color: t.ink }}>
-            {latest?.message ?? "Your agent will post an update after its first inbox review."}
-          </Text>
-        </Pressable>
-      </View>
-      {open && latest && <StatusHistory latest={latest} close={() => setOpen(false)} />}
-    </>
-  );
 }
 export function StatusHistory({ latest, close }: { latest: MailInboxStatus; close: () => void }) {
   const t = useTheme();
@@ -110,7 +32,7 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
   });
   useEffect(() => {
     if (history.isError)
-      actionToast("Couldn’t load summary history.").error({
+      actionToast("Couldn’t load summary history.").problem({
         id: "mail-status-history",
         action: {
           label: "Retry",
@@ -125,6 +47,7 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
       <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
         <SheetHeader title="Summary history" onClose={close} />
         <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 32 }}>
+          <PageProblems />
           {statuses.map((s) => (
             <View
               key={s.writtenAt}

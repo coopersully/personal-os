@@ -13,6 +13,7 @@ import {
 const headers = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 const secure = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));

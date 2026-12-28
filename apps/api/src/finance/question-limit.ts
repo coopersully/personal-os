@@ -5,6 +5,7 @@ import {
 } from "@personal-os/database";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { normalizedMerchant } from "./merchant-identity.js";
+import { paymentApp } from "./person-payment.js";
 
 export const financeQuestionLimit = 3;
 
@@ -103,7 +104,10 @@ export function merchantQuestions<T extends { id: string; impactAmount: number }
     .map((group) => group.first);
 }
 
-/** The most useful questions first: one per merchant by total impact, then the largest others. */
+/**
+ * The most useful questions first: one per merchant by total impact, then the largest others.
+ * Payments to people never get a second place, because they all carry the payment app's name.
+ */
 export function nextUpkeepQuestions<T extends { id: string; impactAmount: number }>(
   rows: T[],
   merchant: (row: T) => string,
@@ -112,7 +116,7 @@ export function nextUpkeepQuestions<T extends { id: string; impactAmount: number
   const first = merchantQuestions(rows, merchant, slots);
   const chosen = new Set(first.map((row) => row.id));
   const rest = rows
-    .filter((row) => !chosen.has(row.id))
+    .filter((row) => !chosen.has(row.id) && !paymentApp(merchant(row)))
     .toSorted((a, b) => Math.abs(b.impactAmount) - Math.abs(a.impactAmount));
   return [...first, ...rest].slice(0, Math.max(0, slots));
 }

@@ -1,16 +1,6 @@
-import { setChoices } from "../components/filter-options";
-import { filteredPage, repeatedValues } from "./filtered-page";
+import { filteredPage } from "./filtered-page";
 
 const signal = new AbortController().signal;
-it("preserves names and deduplicates repeated keys without touching other filters", () => {
-  const params = new URLSearchParams("q=test&name=old");
-  setChoices(params, "name", ["A, B", "X & Y", "A, B", ""]);
-  expect(repeatedValues(new URLSearchParams(params.toString()), "name")).toEqual(["A, B", "X & Y"]);
-  params.delete("name", "X & Y");
-  expect(repeatedValues(params, "name")).toBeNull();
-  setChoices(params, "name", []);
-  expect(params.toString()).toBe("q=test");
-});
 it("leaves single-value paging alone and scans through empty pages in server order", async () => {
   const read = vi.fn(async (cursor: string | null) =>
     cursor ? { items: [5, 1, 3], nextCursor: "more" } : { items: [4], nextCursor: "next" },

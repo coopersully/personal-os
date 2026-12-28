@@ -1,24 +1,12 @@
 import type { CalendarEvent } from "@personal-os/domain";
-import { Linking, Platform, Pressable, Text, View } from "react-native";
+import { secureLink } from "@personal-os/domain";
+import { Linking, Platform } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { useTheme, workspaceColor } from "../../theme";
+import { isDesktopHost } from "../shell/desktop-host";
 import { useCalendarScope } from "./data";
-
-/** Match Calendar's join-link policy even when a cached/older client payload is used. */
-function meetingLink(raw: string | null | undefined): string | null {
-  const value = raw?.trim();
-  if (!value || /\s/.test(value)) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname && !url.username && !url.password
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 // Locations can include private Mail notes. Recognize a complete destination, never extract
 // a guessed address. Unrecognized formats stay visible in Calendar without a Maps shortcut.
@@ -68,11 +56,11 @@ export function attendanceLinks(
 ) {
   if (event.status === "cancelled") return { join: null, directions: null };
   const join =
-    meetingLink(
+    secureLink(
       event.conferenceStatus === "pending" || event.conferenceStatus === "failure"
         ? null
         : event.conferenceUrl,
-    ) ?? meetingLink(event.location);
+    ) ?? secureLink(event.location);
   const location = event.location?.trim();
   return {
     join,
@@ -123,7 +111,7 @@ async function handoff(
   const noun = kind === "join" ? "the call" : "directions";
   let tab: Window | null = null;
   try {
-    if (Platform.OS === "web") {
+    if (Platform.OS === "web" && !isDesktopHost()) {
       // Reserve a tab during the user gesture; a blocked popup must not be reported as success.
       tab = window.open("about:blank", "_blank");
       if (!tab) {
@@ -151,14 +139,14 @@ async function handoff(
 }
 
 /** The links an event has, and what opens each of them. */
-export function useAttendance(event: CalendarEvent) {
+export function useAttendance(event: CalendarEvent | undefined) {
   const { api } = useCalendarScope();
-  const links = attendanceLinks(event);
+  const links = event ? attendanceLinks(event) : { join: null, directions: null };
   return {
     ...links,
     open: (kind: "join" | "directions") => {
       const url = links[kind];
-      if (url) void handoff(event, url, kind, api);
+      if (event && url) void handoff(event, url, kind, api);
     },
   };
 }
@@ -190,54 +178,5 @@ export function AttendanceActions({ event }: { event: CalendarEvent }) {
         />
       )}
     </>
-  );
-}
-
-/** The same two links as buttons on the sky; nothing when the event has neither. */
-export function AttendanceButtons({ event }: { event: CalendarEvent }) {
-  const links = useAttendance(event);
-  const buttons = [
-    { kind: "directions", label: "Directions", url: links.directions, primary: !links.join },
-    { kind: "join", label: "Join call", url: links.join, primary: true },
-  ] as const;
-  if (!links.join && !links.directions) return null;
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
-      {buttons.map(
-        ({ kind, label, url, primary }) =>
-          url && (
-            <Pressable
-              key={kind}
-              accessibilityRole="button"
-              accessibilityLabel={label}
-              accessibilityHint={
-                kind === "join"
-                  ? "Opens the meeting link"
-                  : "Opens directions to the event location in Google Maps"
-              }
-              onPress={() => links.open(kind)}
-              hitSlop={{ top: 2, bottom: 2 }}
-              style={({ pressed }) => ({
-                minHeight: 42,
-                justifyContent: "center",
-                paddingHorizontal: 18,
-                borderRadius: 21,
-                backgroundColor: primary ? "#ffffff" : "rgba(255,255,255,0.18)",
-                opacity: pressed ? 0.6 : 1,
-              })}
-            >
-              <Text
-                style={{
-                  color: primary ? "#202024" : "#ffffff",
-                  fontSize: 15,
-                  fontWeight: "600",
-                }}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          ),
-      )}
-    </View>
   );
 }

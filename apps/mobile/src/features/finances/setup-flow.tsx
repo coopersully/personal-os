@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type ConfirmFinanceSetupDraftInput,
   type FinanceBudgetVersion,
@@ -23,14 +23,16 @@ import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "r
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
 import { relativeTime } from "../../components/when";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { Field } from "../tasks/ui";
 import { accountStructure, accountsInOrder } from "./account-kind";
-import { amountCents, monthName, useCurrentSession, writeFailure } from "./budget-write";
+import { amountCents, monthName, writeFailure } from "./budget-write";
 import { cashflowPage } from "./cashflow-data";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -1226,7 +1228,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     if (uncertain) void recovery.refetch();
     else {
       if (intent) setResolvedAttempt(intent.approve);
-      if (error instanceof ApiClientError && error.status === 409) reviewChangedBudget(versionId);
+      if (isConflict(error)) reviewChangedBudget(versionId);
     }
     actionToast(
       !uncertain && confirmedRejection(error)
@@ -1749,7 +1751,7 @@ function billEvidence(row: FinanceSetupBill) {
 function AddAnotherRow({ onPress }: { onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityHint="Search your charges for a bill nohmi missed"
       onPress={onPress}
@@ -1770,7 +1772,7 @@ function AddAnotherRow({ onPress }: { onPress: () => void }) {
         Add another one
       </Text>
       <Chevron />
-    </Pressable>
+    </RowPressable>
   );
 }
 
@@ -1815,7 +1817,7 @@ function BillRow({
         >
           {decision.keep && <Icon name="check" size={16} color="#ffffff" />}
         </Pressable>
-        <Pressable
+        <RowPressable
           accessibilityRole="button"
           accessibilityLabel={`Fix ${row.name}`}
           disabled={!decision.keep}
@@ -1832,7 +1834,7 @@ function BillRow({
             {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date && validSetupDate(date) ? ` · next ${formatLocalDate(date)}` : " · due date unknown"}`}
           </Text>
           {!!why && <Text style={{ color: t.secondary, fontSize: 14 }}>{why}</Text>}
-        </Pressable>
+        </RowPressable>
       </View>
       {changed && (
         <>

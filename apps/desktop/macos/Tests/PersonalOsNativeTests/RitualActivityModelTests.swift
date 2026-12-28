@@ -150,6 +150,7 @@ final class RitualActivityModelTests: XCTestCase {
     XCTAssertEqual(body["expectedRevision"] as? Int, 7)
     XCTAssertEqual(body["value"] as? Bool, true)
     XCTAssertEqual(body["submitted"] as? Bool, true)
+    XCTAssertEqual(body["tracksReading"] as? Bool, true)
     XCTAssertEqual(body["observedAt"] as? String, "1970-01-01T00:00:00Z")
     XCTAssertNotNil(UUID(uuidString: body["requestId"] as? String ?? ""))
   }

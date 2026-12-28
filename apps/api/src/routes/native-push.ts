@@ -2,7 +2,7 @@ import { nativePushDeviceInputSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
-import type { createNativePushService } from "../native-push-service.js";
+import type { createNativePushService } from "../notifications/native-push-service.js";
 import type { AppEnv } from "../types.js";
 
 export function registerNativePushRoutes(

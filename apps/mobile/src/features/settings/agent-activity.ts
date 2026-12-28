@@ -94,62 +94,74 @@ export function clockTime(value: string, now: Date) {
 
 /** An hourly agent that has missed its next run by more than this is late, not just slow. */
 const lateMs = 90 * 60_000;
-export const isLate = (agent: AgentOverviewAgent, now: Date) =>
+export const isLate = (agent: { state: string; nextRunAt: string | null }, now: Date) =>
   agent.state === "on" &&
   !!agent.nextRunAt &&
   now.getTime() - new Date(agent.nextRunAt).getTime() > lateMs;
 
+/** A run that never reported back. The longest first runs take well under this. */
+const runLimitMs = 60 * 60_000;
+export const runEnded = (run: { startedAt: string; finishedAt: string | null }, now: Date) =>
+  !!run.finishedAt || now.getTime() - new Date(run.startedAt).getTime() > runLimitMs;
+/** It failed, or it stopped without a word. */
+export const runBroke = (run: NonNullable<AgentOverviewAgent["lastRun"]>, now: Date) =>
+  run.outcome === "failed" || (!run.finishedAt && runEnded(run, now));
+
 const runsOf = (overview: AgentOverview, agent: WorkspaceAgentKey) =>
   overview.runs.filter((run) => run.agent === agent);
 
+/** nohmi saw the last run fail, or the run said it couldn't finish. */
+const lastFailed = (overview: AgentOverview, agent: AgentOverviewAgent, now: Date) =>
+  runsOf(overview, agent.agent).at(-1)?.failed || (!!agent.lastRun && runBroke(agent.lastRun, now));
+
 /** One line under an agent's name: trouble first, then what it did. */
 export function agentLine(overview: AgentOverview, agent: AgentOverviewAgent, now: Date) {
+  if (agent.pending && agent.state === "off")
+    return `Waiting for ${surfaceNames[agent.pending.surface]}`;
   if (agent.state === "off") return "Not turned on";
   if (agent.state === "setup") return "Waiting for its first run";
   if (agent.state === "paused") return "Paused";
   const runs = runsOf(overview, agent.agent);
-  if (runs.at(-1)?.failed) return "The last run didn’t finish";
+  if (lastFailed(overview, agent, now)) return "The last run didn’t finish";
+  if (agent.lastRun && !agent.lastRun.finishedAt) return "Running now";
   if (isLate(agent, now)) return "Hasn’t run on time";
   if (runs.at(-2)?.failed) return "Retried once, fine now";
   return (
-    changesLine(agent.changes) || (agent.lastRunAt ? "Nothing needed changing" : "No runs yet")
+    changesLine(agent.changes) ||
+    agent.lastRun?.summary ||
+    (agent.lastRunAt ? "Nothing needed changing" : "No runs yet")
   );
 }
 
-export function nightTitle(overview: AgentOverview, now: Date) {
+/** What went wrong with an agent, as a page's title, or null while they all keep up. */
+export function troubleTitle(overview: AgentOverview, now: Date) {
   const on = overview.agents.filter((agent) => agent.state !== "off");
-  if (!on.length) return "Your agents can take it from here";
-  const stuck = on.find((agent) => runsOf(overview, agent.agent).at(-1)?.failed);
+  const stuck = on.find((agent) => lastFailed(overview, agent, now));
   if (stuck) return `${agentNames[stuck.agent]} didn’t finish its last run`;
   const late = on.find((agent) => isLate(agent, now));
-  if (late) return `${agentNames[late.agent]} is running late`;
-  if (!overview.runs.length) return "Quiet so far";
-  return now.getHours() < 12 ? "Agents kept up all night" : "Agents kept up all day";
+  return late ? `${agentNames[late.agent]} is running late` : null;
 }
 
 const counted = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
-export function nightDetail(overview: AgentOverview, questions: number | undefined) {
-  if (overview.agents.every((agent) => agent.state === "off"))
-    return "Connect Claude or Codex and each workspace looks after itself.";
+/** "38 changes today. 1 question for you." */
+export function dayDetail(overview: AgentOverview, questions: number | undefined) {
   const changes = overview.agents.reduce(
     (sum, agent) => sum + agent.changes.reduce((part, change) => part + change.count, 0),
     0,
   );
   return [
-    counted(overview.runs.length, "run"),
-    counted(changes, "change"),
-    ...(questions ? [`${counted(questions, "question")} for you`] : []),
-  ].join(", ");
+    changes ? `${counted(changes, "change")} today.` : "Nothing changed yet today.",
+    ...(questions ? [`${counted(questions, "question")} for you.`] : []),
+  ].join(" ");
 }
 
-/** The drawing runs from `left` to `right` on the 390-point canvas. */
-export const nightSpan = { left: 102, right: 362 };
-export function nightDots(overview: AgentOverview) {
+/** Where a drawing's day begins and ends, in its own points. */
+export type DaySpan = { left: number; right: number };
+export function dayDots(overview: AgentOverview, { left, right }: DaySpan) {
   const start = new Date(overview.since).getTime();
   const length = Math.max(1, new Date(overview.asOf).getTime() - start);
-  const { left, right } = nightSpan;
   return overview.runs.map((run) => ({
     id: run.id,
     agent: run.agent,
@@ -163,13 +175,12 @@ export function nightDots(overview: AgentOverview) {
 }
 
 /** Where the night began and the whole hour nearest its middle. */
-export function nightLabels(overview: AgentOverview) {
+export function dayLabels(overview: AgentOverview, { left, right }: DaySpan) {
   const start = new Date(overview.since);
   const end = new Date(overview.asOf);
   const length = end.getTime() - start.getTime();
   const middle = new Date(start.getTime() + length / 2);
   middle.setMinutes(middle.getMinutes() < 30 ? 0 : 60, 0, 0);
-  const { left, right } = nightSpan;
   const at = left + ((middle.getTime() - start.getTime()) / Math.max(1, length)) * (right - left);
   return {
     start: hourLabel(start),

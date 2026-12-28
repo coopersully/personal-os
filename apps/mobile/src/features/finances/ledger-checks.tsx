@@ -3,13 +3,15 @@ import { financeLedgerEvidence } from "@personal-os/client-features/finance";
 import type { FinanceAlert } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { relativeTime } from "../../components/when";
+import { useMounted } from "../../lib/use-mounted";
 import { RepairSuggestions } from "./account-repair";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { appliedRecord, confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -25,16 +27,8 @@ export function LedgerChecks() {
   const [deciding, setDeciding] = useState<string | null>(null);
   const busy = useRef(false);
   const runErrors = useRef<unknown[]>([]);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
 
   async function run() {
     if (busy.current) return;

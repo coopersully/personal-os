@@ -29,7 +29,7 @@ import { BrowserMailWorkspace } from "./browser-workspace.web";
 import { forgetUnconfirmedSends } from "./drafts";
 import { InboxControls } from "./inbox-controls";
 import { InboxCounts } from "./inbox-counts";
-import { InboxStatus } from "./inbox-status";
+import { StatusHistory } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { ManagedMailScreen } from "./managed-screen";
@@ -95,6 +95,7 @@ const h = vi.hoisted(() => ({
   unsnooze: vi.fn(),
   drafts: vi.fn(),
   ruleSummary: vi.fn(),
+  glance: vi.fn(),
   screening: vi.fn(),
   screen: vi.fn(),
   recap: vi.fn(),
@@ -198,6 +199,7 @@ vi.mock("../auth/context", () => ({
         updateManagedMailProfile: h.saveProfile,
         getMailStatus: h.reviewStatus,
         listMailInboxStatuses: h.statuses,
+        getMailGlance: h.glance,
         cancelManagedMailHost: h.cancelHost,
         createManagedMailList: h.createList,
         updateManagedMailList: h.updateList,
@@ -343,6 +345,16 @@ beforeEach(() => {
     filedToday: 0,
     handledToday: 0,
     checkedAt: null,
+  });
+  h.glance.mockResolvedValue({
+    version: 1,
+    accounts: [{ id: "personal", label: "Personal", email: "me@example.test" }],
+    needsReply: [],
+    waitingOn: [],
+    nextNewSender: null,
+    counts: { needReply: 0, waiting: 0, newSenders: 0, handledToday: 0 },
+    checkedAt: "2026-11-09T12:00:00.000Z",
+    generatedAt: "2026-11-09T13:00:00.000Z",
   });
   h.keep.mockReset();
   h.screening.mockResolvedValue({ next: null, pending: 0 });
@@ -634,7 +646,6 @@ it("saves and corrects a named Mail view with both stable accounts, intent and r
   });
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(2));
   const undo = h.toast.success.mock.calls[1][1];
-  expect(undo.duration).toBe(10000);
   await act(async () => {
     undo.action.onClick();
     undo.action.onClick();
@@ -944,7 +955,7 @@ it("tells an empty inbox, an unconnected account and a failed read apart", async
   h.accounts.mockResolvedValue({ accounts: [] });
   render(wrap(<InboxRoute />));
   expect(await screen.findByText("Your inbox starts here")).toBeTruthy();
-  expect(screen.getByText("Connect a mailbox in Settings to see your messages.")).toBeTruthy();
+  expect(screen.getByText("Connect a mailbox to see your messages.")).toBeTruthy();
 
   cleanup();
   client.clear();
@@ -1278,7 +1289,7 @@ it("explains that message text needs a connection when a conversation cannot be 
   expect(await reader.findByText("This conversation isn’t available")).toBeTruthy();
   expect(
     reader.getByText(
-      "Message text is never stored on this iPhone, so reading it needs a connection.",
+      "Message text is never stored on this device, so reading it needs a connection.",
     ),
   ).toBeTruthy();
   expect(h.update).not.toHaveBeenCalled();
@@ -1392,9 +1403,7 @@ it("lists each account's mailboxes and switches between them", async () => {
 it("tells missing accounts, unsynced accounts and a failed mailbox read apart", async () => {
   h.accounts.mockResolvedValue({ accounts: [] });
   render(wrap(<MailboxesRoute />));
-  expect(
-    await screen.findByText("Connect a mailbox in Settings to see your messages."),
-  ).toBeTruthy();
+  expect(await screen.findByText("Connect a mailbox to see your messages.")).toBeTruthy();
 
   cleanup();
   client.clear();
@@ -1413,7 +1422,7 @@ it("tells missing accounts, unsynced accounts and a failed mailbox read apart", 
   h.accounts.mockResolvedValueOnce({ accounts });
   render(wrap(<MailboxesRoute />));
   expect(await screen.findByText("Mailboxes aren’t available")).toBeTruthy();
-  expect(screen.queryByText("Connect a mailbox in Settings to see your messages.")).toBeNull();
+  expect(screen.queryByText("Connect a mailbox to see your messages.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("button", { name: "Receipts" })).toBeTruthy();
 });
@@ -1656,7 +1665,7 @@ it("archives from the list and offers one Undo that moves the conversation back"
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   const [title, options] = h.toast.success.mock.calls[0];
   expect(title).toBe("Conversation archived");
-  expect(options).toMatchObject({ id: "archive-toast", duration: 10_000 });
+  expect(options).toMatchObject({ id: "archive-toast" });
   expect(options.action.label).toBe("Undo");
   expect(screen.queryByRole("button", unreadRow)).toBeNull();
   noInlineResult();
@@ -1970,7 +1979,6 @@ it("reports the outcome of a change that settles after its list has closed", asy
   await act(async () => confirm(confirmedThread("one", { mailboxIds: [] })));
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   expect(h.toast.success.mock.calls[0][0]).toBe("Conversation archived");
-  expect(h.toast.dismiss).not.toHaveBeenCalled();
 });
 
 it("does not undo an archive once the session has changed", async () => {
@@ -2168,7 +2176,11 @@ const noSnoozeResult = () =>
       /Snoozed until|Snoozing|Snooze ended|Ending|conversations? (snoozed|archived|marked|unsnoozed)|not confirmed|Couldn’t/,
     ),
   ).toBeNull();
-const hold = (name: RegExp) => fireEvent.contextMenu(screen.getByRole("button", { name }));
+/** Selecting starts from the menu that holding a row opens. */
+const hold = (name: RegExp) => {
+  fireEvent.contextMenu(screen.getByRole("button", { name }));
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
+};
 const row = (name: RegExp, pressed?: boolean) =>
   screen.queryByRole("button", pressed === undefined ? { name } : { name, pressed });
 const maya = /Maya Chen/;
@@ -2211,7 +2223,7 @@ it("snoozes a conversation until a chosen time and ends the snooze on Undo", asy
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   const [title, options] = h.toast.success.mock.calls[0];
   expect(title).toBe(`Snoozed until ${snoozeTime(expected, new Date(), tokyo)}`);
-  expect(options).toMatchObject({ id: "snooze-toast", duration: 10_000 });
+  expect(options).toMatchObject({ id: "snooze-toast" });
   expect(options.action.label).toBe("Undo");
   await waitFor(() => expect(h.summaries).toHaveBeenCalledTimes(2));
   noSnoozeResult();
@@ -2357,7 +2369,7 @@ it("lists snoozed conversations and ends a snooze from the list", async () => {
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   const [title, options] = h.toast.success.mock.calls[0];
   expect(title).toBe("Snooze ended");
-  expect(options).toMatchObject({ id: "toast-1", duration: 10_000 });
+  expect(options).toMatchObject({ id: "toast-1" });
   expect(options.action.label).toBe("Undo");
   // The snooze is removed outright; no time is written to end it.
   expect(h.unsnooze).toHaveBeenCalledExactlyOnceWith("later");
@@ -2610,7 +2622,9 @@ it("holds the selection still while its action runs and keeps what was not confi
   // Nothing about the selection can be changed until the action reports.
   fireEvent.click(row(/Sam/) as HTMLElement);
   fireEvent.click(row(/Lee/) as HTMLElement);
-  hold(maya);
+  // A row being selected has no menu: a hold is only a slow tap.
+  fireEvent.contextMenu(row(maya) as HTMLElement);
+  expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
   expect(screen.getByText("3 selected")).toBeTruthy();
   await waitFor(() => expect(row(/Sam/, true)).toBeTruthy());
   expect(row(/Lee/, true)).toBeTruthy();
@@ -2710,7 +2724,7 @@ it("offers no Undo when nothing archived can be moved back, and no Archive outsi
   render(wrap(<InboxRoute />));
   await screen.findByRole("button", readRow);
   hold(/Shop/);
-  hold(maya);
+  fireEvent.click(row(maya) as HTMLElement);
   // One selected conversation is in no inbox, so the selection cannot be archived.
   expect(screen.queryByRole("button", { name: /^Archive/ })).toBeNull();
   fireEvent.click(row(/Shop/) as HTMLElement);
@@ -2786,7 +2800,7 @@ it("ends the snooze on a selection and puts back only the confirmed ones on Undo
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
   const [text, options] = h.toast.error.mock.calls[0];
   expect(text).toBe("2 conversations unsnoozed; 1 not confirmed. Check Mail before trying again.");
-  expect(options).toMatchObject({ id: "toast-1", duration: 10_000 });
+  expect(options).toMatchObject({ id: "toast-1" });
   expect(h.unsnooze.mock.calls).toEqual([["one"], ["two"], ["three"]]);
   expect(h.snooze).not.toHaveBeenCalled();
   // The timed-out conversation stays selected and is never asked a second time.
@@ -2975,7 +2989,7 @@ it.each(["revoked", "active"])(
     );
     if (state === "active") {
       expect(await screen.findByText("Your review is ready.")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
       expect(screen.queryByText("Your review is ready.")).toBeNull();
       choose("Inbox options", "Show summary");
       expect(await screen.findByText("Your review is ready.")).toBeTruthy();
@@ -2989,6 +3003,47 @@ it.each(["revoked", "active"])(
     }
   },
 );
+
+it("opens the browser inbox with the drawing and lays the summary over the list", async () => {
+  const baseline = await h.glance();
+  h.glance.mockResolvedValue({
+    ...baseline,
+    needsReply: [
+      {
+        threadId: "one",
+        accountId: "personal",
+        from: { name: "Maya Chen", address: "maya@example.test" },
+        subject: "Board packet",
+        snippet: "Can you confirm?",
+        receivedAt: "2026-11-09T12:00:00.000Z",
+        draftReady: false,
+      },
+    ],
+    counts: { ...baseline.counts, needReply: 1 },
+  });
+  h.summaries.mockResolvedValue([summary("one")]);
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByRole("heading", { name: "One person needs you" })).toBeTruthy();
+  // The X stands where the menu was, and the drawing still opens its letter.
+  expect(screen.queryByRole("button", { name: "Inbox options" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open Board packet from Maya Chen" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
+  expect(screen.queryByRole("heading", { name: "One person needs you" })).toBeNull();
+  // The menu keeps working from the drawing, and selecting covers nothing it needs.
+  choose("Inbox options", "Select messages");
+  expect(await screen.findByText("0 selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel selection" }));
+  choose("Inbox options", "Show summary");
+  expect(screen.getByRole("heading", { name: "One person needs you" })).toBeTruthy();
+});
 
 it("filters the iPhone inbox by checked account and keeps an empty selection empty", async () => {
   const inbox = (accountIds: string[] | undefined) =>
@@ -3056,7 +3111,6 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
     expect(h.toast.success).toHaveBeenCalledWith(
       "Moved to inbox",
       expect.objectContaining({
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
@@ -3072,63 +3126,6 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
     expect(h.toast.success).toHaveBeenCalledWith("Filed again", expect.anything()),
   );
   expect(screen.queryByText("Moved to inbox")).toBeNull();
-});
-
-it("asks once about a new sender, records the answer and undoes it from the toast", async () => {
-  h.screening.mockResolvedValue({
-    next: {
-      address: "pat@new.example",
-      name: "Pat Rivera",
-      threadId: "one",
-      subject: "Hello from Pat",
-      snippet: "Quick intro",
-      receivedAt: "2026-11-09T12:00:00.000Z",
-    },
-    pending: 2,
-  });
-  h.screen.mockImplementation(async (address: string, decision: string | null) => ({
-    address,
-    decision,
-  }));
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  expect(await screen.findByText("Hello from Pat · 1 more waiting")).toBeTruthy();
-  expect(screen.getByLabelText("New sender: Pat Rivera")).toHaveTextContent(
-    "Pat Rivera is new. Let them in?",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "No" }));
-  await waitFor(() => expect(h.screen).toHaveBeenCalledWith("pat@new.example", "blocked"));
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith(
-      "Sender screened out",
-      expect.objectContaining({
-        description: "Mail from pat@new.example stays out of your inbox.",
-        duration: 10_000,
-        action: expect.objectContaining({ label: "Undo" }),
-      }),
-    ),
-  );
-  const [, options] = h.toast.success.mock.calls.at(-1) as [
-    string,
-    { action: { onClick: () => void } },
-  ];
-  options.action.onClick();
-  options.action.onClick();
-  await waitFor(() => expect(h.screen).toHaveBeenLastCalledWith("pat@new.example", null));
-  expect(h.screen).toHaveBeenCalledTimes(2);
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Answer undone", expect.anything()),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-  await waitFor(() => expect(h.screen).toHaveBeenLastCalledWith("pat@new.example", "allowed"));
-  expect(screen.queryByText("Sender let in")).toBeNull();
 });
 
 it("opens today's recap from the status line and undoes one item with Sonner", async () => {
@@ -3245,7 +3242,13 @@ it("takes one recap Undo at a time and reports a conflict with Sonner", async ()
   fireEvent.click(undo);
   await waitFor(() => expect(undo).toHaveProperty("disabled", true));
   expect(h.undoRecap).toHaveBeenCalledTimes(1);
-  fail(new Error("That draft was already sent, so it can’t be undone."));
+  fail(
+    new ApiClientError({
+      status: 409,
+      code: "draft_already_sent",
+      message: "That draft was already sent, so it can’t be undone.",
+    }),
+  );
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t delete the draft", {
       description: "That draft was already sent, so it can’t be undone.",
@@ -3308,7 +3311,7 @@ it("lists unnamed and undone recap items plainly and explains an Undo that faile
   fireEvent.click(screen.getByRole("button", { name: /^Undo snoozed/ }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith(expect.any(String), {
-      description: "Nothing changed. Try again.",
+      description: "Try again in a moment.",
     }),
   );
   expect(h.undoRecap).toHaveBeenCalledWith("snoozed", "gone");
@@ -3368,63 +3371,6 @@ it("folds a long conversation to its newest message and opens the rest on reques
   fireEvent.click(reader.getByRole("button", { name: /Text two/ }));
   expect(reader.queryByRole("button", { name: /Text two/ })).toBeNull();
   expect(reader.getByText("Text two")).toBeVisible();
-});
-
-it("sends one answer for a double tap and hides the new-sender card until it settles", async () => {
-  h.screening.mockResolvedValue({
-    next: {
-      address: "pat@new.example",
-      name: null,
-      threadId: "one",
-      subject: "Hello from Pat",
-      snippet: "Quick intro",
-      receivedAt: "2026-11-09T12:00:00.000Z",
-    },
-    pending: 1,
-  });
-  let settle: (value: { address: string; decision: string }) => void = () => {};
-  h.screen.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        settle = resolve;
-      }),
-  );
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  const no = await screen.findByRole("button", { name: "No" });
-  const yes = screen.getByRole("button", { name: "Yes" });
-  fireEvent.click(no);
-  fireEvent.click(no);
-  fireEvent.click(yes);
-  await waitFor(() => expect(screen.queryByText("Let them into your inbox?")).toBeNull());
-  expect(h.screen).toHaveBeenCalledExactlyOnceWith("pat@new.example", "blocked");
-  settle({ address: "pat@new.example", decision: "blocked" });
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Sender screened out", expect.anything()),
-  );
-  expect(h.screen).toHaveBeenCalledTimes(1);
-});
-
-it("shows no new-sender card when nobody is waiting", async () => {
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  await screen.findByText("Board packet · 2");
-  await waitFor(() => expect(h.screening).toHaveBeenCalled());
-  expect(screen.queryByText("Let them into your inbox?")).toBeNull();
 });
 
 it("reports a failed move to the inbox with one Sonner error and nothing inline", async () => {
@@ -3583,8 +3529,8 @@ it("detects the agent itself, checks its calls on real mail and asks one questio
   // Nothing to press while the agent registers: the step waits and moves on by itself.
   expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
   expect(screen.getByRole("button", { name: "Waiting for your agent" })).toBeDisabled();
-  fireEvent.click(await screen.findByRole("button", { name: "View instructions" }));
-  expect(screen.getByText("Install the Mail agent")).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: "Turn on the Mail agent" }));
+  expect(h.push).toHaveBeenLastCalledWith("/settings/agents/turn-on?agents=mail");
   h.hosts.mockResolvedValue(activeHost);
   await client.invalidateQueries({ queryKey: ["mail", "owner", "managed-hosts"] });
   expect(await screen.findByText("I would have flagged this. Right?")).toBeVisible();
@@ -3769,14 +3715,13 @@ it("renames, edits and pauses agent management from the list filter without sele
 it("retains the latest inbox summary during failure and retries the exact history page", async () => {
   const latest = { writtenAt: new Date().toISOString(), message: "Two replies need review" };
   const older = { writtenAt: "2026-09-23T12:00:00Z", message: "Inbox cleared" };
-  const dismiss = vi.fn();
+  const close = vi.fn();
   h.statuses
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ statuses: [latest], nextBefore: latest.writtenAt })
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ statuses: [older], nextBefore: null });
-  render(wrap(<InboxStatus latest={latest} inset={40} dismiss={dismiss} />));
-  fireEvent.click(screen.getByRole("button", { name: "View summary history" }));
+  render(wrap(<StatusHistory latest={latest} close={close} />));
   const dialog = await screen.findByRole("dialog");
   const retry = async (count: number) => {
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(count));
@@ -3793,8 +3738,7 @@ it("retains the latest inbox summary during failure and retries the exact histor
     latest.writtenAt,
   ]);
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
-  expect(dismiss).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
 });
 it("disconnects a connected agent from Mail settings", async () => {
   const baseline = await h.managed();
@@ -3923,7 +3867,7 @@ it("removes a learned habit with Undo and turns on a domain rule only after a ye
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
       "Preference removed",
-      expect.objectContaining({ id: "toast-1", duration: 10_000 }),
+      expect.objectContaining({ id: "toast-1" }),
     ),
   );
   const undo = h.toast.success.mock.calls.at(-1)?.[1] as { action: { onClick: () => void } };
@@ -4173,10 +4117,7 @@ it("keeps Reply later feedback on Retry and clears it on an owner switch", async
   await act(async () => undoOf(h.toast.error.mock.calls)?.onClick());
   expect(h.snooze).toHaveBeenCalledTimes(2);
   expect(h.toast.loading).toHaveBeenLastCalledWith("Setting reply reminder…");
-  expect(h.toast.success).toHaveBeenCalledWith(
-    "Reply reminder set",
-    expect.objectContaining({ duration: 10000 }),
-  );
+  expect(h.toast.success).toHaveBeenCalledWith("Reply reminder set", expect.objectContaining({}));
   h.epoch++;
   undoOf(h.toast.success.mock.calls)?.onClick();
   expect(h.unsnooze).not.toHaveBeenCalled();
@@ -4224,7 +4165,6 @@ it("uses Reply later only for the open browser thread and submits one hold after
   expect(h.toast.success).toHaveBeenCalledWith(
     "Reply reminder set",
     expect.objectContaining({
-      duration: 10000,
       id: "toast-1",
       description: snoozeTime(new Date(h.snooze.mock.calls[0][1]), new Date(), h.zone),
     }),
@@ -4471,9 +4411,9 @@ it("opens a saved draft from a link only once unsettled sends are restored, with
     await openDraftLink();
     await waitFor(() => expect(errorsWith("Couldn’t load mail.")).toHaveLength(1));
     expect(errorsWith("Couldn’t load mail.")[0]?.[1]).toMatchObject({ id: "mail-read-retry" });
-    // Nothing is composed, and the failure is reported only through Sonner.
+    // Nothing is composed, and the failure is said once, on the page.
     expect(draftMessage()).toBeNull();
-    expect(screen.queryByText(/Couldn’t/)).toBeNull();
+    expect(screen.getAllByText(/Couldn’t/)).toHaveLength(1);
 
     h.marksFail = false;
     await act(async () => retryOf("Couldn’t load mail.")());
@@ -4698,15 +4638,4 @@ it("shows the agent's read receipt only inside the conversation and supplies an 
   fireEvent.click(await screen.findByRole("button", { name: "Seen by agent" }));
   expect(h.toast.info).toHaveBeenCalledWith(expect.stringContaining("Seen by agent ·"));
   expect(await screen.findByText("Untitled attachment")).toBeVisible();
-});
-
-it("explains when the first inbox summary will appear and allows dismissing it", () => {
-  const dismiss = vi.fn();
-  render(wrap(<InboxStatus latest={null} inset={0} dismiss={dismiss} />));
-  expect(
-    screen.getByText("Your agent will post an update after its first inbox review."),
-  ).toBeVisible();
-  expect(screen.queryByRole("button", { name: "View summary history" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
-  expect(dismiss).toHaveBeenCalledOnce();
 });

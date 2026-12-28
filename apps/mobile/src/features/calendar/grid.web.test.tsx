@@ -11,6 +11,8 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 
+vi.mock("react-native", () => import("../../../test/native"));
+
 const work = "f1000000-0000-4000-8000-0000000000a1";
 const shared = "f1000000-0000-4000-8000-0000000000a2";
 const meeting = "f1000000-0000-4000-8000-0000000000c1";
@@ -55,6 +57,7 @@ const h = vi.hoisted(() => ({
   ready: true,
 }));
 
+vi.mock("../../components/feedback-places", () => ({ PageProblems: () => null }));
 vi.mock("../../components/action-toast", () => ({
   actionToast: (title: string) => ({
     error: (description: string) => h.resizeError(title, description),
@@ -236,6 +239,20 @@ describe("week grid", () => {
     fireEvent.keyDown(root, { key: "ArrowRight", metaKey: true });
     fireEvent.keyDown(root, { key: "w" });
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the page keys working after paging opens a new screen", () => {
+    const first = grid("Week", "view=week&date=2026-11-17");
+    fireEvent.keyDown(first.container.querySelector("[data-calendar-grid]") as HTMLElement, {
+      key: "ArrowRight",
+    });
+    first.unmount();
+    const next = grid("Week", "view=week&date=2026-11-24");
+    expect(next.container.querySelector("[data-calendar-grid]")).toBe(document.activeElement);
+    next.unmount();
+    // Opening Calendar any other way leaves focus alone.
+    grid("Week", "view=week&date=2026-11-24");
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("opens an event in place and a new event at the slot that was picked", () => {

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import type { createTextingAgentService } from "../texting-agent-service.js";
+import type { createTextingAgentService } from "../texting/agent-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerTextingAgentRoutes } from "./texting-agent.js";
 

@@ -109,6 +109,17 @@ describe("the hosted association file", () => {
 });
 
 describe("redirectLink", () => {
+  it("queues a provider's answer that came back to be finished here, and nothing partial", () => {
+    const back = "personal-os://settings/connections/finish?provider=google&state=a";
+    expect(redirectLink(`${back}&code=b`, false, origin)).toBeNull();
+    expect(takeLink()).toEqual({
+      kind: "connection",
+      answer: { provider: "google", state: "a", code: "b" },
+    });
+    const partial = back.replace("&state=a", "");
+    expect(redirectLink(partial, false, origin)).toBe(partial);
+    expect(takeLink()).toBeNull();
+  });
   it("leaves custom-scheme paths to the router and queues nothing", () => {
     expect(redirectLink("personal-os:///?skyPreview=morning", true, origin)).toBe(
       "personal-os:///?skyPreview=morning",

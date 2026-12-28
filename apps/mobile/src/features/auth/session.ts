@@ -196,6 +196,8 @@ export function createSession(options: {
         }
         await signedOut();
       }),
+    /** After the account itself was deleted: nothing is left to end at the API. */
+    accountDeleted: () => exclusive(signedOut),
     recover: (email: string) => client().requestPasswordReset({ email }),
   };
 }

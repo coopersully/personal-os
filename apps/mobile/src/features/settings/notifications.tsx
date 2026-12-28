@@ -3,11 +3,11 @@ import { defaultNotificationPreferences, notificationPreferencesSchema } from "@
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { wordLabel } from "../../presentation-words";
@@ -73,6 +73,13 @@ function Notifications() {
     </DetailsBody>
   );
 }
+/** A minute of the day as the time pickers on this page show it. */
+const clock = (minute: number) =>
+  new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  }).format(Date.UTC(2000, 0, 1, 0, minute));
 export function GlobalNotificationPolicyScreen() {
   return <PolicyScreen scope="global" />;
 }
@@ -137,7 +144,11 @@ function NotificationPolicy({
   const savePolicy = () => {
     const parsed = notificationPreferencesSchema.safeParse(draft);
     if (!parsed.success) {
-      actionToast(parsed.error.issues[0]?.message ?? "Check notification preferences.").error();
+      showInvalid(
+        parsed.error,
+        { reminderDays: "Repeat after days" },
+        "Check notification preferences.",
+      );
       return;
     }
     void action
@@ -192,6 +203,7 @@ function NotificationPolicy({
           />
           <Choice
             label="Quiet hours"
+            pair
             icon="clock"
             value={draft.quietMode}
             disabled={action.pending}
@@ -243,6 +255,7 @@ function NotificationPolicy({
           )}
           <Choice
             label="Message detail"
+            pair
             icon="mail"
             value={draft.detail}
             disabled={action.pending}
@@ -273,7 +286,7 @@ function NotificationPolicy({
                     );
                     const retained = { ...preferences, ...localChanges };
                     const describe = (value: NotificationPreferences) =>
-                      `Enabled: ${value.enabled ? "Yes" : "No"}; quiet hours: ${value.quietMode === "any_time" ? "Any time" : `${value.quietStartMinute}–${value.quietEndMinute} minutes`}; repeat after days: ${value.reminderDays ?? "Off"}; detail: ${value.detail}`;
+                      `Enabled: ${value.enabled ? "Yes" : "No"}; quiet hours: ${value.quietMode === "any_time" ? "Any time" : `${clock(value.quietStartMinute)}–${clock(value.quietEndMinute)}`}; repeat after days: ${value.reminderDays ?? "Off"}; detail: ${value.detail}`;
                     confirm(
                       "Review latest policy",
                       `Latest saved policy:\n${describe(preferences)}\n\nYour retained edits:\n${describe(retained)}\n\nContinue to keep these edits. Save separately to apply any remaining differences.`,

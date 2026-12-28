@@ -1,3 +1,5 @@
+import { isKnownCurrency } from "../currency-codes.js";
+
 /** A calculation input, never proof that an adapter has established provider evidence. */
 export type PaydayClassification =
   "external_income" | "external_expense" | "internal_transfer" | "card_payment" | "unknown";
@@ -179,7 +181,7 @@ function instant(value: string): number | null {
 function currency(value: string): boolean {
   return (
     /^[A-Z]{3}$/.test(value) &&
-    Intl.supportedValuesOf("currency").includes(value) &&
+    isKnownCurrency(value) &&
     new Intl.NumberFormat("en", { style: "currency", currency: value }).resolvedOptions()
       .maximumFractionDigits === 2
   );

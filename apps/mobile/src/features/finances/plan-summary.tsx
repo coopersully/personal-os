@@ -33,7 +33,8 @@ export function planPicture({
 }): PictureProps {
   if (!plan)
     return {
-      palette: picturePalette.fog,
+      palette: plan === undefined && !failed ? picturePalette.checking : picturePalette.fog,
+      waiting: plan === undefined && !failed,
       title:
         plan === null
           ? "Your money has no plan yet"
@@ -97,7 +98,8 @@ export function cashflowPicture({
   if (!occurrences)
     return {
       ...page,
-      palette: picturePalette.fog,
+      palette: failed ? picturePalette.fog : picturePalette.checking,
+      waiting: !failed,
       title: failed ? "I couldn’t load your cash flow" : "The next 30 days",
     };
   const open = openOccurrences(occurrences);

@@ -96,9 +96,31 @@ settable.
       and reserve pay exclusions, revision/provenance isolation, cleared checkpoint and both
       manual zero via the API and genuinely unseeded MCP adoption. A redundant same-owner MCP
       explicit-zero replay was removed after this batch; it is not evidence of a separate run.
-      Command: `RAYON_NUM_THREADS=1 node node_modules/vitest/vitest.mjs run packages/domain/src/finance/person-facts.test.ts apps/api/src/finance/person-facts-service.integration.test.ts apps/api/src/finance-maintenance-person-facts.test.ts integration/workspace-agent/queries.integration.test.ts -t 'inferFinance|person fact|person-fact|Finance person facts|starts durable Finance maintenance|resumed Finance' --maxWorkers=1 --testTimeout=30000 --hookTimeout=60000`.
+      Command: `RAYON_NUM_THREADS=1 node node_modules/vitest/vitest.mjs run packages/domain/src/finance/person-facts.test.ts apps/api/src/finance/person-facts-service.integration.test.ts apps/api/src/finance/maintenance-person-facts.test.ts integration/workspace-agent/queries.integration.test.ts -t 'inferFinance|person fact|person-fact|Finance person facts|starts durable Finance maintenance|resumed Finance' --maxWorkers=1 --testTimeout=30000 --hookTimeout=60000`.
 - [x] Pinned Biome 2.6.11 checks and generated workspace-agent dictionary refreshed; migration
       0239 remains byte-for-byte unchanged.
 - [ ] Policy-complete verification remains pending shared-runner admission; focused evidence
       is not a full verification or production claim.
 - [ ] Independent review and production evidence pending.
+
+## Dec 28 — upkeep failed when only what is left to spend was withheld
+
+Production runs `05597fab` (Dec 27) and `21e400a6` (Dec 28) ended `failed_terminal` with
+`finance_position_evidence_unavailable`. No code change caused it. A payment became the first
+pending one on a checking account at 09:16 UTC on Dec 27, and nohmi can't tell whether the balance
+already includes it. The glance moved to "Check which payments your balance includes" the same
+morning. `spendable` was withheld and upkeep read that as broken evidence. Earlier pending payments
+were on a credit card, which never affects `spendable`.
+
+- [x] When cash, pending exposure, commitments and protection have values and only `spendable` is
+      withheld, the run finishes its budget check, verification and period review. It settles
+      `completed_with_questions` with `recovery: "needs_confirmation"` and `confirmations`.
+- [x] No new question or push: a pending payment usually settles within days.
+- [x] The sweep names `restore_missing_evidence` with `unavailableFacts` for evidence that is missing.
+      `restart_with_current_evidence` is left for evidence that changed.
+- [x] `maintain_finances` and `explain_finance_upkeep_blocker` name the confirmation.
+- [x] Regression: upkeep on inferred facts only, with the real position reader and a pending checking
+      payment, finishes with a question, and completes once nothing is pending
+      (`maintenance-service.integration.test.ts`).
+- [ ] Production: a scheduled run after deploy settles `completed_with_questions`, not
+      `failed_terminal`, while a checking payment is pending.

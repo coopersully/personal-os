@@ -149,177 +149,150 @@ struct CompleteWorkIntent: AppIntent {
     return .result()
   }
 }
-struct WidgetWorkRow: View {
-  let row: ChecklistRow
-  let snapshot: NativeSnapshot
-  var body: some View {
-    HStack(spacing: 8) {
-      Button(intent: CompleteWorkIntent(row: row, snapshot: snapshot)) {
-        Image(systemName: "circle").font(.title3).foregroundStyle(DesignTokens.TaskRow.statusOpen)
-      }.buttonStyle(.plain).accessibilityLabel("Complete \(row.item.title)")
-      Link(destination: widgetRoute(row.kind == "task" ? "/tasks" : "/reminders")) {
-        Text(row.item.title).font(.callout).lineLimit(1).frame(
-          maxWidth: .infinity, alignment: .leading)
-      }
-      if row.late {
-        Text("late").font(.caption2).foregroundStyle(.secondary)
-      }
-    }
-  }
+/// Signed out, or nothing read yet.
+private func signedOut(_ family: WidgetFamily) -> some View {
+  WidgetPicture(
+    story: .message("Sign in to nohmi", "Then your day shows here."), family: family)
 }
+
+/// One list, tasks and reminders together: today's first, then anything carried over. What was
+/// finished isn't in the snapshot, so the arch holds only what is left.
 struct WorkTodayView: View {
   let entry: TodayEntry
   @Environment(\.widgetFamily) private var family
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
+    Group {
       if let s = entry.snapshot {
-        // One list: tasks and reminders together, today's first, then anything carried over.
         let rows = s.todayChecklist(
           tasks: entry.configuration.tasks, reminders: entry.configuration.reminders,
           now: entry.date)
-        let limit = family == .systemSmall ? 2 : (family == .systemMedium ? 3 : 9)
-        HStack {
-          Text("today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceTasks)
-          Spacer()
-          if !rows.isEmpty {
-            Text("\(rows.count) left").font(.callout.weight(.semibold))
-              .foregroundStyle(DesignTokens.Role.workspaceTasks)
+        let limit = family == .systemLarge ? 5 : 3
+        TasksPicture(
+          story: TasksStory(open: rows.count, finished: nil), family: family,
+          rowCount: min(rows.count, limit), isFresh: !entry.stale,
+          note: entry.stale ? "May be outdated" : nil
+        ) { frame in
+          if let next = rows.first {
+            HStack(spacing: frame(7)) {
+              check(next, s, color: .white, plain: true).scaleEffect(0.86)
+              Text(next.item.title).font(.system(size: frame(13.5), weight: .semibold))
+                .lineLimit(1)
+            }
+          }
+        } rows: { frame in
+          ForEach(Array(rows.prefix(limit))) { row in
+            TaskLine(
+              title: row.item.title, detail: row.late ? "Late" : nil,
+              url: widgetRoute(row.kind == "task" ? "/tasks" : "/reminders"), plain: frame.plain
+            ) {
+              check(row, s, color: Color(hex: 0x7928ff), plain: frame.plain)
+            }
+            .frame(height: frame(family == .systemLarge ? 38 : 43))
           }
         }
-        ForEach(Array(rows.prefix(limit))) { WidgetWorkRow(row: $0, snapshot: s) }
-        if rows.isEmpty {
-          Text("clear for today").font(.callout).foregroundStyle(.secondary)
-        } else if rows.count > limit {
-          Text("\(rows.count - limit) more").font(.caption).foregroundStyle(.secondary)
-        }
-        Spacer(minLength: 0)
-        freshness
       } else {
-        empty
+        signedOut(family)
       }
-    }.containerBackground(.background, for: .widget).widgetURL(widgetRoute("/today"))
+    }.widgetURL(widgetRoute("/today"))
   }
-  var freshness: some View {
-    Link(destination: widgetRoute("/today")) {
-      Text(
-        entry.stale
-          ? "May be outdated · Open nohmi"
-          : "Updated \((parseDate(entry.snapshot?.generatedAt) ?? entry.date).formatted(date: .omitted, time: .shortened))"
-      ).font(.caption2).foregroundStyle(.secondary)
-    }
-  }
-  var empty: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("nohmi Today").font(.headline)
-      Text("Sign in to see your day").font(.callout).foregroundStyle(.secondary)
-      Link("Open nohmi", destination: widgetRoute("/today"))
-    }
+  private func check(_ row: ChecklistRow, _ snapshot: NativeSnapshot, color: Color, plain: Bool)
+    -> some View
+  {
+    Button(intent: CompleteWorkIntent(row: row, snapshot: snapshot)) {
+      WidgetCheck(color: color, plain: plain)
+    }.buttonStyle(.plain).accessibilityLabel("Complete \(row.item.title)")
   }
 }
-/// Verdict first: the one line, then what needs you, the next event and what is behind.
+
+/// The day in one sentence under its own sky, then what needs the person.
 struct GlanceView: View {
   let entry: TodayEntry
   @Environment(\.widgetFamily) private var family
+  private var large: Bool { family == .systemLarge }
   var body: some View {
-    VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
-      if let s = entry.snapshot, let glance = s.briefing(at: entry.date) {
-        let verdict = glance.effectiveVerdict(now: entry.date, hostStale: s.glanceStale)
-        Text(TodayGlanceText.verdictLine(verdict, timeZone: glance.timeZone, now: entry.date))
-          .font(.headline).lineLimit(1).foregroundStyle(DesignTokens.Role.workspaceToday)
-        let rows = glance.needsYou.filter { shows($0) }
-        let event = upcoming(glance)
-        let limit = family == .systemLarge ? 5 : (event == nil ? 3 : 2)
-        ForEach(Array(rows.prefix(limit))) { row in
-          GlanceRow(item: row, destination: s.briefingURL(row.path), large: family == .systemLarge)
-        }
-        let hidden = verdict.count - min(rows.count, limit)
-        if !verdict.kind.isSetupState, hidden > 0 {
-          Link("\(hidden) more in nohmi", destination: widgetRoute("/today")).font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        if verdict.kind.isSetupState {
-          Link("Open nohmi", destination: widgetRoute("/today")).font(.callout)
-        }
-        if let event {
-          Link(destination: s.briefingURL(event.path)) {
-            HStack(spacing: 6) {
-              RoundedRectangle(cornerRadius: 2).fill(DesignTokens.Role.workspaceCalendar)
-                .frame(width: 3, height: 26)
-              VStack(alignment: .leading, spacing: 1) {
-                Text(event.title).font(.callout.weight(.medium)).lineLimit(1)
-                Text(TodayGlanceText.nextEventWhen(event, timeZone: glance.timeZone))
-                  .font(.caption).foregroundStyle(.secondary)
-              }
+    Group {
+      if let s = entry.snapshot, let read = s.briefing(at: entry.date) {
+        content(chosen(read), snapshot: s)
+      } else if entry.snapshot != nil {
+        WidgetPicture(
+          story: .message("Your day is on its way", "Open nohmi to load it."), family: family)
+      } else {
+        signedOut(family)
+      }
+    }.widgetURL(widgetRoute("/today"))
+  }
+
+  @ViewBuilder private func content(_ glance: TodayGlance, snapshot s: NativeSnapshot) -> some View
+  {
+    let verdict = glance.effectiveVerdict(now: entry.date, hostStale: s.glanceStale)
+    let headline = TodayHeadline.make(glance, verdict: verdict, now: entry.date)
+    let story = TodayStory.story(
+      headline, hour: TodayHeadline.hour(entry.date, timeZone: glance.timeZone), bars: bars(s))
+    let rows = Array(glance.needsYou.prefix(large ? 5 : 3))
+    let money = large && entry.configuration.finances ? glance.money : nil
+    let hidden = verdict.kind.isSetupState ? 0 : verdict.count - rows.count
+    if rows.isEmpty && money == nil {
+      WidgetPicture(story: story, family: family)
+    } else if large {
+      let notes = (hidden > 0 ? 20.0 : 0) + (money == nil ? 0 : 20)
+      let top = WidgetSheet.top(rows: rows.count, each: 37, extra: notes)
+      WidgetPicture(story: story, family: family, artHeight: top + 12) { frame in
+        WidgetFootSheet(frame: frame, top: top) {
+          list(rows, s, frame)
+          if hidden > 0 {
+            Link(destination: widgetRoute("/today")) {
+              footnote("\(hidden) more in nohmi", frame)
             }
           }
+          if let money {
+            Link(destination: s.briefingURL(money.path)) { footnote(money.text, frame) }
+          }
         }
-        if family == .systemLarge, entry.configuration.finances, let money = glance.money {
-          Link(money.text, destination: s.briefingURL(money.path)).font(.caption).lineLimit(1)
-        }
-        Spacer(minLength: 0)
-        Link(destination: widgetRoute("/today")) {
-          Text(
-            TodayGlanceText.coverageHint(glance, effective: verdict)
-              ?? "Updated \(TodayGlanceText.time(glance.generatedAt, timeZone: glance.timeZone) ?? "")"
-          ).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        }
-      } else if entry.snapshot != nil {
-        Text("Today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceToday)
-        Text("Open nohmi to load your briefing").font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
-        WorkTodayView(entry: entry).freshness
-      } else {
-        Text("Today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceToday)
-        Text("Sign in to see your day").foregroundStyle(.secondary)
-        Link("Open nohmi", destination: widgetRoute("/today"))
       }
-    }.containerBackground(.background, for: .widget).widgetURL(widgetRoute("/today"))
-  }
-  private func upcoming(_ glance: TodayGlance) -> TodayGlanceNextEvent? {
-    guard entry.configuration.calendar, let event = glance.nextEvent,
-      (parseDate(event.endsAt) ?? .distantFuture) > entry.date
-    else { return nil }
-    return event
-  }
-  /// This widget's own workspace choices narrow what the host already stored.
-  private func shows(_ item: TodayGlanceItem) -> Bool {
-    switch TodayGlance.privacyWorkspace(kind: item.kind, workspace: item.workspace) {
-    case "tasks": return entry.configuration.tasks
-    case "reminders": return entry.configuration.reminders
-    case "calendar": return entry.configuration.calendar
-    case "finances": return entry.configuration.finances
-    default: return true
+    } else {
+      WidgetPicture(story: story, family: family, wordsWidth: 147, artWidth: 152) { frame in
+        WidgetSideSheet(frame: frame, left: 152) { list(rows, s, frame) }
+      }
     }
   }
-}
-struct GlanceRow: View {
-  let item: TodayGlanceItem
-  let destination: URL
-  let large: Bool
-  var body: some View {
-    Link(destination: destination) {
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Circle().fill(color).frame(width: 6, height: 6)
-        if large {
-          VStack(alignment: .leading, spacing: 1) {
-            Text(item.title).font(.callout).lineLimit(1)
-            if let context = item.context, !context.isEmpty {
-              Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-          }
-        } else {
-          Text(item.title).font(.callout).lineLimit(1)
-          if let context = item.context, !context.isEmpty {
-            Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-              .layoutPriority(-1)
-          }
+
+  private func list(_ rows: [TodayGlanceItem], _ s: NativeSnapshot, _ frame: WidgetFrame)
+    -> some View
+  {
+    ForEach(rows) { row in
+      Link(destination: s.briefingURL(row.path)) {
+        WidgetRow(title: row.title, detail: row.context, plain: frame.plain) {
+          Circle().fill(frame.plain ? .white : color(row)).frame(width: 8, height: 8)
+        } trailing: {
+          EmptyView()
         }
-        Spacer(minLength: 0)
       }
-    }.accessibilityLabel([item.title, item.context].compactMap { $0 }.joined(separator: ", "))
+      .frame(height: frame(large ? 37 : 45))
+      .accessibilityElement(children: .combine)
+    }
   }
-  private var color: Color {
-    if item.urgency == "overdue" { return DesignTokens.TaskRow.statusOverdue }
+  private func footnote(_ words: String, _ frame: WidgetFrame) -> some View {
+    Text(words).font(.system(size: frame(12))).lineLimit(1)
+      .foregroundStyle(frame.plain ? .white : WidgetSheet.quiet)
+      .frame(maxWidth: .infinity, alignment: .leading).frame(height: frame(20))
+  }
+
+  /// This widget's own workspace choices narrow what the host already stored.
+  private func chosen(_ read: TodayGlance) -> TodayGlance {
+    let choice = entry.configuration
+    let picked = [
+      "tasks": choice.tasks, "reminders": choice.reminders, "calendar": choice.calendar,
+      "finances": choice.finances,
+    ].filter(\.value).keys
+    var glance = read.filtered(workspaces: Array(picked))
+    if choice.calendar { (glance.nextEvent, glance.eventsLeft) = (read.nextEvent, read.eventsLeft) }
+    return glance
+  }
+  private func bars(_ s: NativeSnapshot) -> [WidgetArt.Bar] {
+    guard entry.configuration.calendar, let today = s.calendarToday else { return [] }
+    return CalendarStory(today: today, moment: today.at(entry.date), now: entry.date).bars
+  }
+  private func color(_ item: TodayGlanceItem) -> Color {
     switch item.workspace {
     case "calendar": return DesignTokens.Role.workspaceCalendar
     case "mail": return DesignTokens.Role.workspaceMail
@@ -336,6 +309,7 @@ struct TasksWidget: Widget {
     ) { WorkTodayView(entry: $0) }.configurationDisplayName("Tasks & Reminders Today").description(
       "Check off today’s tasks and reminders, including unfinished work from earlier days."
     ).supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .contentMarginsDisabled()
   }
 }
 struct GlanceWidget: Widget {
@@ -344,8 +318,9 @@ struct GlanceWidget: Widget {
       kind: "app.personal-os.desktop.glance", intent: WorkspaceConfiguration.self,
       provider: TodayProvider()
     ) { GlanceView(entry: $0) }.configurationDisplayName("Today at a Glance").description(
-      "Your briefing: what needs you, your next event and what nohmi last checked."
+      "Your day in a sentence, then what needs you."
     ).supportedFamilies([.systemMedium, .systemLarge])
+    .contentMarginsDisabled()
   }
 }
 struct CalendarNowEntry: TimelineEntry {
@@ -366,7 +341,6 @@ struct CalendarNowProvider: TimelineProvider {
   func getSnapshot(in context: Context, completion: @escaping (CalendarNowEntry) -> Void) {
     completion(CalendarNowEntry(date: Date(), snapshot: SharedSnapshotStore.read()))
   }
-  // Countdowns tick between timeline entries.
   func getTimeline(in context: Context, completion: @escaping (Timeline<CalendarNowEntry>) -> Void)
   {
     let now = Date()
@@ -382,103 +356,28 @@ struct CalendarNowProvider: TimelineProvider {
 struct CalendarNowView: View {
   let entry: CalendarNowEntry
   @Environment(\.widgetFamily) private var family
-  private func time(_ raw: String) -> String {
-    parseDate(raw)?.formatted(date: .omitted, time: .shortened) ?? ""
-  }
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    Group {
       if let s = entry.snapshot {
         if let today = s.calendarToday {
-          content(today.at(entry.date, stale: entry.stale), snapshot: s)
+          let moment = today.at(entry.date, stale: entry.stale)
+          CalendarPicture(
+            story: CalendarStory(
+              today: today, moment: moment, now: entry.date, stale: entry.stale, countsDown: false
+            ).story(medium: family == .systemMedium),
+            family: family,
+            join: secureJoinURL((moment.next ?? moment.current)?.joinUrl).map {
+              widgetMeetingRoute($0, snapshot: s)
+            })
         } else {
-          Text("calendar").font(.caption.weight(.semibold))
-            .foregroundStyle(DesignTokens.Role.workspaceCalendar)
-          Text("can't read your calendar").font(.callout).foregroundStyle(.secondary)
-          Spacer(minLength: 0)
-          Link("open nohmi", destination: widgetRoute("/calendar")).font(.caption)
+          WidgetPicture(
+            story: .message("nohmi can\u{2019}t read your calendar", "Open nohmi to check it."),
+            family: family)
         }
       } else {
-        Text("calendar").font(.caption.weight(.semibold))
-          .foregroundStyle(DesignTokens.Role.workspaceCalendar)
-        Text("Sign in to see your day").font(.callout).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
-        Link("open nohmi", destination: widgetRoute("/calendar")).font(.caption)
+        signedOut(family)
       }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      .containerBackground(.background, for: .widget).widgetURL(widgetRoute("/calendar"))
-  }
-  @ViewBuilder func content(_ m: CalendarNow.Moment, snapshot s: NativeSnapshot) -> some View {
-    if let next = m.next {
-      headline(next, label: "next", snapshot: s)
-    } else if let current = m.current {
-      headline(current, label: "now", snapshot: s)
-    } else {
-      Text("calendar").font(.caption.weight(.semibold))
-        .foregroundStyle(DesignTokens.Role.workspaceCalendar)
-      Text(m.noNextLabel).font(.callout).foregroundStyle(.secondary)
-    }
-    if family == .systemMedium {
-      ForEach(Array(m.rows.prefix(m.flag == nil ? 3 : 2))) { row in
-        switch row {
-        case .event(let e):
-          HStack(spacing: 6) {
-            Text(time(e.startsAt)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-              .frame(width: 58, alignment: .leading)
-            Text(e.title).font(.caption).lineLimit(1)
-          }
-        case .free(let until, let minutes):
-          Text(
-            "\(durationText(minutes: minutes)) free until \(until.formatted(date: .omitted, time: .shortened))"
-          ).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-      }
-    }
-    Spacer(minLength: 0)
-    if family == .systemMedium, let flag = m.flag {
-      switch flag {
-      case .noMealRoom(let meal):
-        Text("no room for \(meal)").font(.caption2.weight(.medium))
-          .foregroundStyle(DesignTokens.TaskRow.statusOverdue)
-      case .noBreak(let minutes, let until):
-        Text(
-          "\(durationText(minutes: minutes)) with no break, until \(until.formatted(date: .omitted, time: .shortened))"
-        ).font(.caption2.weight(.medium)).foregroundStyle(DesignTokens.TaskRow.statusOverdue)
-          .lineLimit(1)
-      }
-    }
-    if entry.stale {
-      Text("may be outdated").font(.caption2).foregroundStyle(.secondary)
-    }
-  }
-  @ViewBuilder func headline(_ e: CalendarNow.Event, label: String, snapshot s: NativeSnapshot)
-    -> some View
-  {
-    let start = e.start ?? entry.date
-    let end = e.end ?? entry.date
-    HStack(alignment: .firstTextBaseline) {
-      Text(label).font(.caption.weight(.semibold))
-        .foregroundStyle(DesignTokens.Role.workspaceCalendar)
-      Spacer(minLength: 4)
-      // A system timer keeps counting without a timeline refresh.
-      Group {
-        if label == "next" {
-          Text("in ") + Text(timerInterval: entry.date...max(start, entry.date), countsDown: true)
-        } else {
-          Text("ends in ")
-            + Text(timerInterval: entry.date...max(end, entry.date), countsDown: true)
-        }
-      }.font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-    }
-    Text(e.title).font(.headline).lineLimit(family == .systemSmall ? 2 : 1)
-    HStack(spacing: 8) {
-      Text("\(time(e.startsAt)) – \(time(e.endsAt))").font(.caption).foregroundStyle(.secondary)
-      if let url = secureJoinURL(e.joinUrl) {
-        Link(destination: widgetMeetingRoute(url, snapshot: s)) {
-          Text("join").font(.caption.weight(.semibold))
-            .foregroundStyle(DesignTokens.Role.workspaceCalendar)
-        }
-      }
-    }
+    }.widgetURL(widgetRoute("/calendar"))
   }
 }
 struct CalendarNowWidget: Widget {
@@ -488,6 +387,7 @@ struct CalendarNowWidget: Widget {
     }.configurationDisplayName("Calendar now").description(
       "Your next event, free time and the rest of today."
     ).supportedFamilies([.systemSmall, .systemMedium])
+    .contentMarginsDisabled()
   }
 }
 @main struct PersonalOsWidgets: WidgetBundle {

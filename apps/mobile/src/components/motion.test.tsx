@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { CSSProperties, PropsWithChildren } from "react";
+import { type CSSProperties, type PropsWithChildren, useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RunwayPicture } from "../features/finances/overview-picture";
 import { MemorySkyArt } from "../features/knowledge/memory-picture";
 import type { SkyCluster } from "../features/knowledge/sky-layout";
 import { MailLoading } from "../features/mail/loading";
 import { StepsArc } from "../features/rituals/steps-picture";
-import { AgentsNight } from "../features/settings/agents-night";
+import { AgentWires, phoneWires } from "../features/settings/agents-wires";
 import { WeekTowers } from "../features/tasks/week-picture";
+import { ShownPage } from "../navigation/shown";
 import { DrawingPlace, useDrawing } from "./drawing";
 import { popStep, step } from "./drawing-steps";
-import { Arrive, finishMotion, MeterFill, MotionRoot, Pop, setMotionStill } from "./motion";
+import {
+  Arrive,
+  finishMotion,
+  KeyElement,
+  MeterFill,
+  MotionRoot,
+  Pop,
+  setMotionStill,
+} from "./motion";
 import { Picture } from "./picture";
 import { picturePalette } from "./picture-palette";
 import { Placeholder } from "./placeholder";
@@ -20,7 +29,14 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-type Run = { to: number; delay: number; begin: () => void; end: () => void; stopped: boolean };
+type Run = {
+  to: number;
+  delay: number;
+  at: (part: number) => number;
+  begin: () => void;
+  end: () => void;
+  stopped: boolean;
+};
 const h = vi.hoisted(() => ({
   runs: [] as Run[],
   reduced: async () => false,
@@ -58,11 +74,12 @@ vi.mock("react-native", async () => {
     interpolate({ outputRange }: { outputRange: (string | number)[] }) {
       return {
         of: this,
-        read: () =>
-          typeof outputRange[0] === "string"
+        read: () => {
+          const [first, last] = [outputRange[0], outputRange.at(-1)];
+          return typeof first === "string"
             ? `${this.value}%`
-            : (outputRange[0] as number) +
-              ((outputRange[1] as number) - (outputRange[0] as number)) * this.value,
+            : (first as number) + ((last as number) - (first as number)) * this.value;
+        },
       };
     }
   }
@@ -84,25 +101,29 @@ vi.mock("react-native", async () => {
     const [, draw] = useState(0);
     const all = flat(style);
     const [held, hold] = useState<Value>();
-    const fade = all.opacity instanceof Value ? all.opacity : held;
+    const fading =
+      all.opacity instanceof Value ? all.opacity : (all.opacity as { of?: Value } | undefined)?.of;
+    const fade = fading ?? held;
     const moving = [all.opacity, all.width, ...(all.transform ?? []).flatMap(Object.values)];
     useLayoutEffect(() => {
       const values = moving.map((item) =>
         item instanceof Value ? item : (item as { of?: Value })?.of,
       );
       const listener = () => draw((count) => count + 1);
-      if (all.opacity instanceof Value) hold(all.opacity);
+      if (fading) hold(fading);
       for (const value of values) value?.addListener(listener);
       return () => {
         for (const value of values) value?.removeListener(listener);
       };
     });
     const scale = all.transform?.find((item) => "scale" in item)?.scale;
+    const tall = all.transform?.find((item) => "scaleY" in item)?.scaleY;
     return (
       <div
         data-testid={testID}
         data-moving=""
         data-scale={scale === undefined ? undefined : String(read(scale))}
+        data-tall={tall === undefined ? undefined : String(read(tall))}
         style={
           {
             opacity: fade?.native ? fade.onScreen : read(all.opacity),
@@ -147,10 +168,23 @@ vi.mock("react-native", async () => {
         {
           toValue,
           delay = 0,
+          easing = (part) => part,
           useNativeDriver,
-        }: { toValue: number; delay?: number; useNativeDriver: boolean },
+        }: {
+          toValue: number;
+          delay?: number;
+          easing?: (part: number) => number;
+          useNativeDriver: boolean;
+        },
       ) => {
-        const run: Run = { to: toValue, delay, begin: () => {}, end: () => {}, stopped: false };
+        const run: Run = {
+          to: toValue,
+          delay,
+          at: easing,
+          begin: () => {},
+          end: () => {},
+          stopped: false,
+        };
         return {
           start: (done: (result: { finished: boolean }) => void) => {
             run.begin = () => {
@@ -186,8 +220,10 @@ vi.mock("react-native-svg", async () => {
       "ClipPath",
       "Defs",
       "G",
+      "Image",
       "Line",
       "LinearGradient",
+      "Mask",
       "Path",
       "Rect",
       "Stop",
@@ -222,7 +258,7 @@ it("brings content in, block after block, when it replaces its placeholder", () 
   const view = render(page(false));
   view.rerender(page(true));
   expect([opacity("first"), opacity("second")]).toEqual(["0", "0"]);
-  expect(h.runs.map((run) => run.delay)).toEqual([0, 45]);
+  expect(h.runs.map((run) => run.delay)).toEqual([0, 30]);
   // A block inside an arriving block comes with it instead of moving twice.
   expect(screen.getByTestId("inner")).not.toHaveAttribute("data-moving");
   act(() => h.runs[0]?.end());
@@ -392,9 +428,29 @@ const drawings = [
   ],
   ["ritual steps", <StepsArc key="steps" count={5} ink="#ffffff" />],
   [
-    "agents' night",
-    <AgentsNight
-      key="night"
+    "agents' day",
+    <AgentWires
+      key="day"
+      apps={[
+        {
+          id: "claude",
+          kind: "app",
+          name: "Claude",
+          returnsTo: "claude.ai",
+          account: null,
+          access: { mail: "change", tasks: "read" },
+          actsAlone: [],
+          allOrNothing: false,
+          live: true,
+          connectedAt: "2026-12-01T09:00:00.000Z",
+          lastUsedAt: "2026-12-24T14:00:00.000Z",
+          expiresAt: null,
+          agents: ["mail"],
+        },
+      ]}
+      areas={["mail", "tasks"]}
+      layout={phoneWires}
+      now={new Date("2026-12-24T14:00:00.000Z")}
       overview={
         {
           since: "2026-12-23T22:00:00.000Z",
@@ -404,7 +460,7 @@ const drawings = [
             { id: "1", agent: "mail", at: "2026-12-23T22:00:00.000Z", failed: false, changes: 4 },
             { id: "2", agent: "mail", at: "2026-12-24T14:00:00.000Z", failed: true, changes: 0 },
           ],
-        } as unknown as Parameters<typeof AgentsNight>[0]["overview"]
+        } as unknown as Parameters<typeof AgentWires>[0]["overview"]
       }
     />,
   ],
@@ -492,9 +548,86 @@ it("changes the plain sky into the drawing's sky as the words arrive", () => {
   expect(skies()).toBe(1);
   view.rerender(sky(true));
   expect(skies()).toBe(2);
-  const heading = screen.getByRole("heading", { name: "Standup at 9" });
-  expect((heading.closest("[data-moving]") as HTMLElement).style.opacity).toBe("0");
+  // The sentence and the drawing pop in while the sky changes behind them.
+  const pop = () =>
+    screen.getByRole("heading", { name: "Standup at 9" }).closest<HTMLElement>("[data-moving]")
+      ?.dataset.scale;
+  expect(pop()).toBe("0.9");
+  // The drawing is as wide as the page, so it grows only in height: no gap opens beside it.
+  const [drawing] = [...view.container.querySelectorAll<HTMLElement>("[data-moving]")].slice(-1);
+  expect([drawing?.dataset.scale, drawing?.dataset.tall]).toEqual([undefined, "0.9"]);
   act(finishMotion);
   expect(skies()).toBe(1);
-  expect((heading.closest("[data-moving]") as HTMLElement).style.opacity).toBe("1");
+  expect(pop()).toBe("1");
+});
+
+it("pops a page's key element each time the page is opened, never out of sight", async () => {
+  const scale = () => screen.getByTestId("key").dataset.scale;
+  const frames: unknown[] = [];
+  function Words() {
+    useLayoutEffect(() => void frames.push(scale()));
+    return "You’re okay";
+  }
+  const page = (shown: boolean, ready = true) => (
+    <ShownPage shown={shown}>
+      <KeyElement testID="key" ready={ready} after={60}>
+        <Words />
+      </KeyElement>
+    </ShownPage>
+  );
+  const view = render(page(false));
+  // Loaded ahead of time: nothing has moved yet.
+  expect(h.runs).toHaveLength(0);
+  view.rerender(page(true, false));
+  expect(h.runs).toHaveLength(0);
+  frames.length = 0;
+  view.rerender(page(true));
+  // Its hold is part of the animation, so it is in its starting place from the first frame on.
+  expect([scale(), h.runs[0]?.delay]).toEqual(["0.9", 0]);
+  expect([0, 0.14, 0.16, 1].map((part) => (h.runs[0]?.at(part) ?? 0) > 0)).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ]);
+  // It was there in the very first frame, not put there in a second one.
+  expect(frames).toEqual(["0.9"]);
+  act(() => h.runs[0]?.end());
+  expect(scale()).toBe("1");
+  // A refresh keeps still, and coming back pops again.
+  view.rerender(page(true));
+  expect(h.runs).toHaveLength(1);
+  view.rerender(page(false));
+  view.rerender(page(true));
+  expect(h.runs).toHaveLength(2);
+  act(() => h.runs[1]?.begin());
+  await act(async () => finishMotion());
+  expect(scale()).toBe("1");
+  act(() => setMotionStill(true));
+  view.rerender(page(false));
+  view.rerender(page(true));
+  expect(h.runs).toHaveLength(2);
+});
+
+it("draws a picture when its page is first seen, not when it loads ahead of time", () => {
+  let progress = 0;
+  function Drawn() {
+    progress = useDrawing("seen later");
+    return null;
+  }
+  const page = (shown: boolean) => (
+    <ShownPage shown={shown}>
+      <Drawn />
+    </ShownPage>
+  );
+  const view = render(page(false));
+  expect(h.runs).toHaveLength(0);
+  view.rerender(page(true));
+  expect(h.runs).toHaveLength(1);
+  // Leaving part way leaves it finished.
+  view.rerender(page(false));
+  expect(h.runs[0]?.stopped).toBe(true);
+  expect(progress).toBe(1);
+  view.rerender(page(true));
+  expect(h.runs).toHaveLength(1);
 });

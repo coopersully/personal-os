@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import type { createMailService } from "../mail-service.js";
+import type { createMailService } from "../mail/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerMailRoutes } from "./mail.js";
 

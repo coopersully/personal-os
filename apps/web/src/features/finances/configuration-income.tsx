@@ -1,9 +1,8 @@
 import {
   byDisplayName,
+  dateIn,
   type FinanceConfiguration,
   type FinanceProfile,
-  localDateAt,
-  localDateToIso,
   updateFinanceProfileInputSchema,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -138,12 +137,8 @@ function IncomeField({
       const current = config.income.value;
       const effectiveDate =
         current?.effectiveDate ??
-        localDateToIso(
-          localDateAt(
-            new Date(),
-            (await client.ensureQueryData({ queryKey: ["me"], queryFn: api.getMe }))
-              .planningTimezone,
-          ),
+        dateIn(
+          (await client.ensureQueryData({ queryKey: ["me"], queryFn: api.getMe })).planningTimezone,
         );
       const input = updateFinanceProfileInputSchema.parse({
         ...current,

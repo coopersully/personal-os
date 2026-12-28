@@ -11,17 +11,18 @@ import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
-import { monthName, useCurrentSession, writeFailure } from "./budget-write";
+import { monthName, writeFailure } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
-const day = (value: string) =>
+const day = (value: string, timeZone: string) =>
   new Date(value).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
-    timeZone: "UTC",
+    timeZone,
   });
 const sorted = (ids: readonly string[]) => JSON.stringify([...ids].sort());
 
@@ -40,7 +41,7 @@ function ScopeDetails({
         <FinanceRow
           title="Period"
           subtitle={scope.period.timezone}
-          value={`${scope.period.from} – ${scope.period.through}`}
+          value={`${day(scope.period.from, "UTC")} – ${day(scope.period.through, "UTC")}`}
           icon="calendar"
         />
         <FinanceRow title="Currency" value={scope.currency} icon="finances" />
@@ -52,7 +53,9 @@ function ScopeDetails({
               : "Actor unknown"
           }
           value={
-            scope.originalApproval.approvedAt ? day(scope.originalApproval.approvedAt) : "Unknown"
+            scope.originalApproval.approvedAt
+              ? day(scope.originalApproval.approvedAt, scope.period.timezone)
+              : "Unknown"
           }
           icon="check"
         />
@@ -115,6 +118,22 @@ export function BudgetScope({ month }: { month: string }) {
     setPreview(null);
   }, [selection, source]);
   const candidates = read.data?.state === "unavailable" ? read.data.candidates : [];
+  // Start from the newest approved budget and every US dollar account in planning. The person still
+  // reviews the exact scope before confirming it, and anything they already chose stays.
+  const suggested = useRef(false);
+  const newest = candidates[0]?.budgetVersionId;
+  const planned = accounts.data?.accounts
+    .filter((account) => account.includeInPlanning && account.currencyCode === "USD")
+    .map((account) => account.id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fills in once, when both reads arrive.
+  useEffect(() => {
+    if (suggested.current || !newest || !planned) return;
+    suggested.current = true;
+    if (version || accountIds.length || usd) return;
+    setVersion(newest);
+    setAccountIds(planned);
+    setUsd(planned.length > 0);
+  }, [newest, planned]);
   const accountName = (id: string) =>
     accounts.data?.accounts.find((account) => account.id === id)?.name ?? "Unavailable account";
   const ready =
@@ -251,8 +270,8 @@ export function BudgetScope({ month }: { month: string }) {
             <>
               <Copy>
                 {qualification.qualificationKind === "retrospective"
-                  ? `Scope confirmed later, on ${day(qualification.confirmedAt)}. This records a later confirmation of the month’s scope, not an approval made at the time.`
-                  : `Scope confirmed ${day(qualification.confirmedAt)}.`}
+                  ? `Scope confirmed later, on ${day(qualification.confirmedAt, timezone)}. This records a later confirmation of the month’s scope, not an approval made at the time.`
+                  : `Scope confirmed ${day(qualification.confirmedAt, timezone)}.`}
               </Copy>
               <ScopeDetails scope={qualification} accountName={accountName} />
             </>
@@ -270,7 +289,7 @@ export function BudgetScope({ month }: { month: string }) {
                         disabled={pending}
                         options={candidates.map((candidate) => ({
                           value: candidate.budgetVersionId,
-                          label: `Version ${candidate.budgetVersion} · approved ${day(candidate.approvedAt)}`,
+                          label: `Version ${candidate.budgetVersion} · approved ${day(candidate.approvedAt, timezone)}`,
                         }))}
                         onChange={setVersion}
                       />

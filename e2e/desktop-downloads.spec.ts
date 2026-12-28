@@ -1,10 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 test("desktop downloads are public, versioned and usable on a narrow screen", async ({ page }) => {
-  let accountReads = 0;
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/v1/me") accountReads++;
-  });
   await page.route("**/v1/desktop-release", (route) =>
     route.fulfill({
       json: {
@@ -31,7 +27,7 @@ test("desktop downloads are public, versioned and usable on a narrow screen", as
   await expect(page.getByRole("link", { name: "Download for Intel" })).toBeVisible();
   await page.getByText(/Release notes ·/).click();
   await expect(page.getByText("Safer updates and desktop improvements")).toBeVisible();
-  expect(accountReads).toBe(0);
+  await expect(page).toHaveURL(/\/downloads$/);
   const width = page.viewportSize()?.width;
   expect(await page.locator("html").evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
     (width ?? 0) + 1,

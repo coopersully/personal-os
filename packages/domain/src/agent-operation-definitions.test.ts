@@ -463,7 +463,7 @@ describe("unconsumed agent operation contracts", () => {
 });
 
 it.each(["register_workspace_agent", "load_workspace_instructions"] as const)(
-  "keeps both grant paths distinct for %s",
+  "accepts either grant path for %s",
   (operation) => {
     const definition = agentOperationDefinitions[operation];
     expect(agentOperationConnectionSelected(definition, new Set(coordinatorHostScopes))).toBe(true);
@@ -475,7 +475,7 @@ it.each(["register_workspace_agent", "load_workspace_instructions"] as const)(
         definition,
         new Set([...coordinatorHostScopes, "tasks:write"]),
       ),
-    ).toBe(false);
+    ).toBe(true); // One connection can host every agent.
     for (const omitted of coordinatorHostScopes)
       expect(
         agentOperationConnectionSelected(

@@ -6,12 +6,14 @@ import type {
 } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FlatList, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
+import { PageProblems } from "../../components/feedback-places";
 import { FloatingAdd } from "../../components/floating-add";
+import { useHeaderRoom } from "../../components/header-room";
 import { Modal } from "../../components/modal";
 import {
   PageRefreshIndicator,
@@ -24,7 +26,7 @@ import { RoundButton } from "../../components/round-button";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
-import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
+import { useShownInterval } from "../../navigation/shown";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -53,6 +55,7 @@ import {
   identifyShortcut,
   shortcutBounds,
 } from "./date-shortcuts";
+import { useItemActions } from "./item-actions";
 import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
 import { PageTitle } from "./page-parts";
@@ -104,10 +107,9 @@ export function TaskListScreen({
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
   const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
-  // The compatibility host's web shell draws Tasks' create button; one capture per page.
-  const shellOwnsCapture = useContext(WebShellOwnsCapture);
   const api = useTaskApi();
   const { state } = useAuth();
   const timeZone = state.user?.planningTimezone ?? "UTC";
@@ -167,6 +169,8 @@ export function TaskListScreen({
           ? ("all" as const)
           : viewStatus(scope, preferences?.showCompletedTasks)),
     ...filters,
+    // The field keeps the space someone has just typed. A tag never ends with one.
+    ...(filters.tag ? { tag: filters.tag.trim() } : {}),
     // Lists and projects only hold tasks; narrowing by one never returns reminders.
     ...(filters.listId || filters.projectId ? { kind: "task" as const } : {}),
     ...(debounced ? { query: debounced } : {}),
@@ -248,7 +252,7 @@ export function TaskListScreen({
     queryKey: ["tasks", "workspace", query],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => api.listTaskWorkspace({ ...query, cursor: pageParam, limit: 30 }),
-    refetchInterval: query.sort === "auto" ? 60_000 : false,
+    refetchInterval: useShownInterval(query.sort === "auto" ? 60_000 : false),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   // Outside a list or project the server leaves archived containers out of every status but
@@ -445,6 +449,10 @@ export function TaskListScreen({
       );
     else execute();
   };
+  const itemActions = useItemActions(
+    (item) => perform([item], "complete"),
+    action.pending || completion.pending,
+  );
   // The selection is what is still listed: a refresh that drops a row drops it from the count
   // and the actions together.
   const selectedItems = items.filter((item) => selected.includes(itemKey(item)));
@@ -551,7 +559,7 @@ export function TaskListScreen({
         <SearchField
           autoFocus={inHeader}
           accessibilityLabel="Search tasks"
-          placeholder="Plan meals"
+          placeholder="Search tasks"
           placeholderTextColor={t.secondary}
           value={search}
           onChangeText={setSearch}
@@ -610,7 +618,7 @@ export function TaskListScreen({
     </>
   );
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       {inHeader && (
         <Stack.Screen
           options={{
@@ -648,21 +656,22 @@ export function TaskListScreen({
         />
       )}
       <FlatList
+        style={room.clear}
         data={items}
         keyExtractor={itemKey}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset }}
+        {...room.scroll}
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
-          paddingTop: headerInset + spacing.page,
+          paddingTop: headerInset + room.top + spacing.page,
           paddingBottom: bottom,
         }}
-        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset} />}
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />}
         ListHeaderComponent={
           <View>
             <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
+            <PageProblems />
             {plainHeader}
           </View>
         }
@@ -680,7 +689,9 @@ export function TaskListScreen({
             empty={
               debounced || Object.keys(filters).length
                 ? "No matches. Adjust your filters or search."
-                : "Nothing needs you here."
+                : scope.view === "trash"
+                  ? "Trash is empty."
+                  : "Nothing needs you here."
             }
           />
         }
@@ -742,6 +753,7 @@ export function TaskListScreen({
                 last={index === items.length - 1 || starts(index + 1)}
                 onSelect={toggle}
                 onOpen={() => edit(item, index)}
+                {...itemActions(item, toggle)}
                 openRef={(row) => {
                   if (row) openRows.current.set(itemKey(item), row);
                   else openRows.current.delete(itemKey(item));
@@ -852,7 +864,7 @@ export function TaskListScreen({
                 label="Tag"
                 placeholder="errands"
                 value={filters.tag ?? ""}
-                onChangeText={(value) => updateFilter("tag", value.trim())}
+                onChangeText={(value) => updateFilter("tag", value.trimStart())}
                 autoCapitalize="none"
               />
               <Choice
@@ -915,12 +927,12 @@ export function TaskListScreen({
         </SafeAreaView>
       </Modal>
       {standalone &&
-        !shellOwnsCapture &&
         scope.view !== "history" &&
         scope.view !== "trash" &&
         !closedProject &&
         !closedList &&
-        (inHeader ? (
+        // Beside the browser's bottom bar this one rests above its fade.
+        (inHeader || Platform.OS === "web" ? (
           <RoundButton icon="add" workspace="tasks" label={addLabel} onPress={add} />
         ) : (
           <FloatingAdd workspace="tasks" label={addLabel} onPress={add} />

@@ -27,12 +27,12 @@ import {
   upsertMailAttentionItemInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createMailService } from "../mail-service.js";
+import type { createMailService } from "../mail/service.js";
 import { attachmentReadBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
 import { registerManagedMailRoutes } from "./mail-managed.js";
-import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
+import { parseBody, personOrDirectedAgent, requireFeatureAccess, requireScope } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 
@@ -151,7 +151,7 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       ),
     }),
   );
-  app.post("/v1/mail/rules/:id/decline", requireHuman, async (context) => {
+  app.post("/v1/mail/rules/:id/decline", personOrDirectedAgent("mail:write"), async (context) => {
     const { expectedVersion } = await parseBody(
       context,
       activateMailRuleInputSchema.pick({ expectedVersion: true }),

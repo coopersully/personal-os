@@ -23,9 +23,10 @@ import { hasPictures } from "../../components/picture-chrome";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { expoBrowserHref, nativeDestination } from "../../navigation/destinations";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
-import { useLeaveGuard } from "../shell/leave-guard";
 import { confirm } from "../tasks/ui";
+import { calendarChoice, useCalendarOptions } from "./calendar-options";
 import { CalendarTimePicker } from "./calendar-time-picker";
 import {
   isNotFound,
@@ -55,7 +56,7 @@ import {
   withStart,
 } from "./event-draft";
 import { EventFieldsPanel, hasLocalOptions } from "./event-fields-panel";
-import { calendarSourceLabel, timeZoneName } from "./logic";
+import { timeZoneName } from "./logic";
 import { NewEventFields } from "./new-event-fields";
 import { BottomRight, CalendarPill } from "./phone-parts";
 import { titleSuggestion, withSuggestion } from "./title-suggestion";
@@ -136,7 +137,7 @@ function Unavailable({
         <Stack.Screen
           options={{
             title: editing ? "Edit event" : "New event",
-            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+            ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/calendar") }),
           }}
         />
       )}
@@ -209,6 +210,7 @@ function NewEvent({
 
 function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) {
   const query = useCalendarEvent(id);
+  const { away } = useCalendarScope();
   // A reload after a conflict starts a new form from the record the API now returns.
   const [session, setSession] = useState(0);
   if (isNotFound(query.error))
@@ -232,7 +234,7 @@ function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) 
       event={event}
       calendars={calendar ? [calendar] : []}
       timeZone={timeZone}
-      initial={() => draftFromEvent(event, timeZone)}
+      initial={() => draftFromEvent(event, away?.home ?? timeZone)}
       reload={() =>
         void query.refetch().then((read) => {
           if (read.isSuccess) setSession((current) => current + 1);
@@ -262,12 +264,11 @@ function EventForm({
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
-  const timeZone = draft.allDay ? accountTimeZone : (draft.timeZone ?? accountTimeZone);
+  const { away } = useCalendarScope();
+  // The server reads all-day dates at home, wherever the phone is.
+  const homeTimeZone = away?.home ?? accountTimeZone;
+  const timeZone = draft.allDay ? homeTimeZone : (draft.timeZone ?? accountTimeZone);
   const [edited, setEdited] = useState(false);
-  // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
-  useLeaveGuard(edited, (proceed) =>
-    confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
-  );
   const [blocked, setBlocked] = useState<"conflict" | "uncertain" | "landed" | null>(null);
   // An unconfirmed create is retried with exactly what was sent, never a changed draft.
   const sent = useRef<CreateEventInput | null>(null);
@@ -293,7 +294,7 @@ function EventForm({
   };
   const dismiss = () => {
     if (writes.pending) return;
-    if (!sheet) router.back();
+    if (!sheet) leaveTo("/calendar");
     else if (edited) confirm("Discard changes?", "Unsaved edits will be lost.", leave);
     else leave();
   };
@@ -311,7 +312,8 @@ function EventForm({
         : native.href,
     );
   };
-  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, accountTimeZone));
+  const returnTo = (saved: CalendarEvent) =>
+    exit(calendarOccurrenceReturn(saved, saved.allDay ? homeTimeZone : accountTimeZone));
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
@@ -349,7 +351,7 @@ function EventForm({
       : await writes.create(sent.current);
     if (result.ok) {
       sheet?.saved();
-      return leave();
+      return exit({ family: "calendar", date: draft.startDate });
     }
     if (result.reason === "landed") return setBlocked("landed");
     // The calendar could not be read, so the choice stays as it was.
@@ -389,10 +391,11 @@ function EventForm({
   };
   const suggestion =
     event || locked ? null : titleSuggestion(draft.title, draft, new Date(), timeZone);
-  const names = calendars.map((candidate) => candidate.name);
-  const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
+  const calendarOptions = useCalendarOptions(calendars);
+  // A time that does not exist or runs backwards still has a zone with a name.
+  const startZone = timeZoneName(timeZone, span?.startsAt ?? new Date().toISOString());
   const zoneLabel =
-    span && timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
+    !span || timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
   const footnote = [
     draft.allDay ? null : `Times are in ${zoneLabel}.`,
     event?.recurrence.length ? "Changes apply to every occurrence." : null,
@@ -553,13 +556,8 @@ function EventForm({
                     value={draft.calendarId}
                     // An event stays on its calendar; the API has no move.
                     disabled={!!event || locked}
-                    options={calendars.map((candidate) => ({
-                      value: candidate.id,
-                      label:
-                        names.filter((name) => name === candidate.name).length > 1
-                          ? `${candidate.name} · ${calendarSourceLabel(candidate)}`
-                          : candidate.name,
-                    }))}
+                    valueLabel={calendarChoice(calendarOptions, draft.calendarId)}
+                    options={calendarOptions}
                     onChange={(calendarId) => edit({ calendarId })}
                   />
                 </Section>
@@ -585,7 +583,7 @@ function EventForm({
           )}
           {blocked === "uncertain" && (
             <Section title="Recovery">
-              <Action label="Review calendar before creating again" onPress={leave} />
+              <Action label="Review calendar before creating again" onPress={review} />
               {/* Events are read from shown calendars only, so a hidden calendar cannot be
                   checked and offers no second create. */}
               {!!calendar?.isSelected && (

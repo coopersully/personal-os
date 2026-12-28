@@ -1,8 +1,7 @@
 import {
+  dateIn,
   type Goal,
   type GoalMeasure,
-  localDateAt,
-  localDateToIso,
   type TaskWorkspaceItem,
   type TrackedHabit,
 } from "@personal-os/domain";
@@ -24,7 +23,7 @@ export function archStones(done: number, total: number): { stones: ArchStone[]; 
   const each = Math.max(1, Math.ceil(total / archLimit));
   const count = Math.ceil(total / each);
   const solid = done >= total ? count : Math.floor(done / each);
-  // The first and last stones rest just above the page below.
+  // The first and last stones hang a little above the page below.
   const start = Math.max(0.245, Math.PI / (2 * Math.max(1, count)));
   const step = count > 1 ? (Math.PI - 2 * start) / (count - 1) : 0;
   const r = count > 1 ? Math.min(21, arch.radius * step * 0.4) : 21;
@@ -57,7 +56,7 @@ const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 export function todayPicture({ open, done, failed, next }: TodayFacts) {
   if (failed) return { title: "Today didn’t load", sky: "fog" as const };
   if (open === null || done === undefined)
-    return { title: "Looking at your day…", sky: "fog" as const };
+    return { title: "Looking at your day", sky: "tasks" as const, waiting: true };
   const total = open + (done ?? 0);
   if (!total)
     return {
@@ -243,8 +242,7 @@ const underPace = (habit: TrackedHabit) =>
 export function habitBehind(habit: TrackedHabit) {
   return (
     daysOver(habit) >= 3 &&
-    localDateToIso(localDateAt(new Date(habit.createdAt), habit.week.timeZone)) <
-      habit.week.start &&
+    dateIn(habit.week.timeZone, new Date(habit.createdAt)) < habit.week.start &&
     underPace(habit)
   );
 }

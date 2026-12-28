@@ -1653,7 +1653,7 @@ describe("Personal OS MCP server", () => {
       tools.tools.find((tool) => tool.name === "set_finance_transaction_breakdown")?.description,
     ).toContain("consequential reusable merchant rule");
     const reminderTools = tools.tools.filter((tool) => tool.name.includes("reminder"));
-    expect(reminderTools).toHaveLength(9);
+    expect(reminderTools).toHaveLength(11);
     for (const tool of reminderTools) {
       expect(tool.annotations).toEqual(
         expect.objectContaining({

@@ -477,6 +477,111 @@
       "when": 1798138378292,
       "tag": "0273_mail_thread_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798171903519,
+      "tag": "0280_agent_setups_and_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798174881997,
+      "tag": "0281_own_automations",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798175000000,
+      "tag": "0282_ritual_default_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798175060000,
+      "tag": "0283_ritual_default_steps_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798188772304,
+      "tag": "0284_oauth_code_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798199933656,
+      "tag": "0286_account_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798205028107,
+      "tag": "0287_account_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798217424048,
+      "tag": "0288_computers",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798218165884,
+      "tag": "0290_cloud_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798234300000,
+      "tag": "0293_read_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798236515752,
+      "tag": "0294_bill_due_anchor",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798238806550,
+      "tag": "0295_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798243707866,
+      "tag": "0296_icloud_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798281996341,
+      "tag": "0297_mail_and_finance_reference_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798291079311,
+      "tag": "0298_friendship_blocks_by_each_person",
+      "breakpoints": true
     }
   ]
 }

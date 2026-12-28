@@ -10,7 +10,7 @@ const read = {
   readOnlyHint: true,
 } as const;
 
-/** Read-only tracker and observation adapters. Writes stay human-only until agent grants exist. */
+/** Read-only tracker and observation adapters. Changes live with the habit tools. */
 export function registerObservationTools(server: McpServer, api: PersonalOsApiClient) {
   server.registerTool(
     "list_trackers",
@@ -29,7 +29,7 @@ export function registerObservationTools(server: McpServer, api: PersonalOsApiCl
     {
       annotations: read,
       description:
-        "List the person's habits with each one's weekly target in days, this week's days and entries, pause and archive state, and any suggested time for a habit that is behind. An open day has nothing recorded: never call it missed, never mention streaks, and never treat a planned Task or calendar event as a logged day. Private habits are never listed. Only the person creates habits, changes targets, logs days or answers a suggestion.",
+        "List the person's habits with each one's weekly target in days, this week's days and entries, pause and archive state, and any suggested time for a habit that is behind. An open day has nothing recorded: never call it missed, never mention streaks, and never treat a planned Task or calendar event as a logged day. Private habits are never listed.",
       inputSchema: z.object({}),
       title: "List habits",
     },

@@ -1,4 +1,4 @@
-import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api.js";
 import { Button } from "../../components/ui/button.js";
@@ -20,7 +20,7 @@ import {
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function nearestPreviewWeekday(weekday: number, timeZone: string, now = new Date()) {
-  const today = localDateToIso(localDateAt(now, timeZone));
+  const today = dateIn(timeZone, now);
   const day = new Date(`${today}T12:00:00Z`);
   const delta = ((weekday - day.getUTCDay() + 10) % 7) - 3;
   day.setUTCDate(day.getUTCDate() + delta);

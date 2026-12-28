@@ -33,6 +33,10 @@ export function replyDelivery(owner: string, threadId: string, revision: number)
   const clear = async () => (await storage()).deleteItemAsync(key);
   return {
     clear,
+    /** Whether this revision was handed over from this device and never settled. */
+    async marked() {
+      return !!(await (await storage()).getItemAsync(key));
+    },
     async mark() {
       await (await storage()).setItemAsync(key, "pending");
     },

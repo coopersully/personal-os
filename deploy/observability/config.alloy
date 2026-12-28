@@ -99,7 +99,7 @@ prometheus.exporter.blackbox "public" {
   config = "modules:\n  http_2xx:\n    prober: http\n    timeout: 10s\n    http:\n      method: GET\n      preferred_ip_protocol: ip4\n"
   target { name = "app"
     labels = { service = "app" }
-    address = "https://nohmi.xyz"
+    address = "https://app.nohmi.xyz"
     module = "http_2xx" }
   target { name = "api"
     labels = { service = "api" }

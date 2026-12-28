@@ -79,7 +79,7 @@ vi.mock("../auth/context", () => ({
 }));
 type Header = { headerLeft?: () => ReactNode; headerRight?: () => ReactNode };
 vi.mock("expo-router", () => ({
-  router: { push: h.push, back: h.back, replace: h.replace },
+  router: { push: h.push, back: h.back, replace: h.replace, canGoBack: () => true },
   useLocalSearchParams: () => h.params,
   Stack: {
     Screen: ({ options }: { options: Header }) => (

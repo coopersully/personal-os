@@ -26,14 +26,14 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { AppError, errorResponse } from "../errors.js";
-import { createFinanceProviderItemService } from "../finance-provider-item-service.js";
-import { createFinanceService } from "../finance-service.js";
 import { registerFinanceRepairRoutes } from "../routes/finance-repair.js";
 import type { AppEnv, Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceDiagnosticsService } from "./diagnostics-service.js";
 import { createFinancePersonFactQuestions } from "./person-fact-questions.js";
 import { createFinancePersonFactsService } from "./person-facts-service.js";
+import { createFinanceProviderItemService } from "./provider-item-service.js";
+import { createFinanceService } from "./service.js";
 
 type WindowReader = (input: PlaidTransactionWindowInput) => Promise<PlaidTransactionWindow>;
 
@@ -445,6 +445,42 @@ describe.sequential("Finance account repair and diagnostics", () => {
       ),
     ).rejects.toMatchObject({ code: "conflict" });
   });
+
+  it.each(["balance_payments", "spending_balance"])(
+    "explains the %s confirmation the last upkeep run waits on",
+    async (confirmation) => {
+      const { user } = await fixture();
+      const diagnostics = createFinanceDiagnosticsService({
+        db: database.db,
+        now,
+        getFinanceStatus: async () =>
+          ({ details: { accounts: { items: [] } }, freshness: { blockers: [] } }) as never,
+      });
+      await database.db.insert(workspaceMaintenanceRuns).values({
+        userId: user.id,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        status: "completed_with_questions",
+        rulebookVersion: "test",
+        settledResult: {
+          code: "needs_confirmation",
+          confirmations: [confirmation],
+          recovery: "needs_confirmation",
+        },
+      });
+      expect(await diagnostics.explainUpkeep(user.id)).toMatchObject({
+        state: "waiting_on_you",
+        latestRun: { code: "needs_confirmation" },
+        blockers: [
+          {
+            code: `needs_confirmation:${confirmation}`,
+            message: expect.stringContaining("left to spend"),
+            nextStep: { tool: "get_finance_glance" },
+          },
+        ],
+      });
+    },
+  );
 
   it("limits historical person-fact diagnostics to live missing questions without writes", async () => {
     const { user, principal } = await fixture();

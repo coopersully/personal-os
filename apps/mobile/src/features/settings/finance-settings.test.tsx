@@ -31,6 +31,7 @@ vi.mock("expo-router", () => ({ router: { push: vi.fn() }, Stack: { Screen: () =
 vi.mock("react-native", () => ({
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
 }));
+vi.mock("../../components/action-toast", () => ({ actionToast: vi.fn() }));
 vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: () => () => {} }));
 vi.mock("../../theme", () => ({ useTheme: () => ({}) }));
@@ -44,6 +45,7 @@ vi.mock("./data", () => ({
   useSettingsResource: () => ({ data: h.resource }),
   useSettingsAction: () => ({ pending: false, run: h.run }),
 }));
+vi.mock("../tasks/data", () => ({ errorMessage: () => "" }));
 vi.mock("../tasks/ui", () => ({
   Section: ({ children }: PropsWithChildren) => <div>{children}</div>,
   FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,

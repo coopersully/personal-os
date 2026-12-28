@@ -96,6 +96,20 @@ export const settingsDestinations = [
     keywords: "connections policy guidance execution",
   },
   {
+    id: "devices",
+    label: "Devices",
+    group: "Intelligence",
+    icon: "monitor",
+    keywords: "computers mac pc storage battery wake restart",
+  },
+  {
+    id: "cloud-storage",
+    label: "Cloud storage",
+    group: "Intelligence",
+    icon: "cloud",
+    keywords: "icloud google drive dropbox photos files full space plan",
+  },
+  {
     id: "notifications",
     label: "Notifications",
     group: "App",
@@ -115,6 +129,13 @@ export const settingsDestinations = [
     group: "App",
     icon: "inbox",
     keywords: "sms phone consent verification",
+  },
+  {
+    id: "guide",
+    label: "How nohmi works",
+    group: "App",
+    icon: "info",
+    keywords: "help guide explain words upkeep permissions",
   },
   {
     id: "tour",

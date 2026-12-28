@@ -21,7 +21,6 @@ export type DayEventLayout = {
   startMinute: number;
 };
 export type DayEvents = { allDay: CalendarEvent[]; timed: DayEventLayout[] };
-export type AgendaSection = { day: LocalDate; allDay: CalendarEvent[]; timed: CalendarEvent[] };
 
 // One owner timezone formats every timestamp on a screen; reuse its ICU formatters.
 let formatters:
@@ -92,6 +91,11 @@ export function dayTitle(day: LocalDate, today: LocalDate) {
   );
 }
 
+/** The same where only a few letters fit: "Today", or "Wed". */
+export function shortDayTitle(day: LocalDate, today: LocalDate) {
+  return sameLocalDate(day, today) ? "Today" : formatDay(day, "weekday");
+}
+
 /** Bounded instant range for `count` local days starting at `from`. */
 export function calendarRange(from: LocalDate, count: number, timeZone: string) {
   return localDateRange(from, addLocalDays(from, count), timeZone);
@@ -120,11 +124,20 @@ export function eventOccursOnDay(event: CalendarEvent, day: LocalDate, timeZone:
     return date >= event.startsAt.slice(0, 10) && date < event.endsAt.slice(0, 10);
   }
   const range = calendarRange(day, 1, timeZone);
+  const start = new Date(event.startsAt).getTime();
   return (
-    new Date(event.startsAt).getTime() < new Date(range.to).getTime() &&
-    new Date(event.endsAt).getTime() > new Date(range.from).getTime()
+    start < new Date(range.to).getTime() &&
+    // An event with no length still has its first moment, so one at midnight belongs to that day.
+    Math.max(start + 1, new Date(event.endsAt).getTime()) > new Date(range.from).getTime()
   );
 }
+
+/**
+ * One time an event happens. A repeating event is listed once for each, always under one id. An
+ * event that happens once keeps its key when it moves, so a moved one keeps the keyboard focus.
+ */
+export const occurrenceKey = (event: Pick<CalendarEvent, "id" | "startsAt" | "recurrence">) =>
+  event.recurrence?.length ? `${event.id}-${event.startsAt}` : event.id;
 
 const byStart = (left: CalendarEvent, right: CalendarEvent) =>
   new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime() ||
@@ -202,23 +215,14 @@ export function dayEvents(
   };
 }
 
-/** Agenda days in order, omitting days with nothing on them. */
-export function agendaSections(
-  events: CalendarEvent[],
-  from: LocalDate,
-  count: number,
-  timeZone: string,
-): AgendaSection[] {
-  return Array.from({ length: count }, (_, index) => addLocalDays(from, index))
-    .map((day) => {
-      const today = events.filter((event) => eventOccursOnDay(event, day, timeZone));
-      return {
-        day,
-        allDay: today.filter((event) => event.allDay).sort(byStart),
-        timed: today.filter((event) => !event.allDay).sort(byStart),
-      };
-    })
-    .filter((section) => section.allDay.length + section.timed.length > 0);
+/** Whether an event shares time with another: short ones drawn side by side may only be close. */
+export function overlapsAnother(event: CalendarEvent, layouts: readonly DayEventLayout[]) {
+  return layouts.some(
+    ({ event: other }) =>
+      other !== event &&
+      Date.parse(other.startsAt) < Date.parse(event.endsAt) &&
+      Date.parse(other.endsAt) > Date.parse(event.startsAt),
+  );
 }
 
 /** Hours the day timeline draws: the working day, widened to contain every event. */
@@ -259,7 +263,12 @@ export function formatClock(value: string, timeZone: string) {
     .replace(/\u202f/g, " ");
 }
 
-export function formatDay(day: LocalDate, style: "long" | "short" | "weekday" = "long") {
+/** Given `today`, a day in another year says which. */
+export function formatDay(
+  day: LocalDate,
+  style: "long" | "short" | "weekday" = "long",
+  today?: LocalDate,
+) {
   return new Intl.DateTimeFormat(
     "en-US",
     style === "weekday"
@@ -269,6 +278,7 @@ export function formatDay(day: LocalDate, style: "long" | "short" | "weekday" = 
           month: style === "long" ? "long" : "short",
           timeZone: "UTC",
           weekday: style === "long" ? "long" : "short",
+          ...(today && today.year !== day.year && { year: "numeric" }),
         },
   ).format(new Date(Date.UTC(day.year, day.month - 1, day.day)));
 }
@@ -296,20 +306,22 @@ export function eventTimeLabel(event: CalendarEvent, day: LocalDate, timeZone: s
 export function eventWhenLabel(
   event: Pick<CalendarEvent, "allDay" | "provider" | "startsAt" | "endsAt">,
   timeZone: string,
+  /** Given, a day in another year says which. */
+  today?: LocalDate,
 ) {
   if (event.allDay) {
     const { first, last } = allDaySpan(event, timeZone);
     return sameLocalDate(first, last)
-      ? `${formatDay(first)} · All day`
-      : `${formatDay(first, "short")} – ${formatDay(last, "short")} · All day`;
+      ? `${formatDay(first, "long", today)} · All day`
+      : `${formatDay(first, "short", today)} – ${formatDay(last, "short", today)} · All day`;
   }
   const first = localDateAt(new Date(event.startsAt), timeZone);
   const last = localDateAt(new Date(event.endsAt), timeZone);
   const start = formatClock(event.startsAt, timeZone);
   const end = formatClock(event.endsAt, timeZone);
   return sameLocalDate(first, last)
-    ? `${formatDay(first)} · ${start} – ${end}`
-    : `${formatDay(first, "short")}, ${start} – ${formatDay(last, "short")}, ${end}`;
+    ? `${formatDay(first, "long", today)} · ${start} – ${end}`
+    : `${formatDay(first, "short", today)}, ${start} – ${formatDay(last, "short", today)}, ${end}`;
 }
 
 const reminderUnits = [

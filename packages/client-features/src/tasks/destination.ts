@@ -1,4 +1,4 @@
-import { idSchema } from "@personal-os/domain";
+import { isId, placeholderOrigin, resolveUrl } from "../navigation/url.js";
 
 /**
  * Task destination contract (NOH-173): one typed address for a task or reminder record and the
@@ -58,24 +58,11 @@ export type TaskEditorRoute = {
 const canonicalPath = "/tasks";
 const legacyRemindersPath = "/reminders";
 const editorPath = "/task-editor";
-const placeholderOrigin = "https://nohmi.invalid";
 
 const invalid = (reason: TaskDestinationInvalidReason): TaskDestinationParseResult => ({
   status: "invalid",
   reason,
 });
-const isId = (value: string) => idSchema.safeParse(value).success;
-
-function resolveUrl(input: string | URL, origin: string): URL | null {
-  if (typeof input !== "string") return new URL(input.href);
-  // A backslash or control character can turn a path into another host in some URL parsers.
-  if (input.includes("\\") || Array.from(input).some((c) => c.charCodeAt(0) < 32)) return null;
-  try {
-    return new URL(input, origin);
-  } catch {
-    return null;
-  }
-}
 
 /** Reads the one value of `key`; `undefined` when absent, `null` when repeated. */
 function single(params: URLSearchParams, key: string): string | null | undefined {

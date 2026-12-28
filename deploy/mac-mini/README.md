@@ -35,7 +35,8 @@ may run only that tunnel and must be the only Cloudflare credential mounted in
 production. Never reuse or modify `halara-mac-mini`.
 
 Preparing the tunnel's ingress configuration does not change DNS or publish the
-application. The approved public origins are `https://nohmi.xyz`,
+application. The approved public origins are `https://nohmi.xyz` (landing and
+documents), `https://app.nohmi.xyz` (the app),
 `https://api.nohmi.xyz`, and `https://mcp.nohmi.xyz`.
 These single-level names fit the zone's free Universal SSL wildcard; no Advanced
 Certificate Manager subscription is needed. Verify actual TLS after provisioning
@@ -50,14 +51,31 @@ those names, so keep their DNS records and tunnel ingress.
 - The previous API and MCP names keep serving. OAuth tokens issued for them stay valid for
   their original audience; Settings lists and revokes them with the current ones.
 - The gateway sends agent sign-in (`/oauth/authorize`) on the previous API name to
-  `api.nohmi.xyz`, because the website session cookie belongs to that host. Provider callbacks
+  `api.nohmi.xyz`, which opens the approval page on the current website. Provider callbacks
   use stored state and are served on either name.
 - A finance notification read through the previous API name links to the previous website,
   because an installed iPhone app opens only the website it was built for.
-- The previous website name redirects to `nohmi.xyz` with the path and query. It still serves
+- The previous website name redirects to `app.nohmi.xyz` with the path and query. It still serves
   `/.well-known/` and the worker scripts directly, which cannot follow a redirect.
 - `prepare` writes the `LEGACY_*` values and allows both website origins for a new runtime. It
   never changes a prepared runtime, so an existing one needs the edits below.
+
+### The app's own address
+
+The app moved from `nohmi.xyz` to `app.nohmi.xyz`; `nohmi.xyz` keeps the landing page and the
+documents. One web image serves both, and `deploy/nginx.conf` in that image decides by host name, so
+the gateway only passes the new name on. Links to app pages on `nohmi.xyz` redirect to the app.
+
+To move a running host, follow the steps below with these differences:
+
+1. Add DNS and tunnel ingress for `app.nohmi.xyz` only.
+2. Install the merge commit's controller files and `gateway.conf`. In `api.env` set `APP_BASE_URL` to
+   `https://app.nohmi.xyz` and add it to `ALLOWED_ORIGINS`, keeping `https://nohmi.xyz` for the
+   waitlist form. In `mcp.env` set `APP_BASE_URL` and add the new origin to `MCP_ALLOWED_ORIGINS`.
+3. Nothing changes for the API and MCP names, provider callbacks or the installed apps' sessions.
+
+An installed iPhone app opens only finance notification links for the address it was built with, so
+ship a new iPhone build right after. Going back restores the same files together.
 
 #### Move a running host
 
@@ -277,7 +295,8 @@ project/root/service Docker labels and does not require working release files or
 images. It retains the database. `backup` accepts an activated or successfully
 restored database and creates an age-encrypted custom-format dump and hash manifest,
 removing its temporary plaintext dump. It currently creates a **local** backup only.
-Offsite upload, retention, key escrow, hourly scheduling, missed-backup alerting,
+The continuous controller deletes old ones, see **Bounds and evidence** in `continuous.md`.
+Offsite upload, key escrow, hourly scheduling, missed-backup alerting,
 and an offsite restore are deferred by the owner, not completed capabilities or
 gates for this initial cutover.
 Escrow the age private key and an encrypted provider-configuration export outside

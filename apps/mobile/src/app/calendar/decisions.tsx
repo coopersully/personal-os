@@ -10,8 +10,11 @@ export default function CalendarDecisionsRoute() {
   const returnTo = routeParam(params.return);
   return (
     <DecisionsPage workspace="calendar">
-      {review && <ItemReview key={review} workspace="calendar" item={review} returnTo={returnTo} />}
-      <WorkspaceDecisions workspace="calendar" />
+      {review ? (
+        <ItemReview key={review} workspace="calendar" item={review} returnTo={returnTo} />
+      ) : (
+        <WorkspaceDecisions workspace="calendar" />
+      )}
     </DecisionsPage>
   );
 }

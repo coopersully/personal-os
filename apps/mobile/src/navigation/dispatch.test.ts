@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { navigationReturnTarget, signInHref } from "@personal-os/client-features/navigation";
 import { describe, expect, it } from "vitest";
@@ -12,13 +12,30 @@ describe("owns", () => {
   // A screen missing here opens on iPhone but falls back to Today in the browser and Mac app.
   it("owns every workspace screen in the Expo app", () => {
     const app = join(import.meta.dirname, "../app");
-    const screens = ["calendar", "finances", "mail", "tasks"].flatMap((workspace) =>
-      readdirSync(join(app, workspace))
-        .filter((file) => file.endsWith(".tsx") && !file.startsWith("_") && !file.includes("["))
-        .map((file) => `/${workspace}/${file.slice(0, -4)}`),
+    const screens = ["", "(workspaces)"].flatMap((group) =>
+      ["calendar", "finances", "mail", "tasks"].flatMap((workspace) => {
+        const folder = join(app, group, workspace);
+        if (!existsSync(folder)) return [];
+        return readdirSync(folder)
+          .filter((file) => file.endsWith(".tsx") && !file.startsWith("_") && !file.includes("["))
+          .map((file) => `/${workspace}/${file.replace(/(\.web)?\.tsx$/, "")}`)
+          .map((path) => path.replace(/\/index$/, ""));
+      }),
     );
-    expect(screens).toContain("/tasks/plan");
-    expect(screens.filter((path) => !owns(path))).toEqual([]);
+    expect(screens).toEqual(expect.arrayContaining(["/tasks/plan", "/mail/chat", "/finances"]));
+    // `/mail/review` is the legacy review address: it opens Mail's decisions, as on iPhone.
+    expect(screens.filter((path) => !owns(path) && dispatch(path).owner !== "expo")).toEqual([]);
+  });
+
+  it("opens a shared Project and its invite link instead of falling back to Today", () => {
+    for (const path of [
+      `/project-share?id=${id}`,
+      "/project-invite?token=tok_en-1",
+      "/join?invite=tok_en-1",
+    ])
+      expect(dispatch(path)).toEqual({ owner: "expo", href: path, replace: false });
+    // Someone who follows the link signed out returns to it after sign-in.
+    expect(signInHref("/join?invite=tok_en-1")).toBe("/login?next=%2Fjoin%3Finvite%3Dtok_en-1");
   });
 
   // Inventory sections A and B at 663f3da6: the decision this module takes over from the layout.
@@ -100,6 +117,14 @@ describe("owns", () => {
     ["/settings", ""],
     ["/settings", "?page=security"],
     ["/settings", `?page=mail&review=mail-rule%3A${id}`],
+    // The Mac app's own pages, the setup replay and unknown keys (I-5).
+    ["/settings", "?page=profile&subpage=setup"],
+    ["/settings", "?page=desktop"],
+    ["/settings", "?page=pet"],
+    ["/settings", "?page=wallpaper"],
+    ["/settings", "?page=notifications"],
+    ["/settings", "?page=security&review=open"],
+    ["/settings", "?page=profile&extra=1"],
     ["/settings/friends", ""],
     ["/settings/security/device", `?id=${id}`],
     ["/settings/profile", ""],
@@ -109,14 +134,6 @@ describe("owns", () => {
   });
 
   it.each([
-    // Settings pages Expo has no screen for keep the web page and its host redirects.
-    ["/settings", "?page=profile&subpage=setup"],
-    ["/settings", "?page=desktop"],
-    ["/settings", "?page=pet"],
-    ["/settings", "?page=wallpaper"],
-    ["/settings", "?page=notifications"],
-    ["/settings", "?page=security&review=open"],
-    ["/settings", "?page=profile&extra=1"],
     ["/settings/notifications/global", ""],
     ["/settings/widgets", ""],
     ["/tasks", `?archive=list&list=${list}&view=all`],
@@ -156,7 +173,7 @@ describe("owns", () => {
     ["/tasks", "?review=a%2Fb"],
     ["/finances/activity", "?cursor=1"],
     ["/finances/reviews/nope", ""],
-  ])("the compatibility renderer owns %s%s", (path, search) => {
+  ])("Expo has no screen for %s%s", (path, search) => {
     expect(owns(path, search)).toBe(false);
   });
 
@@ -172,9 +189,9 @@ describe("dispatch", () => {
     // Canonical locations keep their written form, fragment included.
     [`/tasks?task=${id}#notes`, { owner: "expo", href: `/tasks?task=${id}#notes`, replace: false }],
     ["/settings?page=security", { owner: "expo", href: "/settings?page=security", replace: false }],
-    ["/settings?page=desktop", { owner: "web", href: "/settings?page=desktop", replace: false }],
+    ["/settings?page=desktop", { owner: "expo", href: "/settings?page=desktop", replace: false }],
     ["/downloads", { owner: "web", href: "/downloads", replace: false }],
-    ["/", { owner: "web", href: "/", replace: false }],
+    ["/", { owner: "none", href: "/", replace: false }],
     // Screen addresses stay on this host.
     [
       `/task-editor?id=${id}&kind=task&readOnly=1`,
@@ -400,8 +417,9 @@ describe("Settings (NOH-158)", () => {
       "security",
     ].map((page) => [`/settings?page=${page}`, "expo", `/settings?page=${page}`, false] as const),
     [rule, "expo", rule, false],
+    // The Settings list, which a refresh on a phone must not turn into Profile.
+    ["/settings", "expo", "/settings", false],
     // Legacy shapes canonicalize first (W-18 to W-21), fragment kept.
-    ["/settings", "expo", "/settings?page=profile", true],
     ["/settings?section=security#sessions", "expo", "/settings?page=security#sessions", true],
     ["/settings?section=account", "expo", "/settings?page=profile", true],
     ["/settings?section=calendars", "expo", "/settings?page=calendar", true],
@@ -414,17 +432,17 @@ describe("Settings (NOH-158)", () => {
     [`/settings?section=mail&reviewRule=${id}`, "expo", rule, true],
     // W-22: the decision queue.
     ["/settings?section=reviews", "expo", "/reviews", true],
-    // W-23: browser and permission redirects stay with the web page.
-    ["/settings?section=wallpaper", "web", "/settings?page=wallpaper", true],
+    // W-23: the Mac app's own pages open inside Settings.
+    ["/settings?section=wallpaper", "expo", "/settings?page=wallpaper", true],
     // Appearance has no web page either; Expo opens Profile in its place.
     ["/settings?page=appearance", "expo", "/settings?page=appearance", false],
-    ["/settings?section=pet", "web", "/settings?page=pet", true],
-    ["/settings?section=notifications", "web", "/settings?page=notifications", true],
-    ["/settings?page=profile&subpage=setup", "web", "/settings?page=profile&subpage=setup", false],
-    // A connector return with its outcome keeps the web page, which shows the outcome (D-12).
+    ["/settings?section=pet", "expo", "/settings?page=pet", true],
+    ["/settings?section=notifications", "expo", "/settings?page=notifications", true],
+    ["/settings?page=profile&subpage=setup", "expo", "/settings?page=profile&subpage=setup", false],
+    // A connector return keeps its address until the shell has shown the outcome (D-12).
     [
       "/settings?section=connections&connection_result=connected",
-      "web",
+      "expo",
       "/settings?section=connections&connection_result=connected",
       false,
     ],
@@ -451,11 +469,13 @@ describe("Settings (NOH-158)", () => {
     ],
     [`/settings/mail/rule?id=${id}`, "expo", rule, true],
     ["/memory", "expo", "/settings?page=memory", true],
-    ["/settings/notifications", "web", "/settings?page=notifications", true],
+    ["/settings/notifications", "expo", "/settings?page=notifications", true],
     // Screen addresses without a canonical form stay.
     ["/settings/friends", "expo", "/settings/friends", false],
     [`/settings/friends/person?id=${id}`, "expo", `/settings/friends/person?id=${id}`, false],
     ["/settings/agents/policy", "expo", "/settings/agents/policy", false],
+    ["/settings/devices", "expo", "/settings/devices", false],
+    ["/settings/devices/computer?id=1", "expo", "/settings/devices/computer?id=1", false],
     ["/settings/workspace-tour", "expo", "/settings/workspace-tour", false],
     ["/settings/rituals/edit?kind=noon", "expo", "/settings/rituals/edit?kind=noon", false],
     ["/settings/mail/rule?id=nope", "expo", "/settings/mail/rule?id=nope", false],

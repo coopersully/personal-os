@@ -48,6 +48,7 @@ const configSchema = z
     EMAIL_FROM: z.string().default(""),
     GOOGLE_CLIENT_ID: z.string().default(""),
     GOOGLE_CLIENT_SECRET: z.string().default(""),
+    GOOGLE_AGENT_ACCESS_WITHHELD: z.enum(["true", "false"]).default("false"),
     GOOGLE_CALENDAR_PUSH_ENABLED: z.enum(["true", "false"]).default("false"),
     GOOGLE_CALENDAR_WEBHOOK_URL: z.string().default(""),
     GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION: z.string().default(""),
@@ -93,6 +94,8 @@ const configSchema = z
     X_CLIENT_ID: z.string().default(""),
     X_CLIENT_SECRET: z.string().default(""),
     X_REDIRECT_URI: z.url(),
+    DROPBOX_CLIENT_ID: z.string().default(""),
+    DROPBOX_CLIENT_SECRET: z.string().default(""),
   })
   .superRefine((value, context) => {
     const sourceUrl =
@@ -277,7 +280,7 @@ function sourceIdentifiesRevision(sourceUrl: string, revision: string): boolean 
 }
 
 export type AppConfig = {
-  nativePush?: import("./native-push-transport.js").ApnsConfig;
+  nativePush?: import("./notifications/native-push-transport.js").ApnsConfig;
   agentSkillRevision?: string;
   agentSkillSourceUrl?: string;
   agentSkillVersion?: string;
@@ -292,6 +295,8 @@ export type AppConfig = {
   encryptionKey: string;
   googleClientId: string;
   googleClientSecret: string;
+  /** Close Mail and Calendar to agents on accounts where they hold Google data. */
+  googleAgentAccessWithheld?: boolean;
   googleCalendarPushEnabled?: boolean;
   googleCalendarWebhookUrl?: string;
   googleGmailPubsubSubscription?: string;
@@ -338,6 +343,9 @@ export type AppConfig = {
   xClientId: string;
   xClientSecret: string;
   xRedirectUri: string;
+  /** Cloud storage offers Dropbox only when both are set. */
+  dropboxClientId?: string;
+  dropboxClientSecret?: string;
 };
 
 export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
@@ -393,6 +401,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     encryptionKey: value.APP_ENCRYPTION_KEY,
     googleClientId: value.GOOGLE_CLIENT_ID,
     googleClientSecret: value.GOOGLE_CLIENT_SECRET,
+    googleAgentAccessWithheld: value.GOOGLE_AGENT_ACCESS_WITHHELD === "true",
     googleCalendarPushEnabled: value.GOOGLE_CALENDAR_PUSH_ENABLED === "true",
     googleCalendarWebhookUrl: value.GOOGLE_CALENDAR_WEBHOOK_URL,
     googleGmailPubsubSubscription: value.GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION,
@@ -442,5 +451,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     xClientId: value.X_CLIENT_ID,
     xClientSecret: value.X_CLIENT_SECRET,
     xRedirectUri: value.X_REDIRECT_URI,
+    dropboxClientId: value.DROPBOX_CLIENT_ID,
+    dropboxClientSecret: value.DROPBOX_CLIENT_SECRET,
   };
 }

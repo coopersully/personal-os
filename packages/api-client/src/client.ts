@@ -9,10 +9,15 @@ import type {
   CredentialPermissions,
   DailyBrief,
   DecisionDeferrals,
+  DeleteAccountInput,
   DesktopActivityPage,
+  FinishConnectionInput,
   Invitation,
   LoginInput,
   MorningTime,
+  OAuthApproval,
+  OAuthApprovalInput,
+  OAuthAuthorizeRequest,
   PinterestPin,
   PinterestWallpaperSettings,
   RegisterInput,
@@ -52,14 +57,17 @@ import {
   connectorSyncResultSchema,
 } from "@personal-os/domain";
 import { createActiveReminderApiClient } from "./features/active-reminders.js";
-
 import { createAgentAccountApi } from "./features/agent-accounts.js";
+import { createAgentSetupApi } from "./features/agent-setup.js";
 import { createAppearancesApiClient } from "./features/appearances.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
 import { createCalendarAgentApiClient } from "./features/calendar-agent.js";
+import { createCloudStorageApiClient } from "./features/cloud-storage.js";
+import { createComputersApiClient } from "./features/computers.js";
 import { createCoordinatorApiClient } from "./features/coordinator.js";
+import { createCustomAutomationsApi } from "./features/custom-automations.js";
 import { createDesktopReleaseApiClient } from "./features/desktop-release.js";
 import { createFinanceActivityApi } from "./features/finance-activity.js";
 import { createFinanceAttentionApi } from "./features/finance-attention.js";
@@ -78,6 +86,7 @@ import { createMailApiClient } from "./features/mail.js";
 import { createManagedMailApiClient } from "./features/mail-managed.js";
 import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
+import { createNotesApiClient } from "./features/notes.js";
 import { createObservationsApiClient } from "./features/observations.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
@@ -89,6 +98,7 @@ import { createTasksAgentApiClient } from "./features/tasks-agent.js";
 import { createTextingApiClient } from "./features/texting.js";
 import { createTodayGlanceApi } from "./features/today-glance.js";
 import { createWeekPlanApi } from "./features/week-plan.js";
+import { toQuery } from "./request.js";
 
 export class ApiClientError extends Error {
   public readonly code: string;
@@ -111,6 +121,10 @@ export class ApiClientError extends Error {
     this.status = options.status;
   }
 }
+
+/** Whether the server refused a change because the record moved on since it was read. */
+export const isConflict = (error: unknown): error is ApiClientError =>
+  error instanceof ApiClientError && error.status === 409;
 
 type ClientOptions = {
   baseUrl: string;
@@ -268,15 +282,20 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceActivityApi(request),
     ...createAutomationHostApi(request),
     ...createAgentAccountApi(request),
+    ...createAgentSetupApi(request),
+    ...createCustomAutomationsApi(request),
     ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
     ...createCalendarAgentApiClient(request),
     ...createTasksAgentApiClient(request),
     ...createWeekPlanApi(request),
     ...createGoalsApiClient(request),
+    ...createNotesApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
     ...createAppearancesApiClient(request),
+    ...createCloudStorageApiClient(request),
+    ...createComputersApiClient(request),
     ...createHabitsApiClient(request),
     ...createTaskTemplatesApiClient(request),
     ...createObservationsApiClient(request),
@@ -358,6 +377,24 @@ export function createApiClient(options: ClientOptions) {
       await request<void>(`/v1/access-tokens/${id}`, { method: "DELETE" });
     },
 
+    /** What an app that opened nohmi to sign in asks for. */
+    async getOAuthApproval(input: OAuthAuthorizeRequest): Promise<OAuthApproval> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(input))
+        if (value !== undefined) query.set(key, value);
+      const response = await request<{ approval: OAuthApproval }>(`/v1/oauth/approval?${query}`);
+      return response.approval;
+    },
+
+    /** Approves the app with this access and returns the address that finishes its sign-in. */
+    async approveOAuth(input: OAuthApprovalInput): Promise<string> {
+      const response = await request<{ redirectTo: string }>("/v1/oauth/approval", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.redirectTo;
+    },
+
     async revokeOAuthClient(id: string): Promise<void> {
       await request<void>(`/v1/oauth/clients/${id}`, { method: "DELETE" });
     },
@@ -384,6 +421,15 @@ export function createApiClient(options: ClientOptions) {
         },
       );
       return response.url;
+    },
+
+    /** Finishes a sign-in this person started. Returns the address that shows how it went. */
+    async finishConnection(input: FinishConnectionInput): Promise<string> {
+      const response = await request<{ returnTo: string }>(
+        "/v1/connectors/authorization-attempts/finish",
+        { body: JSON.stringify(input), method: "POST" },
+      );
+      return response.returnTo;
     },
 
     async getConnectorAuthorizationAttempt(id: string): Promise<ConnectorAuthorizationOutcome> {
@@ -724,6 +770,10 @@ export function createApiClient(options: ClientOptions) {
       });
     },
 
+    async deleteAccount(input: DeleteAccountInput): Promise<void> {
+      await request<void>("/v1/me/delete", { body: JSON.stringify(input), method: "POST" });
+    },
+
     async resendEmailVerification(): Promise<void> {
       await request<void>("/v1/auth/email-verification", { method: "POST" });
     },
@@ -770,15 +820,6 @@ export function createApiClient(options: ClientOptions) {
       return response.user;
     },
   };
-}
-
-function toQuery(value: object): string {
-  const parameters = new URLSearchParams();
-  for (const [key, item] of Object.entries(value)) {
-    if (item === undefined || item === null || item === "") continue;
-    parameters.set(key, Array.isArray(item) ? item.join(",") : String(item));
-  }
-  return parameters.toString();
 }
 
 export type PersonalOsApiClient = ReturnType<typeof createApiClient>;

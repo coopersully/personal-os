@@ -2,7 +2,7 @@ import type { CalendarEvent, LocalDate, TaskWorkspaceItem } from "@personal-os/d
 import { addLocalDays, localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
@@ -10,6 +10,9 @@ import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { allDayItems } from "./agenda-day";
+import { AgendaDays } from "./agenda-days";
+import { AllDayStrip } from "./agenda-timeline";
 import { calendarOpeningView } from "./browser-route";
 import { CalendarPicker } from "./calendar-picker";
 import {
@@ -24,9 +27,10 @@ import {
   useToday,
   useWeekStart,
 } from "./data";
+import { leastEventMinutes } from "./day-timeline";
+import { EventPressable } from "./held-event";
 import {
   agendaDayCount,
-  agendaSections,
   calendarFreshness,
   type DayEventLayout,
   dayEvents,
@@ -37,6 +41,9 @@ import {
   formatHour,
   itemsDueOnDay,
   localMinuteAt,
+  occurrenceKey,
+  overlapsAnother,
+  shortDayTitle,
   timelineHours,
   timelineTitleLines,
   weekDays,
@@ -51,9 +58,7 @@ import {
   type CalendarsById,
   Card,
   Copy,
-  EventRow,
   eventColor,
-  SectionTitle,
   Segments,
 } from "./ui";
 
@@ -83,6 +88,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
   const today = useToday(timeZone);
   const [nativePicked, setNativePicked] = useState<LocalDate | null>(null);
   const [nativeView, setNativeView] = useState<(typeof views)[number]>(calendarOpeningView);
+  const { width } = useWindowDimensions();
   const [choosing, setChoosing] = useState(false);
   const [jumping, setJumping] = useState(false);
   const picked = browser ? browser.day : nativePicked;
@@ -107,7 +113,11 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
+  const refresh = useCalendarRefresh(
+    next
+      ? [todayAnswer, calendars]
+      : [events, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
+  );
   const dueItems = tasksInCalendar.shown ? (taskItems.data ?? []) : [];
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
@@ -140,6 +150,9 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
       <Icon name="calendar" color={tint} />
     </Pressable>
   );
+  // Five buttons share the title's row, so a phone's width needs smaller words.
+  const tight = !next && width < 430;
+  const small = tight && width < 360;
   const notices = (
     <>
       {!!calendars.data && shown.length < calendars.data.length && (
@@ -185,7 +198,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
     <View style={{ flex: 1 }}>
       <Screen chrome onRefresh={refresh}>
         <View style={{ gap: spacing.lg, paddingTop: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: tight ? 0 : spacing.xs }}>
             <Pressable
               accessible={false}
               disabled={next}
@@ -194,11 +207,14 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
             >
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
+                accessibilityLabel={
+                  next ? `Today, ${formatDay(today)}` : formatDay(day, "long", today)
+                }
                 maxFontSizeMultiplier={1.6}
-                style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+                numberOfLines={1}
+                style={{ color: t.ink, fontSize: tight ? 21 : 28, fontWeight: "700" }}
               >
-                {next ? "Today" : dayTitle(day, today)}
+                {next ? "Today" : small ? shortDayTitle(day, today) : dayTitle(day, today)}
               </Text>
               {!next && (
                 <Text
@@ -206,7 +222,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
                   importantForAccessibility="no"
                   style={{ color: t.secondary, fontSize: 15 }}
                 >
-                  {formatDay(day, "short")}
+                  {formatDay(day, "short", today)}
                 </Text>
               )}
             </Pressable>
@@ -238,6 +254,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
                   checked: tasksInCalendar.shown,
                   disabled: !tasksInCalendar.ready,
                 }}
+                aria-checked={tasksInCalendar.shown}
                 disabled={!tasksInCalendar.ready}
                 onPress={() => void tasksInCalendar.toggle()}
                 style={styles.iconButton}
@@ -304,6 +321,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
                       .filter(Boolean)
                       .join(", ")}
                     accessibilityState={{ selected }}
+                    aria-selected={selected}
                     onPress={() => setPicked(date)}
                     style={{ flex: 1, minHeight: 60, alignItems: "center", gap: spacing.xs }}
                   >
@@ -373,7 +391,8 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
               loading={events.isPlaceholderData}
             />
           ) : (
-            <AgendaView
+            <AgendaDays
+              dayInTitle
               events={events.data}
               items={dueItems}
               from={day}
@@ -457,7 +476,7 @@ function DayView({
 }: ViewProps & { day: LocalDate }) {
   const t = useTheme();
   const { allDay, timed } = useMemo(
-    () => dayEvents(events, day, timeZone),
+    () => dayEvents(events, day, timeZone, leastEventMinutes),
     [events, day, timeZone],
   );
   const due = useMemo(() => itemsDueOnDay(items, day, timeZone), [items, day, timeZone]);
@@ -480,22 +499,7 @@ function DayView({
       {(listing || due.length <= dueRowLimit) && (
         <DayTaskItems items={due} {...(due.length > dueRowLimit && { title: null })} />
       )}
-      {!!allDay.length && (
-        <View style={{ gap: spacing.sm }}>
-          <SectionTitle>All day</SectionTitle>
-          <Card rows>
-            {allDay.map((event) => (
-              <EventRow
-                key={event.id}
-                event={event}
-                day={day}
-                timeZone={timeZone}
-                calendars={calendars}
-              />
-            ))}
-          </Card>
-        </View>
-      )}
+      <AllDayStrip items={allDayItems(allDay, day, timeZone)} calendars={calendars} />
       {timed.length ? (
         <Timeline layouts={timed} day={day} timeZone={timeZone} calendars={calendars} />
       ) : (
@@ -560,41 +564,54 @@ function Timeline({
           // Block width less its 2pt gap, 3pt calendar stripe and horizontal padding.
           const textWidth = eventsWidth / columns - 2 - 3 - padding * 2;
           return (
-            <Pressable
-              key={event.id}
+            <EventPressable
+              key={occurrenceKey(event)}
+              event={event}
               testID="calendar-timeline-event"
               accessibilityRole="button"
               accessibilityLabel={[
                 event.title,
                 time,
                 calendars.get(event.calendarId)?.name,
-                columns > 1 ? "overlaps another event" : null,
+                overlapsAnother(event, layouts) ? "overlaps another event" : null,
               ]
                 .filter(Boolean)
                 .join(", ")}
               accessibilityHint="Opens event details"
               hitSlop={{ top: 8, bottom: 8 }}
               onPress={() => openEvent(event)}
-              style={{
+              style={({ pressed }) => ({
                 position: "absolute",
                 top: (startMinute / 60 - startHour) * hourHeight,
                 left: `${(column / columns) * 100}%`,
                 width: `${100 / columns}%`,
                 height,
                 paddingRight: 2,
-              }}
+                opacity: pressed ? 0.6 : 1,
+              })}
             >
               <View
                 style={{
                   flex: 1,
                   overflow: "hidden",
                   borderRadius: radius.control,
-                  backgroundColor: `${color}33`,
+                  // Solid under the tint, so the hour lines never run through the words.
+                  backgroundColor: t.canvas,
                   paddingHorizontal: padding,
                   paddingVertical: 4,
                   opacity: event.status === "cancelled" ? 0.6 : 1,
                 }}
               >
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    left: 0,
+                    backgroundColor: `${color}33`,
+                  }}
+                />
                 <Text
                   numberOfLines={narrow ? timelineTitleLines(event.title, textWidth, height) : 1}
                   ellipsizeMode="tail"
@@ -613,7 +630,7 @@ function Timeline({
                   </Text>
                 )}
               </View>
-            </Pressable>
+            </EventPressable>
           );
         })}
         {nowTop !== null && (
@@ -639,57 +656,6 @@ function Timeline({
         )}
       </View>
     </View>
-  );
-}
-
-function AgendaView({
-  events,
-  items,
-  from,
-  today,
-  timeZone,
-  calendars,
-  loading,
-}: ViewProps & { from: LocalDate; today: LocalDate }) {
-  const sections = useMemo(() => {
-    const eventDays = agendaSections(events, from, agendaDayCount, timeZone);
-    // A day with only tasks or reminders due still gets a section.
-    return Array.from({ length: agendaDayCount }, (_, index) => addLocalDays(from, index))
-      .map((day) => ({
-        day,
-        allDay: [] as CalendarEvent[],
-        timed: [] as CalendarEvent[],
-        ...eventDays.find((section) => sameLocalDate(section.day, day)),
-        due: itemsDueOnDay(items, day, timeZone),
-      }))
-      .filter((section) => section.allDay.length + section.timed.length + section.due.length);
-  }, [events, items, from, timeZone]);
-  if (!sections.length)
-    return <Empty loading={loading}>{`Nothing scheduled in these ${agendaDayCount} days.`}</Empty>;
-  return (
-    <>
-      {sections.map(({ day, allDay, timed, due }) => (
-        <View key={`${day.month}-${day.day}`} style={{ gap: spacing.sm }}>
-          <SectionTitle>
-            {sameLocalDate(day, today) ? `Today · ${formatDay(day, "short")}` : formatDay(day)}
-          </SectionTitle>
-          {!!due.length && <DayTaskItems items={due} title={null} />}
-          {allDay.length + timed.length > 0 && (
-            <Card rows>
-              {[...allDay, ...timed].map((event) => (
-                <EventRow
-                  key={event.id}
-                  event={event}
-                  day={day}
-                  timeZone={timeZone}
-                  calendars={calendars}
-                />
-              ))}
-            </Card>
-          )}
-        </View>
-      ))}
-    </>
   );
 }
 

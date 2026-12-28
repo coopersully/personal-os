@@ -6,9 +6,8 @@ import type {
 } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { type ReactNode, useCallback, useState } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { actionToast, type UndoOutcome } from "../../components/action-toast";
-import { Chevron } from "../../components/chevron";
 import { rowTone } from "../../components/forms/row-look";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { picturePalette } from "../../components/picture-palette";
@@ -16,7 +15,7 @@ import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import { RoundButton } from "../../components/round-button";
 import type { RowAction } from "../../components/row-action-button";
-import { useTheme } from "../../theme";
+import { ThingPicture } from "../decisions/decision-pictures";
 import {
   type DecisionResult,
   type DecisionSide,
@@ -35,6 +34,7 @@ import {
 import { MemoryBody, MemoryText } from "./controls";
 import { MemorySkyArt } from "./memory-picture";
 import { memoryAge, memoryLabel, memorySource } from "./presentation";
+import type { MemoryHold } from "./row-actions";
 import {
   clusterLooks,
   dotsPerCluster,
@@ -92,9 +92,11 @@ const held = (memory: KnowledgeOverviewMemory) =>
 function MemoryRows({
   items,
   open,
+  hold,
 }: {
   items: readonly KnowledgeOverviewMemory[];
   open: (id: string) => void;
+  hold: MemoryHold;
 }) {
   return (
     <RowGroup>
@@ -110,6 +112,7 @@ function MemoryRows({
             />
           }
           onPress={() => open(memory.id)}
+          hold={hold(memory)}
         />
       ))}
     </RowGroup>
@@ -122,6 +125,7 @@ export function MemorySky({
   access,
   overview,
   open,
+  hold,
   openCluster,
   openPrivate,
   onAdd,
@@ -131,6 +135,7 @@ export function MemorySky({
   access: MemoryAccess;
   overview: Overview;
   open: (id: string) => void;
+  hold: MemoryHold;
   openCluster: (id: KnowledgeCluster) => void;
   openPrivate: () => void;
   onAdd: () => void;
@@ -204,7 +209,7 @@ export function MemorySky({
                 newest.length > 0 && (
                   <>
                     <SectionTitle title="Newest" />
-                    <MemoryRows items={newest} open={open} />
+                    <MemoryRows items={newest} open={open} hold={hold} />
                   </>
                 )
               }
@@ -283,22 +288,17 @@ function toDecision(ask: KnowledgeQuestion, open: (id: string) => void): Questio
     question: target ? `Change it to “${line}”?` : `${line}?`,
     detail: target ? `You have “${targetStatement}”` : source.detail,
     ...(target && { noLabel: "Keep mine", yesLabel: "Change it" }),
-    menu: <OpenMemory onPress={() => open(record.id)} />,
+    picture: (
+      <ThingPicture
+        icon="memory"
+        {...(record.scope.workspace && { workspace: record.scope.workspace })}
+        title={target ? (targetStatement ?? line) : line}
+        sub={target ? "What you have now" : source.detail}
+      />
+    ),
+    more: "Open this memory",
+    onMore: () => open(record.id),
   };
-}
-
-function OpenMemory({ onPress }: { onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Open this memory"
-      onPress={onPress}
-      hitSlop={12}
-      style={{ width: 24, alignItems: "flex-end" }}
-    >
-      <Chevron />
-    </Pressable>
-  );
 }
 
 function MemoryQuestions({
@@ -320,7 +320,6 @@ function MemoryQuestions({
   /** Shown once nothing is left to ask. */
   otherwise: ReactNode;
 }) {
-  const t = useTheme();
   const [current] = useState(() => access.capture());
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const decisions = questions.map((ask) => toDecision(ask, open));
@@ -388,21 +387,14 @@ function MemoryQuestions({
   if (left <= 0 || decisions.length === 0) return otherwise;
   return (
     <>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          columnGap: 12,
-        }}
-      >
-        <SectionTitle title="Is this right?" />
-        <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {`${answered.size + 1} of ${answered.size + left}`}
-        </Text>
-      </View>
-      <DecisionStack decisions={decisions} decide={decide} count={null} current={current} />
+      <SectionTitle title="Decisions" />
+      <DecisionStack
+        decisions={decisions}
+        decide={decide}
+        current={current}
+        // Every question counts, including those past the ones sent.
+        count={answered.size + left > 1 ? `${answered.size + 1} of ${answered.size + left}` : null}
+      />
     </>
   );
 }
@@ -414,12 +406,14 @@ export function MemoryGroup({
   cluster,
   overview,
   open,
+  hold,
   onBack,
 }: {
   /** Left out for the private memories. */
   cluster?: KnowledgeCluster;
   overview: Overview;
   open: (id: string) => void;
+  hold: MemoryHold;
   onBack: () => void;
 }) {
   useWorkspaceHeader({ detail: { title: "Memory", onBack } });
@@ -454,7 +448,7 @@ export function MemoryGroup({
         </MemoryText>
       </View>
       {listed > 0 ? (
-        <MemoryRows items={items?.slice(0, limit) ?? []} open={open} />
+        <MemoryRows items={items?.slice(0, limit) ?? []} open={open} hold={hold} />
       ) : (
         <MemoryText>{value ? "Nothing is here anymore." : "Memory didn’t load."}</MemoryText>
       )}

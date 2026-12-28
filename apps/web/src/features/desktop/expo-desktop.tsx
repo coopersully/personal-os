@@ -2,7 +2,7 @@ import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
-import { createWebQueryClient } from "../../web-root.js";
+import { createWebQueryClient } from "../../lib/web-query-client.js";
 import { DesktopSettingsPanel } from "./settings.js";
 import { DesktopStartupGate } from "./updates.js";
 

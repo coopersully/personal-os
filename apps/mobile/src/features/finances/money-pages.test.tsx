@@ -184,7 +184,6 @@ const spendingWords = (input: Partial<SpendingInput>): PictureProps =>
     groupId: null,
     today: "2026-11-18",
     state: "loading",
-    dark: false,
     ...input,
   });
 const compared = (input: Partial<SpendingInput> = {}) =>
@@ -339,7 +338,7 @@ it("compares the month so far with the same days last month", () => {
   const picture = compared();
   expect(picture.title).toBe("$180 less than last month by now");
   expect(picture.detail).toBe("$900 spent so far");
-  expect(picture.palette).toBe(picturePalette.mint);
+  expect(picture.palette).toBe(picturePalette.spending);
   const art = show(picture);
   expect(art.textContent).toContain("Last month by Oct 18");
   expect(
@@ -348,9 +347,9 @@ it("compares the month so far with the same days last month", () => {
   expect(compared({ previous: dashboard(5000, {}, before) }).title).toBe(
     "The same as last month by now",
   );
-  expect(compared({ previous: dashboard(100, {}, before), dark: true })).toMatchObject({
+  expect(compared({ previous: dashboard(100, {}, before) })).toMatchObject({
     title: "$882 more than last month by now",
-    palette: picturePalette.mintDark,
+    palette: picturePalette.spending,
   });
 });
 
@@ -438,7 +437,8 @@ it("says money came back, and says plainly why there is nothing to draw", () => 
     expect(spendingWords({ dashboard: undefined, state })).toMatchObject({
       title,
       art: null,
-      palette: picturePalette.fog,
+      // Gray only once it is known that there is no answer.
+      palette: state === "loading" ? picturePalette.checking : picturePalette.fog,
     });
 });
 
@@ -655,14 +655,14 @@ it("draws the ends of the range without losing a label", () => {
   expect(text(<SpendingWater {...water} spent={285} limit={300} usual={100} tight />)).toBe(
     "Even paceSpent",
   );
-  expect(text(<SpendingWater {...water} spent={5} limit={300} usual={null} dark />)).toBe("Spent");
+  expect(text(<SpendingWater {...water} spent={5} limit={300} usual={null} />)).toBe("Spent");
   expect(text(<SpendingWater {...water} spent={5} limit={null} usual={null} />)).toBe("");
   // On the first days there is only room for today's date, beside the climb.
   const early = [day(500), day(100), ...Array.from({ length: 28 }, () => day(0, true))];
-  expect(text(<SpendingClimb {...climb} bins={early} dark />)).toBe("Nov 3");
+  expect(text(<SpendingClimb {...climb} bins={early} />)).toBe("Nov 3");
   expect(text(<SpendingClimb {...climb} bins={[day(500), day(100)]} />)).toBe("Nov 1Nov 3");
   expect(text(<SpendingClimb {...climb} bins={[day(0)]} />)).toBe("");
-  render(<BucketTile name="Gifts" icon="grid" spent={300} limit={250} />);
+  render(<BucketTile name="Gifts" icon="grid" color="#1d63d8" spent={300} limit={250} />);
   expect(screen.getByRole("button", { name: "Gifts, $50 over, Over" })).toBeDisabled();
 });
 
@@ -847,16 +847,16 @@ it("keeps what is true of one category on its own row", async () => {
 
 it("fills a category's page to its limit and marks an even pace", async () => {
   const words = (item: FinanceBudgetStatus | undefined, extra = {}) =>
-    categoryPicture({ item, today: "2026-11-18", failed: false, dark: false, ...extra });
+    categoryPicture({ item, today: "2026-11-18", failed: false, ...extra });
   const picture = words(status());
   expect(picture.title).toMatch(/\$200 left/);
   expect(picture.detail).toBe("About $15 a day until December");
   expect(show(picture).textContent).toMatch(/\$100 of \$300/);
   expect(picture.artLabel).toMatch(/Even pace for .*18.*, \$180$/);
-  expect(words(status({ spent: 350, remaining: -50 }), { today: null, dark: true })).toMatchObject({
+  expect(words(status({ spent: 350, remaining: -50 }), { today: null })).toMatchObject({
     detail: "In November",
     artLabel: "$350 of $300",
-    palette: picturePalette.mintDark,
+    palette: picturePalette.spending,
   });
   const unknown = (evidence: Record<string, unknown>) =>
     words(
@@ -1191,9 +1191,8 @@ it("turns a category amber only when it runs ahead of the month", () => {
       item: status({ spent, remaining: 300 - spent }),
       today,
       failed: false,
-      dark: false,
     });
-    return show(picture).innerHTML.includes("#a85a12");
+    return show(picture).innerHTML.includes("#ab5a14");
   };
   expect(amber(100)).toBe(false);
   expect(amber(290)).toBe(true);
@@ -1214,7 +1213,10 @@ it("shows carried money and an invalid limit on the category page", async () => 
   expect(await screen.findByText("$25.00 over · includes $25.00 carried over")).toBeTruthy();
   press(/Monthly limit/);
   fireEvent.change(await screen.findByDisplayValue("300"), { target: { value: "-1" } });
-  expect(screen.getByRole("button", { name: /Save/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  expect(
+    screen.getByText("Enter a limit greater than $0, with up to two decimal places."),
+  ).toBeTruthy();
   cleanup();
   h.api.getFinanceBudgetStatus.mockResolvedValue([
     status({ budget: { ...status().budget, limit: 0 }, spent: 20, remaining: -20 }),

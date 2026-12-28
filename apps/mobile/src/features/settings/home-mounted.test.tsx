@@ -37,6 +37,9 @@ vi.mock("../../theme", () => ({
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("react-native", () => ({
   Platform: h.platform,
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
@@ -83,11 +86,13 @@ vi.mock("./profile", () => ({ ProfileSettingsScreen: () => <p>Profile content</p
 vi.mock("./security", () => ({ SecuritySettingsScreen: () => <p>Security content</p> }));
 vi.mock("../sharing/friends", () => ({ FriendsSettingsScreen: () => <p>Friends content</p> }));
 vi.mock("./activity", () => ({ ActivitySettingsScreen: () => <p>Activity content</p> }));
-vi.mock("./about", () => ({ AboutSettingsScreen: () => <p>About content</p> }));
 vi.mock("../goals/settings", () => ({ GoalsSettingsScreen: () => <p>Goals content</p> }));
 vi.mock("../rituals/settings", () => ({ RitualsSettingsScreen: () => <p>Rituals content</p> }));
 vi.mock("../knowledge/screen", () => ({ MemoryScreen: () => <p>Memory content</p> }));
-vi.mock("./agents", () => ({ AgentsSettingsScreen: () => <p>Agents content</p> }));
+vi.mock("./agents-overview", () => ({ AgentsDeskScreen: () => <p>Agents content</p> }));
+vi.mock("./devices", () => ({ DevicesScreen: () => <p>Devices content</p> }));
+vi.mock("./cloud-storage", () => ({ CloudStorageScreen: () => <p>Cloud storage content</p> }));
+vi.mock("./guide", () => ({ GuideScreen: () => <p>Guide content</p> }));
 vi.mock("./connections", () => ({ ConnectionsSettingsScreen: () => <p>Connections content</p> }));
 vi.mock("./notifications", () => ({
   NotificationsSettingsScreen: () => <p>Notifications content</p>,
@@ -211,6 +216,7 @@ it("lists only the pages a Finances account can open, with no empty groups", () 
     "Agents",
     "Notifications",
     "Widgets & Siri",
+    "How nohmi works",
   ]);
 });
 

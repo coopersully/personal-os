@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { usePageRefresh } from "../../components/page-refresh";
@@ -66,7 +67,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 vi.mock("expo-router", () => ({
-  router: { back: h.back, push: h.push },
+  router: { back: h.back, push: h.push, canGoBack: () => true },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => h.params,
   usePreventRemove: (prevent: boolean, callback: typeof h.blocked) => {
@@ -226,6 +227,28 @@ it("retries an editor read and initializes only after the record is received", a
   expect(screen.getByLabelText("Title")).toHaveValue("Swim");
   expect(screen.getByText("Save changes")).toBeDisabled();
   expect(h.update).not.toHaveBeenCalled();
+});
+it("rereads the Tasks goals page it was opened over when a goal is saved", async () => {
+  const read = { goals: vi.fn(async () => []), motives: vi.fn(async () => []) };
+  function Behind() {
+    useQuery({ queryKey: ["tasks", "goals"], queryFn: read.goals, staleTime: Infinity });
+    useQuery({ queryKey: ["tasks", "motives"], queryFn: read.motives, staleTime: Infinity });
+    return null;
+  }
+  h.update.mockResolvedValue({ ...goal, title: "Swim a mile" });
+  render(
+    wrap(
+      <>
+        <Behind />
+        <GoalEditorScreen />
+      </>,
+    ),
+  );
+  fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Swim a mile" } });
+  expect(read.goals).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(read.goals).toHaveBeenCalledTimes(2));
+  expect(read.motives).toHaveBeenCalledTimes(2);
 });
 it("loads motives through the correct authenticated endpoint and does not substitute goal data", async () => {
   h.params = { kind: "motive", id: "motive" };

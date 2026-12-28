@@ -1,13 +1,15 @@
 import type { FinanceGoal, Goal, GoalLink } from "@personal-os/domain";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
+import { HoldPressable } from "../../components/hold-pressable";
 import { Icon, type IconName } from "../../components/icons";
 import { MeterFill } from "../../components/motion";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
@@ -15,7 +17,8 @@ import { lookIcon, RecordIcon, recordLook } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { confirmedProgress, goalSummary } from "../finances/goal-progress";
 import { useTaskSearch } from "./data";
-import { useGoals, useMoneyGoals, useToday } from "./goal-data";
+import { useGoalMenu } from "./goal-actions";
+import { useGoalActions, useGoals, useMoneyGoals, useToday } from "./goal-data";
 import { goalDay, goalDetail, goalLinks, orderGoals, showsProgress } from "./goal-logic";
 import { Summit, summitHeight } from "./goal-picture";
 import { useHabits } from "./habit-data";
@@ -73,7 +76,7 @@ export function GoalsScreen() {
       {completed.length > 0 && (
         <Section title="Completed">
           {completed.map((goal) => (
-            <Pressable
+            <RowPressable
               key={goal.id}
               accessibilityRole="button"
               accessibilityLabel={goal.title}
@@ -86,7 +89,7 @@ export function GoalsScreen() {
               })}
             >
               <Text style={{ color: t.secondary, fontSize: 17 }}>{goal.title}</Text>
-            </Pressable>
+            </RowPressable>
           ))}
         </Section>
       )}
@@ -132,7 +135,7 @@ export function GoalsScreen() {
             <SectionTitle title="Completed" />
             <RowGroup>
               {completed.map((goal) => (
-                <PageRow key={goal.id} title={goal.title} done onPress={() => openGoal(goal.id)} />
+                <CompletedRow key={goal.id} goal={goal} />
               ))}
             </RowGroup>
           </View>
@@ -230,7 +233,8 @@ const plainSkies = {
 /** No goal to climb yet, so the sky holds only words. */
 const plainSky = (state: keyof typeof plainSkies): PictureProps => ({
   ...plainSkies[state],
-  palette: picturePalette.fog,
+  palette: state === "loading" ? picturePalette.summit : picturePalette.fog,
+  waiting: state === "loading",
   art: null,
   // The drawing usually follows a load, so its room is kept.
   artHeight: state === "loading" ? summitHeight : 44,
@@ -320,11 +324,17 @@ function GoalLinks({ goal, money }: { goal: Goal; money: readonly FinanceGoal[] 
   );
 }
 
+function CompletedRow({ goal }: { goal: Goal }) {
+  const hold = useGoalMenu(goal, { action: useGoalActions() });
+  return <PageRow title={goal.title} done hold={hold} onPress={() => openGoal(goal.id)} />;
+}
+
 /** Another goal on iPhone: how far it is and its date, or a way to say how you will know. */
 function GoalRow({ goal, today }: { goal: Goal; today: string }) {
   const t = useTheme();
   const look = recordLook("goal", goal, useLooks());
   const color = listTint(look.color, t.dark, t.tasks);
+  const hold = useGoalMenu(goal, { action: useGoalActions() });
   const measured = showsProgress(goal);
   const facts = [
     goal.status === "paused" && "Paused",
@@ -370,6 +380,7 @@ function GoalRow({ goal, today }: { goal: Goal; today: string }) {
           [...facts, "How will you know?"].join(" · ")
         )
       }
+      hold={hold}
       onPress={() => openGoal(goal.id)}
     />
   );
@@ -388,9 +399,12 @@ function GoalCard({
   const rows = useGoalLinks(goal, money);
   const look = recordLook("goal", goal, useLooks());
   const detail = goalDetail(goal, today);
+  const hold = useGoalMenu(goal, { action: useGoalActions() });
   return (
     <Group>
-      <Pressable
+      <HoldPressable
+        hold={hold}
+        name={goal.title}
         accessibilityRole="button"
         accessibilityLabel={goal.title}
         accessibilityValue={showsProgress(goal) ? { text: `${goal.progress}%` } : undefined}
@@ -428,7 +442,7 @@ function GoalCard({
             />
           </View>
         )}
-      </Pressable>
+      </HoldPressable>
       {rows}
     </Group>
   );
@@ -462,7 +476,7 @@ function LinkRow({
       />
     );
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityValue={value ? { text: value } : undefined}
@@ -487,7 +501,7 @@ function LinkRow({
           {value}
         </Text>
       )}
-    </Pressable>
+    </RowPressable>
   );
 }
 

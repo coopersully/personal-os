@@ -22,10 +22,10 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createAutomationHostService } from "../automation-host-service.js";
-import { createOAuthService } from "../oauth-service.js";
+import { createAutomationHostService } from "../agents/automation-host-service.js";
+import { createWorkspaceMaintenanceService } from "../agents/workspace-maintenance-service.js";
+import { createOAuthService } from "../auth/oauth-service.js";
 import { hashToken } from "../security.js";
-import { createWorkspaceMaintenanceService } from "../workspace-maintenance-service.js";
 import { commitFinanceCandidateEffects } from "./candidate-effect-receipt.js";
 import { requireFinanceEffectMessageProof } from "./conversation-causality.js";
 import { createFinanceConversationEvidenceService } from "./conversation-evidence-service.js";

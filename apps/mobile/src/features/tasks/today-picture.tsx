@@ -3,7 +3,8 @@ import { useDrawing } from "../../components/drawing";
 import { popStep, step } from "../../components/drawing-steps";
 import { archStones } from "./picture-logic";
 
-export const archHeight = 214;
+/** Tall enough that the lowest stones stand clear of the page below. */
+export const archHeight = 234;
 
 /**
  * One stone for each of today's items, set down from left to right. A finished one is solid with a

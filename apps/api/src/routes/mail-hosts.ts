@@ -5,7 +5,7 @@ import {
 } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
-import type { createManagedMailHostService } from "../mail-host-service.js";
+import type { createManagedMailHostService } from "../mail/host-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 

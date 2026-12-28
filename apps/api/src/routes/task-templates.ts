@@ -5,7 +5,7 @@ import {
   updateTaskTemplateInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createTaskTemplateService } from "../task-template-service.js";
+import type { createTaskTemplateService } from "../tasks/template-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireFeatureAccess } from "./support.js";
 

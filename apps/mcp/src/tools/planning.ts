@@ -25,7 +25,7 @@ import {
   updateTaskTemplateInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
-import { apiResult, result } from "../tool-result.js";
+import { apiResult } from "../tool-result.js";
 
 const id = idSchema.describe("nohmi object identifier");
 const expectedRevision = z
@@ -492,7 +492,7 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       inputSchema: z.object({}),
       title: "List goals",
     },
-    async () => result(await api.listGoals()),
+    async () => apiResult(() => api.listGoals()),
   );
 
   server.registerTool(
@@ -500,11 +500,11 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
     {
       annotations: { openWorldHint: false },
       description:
-        "Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine.",
-      inputSchema: createGoalInputSchema.omit({ id: true }),
+        "Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine. Choose an id and send the same one on a retry, so the goal is never created twice.",
+      inputSchema: createGoalInputSchema,
       title: "Create goal",
     },
-    async (input) => result(await api.createGoal(input)),
+    async (input) => apiResult(() => api.createGoal(input)),
   );
 
   server.registerTool(
@@ -516,7 +516,7 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       inputSchema: goalChangesSchema.extend({ id }),
       title: "Update goal",
     },
-    async ({ id: goalId, ...input }) => result(await api.updateGoal(goalId, input)),
+    async ({ id: goalId, ...input }) => apiResult(() => api.updateGoal(goalId, input)),
   );
 
   server.registerTool(
@@ -550,7 +550,7 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       inputSchema: z.object({}),
       title: "List motives",
     },
-    async () => result(await api.listMotives()),
+    async () => apiResult(() => api.listMotives()),
   );
 
   server.registerTool(
@@ -564,6 +564,6 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       }),
       title: "Create motive",
     },
-    async (input) => result(await api.createMotive(input)),
+    async (input) => apiResult(() => api.createMotive(input)),
   );
 }

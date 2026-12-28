@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type RitualDefinition,
   type RitualDefinitionInput,
@@ -23,6 +23,8 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { downloadText } from "../../lib/download";
+import { plainReason } from "../../lib/plain-reason";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useLooks, useRecordLook } from "../appearance/data";
@@ -104,18 +106,25 @@ function RitualHome() {
         actionToast("Ritual data deleted").success({ id });
       } else {
         const data = await api.exportRitualData();
+        if (Platform.OS === "web") {
+          downloadText("nohmi-rituals.json", JSON.stringify(data, null, 2));
+          actionToast("Export downloaded").success({ id });
+          return;
+        }
         const file = new File(Paths.cache, `nohmi-rituals-${randomUUID()}.json`);
         file.write(JSON.stringify(data, null, 2));
         try {
           const result = await Share.share({ title: "nohmi ritual data", url: file.uri });
           dismissToast(id);
-          if (result.action === Share.sharedAction) actionToast("Export shared").success();
+          if (result.action === Share.sharedAction) actionToast("Export shared").unseen();
         } finally {
           file.delete();
         }
       }
     } catch (error) {
-      actionToast(error instanceof Error ? error.message : "Action failed").error({ id });
+      actionToast(
+        remove ? "Couldn’t delete your ritual data" : "Couldn’t export your ritual data",
+      ).error({ id, description: plainReason(error) });
     } finally {
       setPending(false);
       actionLock.current = false;
@@ -344,6 +353,11 @@ function RitualEditor({
         actionToast("Latest revision loaded. Review your draft before saving.").message();
         return;
       }
+      const unnamed = draft.steps.findIndex((step) => !step.label.trim());
+      if (unnamed >= 0) {
+        actionToast(`Step ${unnamed + 1} needs a name.`).error({ id });
+        return;
+      }
       const serialized = JSON.stringify({
         ...draft,
         revision,
@@ -369,8 +383,8 @@ function RitualEditor({
       permitDismiss();
       close();
     } catch (error) {
-      if (error instanceof ApiClientError && error.status === 409) setConflict(true);
-      actionToast(error instanceof Error ? error.message : "Unable to save ritual").error({ id });
+      if (isConflict(error)) setConflict(true);
+      actionToast("Couldn’t save this ritual").error({ id, description: plainReason(error) });
     } finally {
       setPending(false);
       lock.current = false;
@@ -720,10 +734,11 @@ function RitualHistory({ close }: { close: () => void }) {
             />
             <EnumChoice
               label="Order"
+              pair
               value={sort}
               options={[
-                { label: "Newest First", value: "newest" },
-                { label: "Oldest First", value: "oldest" },
+                { label: "Newest first", value: "newest" },
+                { label: "Oldest first", value: "oldest" },
               ]}
               onChange={(value) => setSort(value as "newest" | "oldest")}
             />

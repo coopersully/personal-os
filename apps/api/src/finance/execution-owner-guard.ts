@@ -11,7 +11,7 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../agents/automation-host-grant.js";
 import { AppError } from "../errors.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];

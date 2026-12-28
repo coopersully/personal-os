@@ -1,78 +1,64 @@
 import type { ReactNode } from "react";
 
-export type Device = "phone" | "laptop" | "tablet";
-type Workspace = "tasks" | "mail" | "calendar" | "finances";
+/** The app screens the public site shows; `public/brand/SOURCES.md` records where each is from. */
+export type AppScreen =
+  | "agents"
+  | "calendar"
+  | "calendar-day"
+  | "finances"
+  | "finances-spending"
+  | "mail"
+  | "mail-decisions"
+  | "tasks"
+  | "tasks-goals"
+  | "today"
+  | "today-midday";
 
-const devices = {
-  tasks: "phone",
-  mail: "laptop",
-  calendar: "laptop",
-  finances: "tablet",
-} as const satisfies Record<Workspace, Device>;
+export function screenSource(screen: AppScreen): string {
+  return `/brand/screens/${screen}.webp`;
+}
 
-// Intrinsic capture sizes reserve each screen's space before its image arrives.
-const captures = {
-  tasks: [390, 890],
-  mail: [1280, 720],
-  calendar: [1360, 680],
-  finances: [1080, 780],
-} as const satisfies Record<Workspace, readonly [number, number]>;
-
-/** A flat device drawn in CSS, so screens stay sharp at any size and need no frame artwork. */
+/** A flat phone drawn in CSS, so screens stay sharp at any size and need no frame artwork. */
 export function DeviceFrame({
-  device,
-  live = false,
   className = "",
   children,
 }: {
-  device: Device;
-  live?: boolean;
   className?: string | undefined;
   children: ReactNode;
 }) {
   return (
-    <div
-      className={`device-screen device-screen--${device}${live ? " device-screen--live" : ""} ${className}`.trim()}
-    >
+    <div className={`device-screen ${className}`.trim()}>
       <div className="device-screen__body">{children}</div>
-      {device === "laptop" && <span aria-hidden="true" className="device-screen__base" />}
     </div>
   );
 }
 
 export function DeviceScreen({
-  workspace,
+  screen,
   alt,
-  device = devices[workspace],
   className,
   eager = false,
   priority = false,
-  children,
 }: {
-  workspace: Workspace;
+  screen: AppScreen;
   alt: string;
-  device?: Device;
   className?: string;
   eager?: boolean;
   priority?: boolean;
-  children?: ReactNode;
 }) {
   return (
-    <DeviceFrame device={device} live={Boolean(children)} className={className}>
-      {children ? (
-        <div className="device-screen__capture device-screen__live">{children}</div>
-      ) : (
-        <img
-          className="device-screen__capture"
-          src={`/brand/devices/${workspace}-premiere.jpg`}
-          alt={alt}
-          width={captures[workspace][0]}
-          height={captures[workspace][1]}
-          decoding="async"
-          loading={eager ? undefined : "lazy"}
-          fetchPriority={priority ? "high" : undefined}
-        />
-      )}
+    <DeviceFrame className={className}>
+      <img
+        className="device-screen__capture"
+        src={screenSource(screen)}
+        alt={alt}
+        // The intrinsic size reserves each screen's space before its image arrives.
+        width={640}
+        height={1385}
+        decoding="async"
+        loading={eager ? undefined : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
+      />
     </DeviceFrame>
   );
 }

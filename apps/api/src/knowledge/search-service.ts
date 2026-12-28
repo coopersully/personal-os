@@ -125,13 +125,19 @@ async function fullTextRanks(
       value: content.value,
       tags: record.tags.join(" "),
     }));
+    // English drops its most common words, so a search for nothing but those ("Will", a name)
+    // compares the words as written instead of matching no memory at all.
     const { rows } = await tx.execute<{ id: string; score: number }>(sql`
-      WITH query AS (SELECT websearch_to_tsquery('english', ${text}) AS words),
+      WITH language AS (
+        SELECT CASE WHEN numnode(websearch_to_tsquery('english', ${text})) > 0
+          THEN 'english'::regconfig ELSE 'simple'::regconfig END AS config
+      ),
+      query AS (SELECT websearch_to_tsquery(config, ${text}) AS words FROM language),
       documents AS (
         SELECT document->>'id' AS id,
-          setweight(to_tsvector('english', document->>'tags'), 'A') ||
-          jsonb_to_tsvector('english', document->'value', '["string","numeric","boolean"]'::jsonb) AS terms
-        FROM jsonb_array_elements(${JSON.stringify(documents)}::jsonb) AS document
+          setweight(to_tsvector(config, document->>'tags'), 'A') ||
+          jsonb_to_tsvector(config, document->'value', '["string","numeric","boolean"]'::jsonb) AS terms
+        FROM jsonb_array_elements(${JSON.stringify(documents)}::jsonb) AS document CROSS JOIN language
       )
       SELECT id, ts_rank(terms, words) AS score FROM documents CROSS JOIN query
       WHERE terms @@ words

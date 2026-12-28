@@ -5,7 +5,7 @@ import {
 } from "@personal-os/database";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { financeHostSchedule } from "../automation-host-grant.js";
+import { financeHostSchedule } from "../agents/automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";

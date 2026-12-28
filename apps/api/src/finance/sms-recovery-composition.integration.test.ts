@@ -21,9 +21,9 @@ import { encryptJson } from "../security.js";
 import {
   createTextingRecoveryService,
   type FinanceSmsRecoveryCommand,
-} from "../texting-recovery-service.js";
-import { bindInboundReply, createTextReplyBindings } from "../texting-reply-binding.js";
-import { createSmsAdmission } from "../texting-sms-admission.js";
+} from "../texting/recovery-service.js";
+import { bindInboundReply, createTextReplyBindings } from "../texting/reply-binding.js";
+import { createSmsAdmission } from "../texting/sms-admission.js";
 import type { Principal } from "../types.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
 import { type ContextualPrincipal, contextualTransaction } from "./contextual-question-store.js";

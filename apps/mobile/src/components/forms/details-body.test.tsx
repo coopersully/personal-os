@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DecisionsPage } from "../../features/decisions/decisions-page";
@@ -40,7 +40,6 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../../navigation/workspace-motion", () => ({
   useWorkspaceMotion: () => null,
-  regionMotion: vi.fn(),
 }));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 
@@ -70,7 +69,7 @@ it("rereads a settings page's records on a pull", async () => {
   expect(screen.getByText("Devices")).toBeVisible();
 });
 
-it("scrolls and refreshes an iPhone decisions page, and leaves the browser's to its shell", async () => {
+it("scrolls and refreshes a decisions page, on iPhone and in the browser", async () => {
   const { queries, read } = await client("decisions");
   render(
     <RefreshClient.Provider value={queries}>
@@ -81,7 +80,11 @@ it("scrolls and refreshes an iPhone decisions page, and leaves the browser's to 
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   cleanup();
   h.platform.OS = "web";
-  render(<DecisionsPage workspace="tasks">Cards</DecisionsPage>);
-  expect(screen.getByText("Cards")).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Scroll" })).toBeNull();
+  // The browser's shell neither pads nor scrolls a page.
+  render(
+    <RefreshClient.Provider value={queries}>
+      <DecisionsPage workspace="tasks">Cards</DecisionsPage>
+    </RefreshClient.Provider>,
+  );
+  expect(within(screen.getByRole("region", { name: "Scroll" })).getByText("Cards")).toBeVisible();
 });

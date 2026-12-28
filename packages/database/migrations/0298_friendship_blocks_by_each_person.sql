@@ -1,0 +1,2 @@
+ALTER TABLE "friendships" ADD COLUMN "blocked_by_both" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "friendships" ADD CONSTRAINT "friendships_both_blocked_check" CHECK (NOT "friendships"."blocked_by_both" OR "friendships"."state" = 'blocked');

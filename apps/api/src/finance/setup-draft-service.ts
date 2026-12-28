@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -13,6 +12,7 @@ import {
 import {
   type AddFinanceSetupBillInput,
   type AddFinanceSetupBillResult,
+  addDays,
   type ConfirmFinanceSetupDraftInput,
   type ConfirmFinanceSetupDraftResult,
   type FinanceProvenance,
@@ -41,6 +41,7 @@ import { ownerPostingDay } from "./posting-day.js";
 
 export { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./payday-read.js";
 
+import { sha256Json } from "../digest.js";
 import { detectBill, expectedBillAmount } from "./bill-detection.js";
 import { isCreditCardPaymentMovement } from "./card-payment.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
@@ -124,9 +125,6 @@ const notSpendingWindowDays = 60;
 /** How far back a bill added by hand looks for earlier charges from the same merchant. */
 const addedBillWindowDays = 366;
 
-const isoDaysBefore = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
-
 /**
  * Guided setup over synced facts: reads what nohmi found and applies the person's yes/no
  * answers. Manual accounts never contribute, and nothing here invents a value.
@@ -183,7 +181,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           eq(financeTransactions.pending, false),
           lte(ownerPostingDay(userId), asOf),
           isNotNull(financeTransactions.categoryId),
-          gte(ownerPostingDay(userId), isoDaysBefore(asOf, setAsideHistoryDays)),
+          gte(ownerPostingDay(userId), addDays(asOf, -setAsideHistoryDays)),
           or(...ranges),
         ),
       )
@@ -276,7 +274,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       .filter((row) => row.transactionDate >= monthStart(3) && row.transactionDate <= asOf);
     const cardPayments = recognized.cardPayments;
     const refundIds = recognized.refundTransactionIds;
-    const recentFrom = isoDaysBefore(asOf, notSpendingWindowDays);
+    const recentFrom = addDays(asOf, -notSpendingWindowDays);
     const notSpending: FinanceSetupNotSpending[] = [];
     const seenGroups = new Set<string>();
     for (const row of rows) {
@@ -356,23 +354,19 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     });
     const projection = await qualifyPayday(db, tx, userId, now(), asOf, facts, true);
     draft.verdict = projection.left.verdict;
-    draft.reviewRevision = createHash("sha256")
-      .update(
-        JSON.stringify([
-          userId,
-          asOf,
-          [...setupAccounts].sort((a, b) => a.id.localeCompare(b.id)),
-          [...facts.incomeStreams].sort((a, b) => a.id.localeCompare(b.id)),
-          [...facts.obligations].sort((a, b) => a.id.localeCompare(b.id)),
-          draft.verdict,
-          draft.plan,
-          coveredMonths,
-          ledger.coverageIntervals.map((row) => [row.id, row.recordedAt]),
-          snapshot.contributions,
-          draft.unavailableReason,
-        ]),
-      )
-      .digest("hex");
+    draft.reviewRevision = sha256Json([
+      userId,
+      asOf,
+      [...setupAccounts].sort((a, b) => a.id.localeCompare(b.id)),
+      [...facts.incomeStreams].sort((a, b) => a.id.localeCompare(b.id)),
+      [...facts.obligations].sort((a, b) => a.id.localeCompare(b.id)),
+      draft.verdict,
+      draft.plan,
+      coveredMonths,
+      ledger.coverageIntervals.map((row) => [row.id, row.recordedAt]),
+      snapshot.contributions,
+      draft.unavailableReason,
+    ]);
     return { draft, reserveCents: financeSetupReserveCents(setupAccounts) };
   }
 
@@ -558,7 +552,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   eq(financeTransactions.pending, false),
                   gte(financeTransactions.amount, charge.amount - tolerance),
                   lte(financeTransactions.amount, charge.amount + tolerance),
-                  gte(ownerPostingDay(userId), isoDaysBefore(asOf, addedBillWindowDays)),
+                  gte(ownerPostingDay(userId), addDays(asOf, -addedBillWindowDays)),
                   lte(ownerPostingDay(userId), asOf),
                 ),
               )

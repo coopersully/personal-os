@@ -86,6 +86,7 @@ export function EventFieldsPanel({
         />
         <EnumChoice
           label="Show time as"
+          pair
           value={draft.transparency ?? "busy"}
           disabled={locked}
           options={[

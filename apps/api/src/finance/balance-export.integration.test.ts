@@ -13,13 +13,13 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import { recordDisclosure as actualRecordDisclosure } from "../scoped-read.js";
 import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { createBalanceExport } from "./balance-export.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceForecastScoringService } from "./forecast-scoring-service.js";
+import { createFinanceService } from "./service.js";
 
 const now = () => new Date("2026-12-07T16:00:00Z");
 describe.sequential("Finance balance evidence", () => {

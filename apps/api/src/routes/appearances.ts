@@ -2,7 +2,7 @@ import { appearanceKindSchema, idSchema, setAppearanceInputSchema } from "@perso
 import type { Context, Hono } from "hono";
 import type { createAppearanceService } from "../appearance-service.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, requireHuman } from "./support.js";
+import { parseBody, personOrDirectedAgent } from "./support.js";
 
 type Options = {
   app: Hono<AppEnv>;
@@ -10,10 +10,10 @@ type Options = {
   mutationContext: (context: Context<AppEnv>) => { principal: Principal; requestId: string };
 };
 
-/** How a person's own records look. It spans every workspace, so only the person may use it. */
+/** How a person's own records look. The service checks access to each record's own workspace. */
 export function registerAppearanceRoutes({ app, appearances, mutationContext }: Options) {
-  app.use("/v1/appearances", requireHuman);
-  app.use("/v1/appearances/*", requireHuman);
+  app.use("/v1/appearances", personOrDirectedAgent());
+  app.use("/v1/appearances/*", personOrDirectedAgent());
   app.get("/v1/appearances", async (c) =>
     c.json({ appearances: await appearances.list(c.get("principal")) }),
   );

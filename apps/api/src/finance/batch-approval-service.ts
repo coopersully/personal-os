@@ -446,9 +446,9 @@ export function createFinanceBatchApprovalService({
                 ? failureCode === "forbidden"
                   ? "This batch no longer has the required approval or access. Review saved progress and prepare a fresh batch."
                   : "This batch paused after repeated execution failures. Review its saved progress before trying again."
-                : other
-                  ? `Batch finished: ${applied} changes applied; ${other} need another look.`
-                  : `Batch finished: ${applied} changes applied.`;
+                : `Batch finished: ${applied} ${applied === 1 ? "change" : "changes"} applied${
+                    other ? `; ${other} ${other === 1 ? "needs" : "need"} another look` : ""
+                  }.`;
           const key = `approved-batch-result:${claim.id}`;
           // The result is queued, not written to the shared channel here: channel contention must
           // never roll back this terminal state. It is posted right after this commit.

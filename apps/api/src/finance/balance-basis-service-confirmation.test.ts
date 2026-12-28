@@ -13,7 +13,7 @@ vi.mock("./context.js", async (original) => ({
     work: unknown,
   ) => db.transaction(work),
 }));
-vi.mock("../finance-reimbursement-locks.js", () => ({ lockReimbursementTopology: vi.fn() }));
+vi.mock("./reimbursement-locks.js", () => ({ lockReimbursementTopology: vi.fn() }));
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const accountId = "22222222-2222-4222-8222-222222222222";
 const basisId = "33333333-3333-4333-8333-333333333333";

@@ -2,12 +2,11 @@ import { ApiClientError } from "@personal-os/api-client";
 import {
   byDisplayName,
   cashflowScheduleRange,
+  dateIn,
   type FinanceRecurringOccurrence,
   type FinanceRecurringSchedule,
   financeRecurringOccurrencesQuerySchema,
   formatDateOnly,
-  localDateAt,
-  localDateToIso,
   projectFinanceCashflowSchedule,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -164,7 +163,7 @@ function OwnerCashflowPlanning({ user }: { user: Awaited<ReturnType<typeof api.g
     });
   };
   if (accessDenied) return <PlanningAccessUnavailable />;
-  const today = localDateToIso(localDateAt(asOf, timezone));
+  const today = dateIn(timezone, asOf);
   const current =
     projection.data?.schedule.occurrences.filter((item) => item.inCurrentSchedule) ?? [];
   const confirmedSources = new Set([

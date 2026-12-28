@@ -9,16 +9,13 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "url": "https://accounts.google.com/**"
+          "url": "https://*"
         },
         {
-          "url": "https://github.com/coopersully/personal-os/releases/**"
+          "url": "http://*"
         },
         {
-          "url": "https://nohmi.xyz/**"
-        },
-        {
-          "url": "https://account.apple.com/account/manage"
+          "url": "mailto:*"
         }
       ]
     }

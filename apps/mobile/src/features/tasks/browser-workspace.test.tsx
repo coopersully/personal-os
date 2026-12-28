@@ -3,7 +3,6 @@ import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { BrowserTaskWorkspace } from "./browser-workspace.web";
 import { MobileDataProvider } from "./data";
 
@@ -152,21 +151,24 @@ it("opens an archived list read-only with every lifecycle and no capture", async
   expect(h.navigate).not.toHaveBeenCalled();
 });
 
-it("leaves Inbox capture to the compatibility host's web shell so one add button shows", async () => {
-  h.items = [task(taskId(1))];
-  go("");
-  const { unmount } = show();
-  expect(await screen.findByRole("button", { name: "Add task" })).toBeInTheDocument();
-  unmount();
-  render(
-    <WebShellOwnsCapture.Provider value={true}>
-      <MobileDataProvider>
-        <BrowserTaskWorkspace />
-      </MobileDataProvider>
-    </WebShellOwnsCapture.Provider>,
+it("lets a tag filter hold a space, and asks for the tag without one at its end", async () => {
+  go("?view=all");
+  const view = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Task view options" }));
+  fireEvent.click(screen.getByRole("button", { name: "Filters…" }));
+  fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "home " } });
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks?view=all&tag=home+", { replace: true });
+  go("?view=all&tag=home+");
+  view.rerender(
+    <MobileDataProvider>
+      <BrowserTaskWorkspace />
+    </MobileDataProvider>,
   );
-  expect(await screen.findByRole("checkbox", { name: "Complete Task 1" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
+  // The next letter lands after the space, so "home office" can be typed.
+  expect(screen.getByLabelText("Tag")).toHaveValue("home ");
+  await waitFor(() =>
+    expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "home" })),
+  );
 });
 
 it("recovers an archive link to a container that is not archived to the archive directory", async () => {

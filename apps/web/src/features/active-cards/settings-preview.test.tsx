@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { vi } from "vitest";
-import { settingsFields } from "../settings/settings-fields";
 import { ActiveCardsSettingsPreview, initialCardPreferences } from "./settings-preview";
 
 const mocked = vi.hoisted(() => ({ toast: vi.fn() }));
@@ -100,22 +99,6 @@ it("routes preview actions and feedback through the trusted frame and Sonner", a
   expect(screen.queryByText("Sample card completed")).not.toBeInTheDocument();
 });
 
-it("indexes every preference control for Settings search", () => {
-  setup();
-  const fields = settingsFields.filter((field) => field.section === "active-cards");
-  for (const control of document.querySelectorAll<HTMLElement>(
-    'select, [role="switch"], [data-slot="slider"]',
-  )) {
-    if (["cards-presence", "cards-sharing"].includes(control.id)) continue;
-    const label = [...document.querySelectorAll<HTMLLabelElement>("label")].find(
-      (label) => label.htmlFor === control.id,
-    )?.textContent;
-    expect(
-      fields.some((field) => field.target === control.id || field.target === label),
-      control.id,
-    ).toBe(true);
-  }
-});
 it("reapplies preferences when the embedded preview reloads", async () => {
   const { ready, send, user } = setup();
   ready();

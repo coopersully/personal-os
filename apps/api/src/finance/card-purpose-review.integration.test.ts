@@ -10,10 +10,10 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
 import { createInboxService } from "./inbox-service.js";
+import { createFinanceService } from "./service.js";
 
 const now = new Date("2026-12-06T16:00:00Z");
 function required<T>(value: T | undefined): T {

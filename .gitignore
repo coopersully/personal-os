@@ -55,10 +55,9 @@ apps/web/public/terms/
 apps/web/public/data-use/
 apps/web/public/sms/
 apps/web/public/support/
+apps/web/public/home-screen/
+apps/web/public/open/
 apps/web/public/sitemap.xml
-
-# Shared static landing render consumed by Vite.
-apps/web/.public-site/
 
 # Optional pinned local audio tooling
 .tools/
@@ -66,5 +65,3 @@ apps/web/.public-site/
 apps/mobile/public/*
 !apps/mobile/public/index.html
 .turbo/
-
-/apps/web/public/previews/tasks/

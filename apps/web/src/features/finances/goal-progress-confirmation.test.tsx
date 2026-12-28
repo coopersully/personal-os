@@ -215,7 +215,7 @@ it("qualifies owner, source identity, version, content, currency and as-of witho
     goalProgressApplicability({ ...goal, planningEvidence: evidence }, owner, "2026-10-18").state,
   ).toBe("applicable");
   for (const change of [
-    { goalVersion: 2 },
+    { goalVersion: 4 },
     { ownerUserId: "44444444-4444-4444-8444-444444444444" },
     { goalId: "44444444-4444-4444-8444-444444444444" },
     { progressAmountCents: 1 },

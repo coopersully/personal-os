@@ -3,6 +3,7 @@ import { type PropsWithChildren, useId } from "react";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
+import { usePressFeedback } from "../../components/feedback-places";
 import { GlassSurface } from "../../components/glass-surface";
 import { PressableFade } from "./setup-buttons";
 
@@ -114,8 +115,14 @@ export function SkyButton({
   grow?: number;
   onPress: () => void;
 }) {
+  const feedback = usePressFeedback(label);
   const words = (
-    <PressableFade label={label} onPress={onPress} height={54}>
+    <PressableFade
+      label={label}
+      disabled={feedback.busy}
+      onPress={feedback.press(onPress)}
+      height={54}
+    >
       <Text
         maxFontSizeMultiplier={1.4}
         style={{
@@ -125,7 +132,7 @@ export function SkyButton({
           textAlign: "center",
         }}
       >
-        {label}
+        {feedback.label}
       </Text>
     </PressableFade>
   );

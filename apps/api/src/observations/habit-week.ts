@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "../digest.js";
 import { type ObservationState, readObservationHistory } from "./observations.js";
 
 type ObservationScope = Parameters<typeof readObservationHistory>[1];
@@ -218,7 +218,7 @@ export function habitWeekProgress(input: HabitWeekInput): HabitWeekProgress {
     ]),
     windows.map(({ id, localDate, state, endsAt }) => [id, localDate, state, endsAt]),
   ];
-  const evidence = `sha256:${createHash("sha256").update(JSON.stringify(refs)).digest("hex")}`;
+  const evidence = `sha256:${sha256Json(refs)}`;
   return {
     ownerId: week.ownerId,
     habitId: week.habitId,

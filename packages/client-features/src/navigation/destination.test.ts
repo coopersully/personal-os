@@ -262,7 +262,6 @@ const legacy: Array<[string, string, string]> = [
     "/settings?page=profile&subpage=sessions",
     "/settings?page=profile",
   ],
-  ["settings default", "/settings", "/settings?page=profile"],
   [
     "settings mail rule (search)",
     `/settings?section=mail&reviewRule=${id}`,
@@ -425,6 +424,38 @@ describe("held written forms", () => {
     expect(resolveNavigation(`${editor}#x`, { keepScreens: false })).toEqual({
       action: "redirect",
       href: `/tasks?from=today&reminder=${id}#x`,
+    });
+  });
+
+  it.each(["/task-editor", "/task-editor?kind=task", "/task-editor?kind=reminder"])(
+    "keeps the New task page %s on the Expo host, which serves it",
+    (page) => {
+      expect(resolveNavigation(page, { keepScreens: true })).toEqual({ action: "stay" });
+      expect(resolveNavigation(page, { keepScreens: false })).toMatchObject({ href: "/tasks" });
+    },
+  );
+
+  it.each(["/task-editor?id=", "/task-editor?kind=event", "/tasks?task="])(
+    "still recovers from the broken record link %s on the Expo host",
+    (link) => {
+      expect(resolveNavigation(link, { keepScreens: true })).toMatchObject({
+        action: "redirect",
+        href: "/tasks",
+      });
+    },
+  );
+
+  it("keeps the Settings list on the Expo host and opens Profile on the Vite host", () => {
+    expect(parseDestination("/settings")).toMatchObject({
+      status: "valid",
+      shape: "legacy",
+      href: "/settings?page=profile",
+    });
+    expect(resolveNavigation("/settings", { keepScreens: true })).toEqual({ action: "stay" });
+    expect(resolveNavigation("/settings/#x", { keepScreens: true })).toEqual({ action: "stay" });
+    expect(resolveNavigation("/settings#x", { keepScreens: false })).toEqual({
+      action: "redirect",
+      href: "/settings?page=profile#x",
     });
   });
 

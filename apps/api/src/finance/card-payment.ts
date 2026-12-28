@@ -1,3 +1,5 @@
+import { dayNumber } from "@personal-os/domain";
+
 const creditCardPaymentCategory = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 /** Categories that agree with the provider's label: a payment or a transfer, not a purchase. */
 const paymentCategories = new Set(["LOAN_PAYMENTS", "Transfers"]);
@@ -61,22 +63,24 @@ type CardPaymentRow = {
   transactionDate: string;
 };
 
-const day = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00Z`) / 86_400_000;
+/** A payment and the one card receipt it settled. */
+export type CardPaymentPair = { payment: string; receipt: string };
 
 /**
- * Ids of card-payment rows that settle purchases nohmi observes, per card rather than
- * per person. The card-side leg on an observed card always qualifies. The funding-side
- * leg does not name the card it paid, so it qualifies only when an observed card
- * received the same amount within `windowDays`; each receipt settles one payment. A
- * payment to an unlinked card finds no receipt and stays in spending.
+ * Card-payment rows that settle purchases nohmi observes, per card rather than per person.
+ * The card-side leg on an observed card always qualifies. The funding-side leg does not name
+ * the card it paid, so it qualifies only when an observed card received the same amount within
+ * `windowDays`; each receipt settles one payment. A payment to an unlinked card finds no
+ * receipt and stays in spending.
  */
-export function settledCardPaymentIds(
+export function settleCardPayments(
   rows: readonly CardPaymentRow[],
   cardAccountIds: ReadonlySet<string>,
-  windowDays = 5,
-) {
+  windowDays = 6,
+): { settled: Set<string>; pairs: CardPaymentPair[] } {
   const settled = new Set<string>();
-  if (cardAccountIds.size === 0) return settled;
+  const pairs: CardPaymentPair[] = [];
+  if (cardAccountIds.size === 0) return { settled, pairs };
   const receipts: CardPaymentRow[] = [];
   const funding: CardPaymentRow[] = [];
   for (const row of rows) {
@@ -93,7 +97,7 @@ export function settledCardPaymentIds(
   const compatible = (payment: CardPaymentRow, receipt: CardPaymentRow) =>
     payment.currencyCode === receipt.currencyCode &&
     receipt.amount === payment.amount &&
-    Math.abs(day(receipt.transactionDate) - day(payment.transactionDate)) <= windowDays;
+    Math.abs(dayNumber(receipt.transactionDate) - dayNumber(payment.transactionDate)) <= windowDays;
   for (const payment of funding) {
     const matches = receipts.filter((receipt) => compatible(payment, receipt));
     const receipt = matches[0];
@@ -105,6 +109,11 @@ export function settledCardPaymentIds(
       continue;
     settled.add(payment.id);
     settled.add(receipt.id);
+    pairs.push({ payment: payment.id, receipt: receipt.id });
   }
-  return settled;
+  return { settled, pairs };
 }
+
+/** Ids of the rows `settleCardPayments` found, for readers that only leave them out. */
+export const settledCardPaymentIds = (...input: Parameters<typeof settleCardPayments>) =>
+  settleCardPayments(...input).settled;

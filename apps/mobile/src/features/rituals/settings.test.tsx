@@ -158,7 +158,7 @@ vi.mock("../../components/forms/enum-choice", () => ({
     options: { label: string; value: string }[];
     onChange: (value: string) => void;
   }) => {
-    if (!h.lateType && label === "How I answer") h.lateType = onChange;
+    if (!h.lateType && label === "How do you want to do it?") h.lateType = onChange;
     return (
       <div>
         {options.map((option) => (
@@ -276,10 +276,10 @@ it("says in one line what each step asks or shows", () => {
   const step = { id: "a", label: "A", kind: "checkbox" } as const;
   expect(stepSummary(step)).toBe("Check it off");
   expect(stepSummary({ ...step, timerMinutes: 5, optional: true, days: [1, 3] })).toBe(
-    "Check it off · 5 min · Optional · Mon, Wed",
+    "Timer, 5 minutes, Mon, Wed",
   );
   expect(stepSummary({ ...step, type: "show", source: "finances.left_to_spend" })).toBe(
-    "Shows: Left to spend and the next bill",
+    "Read: Left to spend and the next bill",
   );
 });
 it("retains reordered draft on uncertain failure and reuses the unchanged mutation on retry", async () => {
@@ -320,7 +320,6 @@ it("saves schedule and step configuration edits together without issuing prematu
   fireEvent.change(screen.getByLabelText("Step name"), { target: { value: "Energy level" } });
   fireEvent.click(screen.getByText("Enter a number"));
   fireEvent.click(screen.getByRole("button", { name: "More options" }));
-  fireEvent.click(screen.getByLabelText("Optional"));
   fireEvent.click(screen.getByRole("button", { name: "Days, Every day" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Days, Sunday" }));
   done();
@@ -344,7 +343,6 @@ it("saves schedule and step configuration edits together without issuing prematu
           id: "step",
           label: "Energy level",
           kind: "number",
-          optional: true,
           days: [1, 2, 3, 4, 5, 6],
         },
         definition.steps[1],
@@ -357,7 +355,7 @@ it("saves schedule and step configuration edits together without issuing prematu
 it("turns a step into a Show step with one of its sources", async () => {
   render(<RitualEditorScreen />);
   openStep(1);
-  fireEvent.click(screen.getByText("Shows me something"));
+  fireEvent.click(screen.getByText("Read something"));
   expect(screen.getAllByText("Today at a glance")).toHaveLength(1);
   fireEvent.click(screen.getByText("Left to spend and the next bill"));
   fireEvent.click(screen.getByText("Save changes"));
@@ -467,14 +465,29 @@ const tracker = (id: string, name: string, kind: string, extra: object = {}) => 
   ...extra,
 });
 
-it("gives a checkbox step a timer, and lets a typed step pick from today’s tasks", async () => {
+it("sets everything one way of doing a step needs, and clears what another way left", async () => {
   render(<RitualEditorScreen />);
   openStep(1);
-  fireEvent.click(screen.getByRole("button", { name: "More options" }));
-  fireEvent.click(screen.getByText("5 min"));
+  fireEvent.click(screen.getByText("Time it"));
+  fireEvent.click(screen.getByText("10 min"));
+  done();
+  openStep(2);
+  // Choosing the way it already has keeps its choices.
+  fireEvent.click(screen.getByText("Choose one"));
+  expect(screen.getByLabelText("Choices (one per line)")).toHaveValue("LowHigh");
+  fireEvent.click(screen.getByText("Rate it"));
+  done();
+  openStep(3);
+  fireEvent.click(screen.getByText("Pick from To-do"));
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
-  expect(h.save.mock.calls[0]?.[1].steps[0]).toMatchObject({ kind: "checkbox", timerMinutes: 5 });
+  const [timed, rated, picked] = h.save.mock.calls[0]?.[1].steps ?? [];
+  expect(timed).toEqual({ id: "step", label: "Reflect", kind: "checkbox", timerMinutes: 10 });
+  expect(rated).toMatchObject({ id: "choice", kind: "number", suggest: "rating" });
+  expect(rated.options).toBeUndefined();
+  expect(picked).toMatchObject({ id: "note", kind: "short_text", suggest: "today.tasks" });
+  expect(stepSummary({ id: "a", label: "A", kind: "time" })).toBe("Enter a time");
+  expect(stepSummary({ id: "a", label: "A", kind: "date" })).toBe("Enter a date");
   expect(timerChoices(7).map(({ label }) => label)).toContain("7 min");
   expect(timerChoices().filter(({ value }) => value === "5")).toHaveLength(1);
 });

@@ -1,9 +1,9 @@
 import type { FinanceGoal } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { router } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme, withAlpha } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
@@ -85,7 +85,7 @@ export function NewGoal() {
       },
       () => {
         leave();
-        router.back();
+        leaveTo("/tasks/goals");
       },
       undefined,
       () => ({ message: "Goal set" }),
@@ -93,7 +93,7 @@ export function NewGoal() {
   return (
     <CreatePage
       title="New goal"
-      onClose={() => router.back()}
+      onClose={() => leaveTo("/tasks/goals")}
       action={{ label: "Set goal", disabled: !ready || action.pending, onPress: save }}
     >
       <View style={{ gap: 10 }}>

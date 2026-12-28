@@ -71,9 +71,11 @@ export function goalDetail(goal: Goal, today: string) {
     goal.status === "paused" ? "Paused" : null,
     goal.measure ? measureText(goal.measure) : null,
     goal.targetDate
-      ? [goalDay(goal.targetDate, today), timeLeft(goal.targetDate, today)]
-          .filter(Boolean)
-          .join(" · ")
+      ? goal.targetDate < today && goal.status !== "completed"
+        ? `Was due ${goalDay(goal.targetDate, today)}`
+        : [goalDay(goal.targetDate, today), timeLeft(goal.targetDate, today)]
+            .filter(Boolean)
+            .join(" · ")
       : goal.horizon
         ? horizons[goal.horizon]
         : null,

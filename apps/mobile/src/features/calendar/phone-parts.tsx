@@ -10,6 +10,7 @@ import { useLooks } from "../appearance/data";
 import { lookIcon } from "../appearance/record-icon";
 import { PageRow, type PageRowProps, Patch, pageSide } from "../tasks/page-parts";
 import { contrast } from "./day-sky";
+import { useEventHold } from "./event-actions";
 import { dayTitle, eventPlace, eventWhenLabel, formatClock, formatDay } from "./logic";
 import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
 
@@ -117,6 +118,7 @@ export function EventLine({
       detail={detail}
       leading={<Patch icon={icon} color={color} />}
       onPress={() => open(event)}
+      hold={useEventHold(event)}
       {...row}
     />
   );

@@ -1,6 +1,6 @@
 import { nextPayCalendarDate } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
-import { payCadenceFromDates } from "../finance-cashflow.js";
+import { payCadenceFromDates } from "./cashflow.js";
 import { resolvePayrollLinks } from "./payroll-links.js";
 import { observedPayAdvance } from "./schedule-revision.js";
 
@@ -54,6 +54,50 @@ describe("reviewed payroll calendar", () => {
       payCadenceFromDates(["2026-10-01", "2026-10-15", "2026-11-02", "2026-11-16", "2026-12-01"]),
     ).toMatchObject({ cadence: "semimonthly", days: [1, 15] });
   });
+  it("keeps two-week and weekly pay on its weekday when a holiday moved the last deposit", () => {
+    // Friday December 25 is a bank holiday, so that pay came on Thursday the 24th.
+    expect(
+      payCadenceFromDates(["2026-11-13", "2026-11-27", "2026-12-11", "2026-12-24"]),
+    ).toMatchObject({ cadence: "biweekly", next: "2027-01-08" });
+    expect(
+      payCadenceFromDates(["2026-12-04", "2026-12-11", "2026-12-18", "2026-12-24"]),
+    ).toMatchObject({ cadence: "weekly", next: "2027-01-01" });
+    // Two deposits on the new day are a change, not a holiday.
+    expect(
+      payCadenceFromDates(["2026-11-13", "2026-11-27", "2026-12-10", "2026-12-24"]),
+    ).toMatchObject({ cadence: "biweekly", next: null });
+  });
+  it("keeps monthly pay on its day when a weekend moved the last deposit", () => {
+    // November 15 is a Sunday, so that pay came on Friday the 13th.
+    const learned = payCadenceFromDates(["2026-08-14", "2026-09-15", "2026-10-15", "2026-11-13"]);
+    expect(learned).toMatchObject({ cadence: "monthly", days: [15], next: "2026-12-15" });
+    // Once confirmed, December's deposit moves it on to January.
+    expect(
+      observedPayAdvance(
+        {
+          ...source,
+          cadence: "monthly",
+          lastObservedDate: "2026-11-13",
+          nextExpectedDate: (learned as { next: string }).next,
+          payCalendarDays: [15],
+        },
+        [pay("2026-12-15")],
+      ),
+    ).toMatchObject({ state: "advanced", values: { nextExpectedDate: "2027-01-15" } });
+    // Due on the 1st: August 1 is a Saturday and November 1 a Sunday, so both came in early.
+    expect(
+      payCadenceFromDates(["2026-07-01", "2026-07-31", "2026-09-01", "2026-10-01", "2026-10-30"]),
+    ).toMatchObject({ cadence: "monthly", days: [1], next: "2026-12-01" });
+    // The last weekday of the month, ending on February 26.
+    expect(
+      payCadenceFromDates(["2026-11-30", "2026-12-31", "2027-01-29", "2027-02-26"]),
+    ).toMatchObject({ cadence: "monthly", days: [31], next: "2027-03-31" });
+    // A deposit on its own day still points at the same day next month.
+    expect(payCadenceFromDates(["2026-08-25", "2026-09-25", "2026-10-25"])).toMatchObject({
+      days: [25],
+      next: "2026-11-25",
+    });
+  });
   it("keeps a two-week schedule when a holiday moves one deposit", () => {
     expect(
       payCadenceFromDates(["2026-10-09", "2026-10-23", "2026-11-06", "2026-11-19", "2026-12-04"]),
@@ -90,6 +134,14 @@ describe("reviewed payroll calendar", () => {
     expect(observedPayAdvance(small, [{ ...pay("2026-01-16"), amount: 950 }])).toMatchObject({
       state: "advanced",
     });
+  });
+  it("takes a monthly paycheck up to a week off, and other pay only within three days", () => {
+    const monthly = { ...source, cadence: "monthly", payCalendarDays: [16] };
+    expect(observedPayAdvance(monthly, [pay("2026-01-22")])).toMatchObject({
+      values: { nextExpectedDate: "2026-02-16", lastObservedDate: "2026-01-22" },
+    });
+    expect(observedPayAdvance(monthly, [pay("2026-01-24")])).toBeNull();
+    expect(observedPayAdvance(source, [pay("2026-01-22")])).toBeNull();
   });
   it("checks split pay against the corrected frequency", () => {
     const leg = (id: string, payrollTransition: object | null) => ({

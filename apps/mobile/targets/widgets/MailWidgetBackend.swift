@@ -1,8 +1,7 @@
-import SwiftUI
+import Foundation
 
 /// The iPhone side of the widgets shared with the Mac (MailNewSenderWidget.swift).
 enum MailWidgetBackend {
-  static var mailAccent: Color { Color("MailAccent") }
   static var mailURL: URL { mailInboxURL }
   static func threadURL(_ threadId: String) -> URL { mailThreadURL(threadId) }
   /// Opens a reply on the thread for review; nothing is sent.

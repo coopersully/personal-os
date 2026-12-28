@@ -13,7 +13,7 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import type { MailboxScanOutcome, MailboxScanRequest } from "../connector-service.js";
+import type { MailboxScanOutcome, MailboxScanRequest } from "../connectors/service.js";
 import { encryptJson } from "../security.js";
 import { loadFinanceAuthorization } from "./context.js";
 import {

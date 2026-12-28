@@ -1,8 +1,7 @@
 import { parseDestination } from "@personal-os/client-features/navigation";
 import {
+  dateIn,
   idSchema,
-  localDateAt,
-  localDateToIso,
   type SearchableWorkspace,
   type WorkspaceSearchResult,
 } from "@personal-os/domain";
@@ -41,8 +40,8 @@ const serverTime = /^[A-Z][a-z]{2} \d\d, \d{4} \d\d:\d\d$/;
  */
 export function searchEventTime(startsAt: string, timeZone: string, now = new Date()) {
   const allDay = isoDay.test(startsAt);
-  const date = allDay ? startsAt : localDateToIso(localDateAt(new Date(startsAt), timeZone));
-  const today = localDateToIso(localDateAt(now, timeZone));
+  const date = allDay ? startsAt : dateIn(timeZone, new Date(startsAt));
+  const today = dateIn(timeZone, now);
   const days = (Date.parse(date) - Date.parse(today)) / 86_400_000;
   const name =
     ({ "-1": "Yesterday", "0": "Today", "1": "Tomorrow" } as Record<string, string>)[days] ??

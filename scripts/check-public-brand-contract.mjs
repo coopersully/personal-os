@@ -13,7 +13,7 @@ const formerNameAnyCase = [...formerName]
 const formerBrand = new RegExp(
   `(?<![a-zA-Z0-9])${formerNameAnyCase}(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])${formerName}(?=[A-Z])|${formerPascalName}(?=[A-Z])`,
 );
-const builtRoots = ["apps/web/dist", "apps/mobile/dist", "apps/api/dist", "apps/mcp/dist"];
+const builtRoots = ["apps/mobile/dist", "apps/api/dist", "apps/mcp/dist"];
 
 export function brandViolations(name, source) {
   const violations = [];

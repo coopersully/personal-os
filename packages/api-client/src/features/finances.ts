@@ -97,6 +97,8 @@ import type {
   FinancePeriodReview,
   FinancePlaybookResponse,
   FinancePositionEvidence,
+  FinancePositionLeftToSpend,
+  FinancePositionRead,
   FinancePositionReadScope,
   FinanceProfile,
   FinanceProfileVersion,
@@ -487,13 +489,14 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return financeSpendingDashboardSchema.parse(response.spending);
     },
-    async getFinancePosition(scope: FinancePositionReadScope): Promise<FinancePositionEvidence> {
+    async getFinancePosition(scope: FinancePositionReadScope): Promise<FinancePositionRead> {
       const search = new URLSearchParams({ from: scope.from, through: scope.through });
       if (scope.accountIds !== undefined) search.set("accountIds", scope.accountIds.join(","));
-      const response = await request<{ position: FinancePositionEvidence }>(
-        `/v1/finances/position?${search}`,
-      );
-      return response.position;
+      const response = await request<{
+        position: FinancePositionEvidence;
+        leftToSpend: FinancePositionLeftToSpend;
+      }>(`/v1/finances/position?${search}`);
+      return { ...response.position, leftToSpend: response.leftToSpend };
     },
     createFinanceContextualQuestion(
       transactionId: string,

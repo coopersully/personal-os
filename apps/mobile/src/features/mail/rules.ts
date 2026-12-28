@@ -24,7 +24,7 @@ export function useMailRuleSummary(enabled: boolean) {
 
 /**
  * Moves a filed conversation back to the inbox, so the rules leave it there from now on. The
- * result is one Sonner toast with a ten-second Undo that lets the rules file it again.
+ * result is one Sonner toast with an Undo that lets the rules file it again.
  */
 export function useKeepInInbox() {
   const { api, owner } = useMail();
@@ -48,7 +48,6 @@ export function useKeepInInbox() {
       description: kept ? "Rules won’t file this conversation again." : undefined,
       ...(kept
         ? {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {
@@ -105,7 +104,6 @@ export function useExpectNoReply() {
       ...(cleared
         ? {
             description: "It comes back only if someone writes again.",
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {
@@ -137,7 +135,7 @@ export function useMailSenderScreening(enabled: boolean) {
 }
 
 /**
- * Answers the new-sender card with one Sonner toast and a ten-second Undo that clears the answer,
+ * Answers the new-sender card with one Sonner toast and an Undo that clears the answer,
  * so the card comes back. One answer per address is in flight at a time: a double tap, or a tap
  * during a swipe, sends nothing more, and `busy` hides the card until the answer settles.
  */
@@ -223,7 +221,6 @@ export function useScreenSender() {
         decision === "blocked" ? `Mail from ${address} stays out of your inbox.` : undefined,
       ...(undoable
         ? {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {

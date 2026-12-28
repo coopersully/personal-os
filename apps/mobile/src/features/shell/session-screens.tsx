@@ -1,6 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { passwordSchema } from "@personal-os/domain";
-import { router } from "expo-router";
+import { type Href, router } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { ToggleRow } from "../../components/forms/form-rows";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { Wordmark } from "../../components/wordmark";
 import { radius, spacing, useTheme } from "../../theme";
@@ -18,7 +19,9 @@ import { AuthField } from "../auth/auth-field";
 import { SignIn } from "../auth/sign-in";
 import type { BrowserSession } from "./browser-session";
 import { DesktopServerSettings } from "./desktop-window";
+import { fillWindow } from "./fill-window";
 import { shellNavigate } from "./navigate";
+import { takePendingConnect } from "./pending-connect";
 import { PolicyLinks } from "./policy-links";
 
 /** The full-screen frame of every session screen: the nohmi wordmark over one short form. */
@@ -117,10 +120,7 @@ export function AccountRecovery({ retry }: { retry: () => Promise<void> }) {
       await retry();
       dismissToast(reconnectNotice);
     } catch {
-      actionToast("Couldn’t reconnect to your account.").error({
-        id: reconnectNotice,
-        duration: Number.POSITIVE_INFINITY,
-      });
+      actionToast("Couldn’t reconnect to your account.").error({ id: reconnectNotice });
     } finally {
       running.current = false;
       setBusy(false);
@@ -185,7 +185,7 @@ const failure = (error: unknown, fallback: string) =>
       ? "This link is invalid or has expired."
       : fallback;
 
-/** Confirms the email of the account a verification link names, then opens Today. */
+/** Confirms the email a verification link names, then opens Today or the app connection it held up. */
 export function VerifyEmailScreen({ token, session }: { token: string; session: BrowserSession }) {
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
@@ -194,8 +194,8 @@ export function VerifyEmailScreen({ token, session }: { token: string; session: 
     const id = actionToast("Confirming your email…").loading();
     try {
       await session.confirmEmail(token);
-      actionToast("Email confirmed").success({ id });
-      router.replace("/today");
+      actionToast("Email confirmed").unseen({ id });
+      router.replace((takePendingConnect() ?? "/today") as Href);
     } catch (error) {
       actionToast("Couldn’t confirm your email").error({
         id,
@@ -223,8 +223,10 @@ export function ResetPasswordScreen({
   token: string;
   session: BrowserSession;
 }) {
+  const t = useTheme();
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [disconnectAgents, setDisconnectAgents] = useState(false);
   const [busy, setBusy] = useState(false);
   // Once a submission is checked, both field errors follow every correction until they clear.
   const [checked, setChecked] = useState(false);
@@ -248,10 +250,10 @@ export function ResetPasswordScreen({
     setBusy(true);
     const id = actionToast("Resetting your password…").loading();
     try {
-      await session.resetPassword(token, password);
+      await session.resetPassword(token, password, disconnectAgents);
       setPassword("");
       setConfirmation("");
-      actionToast("Password reset").success({ id, description: "Sign in with your new password." });
+      actionToast("Password reset").unseen({ id, description: "Sign in with your new password." });
       router.replace("/login");
     } catch (error) {
       actionToast("Couldn’t reset your password").error({
@@ -290,23 +292,19 @@ export function ResetPasswordScreen({
         returnKeyType="go"
         onSubmitEditing={() => void submit()}
       />
+      <View style={{ borderRadius: radius.menu, backgroundColor: t.surface }}>
+        <ToggleRow
+          label="Disconnect my agents"
+          detail="Turn on if someone else got into your account. Agents and automations stop until you connect them again."
+          value={disconnectAgents}
+          onChange={setDisconnectAgents}
+          disabled={busy}
+        />
+      </View>
       <PrimaryButton label="Reset password" busy={busy} onPress={() => void submit()} />
     </SessionFrame>
   );
 }
-
-/**
- * Fills the browser window. These screens open before the shell frame gives the page a height, so
- * an absolute fill would collapse onto the top edge. React Native Web draws `fixed`, which React
- * Native's types leave out.
- */
-const fillWindow = {
-  position: "fixed" as "absolute",
-  top: 0,
-  right: 0,
-  bottom: 0,
-  left: 0,
-};
 
 const styles = StyleSheet.create({
   container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },

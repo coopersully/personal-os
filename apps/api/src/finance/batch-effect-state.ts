@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -12,20 +11,18 @@ import {
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { auditValues } from "../audit.js";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
+import { clearActiveAllocations } from "./ledger-allocations.js";
 import { ownerTransactionColumns } from "./posting-day.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 
 type Executor = Pick<Database, "select" | "update" | "insert" | "execute">;
 const fingerprint = (value: unknown) =>
-  createHash("sha256")
-    .update(
-      JSON.stringify(value, (_key, field) =>
-        typeof field === "bigint" ? field.toString() : field,
-      ),
-    )
-    .digest("hex");
+  sha256(
+    JSON.stringify(value, (_key, field) => (typeof field === "bigint" ? field.toString() : field)),
+  );
 const stateSchema = z.object({
   fingerprint: z.string(),
   display: z
@@ -183,7 +180,7 @@ export function parseFinanceBatchEffect(raw: unknown) {
 
 /** Trusted persisted receipt only. Preserve history and advance revisions; never reset generations. */
 export async function restoreFinanceBatchEffect(
-  tx: Executor,
+  tx: Executor & Pick<Database, "delete">,
   beforeRaw: unknown,
   afterRaw: unknown,
   context: { principal: Principal; requestId: string },
@@ -215,6 +212,11 @@ export async function restoreFinanceBatchEffect(
           inArray(financeClassificationDecisions.id, addedClassifications),
         ),
       );
+  // A purchase left with only invalidated allocations reads as a split awaiting review and counts as
+  // nothing. One that had no allocation before the batch gives up the batch's own rows instead.
+  for (const id of ids)
+    if (!before.allocations.some((row) => row.transactionId === id))
+      await clearActiveAllocations(tx, { id, userId: context.principal.userId }, false, () => at);
   // Retain replaced allocations as historical evidence instead of deleting the newer result.
   await tx
     .update(financeTransactionAllocations)

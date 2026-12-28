@@ -57,6 +57,17 @@ describe("readCalendarInvite", () => {
       timezone: "America/Chicago",
     });
   });
+  it("reads a time in the zone it names, even when the file does not define that zone", () => {
+    const event = [
+      "DTSTART;TZID=America/Los_Angeles:20261226T190000",
+      "DTEND;TZID=America/Los_Angeles:20261226T210000",
+    ];
+    expect(readCalendarInvite(invite(event), "America/Chicago")).toMatchObject({
+      endsAt: "2026-12-27T05:00:00.000Z",
+      startsAt: "2026-12-27T03:00:00.000Z",
+      timezone: "America/Los_Angeles",
+    });
+  });
   it("offers nothing for a cancellation, an answer or a broken file", () => {
     expect(readCalendarInvite(invite(timed, "CANCEL"), "UTC")).toBeNull();
     expect(readCalendarInvite(invite(timed, "REPLY"), "UTC")).toBeNull();

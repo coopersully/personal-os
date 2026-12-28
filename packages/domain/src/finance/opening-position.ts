@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dayNumber } from "../time.js";
 import { financeMonthSchema } from "./budget.js";
 
 const cents = z.number().int().safe();
@@ -35,7 +36,6 @@ export const financeOpeningPositionInputSchema = z.strictObject({
     .max(100),
 });
 export type FinanceOpeningPositionInput = z.infer<typeof financeOpeningPositionInputSchema>;
-const day = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 
 /** Reconstruct balances only; this does not classify spending or approve a plan. */
 export function qualifyFinanceOpeningPosition(raw: FinanceOpeningPositionInput) {
@@ -60,19 +60,20 @@ export function qualifyFinanceOpeningPosition(raw: FinanceOpeningPositionInput) 
     if (account.currency !== "USD") reasons.push("currency_unqualified");
     if (!account.sourceCurrent) reasons.push("source_not_current");
     if (!statement?.includesThroughDate) reasons.push("closing_statement_required");
-    const carryForward = !!statement && day(statement.date) < day(from);
-    const intervalStart = carryForward && statement ? day(statement.date) + 1 : day(from);
+    const carryForward = !!statement && dayNumber(statement.date) < dayNumber(from);
+    const intervalStart =
+      carryForward && statement ? dayNumber(statement.date) + 1 : dayNumber(from);
     const intervalEnd = carryForward
-      ? day(from) - 1
+      ? dayNumber(from) - 1
       : statement
-        ? day(statement.date)
-        : day(from) - 1;
+        ? dayNumber(statement.date)
+        : dayNumber(from) - 1;
     let coveredThrough = intervalStart - 1;
     if (statement) {
       for (const interval of [...account.coverage].sort((a, b) => a.from.localeCompare(b.from))) {
         if (interval.from > interval.through) continue;
-        if (day(interval.from) > coveredThrough + 1) break;
-        coveredThrough = Math.max(coveredThrough, day(interval.through));
+        if (dayNumber(interval.from) > coveredThrough + 1) break;
+        coveredThrough = Math.max(coveredThrough, dayNumber(interval.through));
       }
       if (coveredThrough < intervalEnd) reasons.push("incomplete_coverage");
     }
@@ -81,8 +82,8 @@ export function qualifyFinanceOpeningPosition(raw: FinanceOpeningPositionInput) 
     for (const movement of account.movements) {
       if (
         !statement ||
-        day(movement.date) < intervalStart ||
-        day(movement.date) > intervalEnd ||
+        dayNumber(movement.date) < intervalStart ||
+        dayNumber(movement.date) > intervalEnd ||
         movement.pending
       )
         continue;

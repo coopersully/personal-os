@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
-} from "../finance-allocation-projections.js";
+} from "./allocation-projections.js";
 import { type RecognitionInput, resolveFinanceSpendingEvidence } from "./recognition.js";
 import { type SpendingCoverageInterval, spendingDateCoverage } from "./spending-coverage.js";
 import { financeSpendingLocalDate, localPostingDates } from "./spending-local-date.js";

@@ -11,20 +11,23 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { CardActionsDropdown } from "../../components/dashboard-ui";
-import { dayAndTime } from "../../components/when";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
+import { SectionTitle } from "../tasks/page-parts";
+import type { WaitingCard } from "./decision-card";
 import {
   type DecisionResult,
   type DecisionSide,
   DecisionStack,
+  decideOwn,
+  type OwnDecision,
   type StackDecision,
 } from "./decision-stack";
 import { decideFinanceCard, type FinanceCard, useFinanceCards } from "./finance-cards";
 import { decidePaydayCard, type PaydayCard, paydayCards } from "./payday-cards";
-import { scheduleAnswers } from "./schedule-answers";
+import { scheduleFace } from "./schedule-card";
 import { type DecisionSource, decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 type ScheduleRow = Extract<WorkspaceDecision, { schedule: unknown }>;
@@ -32,32 +35,35 @@ type InboxCard = FinanceCard | PaydayCard | (StackDecision & { row: ScheduleRow 
 /** The workspaces whose choices one swipe can answer. Mail's need its own editor. */
 export type InboxWorkspace = "calendar" | "tasks" | "finances";
 
-const at = (value: string, timeZone: string) => dayAndTime(value, Date.now(), timeZone);
-
 function scheduleCard(owner: string | undefined, row: ScheduleRow) {
-  const { schedule } = row;
-  const move = row.workspace === "calendar";
+  const { schedule, workspace } = row;
   return {
+    ...scheduleFace({
+      workspace,
+      title: schedule.title,
+      at: schedule.scheduledAt,
+      endsAt: schedule.endsAt,
+      from: schedule.previousAt,
+      timeZone: schedule.timezone,
+    }),
     key: JSON.stringify([owner, workspaceDecisionKey(row)]),
-    workspace: row.workspace,
-    question: schedule.title,
-    detail: `${move ? "Move" : "Schedule"} to ${at(schedule.scheduledAt, schedule.timezone)}?`,
+    workspace,
     reason: schedule.reason,
-    body: schedule.previousAt ? (
-      <CurrentTime value={at(schedule.previousAt, schedule.timezone)} />
-    ) : undefined,
-    ...scheduleAnswers(row.workspace),
     row,
   };
-}
-function CurrentTime({ value }: { value: string }) {
-  return <Text style={{ color: useTheme().secondary }}>Currently {value}</Text>;
 }
 
 type Props = {
   workspaces: readonly InboxWorkspace[];
-  /** Shown only while something waits, and dropped with the last card. */
-  heading?: string;
+  /** Questions from elsewhere on the page, which come before these in the same stack. */
+  lead?: readonly OwnDecision[];
+  /** Questions another owner on the page asks after these. */
+  behind?: readonly WaitingCard[];
+  enters?: boolean;
+  /** Another owner's question is the one in front. */
+  hidden?: boolean;
+  /** The page's own section title, shown while something waits. */
+  title?: string;
   /** What to say when nothing waits; omit it to show nothing at all. */
   empty?: string;
   /** How many cards wait, once every source has answered or as soon as there is one. */
@@ -73,13 +79,24 @@ export function InboxStack(props: Props) {
   return <Inbox key={owner} {...props} />;
 }
 
-function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
+function Inbox({
+  workspaces,
+  lead = [],
+  behind = [],
+  enters = false,
+  hidden = false,
+  title,
+  empty,
+  onWaiting,
+}: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
+  const often = useShownInterval(15_000);
+  const seldom = useShownInterval(60_000);
   const reads = (workspace: InboxWorkspace) => ({
     enabled: Boolean(owner) && workspaces.includes(workspace),
-    refetchInterval: 15_000,
+    refetchInterval: often,
     meta: { scopedReadFeedback: true },
     queryKey: ["decisions", owner, workspace],
   });
@@ -90,7 +107,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   // A paycheck lands at most every few days, so its questions are read less often.
   const payday = useQuery({
     ...reads("finances"),
-    refetchInterval: 60_000,
+    refetchInterval: seldom,
     queryKey: ["decisions", owner, "payday"],
     queryFn: () => api.getFinancePayday(),
   });
@@ -104,7 +121,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   });
   const deferrals = useQuery({
     enabled: Boolean(owner),
-    refetchInterval: 15_000,
+    refetchInterval: often,
     staleTime: 15_000,
     meta: { scopedReadFeedback: true },
     queryKey: ["decisions", owner, "deferred"],
@@ -127,17 +144,27 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
     for (const workspace of failure.retryable)
       for (const query of queries[workspace]) void query.refetch();
   };
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
+    if (!shown) return;
     const id = `decisions-sources-${owner}`;
     if (!failure.signature) return void dismissToast(id);
     if (failure.announced) return;
-    actionToast(failure.message).error({
+    actionToast(failure.message).problem({
       id,
       ...(failure.retryable.length
         ? { action: { label: "Retry", onClick: () => retry.current() } }
         : {}),
     });
-  }, [owner, failure.signature, failure.announced, failure.message, failure.retryable.length]);
+  }, [
+    owner,
+    failure.signature,
+    failure.announced,
+    failure.message,
+    failure.retryable.length,
+    shown,
+  ]);
   // Not tied to this mount: a chart can close over an answer that is still being saved, and its
   // result, the rest of its batch and its Undo must survive that.
   const current = currentSession;
@@ -205,18 +232,18 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
       ? paydayCards(owner, payday.data)
       : []),
   );
-  const decisions = cards.map((card) => ({
+  const waitingHere = cards.map((card) => ({
     ...card,
+    decide: (side: DecisionSide) => decide(card, side),
     // A payday question can't be put off: it closes by itself when the next paycheck arrives.
-    menu:
-      "payday" in card ? undefined : (
-        <CardActionsDropdown
-          label="More decision actions"
-          actions={[
+    actions:
+      "payday" in card
+        ? undefined
+        : [
             {
               id: "tomorrow",
               label: "Remind me tomorrow",
-              icon: "clock",
+              icon: "clock" as const,
               disabled: deferring,
               onPress: () =>
                 void defer(
@@ -229,10 +256,9 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
                       })),
                 ),
             },
-          ]}
-        />
-      ),
+          ],
   }));
+  const decisions: OwnDecision[] = [...lead, ...waitingHere];
 
   async function decide(card: InboxCard, side: DecisionSide): Promise<DecisionResult> {
     if ("payday" in card) return decidePaydayCard(card, side, { api, current, refresh });
@@ -258,7 +284,7 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   }
 
   const settled =
-    !cards.length &&
+    !decisions.length &&
     deferrals.isSuccess &&
     workspaces.every((workspace) => queries[workspace].every(sourceSettled));
   const waiting = decisions.length || (settled ? 0 : undefined);
@@ -267,17 +293,16 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   }, [waiting, onWaiting]);
   const stack = (
     // Kept mounted when the last card leaves, so its Undo still works.
-    <View style={decisions.length || (settled && empty) ? { gap: 8 } : { display: "none" }}>
-      {!!heading && decisions.length > 0 && (
-        <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
-          {decisions.length > 1 ? `${heading} · 1 of ${decisions.length}` : heading}
-        </Text>
-      )}
+    <View
+      style={!hidden && (decisions.length || (settled && empty)) ? { gap: 8 } : { display: "none" }}
+    >
+      {!!title && decisions.length > 0 && <SectionTitle title={title} />}
       <DecisionStack
         decisions={decisions}
-        decide={decide}
+        behind={behind}
+        enters={enters}
+        decide={decideOwn}
         current={current}
-        {...(heading ? { count: null } : {})}
       />
       {settled && !!empty && <Text style={{ color: t.secondary, padding: 8 }}>{empty}</Text>}
     </View>

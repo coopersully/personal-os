@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { FilterChip } from "../../components/filter-chip";
 import { Action, Actions } from "../../components/forms/form-rows";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
 import { useCategoryIcon } from "./category-look";
@@ -284,11 +285,18 @@ export function FinanceLedger({
           )}
           {rows.length === 0 ? (
             !query.isPlaceholderData && (
-              <Copy secondary>
-                {ledger.search.trim()
-                  ? `Nothing matches “${ledger.search.trim()}”.`
-                  : "No transactions in this view."}
-              </Copy>
+              <>
+                <Copy secondary>
+                  {ledger.search.trim()
+                    ? `Nothing matches “${ledger.search.trim()}”.`
+                    : "No transactions in this view."}
+                </Copy>
+                {!!ledger.search.trim() && (
+                  <Actions inset={false}>
+                    <Action label="Clear search" onPress={() => setDraft("")} />
+                  </Actions>
+                )}
+              </>
             )
           ) : wide ? (
             <>
@@ -414,7 +422,7 @@ function LedgerRow({
     .join(" · ");
   const cell = { color: t.ink, fontSize: 15 } as const;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={[
         item.merchant,
@@ -450,6 +458,6 @@ function LedgerRow({
         {account ?? ""}
       </Text>
       <Text style={[cell, columns.amount, tabular, { textAlign: "right" }]}>{signed(item)}</Text>
-    </Pressable>
+    </RowPressable>
   );
 }

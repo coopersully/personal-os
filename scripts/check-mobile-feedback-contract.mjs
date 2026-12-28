@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
-// Expo action feedback goes through actionToast (AGENTS.md, "Frontend Feedback: Sonner Required";
+// Expo action feedback goes through actionToast (AGENTS.md, "Frontend Feedback: Five Questions";
 // docs/design/feedback.md). Only the helper and the mounted Toaster may reach sonner-native, so a
 // screen cannot skip the short-title, description and Undo conventions the helper owns.
 const repositoryRoot = resolve(import.meta.dirname, "..");

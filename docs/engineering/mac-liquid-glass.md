@@ -7,6 +7,9 @@ Mac build now loads the Expo web export with the Expo-native shell (see "Expo re
 The audit uses the local full
 demo account in the packaged app. No personal mailbox or hosted account is needed.
 
+The web pages' own glass styling (`glass.css` and the floating filter bubbles) was removed on
+December 26, 2026: no page used it once the Expo shell drew the window. Notes on it below are history.
+
 ## Current Mac controls
 
 The mobile alignment pass supersedes the original toolbar placement and
@@ -174,7 +177,7 @@ All data is synthetic. Screenshots stay local.
 `apps/desktop/scripts/expo-renderer.mjs` with `PERSONAL_OS_EXPO_DESKTOP=1`;
 the Expo-native shell is the default. `tauri dev` starts Expo's development server on port 5173, the
 debug origin `GlassOrigin` already accepts. Signed releases (`release.yml`) use the same
-renderer. `src-tauri/tauri.vite.conf.json` restores the Vite renderer for `release-windows.yml` only.
+renderer.
 
 The bridge contract is unchanged. The shell frame (`apps/mobile/src/features/shell/shell-frame.tsx`
 with `mac-window.ts`) posts `{ controls }` to `nohmiGlass` (rail, sidebar, chat, Find, Compose and
@@ -198,9 +201,10 @@ The Expo shell also covers what the Vite renderer did for the Mac app:
 - **Quick actions and deep links.** `nohmi://open`, tray, widget and notification actions arrive
   through `desktop_take_action`; the shell frame runs them on Expo routes and the web host on its
   pages.
-- **External pages.** Policy links, Google authorization and the Apple password page open through
-  the opener plugin (`plugin:opener|open_url`); the capability allows the public site and
-  `account.apple.com/account/manage` besides Google and GitHub releases.
+- **External pages.** Every outside link (mail, chat, events, call links, directions, provider
+  sign-in, policy pages) opens in the system browser through the opener plugin
+  (`plugin:opener|open_url`), because the webview cannot open windows. `openLinksInSystemBrowser`
+  points `Linking.openURL` there; the capability allows web and email addresses.
 - **No service worker.** The desktop export contains no worker, registration script or install
   manifest, and no inline script (the release CSP allows only `script-src 'self'`);
   `node apps/desktop/scripts/expo-renderer.mjs check` fails otherwise, and `smoke` starts the

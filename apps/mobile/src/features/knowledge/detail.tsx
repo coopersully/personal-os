@@ -80,6 +80,8 @@ type Props = {
   /** iPhone keeps a memory's settings and evidence on a page of their own; whether it is open. */
   more?: boolean | undefined;
   onMore: (shown: boolean) => void;
+  /** Opens the memory in its editor as it is, for Correct it on its row. */
+  editing?: boolean | undefined;
   /** Opens the memory in its editor, starting from this content (an agent's proposal). */
   edit?: KnowledgeRecord["content"];
 };
@@ -266,6 +268,7 @@ function RecordSession({
   retain,
   back,
   edit,
+  editing = false,
   more = false,
   onMore,
   refresh,
@@ -276,7 +279,7 @@ function RecordSession({
   const id = record.id;
   const t = useTheme();
   const commands = useMemoryCommands(access.capture, access.recover);
-  const [mode, setMode] = useState<"detail" | EditMode>(edit ? "edit" : "detail");
+  const [mode, setMode] = useState<"detail" | EditMode>(edit || editing ? "edit" : "detail");
   const [seed, setSeed] = useState(edit);
   const [dirty, setDirty] = useState(Boolean(edit));
   const [history, setHistory] = useState(false);

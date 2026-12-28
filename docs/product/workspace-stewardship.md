@@ -154,7 +154,9 @@ missing fact (reused, never duplicated, across scheduled runs and resolved once 
 skips only the position-dependent budget evaluation, verification comparison and period review,
 and still synchronizes, reconciles, prepares, challenges and refreshes health. The run settles
 `completed_with_questions` with recovery `needs_person_facts` and the missing fact ids; it does not
-publish a period review from a partial position. Genuinely unavailable provider evidence still
+publish a period review from a partial position. When only what is left to spend is withheld, because
+nohmi can't tell which payments the balance includes, the run finishes and settles
+`completed_with_questions` with recovery `needs_confirmation`, naming the confirmation. Genuinely unavailable provider evidence still
 blocks.
 
 Upkeep never needs the person to keep running, so a fact nobody has set gets nohmi's estimate
@@ -173,8 +175,9 @@ Mail runs that have been unchanged for 15 minutes, at most every five minutes pe
 each sweep continues after the last run it checked. Once their blockers clear, a Finance run resumes
 in place when its saved evidence still applies and, for a host-bound run, its schedule and
 connection grant are still live. Otherwise it closes as superseded and the next canonical start
-opens a fresh run; its recovery names that next step (`restart_with_current_evidence`,
-`restart_under_current_rulebook`, `reauthorize_host_schedule`, or `needs_person_facts` with the
+opens a fresh run; its recovery names that next step (`restart_with_current_evidence` when evidence
+changed, `restore_missing_evidence` with the `unavailableFacts` the run lacked, which must be back before a restart helps,
+`needs_confirmation`, `restart_under_current_rulebook`, `reauthorize_host_schedule`, or `needs_person_facts` with the
 missing fact ids for a run parked only on owner-only facts). A Mail run is superseded by a queued successor; a host-bound Mail run is left for
 its host's exact-run retry. Each transition records a system audit event, and status reports the
 run's new state rather than the old blocker.
@@ -449,7 +452,9 @@ verify → period review. Preparation is read/project only. The agent reviews th
 against a fixed rubric and can correct, remove, or question work without mutating the canonical
 ledger. Settlement applies that exact challenged candidate immediately when the user enabled
 Finance review bypass, or places the whole turn into one app approval when they did not. Missing
-facts remain questions in either mode.
+facts remain questions in either mode. Two kinds of settled work need no challenge and are applied
+while reconciling: a merchant rule the person confirmed, on transactions already waiting, and a card
+payment with its only exact receipt.
 
 Its advice should connect evidence to the person's goals and demonstrated tradeoffs. It may explain
 budget reallocations, savings priorities, investment considerations, and relevant market context as

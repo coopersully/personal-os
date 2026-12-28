@@ -1,9 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { decidePaycheckCard, decidePaydayCard, paycheckCards } from "./payday-cards";
 
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("expo-router", () => ({ router: { navigate: vi.fn() } }));
-vi.mock("../../theme", () => ({ tabular: {}, useTheme: () => ({}) }));
 
 const payday = {
   id: "card",

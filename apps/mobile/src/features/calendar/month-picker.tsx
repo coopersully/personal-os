@@ -110,6 +110,7 @@ export function MonthPicker({
                       .filter(Boolean)
                       .join(", ")}
                     accessibilityState={{ selected }}
+                    aria-selected={selected}
                     onPress={() => onPick(date)}
                     style={{ flex: 1, minHeight: 52, alignItems: "center", gap: 2 }}
                   >

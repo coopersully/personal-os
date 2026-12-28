@@ -91,7 +91,9 @@ export function ritualSourceView(
       items.push({
         id: "left-to-spend",
         title: `${money(glance.leftToSpend.amountCents, currency)} left to spend`,
-        detail: `Until ${day(glance.leftToSpend.untilDate)}`,
+        detail: glance.leftToSpend.waitingForPay
+          ? "Until your paycheck arrives"
+          : `Until ${day(glance.leftToSpend.untilDate)}`,
         path: "/finances",
       });
     const billCurrency = financePlanningEvidenceCurrencySchema.safeParse(

@@ -11,6 +11,7 @@ export function RecordIdentity({
   descriptionPlaceholder,
   icon,
   autoFocus,
+  readOnly = false,
 }: {
   title: string;
   onTitleChange: (value: string) => void;
@@ -21,6 +22,8 @@ export function RecordIdentity({
   icon?: ReactNode;
   /** A new record opens with the keyboard on its name. */
   autoFocus?: boolean;
+  /** A record in Trash shows its words without taking new ones. */
+  readOnly?: boolean;
 }) {
   return (
     <Section>
@@ -31,6 +34,7 @@ export function RecordIdentity({
         onChangeText={onTitleChange}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        editable={!readOnly}
       />
       <Field
         compact={false}
@@ -40,6 +44,7 @@ export function RecordIdentity({
         multiline
         maxLength={10000}
         placeholder={descriptionPlaceholder}
+        editable={!readOnly}
       />
     </Section>
   );

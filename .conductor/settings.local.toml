@@ -28,7 +28,7 @@ archive = "bash ./.codex/scripts/environment.sh stop"
 
 # Safe to run several workspaces at once: environment.sh derives a per-worktree
 # port shift for web/API/MCP/PostgreSQL and an isolated COMPOSE_PROJECT_NAME, and
-# Vite runs with --strictPort so any collision fails loudly instead of silently.
+# Docker refuses a port that is already taken, so any collision fails loudly.
 run_mode = "concurrent"
 
 # Starting the full Docker stack on every new workspace is too heavy to be implicit.

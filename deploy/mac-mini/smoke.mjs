@@ -33,7 +33,7 @@ try {
     },
   };
   const source = {
-    APP_BASE_URL: "https://nohmi.xyz",
+    APP_BASE_URL: "https://app.nohmi.xyz",
     API_BASE_URL: "https://api.nohmi.xyz",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "synthetic-smoke-secret-with-at-least-32-characters",
@@ -79,6 +79,7 @@ try {
   });
   for (const [host, route] of [
     ["nohmi.xyz", "/"],
+    ["app.nohmi.xyz", "/"],
     ["api.nohmi.xyz", "/health/ready"],
     ["mcp.nohmi.xyz", "/health/live"],
     ["nohmi-api.coopersully.me", "/health/ready"],
@@ -105,7 +106,7 @@ try {
         completedAt: new Date().toISOString(),
         publicTunnelStarted: false,
         productionDataUsed: false,
-        routesPassed: 5,
+        routesPassed: 6,
       },
       null,
       2,

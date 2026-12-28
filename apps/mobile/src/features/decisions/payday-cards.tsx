@@ -1,4 +1,5 @@
 import {
+  answerChangedPaycheck,
   answerPaycheckQuestion,
   answerPaydayDecision,
   type DecisionUndoOutcome,
@@ -6,10 +7,9 @@ import {
 } from "@personal-os/api-client/decisions";
 import type { FinancePayday, FinancePaydayDecision } from "@personal-os/domain";
 import { router } from "expo-router";
-import { Text, View } from "react-native";
-import { tabular, useTheme } from "../../theme";
 import type { useFinance } from "../finances/data";
 import { formatLocalDate, formatMoney } from "../finances/presentation";
+import { PairPicture, ThingPicture } from "./decision-pictures";
 import type { DecisionResult, DecisionSide, StackDecision } from "./decision-stack";
 
 type Api = ReturnType<typeof useFinance>["api"];
@@ -39,9 +39,23 @@ export function paydayCards(owner: string | undefined, data: FinancePayday | und
       workspace: "finances",
       helper: "Payday",
       question: `Put ${wholeDollars(payday.amountCents)} toward ${payday.goalName}?`,
-      detail: [payday.reason, afterwards(data, payday.amountCents)].filter(Boolean).join(" "),
-      // A yes only holds the amount, so the card never sounds like a transfer.
-      reason: "nohmi sets it aside. You move it at your bank.",
+      picture: (
+        <ThingPicture
+          icon="target"
+          workspace="finances"
+          title={payday.goalName}
+          sub={payday.reason}
+          value={wholeDollars(payday.amountCents)}
+        />
+      ),
+      detail: payday.reason,
+      reason: [
+        afterwards(data, payday.amountCents),
+        // A yes only holds the amount, so the card never sounds like a transfer.
+        "nohmi sets it aside. You move it at your bank.",
+      ]
+        .filter(Boolean)
+        .join(" "),
       yesLabel: "Yes",
       noLabel: "Not now",
       payday,
@@ -94,33 +108,6 @@ function rhythm({ cadence, nextDate }: SuggestedPaycheck) {
   ];
 }
 
-/** The deposits that make it look like pay, side by side. */
-function Deposits({ rows }: { rows: NonNullable<SuggestedPaycheck["recentDeposits"]> }) {
-  const t = useTheme();
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-      {rows.map((row) => (
-        <View
-          key={row.date}
-          style={{
-            flexGrow: 1,
-            flexBasis: 88,
-            alignItems: "center",
-            borderRadius: 14,
-            paddingVertical: 9,
-            backgroundColor: t.canvas,
-          }}
-        >
-          <Text style={{ color: t.secondary, fontSize: 13 }}>{formatLocalDate(row.date)}</Text>
-          <Text style={{ ...tabular, color: t.ink, fontSize: 16, fontWeight: "600" }}>
-            {wholeDollars(row.amountCents)}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 /** The one deposit nohmi needs confirmed before it can work toward a payday. */
 export function paycheckCards(
   owner: string | undefined,
@@ -134,10 +121,26 @@ export function paycheckCards(
       key: JSON.stringify([owner, "paycheck", suggested.incomeStreamId, suggested.revision]),
       workspace: "finances",
       question: "Is this your paycheck?",
-      detail: `${suggested.name}, ${rhythm(suggested)}`,
       ...(deposits?.length
-        ? { body: <Deposits rows={deposits} /> }
+        ? {
+            // The deposits that make it look like pay, side by side.
+            picture: (
+              <PairPicture
+                items={deposits.slice(0, 3).map((row) => ({
+                  key: row.date,
+                  title: wholeDollars(row.amountCents),
+                  sub: formatLocalDate(row.date),
+                }))}
+              />
+            ),
+            detail: deposits
+              .slice(0, 3)
+              .map((row) => `${wholeDollars(row.amountCents)} on ${formatLocalDate(row.date)}`)
+              .join(", "),
+            reason: `${suggested.name}, ${rhythm(suggested)}`,
+          }
         : {
+            detail: `${suggested.name}, ${rhythm(suggested)}`,
             reason: `About ${paydayMoney(suggested.amountCents)}, next around ${formatLocalDate(suggested.nextDate)}.`,
           }),
       yesLabel: "Yes, that’s it",
@@ -162,5 +165,59 @@ export async function decidePaycheckCard(
     outcome,
     title:
       side === "yes" ? `${suggested.name} is your pay` : `${suggested.name} won’t count as pay`,
+  };
+}
+
+type ChangedPaycheck = NonNullable<FinancePayday["changedPaycheck"]>;
+export type ChangedPaycheckCard = StackDecision & { changed: ChangedPaycheck };
+
+/** A confirmed employer paid another amount. Either answer moves the payday on. */
+export function changedPaycheckCards(
+  owner: string | undefined,
+  data: FinancePayday | undefined,
+): ChangedPaycheckCard[] {
+  const changed = data?.changedPaycheck;
+  if (!changed) return [];
+  const paid = wholeDollars(changed.amountCents);
+  const usual = wholeDollars(changed.expectedCents);
+  return [
+    {
+      key: JSON.stringify([owner, "changed-pay", changed.transactionId, changed.revision]),
+      workspace: "finances",
+      question: `Is ${paid} your new pay?`,
+      picture: (
+        <PairPicture
+          items={[
+            { key: "usual", title: usual, sub: "Usually" },
+            { key: "new", title: paid, sub: formatLocalDate(changed.receivedDate) },
+          ]}
+        />
+      ),
+      detail: `Usually ${usual}, now ${paid}`,
+      reason: `${changed.name} paid ${paid} on ${formatLocalDate(changed.receivedDate)}. It’s usually ${usual}.`,
+      yesLabel: "Yes, from now on",
+      noLabel: "Just this once",
+      onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
+      changed,
+    },
+  ];
+}
+
+export async function decideChangedPaycheckCard(
+  { changed }: Pick<ChangedPaycheckCard, "changed">,
+  side: DecisionSide,
+  { api, current, refresh }: { api: Api; current: () => boolean; refresh: () => Promise<unknown> },
+): Promise<DecisionResult> {
+  const outcome = await answerChangedPaycheck(api, changed, side === "yes");
+  if (!current()) return { outcome: "abandoned" };
+  await refresh();
+  if (!current()) return { outcome: "abandoned" };
+  if (outcome !== "applied") return { outcome };
+  return {
+    outcome,
+    title:
+      side === "yes"
+        ? `Your pay is now ${wholeDollars(changed.amountCents)}`
+        : `Your usual pay stays ${wholeDollars(changed.expectedCents)}`,
   };
 }

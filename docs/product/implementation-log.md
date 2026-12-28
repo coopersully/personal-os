@@ -1,10 +1,292 @@
 # nohmi — Implementation Log
 
+## 2026-12-28 — Upkeep finishes when a payment is pending
+
+- A pending payment on a checking account no longer fails Finance upkeep. The run finishes and names
+  what the person can confirm: which payments their balance includes.
+- A run closed over missing evidence says what is missing instead of telling an agent to start again on the
+  same evidence. See the [checklist](../issues/finance-upkeep-missing-facts.md).
+
+## 2026-12-25 — One card for every decision
+
+- Every yes or no now uses the same card: the workspace's mark and color, a small picture of the thing, one
+  question, one reason and two buttons that stay in place. It never scrolls inside itself. The rules are in
+  [decisions](../design/decisions.md).
+- Today asks everything in one stack, setup and finished Mail replies included. On iPhone, Tasks, Calendar
+  and Finances each ask at the top of their main page. The section is called Decisions everywhere.
+- Mail's Decisions page asks about replies, rules, single conversations and new senders under one count. New
+  senders are no longer asked about in the inbox. A reply opens in a sheet to be read or changed, and Send
+  waits ten seconds with Undo.
+- Needs a new iPhone and Mac build. See the [checklist](../issues/decision-cards.md).
+
+## 2026-12-25 — iCloud Drive through the person's Mac
+
+- With file names turned on, one of the person's Macs lists iCloud Drive every 6 hours. macOS asks on
+  that Mac first. nohmi downloads and opens no file.
+- Agents can move, rename and trash iCloud files under the account's Off, Read or Change. The Mac acts
+  only on a file that is still the same, never replaces one, and undoes from where it landed.
+- Changes wait up to a week for a sleeping Mac. Details and evidence:
+  [checklist](../issues/cloud-storage.md).
+
+## 2026-12-28 — Fixes from testing the web app by hand
+
+- Lists, bars and menus around a page ask before unsaved edits are lost. Drafts open on their own page or
+  beside the list. Mail's Decisions tab opens Decisions.
+- Pausing and resuming a bill keeps its confirmed dates, so the amount left until payday stays. Approving a
+  budget sets that month's category limits.
+- A profile has one name field. See the [checklist](../issues/app-test-2026-12-27.md).
+- About 65 smaller fixes from the same test. In a wide browser window, sheets are a panel in the middle and
+  menus open beside their value; notices show above them. Dates in another year say the year.
+
+## 2026-12-25 — Notes, a fifth workspace
+
+- Write pages made of blocks, with Markdown marks or `/`. Put pages inside pages, or turn a set of them into
+  a collection shown as a list, table or board.
+- Any line can be a real task, project, goal, event, email or account. Those records list the pages about
+  them, except accounts, and start a new one with **Add note**.
+- Paste or copy Markdown and HTML. HTML, CSS, JavaScript and TypeScript run when you press **Run**; the Mac app
+  opens the browser for scripts.
+- Unsent words stay on the device, edits from two devices join, and each page keeps its history.
+- Agents read and write pages with `notes:read` and `notes:write`, and never see a page hidden from them.
+- Needs a new iPhone build. See the [checklist](../issues/notes-workspace.md).
+
+## 2026-12-26 — The codebase by area
+
+- The old web interface is gone. `apps/web` keeps the site, downloads, the Mac app's own Settings and the
+  detailed Finance tools.
+- The API, its routes and the database schema each have a folder per area, and the Finance service is 22
+  parts instead of one file. Nothing a person sees changes.
+- Migration 0297 indexes 13 references, so clearing old email is quicker. See the
+  [checklist](../issues/codebase-cleanup.md).
+
+## 2026-12-26 — Connections finish where they started
+
+- Connecting Google, Dropbox or X finishes in the account that started it. After approving, a browser that is
+  not signed in offers **Open nohmi** or **Sign in here**; a signed-in one finishes by itself.
+- When two people block each other, each block lasts until its owner lifts it (migration 0298). See the
+  [checklist](../issues/account-security.md).
+
+## 2026-12-25 — Toasts you can read on iPhone
+
+- Toasts on iPhone show their words again, in one pill beside the round button. They had come out as a
+  narrow, tall shape with no room for the words. The fix is in the app, so it needs a new iPhone build. See
+  the [checklist](../issues/toast-redesign.md).
+- A toast leaves as soon as its button is used, sits level with the round button above the dock, and has more
+  room around longer words. Checked in an iPhone simulator.
+
+## 2026-12-25 — Cloud storage: iCloud, Google and Dropbox in one place
+
+- **Settings, Cloud storage** shows how full each account is, when it fills up at the current pace and
+  what it costs. A Mac linked under Devices reads iCloud, because Apple has no way in for other apps.
+- One yes or no appears there and in Today when Google's trash would make room or a paid Dropbox sits
+  unused.
+- With file names turned on, one search covers every account. Agents can read or tidy Dropbox files as far
+  as the person allows. Anything for the trash asks first, and every change can be undone for 30 days.
+- Dropbox and Google each need one registration step before they can be linked in production. See the
+  [checklist](../issues/cloud-storage.md).
+
+## 2026-12-25 — Devices: your own computers
+
+- **Settings, Devices** shows each computer the person adds: whether it is on, how full it is and when it
+  fills up, how hard it works, and whether updates and backups are fine. It is on iPhone, Mac and web.
+  What fills the disk, clearing and backups come from Macs only.
+- When storage runs low, one yes or no appears in Devices and Today, with the exact files behind it.
+- nohmi can wake a sleeping computer through another one at home, restart it, and restart itself.
+- Each connected app is Off, Look or Run on each computer, and starts at Off. A restart or a clear an app
+  asks for waits for the person.
+- A check outside nohmi opens an issue when nohmi stops answering, and closes it when it is back.
+- **Account and devices** in Settings is now **Account and sign-ins**. See the
+  [checklist](../issues/devices.md). No reporter is installed yet, and the iPhone pages need a new build.
+
+## 2026-12-25 — Calendar's agenda is a timeline, and it knows about lunch
+
+- Agenda, and the rest of today on Next, read top to bottom: a time, a dot in the calendar's color, what
+  happens and how long. Today marks now, folds what is over and says what is free.
+- All-day events are chips above the timeline, with "day 6 of 8" when they last longer.
+- A meal on the calendar counts as that meal and as a break. An event named Work no longer fills the day.
+- Repeating iCloud and nohmi events show on every day they happen, and Notion Calendar's "Busy" copies
+  fold again. See the [checklist](../issues/calendar-agenda-timeline.md).
+
+## 2026-12-25 — A switch that closes Google mail and events to agents
+
+- `GOOGLE_AGENT_ACCESS_WITHHELD` closes Mail, Calendar and Activity to agents on accounts where Google
+  supplies Mail or Calendar. It is off, so nothing changes until an operator sets it. See the
+  [checklist](../issues/google-agent-access.md).
+
+## 2026-12-25 — The iPhone's workspaces are no longer blank
+
+- The iPhone's workspaces never told the tabs which pages to draw, so Today, Tasks, Mail, Finances and
+  Calendar were empty. They are declared now. See the [checklist](../issues/iphone-crash-2026-12-25.md). Needs
+  a new iPhone build.
+
+## 2026-12-25 — The iPhone app no longer closes on Agents
+
+- Agents and automations opened code the iPhone's JavaScript engine can't run, which closed the app. Mail
+  questions and Finances bills with a confirmed amount failed for the same reason.
+- App tests now run with only the parts of `Intl` the iPhone has, and lint rejects the rest. See the
+  [checklist](../issues/iphone-crash-2026-12-25.md). Needs a new iPhone build.
+
+## 2026-12-26 — The old web interface is gone
+
+- The pages the Expo app replaced are deleted, with their styles and packages. The shell still loads three
+  things from `apps/web`: downloads, the Mac app's Settings and the detailed Finance tools.
+- In the detailed Accounts page, the institution filter takes one institution at a time.
+- See the [cleanup checklist](../issues/codebase-cleanup.md).
+
+## 2026-12-25 — The Vite web build is gone
+
+- The Expo export is the only web build. `pnpm dev` starts it on port 5173.
+- Nothing changes for people using nohmi. Older pages the new shell still opens stay until they are
+  ported; see the [cutover checklist](../issues/expo-cutover-and-auto-ship.md).
+
+## 2026-12-25 — A new landing page, and the app at app.nohmi.xyz
+
+- `nohmi.xyz` is the landing page and the documents. The app opens at `app.nohmi.xyz`, and older app
+  links on `nohmi.xyz` go there.
+- The landing and the guide show the iPhone app's current screens. The landing no longer loads the app.
+- The guide's text is rewritten for the app as it is now, with new chapters on rituals and on iPhone, Mac and web.
+- See the [checklist](../issues/app-nohmi-xyz.md) for the live move.
+
+## 2026-12-25 — Browser fixes, and browser tests run on the shipped interface
+
+- **Detailed view** in Finances opens the detailed page instead of Today.
+- Messages show inside the window on the account recovery screen.
+- A phone browser's Back returns to the workspace you switched from instead of leaving nohmi.
+- The calendar's keyboard shortcuts keep working after you page to another week or month.
+- Browser acceptance now runs on the Expo web release candidate, and a change to the Expo app selects it.
+  The specs for the old screens are gone; the
+  [cutover checklist](../issues/expo-cutover-and-auto-ship.md) lists what replaced them and what lost
+  browser coverage.
+
+## 2026-12-25 — Changing your email asks for your password
+
+- Changing the account's email in Profile needs the password, and the address it left is told.
+- Choosing a new password from a reset link has a **Disconnect my agents** switch, for when someone else got
+  in. It ends every connected agent and personal token.
+- Too many wrong passwords for one account pause sign-in for it. A place already signed in keeps working, and
+  a password reset opens it again. Reset emails are sent from a saved queue and retried.
+- Switches that are off now show their track in Settings on the website and Mac.
+- Migration 0287 adds `account_emails`. Needs a new iPhone build to change an email there. See the
+  [checklist](../issues/account-security.md). Not yet released.
+
+## 2026-12-25 — Agents get a short tool list
+
+- An ordinary connection lists 96 tools instead of 340, in about a quarter of the text. The other tools are
+  one search away with `find_nohmi_tools` and run with the same checks, access and approval as before.
+- nohmi's own agents keep every tool their instructions name. See [the MCP guide](../mcp.md#the-everyday-tool-list).
+- No migration. See the [checklist](../issues/agent-connections.md). Not yet released.
+
+## 2026-12-25 — Agents can do more of what you can
+
+- An agent the person directs can log and change habits, run habit timers, set up rituals, change Today,
+  reminder and Mail settings, answer suggested times and pick icons and colors, with change access to that
+  workspace. nohmi's own scheduled agents cannot.
+- Private habits stay hidden from agents. Security settings, answering a ritual and erasing for good stay
+  the person's. Each change shows in Activity under the agent's name.
+- No migration. See the [checklist](../issues/agent-connections.md). Not yet released.
+
+## 2026-12-25 — How nohmi works, for people and agents
+
+- Ten short pages explain what each part of nohmi is for. Settings has them under **How nohmi works**, and an
+  agent opens one at a time with `read_nohmi_guide`, with notes on which tools to use.
+- No migration. See the [checklist](../issues/agent-connections.md). Not yet released.
+
+## 2026-12-25 — One Agents page: what is connected, what it can touch, what it did
+
+- Agents opens on a drawing of the connected apps wired to the workspaces they can read or change, with
+  today's runs. Below it are the apps, upkeep, the person's own automations and private keys. iPhone, Mac and
+  web share it; Turn on and Yours were only on iPhone before.
+- An app's page changes Off, Read or Change per workspace in place, renames it and disconnects it. **Who can
+  see what** is one table, and asks about connections nothing has used for three weeks.
+- **Connect an app** has short steps for Claude, Claude Code, Codex, ChatGPT and other apps, and moves on by
+  itself once the app is in. Old addresses for these pages lead to the new ones.
+- No migration. Copying needs a new iPhone build. See the [checklist](../issues/agent-connections.md). Not yet
+  released.
+
+## 2026-12-25 — Messages show where you are looking
+
+- Most results no longer show a toast. A pressed button says “Saving…”, a form's problem shows in the
+  form, and a problem that lasts shows on its page with the fix.
+- The toasts that are left are one line in a pill, one at a time, in one place, and leave by themselves.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/toast-redesign.md). Not yet released.
+
+## 2026-12-25 — Delete your account
+
+- Settings, Security has Delete account. It asks for the words "delete my account" and the password, erases
+  everything the person has in nohmi, and signs out every device and agent.
+- nohmi then asks Plaid, Google and X to end its access, and keeps asking for 30 days if one is down.
+- Migration 0286. Needs new iPhone and Mac builds. See the [checklist](../issues/account-deletion.md).
+
+## 2026-12-25 — Today opens on the day, not a count
+
+- Today's title is a sentence about the day. The coordinator writes it and says what it rests on; nohmi
+  drops it once that changes, and otherwise writes a plainer one from the calendar and tasks.
+- Mail that needs a reply is a row of letters. Tasks are Tasks' own short rows. On iPhone the day's
+  events are Calendar's own rows, and the sun and the day's events are drawn in the sky.
+- The iPhone app no longer starts on a blank screen: the nohmi mark shows at once. Today greets the
+  person while it loads and reopens on what it last showed that day.
+- No migration. The new start-up screen needs a new iPhone build. See the
+  [checklist](../issues/today-glance-redo.md). Not yet released.
+
+## 2026-12-25 — The old web interface can no longer be built for release
+
+- The build switch that restored it, its Docker image output and its desktop overlay are gone. The website,
+  the Mac app and the Windows build all use the Expo interface.
+- Changing Calendar, Mail or other workspace preferences in a Settings page the shell loads from the web app
+  now refreshes the Expo pages at once.
+- No migration. Windows is compiled in CI but has not been opened. See the
+  [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
+## 2026-12-25 — Compact menus, and a menu for switching workspaces
+
+- The workspace's name opens a menu under it instead of the Go to page. Each workspace has its color and one
+  line about how it is doing; Memory, Agents and Settings are three buttons. Holding the name and sliding
+  still works on iPhone. The quiet hours switch that was on Go to is in Settings, under Notifications.
+- Every menu is smaller. Long "…" menus start with a row of the most used actions. Repeat says what each
+  choice means, and calendars show their own icon and color.
+- Fields with two fixed choices show both in the row. Rules are in [menus](../design/menus.md).
+- No migration. Needs a new iPhone build. See the [checklist](../issues/dropdown-redesign.md).
+
 ## 2026-12-25 — The website recovers when a script fails to download
 
 - If one of the app's scripts fails to download, the page reloads once. If it fails again, it says nohmi
   didn’t finish loading and offers a **Reload** button. Before, the page stayed blank.
 - Website only; no migration. See the [checklist](../issues/expo-cutover-and-auto-ship.md). Not yet released.
+
+## 2026-12-25 — Make your own automations
+
+- The Agents page lists the person's own automations under **Yours**. They say what one should do, pick when
+  and what it may use, and Claude or Codex sets it up. One they already run can be added too.
+- Each shows its steps, its last run and when it runs next. It can be changed, paused or deleted.
+- Agents get the same through seven new tools.
+- Migration 0281. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/own-automations.md). Not yet released.
+
+## 2026-12-25 — Turn on really turns an agent on
+
+- **Turn on** says what an agent does and never does, where it runs and how often. Claude opens with the
+  request typed in. The page waits, says what to tap there, shows the first run's result, and says what
+  to check after ten minutes. Several agents turn on together.
+- One connection to nohmi now serves Mail, Tasks, Calendar and the coordinator. Before, a normal
+  connection was refused for all but Mail.
+- Each run reads from the last one that finished, so a missed or failed run is covered by the next.
+- Agents can put a question in their own channel, and Mail's inbox line no longer waits for Mail setup.
+- Migration 0280. Deploy the API and MCP before the iPhone build. See the
+  [checklist](../issues/agents-turn-on.md). Not yet released.
+
+## 2026-12-24 — Rituals in any order, with steps that do the work
+
+- An opened ritual shows every step as a tile on a dawn or night landscape. Any step can be done next, and
+  Finish here ends the ritual early as done. The sun rises, or stars light, with how much is done.
+- Steps can pick from To-do, sort what is left of today, set reminders for tomorrow, rate, and send a written
+  line to To-do or memory. Each change is one toast with Undo.
+- Today's ritual card is a small landscape. The ritual editor asks one question per step: how do you want to
+  do it? Optional is gone from it, because every step can be left out.
+- The API accepts a tick for a step that is only read, and lets a person finish a ritual early once any
+  one step is done. It still finishes by itself when every step is.
+- Migration 0282 gives steps that still carry a default's name their new behavior and keeps their days.
+  Migration 0283 records that as a new revision. Deploy the API before the iPhone build.
+  See the [checklist](../issues/rituals-any-order.md). Not yet released.
 
 ## 2026-12-24 — A tap never leaves an iPhone page half faded
 
@@ -525,6 +807,7 @@ rituals need no migration.
 - Web and iPhone editors offer Ask, Show or Decide per step, with the source to show or decide on.
 - Not in this slice: Tasks and Calendar sources (they follow the stacked-draft rule), moving the
   Sunday plan and payday onto rituals, and the payday event trigger they need.
+
 ## 2026-12-11 — Ritual Live Activity on iPhone (NOH-59, NOH-271)
 
 A due ritual can show as a Live Activity on the Lock Screen and in the Dynamic Island: "Morning
@@ -785,6 +1068,7 @@ person's own flexible categories, settable only through the existing settings up
 - Verified with domain unit tests, a PostgreSQL integration test of the service and settings
   validation, route, API client and MCP tests. No widget, Siri intent, settings screen or refresh
   push exists yet, and nothing has run in production.
+
 ## 2026-12-07 — Background Mail look for missed accounts (NOH-257, not merged)
 
 - Finance setup's Missed accounts page no longer searches Mail inside the request. Migration

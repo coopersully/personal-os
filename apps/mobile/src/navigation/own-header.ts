@@ -32,3 +32,9 @@ export const taskBrowserOptions = ownHeader(
   ({ projectId, arrange }) => !!projectId && arrange !== "1",
 );
 export const pictureOptions = ownHeader(() => true);
+
+/**
+ * For a pushed page whose cards or rows are swiped sideways. Since iOS 26 a swipe back can start
+ * anywhere on a page, and it would take the swipe to the right from them. Here it starts at the edge.
+ */
+export const sideSwipes = { fullScreenGestureEnabled: false } as const;
